@@ -119,6 +119,7 @@ export function stubAuth(session?: Partial<SessionInfo>): AuthProvider & { refre
       sessionId: 's',
       user: undefined,
       clientKind: 'desktop',
+      restored: false,
       accessExpiresAt: Date.now() + 600_000,
       ...session,
     } as SessionInfo,
@@ -134,6 +135,8 @@ export function stubAuth(session?: Partial<SessionInfo>): AuthProvider & { refre
     beginMfaEnrolment: () => Promise.reject(new Error('not used')),
     completeMfaEnrolment: () => Promise.reject(new Error('not used')),
     changePassword: () => Promise.reject(new Error('not used')),
+    unlock: () => Promise.reject(new Error('not used')),
+    exchangeExternal: () => Promise.reject(new Error('not used')),
     signOut: () => Promise.resolve(),
     subscribe: () => () => undefined,
   };

@@ -1,7 +1,7 @@
 import { createApiClient, createAuthProvider, type AuthProvider } from '@watchpoint/api-client';
 import { initI18n } from '@watchpoint/i18n';
 import { FakeLiveHub } from '@watchpoint/testing';
-import { render, type RenderResult } from '@testing-library/react';
+import { act, render, type RenderResult } from '@testing-library/react';
 import { OperationApp, type OperationAppProps } from '../app/OperationApp.tsx';
 import type { OperationExtension } from '../app/extensions.ts';
 import type { OperationPlatform } from '../platform.ts';
@@ -84,10 +84,13 @@ export function memoryStorage(initial: Record<string, string> = {}) {
 export interface HarnessOptions {
   routes?: Record<string, Handler>;
   culture?: 'en' | 'fr' | 'ar' | 'en-XA' | 'ar-XB';
-  initialEntries?: string[];
+  initialEntries?: OperationAppProps['initialEntries'];
   signedIn?: boolean;
   extensions?: OperationExtension[];
+  /** The idle time that the node gives with the tokens; none: the screen never locks. */
   idleLockMs?: number;
+  /** The page is loaded again: the session comes from the refresh token. */
+  restored?: boolean;
   storage?: Record<string, string>;
   typesBundle?: object;
   /** Overrides of the fake platform adapter (kind, sounds, notifications, windows…). */
@@ -108,6 +111,10 @@ export interface Harness extends RenderResult {
 
 /** Renders the operation app against a fake REST server and a fake live hub. */
 export async function renderOperation(options: HarnessOptions = {}): Promise<Harness> {
+  const withIdle = () => ({
+    ...tokens(),
+    ...(options.idleLockMs === undefined ? {} : { idleLock: { seconds: options.idleLockMs / 1_000, password: true } }),
+  });
   const server = fakeServer({
     'GET /api/v1/system/info': () => ({
       product: 'Watchpoint',
@@ -115,15 +122,19 @@ export async function renderOperation(options: HarnessOptions = {}): Promise<Har
       siteName: 'Main campus',
       supportedCultures: ['en', 'fr', 'ar'],
     }),
-    'POST /api/v1/auth/sign-in': () => tokens(),
-    'POST /api/v1/auth/refresh': () => tokens(),
+    'POST /api/v1/auth/sign-in': withIdle,
+    'POST /api/v1/auth/refresh': withIdle,
+    'POST /api/v1/auth/unlock': () => ({ unlocked: true, next: null }),
     'POST /api/v1/auth/sign-out': () => new Response(null, { status: 204 }),
     ...options.routes,
   });
   const storage = memoryStorage(options.storage);
   const platform: OperationPlatform = {
     kind: 'desktop',
-    tokenStore: { loadRefreshToken: () => Promise.resolve(undefined), saveRefreshToken: () => Promise.resolve() },
+    tokenStore: {
+      loadRefreshToken: () => Promise.resolve(options.restored ? 'refresh-0' : undefined),
+      saveRefreshToken: () => Promise.resolve(),
+    },
     serverProfile: () => ({ baseUrl: 'https://wp.test' }),
     playSound: () => ({ stop: () => undefined }),
     storage,
@@ -164,10 +175,15 @@ export async function renderOperation(options: HarnessOptions = {}): Promise<Har
     liveStatus,
     initialEntries: options.initialEntries ?? ['/explore'],
     ...(options.extensions ? { extensions: options.extensions } : {}),
-    ...(options.idleLockMs === undefined ? {} : { idleLockMs: options.idleLockMs }),
     ...(options.layout === undefined ? {} : { layout: options.layout }),
     ...(options.navigation === undefined ? {} : { navigation: options.navigation }),
   };
   const result = render(<OperationApp {...props} />);
+  if (options.signedIn) {
+    // The page asks first whether the session is locked (UIO §4.2).
+    await act(async () => {
+      await Promise.resolve();
+    });
+  }
   return Object.assign(result, { server, live, auth, storage, sessionEvents, liveStatus, platform });
 }

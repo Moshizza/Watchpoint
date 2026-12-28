@@ -59,6 +59,7 @@ public static class HistoryModule
         services.AddSingleton<Internal.Gaps.GapRecorder>();
         services.AddSingleton<Internal.Gaps.RecordingWatch>();
         services.AddSingleton<HistoryWriters>();
+        services.AddHttpContextAccessor();
         services.AddSingleton<HistoryQueries>();
         services.AddSingleton<IHistoryQueries>(sp => sp.GetRequiredService<HistoryQueries>());
         services.AddSingleton<IKnownValues>(sp => sp.GetRequiredService<HistoryQueries>());
@@ -123,6 +124,7 @@ public static class HistoryModule
         settings = settings with
         {
             LagWarning = Duration(section, "LagWarning", settings.LagWarning, TimeSpan.FromSeconds(1), TimeSpan.FromDays(1), problems),
+            WebQueryTimeout = Duration(section, "WebQueryTimeout", settings.WebQueryTimeout, TimeSpan.FromSeconds(1), TimeSpan.FromMinutes(10), problems),
             QueryTimeout = Duration(section, "QueryTimeout", settings.QueryTimeout, TimeSpan.FromSeconds(1), TimeSpan.FromMinutes(10), problems),
         };
         settings = settings with { ArchivePath = ArchivePath(section.GetSection("Archive"), problems) };

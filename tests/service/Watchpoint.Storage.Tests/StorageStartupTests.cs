@@ -40,7 +40,7 @@ public sealed class StorageStartupTests
         detector.AssertNoLeak(logs);
 
         // Connection strings printed by the PostgreSQL provider lose their password.
-        var sanitized = new PostgresProvider(new PostgresDataSources(new DevelopmentPasswordProvider()), clock).Sanitize($"Host=db.local;Database=site_a;Username=wp;Password={Password}");
+        var sanitized = new PostgresProvider(new PostgresDataSources(new DevelopmentPasswordProvider()), clock, new DatabaseGate()).Sanitize($"Host=db.local;Database=site_a;Username=wp;Password={Password}");
         sanitized.ShouldContain("db.local");
         sanitized.ShouldNotContain(Password);
     }
@@ -104,7 +104,7 @@ public sealed class StorageStartupTests
     private static StorageStartup Startup(FakeStorageProvider provider, TestClock clock, LogCollector logs, params (string, string?)[] settings)
     {
         var holder = Holder(Settings(settings), true, provider);
-        var runner = new MigrationRunner(holder, [], new NoMigrator(), Logger<MigrationRunner>(logs));
+        var runner = new MigrationRunner(holder, [], new NoMigrator(), new StorageProgram(Guid.NewGuid(), "node-1", new Version(1, 2)), new DatabaseGate(), Logger<MigrationRunner>(logs));
         return new StorageStartup(holder, runner, clock, Logger<StorageStartup>(logs));
     }
 
@@ -126,5 +126,7 @@ public sealed class StorageStartupTests
     {
         public Task<IReadOnlyList<string>> MigrateAsync(IModuleStorageRegistration registration, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<string>>([]);
+
+        public Task<IReadOnlyList<string>> PendingAsync(IModuleStorageRegistration registration, CancellationToken ct) => Task.FromResult<IReadOnlyList<string>>([]);
     }
 }

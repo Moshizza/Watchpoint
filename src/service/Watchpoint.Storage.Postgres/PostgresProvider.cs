@@ -8,7 +8,7 @@ using Watchpoint.Storage.Contracts;
 namespace Watchpoint.Storage.Postgres;
 
 /// <summary>The PostgreSQL provider (spec STO §5.1): minimum server version 16; TimescaleDB optional (probed).</summary>
-internal sealed class PostgresProvider(PostgresDataSources sources, TimeProvider clock) : IStorageProvider
+internal sealed class PostgresProvider(PostgresDataSources sources, TimeProvider clock, DatabaseGate gate) : IStorageProvider
 {
     public const string Id = "postgres";
     public const int MinimumMajorVersion = 16;
@@ -107,14 +107,36 @@ internal sealed class PostgresProvider(PostgresDataSources sources, TimeProvider
         }
     }
 
+    public async Task<IReadOnlyList<string>> MissingAsync(DatabaseDefinition db, IReadOnlyCollection<string> schemas, IReadOnlyCollection<StoreKind> stores,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(schemas);
+        ArgumentNullException.ThrowIfNull(stores);
+        List<string> tables = [];
+        if (stores.Contains(StoreKind.State))
+        {
+            tables.AddRange(PostgresTables.Of(EmbeddedSql("state-tables.sql")));
+        }
+
+        if (schemas.Count > 0)
+        {
+            tables.AddRange(PostgresTables.Of(EmbeddedSql("module-revisions.sql")));
+        }
+
+        await using var connection = await sources.Get(db).OpenConnectionAsync(ct).ConfigureAwait(false);
+        return await PostgresTables.MissingAsync(connection, tables, schemas, ct).ConfigureAwait(false);
+    }
+
     public IStateStore CreateStateStore(DatabaseDefinition db) => new PostgresStateStore(sources.Get(db));
 
-    public IHistoryStore CreateHistoryStore(DatabaseDefinition db) => new History.PostgresHistoryStore(sources.Get(db));
+    public IHistoryStore CreateHistoryStore(DatabaseDefinition db) => new History.PostgresHistoryStore(sources.Get(db), gate);
 
     /// <inheritdoc />
-    public IAuditStore CreateAuditStore(DatabaseDefinition db) => new Audit.PostgresAuditStore(sources.Get(db));
+    public IAuditStore CreateAuditStore(DatabaseDefinition db) => new Audit.PostgresAuditStore(sources.Get(db), gate);
 
     public IRevisionStore CreateRevisionStore(DatabaseDefinition db) => new PostgresRevisionStore(sources.Get(db));
+
+    public IVersionStore CreateVersionStore(DatabaseDefinition db) => new PostgresVersionStore(sources.Get(db));
 
     /// <summary>The statements of a script without comments after a statement, functions or literals that hold a semicolon.</summary>
     internal static IEnumerable<string> Statements(string script) =>

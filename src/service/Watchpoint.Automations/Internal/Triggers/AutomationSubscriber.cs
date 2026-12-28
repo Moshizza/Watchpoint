@@ -242,11 +242,11 @@ internal sealed class AutomationSubscriber(AutomationCatalog catalog, IRegistryR
     private bool Holds(CompiledExpression condition, Dictionary<string, WpValue> values, DateTimeOffset at, Device device, DeviceTypeDefinition type,
         IReadOnlyDictionary<PropertyPath, WpValue> then)
     {
-        var objects = new Dictionary<string, IExprObject>(StringComparer.Ordinal) { ["trigger"] = new ValueBag(values) };
-        if (states.Get(device.Id.Value).TryGetValue(out var state, out _))
+        var objects = new Dictionary<string, IExprObject>(StringComparer.Ordinal)
         {
-            objects["device"] = new DeviceObject(state, device, type, registry, at, then);
-        }
+            ["trigger"] = new ValueBag(values),
+            ["device"] = new DeviceObject(states.Get(device.Id.Value).TryGetValue(out var state, out _) ? state : null, device, type, registry, at, then),
+        };
 
         return condition.Evaluate(new FlowContext(at, zone.Now, objects, calendars.IsActive)).AsCondition();
     }

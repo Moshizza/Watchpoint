@@ -19,6 +19,31 @@ export interface SoundLeadership {
   subscribe(listener: () => void): () => void;
 }
 
+/** Since when nobody touched a client of this person on this machine, and whether its screens are locked. */
+export interface IdleState {
+  /** Time of the last input, epoch milliseconds. */
+  readonly last: number;
+  readonly locked: boolean;
+}
+
+/**
+ * What the windows of one person on one machine share about the idle lock (spec UIO §4.2). It outlives a page and a start, and has
+ * nothing secret in it.
+ */
+export interface IdleStore {
+  load(userKey: string): Promise<IdleState | undefined>;
+  /** Somebody typed or clicked. No effect while locked. */
+  input(userKey: string, at: number): void;
+  /** Locks, unless there was an input later than `last`; answers what holds now. */
+  lock(userKey: string, last: number): Promise<IdleState>;
+  /** The person gave the password. */
+  open(userKey: string, at: number): Promise<void>;
+  /** What another window changed (also this one's changes may come back); returns the unsubscribe function. */
+  subscribe(userKey: string, listener: (state: IdleState) => void): () => void;
+  /** Desktop: the computer goes to sleep (`false`) and is awake again (`true`). */
+  onPower?(listener: (awake: boolean) => void): () => void;
+}
+
 /** What the hosting app (desktop or web) provides to the operation screens (spec UIO §3.1). */
 export interface OperationPlatform {
   kind: 'desktop' | 'web';
@@ -40,6 +65,17 @@ export interface OperationPlatform {
    * when present it replaces the `windowChannel` election.
    */
   soundLeadership?: SoundLeadership;
+  /** Desktop: the shell keeps the idle state. Omitted: `storage`, which the tabs of a browser share. */
+  idle?: IdleStore;
+  /** Web only: sign-in with an external provider (spec IDN §9). It leaves the page and comes back to `/auth/callback`. */
+  externalSignIn?: {
+    /** `from`: the route to open after it. */
+    start(providerId: string, from: string | undefined): void;
+    /** The route `start` was given. */
+    from(): string | undefined;
+  };
+  /** The address of a route, to copy. Omitted: the page's address with the route as its fragment. */
+  linkTo?(route: string): string;
   /** Per-user UI preferences. */
   storage: { get(key: string): string | null; set(key: string, value: string): void };
 }

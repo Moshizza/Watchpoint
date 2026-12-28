@@ -59,11 +59,13 @@ internal sealed class LiveConnections(LiveOptions options, LiveMetrics metrics) 
         }
     }
 
-    public void SessionRevoked(SessionId session)
+    public void SessionRevoked(SessionId session) => SessionClosed(session, LiveClosings.SessionRevoked);
+
+    public void SessionClosed(SessionId session, string reason)
     {
         foreach (var connection in _connections.Values.Where(c => c.User.SessionId == session))
         {
-            connection.Close("sessionRevoked");
+            connection.Close(reason);
         }
     }
 

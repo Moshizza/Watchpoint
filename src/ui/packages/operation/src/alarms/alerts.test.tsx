@@ -278,8 +278,14 @@ describe('alarm pop-ups', () => {
     delta(h, alarm({ id: 'm', band: 'medium', priority: 400 }));
     await frame();
     expect(sounds.played()).toEqual([]);
+    // The page must not move while a click is on its way to a button.
     act(() => {
-      fireEvent.pointerDown(window);
+      fireEvent.pointerDown(document.body);
+    });
+    await frame();
+    expect(screen.queryByTestId('alarm-sound-enable')).not.toBeNull();
+    act(() => {
+      fireEvent.click(document.body);
     });
     await waitFor(() => expect(screen.queryByTestId('alarm-sound-enable')).toBeNull());
     delta(h, alarm({ id: 'l', band: 'low', priority: 700 }));

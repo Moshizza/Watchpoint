@@ -41,6 +41,8 @@ internal static class AuthEndpoints
         auth.MapPost("/step-up/webauthn/options", BeginStepUpWebAuthnAsync).RequireAuthentication().WithName("Auth_BeginStepUpWebAuthn")
             .WithSummary("WebAuthn assertion options for a step-up");
 
+        auth.MapPost("/unlock", UnlockAsync).RequireAuthentication().WithName("Auth_Unlock").WithSummary("The person of the session is at its locked screen: gives no token");
+
         var sessions = endpoints.MapGroup("/api/v1/sessions").WithTags("Sessions");
         sessions.MapGet("/", ListSessionsAsync).RequireAuthentication().WithName("Sessions_ListSessions").WithSummary("Active sessions (own; others with admin.sessions.view)");
         sessions.MapDelete("/{id:guid}", RevokeSessionAsync).RequireAuthentication().WithName("Sessions_RevokeSession")
@@ -56,6 +58,8 @@ internal static class AuthEndpoints
     internal sealed record RefreshBody(string? RefreshToken, string? ClientKind, string? ClientInstanceId, string? WorkstationId, string? Side = null);
 
     internal sealed record ChangePasswordBody(string? Current, string? New, string? ChangeToken);
+
+    internal sealed record UnlockBody(string? Password, string? Totp);
 
     internal sealed record MfaVerifyBody(string? MfaToken, string? Method, string? ClientKind, string? ClientInstanceId, string? Code, string? Assertion);
 
@@ -166,7 +170,7 @@ internal static class AuthEndpoints
         }
 
         return ApiResults.Ok(new MeDto(UserDto.Of(m.User), (await SessionDto.OfAsync([m.Session], http).ConfigureAwait(false))[0], m.Permissions,
-            new MfaDto(m.Mfa.TotpEnrolled, m.Mfa.WebAuthnCredentials.Count, m.Mfa.RecoveryCodesRemaining)));
+            new MfaDto(m.Mfa.TotpEnrolled, m.Mfa.WebAuthnCredentials.Count, m.Mfa.RecoveryCodesRemaining), IdleLockDto.Of(m.User)));
     }
 
     private static async Task<IResult> VerifyMfaAsync(MfaVerifyBody body, HttpContext http, [FromServices] IAuthenticationService authentication)
@@ -227,6 +231,18 @@ internal static class AuthEndpoints
         return HttpResults.From(proof, p => ApiResults.Ok(new { stepUpToken = p.StepUpToken, expiresAt = p.ExpiresAt }));
     }
 
+    private static async Task<IResult> UnlockAsync(UnlockBody body, HttpContext http, [FromServices] IAuthenticationService authentication)
+    {
+        if (string.IsNullOrEmpty(body.Password))
+        {
+            return HttpResults.Problem(CommonErrors.ValidationFailed([FieldError.Create("/password", CommonErrorCodes.ValueRequired)]));
+        }
+
+        var outcome = await authentication.UnlockAsync(http.CurrentUser().SessionId, new UnlockRequest(body.Password, string.IsNullOrEmpty(body.Totp) ? null : body.Totp), http.RequestAborted)
+            .ConfigureAwait(false);
+        return HttpResults.From(outcome, o => ApiResults.Ok(new { unlocked = o == UnlockOutcome.Unlocked, next = o == UnlockOutcome.SecondFactorRequired ? "totp" : null }));
+    }
+
     private static async Task<IResult> BeginStepUpWebAuthnAsync(HttpContext http, [FromServices] IAuthenticationService authentication)
     {
         var ceremony = await authentication.BeginStepUpWebAuthnAsync(http.CurrentUser().SessionId, http.RequestAborted).ConfigureAwait(false);
@@ -265,7 +281,7 @@ internal static class AuthEndpoints
 
     internal static IResult Outcome(SignInOutcome outcome, HttpContext http) => outcome switch
     {
-        SignInOutcome.Signed signed => ApiResults.Ok(TokensDto.Of(signed.Tokens, UserDto.Of(signed.User), http)),
+        SignInOutcome.Signed signed => ApiResults.Ok(TokensDto.Of(signed.Tokens, signed.User, http)),
         SignInOutcome.MfaRequired mfa => ApiResults.Ok(new { next = "mfa", mfaToken = mfa.MfaToken, methods = mfa.Methods }),
         SignInOutcome.PasswordChangeRequired change => ApiResults.Ok(new { next = "changePassword", changeToken = change.ChangeToken }),
         SignInOutcome.MfaEnrolmentRequired enrol => ApiResults.Ok(new { next = "mfaEnrolment", enrolmentToken = enrol.EnrolmentToken }),
@@ -277,7 +293,7 @@ internal static class AuthEndpoints
     {
         var session = await http.RequestServices.GetRequiredService<ISessionRegistry>().GetAsync(pair.Session, http.RequestAborted).ConfigureAwait(false);
         var user = session.TryGetValue(out var current, out _) && http.RequestServices.GetRequiredService<IUserDirectory>().Get(current.UserId).TryGetValue(out var found, out _)
-            ? UserDto.Of(found)
+            ? found
             : null;
         return TokensDto.Of(pair, user, http);
     }
@@ -324,13 +340,14 @@ internal static class AuthEndpoints
 
     /// <summary>
     /// A token pair, with the nodes the client reconnects to when its node is lost (CLU §10; empty on a single node). <paramref name="RefreshToken"/> is
-    /// <see langword="null"/> for the web client, which gets it in a cookie (<see cref="WebSessionCookies"/>).
+    /// <see langword="null"/> for the web client, which gets it in a cookie (<see cref="WebSessionCookies"/>). <paramref name="IdleLock"/>: when
+    /// the client locks its screen (spec UIO §4.2).
     /// </summary>
     internal sealed record TokensDto(string AccessToken, DateTimeOffset AccessExpiresAt, string? RefreshToken, DateTimeOffset RefreshExpiresAt, Guid SessionId, UserDto? User,
-        IReadOnlyList<ClientNodeDto> Nodes)
+        IReadOnlyList<ClientNodeDto> Nodes, IdleLockDto? IdleLock)
     {
         /// <summary>The one place where tokens leave the service: every sign-in and every refresh ends here.</summary>
-        public static TokensDto Of(TokenPair pair, UserDto? user, HttpContext http)
+        public static TokensDto Of(TokenPair pair, User? user, HttpContext http)
         {
             var web = pair.ClientKind == ClientKind.Web;
             if (web)
@@ -338,8 +355,15 @@ internal static class AuthEndpoints
                 WebSessionCookies.Set(http, pair.RefreshToken);
             }
 
-            return new(pair.AccessToken, pair.AccessExpiresAt, web ? null : pair.RefreshToken, pair.RefreshExpiresAt, pair.Session.Value, user, ClientNodeDto.All(http));
+            return new(pair.AccessToken, pair.AccessExpiresAt, web ? null : pair.RefreshToken, pair.RefreshExpiresAt, pair.Session.Value, user is null ? null : UserDto.Of(user), ClientNodeDto.All(http),
+                user is null ? null : IdleLockDto.Of(user));
         }
+    }
+
+    /// <summary>A client locks its screen after <paramref name="Seconds"/> without input; without a <paramref name="Password"/> here the person can only sign out.</summary>
+    internal sealed record IdleLockDto(int Seconds, bool Password)
+    {
+        public static IdleLockDto Of(User user) => new((int)user.SessionPolicy.IdleLock.TotalSeconds, user.AuthSource is AuthSource.Local or AuthSource.Directory);
     }
 
     /// <summary>A node clients can reconnect to.</summary>
@@ -378,5 +402,5 @@ internal static class AuthEndpoints
 
     internal sealed record MfaDto(bool TotpEnrolled, int WebAuthnCredentials, int RecoveryCodesRemaining);
 
-    internal sealed record MeDto(UserDto User, SessionDto Session, IReadOnlyList<string> Permissions, MfaDto Mfa);
+    internal sealed record MeDto(UserDto User, SessionDto Session, IReadOnlyList<string> Permissions, MfaDto Mfa, IdleLockDto IdleLock);
 }

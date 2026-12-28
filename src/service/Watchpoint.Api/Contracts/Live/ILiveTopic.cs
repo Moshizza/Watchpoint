@@ -150,6 +150,11 @@ public interface ILiveHubControl
     /// <param name="session">The session.</param>
     void SessionRevoked(SessionId session);
 
+    /// <summary>The connections of a session receive <c>Closing</c> with <paramref name="reason"/> and close.</summary>
+    /// <param name="session">The session.</param>
+    /// <param name="reason">The reason: <c>sessionRevoked</c>, <c>signedInElsewhere</c> or <c>networkNotAllowed</c> (API §8.6).</param>
+    void SessionClosed(SessionId session, string reason) => SessionRevoked(session);
+
     /// <summary>Maintenance started: the connections of the sessions that lose access receive <c>Closing("maintenance")</c> and close.</summary>
     /// <param name="losesAccess">Whether a session is known to end: operation side, and the user is not exempt (MNT §5.1).</param>
     void MaintenanceStarted(Func<SessionId, bool> losesAccess);

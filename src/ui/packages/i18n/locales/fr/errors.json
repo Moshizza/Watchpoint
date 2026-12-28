@@ -329,11 +329,15 @@
       "arguments": "La fonction est appelée avec de mauvais arguments.",
       "unknown": "Il n'y a pas de fonction {name}."
     },
+    "has": {
+      "unknown": "Aucun type d’appareil concerné n’a {name} ; ce ne serait donc jamais vrai. Ce qui existe : {known}."
+    },
     "list": {
       "too_large": "La liste est trop grande (1 000 éléments au plus)."
     },
     "member": {
       "not_common": "Cette propriété n'existe pas sur tous les types d'équipement de la règle ; protégez-la avec has(...).",
+      "unavailable": "{name} ne peut pas être utilisé ici : il n’est pas connu là où cette expression est évaluée.",
       "unknown": "Il n'y a pas de propriété {name} ici."
     },
     "null": {
@@ -422,6 +426,13 @@
       "template_invalid": "Cet utilisateur n’est pas un modèle.",
       "insecure_transport": "Les mots de passe circuleraient sans protection sur le réseau : utilisez TLS, ou autorisez-le explicitement.",
       "certificate_invalid": "Ce certificat n’est pas valide (PEM)."
+    },
+    "client_kind": {
+      "disabled": "Le client web est désactivé sur ce site."
+    },
+    "web": {
+      "network_not_allowed": "Le client web ne peut pas être utilisé depuis ce réseau.",
+      "sso_only": "Dans le client web, connectez-vous avec le compte de votre organisation."
     },
     "csrf": {
       "invalid": "Cette requête a été refusée car il n'a pas été possible de vérifier qu'elle vient de cette page ; rechargez la page."
@@ -618,7 +629,12 @@
     "state": {
       "batch_too_large": "Trop de changements d'état à la fois ({count}, {max} au plus)."
     },
-    "unavailable": "La base de données est indisponible ({store}) ; réessayez plus tard."
+    "unavailable": "La base de données est indisponible ({store}) ; réessayez plus tard.",
+    "version": {
+      "database_incomplete": "La mise à jour de la base de données vers la version {database} n’est pas terminée ; il manque : {missing}. Démarrez d’abord un nœud avec la version {database}.",
+      "nodes_too_old": "Ces nœuds ont une version trop ancienne pour fonctionner avec la version {program} : {nodes}. Mettez-les à jour ou arrêtez-les d’abord.",
+      "program_too_old": "Ce programme a la version {program}, mais la base de données a été migrée par la version {database}. Installez la version {database} ou restaurez une sauvegarde faite avec {program}."
+    }
   },
   "rights": {
     "client_kind": "Vous n'avez pas le droit de faire cela depuis cette application.",
@@ -821,7 +837,7 @@
       "absent_position": "La position de l'étape d'absence n'est pas valide.",
       "action_invalid": "Une action d'alarme a des paramètres invalides.",
       "calendar_unknown": "Ce calendrier n'existe pas.",
-      "attributes_unchecked": "Une condition de cette règle utilise un attribut de l’appareil d’une manière qui ne convient pas à cet attribut. La règle continue comme avant ; corrigez la condition à sa prochaine modification.",
+      "attributes_unchecked": "Une condition de cette règle demande quelque chose que les types d’appareils n’ont pas, ou utilise un attribut d’une manière qui ne lui convient pas. La règle continue comme avant ; corrigez la condition à sa prochaine modification.",
       "types_left_out": "La règle ne surveille pas ces types d’appareils, qui n’ont pas les valeurs qu’elle cite : {types}.",
       "condition_not_bool": "La condition doit valoir vrai ou faux.",
       "count_range": "Le nombre est hors limites.",
@@ -1132,7 +1148,7 @@
       "failed": "L'automatisation s'est terminée en échec, comme le prévoit son déroulement."
     },
     "expression": {
-      "attributes_unchecked": "L’automatisation utilise un attribut de l’appareil d’une manière qui ne convient pas à cet attribut. Elle continue comme avant ; corrigez l’expression à sa prochaine modification.",
+      "attributes_unchecked": "L’automatisation demande quelque chose que les types d’appareils n’ont pas, ou utilise un attribut d’une manière qui ne lui convient pas. Elle continue comme avant ; corrigez l’expression à sa prochaine modification.",
       "invalid": "L'expression n'est pas valide à la position {start}.",
       "type": "Cette valeur est de type {actual}, mais {expected} est attendu."
     },

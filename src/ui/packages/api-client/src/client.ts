@@ -12,6 +12,8 @@ export interface ApiClientOptions {
   language: () => string;
   /** Called after a refresh failed or a retried request was refused again. */
   onUnauthorized?: () => void;
+  /** Called with each refusal (403) before the caller gets it: some are about the whole client, not the request. */
+  onForbidden?: (error: ApiError) => void;
   /** Transport (tests); defaults to the global `fetch`. */
   fetch?: (request: Request) => Promise<Response>;
   /** Operations (`METHOD /path/{template}`) that get an `Idempotency-Key`; defaults to the generated list. */
@@ -27,6 +29,8 @@ export interface RequestInitLite {
   headers?: Record<string, string>;
   /** Skip the `Authorization` header and the refresh-on-401 logic (sign-in and refresh themselves). */
   anonymous?: boolean;
+  /** Gives the request up; it then fails like one without an answer. */
+  signal?: AbortSignal;
 }
 
 /** The answer of {@link ApiClient.send}: a 2xx status with its body and headers (failures throw `ApiError`). */
@@ -139,7 +143,11 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       }
     }
     if (!response.ok) {
-      throw await apiErrorFromResponse(response);
+      const error = await apiErrorFromResponse(response);
+      if (response.status === 403) {
+        options.onForbidden?.(error);
+      }
+      throw error;
     }
     return response;
   };
@@ -193,7 +201,14 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       headers.set('Content-Type', 'application/json');
       body = JSON.stringify(init.body);
     }
-    return run(new Request(`${baseUrl}${path}`, { method, headers, ...(body === undefined ? {} : { body }) }));
+    return run(
+      new Request(`${baseUrl}${path}`, {
+        method,
+        headers,
+        ...(body === undefined ? {} : { body }),
+        ...(init.signal === undefined ? {} : { signal: init.signal }),
+      }),
+    );
   };
 
   const sendRaw = async <T>(method: string, path: string, init: RequestInitLite = {}): Promise<ApiAnswer<T>> => {
@@ -276,7 +291,9 @@ export function createApiWithAuth(options: ApiWithAuthOptions): { api: ApiClient
     beginMfaEnrolment: (token) => requireAuth(holder).beginMfaEnrolment(token),
     completeMfaEnrolment: (token, code) => requireAuth(holder).completeMfaEnrolment(token, code),
     changePassword: (token, password) => requireAuth(holder).changePassword(token, password),
-    signOut: () => requireAuth(holder).signOut(),
+    unlock: (password, totp) => requireAuth(holder).unlock(password, totp),
+    exchangeExternal: (code) => requireAuth(holder).exchangeExternal(code),
+    signOut: (how) => requireAuth(holder).signOut(how),
     get session() {
       return holder.auth?.session;
     },

@@ -43,6 +43,7 @@ internal sealed class AuthenticationService : IAuthenticationService
     private readonly ILogger<AuthenticationService>? _logger;
     private readonly SignInFailureCounter? _signInFailures;
     private readonly DirectorySignIn? _directory;
+    private readonly WebAccess _web;
 
     // Tokens of partial sign-ins (password change, MFA, MFA enrolment) and step-up proofs (spec IDN §6.1 step 7, §10).
     private readonly PendingTokenStore _pending = new();
@@ -65,8 +66,10 @@ internal sealed class AuthenticationService : IAuthenticationService
         IPermissionSummaryProvider? permissions = null,
         ClientBindingOptions? binding = null,
         DirectorySignIn? directory = null,
-        SignInFailureCounter? signInFailures = null)
+        SignInFailureCounter? signInFailures = null,
+        WebAccess? web = null)
     {
+        _web = web ?? new WebAccess(new WebClientOptions());
         _signInFailures = signInFailures;
         _dbFactory = dbFactory ?? throw new ArgumentNullException(nameof(dbFactory));
         _userDirectory = userDirectory ?? throw new ArgumentNullException(nameof(userDirectory));
@@ -97,6 +100,14 @@ internal sealed class AuthenticationService : IAuthenticationService
         {
             LogSignInFailed(login, request.Client, "common.rate_limited");
             return IdentityErrors.RateLimited();
+        }
+
+        // The web client as such (spec WEB §7): before the password, so that the answer says nothing about it.
+        if ((_web.Refuse(request.Client.Kind, request.Client.RemoteIp)
+            ?? (request.Client.Kind == ClientKind.Web && _web.Options.SsoOnly ? IdentityErrors.WebSsoOnly() : null)) is { } refused)
+        {
+            LogSignInFailed(login, request.Client, refused.Code.Value);
+            return refused;
         }
 
         try
@@ -520,10 +531,12 @@ internal sealed class AuthenticationService : IAuthenticationService
             {
                 method = "password";
                 var (locked, _) = await _lockoutService.CheckLockoutAsync(user.Id, ct).ConfigureAwait(false);
-                await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-                var entity = await db.Users.FindAsync([user.Id], ct).ConfigureAwait(false);
-                var ok = !locked && entity?.PasswordHash is { } hash && Argon2PasswordHasher.TryNormalize(request.Password, out _) &&
-                    (await _hasher.VerifyPasswordAsync(request.Password, hash, ct).ConfigureAwait(false)).Verified;
+                if (!(await IsPasswordAsync(user, request.Password, ct).ConfigureAwait(false)).TryGetValue(out var right, out var unanswered))
+                {
+                    return unanswered;
+                }
+
+                var ok = !locked && right;
                 if (!ok)
                 {
                     // A stolen session must not allow unlimited guesses of the password.
@@ -558,6 +571,94 @@ internal sealed class AuthenticationService : IAuthenticationService
         var token = _pending.Issue(PendingKind.StepUp, user.Id, client, now, StepUpLifetime, session);
         await _auditor.RecordAsync("identity.stepUp", IdentityAuditOutcome.Success, user.Id, user.Id, IdentityAuditSeverity.Normal, ct, null, ("method", method), ("sessionId", session.ToString())).ConfigureAwait(false);
         return new StepUpProof(token, now + StepUpLifetime);
+    }
+
+    public async Task<Result<UnlockOutcome>> UnlockAsync(SessionId session, UnlockRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (!(await _sessionRegistry.GetAsync(session, ct).ConfigureAwait(false)).TryGetValue(out var current, out _) ||
+            current.RevokedAt is not null || _sessionRegistry.IsRevoked(session) || current.ExpiresAt <= _clock.GetUtcNow() ||
+            !_userDirectory.Get(current.UserId).TryGetValue(out var user, out _) || !user.Enabled)
+        {
+            return IdentityErrors.StepUpInvalid();
+        }
+
+        // As often as at the sign-in. The address does not count: a session has one login, and a control room shares its address.
+        if (!_rateLimiter.TryAcquire(null, user.Login))
+        {
+            return IdentityErrors.RateLimited();
+        }
+
+        try
+        {
+            var (locked, until) = await _lockoutService.CheckLockoutAsync(user.Id, ct).ConfigureAwait(false);
+            if (!(await IsPasswordAsync(user, request.Password, ct).ConfigureAwait(false)).TryGetValue(out var right, out var unanswered))
+            {
+                return unanswered;
+            }
+
+            if (!right)
+            {
+                return await RefuseAsync("password").ConfigureAwait(false);
+            }
+
+            // Revealed only to someone who knows the password, as at a sign-in (§6.1 step 3).
+            if (locked)
+            {
+                return IdentityErrors.Locked(until ?? _clock.GetUtcNow().AddMinutes(15));
+            }
+
+            var second = await _mfa.IsRequiredAsync(user, ct).ConfigureAwait(false) && (await _mfa.GetStatusAsync(user.Id, ct).ConfigureAwait(false)).HasMethod;
+            if (second)
+            {
+                if (request.Totp is null)
+                {
+                    return UnlockOutcome.SecondFactorRequired;
+                }
+
+                var verified = await _mfa.VerifyAsync(user.Id, MfaMethod.Totp, request.Totp, null, ct).ConfigureAwait(false);
+                if (!verified.IsSuccess)
+                {
+                    return verified.Error.Code.Value == "common.rate_limited" ? verified.Error : await RefuseAsync("totp").ConfigureAwait(false);
+                }
+            }
+
+            await _auditor.RecordAsync("identity.unlock", IdentityAuditOutcome.Success, user.Id, user.Id, IdentityAuditSeverity.Normal, ct, null,
+                ("method", second ? "password+totp" : "password"), ("sessionId", session.ToString())).ConfigureAwait(false);
+            return UnlockOutcome.Unlocked;
+        }
+        catch (HashPoolBusyException)
+        {
+            return IdentityErrors.RateLimited();
+        }
+
+        // Whoever finds a locked screen gets no more guesses than at the sign-in.
+        async Task<Error> RefuseAsync(string method)
+        {
+            await _lockoutService.RecordFailureAsync(user.Id, ct).ConfigureAwait(false);
+            await _auditor.RecordAsync("identity.unlock", IdentityAuditOutcome.Failure, user.Id, user.Id, IdentityAuditSeverity.Normal, ct, null,
+                ("method", method), ("sessionId", session.ToString())).ConfigureAwait(false);
+            return IdentityErrors.StepUpInvalid();
+        }
+    }
+
+    /// <summary>Whether this is the password of a user who is signed in; the error says that nobody can tell now.</summary>
+    private async Task<Result<bool>> IsPasswordAsync(User user, string password, CancellationToken ct)
+    {
+        if (user.AuthSource == AuthSource.Directory && _directory is not null)
+        {
+            // The directory has the password (§8). That it does not answer is no wrong password.
+            var asked = await _directory.AuthenticateAsync(user, user.Login, password, ct).ConfigureAwait(false);
+            return asked is not { } answer ? false
+                : answer.TryGetValue(out _, out var error) ? true
+                : error.Code.Value == "identity.signin.invalid_credentials" ? false
+                : error;
+        }
+
+        await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var entity = await db.Users.FindAsync([user.Id], ct).ConfigureAwait(false);
+        return entity?.PasswordHash is { } hash && Argon2PasswordHasher.TryNormalize(password, out _) &&
+            (await _hasher.VerifyPasswordAsync(password, hash, ct).ConfigureAwait(false)).Verified;
     }
 
     public async Task<Result<WebAuthnCeremony>> BeginStepUpWebAuthnAsync(SessionId session, CancellationToken ct)
@@ -640,6 +741,11 @@ internal sealed class AuthenticationService : IAuthenticationService
         if (client.BrowserOrigin is not null && session.ClientKind != ClientKind.Web)
         {
             return (IdentityErrors.RefreshInvalid(), null);
+        }
+
+        if (_web.Refuse(client.Kind, client.RemoteIp) is { } refused)
+        {
+            return (refused, null);
         }
 
         foreach (var admission in _admissions)
@@ -864,6 +970,11 @@ internal sealed class AuthenticationService : IAuthenticationService
     // Step 6: admission hooks in order, then the user's concurrent session limit.
     private async Task<Error?> AdmitAsync(User user, ClientContext client, CancellationToken ct, bool includeSessionLimit = true)
     {
+        if (_web.Refuse(client.Kind, client.RemoteIp) is { } refused)
+        {
+            return refused;
+        }
+
         foreach (var admission in _admissions)
         {
             var admissionResult = await admission.AdmitAsync(user, client, AdmissionPhase.SignIn, ct).ConfigureAwait(false);
@@ -970,6 +1081,26 @@ internal sealed class AuthenticationService : IAuthenticationService
         var (accessToken, accessExpiresAt) = _tokenService.IssueAccessToken(session, user);
         var (refreshToken, refreshExpiresAt) = await _refreshStore.CreateRefreshTokenAsync(session, ct).ConfigureAwait(false);
 
+        if (client.Kind == ClientKind.Web)
+        {
+            await EndOldestWebSessionsAsync(user, sessionId, ct).ConfigureAwait(false);
+        }
+
         return new TokenPair(accessToken, accessExpiresAt, refreshToken, refreshExpiresAt, sessionId, client.Kind);
+    }
+
+    // A closed browser leaves its session open: nobody is locked out by that, the oldest one ends (spec WEB §7). Every sign-in keeps
+    // the same ones, the newest, so of two at the same moment one stays.
+    private async Task EndOldestWebSessionsAsync(User user, SessionId latest, CancellationToken ct)
+    {
+        var over = _sessionRegistry.ListActive(new SessionQuery(user.Id, ClientKind.Web))
+            .OrderByDescending(s => s.CreatedAt).ThenByDescending(s => s.Id.Value).Skip(_web.Options.MaxSessionsPerUser).ToList();
+        foreach (var session in over)
+        {
+            await _sessionRegistry.RevokeAsync(session.Id, SessionEndReasons.SignedInElsewhere, user.Id, ct).ConfigureAwait(false);
+            await _auditor.RecordAsync("identity.sessionRevoked", IdentityAuditOutcome.Success, user.Id, user.Id, IdentityAuditSeverity.Normal, ct,
+                SessionEndReasons.SignedInElsewhere, ("sessionId", session.Id.ToString()), ("clientKind", session.ClientKind.ToString()), ("bySession", latest.ToString()))
+                .ConfigureAwait(false);
+        }
     }
 }

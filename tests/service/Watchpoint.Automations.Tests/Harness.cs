@@ -151,6 +151,8 @@ internal sealed class Harness : IDisposable
     public IReadOnlyList<string> PersonalFields(string type, string path) =>
         _library.GetRequiredService<ITypeCatalog>().GetLatest(TypeId.FromTrusted(type), 1).Value.Events[EventPath.FromTrusted(path)].PersonalDataFields;
 
+    public ITypeCatalog Types => _library.GetRequiredService<ITypeCatalog>();
+
     public DeviceTypeDefinition TypeOf(DeviceId device) => _library.GetRequiredService<ITypeCatalog>().Get(Registry.GetDevice(device).Value.Type).Value;
 
     /// <summary>Puts a document in force, checked as a publish does; with an id, in the place of the version there is.</summary>
@@ -494,8 +496,16 @@ internal sealed class FakeStates(ITypeCatalog catalog, FakeRegistry registry) : 
         (_properties.TryGetValue(device.Value, out var known) ? known : _properties[device.Value] = [])[PropertyPath.FromTrusted(path)] =
             new PropertyState(PropertyPath.FromTrusted(path), value, Quality.Good, null, new DateTimeOffset(2026, 12, 24, 11, 0, 0, TimeSpan.Zero), null, 1, null);
 
+    /// <summary>Devices without a state yet.</summary>
+    public HashSet<Guid> Unknown { get; } = [];
+
     public Result<DeviceState> Get(Guid entityId)
     {
+        if (Unknown.Contains(entityId))
+        {
+            return Error.NotFound("state.not_found");
+        }
+
         var device = registry.GetDevice(DeviceId.From(entityId)).Value;
         catalog.Get(device.Type).IsSuccess.ShouldBeTrue();
         return new DeviceState(entityId, EntityKind.Device, device.Type, _properties.GetValueOrDefault(entityId) ?? [], new HealthState(Connectivity.Online, [], null, null, null),

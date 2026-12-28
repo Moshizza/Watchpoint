@@ -2,7 +2,7 @@ import { createApiClient, createAuthProvider, type AuthProvider } from '@watchpo
 import { configurationExtension } from '@watchpoint/configuration';
 import type { WatchpointDesktopBridge } from '@watchpoint/desktop/bridge';
 import { initI18n } from '@watchpoint/i18n';
-import { createLiveClient } from '@watchpoint/live';
+import { createSessionLive } from '@watchpoint/live';
 import {
   OperationApp,
   alarmsExtension,
@@ -88,13 +88,12 @@ export async function startDesktopUi(env: {
 
   const liveStatus = createLiveStatusFeed('disconnected');
   const sessionEvents = createSessionEvents();
-  const live = createLiveClient({
+  const { live } = createSessionLive({
     url: `${origin}/hub/v1?v=1`,
     auth,
     onStatus: (status) => liveStatus.set(status),
     onClosing: (reason) => sessionEvents.emit(reason),
   });
-  auth.subscribe((session) => void (session === undefined ? live.stop() : live.start()));
   // DSK §9: once signed in, the main window brings back the user's other windows and their places.
   const kind = bridge.windows.kind();
   let restoredFor: string | undefined;

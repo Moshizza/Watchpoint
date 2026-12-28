@@ -24,6 +24,16 @@ export interface SessionInfo {
   readonly clientKind: ClientDescriptor['kind'];
   /** Expiry of the current access token (epoch milliseconds). */
   readonly accessExpiresAt: number;
+  /** The session goes on from an earlier page or start of the application: nobody has just given a password here. */
+  readonly restored: boolean;
+  /** When the client locks its screen, as the node says with every new token (spec UIO §4.2). */
+  readonly idleLock?: IdleLockPolicy;
+}
+
+/** The person's idle time. Without a password at this site (external provider) a locked screen offers the sign-out only. */
+export interface IdleLockPolicy {
+  readonly seconds: number;
+  readonly password: boolean;
 }
 
 /** Outcome of a sign-in step: either a session or the next step the user must complete. */
@@ -57,8 +67,18 @@ export interface AuthProvider {
   ): Promise<{ result: SignInResult; recoveryCodes: readonly string[] }>;
   /** Completes a sign-in that answered `changePassword`. */
   changePassword(changeToken: string, newPassword: string): Promise<SignInResult>;
-  signOut(): Promise<void>;
+  /**
+   * The person of the session is at its locked screen: `totp` when the code of the second factor is still missing. The session goes on
+   * as it is; nothing but the screen is opened with it (spec IDN §10).
+   */
+  unlock(password: string, totp?: string): Promise<'unlocked' | 'totp'>;
+  /** Signs in with the one-time code an external provider's sign-in came back with (spec IDN §9). */
+  exchangeExternal(exchangeCode: string): Promise<SignInResult>;
+  /** `ended`: the node has ended the session already; only this client forgets it, and asks the node nothing. */
+  signOut(options?: { ended?: boolean }): Promise<void>;
   readonly session: SessionInfo | undefined;
+  /** Why the last refresh did not work; `undefined` after one that did, and when there was no session to go on with. */
+  readonly refreshError?: unknown;
   subscribe(listener: (session: SessionInfo | undefined) => void): () => void;
 }
 
@@ -69,6 +89,8 @@ export interface AuthProvider {
 export interface PlatformTokenStore {
   /** Web only: the value of the readable cookie; `undefined` when there is no session to go on with. */
   csrfToken?(): string | undefined;
+  /** Web only: runs a refresh while no other tab of the browser does; the tabs share the cookie. */
+  exclusive?<T>(run: () => Promise<T>): Promise<T>;
   loadRefreshToken(): Promise<string | undefined>;
   saveRefreshToken(token: string | undefined): Promise<void>;
 }
@@ -93,6 +115,7 @@ interface TokensBody {
   refreshToken: string | null;
   sessionId: string;
   user?: SessionUser | null;
+  idleLock?: IdleLockPolicy | null;
 }
 
 interface OutcomeBody {
@@ -107,6 +130,24 @@ const refreshMarginMs = 60_000;
 /** Another tab renewed the shared cookie at the same moment: the new one is there after its answer. */
 const otherTabMs = 250;
 const superseded = 'identity.refresh.superseded';
+/** A refresh without an answer for this long is given up: every request with an old token waits for it. */
+export const refreshLimitMs = 30_000;
+
+/**
+ * Only an answer of the node that says no ends the session (spec IDN §6.3). A node that is away, starts, has a fault or is asked
+ * too often did not look at it, and neither did the one that found another tab of the browser first: the session goes on, and
+ * the refresh is tried again later.
+ */
+function endsSession(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 408 &&
+    error.status !== 429 &&
+    error.code !== superseded
+  );
+}
 
 /** Creates the authentication provider: tokens live in memory only; single-flight refresh (spec UIC §6). */
 export function createAuthProvider(
@@ -122,6 +163,7 @@ export function createAuthProvider(
   let session: SessionInfo | undefined;
   let refreshing: Promise<boolean> | undefined;
   let restored = false;
+  let refreshError: unknown;
 
   const identity = () => ({
     clientKind: client.kind,
@@ -148,17 +190,20 @@ export function createAuthProvider(
     publish(undefined);
   };
 
-  const accept = async (tokens: TokensBody): Promise<SessionInfo> => {
+  const accept = async (tokens: TokensBody, restoredNow = false): Promise<SessionInfo> => {
     accessToken = tokens.accessToken;
     refreshToken = tokens.refreshToken ?? undefined;
     if (persists) {
       await store.saveRefreshToken(refreshToken);
     }
+    const idleLock = tokens.idleLock ?? session?.idleLock;
     const next: SessionInfo = {
       sessionId: tokens.sessionId,
       user: tokens.user ?? session?.user,
       clientKind: client.kind,
       accessExpiresAt: Date.parse(tokens.accessExpiresAt),
+      restored: restoredNow,
+      ...(idleLock === undefined ? {} : { idleLock }),
     };
     publish(next);
     return next;
@@ -177,11 +222,12 @@ export function createAuthProvider(
     }
   };
 
-  const requestRefresh = async (): Promise<TokensBody> => {
+  const requestRefresh = async (signal: AbortSignal): Promise<TokensBody> => {
     if (persists) {
       return (await api.request('POST', '/api/v1/auth/refresh', {
         body: { refreshToken, ...identity() },
         anonymous: true,
+        signal,
       })) as TokensBody;
     }
     const send = async () =>
@@ -189,6 +235,7 @@ export function createAuthProvider(
         body: identity(),
         headers: { 'X-Watchpoint-Csrf': store.csrfToken?.() ?? '' },
         anonymous: true,
+        signal,
       })) as TokensBody;
     try {
       return await send();
@@ -202,6 +249,7 @@ export function createAuthProvider(
   };
 
   const doRefresh = async (): Promise<boolean> => {
+    refreshError = undefined;
     if (!restored) {
       restored = true;
       if (persists && refreshToken === undefined) {
@@ -211,24 +259,28 @@ export function createAuthProvider(
     if (persists ? refreshToken === undefined : store.csrfToken?.() === undefined) {
       return false;
     }
+    const limit = new AbortController();
+    const timer = setTimeout(() => {
+      limit.abort();
+    }, refreshLimitMs);
     try {
-      await accept(await requestRefresh());
+      await accept(await requestRefresh(limit.signal), session?.restored ?? true);
       return true;
     } catch (error) {
-      // 5xx: the node cannot check the session now (e.g. database down, spec IDN §6.2). The session is not over: the
-      // access token still opens the operation side until it ends, and the refresh token works again afterwards.
-      // The same when other tabs of the browser were first twice in a row: the session goes on with their cookie.
-      if (error instanceof ApiError && (error.status >= 500 || error.code === superseded)) {
+      refreshError = error;
+      if (!endsSession(error)) {
         return false;
       }
       await clear();
       options.onUnauthorized?.();
       return false;
+    } finally {
+      clearTimeout(timer);
     }
   };
 
   const refresh = (): Promise<boolean> => {
-    refreshing ??= doRefresh().finally(() => {
+    refreshing ??= (store.exclusive?.(doRefresh) ?? doRefresh()).finally(() => {
       refreshing = undefined;
     });
     return refreshing;
@@ -296,9 +348,24 @@ export function createAuthProvider(
         })) as OutcomeBody,
       );
     },
-    async signOut() {
+    async unlock(password, totp) {
+      const answer = (await api.request('POST', '/api/v1/auth/unlock', { body: { password, totp: totp ?? null } })) as {
+        unlocked: boolean;
+      };
+      return answer.unlocked ? 'unlocked' : 'totp';
+    },
+    async exchangeExternal(exchangeCode) {
+      restored = true;
+      return outcome(
+        (await api.request('POST', '/api/v1/auth/oidc/exchange', {
+          body: { exchangeCode, ...identity(), ...named() },
+          anonymous: true,
+        })) as OutcomeBody,
+      );
+    },
+    async signOut(how) {
       try {
-        if (accessToken !== undefined) {
+        if (accessToken !== undefined && how?.ended !== true) {
           await api.request('POST', '/api/v1/auth/sign-out', {});
         }
       } finally {
@@ -307,6 +374,9 @@ export function createAuthProvider(
     },
     get session() {
       return session;
+    },
+    get refreshError() {
+      return refreshError;
     },
     subscribe(listener) {
       listeners.add(listener);

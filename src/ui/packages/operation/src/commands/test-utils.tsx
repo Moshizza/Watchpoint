@@ -74,6 +74,8 @@ const auth: AuthProvider = {
   beginMfaEnrolment: () => Promise.reject(new Error('not used')),
   completeMfaEnrolment: () => Promise.reject(new Error('not used')),
   changePassword: () => Promise.reject(new Error('not used')),
+  unlock: () => Promise.reject(new Error('not used')),
+  exchangeExternal: () => Promise.reject(new Error('not used')),
   signOut: () => Promise.resolve(),
   session: undefined,
   subscribe: () => () => undefined,

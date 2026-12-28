@@ -215,6 +215,7 @@ public interface IAuthenticationService
     Task<Result<StepUpProof>> StepUpAsync(SessionId session, StepUpRequest request, CancellationToken ct);
     Task<Result<WebAuthnCeremony>> BeginStepUpWebAuthnAsync(SessionId session, CancellationToken ct);
     Result ValidateStepUp(string stepUpToken, SessionId session);
+    Task<Result<UnlockOutcome>> UnlockAsync(SessionId session, UnlockRequest request /* Password, Totp? */, CancellationToken ct); // Unlocked | SecondFactorRequired
     // part 2 (T3.07): SignInDirectoryAsync (through SignInLocalAsync when user AuthSource=Directory), OIDC
 }
 public sealed record MfaVerification(string MfaToken, MfaMethod Method /* Totp | WebAuthn | Recovery */, ClientContext Client, string? Code = null, string? Assertion = null);
@@ -240,7 +241,7 @@ public abstract record SignInOutcome
 public sealed record TokenPair(string AccessToken, DateTimeOffset AccessExpiresAt, string RefreshToken, DateTimeOffset RefreshExpiresAt, SessionId Session);
 ```
 
-Sign-in algorithm:
+Sign-in algorithm (a web client the node does not let in, WEB §7, is refused after step 1, whatever the password; also at every refresh):
 
 1. Rate limit per remote IP (`Identity:SignInRatePerIp`, default 20 per minute) and per login
    (10 per minute) → `common.rate_limited`. The limiter's memory is bounded: logins longer than 64
@@ -345,6 +346,8 @@ Sign-in algorithm:
   rotates; the others are a reuse. In one process a per-token gate serialises them; between nodes
   `rotated_at` is an optimistic concurrency token (`UPDATE … WHERE rotated_at IS NULL`), a lost
   race is a reuse.
+- Every answer with tokens has `idleLock { seconds, password }`: when the client locks its screen (`SessionPolicy.IdleLock`), and whether the person has a password
+  at this site (local or directory account). The node does not enforce the lock; an open client goes on refreshing while nobody is there (UIO §4.2.1).
 - A refresh token never expires after the end of its session.
 - **Order of a refresh**: (1) the token is validated and claimed (reuse, expiry, session, binding);
   (2) the user and admission checks run; (3) the token is rotated only if they pass. A user who
@@ -353,6 +356,8 @@ Sign-in algorithm:
   refusal by an `ISessionAdmission` hook (maintenance, seats) is temporary: nothing is rotated or
   revoked and the same token works once the hook allows. Reuse is detected in step 1, before any
   hook is called.
+- **Clients**: only an answer that says no ends the session. Without an answer (also none within 30 s), or after 408, 429, 5xx or
+  `identity.refresh.superseded`, the client keeps the session and its stored token, and tries again (UIC §5, §6; T1.20f).
 - Binding: refresh requires the same `ClientInstanceId` and client kind as the session; a browser
   request (`BrowserOrigin`) can only refresh a Web session (`identity.refresh.invalid`, nothing
   rotated or revoked).
@@ -495,7 +500,7 @@ the creation fails (e.g. the password of the variable does not meet the policy) 
 | `POST /api/v1/auth/refresh` | refresh token (body; web: cookie, §6.3) | Body also takes `side?` (re-declared each refresh, same rules) → new pair, with `user` like every answer that gives tokens |
 | `POST /api/v1/auth/sign-out` | access token | Revokes the current session |
 | `POST /api/v1/auth/change-password` | access token or `changeToken` | `{ current?, new }` |
-| `GET /api/v1/auth/me` | access token | Current user, session, effective permissions summary (RGT, M3) |
+| `GET /api/v1/auth/me` | access token | Current user, session, `idleLock`, effective permissions summary (RGT, M3) |
 | `GET /api/v1/users`, `GET /api/v1/users/{id}` | `config.users.view` (M1: administrator) | User JSON (below); the detail adds `mfaEnrolled` and an `ETag` (T3.14) |
 | `POST /api/v1/users`, `PATCH /api/v1/users/{id}`, `DELETE /api/v1/users/{id}` | `config.users.edit` (M1: administrator) | Create: user JSON fields plus `login` and `displayName` (required), `password?`, `mustChangePassword?` → `201` with `Location` and `ETag`. PATCH (If-Match): a field left out keeps its value, `null` clears `email`, `phone`, `timeZone`, `validFrom`, `validUntil` (`UserClearFields`); `login` and unknown fields → field error `/<name>`; `timeZone` must be a known zone; `validUntil` after `validFrom`; `sessionPolicy` minimums 0 / 1 / 1 (T3.14). PATCH and DELETE of an administrator or break-glass account, and a PATCH of another user's `authSource`, `externalId` or `externalProvider`, need an administrator (U8, U9: `403 identity.user.admin_required`) |
 | `POST /api/v1/users/{id}/password` | `config.users.edit`, and an administrator for another user (U9) | Admin reset `{ password, mustChange }` (`mustChange` defaults to `true`; empty password → field `/password`) → `204`; a non-administrator → `403 identity.user.admin_required` |
@@ -507,6 +512,7 @@ the creation fails (e.g. the password of the variable does not meet the policy) 
 | `POST /api/v1/auth/mfa/enrol/totp`, `…/enrol/totp/confirm` | `enrolmentToken` | Enrolment when `next = "mfaEnrolment"` (§10); confirm → tokens + recovery codes |
 | `POST /api/v1/auth/mfa/totp/enroll`, `…/totp/confirm`, `…/recovery-codes`, `…/webauthn/register`, `…/webauthn/register/complete`, `DELETE …/webauthn/{id}` | access token | Self-service MFA (`IMfaService`) |
 | `POST /api/v1/users/{id}/mfa/reset` | `config.users.edit` (M1: administrator) | Administrator reset (audited) → `204`; unknown user `404` |
+| `POST /api/v1/auth/unlock` | access token | Body `{ password, totp? }`: the person of the session is at its locked screen (§10) → `{ unlocked, next: null \| "totp" }`; `identity.stepup.invalid`, `identity.signin.locked` |
 | `POST /api/v1/auth/step-up`, `…/step-up/webauthn/options` | access token | Step-up proof for critical commands (§10) |
 | `GET /api/v1/users/{id}/lockout` | `config.users.view` | Lockout state (`ILockoutManager`): `{ lockedUntil, recentFailures, lockCount24h }`, zeros and `null` when never failed |
 | `GET /api/v1/auth/oidc/providers` | anonymous | Enabled OIDC providers `[{ id, name }]` (sign-in buttons) |
@@ -622,7 +628,7 @@ Flow (authorization code + PKCE S256, `state` and `nonce`; API §7.2):
    from the CSPRNG (32 bytes, base64url); the state (10 min, single use, kept hashed in node memory, at most 10 000
    pending) holds the verifier, nonce, client context and redirect → `302` to the authorization endpoint (its own query
    is kept). `redirect` must be exactly: desktop `http://127.0.0.1:<1–65535>/callback` (RFC 8252 loopback, Electron main
-   process; not `localhost`, not `[::1]`), web `/auth/callback` (same origin as the node), mobile
+   process; not `localhost`, not `[::1]`), web `/app/web/auth/callback` (same origin as the node; a page of the web client), mobile
    `watchpoint://auth/callback`; API clients cannot use OIDC.
 2. `GET /api/v1/auth/oidc/callback?code=&state=` → the state is taken (gone even on failure); IdP `error` →
    `identity.oidc.provider_error`; the code is redeemed at the token endpoint (verifier, redirect URI, client id; 10 s,
@@ -687,7 +693,12 @@ Keycloak) — no SAML code in Watchpoint.
   bound to the session; `ValidateStepUp(token, session)` is passed with the command and fails
   (`identity.stepup.required`) for another session, after 5 min or once the session is revoked. A
   wrong password or factor is `identity.stepup.invalid` and counts for the lockout (a stolen session
-  gives no free guesses). Audited `identity.stepUp`.
+  gives no free guesses). Audited `identity.stepUp`. The password of a directory account is asked of its directory (§8); a directory that does not
+  answer is `identity.directory.unavailable` and no wrong password.
+- **Unlock of a locked screen** (UIO §4.2.1): `UnlockAsync(session, { password, totp? })`. The password as above, then the second factor when the person
+  needs one (§10): without `totp` the answer is `SecondFactorRequired`, only after the right password. It gives **no** token and no proof: it opens the
+  screen and nothing else, and adds no session. Wrong answers count as at the sign-in: the same lockout, the same rate per login. Audited
+  `identity.unlock` (success and failure).
 - **Reset**: `ResetAsync(user, ctx)` by an enabled administrator removes the TOTP secret (vault), the
   recovery codes and the WebAuthn credentials (audited `identity.mfaReset`, Sensitive; log 2741;
   notification to the user by e-mail when NOT exists). A non-administrator is refused
@@ -719,11 +730,11 @@ Keycloak) — no SAML code in Watchpoint.
 
 ## 12. Client kind binding and session admission (part 2, T3.08)
 
-- `ck` claim is set from the sign-in `clientKind`. A request made by a **browser** carries an
-  `Origin`; the API puts it in `ClientContext.BrowserOrigin`, and a browser can only be the Web
-  client: `clientKind` desktop, mobile or api with an origin → `identity.signin.client_not_allowed`,
-  and a browser cannot refresh a non-web session (`identity.refresh.invalid`). So the cookie path
-  (web refresh token, §6.3) never carries a desktop session.
+- `ck` claim is set from the sign-in `clientKind`. The API does not derive the kind from an `Origin` header: the
+  page of the desktop client comes from the node too, and its requests carry one (`ClientContext.BrowserOrigin` stays
+  empty). What holds: every request needs the access token, in the `Authorization` header or, for the live
+  hub, in its first request; a cookie proves nothing except at the refresh of a web session (§6.3), so the cookie path
+  never carries a desktop session; and no answer allows another origin to read it (WEB §7).
 - The desktop client additionally proves its kind with the **workstation certificate** (issued at
   enrolment by SEC CA, M3): sign-in requests with `clientKind=desktop` from a workstation-enrolled
   client present the certificate (mTLS on a dedicated endpoint `/api/v1/auth/desktop/sign-in`), which
@@ -818,6 +829,9 @@ public interface IWorkstationService
 | `identity.token.invalid` / `expired` / `revoked` | Unauthenticated | No detail; `invalid` also for a bad or used change token |
 | `identity.refresh.invalid` / `reused` | Unauthenticated | `reused` revokes the session |
 | `identity.refresh.superseded` | Conflict | Web client only: another tab renewed the session at most 10 s ago; nothing is revoked, the client comes again with the new cookie (§6.3) |
+| `identity.client_kind.disabled` | Forbidden | `Web:Enabled` is off (WEB §7) |
+| `identity.web.network_not_allowed` | Forbidden | Not from this network (`Web:AllowedNetworks`); the session stays |
+| `identity.web.sso_only` | Forbidden | The web client has no password sign-in here (`Web:SsoOnly`) |
 | `identity.csrf.invalid` | Forbidden | Web client only: the refresh does not prove that it comes from the page itself (§6.3) |
 | `identity.sessions.unconfirmed` | Unavailable | This node could not read the revoked sessions for 60 s (§6.2); only the operation side can be read |
 | `identity.user.not_found` | NotFound | |
@@ -886,7 +900,7 @@ the vault; JWT algorithm pinned; LDAP filter escaping (RFC 4515) and DN escaping
 
 Audit records (`IIdentityAuditSink`): `identity.signedIn`, `signInFailed` (known users only),
 `accountLocked`, `accountUnlocked`, `mfaEnrolled`, `mfaVerifyFailed`, `mfaReset`,
-`recoveryCodesRegenerated`, `stepUp`, `sessionRevoked`, `breakGlassUsed`, `breakGlassAccountChanged`,
+`recoveryCodesRegenerated`, `stepUp`, `unlock`, `sessionRevoked`, `breakGlassUsed`, `breakGlassAccountChanged`,
 `providerChanged` (Sensitive; `action` created / updated / deleted), `providerTested` (Sensitive; the servers, never the login). Sign-ins record `method` (e.g. `directory`,
 `oidc`, `mfa:totp`).
 System events (`ISystemEventSink`): `identity.accountLocked`, `identity.breakGlassUsed`.

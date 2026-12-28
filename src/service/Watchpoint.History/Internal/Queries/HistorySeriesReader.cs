@@ -75,7 +75,7 @@ internal sealed class HistorySeriesReader(
         }
 
         // One time limit for the whole request, however many queries it takes.
-        using var deadline = new CancellationTokenSource(settings.QueryTimeout, time);
+        using var deadline = new CancellationTokenSource(settings.TimeoutFor(user.ClientKind), time);
         using var both = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
         try
         {

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createAuthProvider, type ClientDescriptor, type PlatformTokenStore } from './auth.ts';
-import { ApiError } from './errors.ts';
+import { createAuthProvider, refreshLimitMs, type ClientDescriptor, type PlatformTokenStore } from './auth.ts';
+import { ApiError, NetworkError } from './errors.ts';
 
 const tokens = (n: number) => ({
   accessToken: `access-${n}`,
@@ -14,7 +14,7 @@ const tokens = (n: number) => ({
 function setup(kind: ClientDescriptor['kind'], answers: Record<string, unknown>, stored?: string) {
   const calls: { method: string; path: string; body: unknown }[] = [];
   const api = {
-    request: vi.fn((method: string, path: string, init?: { body?: unknown }) => {
+    request: vi.fn((method: string, path: string, init?: { body?: unknown; signal?: AbortSignal }) => {
       calls.push({ method, path, body: init?.body });
       const answer = answers[path];
       return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
@@ -69,6 +69,32 @@ describe('auth provider', () => {
     });
   });
 
+  it('UIC-U-083 the idle time comes with every token, a restored session is told from a new one, and the unlock leaves the session as it is', async () => {
+    const answers: Record<string, unknown> = {
+      '/api/v1/auth/refresh': { ...tokens(2), idleLock: { seconds: 900, password: true } },
+      '/api/v1/auth/sign-in': tokens(3),
+      '/api/v1/auth/unlock': { unlocked: false, next: 'totp' },
+    };
+    const { auth, calls } = setup('desktop', answers, 'refresh-stored');
+    await auth.refresh();
+    expect(auth.session).toMatchObject({ restored: true, idleLock: { seconds: 900, password: true } });
+    answers['/api/v1/auth/refresh'] = { ...tokens(2), idleLock: { seconds: 60, password: true } };
+    await auth.refresh();
+    expect(auth.session).toMatchObject({ restored: true, idleLock: { seconds: 60 } });
+
+    const before = auth.session;
+    expect(await auth.unlock('secret')).toBe('totp');
+    answers['/api/v1/auth/unlock'] = { unlocked: true, next: null };
+    expect(await auth.unlock('secret', '123456')).toBe('unlocked');
+    expect(calls.at(-1)?.body).toEqual({ password: 'secret', totp: '123456' });
+    expect(auth.session).toBe(before);
+
+    await auth.signIn('admin', 'secret');
+    expect(auth.session?.restored).toBe(false);
+    await auth.refresh();
+    expect(auth.session?.restored).toBe(false);
+  });
+
   it('UIC-U-076 the web client refreshes with its cookie: no token in the body, the value of the readable cookie in a header', async () => {
     vi.useFakeTimers();
     try {
@@ -114,6 +140,59 @@ describe('auth provider', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe('UIC-U-079 only an answer that says no ends the session', () => {
+    it.each([
+      ['no answer', new NetworkError('away')],
+      ['too many requests', new ApiError({ status: 429, code: 'common.rate_limited' })],
+      ['a time limit of something in between', new ApiError({ status: 408, code: 'common.internal' })],
+    ])('UIC-U-079 %s keeps it, and the stored token', async (_name, answer) => {
+      for (const kind of ['desktop', 'web'] as const) {
+        const answers: Record<string, unknown> = { '/api/v1/auth/refresh': tokens(1) };
+        const { auth, store } = setup(kind, answers, 'stored');
+        store.csrfToken = () => 'csrf';
+        await auth.refresh();
+        answers['/api/v1/auth/refresh'] = answer;
+        expect(await auth.refresh()).toBe(false);
+
+        expect(auth.session?.sessionId).toBe('session-1');
+        expect(store.saveRefreshToken).not.toHaveBeenCalledWith(undefined);
+        answers['/api/v1/auth/refresh'] = tokens(2);
+        expect(await auth.refresh()).toBe(true);
+      }
+    });
+
+    it('UIC-U-079 at the start the stored token stays for the next one', async () => {
+      const { auth, store } = setup('desktop', { '/api/v1/auth/refresh': new NetworkError('away') }, 'stored');
+      expect(await auth.refresh()).toBe(false);
+      expect(auth.session).toBeUndefined();
+      expect(store.saveRefreshToken).not.toHaveBeenCalled();
+    });
+
+    it('UIC-U-079 a node that takes the request and says nothing is not waited for without end', async () => {
+      vi.useFakeTimers();
+      try {
+        const { auth, api } = setup('desktop', { '/api/v1/auth/refresh': tokens(1) }, 'stored');
+        await auth.refresh();
+        let signal: AbortSignal | undefined;
+        api.request.mockImplementationOnce((_method: string, _path: string, init?: { signal?: AbortSignal }) => {
+          signal = init?.signal;
+          return new Promise((_resolve, reject) => {
+            signal?.addEventListener('abort', () => {
+              reject(new NetworkError('stopped'));
+            });
+          });
+        });
+        const waiting = auth.refresh();
+        await vi.advanceTimersByTimeAsync(refreshLimitMs);
+        expect(await waiting).toBe(false);
+        expect(signal?.aborted).toBe(true);
+        expect(auth.session?.sessionId).toBe('session-1');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   it('IDN-U-170 a node that cannot check the session now (5xx) does not sign the user out; a refusal does', async () => {

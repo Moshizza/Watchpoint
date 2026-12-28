@@ -1,3 +1,5 @@
+using Watchpoint.Identity.Contracts;
+
 namespace Watchpoint.History.Contracts;
 
 /// <summary>Settings of the history module (spec HIS §13, section <c>History</c>).</summary>
@@ -14,6 +16,9 @@ public sealed record HistorySettings
 
     /// <summary><c>History:QueryTimeout</c>: the statement timeout of queries.</summary>
     public TimeSpan QueryTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary><c>History:WebQueryTimeout</c>: the same for a request of the web client, never longer than <see cref="QueryTimeout"/>.</summary>
+    public TimeSpan WebQueryTimeout { get; init; } = TimeSpan.FromSeconds(15);
 
     /// <summary>Gets how long a batch waits for more records before it is written (1 s).</summary>
     public TimeSpan MaxWait { get; init; } = TimeSpan.FromSeconds(1);
@@ -68,4 +73,9 @@ public sealed record HistorySettings
 
     /// <summary>Gets how often the fallback aggregate jobs tick without TimescaleDB (spec HIS §10: 15 min for the hourly aggregates); shortened in tests.</summary>
     public TimeSpan AggregateRefreshInterval { get; init; } = TimeSpan.FromMinutes(15);
+
+    /// <summary>The statement timeout for who asks; background work has nobody and gets <see cref="QueryTimeout"/>.</summary>
+    /// <param name="client">The kind of the session that asks (from its token, never from the request).</param>
+    /// <returns>The timeout.</returns>
+    internal TimeSpan TimeoutFor(ClientKind? client) => client == ClientKind.Web && WebQueryTimeout < QueryTimeout ? WebQueryTimeout : QueryTimeout;
 }
