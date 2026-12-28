@@ -270,6 +270,58 @@ importers:
         specifier: 5.1.0
         version: 5.1.0(@types/node@24.19.2)(happy-dom@21.0.4)(msw@3.0.4(@types/node@24.19.2)(typescript@6.0.3)(vite@8.3.7(@types/node@24.19.2)(jiti@2.7.0)))(vite@8.3.7(@types/node@24.19.2)(jiti@2.7.0))
 
+  src/ui/apps/web:
+    dependencies:
+      '@watchpoint/api-client':
+        specifier: workspace:*
+        version: link:../../packages/api-client
+      '@watchpoint/i18n':
+        specifier: workspace:*
+        version: link:../../packages/i18n
+      '@watchpoint/live':
+        specifier: workspace:*
+        version: link:../../packages/live
+      '@watchpoint/operation':
+        specifier: workspace:*
+        version: link:../../packages/operation
+      '@watchpoint/ui':
+        specifier: workspace:*
+        version: link:../../packages/ui
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: 19.3.1
+        version: 19.3.1(react@19.3.1)
+    devDependencies:
+      '@tailwindcss/vite':
+        specifier: 4.3.5
+        version: 4.3.5(vite@8.3.7(@types/node@24.19.2)(jiti@2.7.0))
+      '@testing-library/react':
+        specifier: 16.3.3
+        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@types/react':
+        specifier: 19.3.0
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: 19.3.0
+        version: 19.3.0(@types/react@19.3.0)
+      '@vitejs/plugin-react':
+        specifier: 6.3.1
+        version: 6.3.1(vite@8.3.7(@types/node@24.19.2)(jiti@2.7.0))
+      happy-dom:
+        specifier: 21.0.4
+        version: 21.0.4
+      tailwindcss:
+        specifier: 4.3.5
+        version: 4.3.5
+      vite:
+        specifier: 8.3.7
+        version: 8.3.7(@types/node@24.19.2)(jiti@2.7.0)
+      vitest:
+        specifier: 5.1.0
+        version: 5.1.0(@types/node@24.19.2)(happy-dom@21.0.4)(msw@3.0.4(@types/node@24.19.2)(typescript@6.0.3)(vite@8.3.7(@types/node@24.19.2)(jiti@2.7.0)))(vite@8.3.7(@types/node@24.19.2)(jiti@2.7.0))
+
   src/ui/packages/api-client:
     dependencies:
       '@tanstack/react-query':

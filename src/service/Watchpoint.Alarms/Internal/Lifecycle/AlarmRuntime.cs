@@ -28,6 +28,7 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
 
     private readonly ConcurrentDictionary<int, AlarmLifecycle> _partitions = new();
     private readonly TimeProvider _time = time ?? TimeProvider.System;
+    private readonly UnseenAlarms _unseen = new();
     private RaisedAlarms? _raised;
 
     /// <summary>
@@ -68,6 +69,9 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
         }
 
         lifecycle.TakeChanges();
+        var before = Partition(partition);
+        _unseen.Changing(partition, system: false, before);
+        _unseen.Changing(partition, system: true, before);
         _partitions[partition] = lifecycle;
     }
 
@@ -117,6 +121,7 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
             Transitioned?.Invoke(transitions[i]);
             if (transitions[i].Kind == "alarm.raised")
             {
+                _unseen.Announced(transitions[i].Alarm);
                 RaisedOnce.Raised(transitions[i].Alarm);
             }
 
@@ -201,12 +206,29 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
     /// <summary>The recovery of one or more partitions is complete.</summary>
     public void OnRecovered() => Recovered?.Invoke();
 
+    /// <summary>The alarms of devices of a partition are complete: at the start, or after a takeover. Those this node first sees now are announced.</summary>
+    /// <param name="partition">The partition.</param>
+    public void Complete(int partition) => Announce(_unseen.Complete(partition, Partition(partition).All));
+
+    /// <summary>The same for the system alarms.</summary>
+    /// <param name="partitions">The partitions this node gained.</param>
+    public void CompleteSystem(IReadOnlyCollection<int> partitions) => Announce(_unseen.CompleteSystem(partitions, p => Partition(p).All));
+
+    private void Announce(IReadOnlyList<Alarm> alarms)
+    {
+        foreach (var alarm in alarms)
+        {
+            RaisedOnce.Logged(alarm);
+        }
+    }
+
     /// <summary>Sets an alarm to the state a replayed record says it had.</summary>
     /// <param name="partition">The partition.</param>
     /// <param name="record">The record.</param>
     public void Replay(int partition, LogRecord record)
     {
         var body = record.BodyAs<History.Contracts.AlarmTransitionBody>(registry);
+        _unseen.Changing(partition, body.SourceId is null, Partition(partition));
         Partition(partition).Unlogged.TryTake(record.Envelope.Id, out _);
         Partition(partition).Replay(body, Rule(AlarmRuleId.From(body.RuleId)), record.Envelope.Kind, record.Envelope.Ts);
         Shown.Applied(record.Envelope.Id);
@@ -237,6 +259,7 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
         Transitioned?.Invoke(new AlarmTransition(record.Envelope.Kind, alarm, AlarmActor.System, record.Envelope.Ts));
         if (record.Envelope.Kind == "alarm.raised")
         {
+            _unseen.Announced(alarm);
             RaisedOnce.Logged(alarm);
         }
 

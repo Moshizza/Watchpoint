@@ -212,7 +212,12 @@ public sealed class JoinTests : IDisposable
             return answer.Error;
         }
 
-        (await RefusedAsync(r => r with { Version = "1.3.0.0" })).Code.Value.ShouldBe(ClusterErrors.VersionIncompatibleCode);
+        foreach (var version in new[] { "1.2.0.0", "1.6.0.0", "2.4.0.0", "new" })
+        {
+            (await RefusedAsync(r => r with { Version = version })).Code.Value.ShouldBe(ClusterErrors.VersionIncompatibleCode);
+        }
+
+        (await RefusedAsync(r => r with { Version = "1.5.0.0", Roles = ["king"] })).Code.Value.ShouldBe(CommonErrorCodes.ValidationFailed.Value);
         (await RefusedAsync(r => r with { Name = "a\nb" })).Code.Value.ShouldBe(CommonErrorCodes.ValidationFailed.Value);
         (await RefusedAsync(r => r with { Roles = ["king"] })).Code.Value.ShouldBe(CommonErrorCodes.ValidationFailed.Value);
         (await RefusedAsync(r => r with { DnsNames = ["not a name"] })).Code.Value.ShouldBe(CommonErrorCodes.ValidationFailed.Value);

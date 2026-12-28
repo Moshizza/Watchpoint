@@ -25,9 +25,11 @@ bundle analysis test WEB-U-001).
 
 ```
 src/ui/apps/web/
-├── index.html, vite.config.ts (manualChunks per route, no config packages), public/ (icons, manifest.webmanifest)
+├── index.html, vite.config.ts (one chunk), operationOnly.ts (no config packages in the bundle), public/ (icon, manifest.webmanifest)
 └── src/
-    ├── main.tsx                 bootstraps OperationApp with WebPlatform
+    ├── main.tsx, bootstrap.tsx  OperationApp with WebPlatform, browser history under /app/web
+    ├── extensions.ts            operation screens of this client (video joins with T6.06)
+    ├── askWhileDown.ts          asks the node why the live stream is down
     ├── platform/WebPlatform.ts  OperationPlatform implementation (§4)
     ├── auth/CookieTokenStore.ts refresh via HttpOnly cookie, access token in memory
     ├── notifications/BrowserNotifications.ts, SoundUnlock.ts
@@ -47,6 +49,18 @@ src/ui/apps/web/
 | `showOsNotification` | Notifications API after explicit user opt-in (button in user menu; never prompted automatically); click focuses the tab and navigates to the route |
 | `playSound` | Web Audio; sounds are **unlocked** by the first user gesture after sign-in (banner "Click to enable alarm sounds" until unlocked); visibility-hidden tabs keep playing |
 | `storage` | `localStorage` namespaced per user id (preferences only, never tokens) |
+
+**Tabs.** The tabs of a browser share the cookie, so they are one client: the same `clientInstanceId` (`localStorage`), and one
+refresh at a time (`navigator.locks`). The browser gives the lock back when a tab dies; without the API, or after 5 s, a tab
+refreshes all the same and the node sorts it out (IDN §6.3). When another person signed in in another tab, the page loads again.
+
+**External providers** (IDN §9): a button for each on the sign-in page; the sign-in comes back to `/app/web/auth/callback`.
+
+**When the node ends it**: `signedInElsewhere` → sign-in page with one sentence. `networkNotAllowed`, or the same code on any
+request → one sentence and *Try again*, which goes on with the session. It stays while the network is refused, and says so when the node
+does not answer; when there is no session any more, also after a reload, the sign-in form is there. A lost live stream does not say why, so the page asks
+the node every 10 s while it is down. A tab beyond the four live connections of a session (API §8.7) says that it has no
+connection and tries every 5 s.
 
 The service side of the session is IDN §6.3 (cookies, rotation, CSRF check, tabs, sign-out). The
 cookies need `https`; browsers make an exception for `localhost` (development).

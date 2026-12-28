@@ -262,6 +262,91 @@ public sealed class RecoveryReplayTests : AlarmRig
         owner.Popups.ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ALM_U_278_An_alarm_a_node_first_sees_when_it_takes_the_partition_over_gives_one_popup(bool stored)
+    {
+        Rule(ForcedUntilClosed);
+        var owner = new Node(this);
+        var other = new Node(this);
+        other.Recover(null, 500);
+        other.Follow();
+        owner.Input(Forced(1));
+        var snapshot = stored ? owner.Snapshot() : (((List<StateItem>, List<StateItem>, long)?)null);
+
+        // The owner dies before the other node has read the record.
+        void TakeOver()
+        {
+            if (stored)
+            {
+                other.Recover(snapshot, 500);
+            }
+            else
+            {
+                other.Regain(500);
+            }
+        }
+
+        TakeOver();
+        other.Popups.ShouldBe([other.Open.Single().Id]);
+        other.Announced.ShouldBeEmpty("the lists are read again");
+
+        TakeOver();
+        other.Input(Forced(2));
+        other.Open.Single().Count.ShouldBe(2);
+        other.Popups.Count.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData("acknowledged")]
+    [InlineData("ended")]
+    [InlineData("shelved")]
+    [InlineData("followed")]
+    [InlineData("start")]
+    public void ALM_U_279_A_takeover_gives_no_popup_for_what_is_over_or_known_and_a_start_gives_none(string what)
+    {
+        Rule(ForcedUntilClosed);
+        var owner = new Node(this);
+        var other = new Node(this);
+        if (what != "start")
+        {
+            other.Recover(null, 500);
+        }
+
+        owner.Input(Forced(1));
+        var id = owner.Open.Single().Id;
+        if (what == "followed")
+        {
+            other.Follow();
+            other.Popups.ShouldBe([id]);
+            other.Popups.Clear();
+        }
+
+        // Nothing of this is read before the takeover.
+        switch (what)
+        {
+            case "acknowledged":
+                owner.Operator(l => l.Acknowledge(id, _op, _t0.AddSeconds(2)).Value);
+                break;
+            case "ended":
+                owner.Input(Event("doorPosition.closedAgain", 2));
+                break;
+            case "shelved":
+                owner.Operator(l => l.Shelve(id, _op, TimeSpan.FromMinutes(30), "works", _t0.AddSeconds(2)).Value);
+                break;
+            default:
+                owner.Input(Forced(2));
+                break;
+        }
+
+        other.Regain(500);
+        other.Open.Single().State.ShouldBe(owner.Open.Single().State);
+        other.Popups.ShouldBeEmpty();
+        other.Recover(owner.Snapshot(), 500);
+        other.Popups.ShouldBeEmpty();
+    }
+
     [Fact]
     public void ALM_U_199_A_popup_does_not_wait_longer_than_two_seconds_for_the_log_and_comes_once()
     {

@@ -12,6 +12,8 @@ export interface ApiClientOptions {
   language: () => string;
   /** Called after a refresh failed or a retried request was refused again. */
   onUnauthorized?: () => void;
+  /** Called with each refusal (403) before the caller gets it: some are about the whole client, not the request. */
+  onForbidden?: (error: ApiError) => void;
   /** Transport (tests); defaults to the global `fetch`. */
   fetch?: (request: Request) => Promise<Response>;
   /** Operations (`METHOD /path/{template}`) that get an `Idempotency-Key`; defaults to the generated list. */
@@ -141,7 +143,11 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       }
     }
     if (!response.ok) {
-      throw await apiErrorFromResponse(response);
+      const error = await apiErrorFromResponse(response);
+      if (response.status === 403) {
+        options.onForbidden?.(error);
+      }
+      throw error;
     }
     return response;
   };
@@ -285,7 +291,8 @@ export function createApiWithAuth(options: ApiWithAuthOptions): { api: ApiClient
     beginMfaEnrolment: (token) => requireAuth(holder).beginMfaEnrolment(token),
     completeMfaEnrolment: (token, code) => requireAuth(holder).completeMfaEnrolment(token, code),
     changePassword: (token, password) => requireAuth(holder).changePassword(token, password),
-    signOut: () => requireAuth(holder).signOut(),
+    exchangeExternal: (code) => requireAuth(holder).exchangeExternal(code),
+    signOut: (how) => requireAuth(holder).signOut(how),
     get session() {
       return holder.auth?.session;
     },
