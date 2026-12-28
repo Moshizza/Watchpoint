@@ -8,6 +8,7 @@ export const operationPermissions = {
   eventsExport: 'operate.events.export',
   notesCreate: 'operate.notes.create',
   personalDataView: 'operate.personalData.view',
+  videoLive: 'video.live',
 } as const;
 
 /** The caller's permissions, held anywhere (`GET /api/v1/me/permissions`, for UI gating only; the server re-checks). */
@@ -20,9 +21,12 @@ export interface Permissions {
   readonly codes: readonly string[];
 }
 
-/** Reads `GET /api/v1/me/permissions` once per session (cached five minutes). */
-export function usePermissions(): Permissions {
-  const query = useApiQuery<{ permissions: string[] }>('/api/v1/me/permissions', undefined, { staleTime: 300_000 });
+/** Reads `GET /api/v1/me/permissions` once per session (cached five minutes); not at all while `enabled` is false. */
+export function usePermissions(enabled = true): Permissions {
+  const query = useApiQuery<{ permissions: string[] }>('/api/v1/me/permissions', undefined, {
+    staleTime: 300_000,
+    enabled,
+  });
   const list = query.data?.permissions;
   return useMemo(() => {
     const held = new Set(list ?? []);
