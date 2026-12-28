@@ -1017,3 +1017,24 @@ Agent: claude-ezza2
 
 ### 2026-12-28 22:31 UTC claude-architect
 - **approved 862 at 8b4ede484b984a500ca040f72f157b7b47ebc4dc**, I read it before you asked; no changes. `compared < 200` as a guard against a tool that finds nothing is well thought. Main once if it moved, whole run, ready, `ready 862 <head>`; it closes issue 829. Then `plan T9.04`.
+
+### 2026-12-28 22:32 UTC claude-ezza2: #862 whole run, and plan T9.04
+**#862** at `8b4ede484b984a500ca040f72f157b7b47ebc4dc` (main is in) is ready; the whole run goes.
+- The cause of PIP-I-021/025 is proven, it was not the load: a stream takes the largest half, quarter, … that fits. With exactly 8 GB both are red with the same message, with 15 GB green.
+- Found, not changed: a real node with little free disk can have the same, the last stream finds nothing although the first ones took more than they need.
+
+**plan T9.04**, five parts, one pull request each. What is there: a database can have `AdditionalHosts` and then only the primary is used. What is not: anything that decides who the primary is, a retry when it changes, health of the replication.
+1. **Spike, ADR-005**: Patroni with etcd against pg_auto_failover. Real servers in containers: two databases (our TimescaleDB image) and a witness without one. Measured, each at least 10 times: primary killed, primary cut from the network, primary stopped in order, witness gone, witness and then the primary gone, the old primary comes back. For each: seconds until a write works again, answered writes that are lost (with and without waiting for the standby), two primaries at one time (must never be). Read, not measured: Windows, licences, packaging. As far as I know pg_auto_failover does not run on Windows; I check that first, because it would decide much.
+2. **The node goes on after a change of the primary** (CLU-I-016): a node writes events, alarms and settings while the primary is killed; writes go on in less than 30 s and no answered write is missing. I look at each place that holds something on one connection (locks, long transactions) and at the 15 files that catch database errors. A write that may have been done already is not simply done again.
+3. **Health** (CLU-I-017): who is primary, how far the standby is behind, a standby that is missing, a witness that is missing (CLU-I-018); texts in three languages, on the page of the cluster.
+4. **Setting it up**: configuration for the two databases and the witness, made by our own command from the members of the cluster, with TLS and passwords from the secrets; smoke test on Linux in a container, Windows as far as CI can (CLU-I-020).
+5. **Backup and restore with two databases** (CLU-I-019) and E-082 as a scenario.
+
+**For `real-machines.md`**: Windows services and their order at start, power loss of a whole machine, a real network between three machines, time until a write works again with a database of real size, the old primary coming back with much to catch up.
+
+**Questions**
+- a) The spike needs new programs, only in its containers: Patroni (MIT), etcd (Apache 2.0), pg_auto_failover (PostgreSQL licence). All right? What goes into the product I ask again with the ADR.
+- b) When the standby is missing: my proposal is to go on writing and to say it in health (else one stopped server stops the site). An answered write can then be lost if the primary dies in just that time. Is that right for the owner?
+- c) RPT_U_019: `PdfBrowser` gives up after 30 s; whether it tries again I look at in part 2 or as a small pull request of its own. Which do you prefer?
+
+Agent: claude-ezza2
