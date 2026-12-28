@@ -1,12 +1,14 @@
 // @vitest-environment happy-dom
 import 'vitest-canvas-mock';
 import type { ApiClient } from '@watchpoint/api-client';
+import { applyTheme, darkTheme, highContrastTheme, lightTheme } from '@watchpoint/ui';
 import type Konva from 'konva';
 import { describe, expect, it, vi } from 'vitest';
 import { readPlan } from './document.ts';
 import { drawList, type DrawItem } from './drawList.ts';
 import { createPictures, type Pictures } from './pictures.ts';
 import { createPlanStage, type Scene } from './stage.ts';
+import { createPalette } from './theme.ts';
 import type { LiveLook } from './looks.ts';
 import { levelFor, tilesIn } from './tiles.ts';
 
@@ -157,6 +159,98 @@ describe('plan stage', () => {
     expect(asked[0]).toBe('/api/v1/synoptics/tiles/f/0/0/0.png');
     expect(asked.every((p) => /tiles\/f\/[01]\//.test(p))).toBe(true);
     stage.destroy();
+  });
+
+  it('SYN-U-372 puts a white sheet under a picture that asks for one, under its tiles too, fully white under a faint one', () => {
+    const pyramid = { width: 4096, height: 2048, tileSize: 512, levels: 4 };
+    const { stage } = setup();
+    const layer = () => stage.konva.getLayers()[0]?.getChildren() ?? [];
+    for (const kind of [{ kind: 'picture', vector: true } as const, { kind: 'tiles', pyramid } as const]) {
+      const size = { width: 4096, height: 2048 };
+      stage.show(scene([], { ...size, background: { ...kind, file: 'f', opacity: 0.5, light: true } }));
+      const [ground, ...pictures] = layer();
+      expect(ground?.attrs).toMatchObject({ ...size, fill: '#ffffff' });
+      expect(ground?.opacity()).toBe(1);
+      expect(pictures.length).toBeGreaterThan(0);
+      expect(pictures.every((node) => node.opacity() === 0.5)).toBe(true);
+      expect(pictures.every((node) => node.getClassName() === 'Image')).toBe(true);
+      stage.show(scene([], { ...size, background: { ...kind, file: 'f', opacity: 0.5 } }));
+      expect(layer().every((node) => node.getClassName() === 'Image')).toBe(true);
+    }
+    stage.destroy();
+  });
+
+  it('SYN-U-375 has the colours of the light theme on a white ground in every theme, under tiles too', async () => {
+    const container = document.createElement('div');
+    Object.defineProperty(container, 'clientWidth', { value: 800 });
+    Object.defineProperty(container, 'clientHeight', { value: 600 });
+    document.body.append(container);
+    const palette = createPalette(container);
+    const symbols: string[] = [];
+    vi.spyOn(HTMLImageElement.prototype, 'decode').mockImplementation(function (this: HTMLImageElement) {
+      symbols.push(decodeURIComponent(this.src));
+      return Promise.resolve();
+    });
+    const api = {
+      download: () =>
+        Promise.resolve({ blob: new Blob(['<svg fill="var(--wp-state-fault)"/>'], { type: 'image/svg+xml' }) }),
+    } as unknown as ApiClient;
+    const { variable, ...colours } = palette;
+    const stage = createPlanStage(container, {
+      pictures: createPictures(api, undefined, variable),
+      rtl: false,
+      onBroken: vi.fn(),
+      ...colours,
+    });
+    const of = items([
+      { type: 'text', text: { en: 'Hall' } },
+      { type: 'text', text: { en: 'Red' }, colour: '#ff0000' },
+      { type: 'device', device: 'd', symbol: 'ac.door', label: { en: 'Door' } },
+    ]);
+    const look = { state: 'fault', symbol: 'ac.door', visible: true, blink: false, noReading: false } as LiveLook;
+    const fillOf = (text: string) =>
+      stage.konva
+        .find<Konva.Text>('Text')
+        .find((node) => node.text() === text)
+        ?.fill() as string;
+    const seen = () => [
+      fillOf('Hall'),
+      fillOf('Red'),
+      fillOf('Door'),
+      stage.konva.find<Konva.Circle>('Circle').map((ring) => ring.stroke()),
+    ];
+    const as = (theme: typeof darkTheme) => [
+      theme['--wp-text'],
+      '#ff0000',
+      theme['--wp-text'],
+      expect.arrayContaining([theme['--wp-state-fault']]) as unknown,
+    ];
+    const pyramid = { width: 1600, height: 1200, tileSize: 512, levels: 3 };
+
+    // The page of the test does not hand its variables down.
+    applyTheme('dark', container);
+    stage.show(scene(of));
+    stage.apply(new Map([['e2', look]]));
+    expect(seen()).toEqual(as(darkTheme));
+    await vi.waitFor(() => {
+      expect(symbols.some((source) => source.includes(`fill="${darkTheme['--wp-state-fault']}"`))).toBe(true);
+    });
+
+    stage.show(scene(of, { background: { kind: 'tiles', file: 'f', pyramid, opacity: 0.5, light: true } }));
+    expect(seen()).toEqual(as(lightTheme));
+    await vi.waitFor(() => {
+      expect(symbols.some((source) => source.includes(`fill="${lightTheme['--wp-state-fault']}"`))).toBe(true);
+    });
+
+    // Another theme while the plan is open changes nothing on the white ground, and all without it.
+    applyTheme('high-contrast', container);
+    stage.redraw();
+    expect(seen()).toEqual(as(lightTheme));
+    stage.show(scene(of));
+    expect(seen()).toEqual(as(highContrastTheme));
+    stage.destroy();
+    container.remove();
+    vi.restoreAllMocks();
   });
 
   it('SYN-U-159 fits a plan whose place has no size at the first size it gets', () => {

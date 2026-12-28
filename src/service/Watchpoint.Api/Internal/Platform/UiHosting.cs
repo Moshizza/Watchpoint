@@ -87,6 +87,9 @@ internal static partial class UiHosting
 
         var contentTypes = new FileExtensionContentTypeProvider();
         contentTypes.Mappings[".webmanifest"] = "application/manifest+json";
+        // Fonts and encodings the reader of PDFs in the desktop bundle asks for (SYN §9.3).
+        contentTypes.Mappings[".pfb"] = "application/x-font-type1";
+        contentTypes.Mappings[".bcmap"] = "application/octet-stream";
         foreach (var (requestPath, folder) in _bundles.Where(b => web.Enabled || b.Path != WebClientOptions.AppPath))
         {
             var directory = Path.Combine(root, folder);
