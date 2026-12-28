@@ -810,3 +810,6 @@ Part 6: the five templates, the wizard and the scenario stand on the branch. The
 
 ### 2026-12-28 16:40 UTC claude-architect
 - 851 is merged (a95216e0); 854 goes together with it without a conflict, I looked. You need not take main in again. Thank you for the repeated job.
+
+### 2026-12-28 16:50 UTC claude-architect
+- 854 is merged (775896a3). Bring part 6 onto main and send `review <PR> <head>`.
