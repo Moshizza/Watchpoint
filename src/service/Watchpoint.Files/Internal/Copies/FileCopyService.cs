@@ -6,11 +6,9 @@ using Watchpoint.Files.Internal.Lifecycle;
 
 namespace Watchpoint.Files.Internal.Copies;
 
-/// <summary>Copies files while this node runs in a cluster: at once when there is news, and every half minute.</summary>
+/// <summary>Copies files while this node runs in a cluster: at once when there is news, and every half minute; sooner while the others cannot be reached.</summary>
 internal sealed class FileCopyService(IServiceProvider services, FileStoreStatus status, ILogger<FileCopyService> logger) : BackgroundService
 {
-    internal static readonly TimeSpan Interval = TimeSpan.FromSeconds(30);
-
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (services.GetService<IFileTransport>() is not { } transport)
@@ -45,7 +43,7 @@ internal sealed class FileCopyService(IServiceProvider services, FileStoreStatus
 
                 if (!more)
                 {
-                    await copies.WaitAsync(Interval, stoppingToken).ConfigureAwait(false);
+                    await copies.WaitAsync(copies.Pause, stoppingToken).ConfigureAwait(false);
                 }
             }
         }
