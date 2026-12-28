@@ -80,12 +80,12 @@ Common fields: `id` (string, unique), `type`, `layer`, `x`, `y`, `rotation`, `sc
 |---|---|
 | `device` | `device` (DeviceId), `symbol` (symbol id or null = type default), `size`, `showLabel`, `badges` (`alarms`, `maintenance`, `quality`), `appearance` overrides, `onClick` (`panel` default / `page` / `video`) |
 | `zone` | `points` (polygon), `location` (LocationId) or `devices` (list) for the aggregated state; fill opacity; `onClick` (`navigate` to the location's synoptic, `panel`) |
-| `cameraCone` | `device` (camera); geometry from REG (azimuth, fov, range) unless overridden; click → live video |
+| `cameraCone` | `device` (camera), `azimuth` (degrees, 0 is up on the plan, clockwise; without one it points to the right), `fov` (90), `range` (100, in units of the plan), turned with the element. The viewer draws what is written: the geometry of the registry is put in by the editor (T6.03d3). A click for live video comes with the video tiles |
 | `link` | `target`: `{ synoptic }`, `{ location }`, `{ workspace }`, `{ url }` (allow-listed); shape/icon/text |
 | `commandButton` | `device` or `group` (device selector), `command`, `arguments` (fixed), `confirm` text override; rights and confirmations follow CMD |
 | `automationButton` | `automation` (M8), `parameters` |
 | `value` | `device`, `property`, `format` (decimals, unit display), `prefix/suffix` |
-| `gauge` / `bar` / `sparkline` | `device`, `property`, `min`, `max`, thresholds; sparkline window (≤ 24 h, HIS series) |
+| `gauge` / `bar` / `sparkline` | `device`, `property`, `min` (0), `max` (100), `thresholds` (`value`, `colour`); sparkline window (≤ 24 h, HIS series). A gauge and a bar are filled as far as the reading is between the two, in the colour of the highest limit it has reached; beyond them full or empty, with the true number. Without a current reading, or for one that is no number, nothing is filled |
 | `widget` | `widget`: `alarmList` (filter), `eventList` (filter), `videoTile` (camera), `stateCounters` (scope), `chart` (series), `clock`, `text` (Markdown), `image`, `webPage` (allow-listed URL, sandboxed iframe) |
 | `shape` | `shape`: `line`, `polyline`, `rect`, `ellipse`, `polygon`, `arrow`; stroke, fill |
 | `text` | localized text, font size, weight, alignment (logical start/end) |
