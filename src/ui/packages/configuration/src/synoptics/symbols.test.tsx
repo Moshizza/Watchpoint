@@ -149,7 +149,9 @@ describe('symbols and icons', () => {
     const keep = dialog().getByLabelText('Keep it as a symbol of the site, for every plan');
     fireEvent.click(keep);
     // It is no library for ever, which is said where it is chosen.
-    expect(document.getElementById(keep.getAttribute('aria-describedby') ?? '')?.textContent).toMatch(/as long as a plan/);
+    expect(document.getElementById(keep.getAttribute('aria-describedby') ?? '')?.textContent).toMatch(
+      /as long as a plan/,
+    );
     // A symbol is smaller than a picture of a plan may be, and no photograph.
     fireEvent.change(field, { target: { files: [new File(['x'], 'photo.jpg', { type: 'image/jpeg' })] } });
     expect(dialog().getByRole('alert').textContent).toMatch(/at most 1 MB/);
