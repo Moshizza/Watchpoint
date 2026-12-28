@@ -127,4 +127,20 @@ test('SYN-E-003 a plan is changed, published and seen', async () => {
   await publishDraft(page, 'The door has moved');
   await expect.poll(async () => (await placeOf(viewer.page, element))?.x).toBe(300);
   expect((await placeOf(viewer.page, element))?.y).toBe(250);
+
+  // A plan that was made in a draft and never published: deleting it takes it out of the draft, and nothing is left to publish.
+  await newDraft(page, 'Only tried');
+  await openSection(page, 'Plans');
+  await page.getByRole('button', { name: 'New plan' }).click();
+  const dialog = page.getByTestId('plan-dialog');
+  await dialog.getByLabel('Name in English').fill('Cellar');
+  await dialog.getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByRole('heading', { name: 'Cellar' })).toBeVisible();
+  await expect(page.getByTestId('draft-bar')).toContainText('1 change');
+  await openSection(page, 'Plans');
+  await page.getByRole('button', { name: /^Delete .?Cellar/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByRole('link', { name: /Cellar/ })).toHaveCount(0);
+  await expect(page.getByTestId('draft-bar')).toContainText('No changes');
+  await expect(page.getByRole('link', { name: 'E2E plan' })).toBeVisible();
 });
