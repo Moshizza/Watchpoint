@@ -387,6 +387,7 @@ async function start(): Promise<void> {
           ...(workstationId === undefined ? {} : { workstationId }),
           ...(workstationName === undefined ? {} : { workstationName }),
           tokensPersistent: vault.persistent,
+          kiosk: kiosk !== undefined,
         };
       },
       workstation: {

@@ -63,7 +63,7 @@ export async function startDesktopUi(env: {
   const { bridge, origin } = env;
   const info = await bridge.getInfo();
   const culture = cultureOf(env.language);
-  const platform = createDesktopPlatform({ bridge, origin, storage: env.storage });
+  const platform = createDesktopPlatform({ bridge, origin, storage: env.storage, kiosk: info.kiosk });
   const holder: { auth?: AuthProvider } = {};
   const api = createApiClient({
     baseUrl: origin,

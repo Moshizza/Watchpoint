@@ -8,6 +8,7 @@ import { useDeviceNames } from '../shared/queries.ts';
 import { useSiteTime } from '../shared/siteTime.ts';
 import { StaleNote } from '../shared/StaleNote.tsx';
 import { TabLink } from '../shell/TabLink.tsx';
+import { useTabs } from '../shell/tabs.tsx';
 import { useAnswer, useFollowTasks, useTasks } from './hooks.ts';
 import type { AutomationTask } from './model.ts';
 
@@ -34,6 +35,31 @@ export function TasksBadge() {
         </TabLink>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * A question that waits comes up before anything else (UIO §9.2) and stays until it is answered or over. Where the questions are answered it would only cover them.
+ */
+export function TasksPopup() {
+  const t = useT('app');
+  const { culture } = useCulture();
+  const tasks = useTasks(usePermissions().has(operationPermissions.automationsAnswer)).data ?? [];
+  const { currentPath } = useTabs();
+  const first = tasks[0];
+  return first === undefined || /^\/automations(\?|$)/u.test(currentPath) ? null : (
+    <TabLink
+      to="/automations"
+      className="flex items-start gap-2 rounded border border-wp-border bg-wp-state-warning-bg p-3 text-sm text-wp-state-warning-fg shadow-lg"
+    >
+      <MessageCircleQuestion aria-hidden size={16} className="mt-0.5 shrink-0" />
+      <span className="flex min-w-0 flex-col">
+        <span dir="auto">{t('automations.tasks.asks', { text: localize(first.text, culture) })}</span>
+        {tasks.length === 1 ? null : (
+          <span className="text-xs">{t('automations.tasks.more', { count: tasks.length - 1 })}</span>
+        )}
+      </span>
+    </TabLink>
   );
 }
 
