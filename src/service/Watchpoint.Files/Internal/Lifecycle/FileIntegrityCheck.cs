@@ -19,6 +19,9 @@ internal sealed class FileIntegrityCheck(IDbContextFactory<FilesDbContext> facto
     /// <summary>Opens a blob to read it, or <see langword="null"/> when it is not there.</summary>
     internal Func<string, Stream?> Open { get; set; } = blobs.TryOpen;
 
+    /// <summary>Called before damaged content is set aside; for tests.</summary>
+    internal Func<Task> SettingAside { get; set; } = () => Task.CompletedTask;
+
     /// <returns>The blobs found damaged.</returns>
     public async Task<int> RunAsync(CancellationToken ct)
     {
@@ -78,9 +81,12 @@ internal sealed class FileIntegrityCheck(IDbContextFactory<FilesDbContext> facto
 
             if (await ElsewhereAsync(db, blob.Sha256, ct).ConfigureAwait(false))
             {
-                status.Missing[blob.Sha256] = true;
-                blobs.SetAside(blob.Sha256);
-                FilesLog.CopyLost(logger, blob.Sha256);
+                if (await SetAsideAsync(db, blob.Sha256, ct).ConfigureAwait(false) || await CheckAsync(blob.Sha256, ct).ConfigureAwait(false) != Found.Good)
+                {
+                    status.Missing[blob.Sha256] = true;
+                    FilesLog.CopyLost(logger, blob.Sha256);
+                }
+
                 continue;
             }
 
@@ -123,6 +129,23 @@ internal sealed class FileIntegrityCheck(IDbContextFactory<FilesDbContext> facto
         var members = transport.Members.Select(m => m.Value).ToList();
         return !members.Contains(node)
             || await db.Blobs.AnyAsync(b => b.Sha256 == sha256 && b.Node != node && b.StoredAt != null && members.Contains(b.Node), ct).ConfigureAwait(false);
+    }
+
+    // Under the lock of the blob, which a copy that arrives takes as well: what is there then may be the good one.
+    private async Task<bool> SetAsideAsync(FilesDbContext db, string sha256, CancellationToken ct)
+    {
+        await SettingAside().ConfigureAwait(false);
+        var node = settings.Node.Value;
+        await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await db.LockBlobAsync(node, sha256, ct).ConfigureAwait(false);
+        var lacking = await db.Blobs.AnyAsync(b => b.Node == node && b.Sha256 == sha256 && b.StoredAt == null, ct).ConfigureAwait(false);
+        if (lacking)
+        {
+            blobs.SetAside(sha256);
+        }
+
+        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        return lacking;
     }
 
     // A blob that cannot be read was not found to be different: it counts as absent.

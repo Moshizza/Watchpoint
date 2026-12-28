@@ -115,6 +115,46 @@ public sealed class FileCleaningTests : IDisposable
     }
 
     [Fact]
+    public async Task FIL_U_048_A_good_copy_that_comes_while_the_damaged_one_is_set_aside_stays()
+    {
+        var bytes = Png(100, 1);
+        var file = await _a.PutAsync(bytes);
+        await SettleAsync(_a, _b);
+        await DamageAsync(_b, file);
+        var came = false;
+        _b.Integrity.SettingAside = async () =>
+        {
+            await SettleAsync(_a, _b);
+            came = (await File.ReadAllBytesAsync(_b.PathOf(file), Ct)).AsSpan().SequenceEqual(bytes);
+        };
+
+        (await _b.Integrity.RunAsync(Ct)).ShouldBe(0);
+
+        came.ShouldBeTrue();
+        (await File.ReadAllBytesAsync(_b.PathOf(file), Ct)).ShouldBe(bytes);
+        (await _b.Store.SampleAsync(Ct)).IntegrityIssues.ShouldBe(0);
+        Directory.GetFiles(Path.GetDirectoryName(_b.PathOf(file))!).ShouldBe([_b.PathOf(file)]);
+    }
+
+    [Fact]
+    public async Task FIL_U_049_Content_with_an_order_that_is_not_carried_out_yet_is_not_unknown()
+    {
+        var file = await _a.PutAsync(Png(100, 1));
+        await using (var db = await _h.Factory.CreateDbContextAsync(Ct))
+        {
+            await db.Files.ExecuteDeleteAsync(Ct);
+            await db.OrderPurgeAsync(_a.Id.Value, file.Sha256, _h.Clock.GetUtcNow() + TimeSpan.FromDays(1), Ct);
+        }
+
+        (await _a.Collector.RunAsync(Ct)).ShouldBe(new GcReport(0, 0, 0));
+        (await _a.Store.SampleAsync(Ct)).Unknown.ShouldBe(0);
+
+        _h.Clock.Advance(TimeSpan.FromDays(1));
+        (await _a.Collector.RunAsync(Ct)).ShouldBe(new GcReport(0, 0, 100));
+        File.Exists(_a.PathOf(file)).ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task FIL_U_045_Files_are_set_aside_only_when_no_node_of_the_cluster_has_a_good_copy()
     {
         var both = await _a.PutAsync(Png(100, 1));

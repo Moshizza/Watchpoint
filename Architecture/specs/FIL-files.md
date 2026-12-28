@@ -294,7 +294,7 @@ served as attachments only.
     again stays. An order that is still open after 2 h is shown in health with the name of the node (`files.purges.<id>`): Ok for a node that is away; a
     warning for a removed one, whose disk still has the files, until its removal is acknowledged.
     The erasure of a person's files (HIS §12) is to use these orders, with a due time of now; it comes with the task that needs it.
-  - unknown content: a blob with no row at all, not even a deleted one (a crash between rename and row; a database that is older than the disk). It is **never
+  - unknown content: a blob with no row at all, not even a deleted one, and no order (a crash between rename and row; a database that is older than the disk). It is **never
     removed at once**: 7 days after this node first found it unknown (`blobs.unknown_since`), whatever its own age, so that a restored backup can be completed
     before. Health says how many and from when they go (`files.unknown`, warning; 2342). Content that got a file or is gone meanwhile is forgotten. More than
     1,000 that are due and more than 10 % of the blobs are not removed (2336, health) unless `Files:AllowLargeSweep` is `true`.
@@ -306,7 +306,7 @@ served as attachments only.
   `IFileStatistics`.
 - Integrity (weekly, everything this node has, also copies): 1 % of the bytes, at most 10 GB, at least one blob. A blob with another hash is
   read a second time, then asked from another node. When only a node that does not run now has a copy, the damaged blob is set aside
-  (`<sha256>.damaged`, so that nobody reads it) and counts as an integrity issue until the copy comes. Only when **no node of the cluster** has a
+  (`<sha256>.damaged`, so that nobody reads it; under the lock of the blob, and not when the good copy came meanwhile) and counts as an integrity issue until the copy comes. Only when **no node of the cluster** has a
   copy, its files are quarantined (2330, health error) and the content is kept until they are deleted; a removed node does not count, and while the
   members are not known nothing is quarantined. A blob that is **absent** or cannot be read counts as an integrity issue but
   changes no file: reading answers `files.blob.missing`, the check looks for it each time, and the file works when it is back.

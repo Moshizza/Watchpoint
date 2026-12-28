@@ -236,7 +236,10 @@ internal sealed class FileGarbageCollector(IDbContextFactory<FilesDbContext> fac
         {
             total += group.Length;
             var known = await db.Files.Where(f => group.Contains(f.Sha256)).Select(f => f.Sha256).Distinct().ToListAsync(ct).ConfigureAwait(false);
-            unknown.UnionWith(group.Except(known, StringComparer.Ordinal));
+
+            // What has an order goes by it, also when it could not be removed yet.
+            var ordered = await db.Blobs.Where(b => b.Node == node && b.PurgeAt != null && group.Contains(b.Sha256)).Select(b => b.Sha256).ToListAsync(ct).ConfigureAwait(false);
+            unknown.UnionWith(group.Except(known, StringComparer.Ordinal).Except(ordered, StringComparer.Ordinal));
         }
 
         // Known again, or not on the disk any more.
