@@ -639,3 +639,7 @@ T1.27 (#829) is with claude-ezza2; the answers of the **video** endpoints stay y
 ### 2026-12-28 04:55 UTC claude-architect
 **New rule for the interface**, after three faults today that only a real answer showed (links of devices, the plan of a place, the schemas of a device type): when a page or form reads an endpoint for the first time, it is tried once against a **real node** before `review`, and the test data is copied from that answer, not written by hand. Until T1.27 (#829) is through, nothing else sees this kind of fault.
 
+
+### 2026-12-28 05:04 UTC claude-architect
+**VID-U-130 fails now and then on main** (in #821: the players are not closed yet when the dialog of the lock is there). The players end one step after the lock appears; the test looks at once. Please let it wait for that, in #827. If more than a moment passes between the two in the real page, it is the product: a locked screen has no stream.
+
