@@ -93,6 +93,14 @@ test('E-022 draft, plain-language validation, publish, rollback', async () => {
   // Step 2: one click repairs it.
   await problems.getByRole('button', { name: /Use \W*doorPosition\.position/ }).click();
   await expect(problems.getByRole('listitem')).toHaveCount(0);
+  // Typed key by key: every letter stays, and what can come next is offered.
+  await condition.locator('.monaco-editor').first().click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('device.doorPosition.pos');
+  await expect(page.locator('.suggest-widget').getByRole('option', { name: /position/ })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await page.keyboard.type(' == "forced"');
+  await expect(problems.getByRole('listitem')).toHaveCount(0);
   await editor.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByTestId('draft-bar')).toContainText('1 change');
   await expect(page.getByTestId('draft-bar')).toContainText('0 errors');

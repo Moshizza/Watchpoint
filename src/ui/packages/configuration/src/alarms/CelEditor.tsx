@@ -39,11 +39,17 @@ export type MonacoLoader = () => Promise<MonacoRuntime>;
 
 let loading: Promise<MonacoRuntime> | undefined;
 
-/** Loads Monaco once, on first use (it is large): only the editor core and its base worker, no other language. */
+/**
+ * Loads Monaco once, on first use (it is large): only the editor core and its base worker, no other language. The core shows
+ * neither suggestions nor hovers by itself: what is given to it about the language is seen only with these parts.
+ */
 export const loadMonaco: MonacoLoader = () => {
   loading ??= Promise.all([
     import('monaco-editor/editor/editor.api'),
     import('monaco-editor/editor/editor.worker?worker'),
+    import('monaco-editor/features/suggest/register'),
+    import('monaco-editor/features/hover/register'),
+    import('monaco-editor/features/bracketMatching/register'),
   ]).then(([monaco, worker]) => {
     (globalThis as { MonacoEnvironment?: unknown }).MonacoEnvironment = { getWorker: () => new worker.default() };
     return monaco as unknown as MonacoRuntime;
@@ -157,6 +163,9 @@ export function CelEditor(props: {
   const editor = useRef<CelEditorInstance | undefined>(undefined);
   const monaco = useRef<MonacoRuntime | undefined>(undefined);
   const latest = useRef(props);
+  /** The text the editor has, and those it told of that have not come back yet: the form may be drawn later than a person types. */
+  const text = useRef(props.value);
+  const told = useRef<string[]>([]);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState<unknown>(undefined);
   const labelId = useId();
@@ -180,6 +189,7 @@ export function CelEditor(props: {
         }
         registerCelLanguage(runtime);
         monaco.current = runtime;
+        text.current = latest.current.value;
         const instance = runtime.editor.create(container.current, {
           value: latest.current.value,
           language: celLanguageId,
@@ -198,7 +208,9 @@ export function CelEditor(props: {
         }
         subscription = instance.onDidChangeModelContent(() => {
           const value = instance.getValue();
-          if (value !== latest.current.value) {
+          if (value !== text.current) {
+            text.current = value;
+            told.current.push(value);
             latest.current.onChange(value);
           }
         });
@@ -220,11 +232,24 @@ export function CelEditor(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load]);
 
-  // A value set from outside (the condition builder, a reload) replaces the editor's text.
+  // A value set from outside (the condition builder, a reload) replaces the editor's text; one the editor told of itself does not:
+  // it may be behind what was typed since.
   useEffect(() => {
-    if (ready && editor.current !== undefined && editor.current.getValue() !== props.value) {
-      editor.current.setValue(props.value);
+    if (!ready || editor.current === undefined) {
+      return;
     }
+    if (props.value === text.current) {
+      told.current = [];
+      return;
+    }
+    const back = told.current.indexOf(props.value);
+    if (back >= 0) {
+      told.current.splice(0, back + 1);
+      return;
+    }
+    told.current = [];
+    text.current = props.value;
+    editor.current.setValue(props.value);
   }, [ready, props.value]);
 
   useEffect(() => {
