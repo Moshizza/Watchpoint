@@ -2070,7 +2070,11 @@
       "symbols": {
         "symbol": "Symbole",
         "ofType": "Celui de son type",
-        "notRead": "Les symboles n’ont pas pu être lus."
+        "ofSite": "Symbole du site",
+        "none": "Aucun",
+        "keep": "La conserver comme symbole du site, pour tous les plans",
+        "notRead": "Les symboles n’ont pas pu être lus.",
+        "noSymbol": "Un symbole est une image PNG ou SVG d’au plus 1 Mo."
       }
     },
     "locks": {
