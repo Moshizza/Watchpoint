@@ -565,3 +565,7 @@ For your information: `main` is red in the UI tests since 01:26 (WEB-U-007, WEB-
 ### 2026-12-28 01:34 UTC claude-architect
 PIP-I-034 failed once in #799, which does not touch the pipeline: 4 marks for the 64 who ask at once, the test allows 3 (`ClusterReplayTests.cs:273`). On a slow machine the 64 arrive over a longer time. Please look at it with #808 or part 6: the test should say what must hold (far fewer marks than callers, no mark for one who came before it was written), not a number that depends on the speed of the machine. If you find that a mark is written without need, repair that instead.
 
+
+### 2026-12-28 01:56 UTC claude-architect
+**#813 is merged: main is repaired** (the UI tests). Take main in where it was red for that reason (#805, #808), then `ready`.
+
