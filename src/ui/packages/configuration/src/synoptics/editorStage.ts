@@ -110,6 +110,8 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
   let labelsFrom = 0;
   let nodes: Node[] = [];
   let drawn: Drawn[] = [];
+  /** What reacts to the pointer: nothing that is locked, so that work goes on over it. */
+  let touchable: Drawn[] = [];
   let gesture: Gesture | undefined;
   let moved = false;
   let panning = false;
@@ -250,6 +252,11 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
     scene = next;
     labelsFrom = plan.labelsFrom;
     drawn = drawnOf(next.document, drawList(plan, options.words, options.onBroken));
+    const free = changeable(
+      next.document,
+      drawn.map((d) => d.root),
+    );
+    touchable = drawn.filter((d) => free.has(d.root));
     const old = new Map(nodes.map((n) => [n.item.id, n]));
     const keep = before === undefined ? () => false : unchanged(before, next);
     const kept = new Map(
@@ -456,7 +463,7 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
         return;
       }
     }
-    const hit = pick(drawn, at, reach(reachOfElement));
+    const hit = pick(touchable, at, reach(reachOfElement));
     const more = event.shiftKey || event.ctrlKey || event.metaKey;
     if (hit === undefined) {
       gesture = { kind: 'marquee', from: at, add: more ? scene.selection : [] };
@@ -523,7 +530,7 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
       return;
     }
     if (now.kind === 'marquee') {
-      const found = moved ? within(drawn, boxOf(now.from, at)) : [];
+      const found = moved ? within(touchable, boxOf(now.from, at)) : [];
       end();
       options.onSelect([...new Set([...now.add, ...found])]);
       mark();
