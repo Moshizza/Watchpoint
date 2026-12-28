@@ -1147,6 +1147,30 @@ describe('the test panel', () => {
     });
   });
 
+  it('AUT-U-072 a step that starts another automation can take too long only when it waits for its end', async () => {
+    const nodes = ['started', 'finished'].map((wait) => ({
+      id: wait,
+      type: 'startAutomation',
+      automationId: 'a1',
+      await: wait,
+    }));
+    const { bodies, panel, user } = await open(() => real.quiet, {
+      automations: [{ ...forced, document: { ...real.document, nodes, edges: [{ from: 'started', to: 'finished' }] } }],
+    });
+    await user.click(await panel.findByText('What if a step gives something else?'));
+    const choices = (id: string) =>
+      within(panel.getByRole('combobox', { name: (name) => name.includes(`(${id})`) }))
+        .getAllByRole('option')
+        .map((option) => option.textContent);
+    expect(choices('started')).toEqual(['Works', 'Fails']);
+    expect(choices('finished')).toEqual(['Works', 'Fails', 'Takes too long']);
+    await user.selectOptions(panel.getByRole('combobox', { name: /\(finished\)/ }), 'Takes too long');
+    await user.click(panel.getByRole('button', { name: 'Test' }));
+    await waitFor(() => {
+      expect(bodies[0]?.['steps']).toEqual({ finished: { outcome: 'timedOut' } });
+    });
+  });
+
   it('AUT-U-072 a time by hand is one of the zone of the user, as the events beside it', async () => {
     const written = {
       ...real.document,

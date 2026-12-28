@@ -191,7 +191,7 @@ export function choicesAt(step: StepNode): string[] {
     case 'command':
       return ['failed', 'timedOut'];
     case 'startAutomation':
-      return step['await'] === 'completed' ? ['failed', 'timedOut'] : ['failed'];
+      return step['await'] === 'finished' ? ['failed', 'timedOut'] : ['failed'];
     case 'raiseAlarm':
     case 'updateAlarm':
     case 'comment':
