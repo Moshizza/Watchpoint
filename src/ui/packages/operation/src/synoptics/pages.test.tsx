@@ -557,6 +557,44 @@ describe('following new critical alarms', () => {
 });
 
 describe('widgets on a plan', () => {
+  it('SYN-U-278 gives no way to what is hidden: not in the list, the search, as a widget or by a link', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+    const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    const visibleWhen = { state: ['alarm'] };
+    const clock = (id: string, more: object = {}) => ({ id, layer: 'l', type: 'widget', widget: 'clock', ...more });
+    const app = await open('/synoptics/p1?focus=d1', {
+      'GET /api/v1/site': () => ({ id: 's', name: { default: 'Main' }, defaultTimezone: 'UTC', version: 1 }),
+      'GET /api/v1/synoptics/{id}': () => ({
+        version: 1,
+        document: {
+          ...document('Hidden'),
+          elements: [
+            { id: 'e', type: 'device', layer: 'l', device: 'd1', label: { en: 'Front door' } },
+            { id: 'g', type: 'group', layer: 'l', children: ['e', 'c1'], visibleWhen },
+            { id: 'open', type: 'text', layer: 'l', text: { en: 'Always here' } },
+            clock('c1'),
+            clock('c2', { visibleWhen }),
+            clock('c3'),
+          ],
+        },
+      }),
+    });
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    const list = await screen.findByRole('navigation', { name: 'On this plan' });
+    expect(await within(list).findByText('Always here')).toBeDefined();
+    expect(within(list).queryByText('Front door')).toBeNull();
+    // One of the three clocks: neither the one in the group nor the one its own rule hides.
+    expect(await screen.findAllByRole('region', { name: 'Clock' })).toHaveLength(1);
+    expect(await screen.findByText('The device is not on this plan.')).toBeDefined();
+    fireEvent.keyDown(list, { key: 'f', ctrlKey: true });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search this plan' }), { target: { value: 'front' } });
+    expect(screen.getByText('Nothing found')).toBeDefined();
+    width.mockRestore();
+    height.mockRestore();
+    app.unmount();
+  });
+
   it('SYN-U-049 draws clock, counters and a video tile as text over the plan', async () => {
     const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
     const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);

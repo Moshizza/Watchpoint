@@ -17,6 +17,7 @@ import { StaleNote } from '../shared/StaleNote.tsx';
 import { toBadgeState } from '../shared/states.ts';
 import { TabLink } from '../shell/TabLink.tsx';
 import type { DrawItem } from './drawList.ts';
+import type { LiveLook } from './looks.ts';
 import type { PlanStage } from './stage.ts';
 import type { Trend } from './series.ts';
 import { mayShow, type Series, type Widget } from './widgets.ts';
@@ -32,13 +33,19 @@ const listed = 20;
  */
 export function Widgets(props: {
   items: readonly DrawItem[];
+  looks: ReadonlyMap<string, LiveLook>;
   stage: PlanStage | undefined;
   counts: ReadonlyMap<string, AggregateCounts>;
   trends: ReadonlyMap<string, Trend>;
   ranges: ReadonlyMap<string, Range>;
 }) {
   const layer = useRef<HTMLDivElement>(null);
-  const widgets = useMemo(() => props.items.filter((i) => i.widget !== undefined), [props.items]);
+  const { items, looks } = props;
+  // They lie over the drawing, which hides what its rules hide: so do they.
+  const widgets = useMemo(
+    () => items.filter((i) => i.widget !== undefined && looks.get(i.id)?.visible !== false),
+    [items, looks],
+  );
   const stage = widgets.length === 0 ? undefined : props.stage;
   const t = useT('app');
   useEffect(
