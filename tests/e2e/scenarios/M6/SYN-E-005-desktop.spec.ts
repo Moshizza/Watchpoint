@@ -98,7 +98,7 @@ test('SYN-E-005 buttons and data of devices are made in the editor and used on t
         name: { en: 'Desk' },
         canvas: { width: 800, height: 500 },
         layers: [{ id: layer, name: { en: 'Devices' } }],
-        elements: [],
+        elements: [{ id: crypto.randomUUID(), type: 'device', layer, device: door.id, x: 100, y: 100 }],
       },
     },
   ]);
@@ -139,13 +139,25 @@ test('SYN-E-005 buttons and data of devices are made in the editor and used on t
   expect(((await (await answer).json()) as { items: unknown[] }).items).toEqual([]);
   await view.dialog.getByRole('button', { name: 'Cancel' }).click();
 
+  // A device with another symbol of the library, and an icon.
+  const icon = await put(page, 'Icon');
+  await icon.dialog.getByTitle('Fire', { exact: true }).click();
+  await icon.add();
+  await page.getByRole('listbox', { name: /^Elements/ }).selectOption({ label: 'Device · Door 0001' });
+  await page.getByTestId('properties').getByRole('button', { name: 'Change…' }).click();
+  const dialog = page.getByTestId('add-dialog');
+  await dialog.getByRole('combobox', { name: 'Symbol' }).selectOption('ac.reader');
+  await dialog.getByRole('button', { name: 'Apply' }).click();
+
   await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
   await publishDraft(page, 'Buttons');
 
   // An operator uses them.
   await page.getByTestId('side-switch').getByRole('radio', { name: 'Operation' }).click();
   await page.getByRole('button', { name: 'Synoptics' }).click();
+  const symbol = page.waitForResponse((r) => r.url().includes('/api/v1/symbols/ac.reader/'));
   await page.getByRole('link', { name: 'Desk' }).click();
+  expect((await symbol).status()).toBe(200);
   const list = page.getByRole('navigation', { name: 'On this plan' });
   await expect(list.getByRole('listitem').filter({ hasText: sensor })).toContainText(/\d/, {
     timeout: 30_000,
@@ -162,7 +174,8 @@ test('SYN-E-005 buttons and data of devices are made in the editor and used on t
   await expect(page.getByTestId('confirm-dialog')).toContainText('Mode: Unlocked');
   await page.getByTestId('dialog-confirm').click();
   await expect.poll(() => admin.property(door.id, 'doorMode.mode'), { timeout: 30_000 }).toBe('unlocked');
-  await card.getByRole('button', { name: 'Close' }).click();
+  await page.keyboard.press('Escape');
+  await expect(card).toBeHidden();
   await list.getByRole('button', { name: 'Night', exact: true }).click();
   await card.getByRole('button', { name: 'Start' }).click();
   await expect(card.getByRole('status')).toHaveText('Started.');

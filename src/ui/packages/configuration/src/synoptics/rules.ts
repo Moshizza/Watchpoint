@@ -29,8 +29,8 @@ export interface ConditionDraft {
   readonly expression: string;
 }
 
-/** What a rule does. The viewer draws no icon of a rule yet, so none is offered; one that is written stays. */
-export const effects = ['fill', 'stroke', 'blink', 'badge', 'visibility'] as const;
+/** What a rule does. An icon is offered for a device only, whose symbol it replaces; one that is written elsewhere stays. */
+export const effects = ['fill', 'stroke', 'icon', 'blink', 'badge', 'visibility'] as const;
 export type Effect = (typeof effects)[number];
 
 export interface RuleDraft {

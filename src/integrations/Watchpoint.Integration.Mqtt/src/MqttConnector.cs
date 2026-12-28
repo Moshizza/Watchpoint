@@ -291,6 +291,8 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
             }
         }
 
+        await _heldAcks.FinishAsync().ConfigureAwait(false);
+
         // After the message being processed, which may have kept a value back.
         FlushCoalescedProperties();
         if (_session?.Client is { IsConnected: true } connected)

@@ -36,6 +36,7 @@ type Field =
   | 'format'
   | 'h'
   | 'height'
+  | 'icon'
   | 'id'
   | 'kind'
   | 'label'

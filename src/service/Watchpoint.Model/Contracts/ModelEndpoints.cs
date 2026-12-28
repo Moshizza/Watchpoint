@@ -26,11 +26,11 @@ public static class ModelEndpoints
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         var types = endpoints.MapGroup("/api/v1").WithTags("Types").RequireAuthentication();
-        types.MapGet("/types", ListTypes).OperationRead().WithName("Types_ListTypes").WithSummary("Type summaries (role, category, capability, source filters)");
-        types.MapGet("/types/{id}/versions/{version}", GetTypeDefinition).OperationRead().WithName("Types_GetType").WithSummary("Full flattened type definition");
-        types.MapGet("/capabilities/{id}/versions/{version}", GetCapability).OperationRead().WithName("Types_GetCapability").WithSummary("Capability definition");
+        types.MapGet("/types", ListTypes).OperationRead().Produces<PageDto<TypeSummaryDto>>().WithName("Types_ListTypes").WithSummary("Type summaries (role, category, capability, source filters)");
+        types.MapGet("/types/{id}/versions/{version}", GetTypeDefinition).OperationRead().Produces<DeviceTypeDefinition>().WithName("Types_GetType").WithSummary("Full flattened type definition");
+        types.MapGet("/capabilities/{id}/versions/{version}", GetCapability).OperationRead().Produces<CapabilityDefinition>().WithName("Types_GetCapability").WithSummary("Capability definition");
         types.MapGet("/symbols/{symbolId}/{state}.svg", GetSymbol).OperationRead().WithName("Types_GetSymbol").WithSummary("Symbol SVG for an overall state");
-        endpoints.MapGet("/api/v1/i18n/types/{culture}", GetBundle).WithTags("Types").AllowAnonymous().WithName("Types_GetTranslations")
+        endpoints.MapGet("/api/v1/i18n/types/{culture}", GetBundle).WithTags("Types").AllowAnonymous().Produces<IReadOnlyDictionary<string, JsonElement>>().WithName("Types_GetTranslations")
             .WithSummary("Merged translation bundle (ETag, revalidate)");
         return endpoints;
     }

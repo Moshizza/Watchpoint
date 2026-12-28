@@ -552,6 +552,8 @@ their devices. Isolated hosts belong to one machine and are not followed.
     connection ran elsewhere meanwhile and that value counts. A node too old for the request (`iho.context.unknown`) does not get it.
   - The next instance on this host reads the last kept value as long as that comparison holds. From then on the instance before it writes nothing
     any more, and the writes of a connection go one at a time.
+  - A host that gets a new session stops all its instances. Until each has stopped, what it reports is kept, and so is the cursor of what it
+    reported: also of one that still waits while another one stops.
   - Writes for which nobody comes (the connection was deleted or runs elsewhere) go with `BufferMaxAge`.
   - When the limits above drop **events** of a connection, its kept writes go too, and none is kept until there is a node again: a cursor
     behind them reads them from the source.

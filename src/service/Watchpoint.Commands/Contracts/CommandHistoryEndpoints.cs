@@ -23,7 +23,7 @@ internal static class CommandHistoryEndpoints
 
     public static void Map(IEndpointRouteBuilder endpoints) =>
         endpoints.MapGet("/api/v1/history/commands", ListAsync).RequireAuthentication().WithPaging().Heavy().WithTags("History")
-            .WithName("History_Commands").WithSummary("Commands of a time range");
+            .Produces<PageDto<HistoryCommandDto>>().WithName("History_Commands").WithSummary("Commands of a time range");
 
     /// <summary>A command in history: the fields of <see cref="CommandsEndpoints.CommandDto"/> that history keeps, and the device name at the time.</summary>
     internal sealed record HistoryCommandDto(

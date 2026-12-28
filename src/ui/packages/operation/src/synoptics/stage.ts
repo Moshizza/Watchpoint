@@ -138,7 +138,14 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
     );
   };
 
-  const looks = createStageLooks({ options, pictures, elements, drawn: () => drawn, isShown });
+  const looks = createStageLooks({
+    options,
+    pictures,
+    elements,
+    drawn: () => drawn,
+    isShown,
+    scale: () => konva.scaleX(),
+  });
 
   /** Zoom ranges and levels of detail, and the tiles of what is now seen. */
   const followers = new Set<(view: View | undefined) => void>();
@@ -162,6 +169,7 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
       hit?.visible(node.visible());
       label?.visible(scale >= scene.labelsFrom);
     }
+    looks.viewed();
     if (scene.background?.kind === 'tiles') {
       tiles.load(scene, scene.background, seenNow());
     }

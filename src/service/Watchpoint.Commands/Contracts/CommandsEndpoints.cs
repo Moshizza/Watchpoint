@@ -40,17 +40,17 @@ public static class CommandsEndpoints
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         var g = endpoints.MapGroup("/api/v1/commands").WithTags("Commands");
-        g.MapPost("/", RequestAsync).RequireAuthentication().WithName("Commands_Request").WithSummary("Request a command (one device, several devices or a selector)");
-        g.MapGet("/", List).RequireAuthentication().WithPaging().OperationRead().WithName("Commands_List").WithSummary("Recent commands (24 h)");
-        g.MapGet("/{id:guid}", GetAsync).RequireAuthentication().OperationRead().WithName("Commands_Get").WithSummary("One command with its lifecycle");
-        g.MapPost("/{id:guid}/cancel", CancelAsync).RequireAuthentication().Repeatable().WithName("Commands_Cancel").WithSummary("Cancel a queued or awaiting command");
-        g.MapPost("/{id:guid}/approve", ApproveAsync).RequireAuthentication().Repeatable().WithName("Commands_Approve").WithSummary("Approve a command awaiting approval");
-        g.MapPost("/{id:guid}/reject", RejectAsync).RequireAuthentication().Repeatable().WithName("Commands_Reject").WithSummary("Refuse a command awaiting approval");
+        g.MapPost("/", RequestAsync).RequireAuthentication().Produces<AcceptedDto>(StatusCodes.Status202Accepted).WithName("Commands_Request").WithSummary("Request a command (one device, several devices or a selector)");
+        g.MapGet("/", List).RequireAuthentication().WithPaging().OperationRead().Produces<PageDto<CommandDto>>().WithName("Commands_List").WithSummary("Recent commands (24 h)");
+        g.MapGet("/{id:guid}", GetAsync).RequireAuthentication().OperationRead().Produces<CommandDto>().WithName("Commands_Get").WithSummary("One command with its lifecycle");
+        g.MapPost("/{id:guid}/cancel", CancelAsync).RequireAuthentication().Repeatable().Produces(StatusCodes.Status204NoContent).WithName("Commands_Cancel").WithSummary("Cancel a queued or awaiting command");
+        g.MapPost("/{id:guid}/approve", ApproveAsync).RequireAuthentication().Repeatable().Produces(StatusCodes.Status204NoContent).WithName("Commands_Approve").WithSummary("Approve a command awaiting approval");
+        g.MapPost("/{id:guid}/reject", RejectAsync).RequireAuthentication().Repeatable().Produces(StatusCodes.Status204NoContent).WithName("Commands_Reject").WithSummary("Refuse a command awaiting approval");
         endpoints.MapGet("/api/v1/devices/{id:guid}/commands", Available).RequireAuthentication().WithTags("Commands")
-            .OperationRead().WithName("Commands_Available").WithSummary("The commands of a device the caller may run");
+            .OperationRead().Produces<IReadOnlyList<AvailableDto>>().WithName("Commands_Available").WithSummary("The commands of a device the caller may run");
         var groups = endpoints.MapGroup("/api/v1/command-groups").WithTags("Commands");
-        groups.MapGet("/{id:guid}", GetGroupAsync).RequireAuthentication().OperationRead().WithName("Commands_GetGroup").WithSummary("A group with its counters and children");
-        groups.MapPost("/{id:guid}/retry", RetryAsync).RequireAuthentication().WithName("Commands_RetryGroup").WithSummary("Retry the failed children of a group");
+        groups.MapGet("/{id:guid}", GetGroupAsync).RequireAuthentication().OperationRead().Produces<GroupDto>().WithName("Commands_GetGroup").WithSummary("A group with its counters and children");
+        groups.MapPost("/{id:guid}/retry", RetryAsync).RequireAuthentication().Produces<AcceptedDto>(StatusCodes.Status202Accepted).WithName("Commands_RetryGroup").WithSummary("Retry the failed children of a group");
         CommandHistoryEndpoints.Map(endpoints);
         return endpoints;
     }

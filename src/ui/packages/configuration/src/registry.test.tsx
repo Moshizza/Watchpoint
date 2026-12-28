@@ -291,7 +291,7 @@ describe('device editor', () => {
       expect(within(editor).getByLabelText(label)).toBeTruthy();
     }
     expect(within(editor).getByTestId('native-info').textContent).toContain('native-d1');
-    expect(h.server.requests.some((r) => r.url.pathname === '/api/v1/types/acme.camera/versions/1')).toBe(true);
+    expect(h.server.requests.some((r) => r.url.pathname === '/api/v1/types/acme.camera/versions/1.0.0')).toBe(true);
     const fps = within(attributes).getByLabelText('fps') as HTMLInputElement;
     expect(fps.value).toBe('25');
     expect((within(editor).getByLabelText('codec') as HTMLSelectElement).value).toBe('h264');

@@ -38,41 +38,42 @@ public static class RegistryEndpoints
         var api = endpoints.MapGroup("/api/v1");
 
         var site = api.MapGroup(string.Empty).WithTags("Site").RequirePermission(ViewPermission);
-        site.MapGet("/site", ([FromServices] IRegistryReader r) => HttpResults.Versioned(r.Site, r.Site.Version)).OperationRead().WithName("Site_GetSite");
+        site.MapGet("/site", ([FromServices] IRegistryReader r) => HttpResults.Versioned(r.Site, r.Site.Version)).OperationRead().Produces<Site>().WithName("Site_GetSite");
 
         var locations = api.MapGroup("/locations").WithTags("Locations").RequireAuthentication();
-        locations.MapGet("/", ListLocationsAsync).OperationRead().WithName("Locations_ListLocations")
+        locations.MapGet("/", ListLocationsAsync).OperationRead().Produces<PageDto<LocationDto>>().WithName("Locations_ListLocations")
             .WithSummary("The visible tree (view=configuration: the whole tree), flat, ordered by path");
-        locations.MapGet("/{id:guid}", GetLocationAsync).OperationRead().WithName("Locations_GetLocation").WithSummary("One location with its ancestors");
+        locations.MapGet("/{id:guid}", GetLocationAsync).OperationRead().Produces<LocationWithAncestorsDto>().WithName("Locations_GetLocation").WithSummary("One location with its ancestors");
 
         var tags = api.MapGroup(string.Empty).WithTags("Tags").RequireAuthentication();
-        tags.MapGet("/tags", ListTagsAsync).OperationRead().WithName("Tags_ListTags");
-        tags.MapGet("/tag-families", ListTagFamiliesAsync).OperationRead().WithName("Tags_ListTagFamilies");
+        tags.MapGet("/tags", ListTagsAsync).OperationRead().Produces<PageDto<Tag>>().WithName("Tags_ListTags");
+        tags.MapGet("/tag-families", ListTagFamiliesAsync).OperationRead().Produces<PageDto<TagFamily>>().WithName("Tags_ListTagFamilies");
 
-        api.MapGet("/custom-fields", ListCustomFieldsAsync).WithTags("CustomFields").RequireAuthentication().WithName("CustomFields_ListCustomFields")
+        api.MapGet("/custom-fields", ListCustomFieldsAsync).WithTags("CustomFields").RequireAuthentication().Produces<PageDto<CustomFieldDefinition>>().WithName("CustomFields_ListCustomFields")
             .WithSummary("The definitions of the custom fields (target=device, server or location), ordered by target and key");
 
         var servers = api.MapGroup("/servers").WithTags("Servers").RequireAuthentication();
-        servers.MapGet("/", ListServersAsync).WithPaging().OperationRead().WithName("Servers_ListServers");
-        servers.MapGet("/{id:guid}", GetServerAsync).OperationRead().WithName("Servers_GetServer");
+        servers.MapGet("/", ListServersAsync).WithPaging().OperationRead().Produces<PageDto<ServerDto>>().WithName("Servers_ListServers");
+        servers.MapGet("/{id:guid}", GetServerAsync).OperationRead().Produces<ServerDto>().WithName("Servers_GetServer");
 
         var devices = api.MapGroup("/devices").WithTags("Devices");
         var read = devices.MapGroup(string.Empty).RequirePermission(ViewPermission);
-        read.MapGet("/", ListDevicesAsync).WithPaging().OperationRead().WithName("Devices_ListDevices").WithSummary("Devices matching the filters (location = subtree)");
-        read.MapGet("/{id:guid}", GetDeviceAsync).OperationRead().WithName("Devices_GetDevice").WithSummary("One device, displayName in the caller's culture");
+        read.MapGet("/", ListDevicesAsync).WithPaging().OperationRead().Produces<PageDto<DeviceDto>>().WithName("Devices_ListDevices").WithSummary("Devices matching the filters (location = subtree)");
+        read.MapGet("/{id:guid}", GetDeviceAsync).OperationRead().Produces<DeviceDto>().WithName("Devices_GetDevice").WithSummary("One device, displayName in the caller's culture");
         var related = devices.MapGroup(string.Empty).RequireAuthentication();
-        related.MapGet("/{id:guid}/children", ListChildrenAsync).OperationRead().WithName("Devices_ListChildren");
-        related.MapGet("/{id:guid}/links", ListLinksAsync).OperationRead().WithName("Devices_ListLinks");
+        related.MapGet("/{id:guid}/children", ListChildrenAsync).OperationRead().Produces<PageDto<DeviceDto>>().WithName("Devices_ListChildren");
+        related.MapGet("/{id:guid}/links", ListLinksAsync).OperationRead().Produces<PageDto<DeviceLink>>().WithName("Devices_ListLinks");
         devices.MapPatch("/{id:guid}", PatchDeviceAsync).RequirePermission(EditPermission).ConfigurationEndpoint().Versioned()
+            .Produces<DeviceDto>().Produces<DraftOfEditDto>(StatusCodes.Status202Accepted)
             .WithName("Devices_PatchDevice").WithSummary("JSON Merge Patch of name, locationId, tags, enabled, maintenance, attributes, customFields, geometry (If-Match)");
 
         var connections = api.MapGroup("/connections/{id:guid}/discovered").WithTags("Discovered");
-        connections.MapGet("/", ListDiscoveredAsync).RequirePermission("config.integrations.view").WithName("Discovered_ListDiscovered");
-        connections.MapPost("/import", ImportAsync).RequirePermission(EditPermission).ConfigurationEndpoint().WithName("Discovered_ImportDiscovered");
-        connections.MapPost("/ignore", IgnoreAsync).RequirePermission(EditPermission).ConfigurationEndpoint().WithName("Discovered_IgnoreDiscovered");
+        connections.MapGet("/", ListDiscoveredAsync).RequirePermission("config.integrations.view").Produces<PageDto<DiscoveredDto>>().WithName("Discovered_ListDiscovered");
+        connections.MapPost("/import", ImportAsync).RequirePermission(EditPermission).ConfigurationEndpoint().Produces(StatusCodes.Status204NoContent).WithName("Discovered_ImportDiscovered");
+        connections.MapPost("/ignore", IgnoreAsync).RequirePermission(EditPermission).ConfigurationEndpoint().Produces(StatusCodes.Status204NoContent).WithName("Discovered_IgnoreDiscovered");
 
         api.MapPost("/registry/batch", ApplyBatchAsync).WithTags("Registry").RequirePermission(EditPermission).ConfigurationEndpoint().Idempotent()
-            .WithName("Registry_ApplyBatch").WithSummary("Apply a registry change batch");
+            .Produces<BatchAppliedDto>().WithName("Registry_ApplyBatch").WithSummary("Apply a registry change batch");
         return endpoints;
     }
 
@@ -197,7 +198,7 @@ public static class RegistryEndpoints
 
                 if (routed.AwaitingApproval)
                 {
-                    return Results.Json(new { draftId = routed.DraftId }, ApiJson.Options, statusCode: StatusCodes.Status202Accepted);
+                    return Results.Json(new DraftOfEditDto(routed.DraftId), ApiJson.Options, statusCode: StatusCodes.Status202Accepted);
                 }
 
                 return HttpResults.From(registry.GetDevice(deviceId), d => HttpResults.Versioned(DeviceDto.Of(d, user.Language, registry), d.Version));
@@ -253,7 +254,7 @@ public static class RegistryEndpoints
             await router.BatchAppliedAsync(changes, actor, comment).ConfigureAwait(false);
         }
 
-        return HttpResults.From(applied, () => Results.Json(new { applied = changes.Changes.Count }, ApiJson.Options));
+        return HttpResults.From(applied, () => Results.Json(new BatchAppliedDto(changes.Changes.Count), ApiJson.Options));
     }
 
     private static async Task<IResult> ListLocationsAsync(HttpContext http, string? view, [FromServices] IRegistryReader registry)
@@ -278,7 +279,7 @@ public static class RegistryEndpoints
         }
 
         return HttpResults.From(registry.GetLocation(locationId),
-            l => HttpResults.Versioned(new { location = LocationDto.Of(l, view is null ? null : registry), ancestors = registry.GetAncestors(l.Id).Select(a => LocationDto.Of(a, null)) }, l.Version));
+            l => HttpResults.Versioned(new LocationWithAncestorsDto(LocationDto.Of(l, view is null ? null : registry), [.. registry.GetAncestors(l.Id).Select(a => LocationDto.Of(a, null))]), l.Version));
     }
 
     private static async Task<IResult> ListTagsAsync(HttpContext http, string? view, [FromServices] IRegistryReader registry)

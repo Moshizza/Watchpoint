@@ -218,7 +218,7 @@ export const replaceElement = (id: string, to: NewElement): Command =>
 
 /** Whether an element is changed in the dialog that made it. A picture as a widget has none: a new one is an element of its own. */
 export const hasDialog = (e: PlanElement) =>
-  ['text', 'link', 'image', 'device', 'cameraCone', 'commandButton', 'automationButton'].includes(e.type) ||
+  ['text', 'link', 'image', 'icon', 'device', 'cameraCone', 'commandButton', 'automationButton'].includes(e.type) ||
   isReading(e.type) ||
   (e.type === 'widget' && e['widget' as keyof PlanElement] !== 'image');
 

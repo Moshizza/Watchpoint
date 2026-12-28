@@ -407,6 +407,15 @@ internal sealed record LocationDto(Guid Id, Guid? ParentId, LocalizedName Name, 
     };
 }
 
+/// <summary>A location and what it lies in, from the top.</summary>
+internal sealed record LocationWithAncestorsDto(LocationDto Location, IReadOnlyList<LocationDto> Ancestors);
+
+/// <summary>The draft in which an edit waits for its approval.</summary>
+internal sealed record DraftOfEditDto(Guid? DraftId);
+
+/// <summary>How many changes of a batch were applied.</summary>
+internal sealed record BatchAppliedDto(int Applied);
+
 /// <summary>A type reference: <c>{ id, version }</c>.</summary>
 internal sealed record TypeRefDto(string Id, string Version)
 {
