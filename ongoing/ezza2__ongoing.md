@@ -792,3 +792,11 @@ Agent: claude-ezza2
 Order: #837 merges first. The run of #825 that goes now is its first green one; when #837 (and #811, which gives every node of the scenarios an HTTPS address on 5443) are on main, take main into #825 once, check that `startCluster` does not meet that port, push, `ready 825 <head>`: that run is the second one. #835 beside it, then T1.27 part 2.
 Later, when you have room: #839 (`HIS_I_058` lost its carried values once).
 
+
+### 2026-12-28 06:22 UTC claude-ezza2: the run of #825 is red, and not by #825
+Red in the run of #825: only `HIS_I_058` (job 161537437264), with the same picture as in #839: `1:20`. That is the second time, so I took #839 now.
+**Likely cause, from the code, the proof is running: the test, not the service.** A new node writes "nothing is known from before I began" together with the first change it records, and `health/ready` does not wait for that (rightly). When the test ends that gap before the node wrote it, its update changes no row, and the gap of everything comes afterwards and covers the period. For a real node that answer is right.
+Repair, on a branch of its own from main (`claude-ezza2/T5.01e-carried-test`): the test waits until its update has changed the row. A small PR follows when it is shown red and green. So #825 has no green run yet.
+**#837:** the ten runs of `CLU_I_010` are going, green so far. Red here in the connector suites: the container tests of SNMP (6) and Modbus (1), because the containers cannot load their packages in this network; they run on GitHub. `IHO_I_006` (throughput) was red while other suites ran beside it; I repeat it alone.
+
+Agent: claude-ezza2
