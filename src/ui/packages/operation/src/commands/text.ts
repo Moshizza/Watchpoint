@@ -30,15 +30,28 @@ export function numericArgs(args: Readonly<Record<string, unknown>>): Record<str
   );
 }
 
-/** The word for a value of a list: that of the parameter, else that of the property with the same name (`doorMode.mode`). */
-export function choiceText(t: Translate, command: string, parameter: string, value: string): string {
+type Field = Readonly<Record<string, unknown>>;
+interface FieldHints {
+  readonly enumLabels?: Readonly<Record<string, string>>;
+}
+/** What the schema says of how a field is shown. */
+export const hintsOf = (field: Field | undefined): FieldHints => (field?.['x-wp-ui'] ?? {}) as FieldHints;
+
+/**
+ * The word for a value of a list: that of the schema, else of the parameter in the texts of the types, else of the property
+ * with the same name (`doorMode.mode`).
+ */
+export function choiceText(
+  t: Translate,
+  command: string,
+  parameter: string,
+  field: Field | undefined,
+  value: string,
+): string {
   const own = commandParameterKey(command, parameter).replace(/\.name$/, `.values.${value}`);
   const [capability = ''] = command.split('.');
-  return translateOr(
-    t,
-    own,
-    translateOr(t, `types:capabilities.${capability}.properties.${parameter}.values.${value}`, value),
-  );
+  const property = `types:capabilities.${capability}.properties.${parameter}.values.${value}`;
+  return hintsOf(field).enumLabels?.[value] ?? translateOr(t, own, translateOr(t, property, value));
 }
 
 const kinds: Readonly<Record<string, WpValue['k']>> = {
@@ -79,12 +92,12 @@ export function useOperationText() {
   );
   /** An argument as the form words it; `field` is its schema. */
   const argumentText = useCallback(
-    (command: string, parameter: string, field: Readonly<Record<string, unknown>> | undefined, value: unknown) => {
+    (command: string, parameter: string, field: Field | undefined, value: unknown) => {
       if (typeof value === 'boolean') {
         return t(value ? 'commands.yes' : 'commands.no');
       }
       if (typeof value === 'string' && Array.isArray(field?.['enum'])) {
-        return choiceText(t, command, parameter, value);
+        return choiceText(t, command, parameter, field, value);
       }
       const kind = kinds[typeof field?.['type'] === 'string' ? field['type'] : ''];
       if (kind !== undefined && (typeof value === 'string' || typeof value === 'number')) {

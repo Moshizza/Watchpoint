@@ -1,7 +1,7 @@
 import { SchemaForm, type JSONSchema, type JSONSchemaProperty } from '@watchpoint/ui';
 import { useMemo } from 'react';
 import { commandParameterKey, type AvailableCommand } from './model.ts';
-import { choiceText, translateOr, useOperationText } from './text.ts';
+import { choiceText, hintsOf, translateOr, useOperationText } from './text.ts';
 
 /** Whether the command takes parameters (then the button opens the form first). */
 export function hasParameters(available: Pick<AvailableCommand, 'parameters'>): boolean {
@@ -43,8 +43,12 @@ export function CommandForm({ available, values, onChange, fieldErrors }: Comman
         ...(Array.isArray(raw['enum'])
           ? {
               'x-wp-ui': {
+                ...hintsOf(raw),
                 enumLabels: Object.fromEntries(
-                  raw['enum'].map((value) => [String(value), choiceText(t, available.command, name, String(value))]),
+                  raw['enum'].map((value) => [
+                    String(value),
+                    choiceText(t, available.command, name, raw, String(value)),
+                  ]),
                 ),
               },
             }
