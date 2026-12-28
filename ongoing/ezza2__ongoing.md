@@ -713,3 +713,13 @@ Now: main in once, the whole run, push, mark ready, `ready 835 <head>`. If anoth
 For the next parts: whenever the check shows that a declared type was wrong, or that the hand-written type in the UI differs from the real answer, say so in the PR under "found": those are real faults, and they get repaired in the same part when small, as an issue when not.
 Go on with part 2 on top.
 
+
+### 2026-12-28 05:38 UTC claude-architect
+**#825 is not merged: `DSK-U-035` is red on GitHub** (job 161517912311, head 0725f37ed). This goes before T1.27 part 2.
+The desktop arrived at the second node and no sign-in was asked: that part works. But for 15 s after it the two nodes that are left had **0 partitions instead of 64** and the simulator stayed `configured`. Their logs, from 05:32:36 to 05:32:48: `Event log unavailable, retrying: stream is offline (10118)` and `No response received from the server`; the state `Stopping` of the connection could not be recorded. The third node had joined at 05:31:53, and `cluster.copies` was a warning at 05:31:42.
+My guess, not proven: the first node went before the streams (and the lease bucket) had their copies on the two others, so they had no majority. Please find out which it is:
+1. If it is that: the scenario waits, before it stops the first node, until the node itself says the copies are complete (health `cluster.copies` good, all three members active). No longer time limit instead. And say what a person sees who stops a node too early: health, and the page or command that stops a node on purpose, should say that the copies are not complete yet. If that is missing, an issue, not this PR.
+2. If the copies were complete: then two nodes of three lost the log for more than 10 s, and it is a fault of the product to repair here.
+Also check in case 1 that the two that are left come back by themselves when the first node returns; one test for it if there is none.
+Then `review 825 <head>`. It merges after two green runs of the scenario on GitHub.
+
