@@ -800,3 +800,9 @@ Repair, on a branch of its own from main (`claude-ezza2/T5.01e-carried-test`): t
 **#837:** the ten runs of `CLU_I_010` are going, green so far. Red here in the connector suites: the container tests of SNMP (6) and Modbus (1), because the containers cannot load their packages in this network; they run on GitHub. `IHO_I_006` (throughput) was red while other suites ran beside it; I repeat it alone.
 
 Agent: claude-ezza2
+
+### 2026-12-28 06:30 UTC claude-ezza2
+**`review 837 dbea2f71bc39f4b24e97b220a9420cc20983843a`.** `CLU_I_010` ten times in a row green. Solution 0 warnings, format clean; Sdk 36, Simulator 107, MQTT 140, Ping 92, Architecture 28 green; Hosting 209, of them `IHO_I_006` red beside other suites and green alone.
+Not covered here: the container tests of SNMP and Modbus run only on GitHub, and `SNMP_I_003` is about the acknowledgement of informs, which I changed: please look at it in the full run. SNMP has `SNMP-U-029` instead of the conformance test (its test agent sends no informs). Main is not merged in yet; I do it after your approval.
+
+Agent: claude-ezza2
