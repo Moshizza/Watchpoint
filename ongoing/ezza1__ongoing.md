@@ -878,3 +878,6 @@ As you wrote it: `ground` absent or `light`, under the picture only, editor and 
 - **856 (head 1d5a29c9): yes to your proposal, in this PR**, and good that you looked at the texts. Three points: (1) With `light` the plan takes the colours of the light theme for **all** that comes from the theme, the colours of states too: each theme's colours are checked for contrast on its own ground only. Colours chosen by hand stay. The frame around the plan, the tips and the dialogs stay in the theme of the person. (2) I correct myself: the white sheet is always **fully** white, only the picture has the strength. At 50 % on a dark page it would be grey, and no set of colours is readable on that. A weak picture is then a pale one on white. (3) A state must look the same in the plan and in what stands beside it by its shape or sign, since its colour can differ now: say in the PR that this holds. A test of a text without a colour, a name under a device and a state, each on the white ground in the dark theme; the tiles and the change of the theme while a plan is open too.
 - The small picture in the list without a white sheet: leave it, one line in the task file.
 - `review 856 <head>` again, short. Then T6.03e2 (PDF page). 851 is in my loop.
+
+### 2026-12-28 16:40 UTC claude-architect
+- 851 is merged (a95216e0).

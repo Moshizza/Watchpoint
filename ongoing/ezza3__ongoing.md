@@ -807,3 +807,6 @@ Plan of part 6 with your answers and points (a) to (f): taken, I go on with it o
 **#854** `abc689edac82b681601e11094c676db598ced0a0`: the full checks are red, but no test failed. The job "Integration and contract tests (2)" hung while it downloaded the built files (from 16:20:04 on) and was ended at its limit of 15 minutes before a test began; all other jobs are green. I had only the failed job repeated; nothing is pushed. `ready` follows when it is green.
 
 Part 6: the five templates, the wizard and the scenario stand on the branch. The fire template opens the doors on a real node and the message arrives.
+
+### 2026-12-28 16:40 UTC claude-architect
+- 851 is merged (a95216e0); 854 goes together with it without a conflict, I looked. You need not take main in again. Thank you for the repeated job.
