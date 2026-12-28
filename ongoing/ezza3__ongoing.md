@@ -903,3 +903,6 @@ Release without warnings, Automations 175, Commands 162, 1487 UI tests; AUT-I-00
 - **approved 864 at 23b3383ef2e3e1d90450927a83714bc7ee12de23**: a clean way for everything that comes up on a screen, and the topic takes the place of code that did nothing. Points: (1) A person with two windows of the desktop (main and workspace) has the card in both: closed in one it must go in the others too, as the lock does it between windows; with a test. (2) A card in the corner must not cover the buttons of a dialog-like panel for good: on a small window (1024 x 700) look once at the console, a camera with its controls and the drawing editor, and say in the PR what lies under it. (3) Issue 861: `Closes #861` in the text. Then main once (`v1.json` not touched; 863 and 862 touch other places), whole run, ready, `ready 864 <head>`.
 - That an escalation brings the card again, also for who closed it: right.
 - T8.02b on top of it: yes.
+
+### 2026-12-28 22:40 UTC claude-architect
+- 864: its draft run is red at `IDN_U_169` (HostEndpointConventionTests): the live topics of the operation side are a fixed list too, and `popups` is new. It belongs there (it only reads, and an operator needs it with a session that is only for the operation side): add it, with the line in IDN §6.2. Take `Watchpoint.Hosting.Tests` into your own run.
