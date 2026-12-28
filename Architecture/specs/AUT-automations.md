@@ -458,15 +458,20 @@ it would do.
 
 ## 9. Editor (T8.02)
 
-**What stands** (part 1: the list and the editor without a drawing). The rest of this section is the goal of the later parts.
+**What stands** (parts 1 and 2: the list and the editor without a drawing). The rest of this section is the goal of the later parts.
 
 - `/config/automations`: every automation whose whole place the caller may see, with its state, what starts it, its place, and a mark when it cannot run; those only in the
   draft too. New and duplicated automations are **switched off**: a copy would otherwise do everything twice.
 - `/config/automations/{id}`: general fields, identity, start, variables, steps, concurrency and limits. Problems of the draft stand at their field, those of a closed step at the step.
 - **What the editor does not know stays in the document word for word**: members, types of steps and starts of a later version, positions. A step or start without a form is shown as
   it is written; it can be moved and removed, not changed.
-- **Forms**: start by event, property, alarm, person or call; the steps `command`, `raiseAlarm`, `notify`, `if`, `wait`, `setVariable`, `end`. The arguments of a command follow its
-  parameters; written as text they can hold a placeholder.
+- **Forms**: every start and every step of §4.1 "What runs today". The values a command or another automation asks for follow their type (choice, limits, duration); written as text
+  they can hold a placeholder. A value that is not asked for stays.
+- **Times**: most schedules are a time of the day on some weekdays, chosen without cron; every other cron is written as such. The sun takes the coordinates of the place, else of the
+  nearest place around it, else of the site, and keeps them. A calendar is given by its key until calendars have an API.
+- **Placeholders**: after `{{` the names known at that step are offered (§4.1): what the start gives, the variables, and the results of steps that may have run before it.
+- **Webhook**: the editor shows the address and makes the secret (§6) of the **published** automation, after a proof; it is shown once and is never in the document.
+- **A way or a step with steps in it** is not lost by accident: a value of a `switch` or a way of a `parallel` is taken out only when it is empty, a step that holds others after a question.
 - **Steps as a list** (`flow.ts`): `edges` are read as a list, the ways of a decision indented below it, and each way says where it goes on when that is not the next step. A change
   rewrites only the edges it is about. Edges that a list cannot say (two beginnings, a circle, ways that cross) are never rewritten: the steps are then shown in the order of the
   document, for changing and removing only.

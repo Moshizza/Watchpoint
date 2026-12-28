@@ -88,7 +88,7 @@
             },
             "headers": {
               "label": "En-têtes",
-              "description": "Jusqu'à 10 en-têtes de requête ; {{secret}} est remplacé par le secret d'en-tête."
+              "description": "Jusqu'à 10 en-têtes de requête ; '{{secret}}' est remplacé par le secret d'en-tête."
             },
             "tls": {
               "label": "Confiance TLS",
@@ -116,7 +116,7 @@
             },
             "httpHeaderSecret": {
               "label": "Secret d'en-tête",
-              "description": "Jeton inséré dans les en-têtes qui référencent {{secret}}."
+              "description": "Jeton inséré dans les en-têtes qui référencent '{{secret}}'."
             }
           },
           "messages": {
