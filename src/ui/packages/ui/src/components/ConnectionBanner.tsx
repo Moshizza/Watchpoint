@@ -9,7 +9,7 @@ export interface ConnectionBannerProps {
   lastUpdateAt?: Date | string;
   /** The zone `lastUpdateAt` is shown in; the browser's by default. */
   timeZone?: string;
-  /** Says why, in place of the status. */
+  /** Says why, in place of the status; also while connected, when something is worth a word. */
   message?: string;
   className?: string;
 }
@@ -24,7 +24,7 @@ export function ConnectionBanner({
   const t = useT('app');
   const { culture } = useCulture();
 
-  if (status === 'connected') {
+  if (status === 'connected' && message === undefined) {
     return null;
   }
 
@@ -34,13 +34,14 @@ export function ConnectionBanner({
 
   return (
     <div
-      role="alert"
+      role={status === 'connected' ? 'status' : 'alert'}
       data-testid="connection-banner"
       data-status={status}
       className={cn(
         'w-full py-2 px-4 flex items-center justify-between text-sm font-medium transition-colors select-none',
         status === 'disconnected' && 'bg-wp-state-alarm-bg text-wp-state-alarm-fg border-b border-wp-state-alarm',
-        status === 'reconnecting' && 'bg-wp-state-warning-bg text-wp-state-warning-fg border-b border-wp-state-warning',
+        (status === 'reconnecting' || status === 'connected') &&
+          'bg-wp-state-warning-bg text-wp-state-warning-fg border-b border-wp-state-warning',
         status === 'connecting' && 'bg-wp-surface-raised text-wp-text-muted border-b border-wp-border',
         className,
       )}
@@ -52,7 +53,7 @@ export function ConnectionBanner({
         <span>{message ?? t(`connection.${status}`)}</span>
       </div>
 
-      {lastUpdateFormatted && (
+      {lastUpdateFormatted && status !== 'connected' && (
         <span className="text-xs opacity-80">{t('connection.lastUpdateAt', { time: lastUpdateFormatted })}</span>
       )}
     </div>

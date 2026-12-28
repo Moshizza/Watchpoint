@@ -72,6 +72,7 @@ export const alarmsExtension: OperationExtension = {
     { path: 'alarms', element: <AlarmsPage /> },
     { path: 'alarms/:id', element: <AlarmPage /> },
   ],
+  tabTitle: (path, t) => (/^\/alarms(\/|\?|$)/.test(path) ? t('alarms.tab') : undefined),
   bottomPanel: <AlarmWorkspace />,
   topBar: (
     <>

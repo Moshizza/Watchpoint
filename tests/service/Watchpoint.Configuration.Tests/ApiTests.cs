@@ -420,6 +420,27 @@ public sealed class ApiTests
     }
 
     [Fact]
+    public async Task CFG_U_157_A_lock_taken_again_by_its_holder_is_not_freed_by_a_late_release()
+    {
+        const string synoptic = "synoptics.synoptic";
+        var type = new DocumentObjectType(new ObjectTypeDefinition(synoptic, "Synoptics", ConfigHarness.Permissions("config.synoptics"), "{}", []) { SupportsSoftLock = true }, new FakeSource());
+        await using var h = await StartAsync(null, type);
+        var alice = h.Client();
+        var obj = $"{synoptic}/{L(7)}";
+        async Task<Guid> TakeAsync() => (await ReadAsync(await alice.PostAsync($"/api/v1/config/locks/{obj}", null, TestContext.Current.CancellationToken))).GetProperty("id").GetGuid();
+
+        var first = await TakeAsync();
+        var second = await TakeAsync();
+
+        var late = await alice.DeleteAsync($"/api/v1/config/locks/{first}", TestContext.Current.CancellationToken);
+        late.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await CodeAsync(late)).ShouldBe("config.lock.not_found");
+        (await ReadAsync(await alice.GetAsync($"/api/v1/config/locks/{obj}", TestContext.Current.CancellationToken))).GetProperty("id").GetGuid().ShouldBe(second);
+        (await alice.DeleteAsync($"/api/v1/config/locks/{second}", TestContext.Current.CancellationToken)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await alice.GetAsync($"/api/v1/config/locks/{obj}", TestContext.Current.CancellationToken)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+    }
+
+    [Fact]
     public async Task CFG_U_076_Soft_locks_over_HTTP()
     {
         const string synoptic = "synoptics.synoptic";
@@ -451,7 +472,7 @@ public sealed class ApiTests
         refused.StatusCode.ShouldBe(HttpStatusCode.Conflict);
         (await CodeAsync(refused)).ShouldBe("config.lock.held_by");
         (await CodeAsync(await bob.PostAsync($"/api/v1/config/locks/{lockId}/renew", null, TestContext.Current.CancellationToken))).ShouldBe("config.lock.not_found");
-        (await bob.DeleteAsync($"/api/v1/config/locks/{lockId}", TestContext.Current.CancellationToken)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await CodeAsync(await bob.DeleteAsync($"/api/v1/config/locks/{lockId}", TestContext.Current.CancellationToken))).ShouldBe("config.lock.not_found");
         (await alice.GetAsync($"/api/v1/config/locks/{obj}", TestContext.Current.CancellationToken)).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await alice.PostAsync($"/api/v1/config/locks/{lockId}/renew", null, TestContext.Current.CancellationToken)).StatusCode.ShouldBe(HttpStatusCode.OK);
 

@@ -38,8 +38,8 @@ export function freeOnClose(api: ConfigApi, lockId: string): () => void {
 }
 
 /**
- * Takes, renews and frees the soft lock of an object in one order for the whole window. The holder who takes a lock again
- * gets the same one (CFG §9), so a release that arrives after that would free what the editor believes it holds.
+ * Takes, renews and frees the soft lock of an object in one order for the whole window, so that what one editor of it still
+ * asks never crosses what the next one asks. The holder who takes a lock again gets a new id, and the old one is gone (CFG §9).
  */
 export function lockOrder(api: ConfigApi, ref: ObjectRef) {
   const lane = laneOf(api, ref);
