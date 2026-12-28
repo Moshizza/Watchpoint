@@ -46,7 +46,7 @@ public interface IEventLogDisk
 }
 
 /// <inheritdoc cref="IEventLogDisk"/>
-public sealed class EventLogDisk(NatsProcessSpecFactory factory, NodeSettings settings, ISupervisor supervisor, TimeProvider time) : IEventLogDisk, IAsyncDisposable
+public sealed class EventLogDisk(NatsProcessSpecFactory factory, NodeSettings settings, ISupervisor supervisor, TimeProvider time) : IEventLogDisk
 {
     /// <summary>The name of the margin's file, in the folder of the server but not in its store.</summary>
     internal const string MarginFile = "disk-margin";
@@ -57,8 +57,6 @@ public sealed class EventLogDisk(NatsProcessSpecFactory factory, NodeSettings se
 
     private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan _gather = TimeSpan.FromSeconds(1);
-
-    private NatsConnection? _connection;
 
     private string MarginPath => Path.Combine(factory.StorePath, MarginFile);
 
@@ -117,9 +115,10 @@ public sealed class EventLogDisk(NatsProcessSpecFactory factory, NodeSettings se
             return default;
         }
 
+        await using var connection = Connection();
         try
         {
-            var connection = await ConnectedAsync(ct).ConfigureAwait(false);
+            await connection.ConnectAsync().AsTask().WaitAsync(ct).ConfigureAwait(false);
             var answer = await connection.RequestAsync<byte[], byte[]>($"$SYS.REQ.SERVER.{connection.ServerInfo?.Id}.HEALTHZ", "{\"details\":true}"u8.ToArray(),
                 replyOpts: new NatsSubOpts { Timeout = _timeout }, cancellationToken: ct).ConfigureAwait(false);
             return answer.Data is { Length: > 0 } data ? Read(data) : default;
@@ -174,9 +173,10 @@ public sealed class EventLogDisk(NatsProcessSpecFactory factory, NodeSettings se
         }
 
         var servers = new SortedSet<string>(factory.ReadPeers().Select(p => p.Server).Append(factory.ServerName), StringComparer.Ordinal);
+        await using var connection = Connection();
         try
         {
-            var connection = await ConnectedAsync(ct).ConfigureAwait(false);
+            await connection.ConnectAsync().AsTask().WaitAsync(ct).ConfigureAwait(false);
             await foreach (var answer in connection.RequestManyAsync<byte[], byte[]>("$SYS.REQ.SERVER.PING.JSZ", [],
                 replyOpts: new NatsSubOpts { StartUpTimeout = _timeout, IdleTimeout = _gather }, cancellationToken: ct).ConfigureAwait(false))
             {
@@ -211,26 +211,21 @@ public sealed class EventLogDisk(NatsProcessSpecFactory factory, NodeSettings se
     /// <inheritdoc />
     public Task RestartAsync(CancellationToken ct) => Server()?.RestartAsync(ct) ?? Task.CompletedTask;
 
-    /// <inheritdoc />
-    public ValueTask DisposeAsync() => _connection?.DisposeAsync() ?? ValueTask.CompletedTask;
-
     private ISupervisedProcessHandle? Server() => supervisor.Processes.FirstOrDefault(p => p.Name == NatsProcessSpecFactory.ProcessName);
 
-    private async Task<NatsConnection> ConnectedAsync(CancellationToken ct)
+    /// <summary>
+    /// A connection for one question: the client library goes on to another member of the cluster when the server it knows is restarted, and this
+    /// question is only for the server of this node.
+    /// </summary>
+    private NatsConnection Connection()
     {
-        if (_connection is null)
+        var endpoint = factory.SystemEndpoint();
+        return new NatsConnection(NatsOpts.Default with
         {
-            var endpoint = factory.SystemEndpoint();
-            _connection = new NatsConnection(NatsOpts.Default with
-            {
-                Url = endpoint.Url,
-                Name = "watchpoint-disk",
-                AuthOpts = NatsClientCheck.AuthOf(endpoint),
-                ConnectTimeout = TimeSpan.FromSeconds(2),
-            });
-        }
-
-        await _connection.ConnectAsync().AsTask().WaitAsync(ct).ConfigureAwait(false);
-        return _connection;
+            Url = endpoint.Url,
+            Name = "watchpoint-disk",
+            AuthOpts = NatsClientCheck.AuthOf(endpoint),
+            ConnectTimeout = TimeSpan.FromSeconds(2),
+        });
     }
 }

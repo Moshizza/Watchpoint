@@ -120,7 +120,9 @@ public sealed class FullDiskTests
                     node.Time.SetUtcNow(now);
                     await node.LookAsync(Ct);
                 }
+
             }
+
 
             (await nodes[0].TryAsync("log.small", 10, Ct)).ShouldBeTrue(string.Join("; ", nodes.SelectMany(n => n.Logs.Entries).Where(e => e.EventId is >= 1175 and <= 1182).Select(e => e.RenderedMessage)));
             (await nodes[0].LastAsync(Ct)).ShouldBeGreaterThan(before, "nothing is gone");
@@ -163,7 +165,6 @@ internal sealed class FullDiskNode : IAsyncDisposable
 {
     private readonly ILoggerFactory _loggers;
     private readonly Supervisor _supervisor;
-    private readonly EventLogDisk _disk;
     private readonly NatsConnection _connection;
 
     private FullDiskNode(string data, NodeSettings settings, LogCollector logs)
@@ -173,13 +174,13 @@ internal sealed class FullDiskNode : IAsyncDisposable
         var paths = new NodePaths(data, Path.Combine(data, "logs"), Path.Combine(data, "integrations"), Path.Combine(data, "bin"));
         Factory = new NatsProcessSpecFactory(settings, paths);
         _supervisor = new Supervisor(new SupervisorOptions { RunDirectory = Path.Combine(data, "run") }, _loggers);
-        _disk = new EventLogDisk(Factory, settings, _supervisor, Time);
-        Guard = new EventLogDiskGuard(_disk, Time, _loggers.CreateLogger<EventLogDiskGuard>());
+        Guard = new EventLogDiskGuard(new EventLogDisk(Factory, settings, _supervisor, Time), Time, _loggers.CreateLogger<EventLogDiskGuard>());
         var endpoint = Factory.Endpoint();
         _connection = new NatsConnection(NatsOpts.Default with
         {
             Url = endpoint.Url,
             AuthOpts = NatsClientCheck.AuthOf(endpoint),
+            IgnoreAuthErrorAbort = true, // All members are on this machine, each with a password of its own: the client tries them too.
             ReconnectWaitMin = TimeSpan.FromMilliseconds(100),
             ReconnectWaitMax = TimeSpan.FromMilliseconds(500),
         });
@@ -242,7 +243,6 @@ internal sealed class FullDiskNode : IAsyncDisposable
     {
         Guard.Dispose();
         await _connection.DisposeAsync();
-        await _disk.DisposeAsync();
         await _supervisor.StopAllAsync(CancellationToken.None);
         await _supervisor.DisposeAsync();
         _loggers.Dispose();
