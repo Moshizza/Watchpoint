@@ -242,37 +242,43 @@ describe('session events', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: 'Session locked' })).toBeNull();
     });
-    expect(h.server.requests.filter((r) => r.url.pathname === '/api/v1/auth/sign-in')).toHaveLength(2);
+    // The session goes on: no second one is made.
+    expect(h.server.requests.filter((r) => r.url.pathname === '/api/v1/auth/sign-in')).toHaveLength(1);
+    expect(h.server.requests.find((r) => r.url.pathname === '/api/v1/auth/unlock')?.body).toEqual({
+      password: 'secret',
+      totp: null,
+    });
   });
 
-  it('UIO-U-142 the idle lock asks for the second factor too', async () => {
+  it('UIO-U-142 the idle lock asks for the second factor when the node wants it', async () => {
     const user = userEvent.setup();
-    let signIns = 0;
     await renderOperation({
       signedIn: true,
       idleLockMs: 150,
       initialEntries: ['/explore'],
       routes: {
         'GET /api/v1/locations': () => ({ items: [], nextCursor: null }),
-        'POST /api/v1/auth/sign-in': () =>
-          ++signIns === 1 ? tokens() : { next: 'mfa', mfaToken: 'm-1', methods: ['totp'] },
-        'POST /api/v1/auth/mfa/verify': ({ body }) =>
-          (body as { code: string }).code === '123456' ? tokens() : problem(401, 'identity.signin.mfa_invalid'),
+        'POST /api/v1/auth/unlock': ({ body }) => {
+          const { password, totp } = body as { password: string; totp: string | null };
+          return password !== 'secret' || (totp !== null && totp !== '123456')
+            ? problem(403, 'identity.stepup.invalid')
+            : { unlocked: totp !== null, next: totp === null ? 'totp' : null };
+        },
       },
     });
 
-    await user.type(await screen.findByLabelText('Password', {}, { timeout: 2_000 }), 'secret{Enter}');
-    // Five wrong codes: the password again, and why.
-    const code = await screen.findByLabelText('Code from your authenticator app');
-    for (let attempt = 1; attempt <= 5; attempt++) {
-      await user.type(code, '000000{Enter}');
-    }
-    const password = await screen.findByLabelText<HTMLInputElement>('Password');
-    expect(password.value).toBe('');
-    expect(screen.getByRole('status').textContent).toContain('too many codes were wrong');
-
+    const password = await screen.findByLabelText('Password', {}, { timeout: 2_000 });
+    await user.type(password, 'wrong{Enter}');
+    expect((await screen.findByRole('alert')).textContent).toBe('The password was not accepted.');
+    await user.clear(password);
     await user.type(password, 'secret{Enter}');
-    await user.type(await screen.findByLabelText('Code from your authenticator app'), '123456{Enter}');
+    const code = await screen.findByLabelText('Code from your authenticator app');
+    await waitFor(() => {
+      expect(document.activeElement).toBe(code);
+    });
+    await user.type(code, '000000{Enter}');
+    expect((await screen.findByRole('alert')).textContent).toContain('The code was not accepted');
+    await user.type(code, '123 456{Enter}');
 
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: 'Session locked' })).toBeNull();
@@ -303,9 +309,11 @@ describe('session events', () => {
     });
     // Not beside the page but in place of it, and not transparent.
     const shown = [...document.body.children].filter((e) => getComputedStyle(e).display !== 'none');
-    expect(shown).toEqual([dialog.parentElement]);
+    expect(shown).toHaveLength(1);
+    expect(shown[0]?.contains(dialog)).toBe(true);
+    const cover = shown[0]?.firstElementChild;
     expect(h.container.contains(dialog)).toBe(false);
-    expect(dialog.className).not.toMatch(/bg-wp-bg\//);
+    expect(cover?.className).toMatch(/fixed inset-0 .*bg-wp-bg /);
     expect(exitFullscreen).toHaveBeenCalled();
     expect(document.activeElement).toBe(screen.getByLabelText('Password'));
 

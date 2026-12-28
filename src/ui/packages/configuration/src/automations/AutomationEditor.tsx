@@ -359,6 +359,12 @@ function IdentityForm(props: { parts: EditorParts }) {
   const t = useT('app');
   const { parts } = props;
   const identities = useIdentities();
+  const chosen = parts.value['identity'];
+  // One that may not be chosen any more (a user of Watchpoint itself, a deleted one) stays, and is said to be so.
+  const other =
+    typeof chosen === 'string' && identities.data !== undefined && !identities.data.some((x) => x.id === chosen)
+      ? [{ value: chosen, label: t('config.automations.identity.other') }]
+      : [];
   return (
     <>
       <p className="text-sm">{t('config.automations.identity.hint')}</p>
@@ -368,10 +374,13 @@ function IdentityForm(props: { parts: EditorParts }) {
         parts={parts}
         value={parts.value['identity']}
         empty={t('config.registry.links.pick')}
-        options={(identities.data ?? []).map((identity) => ({
-          value: identity.id,
-          label: identity.usable ? identity.name : t('config.automations.identity.unusable', { name: identity.name }),
-        }))}
+        options={[
+          ...other,
+          ...(identities.data ?? []).map((identity) => ({
+            value: identity.id,
+            label: identity.usable ? identity.name : t('config.automations.identity.unusable', { name: identity.name }),
+          })),
+        ]}
         onChange={(identity) => {
           setDocumentMember(parts, 'identity', identity === '' ? undefined : identity);
         }}

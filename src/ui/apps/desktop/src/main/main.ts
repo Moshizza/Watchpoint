@@ -9,6 +9,7 @@ import {
   ipcMain,
   Menu,
   Notification,
+  powerMonitor,
   powerSaveBlocker,
   protocol,
   safeStorage,
@@ -21,6 +22,8 @@ import type { NodeInfo, Probe } from './connect/Failover.ts';
 import { Bonjour } from 'bonjour-service';
 import { browseSites } from './discovery/MdnsBrowser.ts';
 import { BridgeRejection, registerBridge } from './ipc/Bridge.ts';
+import { events } from '../shared/bridge.ts';
+import { IdleKeeper } from './idle/IdleKeeper.ts';
 import { createBridgeRoutes } from './ipc/routes.ts';
 import { checkAdministrator, KioskGuard, readKioskPolicy } from './kiosk/Kiosk.ts';
 import { logRotation, redact, rotate } from './log/redact.ts';
@@ -320,11 +323,27 @@ async function start(): Promise<void> {
     },
   };
 
+  // The idle lock is one for all windows of a person, and outlives them (spec DSK §9).
+  const idle = new IdleKeeper({
+    files,
+    file: join(userData, 'idle.json'),
+    changed: (userKey, state) => {
+      windowSet.broadcast(events.idle, { userKey, ...state });
+    },
+  });
+  powerMonitor.on('suspend', () => {
+    windowSet.broadcast(events.power, false);
+  });
+  powerMonitor.on('resume', () => {
+    windowSet.broadcast(events.power, true);
+  });
+
   const current = new Shell({
     profiles,
     tokens: {
       removeProfile: (profileId) => {
         vault.removeProfile(profileId);
+        idle.removeProfile(profileId);
         workstation.remove(profileId);
       },
     },
@@ -390,6 +409,7 @@ async function start(): Promise<void> {
         },
       },
       vault,
+      idle,
       failover: (profileId) => current.failover(profileId),
       openExternal: (url) => openExternalConfirmed(url, links),
       windows: {

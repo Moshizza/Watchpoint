@@ -445,11 +445,16 @@ export function SecurityTab(props: { user: UserRecord }) {
     workstations: useId(),
     maxSessions: useId(),
     idle: useId(),
+    never: useId(),
     length: useId(),
   };
   const policy = (key: keyof SessionPolicy, raw: string) => {
     const parsed = Number.parseInt(raw, 10);
     set({ sessionPolicy: { ...value.sessionPolicy, [key]: Number.isFinite(parsed) ? parsed : 0 } });
+  };
+  const neverLocks = value.sessionPolicy.idleLockMinutes === 0;
+  const setIdleLock = (idleLockMinutes: number) => {
+    set({ sessionPolicy: { ...value.sessionPolicy, idleLockMinutes } });
   };
   const toggleClient = (kind: string, on: boolean) => {
     const rest = value.allowedClients.filter((item) => item !== kind);
@@ -590,12 +595,32 @@ export function SecurityTab(props: { user: UserRecord }) {
             type="number"
             min={1}
             className={fieldClass}
-            value={value.sessionPolicy.idleLockMinutes}
+            disabled={neverLocks}
+            value={
+              neverLocks || Number.isNaN(value.sessionPolicy.idleLockMinutes) ? '' : value.sessionPolicy.idleLockMinutes
+            }
             onChange={(event) => {
-              policy('idleLockMinutes', event.target.value);
+              // An empty field is no number and is refused: "never" is said with the box below only.
+              setIdleLock(Number.parseInt(event.target.value, 10) || Number.NaN);
             }}
           />
         </Field>
+        <div className="flex flex-col gap-1">
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={neverLocks}
+              aria-describedby={ids.never}
+              onChange={(event) => {
+                setIdleLock(event.target.checked ? 0 : defaultPolicy.idleLockMinutes);
+              }}
+            />
+            {t('config.users.security.idleLockNever')}
+          </label>
+          <span id={ids.never} className="text-xs text-wp-text-muted">
+            {t('config.users.security.idleLockNeverHint')}
+          </span>
+        </div>
         <Field id={ids.length} label={t('config.users.security.maxLength')}>
           <input
             id={ids.length}

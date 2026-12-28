@@ -7,6 +7,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useOperation } from '../app/context.tsx';
 import { useErrorText } from '../shared/errors.ts';
 import { useSiteInfo } from '../shared/queries.ts';
+import { idleStoreOf } from './idle.ts';
 import { type ActiveMaintenance, MaintenanceMessage } from './MaintenanceMessage.tsx';
 import { NetworkMessage, mayGoOn } from './NetworkMessage.tsx';
 import { SignInStep, type PendingSignIn } from './SignInStep.tsx';
@@ -87,6 +88,10 @@ export function SignInPage(props: { returned?: boolean }) {
     const asked = state.of === undefined || state.of === userId ? state.from : undefined;
     const from = asked ?? (returned ? external?.from() : undefined);
     const last = platform.storage.get(`wp.${userId}.lastRoute`);
+    // Who has just given the password is here: a lock of an earlier session of theirs is over.
+    void idleStoreOf(platform)
+      .open(userId, Date.now())
+      .catch(() => undefined);
     void navigate(from ?? (last ? (JSON.parse(last) as string) : '/explore'), { replace: true });
   };
 

@@ -3,7 +3,7 @@ import { render, waitFor } from '@testing-library/react';
 import type { ApiClient } from '@watchpoint/api-client';
 import { useLayoutEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { iconNames, iconPath, iconSource, isIcon } from './icons.ts';
+import { iconNames, iconPath, iconSource, isIcon, signPath } from './icons.ts';
 import { createPictures } from './pictures.ts';
 
 afterEach(() => {
@@ -30,6 +30,13 @@ describe('the icons of plans', () => {
   it('SYN-U-362 writes a colour as a colour, whatever a plan has there', () => {
     const source = iconSource(iconPath('flame', '"><script>alert(1)</script>')) ?? '';
     expect(source).not.toContain('<script');
+  });
+
+  it('SYN-U-366 puts a sign on a disc, which lies under it and has a colour or none that is written', () => {
+    const source = iconSource(signPath('triangle-alert', '#ff0000', '#ffffff')) ?? '';
+    expect(source).toContain('stroke="#ff0000"');
+    expect(source).toMatch(/^<svg [^>]*viewBox="-2 -2 28 28"[^>]*><circle [^>]*fill="#ffffff"[^>]*\/><path/);
+    expect(iconSource(signPath('ban', '#ff0000', '"><script>'))).not.toContain('<script');
   });
 
   it('SYN-U-362 is a picture also when the plan asks for it while the page is being drawn', async () => {

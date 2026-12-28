@@ -3,6 +3,7 @@ import type { OperationExtension } from '../app/extensions.ts';
 import { operationPermissions } from '../permissions/permissions.ts';
 import { deviceTitle } from '../shared/names.ts';
 import { useDevice } from '../shared/queries.ts';
+import { LinkedVideo } from './LinkedVideo.tsx';
 import { VideoPlayer } from './VideoPlayer.tsx';
 import { VideoWall } from './VideoWall.tsx';
 
@@ -37,6 +38,7 @@ export const videoExtension: OperationExtension = {
     },
   ],
   tabTitle: (path, t) => (path === '/video' || path.startsWith('/video/') ? t('video.title') : undefined),
+  deviceContext: (deviceId, moment) => <LinkedVideo deviceId={deviceId} moment={moment} />,
   deviceTabs: [
     {
       id: 'video',
