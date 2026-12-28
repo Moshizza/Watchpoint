@@ -1,8 +1,9 @@
 import { useCulture, useT } from '@watchpoint/i18n';
-import { drawList, pick, readPlan } from '@watchpoint/operation/synoptics';
+import { drawList, pick, readPlan, str } from '@watchpoint/operation/synoptics';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import type { Problem } from '../shared/configApi.ts';
+import { PageError } from '../shared/ConfigPage.tsx';
 import { buttonClass } from '../shared/Dialog.tsx';
 import { useCodeText } from '../shared/problems.ts';
 import { AidFields } from './AidFields.tsx';
@@ -31,9 +32,15 @@ import { PlanDialog } from './PlanDialog.tsx';
 import { replaceElement } from './properties.ts';
 import { PropertyFields } from './PropertyFields.tsx';
 import { RulesPanel } from './RulesPanel.tsx';
+import { MakeSymbolDialog } from './MakeSymbolDialog.tsx';
 import { ScaleDialog } from './ScaleDialog.tsx';
 import type { Session } from './session.ts';
 import { SideTabs } from './SideTabs.tsx';
+import { useSmartSymbols, useSymbolOf } from './smartApi.ts';
+import { answersOf, SmartFields } from './SmartFields.tsx';
+import { putInstance, setAnswers, symbolsOf } from './smartSymbols.ts';
+import { SlotsDialog } from './SlotsDialog.tsx';
+import { SymbolsPanel } from './SymbolsPanel.tsx';
 import { useAids } from './useAids.ts';
 import { useArrange } from './useArrange.ts';
 
@@ -81,6 +88,13 @@ export function PlanEditor(props: {
   const [unfinished, setUnfinished] = useState<NewElement>();
   /** What is changed in the dialog it was made in. */
   const [edited, setEdited] = useState<PlanElement>();
+  /** The dialog that makes a smart symbol of the selection. */
+  const [making, setMaking] = useState(false);
+  /** The smart symbol that is put on the plan, and what was dropped for it. */
+  const [placing, setPlacing] = useState<{ symbol: string; device?: string; at: At }>();
+  const smart = useSmartSymbols(document);
+  const { shown } = smart;
+  const placed = useSymbolOf(document, placing?.symbol);
   const name = pick(document.name, culture);
   const scale = (document.canvas as Readonly<Record<string, unknown>>)['scaleMetersPerUnit'];
   const metersPerUnit = typeof scale === 'number' && scale > 0 ? scale : undefined;
@@ -137,6 +151,9 @@ export function PlanEditor(props: {
     const id = crypto.randomUUID();
     act('draw', add(element, id), { select: [id] });
   };
+  /** What a device becomes that is put on the plan: a smart symbol, or the symbol of its type. */
+  const [wished, setWished] = useState('');
+  const asSymbol = smart.listed.some(({ id }) => id === wished) ? wished : '';
   /** What is dragged from the list of devices. */
   const dragged = useRef<readonly string[]>(undefined);
   const putMany = (devices: readonly string[], from: At, as: 'row' | 'grid', unit: number) => {
@@ -157,7 +174,7 @@ export function PlanEditor(props: {
       (asksFor(element) ? setUnfinished : putNew)(element);
     }
   };
-  const arrange = useArrange(session, document, selection, readOnly);
+  const arrange = useArrange(session, document, selection, readOnly, shown);
   const removeSelected = () => {
     act('remove', remove(selection));
   };
@@ -220,13 +237,14 @@ export function PlanEditor(props: {
 
   const single = selection.length === 1 ? roots.find((e) => e.id === selection[0]) : undefined;
   const item = useMemo(() => {
-    const plan = single === undefined ? undefined : readPlan({ ...document, elements: [single] });
+    const plan = single === undefined ? undefined : readPlan({ ...shown, elements: [single] });
     return plan === undefined
       ? undefined
       : drawList(plan, { culture, words: { deleted: '', unavailable: '', broken: '' } }).find(
           (i) => i.id === single?.id,
         );
-  }, [document, single, culture]);
+  }, [shown, single, culture]);
+  const changed = edited?.type === 'smartSymbolInstance' ? smart.definitionOf(str(edited.definition)) : undefined;
   const locked = readOnly || changeable(document, selection).size === 0;
 
   const control = (label: string, onClick: () => void, disabled = false, pressed?: boolean) => (
@@ -283,7 +301,7 @@ export function PlanEditor(props: {
         {/* Every key of the drawing has a button or a field too. */}
         <div className="flex min-h-0 min-w-0 flex-1">
           <EditorCanvas
-            document={document}
+            document={shown}
             selection={selection}
             readOnly={readOnly}
             aids={aids}
@@ -295,7 +313,12 @@ export function PlanEditor(props: {
             mayDrop={() => dragged.current !== undefined && !noTools}
             onDrop={(event) => {
               if (stage !== undefined && dragged.current !== undefined) {
-                putMany(dragged.current, stage.dropped(event), 'row', stage.middle().unit);
+                const [first] = dragged.current;
+                if (asSymbol !== '' && first !== undefined) {
+                  setPlacing({ symbol: asSymbol, device: first, at: stage.dropped(event) });
+                } else {
+                  putMany(dragged.current, stage.dropped(event), 'row', stage.middle().unit);
+                }
                 // The row that was dragged may be gone from the list by now: then nobody tells that it was let go.
                 dragged.current = undefined;
               }
@@ -316,6 +339,19 @@ export function PlanEditor(props: {
               <>
                 <ElementList elements={roots} selection={selection} onSelect={session.select} />
                 <div role="status">{arrange.lost ? <p>{t('config.synoptics.arrange.lost')}</p> : null}</div>
+                <SmartFields
+                  document={document}
+                  selection={selection}
+                  readOnly={locked}
+                  definitionOf={smart.definitionOf}
+                  onMake={() => {
+                    setMaking(true);
+                  }}
+                  onChange={(label, command, options) => {
+                    act(label, command, options);
+                    return session.state().model?.document;
+                  }}
+                />
                 <PropertyFields
                   elements={roots.filter((e) => selection.includes(e.id))}
                   readOnly={locked}
@@ -341,6 +377,14 @@ export function PlanEditor(props: {
               <DevicesPanel
                 document={document}
                 disabled={noTools}
+                symbols={smart.listed}
+                asSymbol={asSymbol}
+                onAsSymbol={setWished}
+                onPutAsSymbol={(device) => {
+                  if (stage !== undefined) {
+                    setPlacing({ symbol: asSymbol, device, at: stage.middle().at });
+                  }
+                }}
                 symbolSize={() => symbolSize(document, stage?.middle().unit ?? 1)}
                 onPut={(devices, as) => {
                   if (stage !== undefined) {
@@ -355,6 +399,22 @@ export function PlanEditor(props: {
                 onDrag={(devices) => {
                   dragged.current = devices;
                 }}
+              />
+            }
+            symbols={
+              <SymbolsPanel
+                document={document}
+                listed={smart.listed}
+                changesSite={smart.changesSite}
+                error={smart.error}
+                disabled={noTools}
+                readOnly={readOnly}
+                onPut={(symbol) => {
+                  if (stage !== undefined) {
+                    setPlacing({ symbol, at: stage.middle().at });
+                  }
+                }}
+                onChange={act}
               />
             }
             layers={<LayersPanel document={document} readOnly={readOnly} onChange={act} />}
@@ -404,7 +464,55 @@ export function PlanEditor(props: {
           }}
         />
       )}
-      {edited === undefined ? null : (
+      {making ? (
+        <MakeSymbolDialog
+          document={shown}
+          selection={selection}
+          listed={smart.listed}
+          changesSite={smart.changesSite}
+          disabled={readOnly}
+          onMake={(command, instance) => {
+            act('smart', command, { select: [instance] });
+            setMaking(false);
+          }}
+          onClose={() => {
+            setMaking(false);
+          }}
+        />
+      ) : null}
+      {placing === undefined || placed.symbol === undefined ? null : (
+        <SlotsDialog
+          symbol={placed.symbol}
+          device={placing.device}
+          disabled={noTools}
+          onConfirm={(answers) => {
+            const id = crypto.randomUUID();
+            const { symbol } = placed;
+            const own = symbolsOf(document).find((one) => one.id === symbol?.id);
+            act('smart', putInstance(id, placing.symbol, answers, placing.at, own), { select: [id] });
+            setPlacing(undefined);
+          }}
+          onClose={() => {
+            setPlacing(undefined);
+          }}
+        />
+      )}
+      {placing === undefined || placed.error === undefined ? null : <PageError error={placed.error} />}
+      {changed === undefined || edited === undefined ? null : (
+        <SlotsDialog
+          symbol={changed}
+          initial={answersOf(edited)}
+          disabled={readOnly || changeable(document, [edited.id]).size === 0}
+          onConfirm={(answers) => {
+            act('property', setAnswers(edited.id, answers));
+            setEdited(undefined);
+          }}
+          onClose={() => {
+            setEdited(undefined);
+          }}
+        />
+      )}
+      {edited === undefined || edited.type === 'smartSymbolInstance' ? null : (
         <NewDialog
           element={edited}
           plan={document.id}

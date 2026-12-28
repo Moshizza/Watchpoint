@@ -9,6 +9,7 @@ import type { PlanDocument } from './document.ts';
 import type { Command } from './history.ts';
 import { mostShown } from './limits.ts';
 import { placedDevices } from './placing.ts';
+import type { Listed } from './smartApi.ts';
 import { PositionsDialog } from './PositionsDialog.tsx';
 
 /** The devices of the site, those on the plan ticked; the others are dragged onto it, or put there by a button. */
@@ -17,6 +18,11 @@ export function DevicesPanel(props: {
   /** Nothing can be put onto the plan now. */
   disabled: boolean;
   onPut(devices: readonly string[], as: 'row' | 'grid'): void;
+  /** The smart symbols a device can be put as; '' for the symbol of its type. */
+  symbols: readonly Listed[];
+  asSymbol: string;
+  onAsSymbol(symbol: string): void;
+  onPutAsSymbol(device: string): void;
   onChange(label: string, command: Command, select: readonly string[]): void;
   /** The size of a symbol that is new on the plan. */
   symbolSize(): number;
@@ -112,6 +118,25 @@ export function DevicesPanel(props: {
           />
           {t('config.synoptics.devices.missing')}
         </label>
+        {props.symbols.length === 0 ? null : (
+          <label className="flex min-w-0 flex-col gap-1">
+            {t('config.synoptics.smart.as')}
+            <select
+              className={fieldClass}
+              value={props.asSymbol}
+              onChange={(event) => {
+                props.onAsSymbol(event.target.value);
+              }}
+            >
+              <option value="">{t('config.synoptics.symbols.ofType')}</option>
+              {props.symbols.map((one) => (
+                <option key={one.id} value={one.id}>
+                  {one.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
       {devices.isError ? <PageError error={devices.error} /> : null}
       <p role="status">
@@ -135,7 +160,8 @@ export function DevicesPanel(props: {
                 // The page itself remembers what is dragged: what comes from elsewhere is not taken for it.
                 event.dataTransfer.setData('text/plain', device.displayName);
                 event.dataTransfer.effectAllowed = 'copy';
-                props.onDrag(chosen.includes(device.id) ? chosen : [device.id]);
+                // A smart symbol asks for what stands in it: one at a time.
+                props.onDrag(props.asSymbol === '' && chosen.includes(device.id) ? chosen : [device.id]);
               }}
               onDragEnd={() => {
                 props.onDrag(undefined);
@@ -186,7 +212,23 @@ export function DevicesPanel(props: {
         >
           {t(`config.synoptics.devices.${chosen.length === 0 ? 'all' : 'none'}`)}
         </button>
-        {(['row', 'grid'] as const).map((as) => (
+        {props.asSymbol === '' ? null : (
+          <button
+            type="button"
+            className={buttonClass}
+            disabled={disabled || chosen.length !== 1}
+            onClick={() => {
+              const [device] = chosen;
+              if (device !== undefined) {
+                props.onPutAsSymbol(device);
+                setTicked(new Set());
+              }
+            }}
+          >
+            {t('config.synoptics.smart.putOne')}
+          </button>
+        )}
+        {(props.asSymbol === '' ? (['row', 'grid'] as const) : []).map((as) => (
           <button
             key={as}
             type="button"

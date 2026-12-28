@@ -197,6 +197,37 @@ describe('synoptic documents', () => {
     expect(shown(instance({ visibleWhen: hides }), symbols, true)).toEqual(['i/0']);
   });
 
+  it('SYN-U-381 draws the smart symbols of the site, those of the plan before them, and leaves out a part without an answer', () => {
+    const icon = (name: string) => ({ type: 'icon', icon: name });
+    const reader = { type: 'device', device: '$reader', x: 5, y: 0 };
+    const shown = (more: object, parameters: object = { reader: 'd2' }) => {
+      const broken = vi.fn();
+      const items = drawList(
+        plan([element('i', 'smartSymbolInstance', { definition: 's', parameters })], more),
+        options,
+        broken,
+      );
+      return {
+        items: items.map((i) => [i.id, i.type, i.device]),
+        broken: broken.mock.calls.length,
+        labels: items.map((i) => i.label),
+      };
+    };
+    const site = { librarySymbols: [{ id: 's', elements: [icon('lock'), reader] }] };
+    expect(shown(site).items).toEqual([
+      ['i/0', 'icon', undefined],
+      ['i/1', 'device', 'd2'],
+    ]);
+    const both = { ...site, smartSymbols: [{ id: 's', elements: [reader] }] };
+    expect(shown(both).items).toEqual([['i/0', 'device', 'd2']]);
+    expect(shown(site, {}).items).toEqual([['i/0', 'icon', undefined]]);
+    // Deleted: no empty box, it says that something is missing.
+    const gone = shown({});
+    expect(gone.items).toEqual([['i', 'broken', undefined]]);
+    expect(gone.broken).toBe(1);
+    expect(gone.labels).toEqual([options.words.broken]);
+  });
+
   it('SYN-U-148 places the children of a group inside it, and ends at a cycle', () => {
     const items = drawList(
       plan([

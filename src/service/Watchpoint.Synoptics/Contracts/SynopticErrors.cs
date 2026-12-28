@@ -27,6 +27,9 @@ public static class SynopticErrors
     /// <summary>A linked synoptic does not exist (args <c>id</c>).</summary>
     public const string SynopticMissing = "synoptics.binding.synoptic_missing";
 
+    /// <summary>The smart symbol that was asked for does not exist (args <c>id</c>).</summary>
+    public const string SymbolNotFound = "synoptics.symbol.not_found";
+
     /// <summary>A smart symbol does not exist (args <c>id</c>).</summary>
     public const string SymbolMissing = "synoptics.binding.symbol_missing";
 
@@ -62,4 +65,13 @@ public static class SynopticErrors
 
     /// <summary>Warning: a symbol is smaller than 16 px at the default zoom.</summary>
     public const string SymbolTooSmall = "synoptics.warning.symbol_too_small";
+
+    /// <summary>An instance of a smart symbol does not fill one of its slots (args <c>slot</c>).</summary>
+    public const string SlotEmpty = "synoptics.warning.slot_empty";
+
+    /// <summary>A smart symbol has a slot that published plans do not fill (args <c>plans</c>, how many).</summary>
+    public const string SlotEmptyInPlans = "synoptics.warning.slot_empty_in_plans";
+
+    /// <summary>A smart symbol that is deleted is used by published plans (args <c>plans</c>, how many).</summary>
+    public const string SymbolInUse = "synoptics.warning.symbol_in_use";
 }

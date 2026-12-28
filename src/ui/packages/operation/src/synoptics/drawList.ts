@@ -370,6 +370,8 @@ const hides = (e: Fields) =>
   (e.type === 'group' || e.type === 'smartSymbolInstance') &&
   !lookOf({ appearance: undefined, visibleWhen: e.visibleWhen }, undefined, () => undefined).visible;
 
+const isEmpty = (value: unknown) => value === undefined || value === null || value === '';
+
 /** Puts the parameters of an instance where the definition names a slot (`$name`). */
 function filled(e: Fields, parameters: Readonly<Record<string, unknown>>): Fields {
   return Object.fromEntries(
@@ -435,7 +437,11 @@ export function drawList(
       if (parts !== undefined) {
         parts.forEach((part, i) => {
           // A definition holds no instance or group, so this does not go deeper.
-          if (part.type !== 'smartSymbolInstance' && part.type !== 'group') {
+          // A part whose slot is empty is left out: the others are drawn.
+          const empty = Object.values(part).some(
+            (value) => typeof value === 'string' && value.startsWith('$') && isEmpty(parameters[value.slice(1)]),
+          );
+          if (part.type !== 'smartSymbolInstance' && part.type !== 'group' && !empty) {
             add(filled(part, parameters), `${id}/${i}`, order, range, placement, seen);
           }
         });

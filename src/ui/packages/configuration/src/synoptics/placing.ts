@@ -1,4 +1,4 @@
-import { num, str } from '@watchpoint/operation/synoptics';
+import { isRecord, num, str } from '@watchpoint/operation/synoptics';
 import { hasSemicolons, parseCsv } from '../registry/ImportExportDialog.tsx';
 import type { DeviceRecord } from '../registry/registryApi.ts';
 import { freeLayer } from './clipboard.ts';
@@ -9,13 +9,27 @@ import { numberFrom } from './numbers.ts';
 import type { At } from './picking.ts';
 
 /** The devices that have a symbol on the plan, with the element that shows them; the uppermost when there are several. */
-export const placedDevices = (document: PlanDocument): ReadonlyMap<string, string> =>
-  new Map(
-    document.elements.flatMap((e) => {
-      const device = e.type === 'device' ? str(e.device) : undefined;
-      return device === undefined ? [] : [[device, e.id] as const];
-    }),
-  );
+export function placedDevices(document: PlanDocument): ReadonlyMap<string, string> {
+  const placed = new Map<string, string>();
+  for (const e of document.elements) {
+    const { parameters } = e as unknown as { readonly parameters?: unknown };
+    if (e.type === 'smartSymbolInstance' && isRecord(parameters)) {
+      // A text is written by language: what is a word is a device.
+      for (const value of Object.values(parameters)) {
+        if (typeof value === 'string' && !placed.has(value)) {
+          placed.set(value, e.id);
+        }
+      }
+    }
+  }
+  for (const e of document.elements) {
+    const device = e.type === 'device' ? str(e.device) : undefined;
+    if (device !== undefined) {
+      placed.set(device, e.id);
+    }
+  }
+  return placed;
+}
 
 /** The size a symbol has when none is written (the viewer's). */
 const usualSize = 32;
@@ -158,7 +172,7 @@ export function readPositions(
 
 /**
  * Puts devices to positions: those on the plan are moved, the others are added, as one change. `left`: those that are
- * locked or in a group, whose place is not theirs alone.
+ * locked, in a group or in a smart symbol, whose place is not theirs alone.
  */
 export function placeAt(
   document: PlanDocument,
@@ -167,7 +181,8 @@ export function placeAt(
   newId: (index: number) => string,
 ): { readonly command: Command; readonly ids: readonly string[]; readonly left: readonly string[] } {
   const placed = placedDevices(document);
-  const free = changeable(document, rootIds(document));
+  const symbols = new Set(document.elements.filter((e) => e.type === 'device').map((e) => e.id));
+  const free = new Set([...changeable(document, rootIds(document))].filter((id) => symbols.has(id)));
   const known = positions.filter((p) => placed.has(p.device));
   const moved = new Map(
     known.flatMap((p) => {

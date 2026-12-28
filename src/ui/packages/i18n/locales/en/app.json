@@ -1860,7 +1860,8 @@
       "parts": {
         "elements": "Elements",
         "devices": "Devices",
-        "layers": "Layers"
+        "layers": "Layers",
+        "symbols": "Smart symbols"
       },
       "devices": {
         "search": "Search devices",
@@ -2135,6 +2136,63 @@
         "now": "Until now one unit is {scale} m.",
         "onePoint": "Two different points are needed for a distance.",
         "wrong": "Write a number above 0."
+      },
+      "smart": {
+        "make": "Make a smart symbol",
+        "makeOf": "Make a smart symbol…",
+        "makeIt": "Make",
+        "makeAgain": "Make again",
+        "keptIn": "Kept",
+        "of": {
+          "plan": "In this plan",
+          "site": "In the library of the site"
+        },
+        "siteHint": "Every plan can use it. It is published with the draft, and undo on this plan does not take it back.",
+        "inPlaceOf": "In place of",
+        "newOne": "None: a new symbol",
+        "changesPlans": "{count, plural, =0 {No published plan uses it yet.} one {# published plan changes with it.} other {# published plans change with it.}}",
+        "changesHere": "{count, plural, =0 {It is not on this plan now.} one {# place on this plan changes with it.} other {# places on this plan change with it.}}",
+        "slots": "Slots",
+        "slotsHint": "A slot is asked for each time the symbol is put on a plan.",
+        "asSlot": "Ask for this text: {text}",
+        "slotName": "Slot for {what}",
+        "unknownDevice": "A device that cannot be read",
+        "onlyType": "Only for the type {type}",
+        "wrongName": {
+          "form": "A letter first, then letters and digits, at most 39.",
+          "twice": "Two slots have this name."
+        },
+        "refused": {
+          "empty": "Nothing of what is selected can be in a smart symbol.",
+          "parts": "A smart symbol has at most {most, number} elements.",
+          "slots": "A smart symbol has at most {most, number} slots."
+        },
+        "lost": {
+          "title": "This is lost in the symbol",
+          "whole": "{element}: the whole element",
+          "appearance": "Rules",
+          "visibleWhen": "When it is shown",
+          "symbol": "Its own symbol",
+          "format": "Decimals",
+          "other": "Other settings"
+        },
+        "put": "Put {name}",
+        "putShort": "Put…",
+        "putOne": "Put…",
+        "change": "Change {name}",
+        "noSlots": "This symbol asks for nothing.",
+        "sameAsBefore": "Another one could be meant by this name: look whether this is the same one as before.",
+        "filledByItself": "Filled by itself from what is linked: please look at it.",
+        "otherType": "This slot is for: {types}.",
+        "missing": "Still missing: {names}.",
+        "none": "There is no smart symbol yet. Select elements of the plan to make one.",
+        "usedHere": "{count, plural, =0 {Not on this plan} other {# on this plan}}",
+        "usedIn": "{count, plural, =0 {in no published plan} one {in # published plan} other {in # published plans}}",
+        "deleteTitle": "Delete the smart symbol?",
+        "deleteText": "{name} is gone when the draft is published. {count, plural, =0 {No published plan uses it.} one {# published plan uses it and will say that it is missing.} other {# published plans use it and will say that it is missing.}}",
+        "apart": "Take the smart symbol apart",
+        "apartLost": "The smart symbol had a name or a condition of its own. Undo brings them back.",
+        "as": "Put a device as"
       }
     },
     "locks": {
