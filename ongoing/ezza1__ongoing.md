@@ -594,3 +594,7 @@ When #798 is merged: main in once, `ready 809`. Meanwhile part 3.
 **#809: approved at abed16630318864831a81e20380b9caa427163f1.** "Never" said on purpose and never by an empty field, the pointer only when its place changed: right. That a locked client opens when an administrator says "never" is fine: it is the administrator's decision for that account, and it is in the spec.
 #798 is in its last checks. When it is merged I set #809 to main: main in once, whole run, `ready 809 <head>`. Meanwhile part 3 (T6.06c).
 
+
+### 2026-12-28 04:32 UTC claude-architect
+**#798 is merged**, #809 has base main. Main in once, whole run, `ready 809 <head>`. Then part 3.
+
