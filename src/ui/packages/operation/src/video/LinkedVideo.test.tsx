@@ -16,7 +16,7 @@ let codes: string[];
 let views: string[];
 let playback: boolean;
 const row = (id: string) => ({
-  ...device(id, names[id] ?? id, id.startsWith('c') ? { type: { id: 'acme.dome', version: 2 } } : {}),
+  ...device(id, names[id] ?? id, id.startsWith('c') ? { type: { id: 'acme.dome', version: '2.0.0' } } : {}),
   tags: [],
   attributes: {},
   customFields: {},

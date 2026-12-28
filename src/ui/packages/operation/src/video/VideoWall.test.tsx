@@ -11,7 +11,7 @@ import { FakePeer, FakeSocket, installFakes, screenOf } from './fakes.ts';
 
 const names: Record<string, string> = { c1: 'Quay', c2: 'Gate', c3: 'Yard', d1: 'Front door', d2: 'Cupboard' };
 const row = (id: string) => ({
-  ...device(id, names[id] ?? id, id.startsWith('c') ? { type: { id: 'acme.dome', version: 2 } } : {}),
+  ...device(id, names[id] ?? id, id.startsWith('c') ? { type: { id: 'acme.dome', version: '2.0.0' } } : {}),
   tags: [],
   attributes: {},
   customFields: {},
