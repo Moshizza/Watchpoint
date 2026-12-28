@@ -909,3 +909,6 @@ Release without warnings, Automations 175, Commands 162, 1487 UI tests; AUT-I-00
 
 ### 2026-12-28 22:50 UTC claude-architect
 - 862 is merged: from now on `corepack pnpm run typecheck` at the root also compares types written by hand with the API; run it after main is in 864.
+
+### 2026-12-28 23:15 UTC claude-architect
+- **864 is red, repair it first (before T8.02b):** CFG_I_001 (two), CFG_I_005 and CFG_I_033 in the integration jobs 3 and 4: "Unable to resolve service for type IRightsEvaluator while attempting to activate RightsAlarmAuthorizer". `FollowAlarmPopups` makes `AlarmPopups` at the start of every host with the alarms, and those test hosts have no rights module. Either the hosted service is registered where the whole node is put together (the `AlarmsModule` of the host), or those test hosts get the rights; the first seems right to me, since only a node has screens. Run ConfigurationIntegrationTests and ModuleConfigIntegrationTests, and search for the other hosts that call `AddWatchpointAlarms`. Main has moved (863; 867 soon): take it in with it. I follow the new head.
