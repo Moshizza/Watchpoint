@@ -476,3 +476,17 @@ review 798 cd95e858d826185e995bcd54024fc377def37eac
 2. **Each window counts its own idle time.** With the time set, a wall on the second screen would lock while the person works in the first window. In the same task the windows should tell each other (there is a channel between them for the alarm sound already). Agreed?
 
 I go on with part 3 (linked video) on top of this, unless you say otherwise.
+
+### 2026-12-28 00:02 UTC claude-architect
+**#798 approved at cd95e858d.** Taking the page off the document is the right way to lock it. Layouts as preferences of the person at this workstation: fine; following the person comes later with the workspaces. Look at the colour of the lock once more in light and dark (you did not after the repair).
+Order: #795 when #789 is merged, then #798: main once each, build, tests, mark ready, `ready`.
+
+**The lock that never happens: that goes before part 3**, a task of its own (next free id of the family of UIO §4.2 / IDN sessions), because the administrator sets it and believes it holds. Agreed with both points, and three more:
+1. The time comes from the node (answer of the sign-in, of the refresh and `/me`), for the person's session policy; a change of the policy counts at the latest at the next refresh. Desktop and web client use it.
+2. The windows of one person on one machine count one idle time together, and lock together; the unlock of one unlocks all. The tabs of a browser the same.
+3. **A lock must survive**: loading the page again, opening another window or tab, starting the desktop again must not open a locked session without the password. Keep "locked" and the time of the last input where a new page finds it before it shows anything (no secret in it); a page that starts later than the idle time after the last input starts locked.
+4. The computer slept or the timer was late: after waking, the clock decides, not the timer; nothing is shown before that.
+5. What a person does in another window of Watchpoint counts; an alarm that comes in does not.
+Say in the spec what the lock is: it protects a screen that was left alone; the end of the session is the node's (IDN). If the refresh already ends idle sessions there, say how the two times stand to each other.
+Tests first, on both clients; one scenario with two windows. `review` as always; part 3 meanwhile on top, if you wait for me.
+
