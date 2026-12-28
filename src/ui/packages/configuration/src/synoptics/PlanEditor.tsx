@@ -7,8 +7,9 @@ import { buttonClass } from '../shared/Dialog.tsx';
 import { useCodeText } from '../shared/problems.ts';
 import { AidFields } from './AidFields.tsx';
 import { ArrangeBar } from './ArrangeBar.tsx';
+import { BackgroundDialog } from './BackgroundDialog.tsx';
 import { freeLayer } from './clipboard.ts';
-import { moveBy, remove, setPlan } from './commands.ts';
+import { moveBy, remove, setBackground, setPlan, setScale } from './commands.ts';
 import { changeable, rootIds, type PlanDocument, type PlanElement } from './document.ts';
 import { CornerFields } from './CornerFields.tsx';
 import { DevicesPanel } from './DevicesPanel.tsx';
@@ -30,6 +31,7 @@ import { PlanDialog } from './PlanDialog.tsx';
 import { replaceElement } from './properties.ts';
 import { PropertyFields } from './PropertyFields.tsx';
 import { RulesPanel } from './RulesPanel.tsx';
+import { ScaleDialog } from './ScaleDialog.tsx';
 import type { Session } from './session.ts';
 import { SideTabs } from './SideTabs.tsx';
 import { useAids } from './useAids.ts';
@@ -69,6 +71,9 @@ export function PlanEditor(props: {
   const [stage, setStage] = useState<EditorStage>();
   const [panning, setPanning] = useState(false);
   const [settings, setSettings] = useState(false);
+  const [background, setBackgroundOpen] = useState(false);
+  /** The two points whose distance is asked for. */
+  const [measured, setMeasured] = useState<readonly [At, At]>();
   const [chosenTool, setChosenTool] = useState<Tool>();
   /** Something is drawn: undo is about it, and there is nothing to do again. */
   const [drawing, setDrawing] = useState(false);
@@ -114,7 +119,9 @@ export function PlanEditor(props: {
 
   const { settings: aidSettings, aids, change: changeAids } = useAids();
   const noTools = readOnly || freeLayer(document) === undefined;
-  const tool = noTools ? undefined : chosenTool;
+  /** The scale needs no layer to draw on. */
+  const usable = (of: Tool) => (of === 'scale' ? !readOnly : !noTools);
+  const tool = chosenTool !== undefined && usable(chosenTool) ? chosenTool : undefined;
   useEffect(() => {
     stage?.draw(tool);
   }, [stage, tool]);
@@ -139,8 +146,13 @@ export function PlanEditor(props: {
     act('devices', command, { select: ids });
   };
   const onDraw = (used: Tool, points: Parameters<typeof elementOf>[1], unit: number) => {
-    const element = elementOf(used, points, unit);
     setChosenTool(undefined);
+    const [from, to] = [points[0], points.at(-1)];
+    if (used === 'scale') {
+      setMeasured(from === undefined || to === undefined ? undefined : [from, to]);
+      return;
+    }
+    const element = elementOf(used, points, unit);
     if (element !== undefined) {
       (asksFor(element) ? setUnfinished : putNew)(element);
     }
@@ -253,6 +265,13 @@ export function PlanEditor(props: {
           },
           readOnly,
         )}
+        {control(
+          'background.button',
+          () => {
+            setBackgroundOpen(true);
+          },
+          readOnly,
+        )}
         <div className="flex flex-1 items-center justify-end gap-2 text-sm">{props.saving}</div>
       </div>
       <div className="flex flex-wrap items-end gap-3">
@@ -260,7 +279,7 @@ export function PlanEditor(props: {
         <AidFields settings={aidSettings} onChange={changeAids} />
       </div>
       <div className="flex min-h-0 flex-1 gap-3">
-        <DrawBar tool={tool} disabled={noTools} onTool={chooseTool} />
+        <DrawBar tool={tool} usable={usable} onTool={chooseTool} />
         {/* Every key of the drawing has a button or a field too. */}
         <div className="flex min-h-0 min-w-0 flex-1">
           <EditorCanvas
@@ -398,6 +417,33 @@ export function PlanEditor(props: {
           }}
           onClose={() => {
             setEdited(undefined);
+          }}
+        />
+      )}
+      {background ? (
+        <BackgroundDialog
+          document={document}
+          disabled={readOnly}
+          onApply={(to, size) => {
+            act('background', setBackground(to, size));
+            setBackgroundOpen(false);
+          }}
+          onClose={() => {
+            setBackgroundOpen(false);
+          }}
+        />
+      ) : null}
+      {measured === undefined ? null : (
+        <ScaleDialog
+          points={measured}
+          metersPerUnit={metersPerUnit}
+          disabled={readOnly}
+          onApply={(to) => {
+            act('scale', setScale(to));
+            setMeasured(undefined);
+          }}
+          onClose={() => {
+            setMeasured(undefined);
           }}
         />
       )}

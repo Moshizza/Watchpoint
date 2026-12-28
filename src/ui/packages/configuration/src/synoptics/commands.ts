@@ -208,6 +208,31 @@ export function setPlan(to: PlanSettings): Command {
   };
 }
 
+/** What `canvas.background` holds. */
+export interface PlanBackground {
+  readonly file: string;
+  readonly kind: 'tiles' | 'svg' | 'image';
+  readonly opacity?: number;
+}
+
+/** Another background, or none; with a size the plan takes that too. The elements stay where they are. */
+export const setBackground =
+  (background: PlanBackground | undefined, size?: { readonly width: number; readonly height: number }): Command =>
+  (document) => {
+    const canvas: Record<string, unknown> & PlanDocument['canvas'] = { ...document.canvas, ...size };
+    if (background === undefined) {
+      delete canvas['background'];
+    } else {
+      canvas['background'] = background;
+    }
+    return { ...document, canvas };
+  };
+
+/** How many metres one unit of the plan is. */
+export const setScale =
+  (metersPerUnit: number): Command =>
+  (document) => ({ ...document, canvas: { ...document.canvas, scaleMetersPerUnit: metersPerUnit } });
+
 /** The name of a copy, in every language the original has. */
 export function copyName(name: Text, copied: (name: string) => string): Text {
   return Object.fromEntries(

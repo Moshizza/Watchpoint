@@ -1713,7 +1713,8 @@
           "camera": "Vue de caméra",
           "command": "Bouton de commande",
           "automation": "Bouton d’automatisation",
-          "icon": "Icône"
+          "icon": "Icône",
+          "scale": "Échelle par deux points"
         },
         "how": {
           "box": "Faites glisser d’un coin à l’autre, ou appuyez sur Entrée pour en placer un au milieu. Maj : côtés égaux. Échap : arrêter.",
@@ -2078,7 +2079,38 @@
         "keep": "La conserver comme symbole du site, pour tous les plans",
         "keepHint": "Un symbole est conservé tant qu’un plan l’utilise.",
         "notRead": "Les symboles n’ont pas pu être lus.",
-        "noSymbol": "Un symbole est une image PNG ou SVG d’au plus 1 Mo."
+        "noSymbol": "Un symbole est une image PNG ou SVG d’au plus 1 Mo.",
+        "numbered": "{name} ({number})",
+        "preview": "Aspect de ce symbole",
+        "noPreview": "Le symbole n'a pas pu être affiché."
+      },
+      "background": {
+        "button": "Fond…",
+        "title": "Fond du plan",
+        "file": "Image (PNG, JPEG ou SVG, 50 Mo au plus) : choisissez-la ou déposez-la ici",
+        "send": "Envoyer",
+        "preparing": "Le serveur prépare l'image",
+        "notMade": "L'image n'a pas pu être préparée. Elle est endommagée ou trop grande.",
+        "size": "Taille du plan",
+        "asPicture": "Celle de l'image : {width, number} × {height, number}",
+        "asPlan": "Inchangée : {width, number} × {height, number}",
+        "elementsStay": "Les éléments restent où ils sont et peuvent ne plus correspondre à l'image.",
+        "stretched": "L'image a d'autres proportions : elle est étirée à la taille du plan.",
+        "checkScale": "Ce plan a une échelle. Vérifiez qu'elle convient à la nouvelle image.",
+        "opacity": "Intensité : {percent, number, percent}",
+        "remove": "Retirer le fond"
+      },
+      "scale": {
+        "title": "Échelle du plan",
+        "distance": "Distance entre les deux points, en mètres",
+        "x1": "Premier point X",
+        "y1": "Premier point Y",
+        "x2": "Second point X",
+        "y2": "Second point Y",
+        "perUnit": "Mètres pour une unité du plan",
+        "now": "Jusqu'ici, une unité vaut {scale} m.",
+        "onePoint": "Il faut deux points différents pour une distance.",
+        "wrong": "Écrivez un nombre supérieur à 0."
       }
     },
     "locks": {

@@ -1713,7 +1713,8 @@
           "camera": "Camera view",
           "command": "Command button",
           "automation": "Automation button",
-          "icon": "Icon"
+          "icon": "Icon",
+          "scale": "Scale by two points"
         },
         "how": {
           "box": "Drag from corner to corner, or press Enter to put one into the middle. Shift: equal sides. Escape: stop.",
@@ -2078,7 +2079,38 @@
         "keep": "Keep it as a symbol of the site, for every plan",
         "keepHint": "A symbol stays as long as a plan uses it.",
         "notRead": "The symbols could not be read.",
-        "noSymbol": "A symbol is a PNG or SVG picture of at most 1 MB."
+        "noSymbol": "A symbol is a PNG or SVG picture of at most 1 MB.",
+        "numbered": "{name} ({number})",
+        "preview": "What this symbol looks like",
+        "noPreview": "The symbol could not be shown."
+      },
+      "background": {
+        "button": "Background…",
+        "title": "Background of the plan",
+        "file": "Picture (PNG, JPEG or SVG, at most 50 MB): choose it, or drop it here",
+        "send": "Send",
+        "preparing": "The server prepares the picture",
+        "notMade": "The picture could not be prepared. It is damaged or too large.",
+        "size": "Size of the plan",
+        "asPicture": "As large as the picture: {width, number} × {height, number}",
+        "asPlan": "As it is: {width, number} × {height, number}",
+        "elementsStay": "The elements stay where they are and may no longer fit the picture.",
+        "stretched": "The picture has other proportions and is stretched to the plan.",
+        "checkScale": "This plan has a scale. Check that it is right for the new picture.",
+        "opacity": "Strength: {percent, number, percent}",
+        "remove": "Take the background away"
+      },
+      "scale": {
+        "title": "Scale of the plan",
+        "distance": "Distance between the two points, in metres",
+        "x1": "First point X",
+        "y1": "First point Y",
+        "x2": "Second point X",
+        "y2": "Second point Y",
+        "perUnit": "Metres for one unit of the plan",
+        "now": "Until now one unit is {scale} m.",
+        "onePoint": "Two different points are needed for a distance.",
+        "wrong": "Write a number above 0."
       }
     },
     "locks": {

@@ -1,5 +1,5 @@
 import type { ApiClient } from '@watchpoint/api-client';
-import { ApiError } from '@watchpoint/api-client';
+import { jobResult } from './jobs.ts';
 
 /** `POST /files/uploads` (`UploadDto`, FIL §6.1). */
 interface UploadSession {
@@ -7,13 +7,6 @@ interface UploadSession {
   chunkSize: number;
   fileId: string | null;
 }
-
-interface UploadJob {
-  status: 'running' | 'succeeded' | 'failed' | 'cancelled';
-  error?: { code: string } | null;
-}
-
-const jobPollMs = 1000;
 
 /**
  * Sends a file of any size in pieces (FIL §6.1) and gives its id. `onProgress` gets the part that has arrived, from 0 to 1. What fails is
@@ -49,39 +42,11 @@ export async function uploadFile(
     if (completed.status !== 202) {
       return completed.body.id ?? '';
     }
-    await ended(api, completed.body.jobId ?? '', signal);
+    // A large file is checked by a job.
+    await jobResult(api, completed.body.jobId ?? '', undefined, signal);
     return (await api.send<UploadSession>('GET', path)).body.fileId ?? '';
   } catch (failure) {
     await api.send('DELETE', path).catch(() => undefined);
     throw failure;
   }
 }
-
-/** A large file is checked by a job. */
-async function ended(api: ApiClient, jobId: string, signal?: AbortSignal): Promise<void> {
-  for (;;) {
-    const job = (await api.send<UploadJob>('GET', `/api/v1/jobs/${encodeURIComponent(jobId)}`)).body;
-    signal?.throwIfAborted();
-    if (job.status === 'succeeded') {
-      return;
-    }
-    if (job.status !== 'running') {
-      throw jobError(job.error?.code ?? 'common.internal');
-    }
-    await pause(jobPollMs, signal);
-  }
-}
-
-/** Waits, or ends at once when it is stopped. */
-const pause = (ms: number, signal?: AbortSignal) =>
-  new Promise<void>((resolve) => {
-    const done = () => {
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', done);
-      resolve();
-    };
-    const timer = setTimeout(done, ms);
-    signal?.addEventListener('abort', done);
-  }).then(() => signal?.throwIfAborted());
-
-const jobError = (code: string) => new ApiError({ status: 422, code, messageKey: `errors.${code}` });
