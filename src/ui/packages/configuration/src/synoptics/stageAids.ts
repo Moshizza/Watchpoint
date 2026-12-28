@@ -1,5 +1,5 @@
 import Konva from 'konva';
-import { ticksOf, type Aids, type Guide } from './snapping.ts';
+import { stepOf, ticksOf, type Aids, type Guide, type Grid } from './snapping.ts';
 
 /** How wide the rulers are, in screen pixels. */
 export const rulerSize = 18;
@@ -24,26 +24,36 @@ const seenBy = (stage: Konva.Stage) => {
 
 /** The grid under the elements: one shape, whatever the number of its lines. */
 export function createGrid(layer: Konva.Layer, options: Colours) {
-  let step: number | undefined;
+  let grid: Grid | undefined;
   let size = { width: 0, height: 0 };
   const shape = new Konva.Shape({
     sceneFunc(context) {
       const stage = layer.getStage();
-      if (stage === null || step === undefined) {
+      if (stage === null || grid === undefined) {
         return;
       }
       const seen = seenBy(stage);
-      let every = step;
-      while (every * seen.scale < gridApart) {
-        every *= 5;
+      const every = { x: stepOf(grid, 'x') ?? 0, y: stepOf(grid, 'y') ?? 0 };
+      for (const axis of ['x', 'y'] as const) {
+        while (every[axis] > 0 && every[axis] * seen.scale < gridApart) {
+          every[axis] *= 5;
+        }
       }
       const { width, height } = size;
       context.beginPath();
-      for (let x = Math.max(0, Math.ceil(seen.left / every) * every); x <= Math.min(width, seen.right); x += every) {
+      for (
+        let x = Math.max(0, Math.ceil(seen.left / every.x) * every.x);
+        x <= Math.min(width, seen.right);
+        x += every.x
+      ) {
         context.moveTo(x, Math.max(0, seen.top));
         context.lineTo(x, Math.min(height, seen.bottom));
       }
-      for (let y = Math.max(0, Math.ceil(seen.top / every) * every); y <= Math.min(height, seen.bottom); y += every) {
+      for (
+        let y = Math.max(0, Math.ceil(seen.top / every.y) * every.y);
+        y <= Math.min(height, seen.bottom);
+        y += every.y
+      ) {
         context.moveTo(Math.max(0, seen.left), y);
         context.lineTo(Math.min(width, seen.right), y);
       }
@@ -56,7 +66,7 @@ export function createGrid(layer: Konva.Layer, options: Colours) {
   layer.add(shape);
   return {
     show(aids: Aids | undefined, of: { width: number; height: number }) {
-      step = aids?.grid;
+      grid = aids?.grid;
       size = of;
       layer.batchDraw();
     },
