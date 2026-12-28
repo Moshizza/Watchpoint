@@ -4544,7 +4544,7 @@
         "removeText": "{count, plural, one {The step under it is removed too:} other {The # steps under it are removed too:}}",
         "removeAll": "Remove all",
         "refused": "This is not possible here: the steps could no longer be shown as a list, or a step would never be reached.",
-        "noList": "The ways of these steps cross, so they cannot be shown as a list. You can change and remove steps; what follows what stays as it is.",
+        "noList": "The ways of these steps cross, so they cannot be shown as a list. Here you can change and remove steps; open the drawing to change what follows what.",
         "body": "The steps inside",
         "branches": {
           "then": "Yes",

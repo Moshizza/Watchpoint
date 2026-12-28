@@ -458,7 +458,7 @@ it would do.
 
 ## 9. Editor (T8.02)
 
-**What stands** (parts 1 and 2: the list and the editor without a drawing). The rest of this section is the goal of the later parts.
+**What stands** (parts 1, 2 and 4: the list and the editor, with the steps as a list or as a drawing). The end of this section is the goal of the later parts.
 
 - `/config/automations`: every automation whose whole place the caller may see, with its state, what starts it, its place, and a mark when it cannot run; those only in the
   draft too. New and duplicated automations are **switched off**: a copy would otherwise do everything twice.
@@ -482,10 +482,19 @@ it would do.
 - **Whose rights count** is said above the choice of the identity. What a step asks for and the identity may not do comes from the check of the draft (§5.1), so before the publish,
   at the step.
 
-- Configuration side route `/config/automations/{id}`: React Flow canvas with palette (§4.1),
-  node forms (generated from block schemas + custom pickers: device selector builder, rule
-  picker, recipients, templates, CEL editor), edge labels for branches, auto-layout with `dagre` (MIT), minimap, undo/redo, validation panel and
-  inline node badges with plain messages, placeholder completion in text fields.
+- **Steps as a drawing** (`StepsDrawing.tsx`, React Flow): beside the list, on the same document. A step is chosen, moved, added into a way or behind a step, and taken out; what led to
+  it goes on with what followed when that is one step only. A way is drawn from the lower edge of a step to another step, or chosen in "What follows" below the drawing, so everything
+  can be done without a mouse; the list stays the first view. Ways that cross and steps nothing leads to can be drawn; a way back is refused, as a run never goes back (§4).
+- **Steps inside a step** are opened from it, and a line above the drawing leads back out.
+- **Places** (`layout.ts`): a step without `position` is laid out from the top down (dagre, without a worker), and its ways go around other steps. `position` (x and y in the drawing, its
+  upper left corner) is written only for a step that somebody moved; "Arrange again" removes all of them in the flow that is shown. The service keeps `position` and does nothing with it.
+- **Undo and redo** (`useHistory.ts`) are for the whole automation, also from the list; what is typed in one go is one step. They last until another document comes from elsewhere; a
+  save keeps them. Ctrl+Z and Ctrl+Y count in the drawing only: in a text field they are those of the field.
+- **Problems** of the draft are marked at their step in the drawing, and named below it with a link to the step.
+- React Flow and dagre are loaded only when the drawing is opened: neither the web client nor the start of the desktop has them (licences: `THIRD-PARTY-NOTICES.md`).
+
+Still to come:
+
 - Test panel: choose a trigger sample (recent matching records list, or form), run dry-run,
   step-by-step trace highlighted on the canvas.
 - Templates gallery: "Lockdown building", "Fire alarm: unlock doors and show cameras", "Door

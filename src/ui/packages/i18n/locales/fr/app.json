@@ -4544,7 +4544,7 @@
         "removeText": "{count, plural, one {L’étape qui en dépend est aussi supprimée :} other {Les # étapes qui en dépendent sont aussi supprimées :}}",
         "removeAll": "Tout supprimer",
         "refused": "Ce n’est pas possible ici : les étapes ne pourraient plus être affichées en liste, ou une étape ne serait jamais atteinte.",
-        "noList": "Les voies de ces étapes se croisent, elles ne peuvent donc pas être affichées en liste. Vous pouvez modifier et supprimer des étapes ; leur enchaînement reste tel quel.",
+        "noList": "Les voies de ces étapes se croisent, elles ne peuvent donc pas être affichées en liste. Ici, vous pouvez modifier et supprimer des étapes ; ouvrez le dessin pour changer leur enchaînement.",
         "body": "Les étapes à l’intérieur",
         "branches": {
           "then": "Oui",
