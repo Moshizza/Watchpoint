@@ -43,12 +43,12 @@ Watchpoint.Video/
 │   ├── Pictures/PictureService.cs, PictureFiles.cs, Frames.cs (the alarm actions are in Watchpoint.Alarms, `IAlarmVideoActions`)
 │   └── Storage/VideoDbContext.cs (exports)
 ├── VideoModule.cs, VideoLog.cs
-packages/video/src/
-├── player/  VideoPlayer (WebRTC via go2rtc protocol, MSE fallback), StreamSelector (main/sub), DigitalZoom
-├── tiles/   VideoTile, TileGrid, Layouts (1/4/9/16/custom), FullScreen
-├── playback/ Timeline (records, motion, bookmarks), PlaybackControls, SyncGroup, InstantReplay
-├── ptz/     PtzOverlay, ClickToCentre, AreaZoom, PresetsMenu, JoystickAdapter (Gamepad API)
-└── actions/ Snapshot, ExportDialog, BookmarkDialog
+src/ui/packages/operation/src/video/
+├── VideoPlayer, player.ts, connection.ts (WebRTC, MSE), judge of what ends; useCameraStream.ts (requests, capabilities), CameraPlayback (tab of a camera), LinkedVideo
+├── VideoWall, VideoTile, wall.ts (shapes, layouts, preferences)
+├── PlaybackBar, Timeline, line.ts, recording.ts, step.ts (in step)
+├── PtzControls, ptz.ts, picturePoint.ts, JoystickPanel, joystick.ts, useJoystick.ts
+└── SnapshotDialog, BookmarkDialog, ExportDialog, ExportsPage, exports.ts, saveFile.ts
 ```
 
 ## 4. Media gateway (T6.05)
@@ -164,7 +164,7 @@ public sealed record StreamTicket(string Ticket /* 256-bit random, base64url */,
 1. Rights (RGT): live → `video.live` on the camera; playback → `video.playback` with
    `MaxLookback` constraint (start ≥ now − lookback, else `video.playback.lookback_exceeded` with the earliest time allowed; the longest of several grants counts).
    It holds while the recording plays, with 1 min for the connection: one that plays slowly falls behind and ends (`rightLost`);
-   client kind allowed (mobile: live only in v1). A camera the person does not see (`operate.devices.view`) is not found; one they see and may not watch is refused.
+   client kind allowed. The mobile client has live video only in v1: playback, PTZ, exports and bookmarks are refused, whatever its grants say. A camera the person does not see (`operate.devices.view`) is not found; one they see and may not watch is refused.
 2. Resolve the camera's connection → `IVideoProvider` (`video.camera.no_provider` otherwise),
    capability check.
 3. **Reuse**: live streams are shared per (camera, profile); playback streams are per viewer. The connector is asked for the source at every request, so that a
@@ -249,9 +249,10 @@ another node checks the right (`video.ptz`, §6) and passes the operation on wit
   - **Stream**: tile area × zoom² < 640×360 → Sub, else Main; back to Sub only below 80 % of that, and a new size counts when it has stayed 0.5 s. The menu *Stream* of the tile overrules it. A
     camera without a sub stream (`capabilities.subStream`) has Main and no menu. A change is a new ticket: the picture is away for a moment.
   - **Full screen** of one tile (button, `f`). **Digital zoom** 1–8×: wheel, pinch, drag, `+` `-` `0` and arrows; the mini-map shows which part is seen.
-  - **Toolbar** of the tile: stream, whole picture, full screen, remove. Snapshot, replay, playback, PTZ, export, bookmark and audio come with their parts of T6.06; each only when camera and rights
-    allow it.
+  - **Toolbar** of the tile: stream, whole picture, full screen, remove, a picture, replay, PTZ; each only when camera and rights allow it. There is no audio yet.
   - Right to left the tiles begin at the right; the picture, the zoom and the mini-map are never mirrored.
+- **16 tiles** (VID-U-060): the desktop plays 16 sub streams at once and keeps up with them; the test writes the pictures per second and the processor time into its report.
+  The figure for real cameras belongs to a real machine (`Architecture/tests/real-machines.md`).
 - **Locked screen** (UIO §4.2): every player ends when the screen locks and asks for a new ticket after it.
 - **Linked video** (T6.06c, `video/LinkedVideo.tsx`): the details of an alarm (under its actions, which stay in place) and the panel of a device show the cameras that view the
   device (REG link `cameraViews`), or the device itself when it is one, for `video.live`. Live by themselves; four at once, the others after *Show all*; one that is scrolled out of view has no
@@ -266,6 +267,8 @@ another node checks the right (`video.ptz`, §6) and passes the operation on wit
   - **Bar** under the picture, on the wall for the tile that was used last: play and pause, −30 s, −10 s, speed (1 and `playbackSpeeds` of the camera; in step only what all of them can), go to a
     time (in the zone of the site, to the minute), back to live. There is no step by single pictures: no connector offers one (`VideoCapabilities`).
   - **Pause** ends the stream, so nobody watches on at the node. The last picture stays on a canvas in the tile until it plays on, the screen locks or the tile closes.
+    No stream tells that the right to it went. So the time line of its moment is asked for, at the pause and after each change of the rights: refused, the picture goes and the reason is
+    shown. A node that does not answer says nothing about the right: the picture stays.
   - **Time line** from 1 min to 7 days (nine levels: buttons, wheel, `+` `-`) with recordings, motion and bookmarks; a bookmark is a button that goes there. It is asked for in fixed parts, so
     that the same time is not asked for twice: the part of now is good for 30 s, the others for 5 min. It runs after the recording unless the person looks elsewhere (earlier, later). Its
     scale has the hours and days of the site. Time goes from left to right in every language. Why there is nothing is said: nothing recorded, or the reason of the service.
@@ -274,15 +277,29 @@ another node checks the right (`video.ptz`, §6) and passes the operation on wit
     before 10 s, then 20, 40, 80 s: a camera that cannot keep up does not fill the audit.
   - What a camera has no recording of is said in its tile (`video.recording.none`); the others go on.
 
-## 9. PTZ controls and joystick (T6.06)
+## 9. PTZ controls and joystick (T6.06e)
 
-- On-tile PTZ overlay: directional pad and zoom slider (continuous moves), click-to-centre
-  (single click in PTZ mode), area zoom (drag rectangle) when supported, presets menu, home, lock
-  indicator ("controlled by S. Benali, 12 s").
-- **Joystick** (desktop and Chromium-based browsers): Gamepad API; axis mapping configurable
-  (pan, tilt, zoom twist/throttle), dead zone 0.1, buttons → presets 1–9 / next camera / snapshot;
-  messages throttled to 10/s; the joystick controls the **focused tile**.
-- Keyboard: arrows pan/tilt, `+`/`-` zoom, digits presets when the tile is focused.
+In the live tiles of the wall, for `video.ptz` and a camera that can move (`capabilities.ptz`); each control only when the camera can do it. Not over a recording.
+
+- **Moving the camera** begins with the button of the tile, the key `p` or the joystick, and ends with them, with Escape, and when nobody sees the tile. One tile of a window at a
+  time. While it is on, the tile has a connection of its own to the camera (§7) and shows the whole picture: the digital zoom rests, and its keys and the pointer move the camera.
+  - **Buttons** for the four directions and a slider for the zoom that springs back: they move as long as they are held, with half the speed, with Shift all of it.
+  - **In the picture**: a click is its new middle, a rectangle (from 2 % of the width and height) its new part. The black beside the picture is no place in it.
+  - **Home** and **Positions**, the first nine with their digit.
+  - **Keys** of the tile: arrows (Shift: fast), `+` `-`, digits 1–9 for the positions. When the tile or the window loses the keys, the camera stops.
+  - Left is left in every language.
+- **What is held is said again** every 0.4 s, as the camera stops 1 s after the last word, and a change after 0.1 s at the earliest. After a refusal or a cut it does not go on by itself: the
+  hand has to let go first; a new press of a button or of the slider counts as that.
+- **Who has the camera** is written in the tile: "Controlled by S. Benali, 12 s", by the clock of the node. A refusal says who. Whoever ends moving lets go of the camera.
+- **A connection that ends** comes back by itself after 1, 2, 4 … 30 s for the same reasons as a stream (§8); without the right only with a button.
+- **Joystick** (Gamepad API, desktop and Chromium-based browsers) for the **tile that was used last**, which has a frame while a joystick is there. Read 20 times a second, only in the window the
+  person works in and while the wall is seen.
+  - An axis has a dead zone of 0.1 and grows from its edge. It counts from when it was in its middle once: a throttle that rests at its end moves nothing. A stick that is held while the
+    tile changes moves the new camera only after it was in its middle.
+  - Buttons 1–9 go to the positions, button 10 to the next camera of the wall, button 11 takes a picture of the tile (§10).
+  - The panel *Joystick* of the wall chooses the axes (pan, tilt, zoom), their direction and the buttons for the next camera and for a picture, and shows what the stick says; cameras stand still
+    meanwhile. Kept in the preferences of the person at this workstation (`video.joystick`).
+- Focus and iris have no control yet: §7 takes them, no connector offers them.
 
 ## 10. Snapshots, exports, bookmarks
 
@@ -329,6 +346,15 @@ writes a little later than now: when it says that it has no recording of an alar
   `video.exportApproved` and `video.exportRejected` have the second person as actor and name who asked; every later record names the second person (`decidedBy`). A decision that cannot be recorded
   did not happen. `video.exportFailed` and `video.exportCancelled` say how it ended otherwise; FIL audits the download.
 - A person sees and ends only their own, and sees those they may decide about. The live topic `videoExports` has both (of their own the last 50) and every change, from whichever node.
+
+**In the client** (T6.06f, `operation/src/video`); each only when the camera and the rights allow it:
+- **A picture**: in a tile, in the tab *Video* of a camera, with a button of the joystick, and in the bar of a recording (then of the moment that is shown). It is stored first and then shown, with a
+  button to save it. The page lets go of it when the dialog closes and when the screen locks.
+- **A bookmark**: in the bar of a recording, for the moment that is shown, with a text; no duration yet. The time line has it at once.
+- **An export**: in the bar, of the camera, or of all tiles that play in step. The range begins a minute before what is shown, in whole minutes. There is a password, typed twice, when the system of every
+  camera can use one. The reason, the proof and the second person are asked for when the service says so: the client does not know the grant.
+- **Page** `/video/exports` for `video.export`: those that wait for a decision of the person, then the last 50 of their own, with the progress from the live topic, the SHA-256, save, cancel, approve and
+  refuse. The file goes through the memory of the page before it is saved.
 
 ## 11. API
 

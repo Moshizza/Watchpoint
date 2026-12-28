@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Shouldly;
 using Watchpoint.Cluster.Contracts;
 using Watchpoint.Cluster.Internal.Membership;
@@ -258,5 +259,20 @@ public sealed class MembershipTests
         mismatched.Ownership.OwnedPartitions.ShouldBeEmpty();
         good.Membership.Members.Select(m => m.Id).ShouldBe([good.Id]); // the other site's heartbeat is ignored
         good.Ownership.OwnedPartitions.Count.ShouldBe(64);
+    }
+
+    [Fact]
+    public async Task CLU_U_116_A_node_waits_for_its_registry_without_an_error()
+    {
+        string? blocked = ClusterModule.RegistryNotLoaded;
+        var node = new TestNode(new TestCluster(), new TestClock(), joinBlocked: () => blocked);
+
+        (await node.Membership.HeartbeatAsync(Ct)).ShouldBeFalse();
+        (await node.Membership.HeartbeatAsync(Ct)).ShouldBeFalse();
+        blocked = null;
+        (await node.Membership.HeartbeatAsync(Ct)).ShouldBeTrue();
+
+        node.Logs.Entries.Count(e => e.EventId == 3563).ShouldBe(1);
+        node.Logs.Entries.ShouldNotContain(e => e.Level >= LogLevel.Warning);
     }
 }

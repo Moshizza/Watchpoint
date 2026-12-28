@@ -1,35 +1,20 @@
-import type { ApiClient } from '@watchpoint/api-client';
 import { useCulture, useT } from '@watchpoint/i18n';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useOperation } from '../app/context.tsx';
 import { secondaryButtonClass } from '../auth/styles.ts';
 import { useErrorText } from '../shared/errors.ts';
+import { isTransient } from '../shared/keptQuery.ts';
 import { useLocked } from '../shared/locked.ts';
 import { useSiteTimeZone } from '../shared/siteTime.ts';
-import type { StreamTicket } from './api.ts';
+import { requestAddress } from './api.ts';
 import type { StreamProfile } from './profile.ts';
 import type { Head, Take } from './recording.ts';
+import { usePausedRight } from './useCameraStream.ts';
 import { stillMs } from './connection.ts';
 import { createPlayer, type Player, type PlayerState } from './player.ts';
 
-/** Asks for a ticket. The answer goes to the connection only: not into a cache, a state or a log. */
-async function requestStream(
-  api: ApiClient,
-  baseUrl: string,
-  camera: string,
-  what: object,
-  kind: string,
-): Promise<string> {
-  const { wsUrl } = (await api.request('POST', `/api/v1/video/cameras/${camera}/${kind}`, {
-    body: what,
-  })) as StreamTicket;
-  const address = new URL(wsUrl, baseUrl);
-  address.protocol = address.protocol === 'https:' ? 'wss:' : 'ws:';
-  return address.href;
-}
-
 /** Calls back when the element comes into view or goes out of it, with the page or by itself. */
-function watchSeen(element: Element, onSeen: (seen: boolean) => void): () => void {
+export function watchSeen(element: Element, onSeen: (seen: boolean) => void): () => void {
   let inView = false;
   const tell = () => {
     onSeen(inView && document.visibilityState === 'visible');
@@ -71,8 +56,18 @@ function RecordingTime(props: { take: Take }) {
 }
 
 /** The picture that was shown when the person paused: the stream ends, so nobody watches on, and only this one stays. */
-function PausedPicture(props: { from: RefObject<HTMLVideoElement | null>; transform: string }) {
-  const { from } = props;
+function PausedPicture(props: {
+  from: RefObject<HTMLVideoElement | null>;
+  camera: string;
+  head: Head;
+  transform: string;
+}) {
+  const { from, camera, head } = props;
+  const [at] = useState(() => Math.floor(head.at()));
+  const errorText = useErrorText();
+  // No stream tells that the right to it is gone. It is a right to a camera and a time, so the service is asked for this one: now, and
+  // again when the rights of the person change (`RefetchOnRightsChange`).
+  const right = usePausedRight(camera, at);
   const canvas = useRef<HTMLCanvasElement>(null);
   // Before the player lets go of the stream and empties the element.
   useLayoutEffect(() => {
@@ -82,6 +77,16 @@ function PausedPicture(props: { from: RefObject<HTMLVideoElement | null>; transf
       canvas.current.getContext('2d')?.drawImage(from.current, 0, 0);
     }
   }, [from]);
+  if (right.error !== null && !isTransient(right.error)) {
+    return (
+      <div
+        role="alert"
+        className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black p-4 text-center text-sm text-white"
+      >
+        {errorText(right.error).title}
+      </div>
+    );
+  }
   return (
     <canvas
       ref={canvas}
@@ -130,12 +135,13 @@ export function VideoPlayer(props: {
       video: element,
       requestStream: () => {
         const { baseUrl } = platform.serverProfile();
+        const path = `/api/v1/video/cameras/${cameraId}`;
         if (head === undefined) {
-          return requestStream(api, baseUrl, cameraId, { profile: stream }, 'live');
+          return requestAddress(api, baseUrl, `${path}/live`, { profile: stream });
         }
         head.ask();
         const what = { start: new Date(head.at()).toISOString(), speed: head.speed };
-        return requestStream(api, baseUrl, cameraId, what, 'playback');
+        return requestAddress(api, baseUrl, `${path}/playback`, what);
       },
       onState: (next) => {
         if (next.kind === 'playing') {
@@ -186,7 +192,15 @@ export function VideoPlayer(props: {
         className="h-full w-full object-contain"
         style={{ transform: props.transform ?? 'none', transformOrigin: '0 0' }}
       />
-      {paused && !locked && <PausedPicture key={cameraId} from={video} transform={props.transform ?? 'none'} />}
+      {paused && !locked && (
+        <PausedPicture
+          key={cameraId}
+          from={video}
+          camera={cameraId}
+          head={recording.head}
+          transform={props.transform ?? 'none'}
+        />
+      )}
       {props.children}
       {state.kind === 'playing' || paused ? (
         <figcaption className="pointer-events-none absolute bottom-2 start-2 rounded bg-black/60 px-2 py-0.5 text-xs text-white">

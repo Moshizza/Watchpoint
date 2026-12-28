@@ -247,22 +247,25 @@ public sealed class LiveIntegrationTests(LiveNodeFixture node) : IClassFixture<L
                 (await client.SubscribeAsync("devices", Doors, "doors", Ct)).Error.ShouldBeNull();
             }
 
+            // Only what changes once all are connected: to open 50 connections takes longer than the limit below.
+            var opened = DateTimeOffset.UtcNow;
+            List<double> Latencies(LiveClient client) => [.. client.Arrivals<DeviceStateDeltaItem>("doors")
+                .SelectMany(a => a.Item.Changed.Values.Where(v => v.ReceivedTime >= opened).Select(v => (a.At - v.ReceivedTime!.Value).TotalMilliseconds))];
             await Eventually.UntilAsync(
-                () => clients.Any(c => c.Deltas<DeviceStateDeltaItem>("doors").Count > 0) ? "ok" : null,
-                TimeSpan.FromSeconds(180), "a simulator change fanned out to any connection", ct: Ct);
+                () => clients.TrueForAll(c => Latencies(c).Count > 0) ? "ok" : null,
+                TimeSpan.FromSeconds(180), "a simulator change fanned out to every connection", ct: Ct);
 
             clients.ShouldAllBe(c => c.Closings.Count == 0 && !c.Closed.IsCompleted);
             var latencies = new List<double>();
             foreach (var client in clients)
             {
                 client.SnapshotItems<DeviceStateItem>("doors").ShouldNotBeNull();
-                latencies.AddRange(client.Deltas<DeviceStateDeltaItem>("doors")
-                    .SelectMany(d => d.Item.Changed.Values.Select(v => (DateTimeOffset.UtcNow - (v.ReceivedTime ?? DateTimeOffset.UtcNow)).TotalMilliseconds)));
+                latencies.AddRange(Latencies(client));
             }
 
             latencies.Count.ShouldBeGreaterThan(0);
             latencies.Order().ElementAt((int)(latencies.Count * 0.95) - 1 < 0 ? 0 : (int)(latencies.Count * 0.95) - 1)
-                .ShouldBeLessThan(TestTimeouts.IsCi ? 5_000 : 500, "p95 of node receive → client (measured at the end of the run, so a ceiling)");
+                .ShouldBeLessThan(TestTimeouts.IsCi ? 5_000 : 500, "p95 of node receive → client");
         }
         finally
         {

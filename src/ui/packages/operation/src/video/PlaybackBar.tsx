@@ -3,8 +3,13 @@ import { DateTimeInput } from '@watchpoint/ui';
 import { Pause, Play } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { iconButtonClass, inputClass, secondaryButtonClass } from '../auth/styles.ts';
+import { operationPermissions, usePermissions } from '../permissions/permissions.ts';
 import { useSiteTimeZone } from '../shared/siteTime.ts';
 import { replay, takeFrom, withSpeed, type Take } from './recording.ts';
+import { BookmarkDialog } from './BookmarkDialog.tsx';
+import { ExportDialog } from './ExportDialog.tsx';
+import { SnapshotDialog } from './SnapshotDialog.tsx';
+import { useCapabilities } from './useCameraStream.ts';
 import { Timeline } from './Timeline.tsx';
 
 /** How far the buttons for "again" go back. */
@@ -75,9 +80,68 @@ function GoTo(props: { at(): number; onGo(at: number): void }) {
   );
 }
 
+/** What can be kept of a recording: a picture, a bookmark, a file (spec VID §10). */
+function RecordingTools(props: {
+  camera: string;
+  cameras: readonly string[] | undefined;
+  cameraName: string;
+  at(): number;
+}) {
+  const { camera, cameraName, at } = props;
+  const t = useT('app');
+  const { codes } = usePermissions();
+  const cameras = props.cameras ?? [camera];
+  const all = useCapabilities(cameras).data;
+  const [can] = useCapabilities([camera]).data;
+  const [open, setOpen] = useState<{ what: 'snapshot' | 'bookmark' | 'export'; at: number }>();
+  const [first, ...others] = all.map((one) => one?.exportFormats ?? []);
+  const formats = (first ?? []).filter((format) => others.every((more) => more.includes(format)));
+  const offered = [
+    ...(can?.snapshot === true ? (['snapshot'] as const) : []),
+    ...(can?.bookmarks === true ? (['bookmark'] as const) : []),
+    ...(formats.length > 0 && codes.includes(operationPermissions.videoExport) ? (['export'] as const) : []),
+  ];
+  const close = () => {
+    setOpen(undefined);
+  };
+  return (
+    <>
+      {offered.map((what) => (
+        <button
+          key={what}
+          type="button"
+          className={secondaryButtonClass}
+          onClick={() => {
+            setOpen({ what, at: at() });
+          }}
+        >
+          {t(`video.${what}.button`)}
+        </button>
+      ))}
+      {open?.what === 'snapshot' && (
+        <SnapshotDialog camera={camera} cameraName={cameraName} at={open.at} onClose={close} />
+      )}
+      {open?.what === 'bookmark' && (
+        <BookmarkDialog camera={camera} cameraName={cameraName} at={open.at} onClose={close} />
+      )}
+      {open?.what === 'export' && (
+        <ExportDialog
+          cameras={cameras}
+          formats={formats}
+          password={all.every((one) => one?.exportPassword === true)}
+          at={open.at}
+          onClose={close}
+        />
+      )}
+    </>
+  );
+}
+
 /** The time line and the controls of a recording (spec VID §8). */
 export function PlaybackBar(props: {
   camera: string;
+  /** All that play in step: they are exported together. */
+  cameras?: readonly string[];
   cameraName: string;
   take: Take;
   speeds: readonly number[];
@@ -137,6 +201,12 @@ export function PlaybackBar(props: {
         <button type="button" className={secondaryButtonClass} onClick={props.onLive}>
           {t('video.linked.live')}
         </button>
+        <RecordingTools
+          camera={props.camera}
+          cameras={props.cameras}
+          cameraName={props.cameraName}
+          at={() => head.at()}
+        />
         {props.children}
         <span className="truncate py-1 text-wp-text-muted">{props.cameraName}</span>
       </div>

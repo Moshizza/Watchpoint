@@ -309,6 +309,8 @@ purpose suppresses WP0001 with `#pragma warning disable WP0001` and a reason (K-
   runs at the same time.
 - A class that measures throughput or latency runs alone, in a collection with `DisableParallelization` (`SerialTiming`,
   `SerialLoad`).
+- The "Normal" activity of the simulator (C-SIM) is ten times higher from 8 to 18 on weekdays in Europe/Paris: a test that is red only by
+  day, or only at night, may depend on it. A latency is taken when the message arrives, from changes that begin after everything is set up (API-I-020).
 - Traits: `[Trait("layer", "U|I|C|E|P|S")]`, `[Trait("spec", "REG")]` — CI filters by layer.
 - Builders for a module's types live in that module's test project (`Builders/`); builders
   used across modules live in `Watchpoint.IntegrationTests/Builders`.

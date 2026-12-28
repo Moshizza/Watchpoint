@@ -29,6 +29,9 @@ public static class ClusterModule
     /// <summary>The name of the readiness health check (degraded while isolated).</summary>
     public const string HealthCheckName = "cluster";
 
+    /// <summary>The reason not to join of a node that starts and has not loaded its registry yet: it waits, which is no error (CLU-U-116).</summary>
+    public const string RegistryNotLoaded = "registry";
+
     /// <summary>
     /// Adds the cluster when <c>Cluster:Enabled</c> is set: membership (<c>wp_members</c>), the quorum monitor, the lease manager
     /// (<c>wp_leases</c>), join tokens (<c>wp_join_tokens</c>) and the ownership of partitions, connections and singletons, which

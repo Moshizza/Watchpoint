@@ -10,6 +10,8 @@ export const operationPermissions = {
   personalDataView: 'operate.personalData.view',
   videoLive: 'video.live',
   videoPlayback: 'video.playback',
+  videoPtz: 'video.ptz',
+  videoExport: 'video.export',
   automationsView: 'automations.view',
   automationsAnswer: 'automations.answer',
 } as const;
