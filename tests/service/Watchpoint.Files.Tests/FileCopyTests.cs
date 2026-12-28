@@ -305,6 +305,32 @@ public sealed class FileCopyTests : IDisposable
     }
 
     [Fact]
+    public async Task FIL_U_047_While_the_others_cannot_be_reached_a_node_looks_again_soon_and_tells_them_when_it_can()
+    {
+        await _a.PutAsync(Png(100, 1));
+        await _a.Copies.StepAsync(Ct);
+        _a.Copies.Pause.ShouldBe(FileCopies.Interval);
+        _way.Reachable = false;
+        List<double> pauses = [];
+        for (var i = 0; i < 7; i++)
+        {
+            await _a.Copies.StepAsync(Ct);
+            pauses.Add(_a.Copies.Pause.TotalSeconds);
+        }
+
+        pauses.ShouldBe([1, 2, 4, 8, 16, 30, 30]);
+
+        var news = 0;
+        _way.News += () => news++;
+        _way.Reachable = true;
+        await _a.Copies.StepAsync(Ct);
+        news.ShouldBe(1);
+        _a.Copies.Pause.ShouldBe(FileCopies.Interval);
+        await _a.Copies.StepAsync(Ct);
+        news.ShouldBe(1, "only once");
+    }
+
+    [Fact]
     public async Task FIL_U_038_A_file_larger_than_the_way_is_left_out_and_said_and_holds_up_no_other()
     {
         _way.Capacity = 300;

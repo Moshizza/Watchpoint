@@ -324,7 +324,7 @@ transport and copies nothing (`NoopReplicator`; a lost blob → `files.blob.miss
    exists. A crash in between leaves nothing that looks like a file. Content that is not right is taken off the way and sent again.
 4. What nobody asks for any more is **taken off the way**.
 
-- **How often**: at news of a stored file and every 30 s a node looks at the files of the last 2 minutes; news that come during a look become one more look. All
+- **How often**: at news of a stored file and every 30 s (after a failure to reach the others 1 s, doubling up to 30 s; when they answer again it tells them) a node looks at the files of the last 2 minutes; news that come during a look become one more look. All
   files are looked at every 10 minutes, and when a node comes or goes: 2,000 files in one question, from the newest to the oldest, waiting while 200 contents are asked for (new
   files may add 200 more). So no question grows with the number of files. Measured with 500,000 files on 3 nodes (PostgreSQL 17 in a container): a look at news 8 to 10 ms,
   whether nothing, 1,000 or all files are missing; a look at all files 7 to 11 s in 251 steps, its slowest question 79 ms; the count for health 1.4 ms.

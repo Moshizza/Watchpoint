@@ -26,6 +26,12 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
     /// <summary>How long the nodes may be out of reach of each other before health says so.</summary>
     internal static readonly TimeSpan SilenceAllowed = TimeSpan.FromMinutes(5);
 
+    /// <summary>How long a node waits for news before it looks by itself.</summary>
+    internal static readonly TimeSpan Interval = TimeSpan.FromSeconds(30);
+
+    /// <summary>The first wait after the others could not be reached; it doubles up to <see cref="Interval"/>.</summary>
+    internal static readonly TimeSpan FirstRetry = TimeSpan.FromSeconds(1);
+
     /// <summary>How long one of the nodes that have a content is the one to send it; then it is the turn of the next.</summary>
     private static readonly TimeSpan _turn = TimeSpan.FromMinutes(1);
 
@@ -70,6 +76,12 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
     private string? _store;
 
     private Guid Node => settings.Node.Value;
+
+    /// <summary>
+    /// How long to wait before the next step. Short after a failure: the news that came while the others could not be reached is used up, and without this every
+    /// node would wait its half minute after the other one.
+    /// </summary>
+    public TimeSpan Pause { get; private set; } = Interval;
 
     /// <summary>Looks now instead of at the next interval.</summary>
     public void Wake() => _news.Writer.TryWrite(true);
@@ -599,15 +611,27 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
 
         if (underway is not null)
         {
-            _silentSince = null;
+            var back = _silentSince is not null;
+            (_silentSince, Pause) = (null, Interval);
             if (status.CopyProblem == FileStoreStatus.CopiesUnreachable)
             {
                 status.CopyProblem = null;
             }
+
+            if (back)
+            {
+                // The others may still wait, and what this node asks for since then they have not heard of.
+                await NotifyAsync(ct).ConfigureAwait(false);
+            }
         }
-        else if (time.GetUtcNow() - (_silentSince ??= time.GetUtcNow()) >= SilenceAllowed)
+        else
         {
-            status.CopyProblem ??= FileStoreStatus.CopiesUnreachable;
+            var again = _silentSince is null ? FirstRetry : 2 * Pause;
+            Pause = again < Interval ? again : Interval;
+            if (time.GetUtcNow() - (_silentSince ??= time.GetUtcNow()) >= SilenceAllowed)
+            {
+                status.CopyProblem ??= FileStoreStatus.CopiesUnreachable;
+            }
         }
 
         return underway;
