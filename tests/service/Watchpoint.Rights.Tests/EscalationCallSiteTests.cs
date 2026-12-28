@@ -148,6 +148,27 @@ public sealed class EscalationCallSiteTests : IDisposable
     }
 
     [Fact]
+    public async Task RGT_U_156_The_effective_constraints_are_told_as_those_of_the_grant()
+    {
+        await _h.H.Give(_h.Actor, Harness.Grant(_h.Actor, Held) with
+        {
+            Constraints = new GrantConstraints(true, false, false, TimeSpan.FromMinutes(10), new PriorityRange(2, 5), new HashSet<ClientKind> { ClientKind.Desktop }, TimeSpan.FromHours(1), 3),
+        });
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", FakeTokens.Token);
+
+        var answer = await client.GetFromJsonAsync<JsonElement>($"/api/v1/users/{_h.Actor.Value}/effective?permission={Held}", Ct);
+
+        answer.GetProperty("allowed").GetBoolean().ShouldBeTrue();
+        var constraints = answer.GetProperty("constraints");
+        constraints.GetProperty("maxDurationSeconds").GetDouble().ShouldBe(600);
+        (constraints.GetProperty("priorityMin").GetInt32(), constraints.GetProperty("priorityMax").GetInt32()).ShouldBe((2, 5));
+        constraints.GetProperty("maxLookbackSeconds").GetDouble().ShouldBe(3600);
+        JsonElement.DeepEquals(constraints, answer.GetProperty("explanation")[0].GetProperty("grant").GetProperty("constraints")).ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task RGT_U_155_The_list_of_grants_beyond_their_giver_is_for_who_may_see_rights()
     {
         var former = _h.NewUser("former");
