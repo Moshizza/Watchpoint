@@ -130,7 +130,8 @@ export function useCommandPrompt(
         ))}
       </ul>
     );
-  const asked = {
+  /** Worked out when the form is shown: a button is drawn for every command of a device. */
+  const openFields = () => ({
     command: available.command,
     parameters: {
       ...available.parameters,
@@ -138,14 +139,14 @@ export function useCommandPrompt(
         Object.entries(available.parameters.properties ?? {}).filter(([key]) => !(key in (fixed.preset ?? {}))),
       ),
     },
-  };
+  });
 
   const element = (
     <>
       {phase === 'parameters' ? (
         <div data-testid="command-parameters" className="flex flex-col gap-2 p-3 rounded border border-wp-border">
           {told}
-          <CommandForm available={asked} values={values} onChange={setValues} />
+          <CommandForm available={openFields()} values={values} onChange={setValues} />
           <div className="flex justify-end gap-2">
             <button type="button" onClick={reset} className="px-3 py-1 text-sm cursor-pointer">
               {t('dialog.cancel')}
