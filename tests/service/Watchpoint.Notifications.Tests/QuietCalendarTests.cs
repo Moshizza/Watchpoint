@@ -51,7 +51,7 @@ public sealed class QuietCalendarTests : IDisposable
         _usage.Calendars.Remove("night");
         calendars.IsMissing("night").ShouldBeTrue();
         calendars.IsMissing(null).ShouldBeFalse();
-        NotificationsEndpoints.SettingsDto.Of(new UserNotificationSettings("night"), calendars).QuietCalendarMissing.ShouldBeTrue();
+        NotificationsEndpoints.UserNotificationSettingsDto.Of(new UserNotificationSettings("night"), calendars).QuietCalendarMissing.ShouldBeTrue();
         NotificationsEndpoints.SubscriptionDto.Of(night, calendars).QuietCalendarMissing.ShouldBeTrue();
     }
 }

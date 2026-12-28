@@ -58,7 +58,7 @@ public static class AutomationEndpoints
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         var automations = endpoints.MapGroup("/api/v1/automations").WithTags("Automations");
-        automations.MapGet("/", List).RequirePermission(AutomationPermissions.View).OperationRead().WithName("Automations_List").WithSummary("The published automations the caller may see");
+        automations.MapGet("/", List).RequirePermission(AutomationPermissions.View).OperationRead().Produces<IReadOnlyList<AutomationDto>>().WithName("Automations_List").WithSummary("The published automations the caller may see");
         automations.MapGet("/documents", ListDocumentsAsync).RequirePermission(AutomationPermissions.ConfigView).ConfigurationEndpoint().WithName("Automations_ListDocuments")
             .WithSummary("The published documents the caller may see in the configuration")
             .Produces<IReadOnlyList<DocumentDto>>();
@@ -67,28 +67,27 @@ public static class AutomationEndpoints
         automations.MapGet("/identities", ListIdentities).RequirePermission(AutomationPermissions.ConfigEdit).ConfigurationEndpoint().WithName("Automations_ListIdentities")
             .WithSummary("The script users an automation can act as")
             .Produces<IReadOnlyList<IdentityDto>>();
-        automations.MapPost("/{id:guid}/start", StartAsync).RequirePermission(AutomationPermissions.Run).WithName("Automations_Start").WithSummary("Start an automation by hand");
-        automations.MapPost("/{id:guid}/hook-secret", MakeHookSecretAsync).RequirePermission(AutomationPermissions.ConfigEdit).ConfigurationEndpoint().WithName("Automations_MakeHookSecret")
+        automations.MapPost("/{id:guid}/start", StartAsync).RequirePermission(AutomationPermissions.Run).Produces<StartedDto>(StatusCodes.Status202Accepted).WithName("Automations_Start").WithSummary("Start an automation by hand");
+        automations.MapPost("/{id:guid}/hook-secret", MakeHookSecretAsync).RequirePermission(AutomationPermissions.ConfigEdit).ConfigurationEndpoint().Produces<HookSecretDto>().WithName("Automations_MakeHookSecret")
             .WithSummary("Make the secret of a webhook, shown once; an older one counts no more");
-        automations.MapPost("/{id:guid}/test", TestAsync).RequirePermission(AutomationPermissions.ConfigEdit).ConfigurationEndpoint().Heavy().WithName("Automations_Test")
-            .WithSummary("Go through an automation, published or not, without doing anything")
-            .Produces<TestDto>();
-        automations.MapPost("/hooks/{id:guid}", TakeHookAsync).AllowAnonymous().WithMetadata(new RequestSizeLimitAttribute(AutomationHooks.MaxBody)).WithName("Automations_Hook")
+        automations.MapPost("/{id:guid}/test", TestAsync).RequirePermission(AutomationPermissions.ConfigEdit).ConfigurationEndpoint().Heavy().Produces<TestDto>().WithName("Automations_Test")
+            .WithSummary("Go through an automation, published or not, without doing anything");
+        automations.MapPost("/hooks/{id:guid}", TakeHookAsync).AllowAnonymous().WithMetadata(new RequestSizeLimitAttribute(AutomationHooks.MaxBody)).Produces(StatusCodes.Status202Accepted).WithName("Automations_Hook")
             .WithSummary("Start an automation from another system (signature validated)");
         var runs = endpoints.MapGroup("/api/v1/automation-runs").WithTags("Automations");
-        runs.MapGet("/", ListRunsAsync).RequirePermission(AutomationPermissions.View).WithPaging().OperationRead().WithName("AutomationRuns_List").WithSummary("Runs and starts that did not run, the newest first");
-        runs.MapGet("/{id:guid}", GetRunAsync).RequirePermission(AutomationPermissions.View).OperationRead().WithName("AutomationRuns_Get").WithSummary("A run with its steps");
+        runs.MapGet("/", ListRunsAsync).RequirePermission(AutomationPermissions.View).WithPaging().OperationRead().Produces<PageDto<AutomationRunDto>>().WithName("AutomationRuns_List").WithSummary("Runs and starts that did not run, the newest first");
+        runs.MapGet("/{id:guid}", GetRunAsync).RequirePermission(AutomationPermissions.View).OperationRead().Produces<RunDetailDto>().WithName("AutomationRuns_Get").WithSummary("A run with its steps");
         runs.MapPost("/{id:guid}/cancel", (Guid id, HttpContext http, [FromServices] AutomationControl control, CancellationToken ct) => DoneAsync(control.CancelAsync(AutomationRunId.From(id), CallerOf(http), ct)))
-            .RequirePermission(AutomationPermissions.Control).WithName("AutomationRuns_Cancel").WithSummary("End a run or a start that waits");
+            .RequirePermission(AutomationPermissions.Control).Produces(StatusCodes.Status204NoContent).WithName("AutomationRuns_Cancel").WithSummary("End a run or a start that waits");
         runs.MapPost("/{id:guid}/pause", (Guid id, HttpContext http, [FromServices] AutomationControl control, CancellationToken ct) => DoneAsync(control.HoldAsync(AutomationRunId.From(id), CallerOf(http), ct)))
-            .RequirePermission(AutomationPermissions.Control).WithName("AutomationRuns_Pause").WithSummary("Hold a run: steps under way come to their end, no other begins");
+            .RequirePermission(AutomationPermissions.Control).Produces(StatusCodes.Status204NoContent).WithName("AutomationRuns_Pause").WithSummary("Hold a run: steps under way come to their end, no other begins");
         runs.MapPost("/{id:guid}/resume", (Guid id, HttpContext http, [FromServices] AutomationControl control, CancellationToken ct) => DoneAsync(control.ResumeAsync(AutomationRunId.From(id), CallerOf(http), ct)))
-            .RequirePermission(AutomationPermissions.Control).WithName("AutomationRuns_Resume").WithSummary("Let a run go on that somebody held");
+            .RequirePermission(AutomationPermissions.Control).Produces(StatusCodes.Status204NoContent).WithName("AutomationRuns_Resume").WithSummary("Let a run go on that somebody held");
         var tasks = endpoints.MapGroup("/api/v1/automation-tasks").WithTags("Automations");
-        tasks.MapGet("/", ListTasks).RequirePermission(AutomationPermissions.Answer).OperationRead().WithName("AutomationTasks_List").WithSummary("The open questions of automations the caller may answer");
+        tasks.MapGet("/", ListTasks).RequirePermission(AutomationPermissions.Answer).OperationRead().Produces<IReadOnlyList<TaskDto>>().WithName("AutomationTasks_List").WithSummary("The open questions of automations the caller may answer");
         tasks.MapPost("/{run:guid}/{number:int}/answer", (Guid run, int number, AnswerBody? body, HttpContext http, [FromServices] OperatorQuestions questions, CancellationToken ct) =>
             DoneAsync(questions.AnswerAsync(AutomationRunId.From(run), number, body?.Answer, CallerOf(http), ct)))
-            .RequirePermission(AutomationPermissions.Answer).WithName("AutomationTasks_Answer").WithSummary("Answer a question of an automation: the first answer counts");
+            .RequirePermission(AutomationPermissions.Answer).Produces(StatusCodes.Status204NoContent).WithName("AutomationTasks_Answer").WithSummary("Answer a question of an automation: the first answer counts");
         return endpoints;
     }
 
@@ -224,7 +223,7 @@ public static class AutomationEndpoints
     /// <param name="HeldByName">Their name.</param>
     /// <param name="InMaintenance">Whether maintenance holds it.</param>
     /// <param name="CallerRun">The run of another automation that started it.</param>
-    internal sealed record RunDto(Guid Id, Guid AutomationId, LocalizedName AutomationName, long? Version, RunStage Status, string? Trigger, Guid? DeviceId, Guid? AlarmId, Guid? CommandId,
+    internal sealed record AutomationRunDto(Guid Id, Guid AutomationId, LocalizedName AutomationName, long? Version, RunStage Status, string? Trigger, Guid? DeviceId, Guid? AlarmId, Guid? CommandId,
         Guid? StartedBy, string? StartedByName, DateTimeOffset RequestedAt, DateTimeOffset? StartedAt, DateTimeOffset? FinishedAt, string? Error, string? Message, bool MessageLeftOut,
         string? Step, int Count, Guid? CancelledBy, string? CancelledByName, DateTimeOffset? HeldAt, Guid? HeldBy, string? HeldByName, bool InMaintenance, Guid? CallerRun);
 
@@ -246,7 +245,7 @@ public static class AutomationEndpoints
     /// <param name="Run">The run.</param>
     /// <param name="Steps">The steps begun so far.</param>
     /// <param name="At">The steps it is at now, or that come next when it is held; empty when it has ended.</param>
-    internal sealed record RunDetailDto(RunDto Run, IReadOnlyList<StepDto> Steps, IReadOnlyList<string> At);
+    internal sealed record RunDetailDto(AutomationRunDto Run, IReadOnlyList<StepDto> Steps, IReadOnlyList<string> At);
 
     private static Caller CallerOf(HttpContext http)
     {
@@ -490,7 +489,7 @@ public static class AutomationEndpoints
     private static DateTimeOffset? Time(string text) =>
         DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var time) ? time : null;
 
-    private static RunDto ToDto(RunRow r, AutomationCatalog catalog, IUserNames names) => new(r.Id, r.AutomationId,
+    private static AutomationRunDto ToDto(RunRow r, AutomationCatalog catalog, IUserNames names) => new(r.Id, r.AutomationId,
         catalog.All.GetValueOrDefault(AutomationId.From(r.AutomationId))?.Automation?.Name ?? LocalizedName.Of(r.Name), r.Version, r.Status, r.Kind, r.DeviceId, r.AlarmId, r.CommandId,
         r.StartedBy, Name(names, r.StartedBy), r.RequestedAt, r.StartedAt, r.FinishedAt, r.Error, r.Message, r.MessageLeftOut, r.Step, r.Count, r.CancelledBy, Name(names, r.CancelledBy),
         r.HeldAt, r.HeldBy, Name(names, r.HeldBy), r.InMaintenance, r.CallerRun);
