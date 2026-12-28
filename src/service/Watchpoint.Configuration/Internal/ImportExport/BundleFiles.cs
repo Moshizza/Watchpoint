@@ -150,7 +150,7 @@ internal sealed class BundleFiles(BundlePackage package, ICurrentUser user, IFil
                     return Refused(file, package.SizeOf(file) is null ? ConfigurationErrors.ImportFileMissing : ConfigurationErrors.ImportFileChanged);
                 }
 
-                if (file.Category != use.Category)
+                if (!use.Takes(file.Category))
                 {
                     return Refused(file, ConfigurationErrors.ImportFileRefused, "category");
                 }

@@ -7,6 +7,8 @@ import { hostDll, seedsDir, stageDir, uiRootDir, workDir } from './paths.ts';
 
 /** HST §4 Development values used by every scenario (E-001: the desktop adds `http://localhost:5080`). */
 export const nodeUrl = 'http://localhost:5080';
+/** The same node over HTTPS with the certificate it makes itself, for browsers: some take the session cookie only over HTTPS. */
+export const webUrl = 'https://localhost:5443';
 export const managementUrl = 'http://127.0.0.1:9464';
 
 /**
@@ -35,6 +37,8 @@ export interface StartNodeOptions {
 
 export interface RunningNode {
   readonly url: string;
+  /** For browsers: HTTPS, with a certificate nobody knows (`ignoreHTTPSErrors`). */
+  readonly webUrl: string;
   readonly database: string;
   readonly dataDir: string;
   readonly logFile: string;
@@ -71,7 +75,7 @@ export async function startNode(options: StartNodeOptions): Promise<RunningNode>
     {
       Node: { Name: 'e2e', Environment: 'Development' },
       Paths: { Data: dataDir, Logs: join(dataDir, 'logs') },
-      Http: { Urls: [nodeUrl] },
+      Http: { Urls: [nodeUrl, webUrl] },
       Management: { Urls: [managementUrl] },
       Nats: { Mode: 'External', Url: infra.nats.url, Token: infra.nats.token },
       Database: {
@@ -97,7 +101,7 @@ export async function startNode(options: StartNodeOptions): Promise<RunningNode>
   const configFile = join(dataDir, 'watchpoint.json');
   await writeFile(configFile, JSON.stringify(settings, null, 2));
 
-  const node = new NodeProcess({ database: name, dataDir, configFile, url: nodeUrl, managementUrl });
+  const node = new NodeProcess({ database: name, dataDir, configFile, url: nodeUrl, webUrl, managementUrl });
   try {
     await node.start();
   } catch (error) {
@@ -109,6 +113,7 @@ export async function startNode(options: StartNodeOptions): Promise<RunningNode>
 
 export class NodeProcess implements RunningNode {
   readonly url: string;
+  readonly webUrl: string;
   readonly logFile: string;
   private child: ChildProcess | undefined;
   private exited: Promise<number | null> = Promise.resolve(null);
@@ -119,11 +124,19 @@ export class NodeProcess implements RunningNode {
   private readonly configFile: string;
   private readonly managementUrl: string;
 
-  constructor(node: { database: string; dataDir: string; configFile: string; url: string; managementUrl: string }) {
+  constructor(node: {
+    database: string;
+    dataDir: string;
+    configFile: string;
+    url: string;
+    webUrl: string;
+    managementUrl: string;
+  }) {
     this.database = node.database;
     this.dataDir = node.dataDir;
     this.configFile = node.configFile;
     this.url = node.url;
+    this.webUrl = node.webUrl;
     this.managementUrl = node.managementUrl;
     this.logFile = join(node.dataDir, 'node.log');
     this.log = createWriteStream(this.logFile, { flags: 'a' });

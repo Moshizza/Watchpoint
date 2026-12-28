@@ -95,8 +95,8 @@ internal sealed class SynopticObjectType(SynopticDocuments documents, DocumentVa
     [
         .. Bindings.Of(document).Where(b => b.Kind == BindingKind.File)
             .Select(b => b.Path.StartsWith("/canvas/", StringComparison.Ordinal)
-                ? new ConfigFileUse(b.Id, SynopticTypes.BackgroundCategory(BackgroundKind(document)), "background")
-                : new ConfigFileUse(b.Id, SynopticTypes.PlanCategory, "image"))
+                ? new ConfigFileUse(b.Id, [SynopticTypes.BackgroundCategory(BackgroundKind(document))], "background")
+                : new ConfigFileUse(b.Id, SynopticTypes.ImageCategories, "image"))
             .Distinct(),
     ];
 

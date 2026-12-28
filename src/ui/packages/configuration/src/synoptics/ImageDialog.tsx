@@ -1,19 +1,24 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
 import { useOperation } from '@watchpoint/operation';
-import { num, pictureSize } from '@watchpoint/operation/synoptics';
+import { filePath, num, pictureSize } from '@watchpoint/operation/synoptics';
 import { useEffect, useId, useRef, useState } from 'react';
 import { fieldClass } from '../registry/fields.tsx';
 import { PageError } from '../shared/ConfigPage.tsx';
 import { uploadFile } from '../shared/uploadFile.ts';
 import { AddDialog, type AddProps } from './AddDialog.tsx';
 import type { NewElement } from './drawing.ts';
+import { symbolsKey, useSymbols } from './planApi.ts';
 
 /** What the category `synoptic.plan` takes as a picture (spec FIL §6): the server looks into the file and cleans an SVG. */
 const kinds = ['image/png', 'image/jpeg', 'image/svg+xml'];
 const largest = 50 * 1024 * 1024;
+/** What `synoptic.symbol` takes: a symbol is small and has sharp edges. */
+const symbolKinds = ['image/png', 'image/svg+xml'];
+const largestSymbol = 1024 * 1024;
 
 /** The box as drawn, or as much of it as the picture fills with its own proportions. */
-async function fitted(element: NewElement, file: File): Promise<NewElement> {
+async function fitted(element: NewElement, file: Blob): Promise<NewElement> {
   try {
     const { width, height } = await pictureSize(file);
     const [w, h] = [num(element.w, 0), num(element.h, 0)];
@@ -32,6 +37,11 @@ export function ImageDialog({ element, disabled, changing, onAdd, onClose }: Add
   const { api } = useOperation();
   const field = useId();
   const [file, setFile] = useState<File>();
+  /** One the site has already, by its file. */
+  const [known, setKnown] = useState('');
+  const [keep, setKeep] = useState(false);
+  const library = useSymbols();
+  const client = useQueryClient();
   const [error, setError] = useState<unknown>();
   const [part, setPart] = useState<number>();
   /** Sent and complete, while the plan cannot be changed. */
@@ -48,17 +58,34 @@ export function ImageDialog({ element, disabled, changing, onAdd, onClose }: Add
     },
     [],
   );
-  const wrong = file !== undefined && (!kinds.includes(file.type) || file.size > largest || file.size === 0);
+  const wrong =
+    file !== undefined &&
+    (!(keep ? symbolKinds : kinds).includes(file.type) ||
+      file.size > (keep ? largestSymbol : largest) ||
+      file.size === 0);
 
-  const send = async (picture: File) => {
+  /** Puts a picture on the plan: one that is sent, or one the site has. */
+  const send = async (picture: File | string) => {
     const stop = new AbortController();
     sending.current = stop;
     setError(undefined);
     setPart(0);
     try {
-      const sent = { content: picture, name: picture.name, category: 'synoptic.plan', contentType: picture.type };
-      const id = await uploadFile(api, sent, setPart, stop.signal);
-      const placed = await fitted(element, picture);
+      let id: string;
+      let content: Blob;
+      if (typeof picture === 'string') {
+        id = picture;
+        content = (await api.download('GET', filePath(id))).blob;
+      } else {
+        const category = keep ? 'synoptic.symbol' : 'synoptic.plan';
+        const sent = { content: picture, name: picture.name, category, contentType: picture.type };
+        id = await uploadFile(api, sent, setPart, stop.signal);
+        content = picture;
+        if (keep) {
+          void client.invalidateQueries({ queryKey: symbolsKey });
+        }
+      }
+      const placed = await fitted(element, content);
       const complete = { ...placed, file: id };
       if (stop.signal.aborted) {
         return;
@@ -81,31 +108,75 @@ export function ImageDialog({ element, disabled, changing, onAdd, onClose }: Add
     <AddDialog
       title={t(changing === true ? 'config.synoptics.properties.changing' : 'config.synoptics.draw.newImage')}
       confirm={changing === true ? t('config.synoptics.apply') : undefined}
-      ready={file !== undefined && !wrong && part === undefined}
+      ready={(known !== '' || (file !== undefined && !wrong)) && part === undefined}
       disabled={disabled}
       onClose={onClose}
       onSubmit={() => {
         if (stored !== undefined) {
           onAdd(stored);
+        } else if (known !== '') {
+          void send(known);
         } else if (file !== undefined) {
           void send(file);
         }
       }}
     >
+      {library.data === undefined || library.data.site.length === 0 ? null : (
+        <label className="flex flex-col gap-1">
+          {t('config.synoptics.symbols.ofSite')}
+          <select
+            className={fieldClass}
+            disabled={part !== undefined}
+            value={known}
+            onChange={(event) => {
+              setKnown(event.target.value);
+              setStored(undefined);
+              setError(undefined);
+            }}
+          >
+            <option value="">{t('config.synoptics.symbols.none')}</option>
+            {library.data.site.map((one) => (
+              <option key={one.file} value={one.file}>
+                {one.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {library.isError ? <p role="status">{t('config.synoptics.symbols.notRead')}</p> : null}
       <label htmlFor={field}>{t('config.synoptics.draw.picture')}</label>
       <input
         id={field}
         type="file"
         accept={kinds.join()}
         className={fieldClass}
-        disabled={part !== undefined}
+        disabled={part !== undefined || known !== ''}
         onChange={(event) => {
           setFile(event.target.files?.[0]);
           setStored(undefined);
           setError(undefined);
         }}
       />
-      {wrong ? <p role="alert">{t('config.synoptics.draw.noPicture')}</p> : null}
+      <label className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          aria-describedby={`${field}-keep`}
+          disabled={part !== undefined || known !== ''}
+          checked={keep}
+          onChange={(event) => {
+            setKeep(event.target.checked);
+            // What was sent is in the other category.
+            setStored(undefined);
+          }}
+        />
+        {t('config.synoptics.symbols.keep')}
+      </label>
+      <p id={`${field}-keep`} className="text-xs text-wp-text-muted">
+        {t('config.synoptics.symbols.keepHint')}
+      </p>
+      {wrong && known === '' ? (
+        <p role="alert">{t(keep ? 'config.synoptics.symbols.noSymbol' : 'config.synoptics.draw.noPicture')}</p>
+      ) : null}
       {error === undefined ? null : <PageError error={error} />}
       {part === undefined ? null : (
         <progress aria-label={t('config.synoptics.draw.sending')} className="w-full" max={1} value={part} />

@@ -16,6 +16,8 @@
 
   <ItemGroup>
     <Compile Include="../Shared/DeviceVectors.cs" Link="Shared/DeviceVectors.cs" />
+    <Compile Include="../Shared/LiveClientModel.cs" Link="Shared/LiveClientModel.cs" />
+    <Compile Include="../Shared/LiveDelivery.cs" Link="Shared/LiveDelivery.cs" />
   </ItemGroup>
 
   <ItemGroup>

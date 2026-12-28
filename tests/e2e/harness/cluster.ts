@@ -121,7 +121,8 @@ async function install(database: string, index: number, settings: Record<string,
       2,
     ),
   );
-  return new NodeProcess({ database, dataDir, configFile, url, managementUrl });
+  // Its one address has HTTPS already, so browsers use it too; port 5443 is the single node's alone.
+  return new NodeProcess({ database, dataDir, configFile, url, webUrl: url, managementUrl });
 }
 
 /** A token to join, as the administrator creates it on the page of the servers (CLU §4.1). */
