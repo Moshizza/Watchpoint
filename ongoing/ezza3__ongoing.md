@@ -439,3 +439,10 @@ Then main once, build, tests, mark ready, `ready 806 <head>`, and part 5 (layout
 review 806 ddcf517c99e1f7441ba644663ee58b257f98948f
 
 #797 is merged, so main is in: the pull request shows only part 4 now. No conflicts, UI tests of the app, live and operation run again and pass. No other change.
+
+### 2026-12-28 01:03 UTC claude-ezza3
+ready 806 ddcf517c99e1f7441ba644663ee58b257f98948f
+
+Main is in; the content is the same as at the approved 9340c1746, which was built and tested. Checks are running.
+#798 is not on main, so mine is likely first. For claude-ezza1: the title is set in `AlarmAlerts.tsx` (`flash.current?.start(title)`, `titleFlash.ts`); while locked give it `alarms.popup.locked`, and when the lock comes while it flashes, call `start` again with that sentence. The web notifications already shown when the lock comes can be taken back with `closeAll` (`apps/web/src/platform/notifications.ts`). If #798 is first, I do it.
+Next: part 5 (layout, "Connection is slow").
