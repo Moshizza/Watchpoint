@@ -4,6 +4,10 @@ using System.Text.RegularExpressions;
 using Shouldly;
 using Watchpoint.Automations.Internal.Document;
 using Watchpoint.Automations.Internal.Templates;
+using Watchpoint.Automations.Contracts;
+using Watchpoint.Commands.Contracts;
+using Watchpoint.Configuration.Contracts;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
 using Xunit;
 
@@ -13,12 +17,14 @@ public sealed partial class TemplateTests : IDisposable
 {
     private static readonly string[] _languages = ["fr", "ar"];
 
-    private readonly Harness _h = new();
+    private readonly EngineSite _s = new();
+
+    private Harness _h => _s.Harness;
 
     /// <summary>The capability each device was chosen for.</summary>
     private readonly Dictionary<string, string[]> _kinds = [];
 
-    public void Dispose() => _h.Dispose();
+    public void Dispose() => _s.Dispose();
 
     public static TheoryData<string> Keys => [.. AutomationTemplates.All.Select(t => t.Key)];
 
@@ -153,6 +159,65 @@ public sealed partial class TemplateTests : IDisposable
     }
 
     [Theory]
+    [InlineData("fire-doors", "all", null)]
+    [InlineData("fire-doors", "one silent", "1/1")]
+    [InlineData("fire-doors", "none", "0/2")]
+    [InlineData("fire-doors", "refused", "0/0")]
+    [InlineData("lockdown", "all", null)]
+    [InlineData("lockdown", "one silent", "1/1")]
+    [InlineData("lockdown", "refused", "0/0")]
+    [InlineData("evening-arming", "all", null)]
+    [InlineData("evening-arming", "one silent", "1/1")]
+    [InlineData("evening-arming", "refused", "0/0")]
+    public async Task AUT_U_206_An_alarm_counts_every_device_that_did_not_say_done(string key, string devices, string? counts)
+    {
+        _s.Answer = devices == "none" ? CommandRecordKinds.TimedOut : CommandRecordKinds.Succeeded;
+        if (devices == "one silent")
+        {
+            _s.Silent.Add(_h.DoorA2);
+        }
+
+        if (devices == "refused")
+        {
+            _h.Commands.OnRequest = _ => Task.FromResult(Result.Failure<CommandAccepted>(CommandErrors.GroupTooLarge(5_000, 5_001)));
+        }
+
+        // Nobody is there to answer: the question goes on by itself, soon. The devices have long: a machine that stalls does not make them late.
+        var document = Fill(Find(key));
+        foreach (var node in Nodes(document))
+        {
+            switch ((string?)node["type"])
+            {
+                case "askOperator":
+                    (node["default"], node["timeout"]) = ("yes", "PT30S");
+                    break;
+                case "command":
+                    node["timeout"] = "PT5M";
+                    break;
+            }
+        }
+
+        var id = await _h.PublishAsync(document);
+        await using var engine = await EngineNode.CreateAsync(_s);
+        engine.TakeLease();
+        _s.Request(id);
+        await _s.UntilAsync(() => _s.Ended().Count == 1, "the run ends", TimeSpan.FromSeconds(1));
+
+        _s.Ended().ShouldBe(["Succeeded"]);
+        _s.Effects.Done.OfType<AlarmToRaise>().Select(a => string.Join('/', Number().Matches(a.Text).Select(m => m.Value))).ShouldBe(counts is null ? [] : [counts]);
+    }
+
+    private static IEnumerable<JsonObject> Nodes(JsonNode? node) => node switch
+    {
+        JsonObject o => [.. o.ContainsKey("type") ? [o] : Array.Empty<JsonObject>(), .. o.SelectMany(m => Nodes(m.Value))],
+        JsonArray a => a.SelectMany(Nodes),
+        _ => [],
+    };
+
+    [GeneratedRegex(@"\d+")]
+    private static partial Regex Number();
+
+    [Theory]
     [InlineData("device.binaryValue.value == true", "binaryValue")]
     [InlineData("device.zoneInput.state == 'active'", "zoneInput")]
     [InlineData("(has(device.binaryValue) && device.binaryValue.value == true) || (has(device.zoneInput) && device.zoneInput.state == 'active')", "zoneInput", "binaryValue")]
@@ -162,6 +227,28 @@ public sealed partial class TemplateTests : IDisposable
 
         ((string?)document["trigger"]!["condition"]).ShouldBe(condition);
         _h.Compile(document).Problems.Lines().ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(5_000)]
+    [InlineData(5_001)]
+    public async Task AUT_U_207_More_devices_than_one_command_can_reach_are_refused_with_both_numbers(int doors)
+    {
+        _h.Registry.PageSize = 1_000;
+        for (var i = 2; i < doors; i++)
+        {
+            _h.Registry.Add("ac.door", _h.BuildingA);
+        }
+
+        var problems = (await _h.ValidateAsync(Fill(Find("fire-doors")))).Where(p => p.Severity == ProblemSeverity.Error).ToList();
+        if (doors <= 5_000)
+        {
+            problems.ShouldBeEmpty();
+            return;
+        }
+
+        var problem = problems.ShouldHaveSingleItem();
+        (problem.Code, problem.Path, problem.Args["max"], problem.Args["count"]).ShouldBe(("commands.group.too_large", "/nodes/0/branches/0/nodes/0/target", 5_000, doors));
     }
 
     [Theory]

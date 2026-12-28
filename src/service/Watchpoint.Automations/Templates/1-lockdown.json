@@ -126,17 +126,17 @@
       {
         "id": "incomplete",
         "type": "if",
-        "condition": "steps.lock.failed > 0"
+        "condition": "steps.lock.failed > 0 || steps.lock.succeeded == 0"
       },
       {
         "id": "open",
         "type": "raiseAlarm",
         "text": {
           "$text": {
-            "default": "Lockdown: {{steps.lock.failed}} of {{steps.lock.total}} doors did not follow",
+            "default": "Lockdown is not complete. Doors locked down: {{steps.lock.succeeded}}, without confirmation: {{steps.lock.failed}}",
             "translations": {
-              "fr": "Verrouillage : {{steps.lock.failed}} portes sur {{steps.lock.total}} n’ont pas suivi",
-              "ar": "إغلاق طارئ: لم يستجب {{steps.lock.failed}} من أصل {{steps.lock.total}} من الأبواب"
+              "fr": "Le verrouillage n’est pas complet. Portes verrouillées : {{steps.lock.succeeded}}, sans confirmation : {{steps.lock.failed}}",
+              "ar": "الإغلاق الطارئ غير مكتمل. الأبواب المغلقة: {{steps.lock.succeeded}}، دون تأكيد: {{steps.lock.failed}}"
             }
           }
         },
@@ -158,10 +158,10 @@
         },
         "text": {
           "$text": {
-            "default": "The doors are locked down: {{steps.lock.succeeded}} of {{steps.lock.total}}.",
+            "default": "Lockdown. Doors locked down: {{steps.lock.succeeded}}, without confirmation: {{steps.lock.failed}}.",
             "translations": {
-              "fr": "Les portes sont verrouillées : {{steps.lock.succeeded}} sur {{steps.lock.total}}.",
-              "ar": "أُغلقت الأبواب: {{steps.lock.succeeded}} من أصل {{steps.lock.total}}."
+              "fr": "Verrouillage. Portes verrouillées : {{steps.lock.succeeded}}, sans confirmation : {{steps.lock.failed}}.",
+              "ar": "إغلاق طارئ. الأبواب المغلقة: {{steps.lock.succeeded}}، دون تأكيد: {{steps.lock.failed}}."
             }
           }
         },

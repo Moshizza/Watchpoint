@@ -49,11 +49,14 @@ public static class CommandErrors
     /// <returns>The error.</returns>
     public static Error NotBeforeTooFar(int maxHours) => Error.Create(ErrorKind.Validation, "commands.not_before.too_far", ("maxHours", maxHours));
 
+    /// <summary>More targets than one request can have; with <c>max</c> and <c>count</c>.</summary>
+    public const string GroupTooLargeCode = "commands.group.too_large";
+
     /// <summary><c>commands.group.too_large</c>.</summary>
     /// <param name="max">The limit.</param>
     /// <param name="count">The number of targets.</param>
     /// <returns>The error.</returns>
-    public static Error GroupTooLarge(int max, int count) => Error.Create(ErrorKind.Validation, "commands.group.too_large", ("max", max), ("count", count));
+    public static Error GroupTooLarge(int max, int count) => Error.Create(ErrorKind.Validation, GroupTooLargeCode, ("max", max), ("count", count));
 
     /// <summary><c>commands.key_reused</c>: the client key belongs to another request of the last 24 h.</summary>
     /// <returns>The error.</returns>

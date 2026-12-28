@@ -443,6 +443,9 @@ internal sealed class FakeRegistry(ITypeCatalog catalog) : IRegistryReader
 
     public Result<Device> GetDevice(DeviceId id) => _devices.TryGetValue(id, out var d) ? d : Error.NotFound("registry.device.not_found");
 
+    /// <summary>Devices per page: few, so that every reader has to ask for the next one.</summary>
+    public int PageSize { get; set; } = 2;
+
     public Page<Device> QueryDevices(DeviceQuery query, PageRequest page)
     {
         var types = _devices.Values.ToDictionary(d => d.Id, d => catalog.Get(d.Type).Value);
@@ -452,7 +455,7 @@ internal sealed class FakeRegistry(ITypeCatalog catalog) : IRegistryReader
         (var during, During) = (During, null);
         during?.Invoke();
         var from = page.Cursor is { } c ? int.Parse(c, System.Globalization.CultureInfo.InvariantCulture) : 0;
-        return new([.. found.Skip(from).Take(2)], from + 2 < found.Count ? (from + 2).ToString(System.Globalization.CultureInfo.InvariantCulture) : null);
+        return new([.. found.Skip(from).Take(PageSize)], from + PageSize < found.Count ? (from + PageSize).ToString(System.Globalization.CultureInfo.InvariantCulture) : null);
     }
 
     public Result<Location> GetLocation(LocationId id) => throw new NotSupportedException();

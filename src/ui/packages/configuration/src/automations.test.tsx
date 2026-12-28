@@ -1436,9 +1436,15 @@ describe('the templates', () => {
       args: { identity: 'Robot', permission: 'commands.doorMode.setMode', count: 3 },
       path: '/nodes/3/command',
     };
+    const tooMany = {
+      severity: 'error',
+      code: 'commands.group.too_large',
+      args: { max: 5000, count: 5001 },
+      path: '/nodes/3/target',
+    };
     const { h, user, form } = await wizard('Lock down a building', {
       automations: [{ ...daily, document: { ...daily.document, key: 'lockdown' } }],
-      routes: { 'POST /api/v1/automations/{id}/test': () => ({ problems: [problem], run: null }) },
+      routes: { 'POST /api/v1/automations/{id}/test': () => ({ problems: [problem, tooMany], run: null }) },
     });
     await user.selectOptions(
       await form.findByRole('combobox', { name: 'Script user *' }),
@@ -1456,6 +1462,9 @@ describe('the templates', () => {
         /not be switched on and published like this:.*\(lock\).*Robot.*commands\.doorMode\.setMode/,
       );
     });
+    expect(plain(said.textContent)).toMatch(
+      /\(lock\): A group command can target at most 5,?000 devices \(5,?001 selected\)/,
+    );
     await user.click(form.getByRole('button', { name: 'Change the answers' }));
     expect(form.getByRole<HTMLSelectElement>('combobox', { name: 'Script user *' }).value).toBe('robot');
     await user.click(form.getByRole('button', { name: 'Check' }));

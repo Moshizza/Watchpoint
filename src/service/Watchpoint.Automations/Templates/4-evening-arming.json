@@ -14,7 +14,15 @@
       "ar": "في وقت محدد من اليوم يُسأل شخص عما إذا كان الجميع قد غادر. بعد الإجابة بنعم تُسلَّح المناطق، وتبقى المسلحة منها كما هي. يُطلق إنذار إذا لم يجب أحد أو تعذر تسليح منطقة."
     }
   },
-  "notes": [],
+  "notes": [
+    {
+      "default": "It does not look which areas are armed already: it asks every time, and after a yes it sends the command to all of them.",
+      "translations": {
+        "fr": "Elle ne regarde pas quelles zones sont déjà armées : elle pose la question à chaque fois et, après un oui, envoie la commande à toutes.",
+        "ar": "لا تنظر إلى المناطق المسلَّحة أصلًا: تسأل في كل مرة، وبعد الإجابة بنعم ترسل الأمر إليها جميعًا."
+      }
+    }
+  ],
   "asks": [
     {
       "name": "areas",
@@ -145,17 +153,17 @@
       {
         "id": "incomplete",
         "type": "if",
-        "condition": "steps.arm.failed > 0"
+        "condition": "steps.arm.failed > 0 || steps.arm.succeeded == 0"
       },
       {
         "id": "stillOpen",
         "type": "raiseAlarm",
         "text": {
           "$text": {
-            "default": "{{steps.arm.failed}} of {{steps.arm.total}} areas could not be armed",
+            "default": "Not all areas are armed. Armed: {{steps.arm.succeeded}}, without confirmation: {{steps.arm.failed}}",
             "translations": {
-              "fr": "{{steps.arm.failed}} zones sur {{steps.arm.total}} n’ont pas pu être armées",
-              "ar": "تعذر تسليح {{steps.arm.failed}} من أصل {{steps.arm.total}} من المناطق"
+              "fr": "Toutes les zones ne sont pas armées. Armées : {{steps.arm.succeeded}}, sans confirmation : {{steps.arm.failed}}",
+              "ar": "لم تُسلَّح جميع المناطق. المسلَّحة: {{steps.arm.succeeded}}، دون تأكيد: {{steps.arm.failed}}"
             }
           }
         },

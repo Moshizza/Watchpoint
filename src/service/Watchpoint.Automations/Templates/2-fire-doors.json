@@ -30,6 +30,13 @@
       }
     },
     {
+      "default": "A contact that is closed already when the automation is switched on does not start it: it has to open and close again.",
+      "translations": {
+        "fr": "Un contact déjà fermé quand l’automatisation est activée ne la démarre pas : il doit s’ouvrir puis se refermer.",
+        "ar": "التلامس المغلق أصلًا عند تشغيل الأتمتة لا يبدأها: يجب أن يُفتح ثم يُغلق من جديد."
+      }
+    },
+    {
       "default": "The last command counts: a lockdown that is confirmed after a fire has opened the same doors closes them again, and a fire after a lockdown opens them.",
       "translations": {
         "fr": "La dernière commande compte : un verrouillage confirmé après qu’un incendie a ouvert les mêmes portes les referme, et un incendie après un verrouillage les ouvre.",
@@ -148,17 +155,17 @@
               {
                 "id": "incomplete",
                 "type": "if",
-                "condition": "steps.release.failed > 0"
+                "condition": "steps.release.failed > 0 || steps.release.succeeded == 0"
               },
               {
                 "id": "closed",
                 "type": "raiseAlarm",
                 "text": {
                   "$text": {
-                    "default": "Fire: {{steps.release.failed}} of {{steps.release.total}} doors did not open",
+                    "default": "Fire: not all doors are open. Opened: {{steps.release.succeeded}}, without confirmation: {{steps.release.failed}}",
                     "translations": {
-                      "fr": "Incendie : {{steps.release.failed}} portes sur {{steps.release.total}} ne se sont pas ouvertes",
-                      "ar": "حريق: لم يُفتح {{steps.release.failed}} من أصل {{steps.release.total}} من الأبواب"
+                      "fr": "Incendie : toutes les portes ne sont pas ouvertes. Ouvertes : {{steps.release.succeeded}}, sans confirmation : {{steps.release.failed}}",
+                      "ar": "حريق: لم تُفتح جميع الأبواب. المفتوحة: {{steps.release.succeeded}}، دون تأكيد: {{steps.release.failed}}"
                     }
                   }
                 },

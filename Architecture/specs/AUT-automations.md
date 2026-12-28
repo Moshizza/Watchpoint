@@ -517,9 +517,13 @@ From there it is an automation like any other. It runs with the rights of the sc
   automation. `{ "$kinds": { of, conditions } }` is the condition for the capability the chosen devices have; when they have several, each condition stands behind `has(device.…)`. A
   condition that names a capability none of them has would be refused (EXP §4).
 - **Fire**: contacts are binary inputs or zones. It opens all doors of the place at once and asks nobody; the message goes out beside the commands, and a door that fails stops neither the
-  others nor the message, but raises an alarm with the count. Whether it is a safety automation (§7.5) is **asked** and never assumed. The template says that it does not replace the wired
-  release by the fire panel, and that a contact whose connection is lost is not a fire: that needs an alarm rule.
+  others nor the message, but raises an alarm with the counts. Whether it is a safety automation (§7.5) is **asked** and never assumed. The template says that it does not replace the wired
+  release by the fire panel, that a contact whose connection is lost is not a fire (that needs an alarm rule), and that a contact closed already when it is switched on does not start it.
 - **Fire and lockdown at the same doors**: the last command counts. No automation holds a door against another one, and `safety` does not either. Both templates say so.
+- **What the alarms count**: every device that did not say "done" in time, also one that never answered. A command that was refused as a whole, or whose outcome nobody knows, reached
+  nothing the run can count: its `failed` and `total` are 0. The templates therefore raise the alarm at `failed > 0 || succeeded == 0`; `failed > 0` alone would keep silent.
+- **More than 5,000 devices**: the command service refuses such a command as a whole (CMD §10), so the publish and "Check" refuse a target of that size with both numbers
+  (`commands.group.too_large`); with a placeholder in the target it is a warning.
 - The commands of the templates wait for `completed`, not for `verified`: `doorMode.setMode` declares no expected effect.
 - **Evening arming** asks somebody whether the building is empty, arms, and raises an alarm when an area did not arm. An expression cannot read the state of a device that did not start the run,
   so it cannot look first which areas are armed.
