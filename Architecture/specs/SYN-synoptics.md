@@ -376,9 +376,11 @@ are workspaces. Until then a tile says that video is not available and such a li
   For maps, "place from geo-coordinates" (T6.04).
 - **Properties** (`properties.ts`): what the selected elements have in common, one value set for all of them as one step; a value that differs is said and stays until
   another is given. What is refused stays in its field with the reason, and the plan as it was. What is usual is not written. Text, target, picture and kind of widget are changed in the dialog that made the element. The list of elements
-  names each by what is written on it, else by its device or the kind of widget. Appearance
-  rules editor with condition builder (state list, property picker, operators) and optional CEL
-  editor (UIF CEL editor) with live result for the bound device.
+  names each by what is written on it, else by its device or the kind of widget.
+- **Rules** (`rules.ts`), of one element: the rules in their order, the first one that holds first, and when the element is shown at all. A condition asks the state, a
+  property the type of the device has (compared as its values allow), or an expression in the CEL editor, checked for what a plan does not know (EXP §4.5). Beside
+  it stands whether it holds for the device now, by the judgement of the viewer (`holds`): "cannot be said" is not "no". A zone has a state only; an element
+  with neither device nor state is offered no condition, for its answer would never change. An icon of a rule is not offered while the viewer draws none; one that is written stays.
 - **Symbols**: standard library (per type and state), package symbols, site symbols (upload
   SVG → FIL `synoptic.symbol`, sanitised).
 - **Validation**: problems from the draft (server) and immediate client checks, click to select

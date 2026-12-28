@@ -1918,7 +1918,9 @@
           "blink": "blinks",
           "badge": "badge",
           "visibility": "hidden or shown"
-        }
+        },
+        "noNumber": "Write a number.",
+        "needsEffect": "Choose what changes when the condition holds."
       }
     },
     "locks": {

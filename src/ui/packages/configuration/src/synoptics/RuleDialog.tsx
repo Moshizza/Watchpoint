@@ -39,6 +39,7 @@ function ValueField(props: {
 }) {
   const t = useT('app');
   const name = usePropertyText();
+  const id = useId();
   const { draft, info, onValues } = props;
   if (info?.valueType === 'enum') {
     const codes = [...new Set([...(info.enumValues ?? []), ...draft.values])];
@@ -60,11 +61,16 @@ function ValueField(props: {
       </fieldset>
     );
   }
+  // A comparison by size, or a property that is a number, takes no other value.
+  const wrong =
+    draft.values.some((one) => one.trim() !== '') &&
+    conditionOf(draft, new Map(info && [[draft.property, info]])) === undefined;
   return (
-    <label className="flex flex-col gap-1">
-      {t('config.synoptics.rules.value')}
+    <div className="flex flex-col gap-1">
+      <label htmlFor={id}>{t('config.synoptics.rules.value')}</label>
       {info?.valueType === 'boolean' ? (
         <select
+          id={id}
           className={fieldClass}
           value={draft.values[0] ?? ''}
           onChange={(event) => {
@@ -77,8 +83,11 @@ function ValueField(props: {
         </select>
       ) : (
         <input
+          id={id}
           className={fieldClass}
           maxLength={200}
+          aria-invalid={wrong}
+          aria-describedby={`${id}-why`}
           // A list that is written stays one: its values are parted by semicolons.
           value={draft.values.join('; ')}
           onChange={(event) => {
@@ -87,7 +96,10 @@ function ValueField(props: {
           }}
         />
       )}
-    </label>
+      <span id={`${id}-why`} role="status" className="text-wp-state-alarm-fg">
+        {wrong ? t('config.synoptics.rules.noNumber') : ''}
+      </span>
+    </div>
   );
 }
 
@@ -350,6 +362,9 @@ export function RuleDialog(props: {
           }}
         />
       )}
+      <p role="status">
+        {when !== undefined && !wrong && rule === undefined ? t('config.synoptics.rules.needsEffect') : ''}
+      </p>
     </AddDialog>
   );
 }

@@ -72,6 +72,7 @@ describe('the rules beside the drawing', () => {
     const apply = form.getByRole('button', { name: 'Apply' });
     // A condition alone does nothing.
     expect(apply).toHaveProperty('disabled', true);
+    expect(form.getByText(/Choose what changes/)).toBeDefined();
     fireEvent.click(form.getByRole('checkbox', { name: 'Fault' }));
     fireEvent.click(form.getByRole('checkbox', { name: 'Blink' }));
     pick('Fill', 'state');
@@ -96,7 +97,11 @@ describe('the rules beside the drawing', () => {
     expect(names).toEqual(['lock.locked', 'doorPosition.position', 'occupancy.count']);
     pick('Property', 'occupancy.count');
     pick('Comparison', 'gt');
+    pick('Value', 'many');
+    expect(dialog().getByLabelText('Value').getAttribute('aria-invalid')).toBe('true');
+    expect(dialog().getByText('Write a number.')).toBeDefined();
     pick('Value', '5');
+    expect(dialog().queryByText('Write a number.')).toBeNull();
     // Nothing is known of the device yet: that is not "no".
     expect(dialog().getByTestId('rule-now').textContent).toContain('cannot be said');
     await waitFor(() => expect(app.live.subscriptions.has('devices')).toBe(true));
@@ -133,6 +138,8 @@ describe('the rules beside the drawing', () => {
       expect(apply(), wrong).toHaveProperty('disabled', true);
     }
     write('device.occupancy.count > 6');
+    // Escape closes the suggestions of the editor, not the dialog with all that was written.
+    fireEvent.keyDown(monaco.editors[0]?.textarea as HTMLElement, { key: 'Escape' });
     await waitFor(() => expect(dialog().getByTestId('rule-now').textContent).toContain('holds now'));
     fireEvent.click(apply());
     expect((await saved())?.['appearance']).toEqual([
