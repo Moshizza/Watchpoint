@@ -1167,6 +1167,7 @@
     },
     "target": {
       "empty": "No device matches this choice at the moment.",
+      "unlimited": "Choose at least one device, place, type, category or tag. For the whole site, choose its top place.",
       "not_published": "This device is not published yet. Publish it first, then the automation."
     },
     "identity": {

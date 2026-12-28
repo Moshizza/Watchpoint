@@ -5,11 +5,14 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Watchpoint.Api.Contracts;
+using Watchpoint.Automations.Internal.Compile;
+using Watchpoint.Automations.Internal.Configuration;
 using Watchpoint.Automations.Internal.Control;
 using Watchpoint.Automations.Internal.Document;
 using Watchpoint.Automations.Internal.Engine;
 using Watchpoint.Automations.Internal.History;
 using Watchpoint.Automations.Internal.Trial;
+using Watchpoint.Automations.Internal.Storage;
 using Watchpoint.Automations.Internal.Triggers;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Identity.Contracts;
@@ -55,6 +58,11 @@ public static class AutomationEndpoints
         ArgumentNullException.ThrowIfNull(endpoints);
         var automations = endpoints.MapGroup("/api/v1/automations").WithTags("Automations");
         automations.MapGet("/", List).RequirePermission(AutomationPermissions.View).OperationRead().WithName("Automations_List").WithSummary("The published automations the caller may see");
+        automations.MapGet("/documents", ListDocumentsAsync).RequirePermission(AutomationPermissions.ConfigView).ConfigurationEndpoint().WithName("Automations_ListDocuments")
+            .WithSummary("The published documents the caller may see in the configuration");
+        automations.MapGet("/documents/{id:guid}", GetDocumentAsync).RequirePermission(AutomationPermissions.ConfigView).ConfigurationEndpoint().WithName("Automations_GetDocument").WithSummary("A published document");
+        automations.MapGet("/identities", ListIdentities).RequirePermission(AutomationPermissions.ConfigEdit).ConfigurationEndpoint().WithName("Automations_ListIdentities")
+            .WithSummary("The script users an automation can act as");
         automations.MapPost("/{id:guid}/start", StartAsync).RequirePermission(AutomationPermissions.Run).WithName("Automations_Start").WithSummary("Start an automation by hand");
         automations.MapPost("/{id:guid}/hook-secret", MakeHookSecretAsync).RequirePermission(AutomationPermissions.ConfigEdit).ConfigurationEndpoint().WithName("Automations_MakeHookSecret")
             .WithSummary("Make the secret of a webhook, shown once; an older one counts no more");
@@ -78,6 +86,47 @@ public static class AutomationEndpoints
             .RequirePermission(AutomationPermissions.Answer).WithName("AutomationTasks_Answer").WithSummary("Answer a question of an automation: the first answer counts");
         return endpoints;
     }
+
+    /// <summary>A published automation as the configuration sees it.</summary>
+    /// <param name="Id">The automation.</param>
+    /// <param name="Version">The version in force.</param>
+    /// <param name="CanRun">Whether it can run: a device type or right it needs may have changed since it was published.</param>
+    /// <param name="Document">The document, word for word.</param>
+    internal sealed record DocumentDto(Guid Id, long Version, bool CanRun, JsonElement Document);
+
+    /// <summary>A script user.</summary>
+    /// <param name="Id">The user.</param>
+    /// <param name="Name">Its name.</param>
+    /// <param name="Usable">Whether it is enabled and valid now.</param>
+    internal sealed record IdentityDto(Guid Id, string Name, bool Usable);
+
+    private static async Task<IResult> ListDocumentsAsync(HttpContext http, [FromServices] IAutomationStore store, [FromServices] AutomationCatalog catalog, [FromServices] AutomationControl control, CancellationToken ct)
+    {
+        List<DocumentDto> documents = [];
+        foreach (var record in await store.ListAsync(ct).ConfigureAwait(false))
+        {
+            if (await SeenAsync(http, record, catalog, control, ct).ConfigureAwait(false) is { } document)
+            {
+                documents.Add(document);
+            }
+        }
+
+        return ApiResults.Ok(documents);
+    }
+
+    private static async Task<IResult> GetDocumentAsync(Guid id, HttpContext http, [FromServices] IAutomationStore store, [FromServices] AutomationCatalog catalog, [FromServices] AutomationControl control,
+        CancellationToken ct) =>
+        await store.FindAsync(id, ct).ConfigureAwait(false) is { } record && await SeenAsync(http, record, catalog, control, ct).ConfigureAwait(false) is { } document
+            ? ApiResults.Ok(document)
+            : HttpResults.Problem(Error.NotFound(AutomationErrors.AutomationNotFound, ("id", id)));
+
+    /// <summary>A document for the caller; <see langword="null"/> when they may not see it.</summary>
+    private static async Task<DocumentDto?> SeenAsync(HttpContext http, AutomationRecord record, AutomationCatalog catalog, AutomationControl control, CancellationToken ct) =>
+        await catalog.InForceAsync(AutomationId.From(record.Id), record.Version, ct).ConfigureAwait(false) is { } live && control.May(http.CurrentUser().UserId, AutomationPermissions.ConfigView, live)
+            ? new DocumentDto(record.Id, record.Version, live.Compiled is not null, AutomationDocuments.Of(record).Content)
+            : null;
+
+    private static IResult ListIdentities([FromServices] IdentityCheck identities) => ApiResults.Ok(identities.ScriptUsers().Select(u => new IdentityDto(u.Id.Value, u.Name, u.Usable)).ToList());
 
     /// <summary>The body of <c>hook-secret</c>.</summary>
     internal sealed record HookSecretBody(string? StepUpToken);

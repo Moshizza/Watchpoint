@@ -4,6 +4,7 @@ using Watchpoint.Automations.Internal.Document;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Paging;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Rights.Contracts;
@@ -94,6 +95,23 @@ internal sealed class IdentityCheck(SiteTypes site, IUserDirectory users, IRight
         : user.Kind != UserKind.Script ? "not_script"
         : !user.Enabled || user.ValidFrom > now || user.ValidUntil <= now ? "disabled"
         : null;
+
+    /// <summary>The users an automation can act as.</summary>
+    /// <returns>The script users, by name, with whether they can act now.</returns>
+    public IReadOnlyList<(UserId Id, string Name, bool Usable)> ScriptUsers()
+    {
+        var now = time.GetUtcNow();
+        List<(UserId, string, bool)> found = [];
+        string? cursor = null;
+        do
+        {
+            var page = users.Query(new UserQuery(Kind: UserKind.Script), new PageRequest(PageRequest.MaxLimit, cursor));
+            found.AddRange(page.Items.Select(u => (u.Id, u.DisplayName, Unusable(u.Id, now) is null)));
+            cursor = page.NextCursor;
+        }
+        while (cursor is not null);
+        return [.. found.OrderBy(u => u.Item2, StringComparer.OrdinalIgnoreCase)];
+    }
 
     /// <summary>Why a start does not run for its identity (spec AUT §5.1): it is no longer usable, or may no longer see what starts the automation.</summary>
     /// <param name="automation">The automation.</param>

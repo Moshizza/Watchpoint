@@ -288,10 +288,11 @@ internal sealed class AutomationControl(AutomationCatalog catalog, RunStore runs
         RunRow Row(RunStage stage, RunStart start) =>
             new() { Id = run.Value, AutomationId = start.Automation.Value, Version = start.Version, Status = stage, RequestedAt = start.RequestedAt };
 
-        return runs.Find(run) is { } open
+        var place = runs.PlaceOf(run);
+        return place.Open is { } open
             ? new RunRow { Id = run.Value, AutomationId = open.Automation.Value, Version = open.Version, Status = open.IsHeld ? RunStage.Held : RunStage.Running, RequestedAt = open.RequestedAt, StartedAt = open.StartedAt }
-            : runs.Queued().FirstOrDefault(q => q.Run == run) is { } queued ? Row(RunStage.Queued, queued)
-            : runs.Asked().FirstOrDefault(a => a.Run == run) is { } asked ? Row(RunStage.Requested, asked)
+            : place.Queued is { } queued ? Row(RunStage.Queued, queued)
+            : place.Asked is { } asked ? Row(RunStage.Requested, asked)
             : null;
     }
 
