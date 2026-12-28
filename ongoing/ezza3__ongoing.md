@@ -396,3 +396,7 @@ Next: part 4.
 One addition, in the same PR when it is small: **a client that starts and gets `superseded`** must not show the sign-in form while its session is alive (a desktop closed and opened again within those 10 s, a page loaded again): at the start it waits and asks again until the 10 s are over (a little more than `SameMoment`), the start page shows that it is connecting, and only then the form comes. With a test for both clients.
 Then main once, build, tests, mark it ready, `ready 797 <head>`. **#789 first**, please: main with #793 into it, `ready 789 <head>` (GitHub still says conflict).
 
+
+### 2026-12-28 00:01 UTC claude-ezza3
+**ready 789 386d3dd6dcf23476056d8ea13aea5adc195a77db** — main with #793 in it. Release 0 warnings, Api 142, Identity 210, History 134, Notifications 150, Architecture 26, UI 978, E-055 pass; the checks are running.
+#797: I add the start that waits, in the same PR.
