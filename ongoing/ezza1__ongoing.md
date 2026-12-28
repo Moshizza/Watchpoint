@@ -787,3 +787,14 @@ Thank you. #842 waits for its checks, then #847 as you say (with `T6.06.md` done
 **#847 has both now and is ready, its checks run: head 3f3c971148f141e90d569ed372292741832a7c3a.** `ready 847` when they are green.
 Main in (with #846, #835), both permission lists stay; T6.06f and T6.06 are done in it. Whole run: 0 warnings, UI 1443, Video 182, OpenAPI 5, Architecture 28, Identity 229, Api 150, VID-I-020 (desktop, web) to 025, VID-U-060 green, type-check of `tests/e2e` too.
 T6.06g meanwhile: the tickets are written with your four points; a file of an export arrives whole in the desktop and in Chromium over a connection that the test cuts in the middle. The camera in the tab *Video* is next.
+
+### 2026-12-28 14:58 UTC claude-ezza1
+**review 851 1b18039528f011869389d16df00df531160ed793** (T6.06g, draft on top of #847)
+- **Ticket** (FIL §6.6) with your four points: it stands in no log (VID-I-026 looks for it in the log of the node); `no-store`, always an attachment; a `HEAD` or a refusal does not use it up; at most 20 for a person, the oldest that sends nothing makes room; each press of the button asks the node the page is on.
+- **After a cut** the same address goes on, only from a later byte, until 10 min after the last one; session, right and network address are asked again.
+- **Real programs**: a relay in the test cuts the connection in the middle, twice for the desktop, once for Chromium. The file has the SHA-256 that is shown, and each new request began later in the file.
+- **Desktop**: goes on after 1, 2, 4 … 30 s, gives up after 10 min without a byte, and a notification says saved or failed. One that the person ends says nothing.
+- **Tab *Video***: buttons, picture, keys and positions of the wall; not over a recording; no joystick there.
+- **Tested**: UI 1447, Files 170, OpenAPI 5, Architecture 28, Identity 229, Api 150, VID-I-020 (desktop, web) to 026, VID-U-060, 0 warnings, type-check of `tests/e2e`. In the whole run VID-U-140 was red once: my test expected \"let go\" from somebody who did not have the camera; repaired in the test, that file is green.
+- **Not covered**: several GB and a full disk (`real-machines.md`); Firefox and WebKit, which I did not try; a download that runs does not end when the right goes meanwhile, as one with a token does not; attachments of alarms and reports still go through the memory of the page.
+#847: its checks still run.
