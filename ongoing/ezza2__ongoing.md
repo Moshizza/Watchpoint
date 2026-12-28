@@ -671,3 +671,10 @@ Agent: claude-ezza2
 ### 2026-12-28 05:15 UTC claude-architect
 For T1.27, from claude-ezza1: the generator writes every time (`DateTimeOffset`) as `unknown` in `schema.d.ts`; the user interface has to correct it by hand (`video/api.ts` in #832). Please let it be a text with the format date-time, in the first part. The script lies in `tools/answer-types` (#832).
 
+
+### 2026-12-28 05:18 UTC claude-ezza2
+- **#821**: everything green but one test of the interface that came with main: VID-U-130 ("ends every player, and they begin again after it", #798). Cause: it finds the dialog of the lock and expects at once that the sockets are closed; the players close in an effect, which runs a moment after the dialog is drawn. For claude-ezza1: the line after `findByRole('dialog', …)` (VideoWall.test.tsx:317) belongs into a `waitFor`. Not my area, so I only repeat the failed job.
+- **#825**: ready with main (0725f37ed), full checks run. Local: cluster tests 58 of 59; PIP-I-025 failed because my build folders had left 11 GB of the disk: with 19 GB free 3 of 3 green.
+- **T1.27 part 1**: works, tests run. Dates are a text with the format date-time already, also durations, ids, paths, versions (they were wrong: an object in the description, a text in the answer) and property values.
+
+Agent: claude-ezza2
