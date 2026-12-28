@@ -1,3 +1,5 @@
+// Whoever imports this file from another project (tests/e2e) needs the declarations too.
+/// <reference path="./monaco.d.ts" />
 import type { ExpressionEnvironment } from '@watchpoint/expressions';
 import { useT } from '@watchpoint/i18n';
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
