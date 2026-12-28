@@ -66,7 +66,8 @@ internal sealed class NatsTestCluster : IAsyncDisposable
     /// <param name="size">The number of servers.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <param name="partitionable">Whether the routes between servers go through links that <see cref="Partition"/> can cut.</param>
-    public static async Task<NatsTestCluster> StartAsync(int size, CancellationToken ct, bool partitionable = false)
+    /// <param name="maxFileStore">The most JetStream reserves on each server.</param>
+    public static async Task<NatsTestCluster> StartAsync(int size, CancellationToken ct, bool partitionable = false, long maxFileStore = DefaultMaxFileStore)
     {
         var binary = await NatsServerBinary.GetAsync(ct);
 
@@ -74,7 +75,7 @@ internal sealed class NatsTestCluster : IAsyncDisposable
         // exits during start-up (address in use) makes the whole cluster start again on new ports.
         for (var attempt = 1; ; attempt++)
         {
-            var cluster = await TryStartAsync(binary, size, partitionable, ct);
+            var cluster = await TryStartAsync(binary, size, partitionable, maxFileStore, ct);
             if (cluster is not null)
             {
                 return cluster;
@@ -87,11 +88,11 @@ internal sealed class NatsTestCluster : IAsyncDisposable
         }
     }
 
-    private static async Task<NatsTestCluster?> TryStartAsync(string binary, int size, bool partitionable, CancellationToken ct)
+    private static async Task<NatsTestCluster?> TryStartAsync(string binary, int size, bool partitionable, long maxFileStore, CancellationToken ct)
     {
         var folder = Path.Combine(Path.GetTempPath(), "watchpoint-clu-" + Guid.NewGuid().ToString("N")[..12]);
         Directory.CreateDirectory(folder);
-        var cluster = new NatsTestCluster(binary, folder, size, partitionable);
+        var cluster = new NatsTestCluster(binary, folder, size, partitionable) { _maxFileStore = maxFileStore };
         for (var i = 0; i < size; i++)
         {
             await File.WriteAllTextAsync(cluster.ConfigPath(i), cluster.Config(i), ct);
@@ -407,6 +408,11 @@ internal sealed class NatsTestCluster : IAsyncDisposable
 
     private string ConfigPath(int node) => Path.Combine(_folder, Name(node) + ".conf");
 
+    /// <summary>Without a limit a server takes a share of the free disk, and what a test sees would depend on it.</summary>
+    private const long DefaultMaxFileStore = 15L << 30;
+
+    private long _maxFileStore = DefaultMaxFileStore;
+
     private string Config(int node)
     {
         var store = Path.Combine(_folder, Name(node) + "-js").Replace('\\', '/');
@@ -414,7 +420,7 @@ internal sealed class NatsTestCluster : IAsyncDisposable
         sb.Append(CultureInfo.InvariantCulture, $"server_name: {Name(node)}\n");
         sb.Append(CultureInfo.InvariantCulture, $"listen: 127.0.0.1:{_clientPorts[node]}\n");
         sb.Append(CultureInfo.InvariantCulture, $"http: 127.0.0.1:{_monitorPorts[node]}\n");
-        sb.Append(CultureInfo.InvariantCulture, $"jetstream {{ store_dir: \"{store}\" }}\n");
+        sb.Append(CultureInfo.InvariantCulture, $"jetstream {{ store_dir: \"{store}\", max_file_store: {_maxFileStore} }}\n");
         if (Size > 1)
         {
             var routes = string.Join(", ", Enumerable.Range(0, Size)

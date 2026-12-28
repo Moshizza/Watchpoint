@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Pipeline.Internal.Log;
 
@@ -41,6 +42,9 @@ internal sealed class StreamProvisioner(
     /// <summary>Gets a value indicating whether the streams were found or created since start-up.</summary>
     public bool Ready => _ready;
 
+    /// <summary>Gets why the last attempt to prepare the streams failed.</summary>
+    public Error? Problem { get; private set; }
+
     /// <summary>
     /// The stream settings the configuration asks for. The small global streams come first: when JetStream is short
     /// of storage it is the size of <c>WP_LOG</c> that gives way.
@@ -55,6 +59,20 @@ internal sealed class StreamProvisioner(
     ];
 
     public async Task EnsureStreamsAsync(CancellationToken ct)
+    {
+        try
+        {
+            await EnsureAsync(ct).ConfigureAwait(false);
+            Problem = null;
+        }
+        catch (PipelineException ex)
+        {
+            Problem = ex.Error;
+            throw;
+        }
+    }
+
+    private async Task EnsureAsync(CancellationToken ct)
     {
         var desired = DesiredStreams();
         var wait = new PlacementWait(options, timeProvider, logger);
@@ -74,7 +92,7 @@ internal sealed class StreamProvisioner(
         {
             if (there.TryGetValue(stream.Name, out var existing))
             {
-                await PlacedAsync(stream, token => UpdateAsync(stream, existing, token), wait, ct).ConfigureAwait(false);
+                await PlacedAsync(stream, token => UpdateAsync(stream, existing, there, token), wait, ct).ConfigureAwait(false);
             }
         }
 
@@ -92,7 +110,11 @@ internal sealed class StreamProvisioner(
     private async ValueTask<IReadOnlyDictionary<string, StreamSettings>> MakeMissingAsync(IReadOnlyList<StreamSettings> desired, StreamSettings first, PlacementWait wait, CancellationToken ct)
     {
         var turn = Temporary(_naming.SetupStream, _naming.SetupSubject(Guid.NewGuid()), NoLimit) with { Replicas = await CopiesAsync(desired[0], ct).ConfigureAwait(false) };
-        await TakeTurnAsync(turn, first, wait, ct).ConfigureAwait(false);
+        if (await TakeTurnAsync(turn, desired, first, wait, ct).ConfigureAwait(false) is { } made)
+        {
+            return made;
+        }
+
         try
         {
             var cluster = turn.Replicas > 1;
@@ -135,16 +157,20 @@ internal sealed class StreamProvisioner(
         }
         finally
         {
+            await LeaveAsync(_naming.RoomStream).ConfigureAwait(false);
             await LeaveAsync(_naming.SetupStream).ConfigureAwait(false);
         }
     }
 
     /// <summary>Waits until no other node makes the streams. One that stopped while it did is not waited for longer than <see cref="_turnLimit"/>.</summary>
     /// <param name="turn">The empty stream that says whose turn it is.</param>
+    /// <param name="desired">All streams.</param>
     /// <param name="first">The first stream to make: errors name it.</param>
     /// <param name="wait">The wait for a cluster that is still forming.</param>
     /// <param name="ct">The cancellation token.</param>
-    private async ValueTask TakeTurnAsync(StreamSettings turn, StreamSettings first, PlacementWait wait, CancellationToken ct)
+    /// <returns><see langword="null"/> when it is the turn of this node; the streams when another one made them meanwhile.</returns>
+    private async ValueTask<IReadOnlyDictionary<string, StreamSettings>?> TakeTurnAsync(
+        StreamSettings turn, IReadOnlyList<StreamSettings> desired, StreamSettings first, PlacementWait wait, CancellationToken ct)
     {
         string? holder = null;
         var since = timeProvider.GetTimestamp();
@@ -154,20 +180,33 @@ internal sealed class StreamProvisioner(
             try
             {
                 await PlacedAsync(first, token => broker.CreateStreamAsync(turn, token), wait, ct).ConfigureAwait(false);
-                return;
+                return null;
             }
-            catch (BrokerStorageException ex)
+            catch (Exception ex) when (ex is BrokerRejectedException or BrokerStorageException)
             {
-                throw new PipelineException(PipelineErrors.StreamsNoRoom(options.MinStreamBytes, 1, ex.Message), ex);
-            }
-            catch (BrokerRejectedException ex)
-            {
+                // Refused for the storage too: a full server takes not even a stream that reserves nothing, and it says that before it says
+                // that there is one already.
                 var now = (await RetryAsync(token => broker.GetStreamAsync(turn.Name, token), ct).ConfigureAwait(false))?.Subjects is [var subject, ..] ? subject : null;
                 if (now is null)
                 {
+                    var there = await ReadAsync(desired, ct).ConfigureAwait(false);
+                    if (there.Count == desired.Count)
+                    {
+                        return there;
+                    }
+
+                    // Nobody plans: what holds the room is left from a node that stopped.
+                    await DeleteAsync(_naming.RoomStream, ct).ConfigureAwait(false);
+
                     // It is gone just now, or the refusal had nothing to do with it.
                     if (++refused >= 3)
                     {
+                        if (ex is BrokerStorageException)
+                        {
+                            var missing = desired.Where(s => !there.ContainsKey(s.Name)).ToList();
+                            throw new PipelineException(PipelineErrors.StreamsNoRoom(missing.Sum(s => Math.Min(s.MaxBytes, options.MinStreamBytes)), missing.Count, ex.Message), ex);
+                        }
+
                         throw new PipelineException(PipelineErrors.StreamIncompatible(first.Name, ex.Message), ex);
                     }
 
@@ -404,7 +443,7 @@ internal sealed class StreamProvisioner(
         Replicas = options.Replicas,
     };
 
-    private async ValueTask UpdateAsync(StreamSettings desired, StreamSettings existing, CancellationToken ct)
+    private async ValueTask UpdateAsync(StreamSettings desired, StreamSettings existing, IReadOnlyDictionary<string, StreamSettings> there, CancellationToken ct)
     {
         desired = desired with { Replicas = await CopiesAsync(desired, ct, existing.Replicas).ConfigureAwait(false) };
         if (Drift(desired, existing).Count == 0)
@@ -412,7 +451,7 @@ internal sealed class StreamProvisioner(
             return;
         }
 
-        var applied = await UpdateFittingAsync(desired, existing, ct).ConfigureAwait(false);
+        var applied = await UpdateFittingAsync(desired, existing, there, ct).ConfigureAwait(false);
         var changes = Drift(applied, existing);
         if (changes.Count > 0)
         {
@@ -422,7 +461,7 @@ internal sealed class StreamProvisioner(
     }
 
     /// <summary>Updates the stream with the largest size JetStream can reserve, never below the size it has.</summary>
-    private async ValueTask<StreamSettings> UpdateFittingAsync(StreamSettings desired, StreamSettings existing, CancellationToken ct)
+    private async ValueTask<StreamSettings> UpdateFittingAsync(StreamSettings desired, StreamSettings existing, IReadOnlyDictionary<string, StreamSettings> there, CancellationToken ct)
     {
         var candidate = desired;
         while (true)
@@ -446,7 +485,8 @@ internal sealed class StreamProvisioner(
                 var floor = Math.Max(options.MinStreamBytes, existing.MaxBytes);
                 if (candidate.MaxBytes <= floor)
                 {
-                    throw new PipelineException(PipelineErrors.StreamsNoRoom(candidate.MaxBytes, 1, ex.Message), ex);
+                    // More copies than before, and a server without room for one: it needs room for all streams, not only for this one.
+                    throw new PipelineException(PipelineErrors.StreamsNoRoom(there.Values.Sum(s => s.MaxBytes), there.Count, ex.Message), ex);
                 }
 
                 candidate = candidate with { MaxBytes = Math.Max(candidate.MaxBytes / 2, floor) };

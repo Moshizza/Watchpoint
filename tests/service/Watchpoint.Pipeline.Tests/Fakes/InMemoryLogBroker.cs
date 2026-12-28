@@ -409,7 +409,9 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
 
         var known = timeProvider.GetUtcNow() - ReservationDelay;
         var others = _settings.Where(s => s.Key != settings.Name && !(_reservedAt.TryGetValue(s.Key, out var at) && at > known)).Sum(s => Math.Max(0, s.Value.MaxBytes)); // without a limit nothing is reserved
-        if (settings.MaxBytes > StorageLimit - others)
+
+        // A full server takes not even a stream that reserves nothing.
+        if (settings.MaxBytes > StorageLimit - others || (settings.MaxBytes < 0 && others >= StorageLimit))
         {
             throw new BrokerStorageException("insufficient storage resources available (10047)");
         }

@@ -299,13 +299,45 @@ public sealed class StreamProvisionerTests : IDisposable
     public async Task PIP_U_149_With_too_little_room_for_all_no_stream_is_made()
     {
         _harness.Broker.StorageLimit = 200 * 1024 * 1024;
+        var provisioner = Provisioner(_harness.Options);
 
-        var ex = await Should.ThrowAsync<PipelineException>(() => Provisioner(_harness.Options).EnsureStreamsAsync(Ct));
+        var ex = await Should.ThrowAsync<PipelineException>(() => provisioner.EnsureStreamsAsync(Ct));
 
         ex.Error.Code.Value.ShouldBe("pipeline.stream.no_room");
         (ex.Error.Args["needed"], ex.Error.Args["streams"]).ShouldBe(((object?)(256L * 1024 * 1024), (object?)4));
         ex.Message.ShouldContain("max_file_store");
         _harness.Broker.Streams.ShouldBeEmpty();
+        var health = await new PipelineLogHealthCheck(_harness.Broker, provisioner).CheckHealthAsync(new(), Ct);
+        health.Description!.ShouldContain("cannot reserve 268435456 bytes");
+    }
+
+    [Theory]
+    [InlineData(4, null)]
+    [InlineData(8, null)]
+    [InlineData(15, 10)]
+    [InlineData(50, 20)]
+    public async Task PIP_U_153_Streams_get_copies_on_servers_that_join_and_keep_their_size(int limitOfTheNew, int? log)
+    {
+        // One server made them with 15 GB. The new servers each take a copy of all.
+        _harness.Broker.StorageLimit = 15 * Gb;
+        await Provisioner(_harness.Options).EnsureStreamsAsync(Ct);
+        var before = _harness.Broker.Streams.ToDictionary(s => s.Key, s => s.Value.MaxBytes);
+        _harness.Broker.StorageLimit = limitOfTheNew * Gb;
+        var start = _harness.PumpAsync(Provisioner(new PipelineOptions { SubjectPrefix = "t1.wp", StreamPrefix = "T1_", Replicas = 3 }).EnsureStreamsAsync(Ct).ContinueWith(t => t.Exception?.InnerException, Ct));
+
+        var failure = await start;
+
+        if (log is null)
+        {
+            var error = failure.ShouldBeOfType<PipelineException>().Error;
+            (error.Code.Value, error.Args["needed"], error.Args["streams"]).ShouldBe(("pipeline.stream.no_room", 15 * Gb, 4));
+            _harness.Broker.Streams.ShouldAllBe(s => s.Value.MaxBytes == before[s.Key] && s.Value.Replicas == 1);
+            return;
+        }
+
+        failure.ShouldBeNull();
+        _harness.Broker.Streams.Values.ShouldAllBe(s => s.Replicas == 3);
+        _harness.Broker.Streams["T1_WP_LOG"].MaxBytes.ShouldBe(log.Value * Gb);
     }
 
     [Fact]
@@ -325,18 +357,57 @@ public sealed class StreamProvisionerTests : IDisposable
         _harness.Broker.Streams.Values.Sum(s => s.MaxBytes).ShouldBeLessThanOrEqualTo(6 * Gb);
     }
 
-    [Fact]
-    public async Task PIP_U_151_Two_nodes_that_start_at_once_make_one_plan()
+    [Theory]
+    [InlineData(8, 2.5)]
+    [InlineData(15, 10)] // Nothing is left: the second node cannot even make its empty stream.
+    public async Task PIP_U_151_Two_nodes_that_start_at_once_make_one_plan(int limit, double log)
     {
-        _harness.Broker.StorageLimit = 8 * Gb;
+        _harness.Broker.StorageLimit = limit * Gb;
         _harness.Broker.ReservationDelay = TimeSpan.FromSeconds(1);
         var options = new PipelineOptions { SubjectPrefix = "t1.wp", StreamPrefix = "T1_", Replicas = 3 };
 
         await _harness.PumpAsync(Task.WhenAll(Provisioner(options).EnsureStreamsAsync(Ct), Provisioner(options).EnsureStreamsAsync(Ct)).ContinueWith(t => t.IsCompletedSuccessfully, Ct));
 
-        _harness.Broker.Streams["T1_WP_LOG"].MaxBytes.ShouldBe(5 * Gb / 2);
+        _harness.Broker.Streams["T1_WP_LOG"].MaxBytes.ShouldBe((long)(log * Gb));
         _harness.Broker.ManagementCalls.Count(c => c == "create T1_WP_LOG").ShouldBe(1);
         _harness.Broker.Streams.Count.ShouldBe(4);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PIP_U_154_A_node_that_starts_while_another_one_used_all_the_room_finds_the_streams(bool stillAtIt)
+    {
+        _harness.Broker.StorageLimit = 15 * Gb;
+        var desired = Provisioner(_harness.Options).DesiredStreams();
+        var refusals = 0;
+        _harness.Broker.ManagementFault = name =>
+        {
+            if (name != "T1_WP_SETUP")
+            {
+                return null;
+            }
+
+            // The other node holds the room for all, then it makes them: nothing is left, not even for the empty stream.
+            refusals++;
+            if (stillAtIt && refusals == 1)
+            {
+                _harness.Broker.AddStream(desired[0] with { Name = name, Subjects = ["t1.wp.setup.other"], MaxBytes = -1 });
+            }
+            else
+            {
+                foreach (var stream in desired)
+                {
+                    _harness.Broker.AddStream(stream with { MaxBytes = Math.Min(stream.MaxBytes, 10 * Gb) });
+                }
+            }
+
+            return new BrokerStorageException("insufficient storage resources available (10047)");
+        };
+
+        (await _harness.PumpAsync(Provisioner(_harness.Options).EnsureStreamsAsync(Ct).ContinueWith(t => t.Exception?.InnerException, Ct))).ShouldBeNull();
+
+        _harness.Broker.ManagementCalls.ShouldNotContain("create T1_WP_LOG");
     }
 
     [Fact]
@@ -345,7 +416,7 @@ public sealed class StreamProvisionerTests : IDisposable
         _harness.Broker.StorageLimit = 8 * Gb;
         var any = Provisioner(_harness.Options).DesiredStreams()[0];
         _harness.Broker.AddStream(any with { Name = "T1_WP_SETUP", Subjects = ["t1.wp.setup.gone"], MaxBytes = -1 });
-        _harness.Broker.AddStream(any with { Name = "T1_WP_ROOM", Subjects = ["t1.wp.room"], MaxBytes = 7 * Gb });
+        _harness.Broker.AddStream(any with { Name = "T1_WP_ROOM", Subjects = ["t1.wp.room"], MaxBytes = 8 * Gb });
         var started = _harness.Time.GetTimestamp();
 
         await _harness.PumpAsync(Provisioner(_harness.Options).EnsureStreamsAsync(Ct).ContinueWith(t => t.IsCompletedSuccessfully, Ct));

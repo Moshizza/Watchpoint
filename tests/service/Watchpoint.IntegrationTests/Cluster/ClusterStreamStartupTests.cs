@@ -1,5 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using NATS.Client.Core;
+using NATS.Client.JetStream;
 using Shouldly;
 using Watchpoint.IntegrationTests.Pipeline;
 using Watchpoint.IntegrationTests.Storage;
@@ -80,11 +82,11 @@ public sealed class ClusterStreamStartupTests
 
         // Once the third one is there only the storage is named: the storage error, not "too few peers".
         var ex = await Should.ThrowAsync<PipelineException>(() => start.WaitAsync(TimeSpan.FromSeconds(90), Ct));
-        ex.Error.Code.Value.ShouldBe("pipeline.stream.incompatible");
+        ex.Error.Code.Value.ShouldBe("pipeline.stream.no_room");
         ex.Message.ShouldContain("cannot reserve");
         ex.Message.ShouldContain("raise max_file_store");
 
-        // With room at the floor the size is halved until it fits.
+        // With room at the floor smaller sizes are tried until all fit together.
         await using var node = await PipelineNode.StartAsync(urls, Options(TooBig, 8 * Mb), Ct).WaitAsync(TimeSpan.FromSeconds(90), Ct);
         node.Logs.WithEventId(1604).ShouldNotBeEmpty();
     }
@@ -105,6 +107,50 @@ public sealed class ClusterStreamStartupTests
         {
             var (reserved, max) = await nats.StorageAsync(i, Ct);
             reserved.ShouldBeInRange(1, max, $"server {i}");
+        }
+    }
+
+    /// <summary>The default sizes on a server with little room (#865): before, the last stream found none at 4 GB.</summary>
+    [Theory]
+    [InlineData(1, 4)]
+    [InlineData(1, 8)]
+    [InlineData(1, 15)]
+    [InlineData(1, 50)]
+    [InlineData(3, 4)]
+    public async Task PIP_I_036_The_streams_share_what_a_server_has(int servers, int limitGb)
+    {
+        await using var nats = await NatsTestCluster.StartAsync(servers, Ct, maxFileStore: limitGb * 1024 * Mb);
+        var options = new PipelineOptions { Replicas = servers, AllowInsecureRemote = true };
+
+        // Two nodes that start at once make one plan.
+        var nodes = await Task.WhenAll(PipelineNode.StartAsync(nats.Urls, options, Ct), PipelineNode.StartAsync(nats.Urls, options, Ct)).WaitAsync(TimeSpan.FromSeconds(90), Ct);
+        await using var first = nodes[0];
+        await using var second = nodes[1];
+
+        await using var connection = new NatsConnection(new NatsOpts { Url = nats.Urls });
+        var sizes = new Dictionary<string, long>();
+        await foreach (var stream in new NatsJSContext(connection).ListStreamsAsync(cancellationToken: Ct))
+        {
+            sizes[stream.Info.Config.Name!] = stream.Info.Config.MaxBytes / Mb;
+        }
+
+        sizes.Keys.Order().ShouldBe(["WP_AUT", "WP_CFG", "WP_LOG", "WP_SYS"]);
+        sizes.Values.Sum().ShouldBeLessThanOrEqualTo(limitGb * 1024);
+        sizes["WP_LOG"].ShouldBe(limitGb switch { 4 => 960, 8 => 2560, 15 => 10240, _ => 20480 });
+    }
+
+    [Fact]
+    public async Task PIP_I_037_A_server_without_room_for_all_streams_gets_none()
+    {
+        await using var nats = await NatsTestCluster.StartAsync(1, Ct, maxFileStore: 200 * Mb);
+
+        var ex = await Should.ThrowAsync<PipelineException>(() => PipelineNode.StartAsync(nats.Urls, new PipelineOptions { AllowInsecureRemote = true }, Ct));
+
+        ex.Error.Code.Value.ShouldBe("pipeline.stream.no_room");
+        await using var connection = new NatsConnection(new NatsOpts { Url = nats.Urls });
+        await foreach (var stream in new NatsJSContext(connection).ListStreamsAsync(cancellationToken: Ct))
+        {
+            Assert.Fail(stream.Info.Config.Name + " was made");
         }
     }
 
