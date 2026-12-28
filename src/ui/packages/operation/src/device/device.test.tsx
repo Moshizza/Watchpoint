@@ -65,7 +65,7 @@ const routes = {
     lastEvents: { 'door.forced': { time: '2026-01-02T10:00:00Z', severity: 'alarm' } },
   }),
   'GET /api/v1/devices/{id}/links': () => ({
-    items: [{ id: 'l1', kind: 'camera-of', fromId: 'd1', toId: 'd2' }],
+    items: [{ id: 'l1', kind: 'camera-of', from: 'd1', to: 'd2' }],
     nextCursor: null,
   }),
   'GET /api/v1/site': () => ({ id: 's', name: { default: 'Main' }, defaultTimezone: 'UTC', version: 1 }),

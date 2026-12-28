@@ -85,6 +85,10 @@ const auth: AuthProvider = {
 /** Device type texts of the tests (`types` namespace, spec SCM §3.2). */
 export const typesBundle = {
   capabilities: {
+    doorMode: {
+      properties: { mode: { name: 'Mode', values: { unlocked: 'Unlocked', lockedDown: 'Locked down' } } },
+      commands: { setMode: { name: 'Set mode', parameters: { mode: { name: 'Mode' }, silent: { name: 'Silent' } } } },
+    },
     openable: {
       commands: {
         open: { name: 'Open', confirm: 'Open this door?' },

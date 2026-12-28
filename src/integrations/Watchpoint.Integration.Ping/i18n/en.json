@@ -88,7 +88,7 @@
             },
             "headers": {
               "label": "Headers",
-              "description": "Up to 10 request headers; {{secret}} is replaced by the header secret."
+              "description": "Up to 10 request headers; '{{secret}}' is replaced by the header secret."
             },
             "tls": {
               "label": "TLS trust",
@@ -116,7 +116,7 @@
             },
             "httpHeaderSecret": {
               "label": "Header secret",
-              "description": "Token inserted into headers that reference {{secret}}."
+              "description": "Token inserted into headers that reference '{{secret}}'."
             }
           },
           "messages": {

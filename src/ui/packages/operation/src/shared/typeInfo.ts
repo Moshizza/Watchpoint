@@ -1,3 +1,4 @@
+import type { AvailableCommand } from '../commands/model.ts';
 import { attributesOf, type DeviceTypeInfo, type PropertyInfo } from '@watchpoint/expressions';
 
 /** The members of a flattened type definition (`GET /types/{id}/versions/{version}`, MDL §4.1) the editor uses. */
@@ -17,6 +18,7 @@ export interface TypeDefinition {
     }
   >;
   events: Record<string, unknown>;
+  commands?: Record<string, { parameters: AvailableCommand['parameters'] }>;
   /** The parameter schema of the attributes (SCM §4.4). */
   attributes?: unknown;
 }

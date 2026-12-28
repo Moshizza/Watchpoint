@@ -39,13 +39,29 @@ export const triggerKinds = [
   'webhook',
 ] as const;
 export type TriggerKind = (typeof triggerKinds)[number];
-/** Those this editor has a form for; the others are shown and kept as they are. */
-export const editableTriggers: readonly string[] = ['event', 'property', 'alarm', 'manual', 'called'];
 /** Triggers with a device behind them: expressions then know `device`. */
 export const deviceTriggers: readonly string[] = ['event', 'property', 'alarm', 'commandResult'];
 
 /** The steps this editor has a form for, in the order they are offered. */
-export const editableSteps = ['command', 'raiseAlarm', 'notify', 'if', 'wait', 'setVariable', 'end'] as const;
+export const editableSteps = [
+  'command',
+  'raiseAlarm',
+  'updateAlarm',
+  'comment',
+  'closeAlarm',
+  'notify',
+  'askOperator',
+  'startAutomation',
+  'if',
+  'switch',
+  'wait',
+  'waitUntil',
+  'setVariable',
+  'repeat',
+  'parallel',
+  'try',
+  'end',
+] as const;
 export type EditableStep = (typeof editableSteps)[number];
 
 export const valueTypes = ['bool', 'int', 'decimal', 'string'] as const;

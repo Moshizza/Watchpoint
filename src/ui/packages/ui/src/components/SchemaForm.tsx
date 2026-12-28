@@ -178,9 +178,16 @@ export function SchemaForm({ schema, values, onChange, fieldErrors, className, r
           <select
             id={`field-${key}`}
             value={String(val)}
-            onChange={(e) => handleFieldChange(key, e.target.value)}
+            onChange={(e) =>
+              handleFieldChange(
+                key,
+                prop.enum?.find((opt) => String(opt) === e.target.value),
+              )
+            }
             className="w-full px-3 py-1.5 rounded bg-wp-surface border border-wp-border text-sm text-wp-text focus:outline-hidden focus:ring-1 focus:ring-wp-border"
           >
+            {/* Else the first one would look chosen while nothing is. */}
+            {val === '' && !prop.enum.includes('') ? <option value="">{t('form.choose')}</option> : null}
             {prop.enum.map((opt) => (
               <option key={String(opt)} value={String(opt)}>
                 {prop['x-wp-ui']?.enumLabels?.[String(opt)] ?? String(opt)}

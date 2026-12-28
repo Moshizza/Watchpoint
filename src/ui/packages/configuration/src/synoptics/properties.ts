@@ -216,11 +216,11 @@ export const replaceElement = (id: string, to: NewElement): Command =>
     return { ...Object.fromEntries(next), id: e.id, layer: e.layer } as PlanElement;
   });
 
-/** Whether an element is changed in the dialog that made it. A chart and a video tile have none yet. */
+/** Whether an element is changed in the dialog that made it. A picture as a widget has none: a new one is an element of its own. */
 export const hasDialog = (e: PlanElement) =>
-  ['text', 'link', 'image', 'device', 'cameraCone'].includes(e.type) ||
+  ['text', 'link', 'image', 'device', 'cameraCone', 'commandButton', 'automationButton'].includes(e.type) ||
   isReading(e.type) ||
-  (e.type === 'widget' && !['chart', 'videoTile', 'image'].includes(str(e['widget' as keyof PlanElement]) ?? ''));
+  (e.type === 'widget' && e['widget' as keyof PlanElement] !== 'image');
 
 /** A number as it is shown: without the noise of a factor. */
 export const shownNumber = (value: unknown, percent: boolean | undefined) =>

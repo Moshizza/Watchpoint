@@ -278,5 +278,7 @@ export function nameText(name: LocalizedName | undefined, culture: string): stri
     return '';
   }
   const language = culture.split('-')[0] ?? culture;
-  return name.translations[culture] ?? name.translations[language] ?? name.default;
+  // A document may leave them out: only its default text is required.
+  const translations = name.translations as Record<string, string> | undefined;
+  return translations?.[culture] ?? translations?.[language] ?? name.default;
 }

@@ -1,6 +1,11 @@
 import type { ReactNode } from 'react';
 import type { RouteObject } from 'react-router';
 
+/** A moment that matters for a device. */
+export interface Moment {
+  at: string;
+}
+
 /**
  * How later parts of the operation UI (alarms, events, commands: UIO §7–§11) plug into the shell without editing it:
  * routes inside the shell, a bottom panel, extra tabs of the device page.
@@ -18,6 +23,8 @@ export interface OperationExtension {
   screens?: JournalLink[];
   /** Links a device offers where it is shown: its page, its card, the details of its alarm. */
   deviceActions?: (deviceId: string) => ReactNode;
+  /** What is shown of a device on its card and in the details of its alarm; `moment` is when that alarm was raised. */
+  deviceContext?: (deviceId: string, moment?: Moment) => ReactNode;
   /** Extra tabs of the device page (`Commands`, `Events`, `Alarms`). */
   deviceTabs?: DeviceTabExtension[];
   /**

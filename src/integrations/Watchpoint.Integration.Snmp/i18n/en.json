@@ -64,7 +64,7 @@
             },
             "credentialSets": {
               "label": "Credential sets",
-              "description": "Named SNMP credentials; secrets are entered as community:<id>, authKey:<id> and privKey:<id>."
+              "description": "Named SNMP credentials; secrets are entered as community:'<id>', authKey:'<id>' and privKey:'<id>'."
             },
             "user": {
               "label": "User name",

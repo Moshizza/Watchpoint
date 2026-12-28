@@ -56,15 +56,20 @@ export function useProcedureRecords() {
   return useQuery({ queryKey: alarmKeys.procedures, queryFn: () => alarms.procedures() });
 }
 
+interface ManualAutomation {
+  id: string;
+  name: LocalizedName;
+  trigger: string;
+  parameters?: { name: string; type: string; required: boolean }[];
+}
+
 /** The automations a person can start, for a procedure step; none when the caller may not see them. */
 export function useManualAutomations() {
   const { api } = useOperation();
   return useQuery({
     queryKey: ['alarms', 'manualAutomations'],
     queryFn: async () =>
-      (
-        await api.send<{ id: string; name: LocalizedName; trigger: string }[]>('GET', '/api/v1/automations')
-      ).body.filter((a) => a.trigger === 'manual'),
+      (await api.send<ManualAutomation[]>('GET', '/api/v1/automations')).body.filter((a) => a.trigger === 'manual'),
     retry: false,
   });
 }
@@ -126,6 +131,8 @@ export interface ScopeModel {
   types: DeviceTypeInfo[];
   /** Event kinds (`capability.event`) of the types, sorted. */
   events: string[];
+  /** The fields an event of the types carries. */
+  payloadOf(event: string): string[];
 }
 
 /**
@@ -161,6 +168,15 @@ export function useScopeModel(scope: RuleScope): ScopeModel {
     return {
       types: inside.map(typeInfoOf),
       events: [...new Set(inside.flatMap((definition) => Object.keys(definition.events)))].sort(),
+      payloadOf: (event) => [
+        ...new Set(
+          inside.flatMap((definition) => {
+            const declared = definition.events[event] as
+              { payload?: { properties?: Record<string, unknown> } } | undefined;
+            return Object.keys(declared?.payload?.properties ?? {});
+          }),
+        ),
+      ],
     };
     // `key` stands for the loaded definitions and the scope's filters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
