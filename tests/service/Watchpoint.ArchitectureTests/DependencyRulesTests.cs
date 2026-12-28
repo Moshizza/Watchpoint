@@ -53,6 +53,13 @@ public sealed class DependencyRulesTests
     public void TST_I_008_ARCH_13_Modules_that_store_calendars_report_their_uses() => CalendarRule.Violations(Solution, RepositoryPaths.Root).ShouldBeEmpty();
 
     [Fact]
+    public void TST_I_008_ARCH_15_A_migration_only_adds()
+    {
+        MigrationRule.Violations(RepositoryPaths.Root).ShouldBeEmpty();
+        MigrationRule.Files(RepositoryPaths.Root).Count().ShouldBeGreaterThan(50, "the rule still finds the migrations");
+    }
+
+    [Fact]
     public void TST_I_008_ARCH_14_Live_subscriptions_keep_their_updates_in_order()
     {
         LiveOrderRule.Violations(Solution).ShouldBeEmpty();

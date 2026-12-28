@@ -28,7 +28,10 @@ public static class StorageServiceCollectionExtensions
         services.TryAddSingleton<IDatabasePasswordProvider, DevelopmentPasswordProvider>();
         services.AddSingleton<ModuleContextActivator>();
         services.AddSingleton<IModuleMigrator, EfModuleMigrator>();
+        services.TryAddSingleton(new StorageProgram(Guid.Empty, Environment.MachineName, typeof(StorageServiceCollectionExtensions).Assembly.GetName().Version ?? new Version(1, 0, 0, 0)));
+        services.AddSingleton<DatabaseGate>();
         services.AddSingleton<MigrationRunner>();
+        services.AddHostedService<RunningVersion>();
         services.AddSingleton<IStorageStartup, StorageStartup>();
         services.AddMetrics();
         services.AddSingleton<StorageMetrics>();

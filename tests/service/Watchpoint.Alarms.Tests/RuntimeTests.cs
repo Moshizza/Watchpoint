@@ -630,6 +630,45 @@ public sealed class SystemAlarmTests : AlarmRig
         client.Snapshots.ShouldBe(2);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ALM_U_280_A_system_alarm_a_node_first_sees_when_it_gains_the_partition_gives_one_popup(bool stored)
+    {
+        var gained = AlarmFunctions.SystemPartition(SystemRule(Locked, "locked").Id);
+        var popups = new List<AlarmId>();
+        Run Started(Ownership ownership)
+        {
+            var run = new Run(this, ownership);
+            run.Runtime.Raised += alarm => popups.Add(alarm.Id);
+            return run;
+        }
+
+        var ownership = new Ownership();
+        var node = Started(ownership);
+        await node.RecoverAsync([]);
+
+        // Another node raises it; this node gains the partition before it has read that.
+        var former = new Run(this);
+        var raised = SysEvent(1, "identity.accountLocked", 1);
+        await former.EventsAsync(raised);
+        List<LogRecord> stream = [raised, .. former.Written(2)];
+        ownership[gained] = 2;
+        await node.RecoverAsync(stream, stored ? former.Snapshot() : null);
+        popups.ShouldBe([node.Runtime.Partitions.SelectMany(p => p.All).Single().Id]);
+
+        ownership[gained] = 3;
+        await node.RecoverAsync(stream, stored ? former.Snapshot() : null);
+        popups.Count.ShouldBe(1);
+
+        // For a node that starts now, it is old.
+        popups.Clear();
+        var late = Started(new Ownership { [gained] = 4 });
+        await late.RecoverAsync(stream, stored ? former.Snapshot() : null);
+        late.Alarms.Count.ShouldBe(1);
+        popups.ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task ALM_U_154_A_system_event_nobody_handled_raises_its_alarm_once_after_the_replay()
     {

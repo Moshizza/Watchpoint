@@ -52,7 +52,8 @@ internal interface IAlarmRequestSink
     }
 
     /// <summary>A recovery is complete: the alarms of its partitions changed without a transition.</summary>
-    void Recovered()
+    /// <param name="partitions">The partitions this node runs now; none when alarms of followed partitions were set.</param>
+    void Recovered(IReadOnlyCollection<int> partitions)
     {
     }
 }
@@ -243,7 +244,7 @@ internal sealed class AlarmSubscriber(AlarmEvaluators evaluators, ILogRecordType
         if (_restored)
         {
             _restored = false;
-            sink.Recovered();
+            sink.Recovered([]);
         }
     }
 
@@ -260,7 +261,7 @@ internal sealed class AlarmSubscriber(AlarmEvaluators evaluators, ILogRecordType
     public long? GetFollowedPosition(int partition) => _shown.TryGetValue(partition, out var shown) ? shown : evaluators.Sequence(partition);
 
     /// <inheritdoc />
-    public void OnPartitionsRecovered(IReadOnlyCollection<int> partitions) => sink.Recovered();
+    public void OnPartitionsRecovered(IReadOnlyCollection<int> partitions) => sink.Recovered(partitions);
 
     /// <inheritdoc />
     public void OnTick(PartitionContext context)

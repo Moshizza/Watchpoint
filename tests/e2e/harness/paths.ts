@@ -17,4 +17,5 @@ export const hostDll = release('src/service/Watchpoint.Host', 'Watchpoint.Host')
 export const stageDll = release('tests/e2e/stage', 'Watchpoint.E2e.Stage');
 export const wpsimDll = release('tools/wpsim', 'Watchpoint.Wpsim');
 export const desktopUiDist = join(repoRoot, 'src/ui/apps/desktop-ui/dist');
+export const webDist = join(repoRoot, 'src/ui/apps/web/dist');
 export const desktopShell = join(repoRoot, 'src/ui/apps/desktop');

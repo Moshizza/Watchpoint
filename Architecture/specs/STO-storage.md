@@ -128,6 +128,8 @@ public interface IStorageProvider
     IMigrationLock CreateMigrationLock(DatabaseDefinition db);  // AcquireAsync(timeout, ct) → held lock or null on timeout
     Task BootstrapAsync(DatabaseDefinition db, IReadOnlyCollection<string> schemas,
         IReadOnlyCollection<StoreKind> stores, CancellationToken ct);  // §6.3 step 2; state tables when stores has State
+    Task<IReadOnlyList<string>> MissingAsync(DatabaseDefinition db, IReadOnlyCollection<string> schemas,
+        IReadOnlyCollection<StoreKind> stores, CancellationToken ct);  // T9.03: only looks, for an older program (§6.3)
     PoolStatistics? GetPoolStatistics(DatabaseDefinition db);  // null when the driver publishes its own pool metrics
     string Sanitize(string connectionString);           // password removed, for logs
     IStateStore CreateStateStore(DatabaseDefinition db);
@@ -237,18 +239,38 @@ services.AddModuleStorage<RegistryDbContext>("Registry", providers => providers
 1. For each database used by any store: acquire the **migration lock**
    (PostgreSQL: `pg_try_advisory_lock(hashtext('watchpoint.migrations'))` polled every 250 ms on
    a dedicated connection; timeout 10 minutes → `storage.migration.lock_timeout`, exit 70).
-2. Create schemas if missing; run provider bootstrap SQL (state tables §7.3) idempotently.
+   The configuration database comes first.
+2. In the configuration database, before anything is written: do the versions fit (below)? Then write down this node and, when it is newer, the version.
+3. Create schemas if missing; run provider bootstrap SQL (state tables §7.3) idempotently.
    Each statement in a transaction of its own: other nodes write these tables meanwhile, so a start never holds the lock of one
    table while it waits for another.
-3. For each module registration in `Order`: `context.Database.MigrateAsync()`. Then, in the configuration database, the
+4. For each module registration in `Order`: `context.Database.MigrateAsync()`. Then, in the configuration database, the
    revisions and their triggers (§7.4).
-4. Release the lock. Log each applied migration (`STO1210`).
+5. Release the lock. Log each applied migration (`STO1210`).
 
 Rules:
 
-- Migrations are **expand/contract**: a release only adds (tables, nullable columns,
-  indexes); destructive changes happen one release later, after code no longer uses the old
-  shape. Reviewers check this (PR template checkbox).
+- **A migration only adds** (tables, indexes, columns that are nullable or have a default). What it makes useless is removed one **minor** version later at the
+  earliest, when no program uses it any more. Nodes of two neighbouring minor versions work on one database while a cluster is updated (CLU §10), and only this rule
+  makes that safe. ARCH-15 (TST §6) checks it; a migration that removes something is entered there with its reason.
+- **Which version may start** (T9.03, `VersionCompatibility`): `wp_config.program_version` keeps the newest version that migrated the database,
+  `wp_config.running_programs` the nodes that run on it: written at the start and every minute, removed at the stop, not counted after 3 minutes of silence. Times are the
+  database's. Like `module_revisions` (§7.4) both belong to the storage itself: no module's model has them. Major and minor version count, also on a single node without a cluster:
+
+  | This program | What happens |
+  |---|---|
+  | Older than the database by more than one minor version, or of an older major version | It stops: 1227, `storage.version.program_too_old`, exit 70. Install the version of the database, or restore a backup made with this version |
+  | Older, by one minor version or only by the build | It starts and logs 1231. It uses the tables, functions and settings as the newer version made them (below). It does not set the version back |
+  | Newer, by any number of versions (an update, a restored backup) | It migrates as usual, |
+  | … but a node of a version more than one minor version older, or of another major version, runs now | It stops: 1228 with the names and versions of these nodes, `storage.version.nodes_too_old`, exit 75. Update or stop them first |
+
+  A refusal changes nothing in any database: what starts before the migrations and writes by itself (the audit writer) waits for `DatabaseGate`, which the check opens. The version is written before the first migration, because one that stops half way has changed the database as well. A node that
+  was cut off from the database for more than 3 minutes and finds it too new afterwards logs 1227 and stops; until its next beat (a minute) it can still write.
+- **An older program changes the shape of nothing** (`DatabaseGate.IsNewerAsync`): its scripts are idempotent, but `CREATE OR REPLACE`, triggers, indexes and
+  compression settings would come back in their older form. So the runner makes no schemas, tables, migrations or triggers; it looks whether the schemas, tables and its own
+  migrations are there. The audit and the history store do the same with their scripts, and read the version again each time, under their lock, because another node can be
+  updated while this one runs. Only the partitions of the coming months are still made: they are room for data. If something is missing, the update of the newer version has not finished:
+  1230, `storage.version.database_incomplete`, exit 75; the audit and the history store wait for it and try again.
 - A migration failure stops start-up (`StorageStartupException`, exit 70) and leaves the lock released.
 - Start-up wait (`IStorageStartup.WaitForDatabasesAsync`): probes each database, retrying after
   1, 2, 4, 8, then every 15 s (`STO1202`) until `Database:StartupWait`; then
@@ -257,7 +279,7 @@ Rules:
 - Start-up loads (`IStorageStartup.LoadAsync`: registry, stored types, users and sessions) follow the same rule: while the
   database is unavailable (transient driver error, connection failed without SQLSTATE, class 57P) the load runs again with
   these delays until `Database:StartupWait`, then exit 75; any other failure stops the start at once (exit 70).
-- Downgrades are not supported; restore from backup instead (DEP).
+- Downgrades are not supported beyond the neighbouring minor version (above); restore from backup instead (DEP).
 
 ### 6.4 Health checks
 
@@ -465,6 +487,9 @@ There is one mechanism for all of them, in the configuration database.
 | `storage.provider.unsupported_version` | Unprocessable | Server version too old (args `minimum`, `actual`) |
 | `storage.migration.failed` | Internal | Migration error (args `module`, `migration`) |
 | `storage.migration.lock_timeout` | Unavailable | Could not get migration lock |
+| `storage.version.program_too_old` | Conflict | The database was migrated by a version this program does not understand (args `program`, `database`; §6.3) |
+| `storage.version.nodes_too_old` | Conflict | Running nodes would not understand the database after this program migrated it (args `program`, `nodes`; §6.3) |
+| `storage.version.database_incomplete` | Conflict | A newer version began to update the database and did not finish (args `database`, `missing`; §6.3) |
 | `storage.concurrency.conflict` | PreconditionFailed | `row_version` mismatch on save (mapped by modules to `common.version.conflict`) |
 | `storage.state.batch_too_large` | Validation | > 5,000 items in one batch (args `count`, `max`) |
 | `storage.module.context_missing` | Validation | A module registered no context for the configured provider (args `module`, `provider`); start-up stops with exit 78 |
@@ -488,6 +513,11 @@ There is one mechanism for all of them, in the configuration database.
 | 1224 | Information | Configuration of {Part} up to date again |
 | 1225 | Information | A direct write of {Part} runs again: another node wrote it since the check (§7.4) |
 | 1226 | Warning | Direct write of {Part} refused: what another node changed could not be read (§7.4) |
+| 1227 | Critical | This program is too old for the database: both versions and what to do (§6.3) |
+| 1228 | Critical | Nodes still run on a version too old for this program: their names and versions and what to do (§6.3) |
+| 1229 | Warning | The other nodes could not be told in the database whether this program runs |
+| 1230 | Critical | The update of the database to a newer version has not finished: what this program misses (§6.3) |
+| 1231 | Information | The database is of a newer version: this program changes none of its tables (§6.3) |
 
 Metrics (`Watchpoint.Storage`): `watchpoint.storage.snapshot.duration` (ms, tag `consumer`),
 `watchpoint.storage.snapshot.items` (counter), `watchpoint.storage.pool.busy` (gauge, tag

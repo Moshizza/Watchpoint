@@ -578,7 +578,9 @@ public sealed class PipelineLogIntegrationTests(NatsContainerFixture nats)
             await foreach (var batch in consumer.ReadBatchesAsync(stop.Token))
             {
                 received.AddRange(batch.Records.Select(node.NumberOf));
-                await batch.AckAsync(stop.Token);
+
+                // Not with the stop: that comes as soon as the record is counted.
+                await batch.AckAsync(Ct);
             }
         }, Ct);
         await rewinding.WaitAsync(TestTimeouts.Container, Ct);
