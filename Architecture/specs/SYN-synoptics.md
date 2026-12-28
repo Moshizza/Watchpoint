@@ -336,7 +336,7 @@ are workspaces. Until then a tile says that video is not available and such a li
   middle of what is seen: so every tool works by key. Lines and letters are as thick and large as they are seen at that zoom. Points go to the grid and the
   other elements as below; Shift makes sides equal or steps of 45 degrees. A new element is on the uppermost free layer and is selected; the tool is used once.
   A text asks for its words first, a link for its plan, location or address, a widget for its kind and what that one cannot be without, an image for its
-  picture (sent as `synoptic.plan`, put into the drawn box with its own proportions). Addresses are checked against the list of the server before the draft is;
+  picture (sent as `synoptic.plan`, put into the drawn box with its own proportions). While the plan cannot be changed the dialog keeps what was entered or sent. Addresses are checked against the list of the server before the draft is;
   when the list cannot be read only their form is. Chart and video tile come with the devices panel, links to a workspace with the workspaces. Zones do not snap to lines of the background.
 - **Placing.** What is moved goes to the sides and middles of the elements that stay, within 6 pixels of the screen, with a guide that joins the
   two; else its upper left corner goes to the grid, when it is on. A side that is pulled does the same. Ctrl held during the movement places freely.

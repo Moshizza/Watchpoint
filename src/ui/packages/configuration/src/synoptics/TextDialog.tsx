@@ -11,7 +11,8 @@ export function TextDialog({ element, disabled, onAdd, onClose }: AddProps) {
   return (
     <AddDialog
       title={t('config.synoptics.draw.newText')}
-      ready={isWritten(text) && !disabled}
+      ready={isWritten(text)}
+      disabled={disabled}
       onClose={onClose}
       onSubmit={() => {
         onAdd({ ...element, text: written(text) });

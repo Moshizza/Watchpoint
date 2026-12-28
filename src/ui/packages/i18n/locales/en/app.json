@@ -1720,7 +1720,8 @@
         },
         "picture": "Picture (PNG, JPEG or SVG, at most 50 MB)",
         "noPicture": "This file is not a PNG, JPEG or SVG picture of at most 50 MB.",
-        "sending": "Sending the picture"
+        "sending": "Sending the picture",
+        "waits": "The plan cannot be changed now. What you entered stays here until it can."
       },
       "arrange": {
         "title": "Arrange",

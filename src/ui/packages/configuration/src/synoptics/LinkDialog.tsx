@@ -30,7 +30,8 @@ export function LinkDialog({ element, disabled, onAdd, onClose, plan }: AddProps
   return (
     <AddDialog
       title={t('config.synoptics.draw.newLink')}
-      ready={target !== '' && allowed === true && !disabled}
+      ready={target !== '' && allowed === true}
+      disabled={disabled}
       onClose={onClose}
       onSubmit={() => {
         onAdd({ ...element, target: { [kind]: target }, ...(isWritten(text) ? { text: written(text) } : {}) });

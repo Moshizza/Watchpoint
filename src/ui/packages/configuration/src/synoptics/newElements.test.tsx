@@ -1,9 +1,11 @@
 import 'vitest-canvas-mock';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { problem, type Handler } from '@watchpoint/operation/testing';
+import { lockRenewMs, lockWaitMs } from '../forms/useSoftLock.ts';
 import { planContent, planServer, renderPlans } from '../test-support/plans.tsx';
+import { planType } from './planStore.ts';
 
 const addresses = {
   items: ['https://maps.example/site'],
@@ -167,6 +169,30 @@ describe('elements that need more than a place', () => {
     app.unmount();
   });
 
+  it('SYN-U-304 a drawing in SVG keeps its proportions too, looked at as a picture only', async () => {
+    const sources: string[] = [];
+    vi.stubGlobal(
+      'Image',
+      class {
+        src = '';
+        naturalWidth = 50;
+        naturalHeight = 100;
+        decode() {
+          sources.push(this.src);
+          return Promise.resolve();
+        }
+      },
+    );
+    const { app, saved } = await open(upload());
+    const dialog = put('Image');
+    choose(dialog.getByLabelText(/^Picture/), new File(['<svg/>'], 'floor.svg', { type: 'image/svg+xml' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await saved()).toEqual([expect.objectContaining({ file: 'f1', w: 40, h: 80 })]);
+    expect(sources).toContain('data:image/svg+xml;charset=utf-8,%3Csvg%2F%3E');
+    app.unmount();
+  });
+
   it('SYN-U-295 a picture that is refused is said and can be tried again; what is no picture is not sent', async () => {
     let refused = true;
     const { app, saved } = await open(
@@ -189,6 +215,50 @@ describe('elements that need more than a place', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(await saved()).toEqual([expect.objectContaining({ file: 'f2' })]);
     app.unmount();
+  });
+
+  it('SYN-U-303 a picture that arrives while the lock is lost waits in the dialog and is not sent again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let held = true;
+      let finish: (answer: Response) => void = () => undefined;
+      const lock = { id: 'lock-1', ref: { type: planType, id: 'p1' }, user: 'user-1', userName: 'Me' };
+      const { app, saved } = await open(
+        upload({
+          'PUT /api/v1/files/uploads/{id}': () => new Promise<Response>((resolve) => (finish = resolve)),
+          'POST /api/v1/config/locks/{type}/{objectId}': ({ params }) =>
+            held
+              ? lock
+              : params['objectId'] === 'renew'
+                ? problem(404, 'config.lock.not_found')
+                : problem(503, 'common.unavailable'),
+        }),
+      );
+      const dialog = put('Image');
+      choose(dialog.getByLabelText(/^Picture/), picture());
+      const add = dialog.getByRole('button', { name: 'Add' });
+      fireEvent.click(add);
+      await dialog.findByRole('progressbar');
+      const editable = () => screen.getByTestId('plan-editor').dataset['editable'];
+      held = false;
+      await act(() => vi.advanceTimersByTimeAsync(lockRenewMs));
+      await waitFor(() => expect(editable()).toBe('false'));
+      finish(new Response(null, { status: 204 }));
+      await waitFor(() => expect(dialog.queryByRole('progressbar')).toBeNull());
+      expect(dialog.getByText(/cannot be changed now/)).toBeDefined();
+      expect(add).toHaveProperty('disabled', true);
+      held = true;
+      await act(() => vi.advanceTimersByTimeAsync(lockWaitMs * 2));
+      await waitFor(() => expect(editable()).toBe('true'));
+      expect(dialog.queryByText(/cannot be changed now/)).toBeNull();
+      fireEvent.click(add);
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(await saved()).toEqual([expect.objectContaining({ type: 'image', file: 'f1' })]);
+      expect(app.server.requests.filter((r) => r.url.pathname === '/api/v1/files/uploads')).toHaveLength(1);
+      app.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('SYN-U-296 closing the dialog stops the sending, and nothing comes onto the plan', async () => {

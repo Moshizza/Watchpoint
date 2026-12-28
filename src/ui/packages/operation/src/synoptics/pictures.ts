@@ -9,6 +9,26 @@ export interface Held {
   release(): void;
 }
 
+/** An SVG as a picture: what is in it runs nothing and loads nothing. */
+async function drawing(source: string): Promise<HTMLImageElement> {
+  const image = new Image();
+  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`;
+  await image.decode();
+  return image;
+}
+
+/** How wide and high a picture is, in its own measure; throws for one that cannot be shown. */
+export async function pictureSize(blob: Blob): Promise<{ readonly width: number; readonly height: number }> {
+  if (blob.type === 'image/svg+xml') {
+    const { naturalWidth, naturalHeight } = await drawing(await blob.text());
+    return { width: naturalWidth, height: naturalHeight };
+  }
+  const bitmap = await createImageBitmap(blob);
+  const { width, height } = bitmap;
+  bitmap.close();
+  return { width, height };
+}
+
 /**
  * Pictures of a plan, fetched with the caller's token and shown as pictures only: an SVG is never put into the page.
  * A picture that cannot be had is `undefined`; the drawing goes on without it. A picture is kept while somebody draws
@@ -29,15 +49,12 @@ export function createPictures(
   const idle = new Set<string>();
 
   const svg = async (blob: Blob) => {
-    const image = new Image();
     // A picture does not see the page's variables: without their values its lines would not be drawn at all.
     const source = (await blob.text()).replace(
       /var\((--[a-z0-9-]+)\)/g,
       (_, name: string) => variable(name) || '#888888',
     );
-    image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`;
-    await image.decode();
-    return image;
+    return drawing(source);
   };
 
   const load = async (path: string, vector: boolean): Promise<CanvasImageSource | undefined> => {
