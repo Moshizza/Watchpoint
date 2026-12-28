@@ -64,7 +64,7 @@ public sealed class FlowTests : IDisposable
     {
         foreach (var type in new[]
         {
-            "showOnScreens", "setVirtual", "callScript", "http", "bookmark", "snapshot",
+            "setVirtual", "callScript", "http",
         })
         {
             Problems(d => d["nodes"]!.AsArray().Add(Json($$"""{"id":"extra","type":"{{type}}"}"""))).ShouldBe(["aut.block.not_available /nodes/4/type"], type);

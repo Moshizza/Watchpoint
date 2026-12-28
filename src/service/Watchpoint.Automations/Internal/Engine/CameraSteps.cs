@@ -14,11 +14,12 @@ namespace Watchpoint.Automations.Internal.Engine;
 /// not repeat it. What is shown on screens is one record of the log: the first one counts.
 /// </summary>
 /// <param name="finder">Finds the cameras.</param>
+/// <param name="signedIn">Who is there to see them.</param>
 /// <param name="effects">Takes the pictures and sets the bookmarks; asked for at the first use.</param>
 /// <param name="runs">The runs.</param>
 /// <param name="journal">Their log.</param>
 /// <param name="time">The clock.</param>
-internal sealed class CameraSteps(CameraFinder finder, Func<IAutomationEffects> effects, RunStore runs, RunJournal journal, TimeProvider time)
+internal sealed class CameraSteps(CameraFinder finder, SignedIn signedIn, Func<IAutomationEffects> effects, RunStore runs, RunJournal journal, TimeProvider time)
 {
     /// <summary>How long a camera may take.</summary>
     public static readonly TimeSpan Within = TimeSpan.FromSeconds(30);
@@ -114,7 +115,7 @@ internal sealed class CameraSteps(CameraFinder finder, Func<IAutomationEffects> 
             }
 
             await journal.AppendAsync(AutomationRecords.ScreensShown,
-                new ScreensShownBody(run, current.Number, own.Id, show.Text, [.. found.Allowed.Select(c => c.Id)], show.To, current.At, until, finder.Reached(show.To)), own.Id, run, ct).ConfigureAwait(false);
+                new ScreensShownBody(run, current.Number, own.Id, show.Text, [.. found.Allowed.Select(c => c.Id)], show.To, current.At, until, signedIn.Reached(show.To)), own.Id, run, ct).ConfigureAwait(false);
         }
 
         return new StepResult(0, 0, null)

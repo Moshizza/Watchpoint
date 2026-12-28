@@ -39,10 +39,11 @@ internal sealed record TrialResult(IReadOnlyList<Problem> Problems, Trial.Trial?
 /// <param name="calendars">Which calendars exist.</param>
 /// <param name="control">The rights of the tester.</param>
 /// <param name="names">The names of the users.</param>
+/// <param name="signedIn">Who is there now.</param>
 /// <param name="run">The dry run.</param>
 /// <param name="time">The clock.</param>
 internal sealed class DryRuns(AutomationCatalog catalog, FlowCompiler compiler, IdentityCheck identities, SiteTypes site, ICalendarUsage calendars, AutomationControl control, IUserNames names,
-    DryRun run, TimeProvider time)
+    SignedIn signedIn, DryRun run, TimeProvider time)
 {
     /// <summary>Goes through an automation without doing anything.</summary>
     /// <param name="id">The automation; with a document it need not be published.</param>
@@ -102,7 +103,8 @@ internal sealed class DryRuns(AutomationCatalog catalog, FlowCompiler compiler, 
 
         assumed.AddRange(compiled.Expressions.Values.SelectMany(e => e.ReferencedCalendars).Distinct().Where(c => !calendars.Exists(c, [])).Order(StringComparer.Ordinal)
             .Select(c => new TrialAssumption(TrialSubject.Calendar, c)));
-        var trial = run.Run(compiled, values, request.Answers, names.NameOf(tester) ?? tester.Value.ToString("D"), ct);
+        var reached = compiled.Automation.Steps.OfType<Step.ShowOnScreens>().ToDictionary(s => s.Id, s => signedIn.Reached(s.To), StringComparer.Ordinal);
+        var trial = run.Run(compiled, values, request.Answers, reached, names.NameOf(tester) ?? tester.Value.ToString("D"), ct);
         return new TrialResult(problems, trial with { Assumed = [.. assumed, .. trial.Assumed] });
     }
 

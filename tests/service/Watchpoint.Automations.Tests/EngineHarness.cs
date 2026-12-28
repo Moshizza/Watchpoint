@@ -477,7 +477,7 @@ internal sealed class EngineNode : IAutomationReports, IAsyncDisposable
         _catalog = new AutomationCatalog(h.Store, h.Compiler, _loggers.CreateLogger<AutomationCatalog>());
         Journal = new RunJournal(Store, log.Writer, log.Reader, log.Records, log.Identity, site.Snapshots, _time, _loggers.CreateLogger<RunJournal>());
         _engine = new AutomationEngine(Store, Journal, _catalog, h.Store, h.Identities, () => h.Commands, log.Consumers, log.Reader, log.Records, log.Identity, h.Calendars, new SiteZone(h.Registry), h.Devices,
-            options ?? new AutomationsOptions(), site.Maintenance, _metrics, this, () => site.Effects, new CameraSteps(site.Cameras, () => site.Effects, Store, Journal, _time), _time, _loggers.CreateLogger<AutomationEngine>());
+            options ?? new AutomationsOptions(), site.Maintenance, _metrics, this, () => site.Effects, new CameraSteps(site.Cameras, site.SignedIn, () => site.Effects, Store, Journal, _time), _time, _loggers.CreateLogger<AutomationEngine>());
         _history = new RunHistoryWriter(site.History, Store, _catalog, log.Consumers, log.Identity, log.Records, options ?? new AutomationsOptions(), _time, _loggers.CreateLogger<RunHistoryWriter>());
         Control = new AutomationControl(_catalog, Store, Journal, site.History, h.Identities, site.Proofs, h.Rights, new FakeNames(h.Users), _time, site.Audit);
         Panels = new ScreenPanels(Store, site.Cameras, site.Groups, _time);
@@ -503,7 +503,7 @@ internal sealed class EngineNode : IAutomationReports, IAsyncDisposable
     public DryRuns DryRuns(EngineSite site)
     {
         var h = site.Harness;
-        return new(_catalog, h.Compiler, h.Identities, h.Site, h.Calendars, Control, new FakeNames(h.Users),
+        return new(_catalog, h.Compiler, h.Identities, h.Site, h.Calendars, Control, new FakeNames(h.Users), site.SignedIn,
             new DryRun(h.Site, h.Devices, new SiteZone(h.Registry), h.Calendars, h.Rights, h.Expressions, site.Cameras, _time), _time);
     }
 
@@ -627,7 +627,8 @@ internal sealed class EngineSite : IDisposable
     {
         Log = new FakeLog(Harness.Time);
         _codec = new CommandRecordCodec(Harness.Records);
-        Cameras = new CameraFinder(Harness.Site, Harness.Rights, Sessions, Groups, Harness.Time);
+        Cameras = new CameraFinder(Harness.Site, Harness.Rights, Harness.Time);
+        SignedIn = new SignedIn(Sessions, Groups);
         Harness.Commands.OnRequest = r => Task.FromResult(Take(r));
     }
 
@@ -654,6 +655,9 @@ internal sealed class EngineSite : IDisposable
     public FakeSessions Sessions { get; } = new();
 
     public CameraFinder Cameras { get; }
+
+    /// <summary>Who is signed in.</summary>
+    public SignedIn SignedIn { get; }
 
     /// <summary>Gets or sets what the devices do with a command; <see langword="null"/>: they do not answer.</summary>
     public string? Answer { get; set; } = CommandRecordKinds.Succeeded;

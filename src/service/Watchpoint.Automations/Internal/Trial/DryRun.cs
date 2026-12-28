@@ -166,15 +166,18 @@ internal sealed class DryRun(SiteTypes site, TriggerDevice device, SiteZone zone
     /// <param name="compiled">The automation.</param>
     /// <param name="trigger">The values of <c>trigger</c>.</param>
     /// <param name="answers">What the tester says of steps.</param>
+    /// <param name="reached">Of each step that shows something on screens, how many it is for now.</param>
     /// <param name="tester">The name of the tester: they answer the questions.</param>
     /// <param name="ct">Cancellation.</param>
     /// <returns>What happened.</returns>
-    public Trial Run(CompiledAutomation compiled, IReadOnlyDictionary<string, WpValue> trigger, IReadOnlyDictionary<string, TrialAnswer> answers, string tester, CancellationToken ct)
+    public Trial Run(CompiledAutomation compiled, IReadOnlyDictionary<string, WpValue> trigger, IReadOnlyDictionary<string, TrialAnswer> answers, IReadOnlyDictionary<string, int> reached, string tester,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(compiled);
         ArgumentNullException.ThrowIfNull(trigger);
         ArgumentNullException.ThrowIfNull(answers);
-        return new Pass(this, WithDecided(compiled, answers), trigger, answers, tester).Go(ct);
+        ArgumentNullException.ThrowIfNull(reached);
+        return new Pass(this, WithDecided(compiled, answers), trigger, answers, reached, tester).Go(ct);
     }
 
     /// <summary>The automation with the conditions that the tester decides.</summary>
@@ -198,6 +201,7 @@ internal sealed class DryRun(SiteTypes site, TriggerDevice device, SiteZone zone
         private readonly DryRun _owner;
         private readonly CompiledAutomation _compiled;
         private readonly IReadOnlyDictionary<string, TrialAnswer> _answers;
+        private readonly IReadOnlyDictionary<string, int> _reached;
         private readonly string _tester;
         private readonly DateTimeOffset _began;
         private readonly SortedDictionary<int, TrialStep> _steps = [];
@@ -206,9 +210,10 @@ internal sealed class DryRun(SiteTypes site, TriggerDevice device, SiteZone zone
         private RunState _run;
         private DateTimeOffset _now;
 
-        public Pass(DryRun owner, CompiledAutomation compiled, IReadOnlyDictionary<string, WpValue> trigger, IReadOnlyDictionary<string, TrialAnswer> answers, string tester)
+        public Pass(DryRun owner, CompiledAutomation compiled, IReadOnlyDictionary<string, WpValue> trigger, IReadOnlyDictionary<string, TrialAnswer> answers,
+            IReadOnlyDictionary<string, int> reached, string tester)
         {
-            (_owner, _compiled, _answers, _tester) = (owner, compiled, answers, tester);
+            (_owner, _compiled, _answers, _reached, _tester) = (owner, compiled, answers, reached, tester);
             _began = _now = owner._time.GetUtcNow();
             _run = new RunState(AutomationRunId.New(), compiled.Automation.Id, 0, [], _began, trigger,
                 compiled.Automation.Variables.ToDictionary(v => v.Name, v => v.Initial, StringComparer.Ordinal), new Dictionary<string, WpValue>(), RunState.At(compiled.Graph.Start), RequestedAt: _began);
@@ -404,7 +409,7 @@ internal sealed class DryRun(SiteTypes site, TriggerDevice device, SiteZone zone
                     }, Run: AutomationRunId.New());
                     break;
                 case Step.OnCameras:
-                    result = Filmed(effects.OfType<TrialEffect.Films>().FirstOrDefault(), outcome == TrialOutcome.Succeeded);
+                    result = Filmed(step.Id, effects.OfType<TrialEffect.Films>().FirstOrDefault(), outcome == TrialOutcome.Succeeded);
                     break;
                 default:
                     var raised = effects.OfType<TrialEffect.Other>().Select(e => e.Request).OfType<EffectRequest.Raise>().FirstOrDefault()?.Alarm.Id;
@@ -417,7 +422,7 @@ internal sealed class DryRun(SiteTypes site, TriggerDevice device, SiteZone zone
         }
 
         /// <summary>What a step with cameras gives; whom it reaches are those who are signed in at the moment of the test.</summary>
-        private StepResult Filmed(TrialEffect.Films? films, bool works)
+        private StepResult Filmed(string step, TrialEffect.Films? films, bool works)
         {
             if (films is null)
             {
@@ -430,7 +435,7 @@ internal sealed class DryRun(SiteTypes site, TriggerDevice device, SiteZone zone
                 var error = !works ? AutomationErrors.StepEffectUnknown
                     : !_owner._cameras.MayShow(_compiled.Automation.Identity) || (does == 0 && refused > 0) ? AutomationErrors.IdentityMissingRights
                     : does == 0 && show.Text.Length == 0 ? AutomationErrors.StepNoCamera : null;
-                return new StepResult(0, 0, error) { Values = Values(("reached", error is null ? _owner._cameras.Reached(show.To) : 0)) };
+                return new StepResult(0, 0, error) { Values = Values(("reached", error is null ? _reached.GetValueOrDefault(step) : 0)) };
             }
 
             return does + refused == 0 ? new StepResult(0, 0, AutomationErrors.StepNoCamera)

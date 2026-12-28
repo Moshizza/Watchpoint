@@ -14,13 +14,11 @@ namespace Watchpoint.Automations.Internal.Control;
 /// <param name="Refused">Those it may not use, or that are not there.</param>
 internal sealed record FoundCameras(IReadOnlyList<Device> Allowed, IReadOnlyList<DeviceId> Refused);
 
-/// <summary>Finds the cameras a step means and who is there to see them.</summary>
+/// <summary>Finds the cameras a step means.</summary>
 /// <param name="site">The devices.</param>
 /// <param name="rights">The rights.</param>
-/// <param name="sessions">Who is signed in.</param>
-/// <param name="groups">The members of the groups.</param>
 /// <param name="time">The clock.</param>
-internal sealed class CameraFinder(SiteTypes site, IRightsEvaluator rights, ISessionRegistry sessions, IUserGroupService groups, TimeProvider time)
+internal sealed class CameraFinder(SiteTypes site, IRightsEvaluator rights, TimeProvider time)
 {
     /// <summary>The permission to see a camera live.</summary>
     public static readonly PermissionCode Live = PermissionCode.FromTrusted("video.live");
@@ -68,7 +66,13 @@ internal sealed class CameraFinder(SiteTypes site, IRightsEvaluator rights, ISes
     /// <param name="identity">The identity.</param>
     /// <returns>Whether it may.</returns>
     public bool MayShow(UserId identity) => rights.HasPermission(identity, Show, time.GetUtcNow());
+}
 
+/// <summary>Who is signed in now. Apart from the cameras: a dry run gets only its numbers, because the sessions can also be ended by it.</summary>
+/// <param name="sessions">Who is signed in.</param>
+/// <param name="groups">The members of the groups.</param>
+internal sealed class SignedIn(ISessionRegistry sessions, IUserGroupService groups)
+{
     /// <summary>The sessions of the operation that belong to an audience now: who is signed in, not who looks.</summary>
     /// <param name="audience">The audience.</param>
     /// <returns>How many.</returns>

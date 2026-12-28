@@ -67,6 +67,7 @@ public static class AutomationsModule
         services.AddSingleton<IEngineSnapshotStore, EngineSnapshotStore>();
         services.AddSingleton<RunJournal>();
         services.AddSingleton<CameraFinder>();
+        services.AddSingleton<SignedIn>();
         services.AddSingleton<CameraSteps>();
         services.AddSingleton<ScreenPanels>();
         services.AddSingleton<AutomationEngine>();
