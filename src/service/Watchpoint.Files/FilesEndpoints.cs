@@ -209,7 +209,7 @@ public static class FilesEndpoints
 
     private static async Task<IResult> DownloadAsync(Guid id, HttpContext http, [FromServices] FileAccessControl access, [FromServices] FileUrlService urls,
         [FromServices] IFileStore store, [FromServices] IAuditSink audit, [FromServices] FilesMetrics metrics, [FromServices] DownloadAudit downloads, [FromServices] DownloadTickets tickets,
-        [FromServices] ISessionRegistry sessions, [FromServices] IUserDirectory users, [FromServices] IPermissionEvaluator evaluator, [FromServices] TimeProvider time, long? exp, Guid? u, string? disposition, string? kid, string? sig, string? ticket)
+        long? exp, Guid? u, string? disposition, string? kid, string? sig, string? ticket)
     {
         var ct = http.RequestAborted;
         if (id == Guid.Empty)
@@ -240,9 +240,8 @@ public static class FilesEndpoints
                 }
 
                 // The session and the right may have gone since the ticket was given, or since the cut.
-                var user = new DownloadUser(use.Grant.User, users, evaluator, time);
-                var session = await sessions.GetAsync(user.SessionId, ct).ConfigureAwait(false);
-                if (!user.IsAuthenticated || sessions.IsRevoked(user.SessionId) || !session.TryGetValue(out var found, out _) || found.RevokedAt is not null || found.ExpiresAt <= time.GetUtcNow())
+                var users = http.RequestServices.GetRequiredService<DownloadUsers>();
+                if (await users.FindAsync(use.Grant.User, ct).ConfigureAwait(false) is not { } user)
                 {
                     return HttpResults.Problem(Error.Forbidden(FileErrors.UrlExpired));
                 }

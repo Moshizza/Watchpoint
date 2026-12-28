@@ -70,6 +70,7 @@ public sealed class FileApiTests : IAsyncLifetime
         services.AddSingleton<FilesMetrics>();
         services.AddSingleton<DownloadAudit>();
         services.AddSingleton<DownloadTickets>();
+        services.AddSingleton<DownloadUsers>();
         services.AddSingleton<FileAccessControl>();
         services.AddSingleton<UrlSigner>();
         services.AddSingleton<FileUrlService>();
