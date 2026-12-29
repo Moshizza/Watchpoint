@@ -67,6 +67,12 @@ public sealed record Observation
     /// (IHO §10): it is recorded (<see cref="EventRecordBody.Replayed"/>) but raises no event-type alarm (ALM §5).
     /// </summary>
     public bool Replayed { get; init; }
+
+    /// <summary>
+    /// Gets whether this is the first state of a property or of the health of a device since its connection was made. There is one
+    /// of each at most, and who sends them has one batch under way at a time: they do not count for the quota (PIP §8).
+    /// </summary>
+    public bool FirstState { get; init; }
 }
 
 /// <summary>The health of a device or server as reported by a connection.</summary>

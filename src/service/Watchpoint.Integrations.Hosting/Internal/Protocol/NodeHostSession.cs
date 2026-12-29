@@ -404,7 +404,7 @@ internal sealed class NodeHostSession
                 ack.Counts.Add(new SinkCounts { InstanceId = instance.InstanceId, Accepted = counts.Accepted, Rejected = counts.Rejected, UnknownDevices = counts.UnknownDevices });
             }
 
-            // In a cluster a flush does not wait for a partition that has no owner now: its items are named apart too.
+            // A flush does not wait for first states, nor in a cluster for a partition that has no owner now: their items are named apart too.
             for (var i = 0; i < batch.Items.Count; i++)
             {
                 var item = batch.Items[i];
