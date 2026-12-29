@@ -223,6 +223,10 @@ stream or bucket has as many as there are servers for: 1 with one or two servers
 - A server that leaves never lowers them. A smaller setting does, at the next start.
 - With one copy, health says so (`cluster.copies`): if this server fails, the event log stops. That is also so for some seconds after the third server came, until
   the copies are complete: whoever stops the first server before health is good stops the event log until it is back. No answer is `Unknown`, not good.
+- **One count** (#838): every node counts in the background every 10 s (`IEventLogCopies`: for each stream and durable consumer the servers with a complete
+  copy, and the servers that answer). Health, `GET /api/v1/cluster` and the pages read it, so reading them asks the event log nothing and they cannot contradict
+  each other. A count that fails (log 1186 when unexpected), that lacks a stream or consumer whose server does not answer (not the files on their way, §10), or
+  that is older than 30 s is none: `Unknown`, and no node may be stopped.
 
 ### 4.5 The new node (T9.01b)
 
@@ -529,6 +533,15 @@ public interface IPlacementSource                                               
   Observations that arrive meanwhile wait for the next owner (PIP §8.1): none is lost or written twice (CLU-I-029).
   **Measured** with three servers on one machine, 40 runs, 24 partitions given away at once under load: a partition has no owner for 0.2 s in the middle and 0.9 s at most; the
   longest call of a sender that reports for all of them took 1.3 s.
+- **May it be stopped now** (#838): a drain says nothing about the event log, which stays on the server of the drained node. Each member of `GET /api/v1/cluster`
+  therefore carries `stop` (`safe`, `reason`), from the count of §4.4. It is a **warning**: the drain and its answer stay as they are, and nothing is refused.
+  Safe means that without this node's server every stream and durable consumer keeps a majority of its copies, and the servers keep theirs. The reasons:
+  `unknown` (nothing can be counted: no fresh count, a server nobody knows, routes written by hand), `oneServer`, `twoServers` (never safe: two servers have
+  one complete copy and form a majority only together), `noMajority` (another server does not answer), `copiesIncomplete` (wait). With `Nats:Mode` External the
+  log is not on the nodes, and every node is safe. A script waits for the state `drained` and `stop.safe`; the answer can be up to 10 s old, at most 30 s.
+  - **Two servers, when one is stopped** (measured, nats-server 2.15.2): without the server that has the log (the first node, as a rule) the event log stops for
+    both. Without the other one, the first goes on writing and reading what it has, but creates no consumer and manages nothing (no majority); when it restarts
+    meanwhile, its event log does not work until the other one is back.
 - **Rolling upgrade**: nodes of the same or of two neighbouring minor versions work side by side, for as long as it takes; health says so and names the nodes with
   their versions (`cluster.versions`, a warning). DEP drives: drain → upgrade → undrain per node, one minor version at a time.
   - **Join**: a node of another version than the same or a neighbouring minor one is refused (`cluster.version.incompatible`, `VersionCompatibility` in the kernel).
@@ -563,7 +576,7 @@ public interface IPlacementSource                                               
 
 | Method and path | Permission | Description |
 |---|---|---|
-| `GET /api/v1/cluster` | `admin.health.view` | Members, roles, states, quorum, leases summary |
+| `GET /api/v1/cluster` | `admin.health.view` | Members, roles, states, quorum, leases summary; per member whether it may be stopped (§10) |
 | `GET /api/v1/cluster/leases?prefix=` | `admin.health.view` | Lease owners and tokens |
 | `POST /api/v1/cluster/join-tokens` `{ stepUpToken, withoutWitness }` | `config.system.cluster` | Join token, shown once (§4.1) |
 | `POST /api/v1/cluster/join` `{ tokenId, payload, proof }` | anonymous, by the proof | A node joins (§4.1) |
@@ -579,7 +592,7 @@ T9.01 maps `GET /api/v1/cluster` (`ClusterDto`: `enabled`, `self`, `hasQuorum`, 
 counts per owner; a node without the cluster module answers `enabled: false`) and `GET /api/v1/cluster/leases`
 (page of `{ key, owner, token, acquiredAt, expiresAt }` from the watched cache). Without the
 module the endpoints that change something answer `cluster.disabled`. T9.03 adds to `ClusterDto` the `pins` (`connection`, `node`, `by`, `at`, `counts`) and to each member `drain`
-(`by`, `at`). Audited, each with severity Sensitive and only when something changed: `cluster.nodeDrained`, `cluster.nodeUndrained`, `cluster.connectionMoved`,
+(`by`, `at`); #838 adds to each member `stop` (`safe`, `reason`, §10). Audited, each with severity Sensitive and only when something changed: `cluster.nodeDrained`, `cluster.nodeUndrained`, `cluster.connectionMoved`,
 `cluster.connectionPinned`, `cluster.connectionUnpinned`. `PATCH /nodes/{id}` is not built: roles and name come from the node's own settings.
 
 | Key | Default |

@@ -7835,6 +7835,7 @@ export interface components {
             lastHeartbeat: string;
             load: components["schemas"]["NodeLoad"];
             drain: null | components["schemas"]["DrainDto"];
+            stop: components["schemas"]["NodeStop"];
         };
         /**
          * @description A translatable text produced by the system (events, notices): a translation key and arguments (spec K §8.1).
@@ -7962,6 +7963,10 @@ export interface components {
             outOfMajority: boolean;
             knowsSecrets: boolean;
             helpKey: string;
+        };
+        NodeStop: {
+            safe: boolean;
+            reason: null | string;
         };
         NoteAddedDto: {
             /** Format: uuid */

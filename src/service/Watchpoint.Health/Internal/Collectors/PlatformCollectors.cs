@@ -185,7 +185,7 @@ internal sealed class ClusterNodesCollector(IClusterHealthSource? source) : IHea
             new("cluster.witness", Category, Texts.Item("clusterWitness"), [], s.Servers == 2 ? HealthStatus.Warning : HealthStatus.Ok,
                 s.Servers == 2 ? Texts.Says("clusterNoWitness") : null, "health.cluster.witness"),
             new("cluster.copies", Category, Texts.Item("clusterCopies"), [],
-                s.Copies switch { null => HealthStatus.Unknown, 1 => HealthStatus.Warning, _ => HealthStatus.Ok }, s.Copies == 1 ? Texts.Says("clusterOneCopy") : null,
+                s.Copies switch { null => HealthStatus.Unknown, <= 1 => HealthStatus.Warning, _ => HealthStatus.Ok }, s.Copies <= 1 ? Texts.Says("clusterOneCopy") : null,
                 "health.cluster.copies"),
             new("cluster.versions", Category, Texts.Item("clusterVersions"), [], s.MixedVersions.Count > 0 ? HealthStatus.Warning : HealthStatus.Ok,
                 s.MixedVersions.Count > 0 ? Texts.Says("clusterVersions", ("nodes", string.Join(", ", s.MixedVersions))) : null, "health.cluster.versions"),

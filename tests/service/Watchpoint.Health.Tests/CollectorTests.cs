@@ -169,6 +169,7 @@ public sealed class CollectorTests
         var one = (await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(1, [], Copies: 1)))))["cluster.copies"];
         (await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(3, [])))))["cluster.versions"].Status.ShouldBe(HealthStatus.Ok);
         (one.Status, one.Message!.Key, one.Category).ShouldBe((HealthStatus.Warning, "health.messages.clusterOneCopy", HealthCategories.Security));
+        (await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(3, [], 0)))))["cluster.copies"].Status.ShouldBe(HealthStatus.Warning, "nobody has it all now");
         (await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(3, [], 3)))))["cluster.copies"].Status.ShouldBe(HealthStatus.Ok);
 
         // The event log does not answer: nobody knows, and it is no good news.

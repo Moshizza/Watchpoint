@@ -32948,7 +32948,8 @@
           "os",
           "lastHeartbeat",
           "load",
-          "drain"
+          "drain",
+          "stop"
         ],
         "type": "object",
         "properties": {
@@ -32996,6 +32997,9 @@
                 "$ref": "#/components/schemas/DrainDto"
               }
             ]
+          },
+          "stop": {
+            "$ref": "#/components/schemas/NodeStop"
           }
         }
       },
@@ -33415,6 +33419,24 @@
           },
           "helpKey": {
             "type": "string"
+          }
+        }
+      },
+      "NodeStop": {
+        "required": [
+          "safe",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "safe": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
