@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Shouldly;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Contracts;
@@ -633,6 +634,8 @@ public sealed class ConnectionRuntimeTests
 
         (await h.Manager.StopAsync(id, Ct)).IsSuccess.ShouldBeTrue();
         await h.WaitForAsync(id, ConnectionState.Disabled);
+        await h.SettledAsync();
+        h.Logs.Entries.ShouldAllBe(e => e.Level < LogLevel.Warning, "a stop during an import is not a fault");
         h.Registry.Reconciling = null;
         (await h.Manager.StartAsync(id, Ct)).IsSuccess.ShouldBeTrue();
         await h.WaitForAsync(id, ConnectionState.Connected, occurrence: 2);
