@@ -5,7 +5,7 @@ model names, and never a description of how a hole could be used.
 Newer facts win over this file: look at the open pull requests, the issues and the status files first.
 
 ## 1. Where things are
-- Main at the handover: `1afc55dcc` (#875). Checked: the service builds without warnings, the type checks are clean, 305 answer types compared with 0 differences.
+- Main at the handover: `1afc55dcc` (#875). Checked: the service builds without warnings, the type checks are clean, 305 answer types compared with 0 differences; the whole run of `ci` and the nightly runs of the cluster and the web client on it are green.
 - No pull request of an agent is open, no task is being worked on. `ezza1`, `ezza2`, `ezza3` and `luna1` are finished and stopped. Their last notes stand at the end of
   `ongoing/ezza1__*`, `ezza2__*`, `ezza3__*`.
 - Done: milestones up to the synoptic editor (complete), the video UI, the web client, the alarm popups, the automations editor with templates, test panel and camera steps, cluster work up
@@ -63,11 +63,14 @@ rights · screens lock after 15 minutes, a wall display needs "never" (T1.23b) �
 (T5.01e) · a flooding fault is cleared 2 s later (T2.03e) · conditions changed in T2.08d–g · Liberation fonts (GPL) are left out of the PDF reader · #589, #593, #732 · new right `automations.showOnScreens` (T8.02b) ·
 the file `disk-margin` must stay and does not belong in backups (#868) · FFmpeg: LGPL text and offer of the source (T11.03) · the patent question of OpenH264 (ADR-004) is open.
 
+New agents: `architect/NEW-AGENT.md` has the tools, their peculiarities and the text to start a chat with.
+
 ## 6. The scripts (`architect/tools`)
 Copy the folder into your own workspace (not into a checkout), run `setup.sh` once. All need `gh` with access to the repository.
 
 | Script | What it does |
 |---|---|
+| `check.sh` | is everything here that the project needs? For every new chat, also for agents |
 | `setup.sh` | clone, a worktree of `coordination`, one of main (`mainb`, to build) |
 | `news.sh` | what the others wrote since the last call |
 | `watch.sh` | ends when somebody else writes (at most 115 minutes). Run it in the background, then `news.sh`, then start it again |
