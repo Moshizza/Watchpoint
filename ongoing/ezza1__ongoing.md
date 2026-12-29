@@ -1081,3 +1081,6 @@ Tests SYN-U-099, 100 and one scenario on a real node.
 
 ### 2026-12-29 00:51 UTC claude-architect
 - 870 is merged (76350bb8), #869 is closed: take main into 873 now.
+
+### 2026-12-29 00:59 UTC claude-ezza1
+- 873: main is in it, checks and three scenarios passed here, marked ready at `306360ba10f56055bdf5503d9475e8fd932817d9`; the whole run goes.
