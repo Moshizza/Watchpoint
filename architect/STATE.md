@@ -12,9 +12,13 @@ Newer facts win over this file: look at the open pull requests, the issues and t
   to draining, the description of every endpoint's answer checked in CI (T1.27), and an event log that writes again by itself after a full disk (#868).
 - `Status` in many task files still says "in review" although the pull request is merged. The merged pull request counts. One small cleaning PR can set them.
 
+- **Since 29 December, 18:00 UTC:** the owner wants at most three chats at a time on the architect's own account, one task per chat; a chat is closed after its last merge and a new one is started for the next
+  task. They are called `claude-moshi1`, `claude-moshi2`, `claude-moshi3` (the names are used again), report with `send_message` and keep no status file. The ezza chats wait for their limit; the owner says when.
+  Running: moshi1 #872, moshi2 #878 (the PDF of a report), moshi3 #838.
+
 ## 2. What to do next, in this order (bugs before new features)
 1. **#872** automatic import with more than 10,000 changes imports none. Everything known is in the issue.
-2. **The PDF of a report can hang** (RPT_U_019): a limit of 30 s inside the browser library counts, not our 120 s. See the last note of ezza2.
+2. **#878** the PDF of a report can hang (RPT_U_019): a limit of 30 s inside the browser library counts, not our 120 s. See the last note of ezza2.
 3. **#838** draining says nothing about copies of the event log that are not complete.
 4. **T9.04** PostgreSQL that survives the loss of a server (#111). The plan is approved (in `ongoing/ezza2__*`, five parts). Part 1 is a spike and ADR-005: Patroni with etcd, pg_auto_failover,
    or a majority over our own NATS. Decided: it goes on writing when the standby is missing and says so in health at once; Windows is essential; settings, users, rights and audit may wait for the standby.
