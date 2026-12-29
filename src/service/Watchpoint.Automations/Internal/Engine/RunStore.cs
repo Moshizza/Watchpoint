@@ -35,8 +35,10 @@ internal sealed record RunPlace(RunState? Open, RunStart? Queued, RunStart? Aske
 /// <param name="Cancelled">The runs and starts somebody ended, until the engine did.</param>
 /// <param name="Keys">What the clients called their starts.</param>
 /// <param name="Format">The form of the snapshot.</param>
+/// <param name="Shown">What is shown on screens.</param>
 internal sealed record EngineSnapshot(int Generation, long Position, int? RequestGeneration, long Request, IReadOnlyList<RunState> Open, IReadOnlyList<RunStart> Queued,
-    IReadOnlyList<EndedRun> Ended, IReadOnlyList<RunStart>? Asked = null, IReadOnlyList<AutomationRunId>? Cancelled = null, IReadOnlyList<AskedKey>? Keys = null, int Format = 0)
+    IReadOnlyList<EndedRun> Ended, IReadOnlyList<RunStart>? Asked = null, IReadOnlyList<AutomationRunId>? Cancelled = null, IReadOnlyList<AskedKey>? Keys = null, int Format = 0,
+    IReadOnlyList<ScreensShownBody>? Shown = null)
 {
     /// <summary>The form of the snapshot this version writes and reads. Another one is not read: the runs come from the log then.</summary>
     public const int Present = 2;
@@ -65,6 +67,8 @@ internal sealed class RunStore
     private readonly Dictionary<string, AskedKey> _keys = new(StringComparer.Ordinal);
     private readonly Dictionary<AutomationRunId, EndedRun> _ended = [];
     private readonly Queue<EndedRun> _endings = new();
+
+    private readonly Dictionary<(AutomationRunId Run, int Number), ScreensShownBody> _shown = [];
 
     // The answers that counted, for whoever gave them.
     private readonly Dictionary<Guid, DateTimeOffset> _answers = [];
@@ -102,6 +106,31 @@ internal sealed class RunStore
 
     /// <summary>Raised after a run changed, outside of any lock.</summary>
     public event Action<AutomationRunId>? Changed;
+
+    /// <summary>Raised after a run showed something on screens, outside of any lock.</summary>
+    public event Action<AutomationRunId>? ScreensChanged;
+
+    /// <summary>What is shown on screens, and may be over since a moment.</summary>
+    /// <returns>What is shown.</returns>
+    public IReadOnlyList<ScreensShownBody> Shown()
+    {
+        lock (_gate)
+        {
+            return [.. _shown.Values];
+        }
+    }
+
+    /// <summary>What a step shows on screens.</summary>
+    /// <param name="run">The run.</param>
+    /// <param name="number">The number of the step.</param>
+    /// <returns>What it shows, or <see langword="null"/>.</returns>
+    public ScreensShownBody? ShownBy(AutomationRunId run, int number)
+    {
+        lock (_gate)
+        {
+            return _shown.GetValueOrDefault((run, number));
+        }
+    }
 
     /// <summary>The runs that have not ended, the oldest first.</summary>
     /// <returns>The runs.</returns>
@@ -259,6 +288,10 @@ internal sealed class RunStore
         if (changed is { } run)
         {
             Changed?.Invoke(run);
+            if (record.Envelope.Kind == AutomationRecords.ScreensShown)
+            {
+                ScreensChanged?.Invoke(run);
+            }
         }
     }
 
@@ -291,7 +324,8 @@ internal sealed class RunStore
     {
         lock (_gate)
         {
-            return new EngineSnapshot(_generation, _position, Request.Generation, Request.Sequence, [.. _open.Values], [.. _queued], [.. _ended.Values], [.. _asked], [.. _cancelled], [.. _keys.Values], EngineSnapshot.Present);
+            return new EngineSnapshot(_generation, _position, Request.Generation, Request.Sequence, [.. _open.Values], [.. _queued], [.. _ended.Values], [.. _asked], [.. _cancelled], [.. _keys.Values], EngineSnapshot.Present,
+                [.. _shown.Values]);
         }
     }
 
@@ -315,6 +349,11 @@ internal sealed class RunStore
             foreach (var key in snapshot.Keys ?? [])
             {
                 _keys[key.Key] = key;
+            }
+
+            foreach (var shown in snapshot.Shown ?? [])
+            {
+                _shown[(shown.Run, shown.Number)] = shown;
             }
 
             foreach (var ended in snapshot.Ended.OrderBy(e => e.At))
@@ -380,6 +419,8 @@ internal sealed class RunStore
                     Opens = body.Opens ?? new Dictionary<string, string>(),
                     Question = body.Question,
                 }, e);
+            case AutomationRecords.ScreensShown when record.BodyAs<ScreensShownBody>(registry) is var body:
+                return _open.TryGetValue(body.Run, out var shows) && shows.Strands.Values.Any(s => s.Current?.Number == body.Number) && _shown.TryAdd((body.Run, body.Number), body) ? body.Run : null;
             case AutomationRecords.CommandSent when record.BodyAs<CommandSentBody>(registry) is var body:
                 return Happened(body.Run, new RunEvent.CommandSent(body.Number, body.Command), e);
             case AutomationRecords.TaskAnswered when record.BodyAs<TaskAnsweredBody>(registry) is var body:
@@ -471,6 +512,11 @@ internal sealed class RunStore
         while (_endings.TryPeek(out var oldest) && oldest.At < now - Memory)
         {
             _ended.Remove(_endings.Dequeue().Run);
+        }
+
+        foreach (var over in _shown.Where(s => s.Value.Until < now).Select(s => s.Key).ToList())
+        {
+            _shown.Remove(over);
         }
 
         foreach (var old in _keys.Values.Where(k => k.At < now - Memory).ToList())

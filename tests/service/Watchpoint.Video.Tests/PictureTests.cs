@@ -119,6 +119,21 @@ public sealed class PictureTests
     }
 
     [Fact]
+    public async Task VID_U_141_The_pictures_of_an_automation_are_counted_and_name_their_run_also_those_of_an_alarm()
+    {
+        var run = AutomationRunId.New();
+        var robot = VideoHarness.Alice with { Run = run };
+        for (var i = 0; i < PictureService.Limit; i++)
+        {
+            (await _service.TakeAsync(VideoHarness.Camera, null, robot, i % 2 == 0 ? null : AlarmId.New(), Ct)).IsSuccess.ShouldBeTrue();
+        }
+
+        (await _service.TakeAsync(VideoHarness.Camera, null, robot, AlarmId.New(), Ct)).Error.Code.Value.ShouldBe(VideoErrors.SnapshotLimitReached);
+        _audit.Records.Count.ShouldBe(PictureService.Limit);
+        _audit.Records.ShouldAllBe(r => r.Details!.Value.GetProperty("run").GetString() == run.Value.ToString("D"));
+    }
+
+    [Fact]
     public async Task VID_U_097_Why_there_is_no_picture_is_told_and_nothing_is_stored()
     {
         _cameras.Provider.Refusal = VideoProviderErrors.UnsupportedError("snapshot");

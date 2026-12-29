@@ -212,7 +212,8 @@
         "commandId": null,
         "commandGroup": false,
         "succeeded": null,
-        "failed": null
+        "failed": null,
+        "pictures": []
       }
     ],
     "at": ["sure"]
@@ -263,7 +264,8 @@
         "commandId": null,
         "commandGroup": false,
         "succeeded": null,
-        "failed": null
+        "failed": null,
+        "pictures": []
       },
       {
         "number": 2,
@@ -275,7 +277,8 @@
         "commandId": "01a2bce9-4fd5-7d24-a1b1-07388b051963",
         "commandGroup": false,
         "succeeded": 1,
-        "failed": 0
+        "failed": 0,
+        "pictures": []
       },
       {
         "number": 3,
@@ -287,7 +290,8 @@
         "commandId": null,
         "commandGroup": false,
         "succeeded": null,
-        "failed": null
+        "failed": null,
+        "pictures": []
       },
       {
         "number": 4,
@@ -299,7 +303,8 @@
         "commandId": null,
         "commandGroup": false,
         "succeeded": null,
-        "failed": null
+        "failed": null,
+        "pictures": []
       }
     ],
     "at": []
@@ -388,5 +393,76 @@
       "deviceId": null,
       "alarmId": null
     }
-  ]
+  ],
+  "films": {
+    "run": {
+      "id": "01a2bf2a-dd3d-7f5a-859e-bf75c5e05610",
+      "automationId": "e8e63610-908b-4c3e-a40a-a9182b475e82",
+      "automationName": {
+        "default": "Film it",
+        "translations": {}
+      },
+      "version": 2,
+      "status": "succeeded",
+      "trigger": "manual",
+      "deviceId": null,
+      "alarmId": null,
+      "commandId": null,
+      "startedBy": "01a2bf2a-c2cc-7486-8d14-b1d786b35129",
+      "startedByName": "admin",
+      "requestedAt": "2026-12-29T00:19:47.133Z",
+      "startedAt": "2026-12-29T00:19:47.167Z",
+      "finishedAt": "2026-12-29T00:19:47.711Z",
+      "error": null,
+      "message": "2 pictures",
+      "messageLeftOut": false,
+      "step": "done",
+      "count": 1,
+      "cancelledBy": null,
+      "cancelledByName": null,
+      "heldAt": null,
+      "heldBy": null,
+      "heldByName": null,
+      "inMaintenance": false,
+      "callerRun": null
+    },
+    "steps": [
+      {
+        "number": 1,
+        "step": "shot",
+        "branch": null,
+        "error": null,
+        "startedAt": "2026-12-29T00:19:47.202Z",
+        "completedAt": "2026-12-29T00:19:47.688Z",
+        "commandId": null,
+        "commandGroup": false,
+        "succeeded": 2,
+        "failed": 0,
+        "pictures": [
+          {
+            "fileId": "01a2bf2a-df01-74fc-b7e1-2b3d6c420e2c",
+            "cameraId": "01a2bf2a-c8fb-753c-9c5b-0a38711d39e8"
+          },
+          {
+            "fileId": "01a2bf2a-df01-7ab3-8dc7-ffa4aeab612d",
+            "cameraId": "01a2bf2a-c8fb-71bf-a69c-0a7cab85250e"
+          }
+        ]
+      },
+      {
+        "number": 2,
+        "step": "showOnScreens",
+        "branch": null,
+        "error": null,
+        "startedAt": "2026-12-29T00:19:47.691Z",
+        "completedAt": "2026-12-29T00:19:47.707Z",
+        "commandId": null,
+        "commandGroup": false,
+        "succeeded": null,
+        "failed": null,
+        "pictures": []
+      }
+    ],
+    "at": []
+  }
 }

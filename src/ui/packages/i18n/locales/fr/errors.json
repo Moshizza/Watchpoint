@@ -1173,7 +1173,8 @@
     "target": {
       "empty": "Aucun équipement ne correspond à ce choix pour le moment.",
       "unlimited": "Choisissez au moins un équipement, un emplacement, un type, une catégorie ou une étiquette. Pour tout le site, choisissez l'emplacement le plus haut.",
-      "not_published": "Cet équipement n'est pas encore publié. Publiez-le d'abord, puis l'automatisation."
+      "not_published": "Cet équipement n'est pas encore publié. Publiez-le d'abord, puis l'automatisation.",
+      "not_camera": "Cet équipement n’est pas une caméra."
     },
     "identity": {
       "unusable": "{reason, select, not_script {L'automatisation ne peut agir que comme utilisateur de script, pas comme une personne.} reserved {Cet utilisateur appartient à Watchpoint. Choisissez un utilisateur de script à vous.} disabled {L'utilisateur de script de l'automatisation est désactivé ou n'est pas valide actuellement.} other {L'utilisateur de script de l'automatisation n'existe pas.}}",
@@ -1198,7 +1199,8 @@
       "effect_unknown": "On ne sait pas si cela a été fait : aucune réponse n'est arrivée à temps.",
       "text_empty": "Le texte est vide : ce que nomment ses variables n'a pas de valeur.",
       "not_answered": "Personne n'a répondu à temps, et aucune réponse n'est prévue pour ce cas.",
-      "nobody_notified": "Le message n'a atteint personne : aucun destinataire n'a de canal utilisable."
+      "nobody_notified": "Le message n'a atteint personne : aucun destinataire n'a de canal utilisable.",
+      "no_camera": "Aucune caméra n’est liée à cet équipement : il n’y a rien à afficher ni à photographier."
     },
     "task": {
       "over": "Cette question n'est plus ouverte : quelqu'un y a répondu, ou son délai est écoulé."
@@ -1233,6 +1235,12 @@
       "rate_limit": "L'automatisation a démarré plus souvent en une minute que sa limite ne le permet.",
       "site_limit": "Toutes les automatisations ensemble ont atteint la limite du site.",
       "loop": "Cette automatisation avait elle-même provoqué ce démarrage, directement ou par d'autres."
+    },
+    "alarm": {
+      "not_of_run": "Une image ne peut être jointe qu’à l’alarme qui a démarré l’automatisation ou à celle qu’une étape précédente a déclenchée."
+    },
+    "screen": {
+      "not_found": "Ceci n’est plus affiché, ou ne vous est pas destiné."
     }
   },
   "synoptics": {

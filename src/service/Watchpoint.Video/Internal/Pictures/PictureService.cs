@@ -45,7 +45,7 @@ internal sealed class PictureService(VideoRights rights, ICameras cameras, IConn
             return VideoProviderErrors.NoRecordingError();
         }
 
-        if (alarm is null && !TryCount(requester.User, camera))
+        if ((alarm is null || requester.Run is not null) && !TryCount(requester.User, camera))
         {
             return VideoErrors.SnapshotLimitReachedError(Limit);
         }
@@ -71,7 +71,7 @@ internal sealed class PictureService(VideoRights rights, ICameras cameras, IConn
             return error.Code.Value.StartsWith("files.", StringComparison.Ordinal) || error.Code.Value == VideoErrors.GatewayUnavailable ? error : cameras.Shown(camera, error);
         }
 
-        if (alarm is null)
+        if (alarm is null || requester.Run is not null)
         {
             // The timeline of the alarm says what its actions did.
             await WriteAsync("video.snapshotTaken", camera, requester, new() { ["file"] = id.Value.ToString("D"), ["at"] = (at ?? time.GetUtcNow()).ToString("o", CultureInfo.InvariantCulture), ["recorded"] = at is null ? "false" : "true" })
@@ -85,7 +85,8 @@ internal sealed class PictureService(VideoRights rights, ICameras cameras, IConn
     {
         ArgumentNullException.ThrowIfNull(requester);
         ArgumentNullException.ThrowIfNull(text);
-        if (alarm is not null && time.GetUtcNow() is var now && at > now)
+        var later = alarm is not null || requester.Run is not null;
+        if (later && time.GetUtcNow() is var now && at > now)
         {
             // The clock of a device, or of another node, is a little ahead.
             at = now;
@@ -123,7 +124,7 @@ internal sealed class PictureService(VideoRights rights, ICameras cameras, IConn
         }
 
         var marked = await found.Provider.CreateBookmarkAsync(found.Handle, at, duration, text.Trim(), ct).ConfigureAwait(false);
-        while (alarm is not null && !marked.IsSuccess && marked.Error.Code.Value == VideoProviderErrors.NoRecording && time.GetUtcNow() - at < _recorderDelay)
+        while (later && !marked.IsSuccess && marked.Error.Code.Value == VideoProviderErrors.NoRecording && time.GetUtcNow() - at < _recorderDelay)
         {
             // The recorder has not written the moment of the alarm yet.
             await Task.Delay(_askAgain, time, ct).ConfigureAwait(false);
@@ -185,6 +186,11 @@ internal sealed class PictureService(VideoRights rights, ICameras cameras, IConn
 
     private async Task WriteAsync(string action, DeviceId camera, VideoRequester requester, Dictionary<string, string> details)
     {
+        if (requester.Run is { } run)
+        {
+            details["run"] = run.Value.ToString("D");
+        }
+
         AuditClientKind? client = Enum.TryParse<AuditClientKind>(requester.Client?.ToString(), out var kind) ? kind : null;
         await audit.WriteAsync(new AuditRecord(new AuditAction(action), AuditOutcome.Success,
             AuditActor.User(requester.User.Value, names.NameOf(requester.User) ?? requester.User.Value.ToString("D"), client, requester.Workstation, requester.Address),

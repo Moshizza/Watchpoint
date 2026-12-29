@@ -93,12 +93,12 @@ something out.
 |---|---|
 | Triggers | `event` (event path + scope + payload filters), `property` (device/scope + property + condition, edge `becomesTrue`), `alarm` (transition raised/acknowledged/resolved/closed/escalated; rule, priority range, scope), `commandResult` (command, outcome), `schedule` (`when`: `cron`, `calendar` with `edge`, or `sun` with `event`, `offset`, `latitude`, `longitude`; §6), `manual` (with typed parameters; from synoptic button, alarm procedure, menu), `called` (by another automation or an alarm, typed `parameters`; §7.8), `webhook` (by another system, typed `parameters`; member `request`: the id of the sender; §6), `maintenance` (`changes`: started/ended; §6) |
 | Conditions | `if` (`condition`: an expression, branches `then`/`else`; the groups of the editor are written as one expression), `switch` (`value`: an expression; `cases` with `branch` and `equals`; else `default`) |
-| Actions | `command` (`target` `deviceId` or `selector`; await `accepted|completed|verified`; outputs `succeeded`/`failed`/`total` counts), `raiseAlarm` (`text`, `priority`, `deviceId`; output `alarm`), `updateAlarm` (`alarm`, `priority`, `comment`), `comment` (`alarm`, `text`), `closeAlarm` (`alarm`, `report`), `notify` (`recipients`, `channels`, `subject`, `text`, `priority`): §7.7, `showOnScreens` (synoptic, cameras, popup message → workstations/user groups), `setVirtual` (virtual device property, SCR), `startAutomation` (`automationId`, `parameters`, `await` `started|finished`, `timeout`; output `run`): §7.8, `callScript` (function, typed args, result into variable), `bookmark`, `snapshot`, `setVariable` (`variable`, `value`: an expression). `http` is left out for now (decision T8.01) |
+| Actions | `command` (`target` `deviceId` or `selector`; await `accepted|completed|verified`; outputs `succeeded`/`failed`/`total` counts), `raiseAlarm` (`text`, `priority`, `deviceId`; output `alarm`), `updateAlarm` (`alarm`, `priority`, `comment`), `comment` (`alarm`, `text`), `closeAlarm` (`alarm`, `report`), `notify` (`recipients`, `channels`, `subject`, `text`, `priority`): §7.7, `showOnScreens` (`cameras` or `camerasOf`, `text`, `to`, `duration`; output `reached`; a plan: #860), `snapshot` (`cameras` or `camerasOf`, `alarm`; outputs `taken`, `failed`), `bookmark` (`cameras` or `camerasOf`, `text`; outputs `marked`, `failed`): §7.9, `setVirtual` (virtual device property, SCR), `startAutomation` (`automationId`, `parameters`, `await` `started|finished`, `timeout`; output `run`): §7.8, `callScript` (function, typed args, result into variable), `setVariable` (`variable`, `value`: an expression). `http` is left out for now (decision T8.01) |
 | Flow | `end` (`status` succeeded/failed, `message`), `wait` (`duration`, shorter than `maxDuration`), `waitUntil` (`condition` + `timeout` → branches `met`/`timeout`), `repeat` (`count` ≤ 100, `body`), `parallel` (`branches`, `join` all/any), `try` (`body` → branches `done`/`failed`); what they do: §7.1b |
 | Operator | `askOperator` (audience users/groups/workstations; kind confirm/choose/text; text localized; timeout + default; outputs `answer`, `answered`, `answeredBy`): §7.4 |
 
 **What runs today.** The triggers `event`, `property`, `alarm`, `commandResult`, `schedule`, `maintenance`, `manual`, `called`, `webhook` and the steps `command`, `raiseAlarm`, `updateAlarm`, `comment`,
-`closeAlarm`, `notify`, `askOperator`, `startAutomation`, `if`, `switch`, `setVariable`, `wait`, `waitUntil`, `repeat`, `parallel`, `try`, `end` can be published. Every other one of the table is refused with `aut.block.not_available`, so that nobody publishes
+`closeAlarm`, `notify`, `askOperator`, `showOnScreens`, `snapshot`, `bookmark`, `startAutomation`, `if`, `switch`, `setVariable`, `wait`, `waitUntil`, `repeat`, `parallel`, `try`, `end` can be published. Every other one of the table is refused with `aut.block.not_available`, so that nobody publishes
 a flow of which a part would silently not run.
 
 Expressions (EXP) and placeholders `{{…}}` name the same things; a placeholder is a name, never an expression. A text that is nothing but
@@ -108,7 +108,7 @@ one placeholder keeps the type of its value.
 |---|---|
 | `trigger` | `time`; from a device `device`, `deviceName`, `type`, `location` (ids as text); `event`: `event`, `severity`, `payload.<field>`; `alarm`: `alarm`, `transition`, `rule`, `ruleKey`, `priority`; `commandResult`: `command`, `commandId`, `outcome`; `manual`: `user`, `parameters.<name>`; `called`: `caller` (key of the automation or alarm rule), `callerRun`, `alarm` (when an alarm started it), `parameters.<name>`; `webhook`: `request` (the id of the sender, else empty), `parameters.<name>`; `schedule`: `edge` (`start`/`end`) of a calendar, `time` is the planned time; `maintenance`: `change` (`started`/`ended`), `period`, `wholeSite` |
 | `vars` | The variables |
-| `steps.<id>` | `succeeded`, `failed`, `total` of a command step, `alarm` (id as text) of a `raiseAlarm` step, `answer`, `answered`, `answeredBy` of an `askOperator` step, that may have run **before** (not one of another branch) |
+| `steps.<id>` | `succeeded`, `failed`, `total` of a command step, `alarm` (id as text) of a `raiseAlarm` step, `answer`, `answered`, `answeredBy` of an `askOperator` step, the counts of a step with cameras (§7.9), that may have run **before** (not one of another branch) |
 | `device` | The device of the trigger as it is now, in expressions only; not with `manual`, `called`, `webhook`, `schedule`, `maintenance`. In the condition of a `property` trigger it is what is watched |
 
 `now`, `inSchedule("key")` and the functions of EXP §4.4 are there too. A member that does not exist is an error, not an empty value.
@@ -144,6 +144,7 @@ Every command is authorised again when it is sent (CMD §5). Publishing checks w
 | A command that needs a second person (`RequireFourEyes` on a device the target can reach, also through a placeholder) cannot be published: there is no approval step yet, and no way around it | `aut.command.approval_required` |
 | **What starts it** can be passed on by the flow, so the identity needs the right to see it: `operate.devices.view` on every device of the trigger's scope, and `alarms.view` for an alarm, with every priority the trigger lets through (`minPriority`, `maxPriority`); asked again at each start for the priority of the alarm. When only the priorities are the reason, the problem names those the identity sees (`aut.identity.priorities`, args `min`, `max`). Personal fields of an event are left out for an identity without `operate.personalData.view` | `aut.identity.missing_rights` at `/trigger` |
 | **Steps on alarms** (ALM §7.3): `alarms.view` for the place and the priority of an alarm it raises; for `closeAlarm` `alarms.close` and `alarms.acknowledge`; for a comment `alarms.comment`; for a priority `alarms.acknowledge` (more urgent) or `alarms.close` (less urgent). Checked on the device the step names, or on those of the trigger; every right is asked again when the step runs | `aut.identity.missing_rights`, a warning when only a run can tell |
+| **Steps with cameras** (§7.9): `video.live` on each camera for `snapshot` and `showOnScreens`, `video.playback` for `bookmark`; `automations.showOnScreens` for `showOnScreens`. Asked again when the step runs | `aut.identity.missing_rights`, a warning when only a run can tell which device it is; `aut.step.no_camera` (warning) when no camera is linked |
 | `safety` needs `commands.priority.critical` of the **identity**, at the publish and in every run. The publisher has it too, because they hold every right of the identity; the automation goes on when that person leaves | `aut.safety.not_allowed` |
 | **Step-up** (CFG §7.1): publishing needs a fresh proof when a step can send a command of critical risk, when the right of the identity asks for it, or with `safety`. A placeholder in an argument counts as its most dangerous value | `identity.stepup.required` |
 
@@ -255,6 +256,7 @@ the results of the commands too (`corr.automationRun`), whichever node runs the 
 | `automation.roundStarted { run, strand, round, first }` | a `repeat` begins once more |
 | `automation.runHeld { run, by? }` / `automation.runResumed { run, by? }` | no step begins until it is resumed (§7.5); without `by`: maintenance |
 | `automation.commandSent { run, number, command }` | the command service took it: command or group, number of devices |
+| `automation.screensShown { run, number, automation, text, cameras, to, at, until, reached }` | something is shown on screens (§7.9) |
 | `automation.stepCompleted { run, number, step, next, branch, error, vars, results, strand?, stopped?, cause? }` | the step is done; `stopped`: the steps in the flows it held that end with it, `cause`: the one of them that failed |
 | `automation.runFinished { run, status, error, message, step }` | `succeeded`, `failed`, `cancelled`, `timedOut` |
 | `automation.requestsRead { request, generation }` | how far the requests were read, every 5 min when no start says it |
@@ -432,6 +434,29 @@ The steps go through `IAutomationEffects` (the host connects it to ALM and NOT) 
   id of the run (ALM §14). The step of a procedure is a start by hand of a `manual` one (ALM §12).
 - An engine that takes a step over after 15 min and finds no run of it does not start one: the outcome is unknown.
 
+### 7.9 Cameras (T8.02b)
+
+`showOnScreens`, `snapshot` and `bookmark` work on 1 to 4 cameras: named (`cameras`), or those linked to a device (`camerasOf`, `cameraViews` of REG; the first 4 by name, as
+they are when the step runs). A device without one fails the step (`aut.step.no_camera`). The rights are those of the identity **now**.
+
+- **Each camera by itself**: one that fails, or that the identity may not use, does not hold up the others. The step then fails with the first reason, and its counts say how many
+  worked, also after `onFailure: continue`. All are asked at the same time, 30 s at most (`aut.step.timed_out`).
+- **Not again**: a picture or a bookmark has no id by which a second request could be known. An engine that takes over such a step does not repeat it (`aut.step.outcome_unknown`).
+- **`snapshot`** takes the picture of now (VID §10). It is listed at the step of the run, for whoever may see the run **and** has `video.live` for that camera now; the file asks the
+  same again. It is kept as one that a person takes (`Video:SnapshotRetention`), and counts for the same limit, by identity and camera. With `alarm` it belongs to that alarm and
+  goes with it. Only an alarm the run itself knows: `{{trigger.alarm}}` of a start by an alarm or an alarm rule, or `{{steps.<id>.alarm}}` of a `raiseAlarm` step; every other one is refused
+  (`aut.alarm.not_of_run`). When a run **ends** because the step failed in part, the pictures it took are in the audit, not at the run.
+- **`bookmark`** marks the time at which the step began.
+- **`showOnScreens`** shows live pictures beside the work of people for `duration` (10 s to 1 h, 5 min without one). `to` has users, groups and workstations; a workstation counts only
+  when the session has proven it (IDN §6.2). It is one record of the log (`automation.screensShown`), so every node knows it, a second engine writes no second one, and nothing is shown twice.
+  - `reached` counts the open sessions of the operation side it is for when it is sent: who was signed in, **not who looked**. Nobody there is no failure.
+  - Each person gets only the cameras they may see live now, and of the others how many there are, without a name.
+  - A later one of the same automation takes the place of its own. It goes when `duration` is over or the right ends.
+  - A text without a camera is fine when the device has none; neither text nor camera is `aut.step.no_camera`.
+  - Announced by the topic `popups` (API §8.5): `kind` `automation`, `id` the automation, `occasion` `{run}/{number of the step}`, with which the page reads
+    `GET /automation-screens/{run}/{number}`. The panel on the screens comes with the second part of T8.02b; until then nothing is shown.
+- **Dry run**: which cameras, which of them the identity may not use, and how many are signed in now. No picture is taken.
+
 ## 8. Dry run (T8.01)
 
 `POST /api/v1/automations/{id}/test { document?, trigger? | sampleRecordId?, steps? }` goes through a document that need not be published, or else the published automation, and says what
@@ -502,7 +527,7 @@ it would do.
 
 Still to come:
 
-- Templates: showing cameras (`showOnScreens`) and a snapshot come with T8.02b, into the fire and the forced-door template.
+- The panel on the screens (§7.9), and showing cameras and a snapshot in the fire and the forced-door template: second part of T8.02b.
 - The identity picker with a summary of the rights of the script user.
 
 ### 9.1 Templates (T8.02, part 6)
@@ -537,7 +562,7 @@ Operation side *Automations*, in the desktop and in the web client (`/automation
 - **Start by hand** (`automations.run`): the `manual` automations the caller may start, with a field for each parameter. What is not set is not sent.
   One opened form is one start, however often it is pressed (§6).
 - **Runs** (`automations.view`): the runs and the starts that did not run, the newest first, by automation, status and time. A run has its steps with
-  how each ended, the way it took and how many devices did it, and links to the device, the alarm and the run that started it. Variables are not
+  how each ended, the way it took and how many devices did it, and links to the device, the alarm and the run that started it. The pictures of a step are listed and opened there (§7.9). Variables are not
   shown: they can hold what a request sent, and the history leaves them out for that reason (§7.6).
 - **Pause, go on, end** (`automations.control`) in the run; an end is asked about first.
 
@@ -545,7 +570,7 @@ The page follows two live topics (API §8.5): `automationRuns` says how the open
 second; `automationTasks` says that a question came or went. How a run ended is only in its row, so the lists are read again after a change.
 
 Permissions added to RGT: `automations.view` (Locations), `automations.run` (Locations),
-`automations.control` (Locations), `automations.answer` (None),
+`automations.control` (Locations), `automations.answer` (None), `automations.showOnScreens` (None; for the identity of an automation, §7.9),
 `config.automations.view/edit` (Locations; as for alarm rules, changing an automation needs them for the whole site).
 
 The right on an automation is that on its whole `location`; for one without a place, or a run whose automation is gone, on the whole site. A right on
@@ -573,6 +598,7 @@ Health (HLT §5): `configuration.automations` is an error when an automation tha
 | `POST /api/v1/automation-runs/{runId}/cancel` | `automations.control` | §7.6 |
 | `POST /api/v1/automation-runs/{runId}/pause|resume` | `automations.control` | §7.5 |
 | `GET /api/v1/automation-tasks` / `POST /api/v1/automation-tasks/{runId}/{number}/answer` | `automations.answer` | The open questions for the caller; the answer (§7.4) |
+| `GET /api/v1/automation-screens/{runId}/{number}` | signed in; only what is shown to the caller | What an automation shows them now: text, the cameras they may see, how many others (§7.9). Else `aut.screen.not_found` |
 | `POST /api/v1/automations/{id}/hook-secret` | `config.automations.edit` + `automations.run` + proof | Makes the secret of a webhook: `path`, `secret` (§6) |
 | `POST /api/v1/automations/hooks/{id}` | signature | Webhook trigger (§6) |
 | `GET /api/v1/automation-templates` | `config.automations.edit` | Templates |
@@ -582,7 +608,7 @@ Live topic `automationRuns` (filter automation ids/status) and `automationTasks`
 Problems of a document (§5): `aut.key.duplicate`, `aut.block.not_available`, `aut.trigger.event_unknown`,
 `aut.trigger.scope_empty`, `aut.target.unlimited`, `aut.trigger.no_property`, `aut.trigger.never`, `aut.call.not_called`, `aut.call.disabled`, `aut.call.circle`, `aut.call.too_deep`, `aut.call.breaks_caller`, `aut.call.breaks_alarms`, `aut.call.parameters`, `aut.call.failed`, `aut.flow.empty`, `aut.flow.too_deep`, `aut.flow.start_unclear`, `aut.flow.cycle`, `aut.flow.step_unknown`, `aut.flow.branch_twice`,
 `aut.flow.branch_unknown`, `aut.expression.invalid`, `aut.expression.type`, `aut.placeholder.unknown`, `aut.calendar.unknown`,
-`aut.variable.unknown`, `aut.command.unsupported`, `aut.command.approval_required`, `aut.target.empty`, `aut.target.not_published`,
+`aut.variable.unknown`, `aut.command.unsupported`, `aut.command.approval_required`, `aut.target.empty`, `aut.target.not_published`, `aut.target.not_camera`, `aut.alarm.not_of_run`, `aut.step.no_camera`,
 `aut.identity.unusable`, `aut.identity.missing_rights`, `aut.identity.rights_by_calendar`, `aut.identity.priorities`, `aut.identity.not_delegable`,
 `aut.safety.not_allowed`.
 
@@ -590,7 +616,7 @@ Reasons of runs and starts: §7.1, §7.2; `aut.run.internal` for an error of the
 
 Errors: `aut.automation.not_found`, `aut.start.not_manual`, `aut.start.disabled`, `aut.start.cannot_run`, `aut.run.not_found`, `aut.run.not_running`,
 `aut.task.not_found`, `aut.task.already_answered`, `aut.task.not_in_audience`,
-`aut.step.outcome_unknown`, `aut.step.timed_out`, `aut.step.command_failed`, `aut.step.target_invalid`, `aut.step.value_unknown`, `aut.step.effect_unknown`, `aut.step.text_empty`, `aut.step.nobody_notified`, `aut.step.not_answered`, `aut.task.over`, `aut.flow.failed`, `aut.limits.exceeded`, `aut.hook.not_webhook`, `aut.test.too_long`.
+`aut.step.outcome_unknown`, `aut.step.timed_out`, `aut.step.command_failed`, `aut.step.target_invalid`, `aut.step.value_unknown`, `aut.step.effect_unknown`, `aut.step.text_empty`, `aut.step.nobody_notified`, `aut.step.not_answered`, `aut.step.no_camera`, `aut.screen.not_found`, `aut.task.over`, `aut.flow.failed`, `aut.limits.exceeded`, `aut.hook.not_webhook`, `aut.test.too_long`.
 
 | EventId | Level | Message |
 |---|---|---|

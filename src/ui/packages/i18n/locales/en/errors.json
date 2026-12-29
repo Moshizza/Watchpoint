@@ -1173,7 +1173,8 @@
     "target": {
       "empty": "No device matches this choice at the moment.",
       "unlimited": "Choose at least one device, place, type, category or tag. For the whole site, choose its top place.",
-      "not_published": "This device is not published yet. Publish it first, then the automation."
+      "not_published": "This device is not published yet. Publish it first, then the automation.",
+      "not_camera": "This device is not a camera."
     },
     "identity": {
       "unusable": "{reason, select, not_script {The automation can only act as a script user, not as a person.} reserved {This user belongs to Watchpoint itself. Choose a script user of your own.} disabled {The script user of the automation is disabled or not valid now.} other {The script user of the automation does not exist.}}",
@@ -1198,7 +1199,8 @@
       "effect_unknown": "It is not known whether this was done: no answer came in time.",
       "text_empty": "The text came out empty: what its placeholders name has no value.",
       "not_answered": "Nobody answered in time, and no answer is set for that case.",
-      "nobody_notified": "The message reached nobody: no recipient has a channel that can be used."
+      "nobody_notified": "The message reached nobody: no recipient has a channel that can be used.",
+      "no_camera": "No camera is linked to this device, so there is nothing to show or to take a picture with."
     },
     "task": {
       "over": "This question is no longer open: somebody has answered it, or its time is over."
@@ -1233,6 +1235,12 @@
       "rate_limit": "The automation started more often within a minute than its limit allows.",
       "site_limit": "All automations together reached the limit of the site.",
       "loop": "This automation had led to this start itself, directly or through others."
+    },
+    "alarm": {
+      "not_of_run": "A picture can be put only at the alarm that started the automation, or at one that a step before raised."
+    },
+    "screen": {
+      "not_found": "This is no longer shown, or it is not for you."
     }
   },
   "synoptics": {

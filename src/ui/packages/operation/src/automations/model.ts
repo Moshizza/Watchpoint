@@ -67,6 +67,8 @@ export interface RunStep {
   readonly commandId: string | null;
   readonly succeeded: number | null;
   readonly failed: number | null;
+  /** The pictures it took, of the cameras the person may see. */
+  readonly pictures: readonly { readonly fileId: string; readonly cameraId: string }[];
 }
 
 /** `GET /automation-runs/{id}`. */

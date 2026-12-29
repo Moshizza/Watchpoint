@@ -210,6 +210,22 @@ internal sealed class FakeEffects : IAutomationEffects
 
     public Task<Result> SendAsync(MessageToSend message, CancellationToken ct) => Task.FromResult(Do(message.Id, message) is { } error ? Result.Failure(error) : Result.Success());
 
+    /// <summary>Gets or sets a value indicating whether a camera never answers.</summary>
+    public bool Hangs { get; set; }
+
+    public async Task<Result<FileId>> TakePictureAsync(PictureToTake picture, CancellationToken ct)
+    {
+        var refusal = Do(Guid.NewGuid(), picture);
+        if (Hangs)
+        {
+            await new TaskCompletionSource().Task.WaitAsync(ct);
+        }
+
+        return refusal is { } error ? Result.Failure<FileId>(error) : FileId.New();
+    }
+
+    public Task<Result> SetBookmarkAsync(BookmarkToSet bookmark, CancellationToken ct) => Task.FromResult(Do(Guid.NewGuid(), bookmark) is { } error ? Result.Failure(error) : Result.Success());
+
     private Error? Do(Guid id, object what)
     {
         lock (_done)
@@ -228,6 +244,30 @@ internal sealed class FakeEffects : IAutomationEffects
             return LosesAnswers ? PipelineErrors.OperationNotConfirmed() : null;
         }
     }
+}
+
+/// <summary>Who is signed in.</summary>
+internal sealed class FakeSessions : ISessionRegistry
+{
+    public List<Session> Open { get; } = [];
+
+    /// <summary>Somebody signs in.</summary>
+    public void SignIn(UserId user, Guid? workstation = null, SessionSide side = SessionSide.Operation) => Open.Add(new Session(SessionId.New(), user, ClientKind.Desktop, "client",
+        workstation?.ToString("D"), null, null, null, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, DateTimeOffset.MaxValue, null, null, workstation is not null, side));
+
+    public IReadOnlyList<Session> ListActive(SessionQuery query) => [.. Open];
+
+    public Task<Result<Session>> GetAsync(SessionId id, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<Result> RevokeAsync(SessionId id, string reason, UserId? actor, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<int> RevokeAllAsync(UserId user, string reason, UserId? actor, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<int> RevokeWhereAsync(Func<Session, bool> predicate, string reason, CancellationToken ct) => throw new NotSupportedException();
+
+    public bool IsRevoked(SessionId id) => false;
+
+    public void Touch(SessionId id) => throw new NotSupportedException();
 }
 
 /// <summary>User groups that exist for their members only.</summary>
@@ -448,9 +488,10 @@ internal sealed class EngineNode : IAutomationReports, IAsyncDisposable
         _catalog = new AutomationCatalog(h.Store, h.Compiler, _loggers.CreateLogger<AutomationCatalog>());
         Journal = new RunJournal(Store, log.Writer, log.Reader, log.Records, log.Identity, site.Snapshots, _time, _loggers.CreateLogger<RunJournal>());
         _engine = new AutomationEngine(Store, Journal, _catalog, h.Store, h.Identities, () => h.Commands, log.Consumers, log.Reader, log.Records, log.Identity, h.Calendars, new SiteZone(h.Registry), h.Devices,
-            options ?? new AutomationsOptions(), site.Maintenance, _metrics, this, () => site.Effects, _time, _loggers.CreateLogger<AutomationEngine>());
+            options ?? new AutomationsOptions(), site.Maintenance, _metrics, this, () => site.Effects, new CameraSteps(site.Cameras, site.SignedIn, () => site.Effects, Store, Journal, _time), _time, _loggers.CreateLogger<AutomationEngine>());
         _history = new RunHistoryWriter(site.History, Store, _catalog, log.Consumers, log.Identity, log.Records, options ?? new AutomationsOptions(), _time, _loggers.CreateLogger<RunHistoryWriter>());
         Control = new AutomationControl(_catalog, Store, Journal, site.History, h.Identities, site.Proofs, h.Rights, new FakeNames(h.Users), _time, site.Audit);
+        Panels = new ScreenPanels(Store, site.Cameras, site.Groups, _time);
         Questions = new OperatorQuestions(Store, Journal, Control, h.Rights, site.Groups, new FakeNames(h.Users), _time);
     }
 
@@ -473,14 +514,16 @@ internal sealed class EngineNode : IAutomationReports, IAsyncDisposable
     public DryRuns DryRuns(EngineSite site)
     {
         var h = site.Harness;
-        return new(_catalog, h.Compiler, h.Identities, h.Site, h.Calendars, Control, new FakeNames(h.Users),
-            new DryRun(h.Site, h.Devices, new SiteZone(h.Registry), h.Calendars, h.Rights, h.Expressions, _time), _time);
+        return new(_catalog, h.Compiler, h.Identities, h.Site, h.Calendars, Control, new FakeNames(h.Users), site.SignedIn,
+            new DryRun(h.Site, h.Devices, new SiteZone(h.Registry), h.Calendars, h.Rights, h.Expressions, site.Cameras, _time), _time);
     }
 
     /// <summary>What open screens follow on this node.</summary>
     public RunsTopic RunsTopic() => new(Store, _catalog, Control);
 
     public TasksTopic TasksTopic() => new(Store, Questions);
+
+    public ScreenPopups ScreenPopups() => new(Store, Panels, _time);
 
     /// <summary>The starts for other modules, on this node.</summary>
     public AutomationStarts Starts(EngineSite site) => new(_catalog, Store, Journal, site.Harness.Identities);
@@ -500,6 +543,8 @@ internal sealed class EngineNode : IAutomationReports, IAsyncDisposable
     public AutomationControl Control { get; }
 
     public OperatorQuestions Questions { get; }
+
+    public ScreenPanels Panels { get; }
 
     public Task TidyAsync() => _history.TidyAsync(Harness.Ct);
 
@@ -593,6 +638,8 @@ internal sealed class EngineSite : IDisposable
     {
         Log = new FakeLog(Harness.Time);
         _codec = new CommandRecordCodec(Harness.Records);
+        Cameras = new CameraFinder(Harness.Site, Harness.Rights, Harness.Time);
+        SignedIn = new SignedIn(Sessions, Groups);
         Harness.Commands.OnRequest = r => Task.FromResult(Take(r));
     }
 
@@ -615,6 +662,13 @@ internal sealed class EngineSite : IDisposable
     public FakeEffects Effects { get; } = new();
 
     public FakeGroups Groups { get; } = new();
+
+    public FakeSessions Sessions { get; } = new();
+
+    public CameraFinder Cameras { get; }
+
+    /// <summary>Who is signed in.</summary>
+    public SignedIn SignedIn { get; }
 
     /// <summary>Gets or sets what the devices do with a command; <see langword="null"/>: they do not answer.</summary>
     public string? Answer { get; set; } = CommandRecordKinds.Succeeded;

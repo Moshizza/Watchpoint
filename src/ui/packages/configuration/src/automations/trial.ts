@@ -17,6 +17,8 @@ export interface TestEffect {
   automationId?: string | null;
   subject?: string | null;
   text?: string | null;
+  /** How long something is shown. */
+  seconds?: number | null;
 }
 export interface TestStep {
   number: number;
@@ -197,6 +199,9 @@ export function choicesAt(step: StepNode): string[] {
     case 'comment':
     case 'closeAlarm':
     case 'notify':
+    case 'snapshot':
+    case 'bookmark':
+    case 'showOnScreens':
       return ['failed'];
     case 'waitUntil':
       return ['met', 'timedOut'];

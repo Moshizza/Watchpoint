@@ -57,6 +57,12 @@ public static class AutomationErrors
     /// <summary>No device of the target has the command (argument <c>command</c>).</summary>
     public const string CommandUnsupported = "aut.command.unsupported";
 
+    /// <summary>A step names a device that is no camera (argument <c>id</c>).</summary>
+    public const string TargetNotCamera = "aut.target.not_camera";
+
+    /// <summary>A step names an alarm that the run does not know from its trigger or from a step before.</summary>
+    public const string AlarmNotOfRun = "aut.alarm.not_of_run";
+
     /// <summary>The target selects no device now: a warning.</summary>
     public const string TargetEmpty = "aut.target.empty";
 
@@ -113,6 +119,12 @@ public static class AutomationErrors
 
     /// <summary>The text of a step came out empty.</summary>
     public const string StepTextEmpty = "aut.step.text_empty";
+
+    /// <summary>An automation shows nothing there any more, or not to whoever asks.</summary>
+    public const string ScreenNotFound = "aut.screen.not_found";
+
+    /// <summary>No camera is linked to the device of a step.</summary>
+    public const string StepNoCamera = "aut.step.no_camera";
 
     /// <summary>No recipient of a message can be reached.</summary>
     public const string StepNobodyNotified = "aut.step.nobody_notified";

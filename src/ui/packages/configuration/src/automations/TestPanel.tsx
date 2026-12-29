@@ -31,11 +31,11 @@ import {
 } from './trial.ts';
 
 const days = 7;
-const between = (from: string, to: string) => {
-  const seconds = Math.round((Date.parse(to) - Date.parse(from)) / 1000);
+const lasting = (seconds: number) => {
   const [d, h, m] = [Math.floor(seconds / 86_400), Math.floor(seconds / 3600) % 24, Math.floor(seconds / 60) % 60];
   return `P${String(d)}DT${String(h)}H${String(m)}M${String(seconds % 60)}S`;
 };
+const between = (from: string, to: string) => lasting(Math.round((Date.parse(to) - Date.parse(from)) / 1000));
 
 /** The most events of the past offered to start with. */
 const mostOffered = 50;
@@ -139,16 +139,18 @@ function useEffectText() {
   const t = useT('app');
   const text = useExpressionText();
   const nameText = useNameText();
+  const { culture } = useCulture();
   const { list } = useListedAutomations();
   return (effect: TestEffect): string => {
+    const devices = effect.devices ?? [];
+    const names = (refuses: boolean) =>
+      devices
+        .filter((device) => device.refuses === refuses)
+        .map((device) => device.name ?? device.id)
+        .join(', ');
+    const refused = (effect.refusedCount ?? 0) > 0 ? { count: effect.refusedCount, devices: names(true) } : undefined;
     switch (effect.kind) {
       case 'command': {
-        const devices = effect.devices ?? [];
-        const names = (refuses: boolean) =>
-          devices
-            .filter((device) => device.refuses === refuses)
-            .map((device) => device.name ?? device.id)
-            .join(', ');
         const given = Object.entries(effect.arguments ?? {}).map(
           ([name, value]) => `${name}: ${JSON.stringify(value)}`,
         );
@@ -158,11 +160,22 @@ function useEffectText() {
             count: effect.deviceCount ?? 0,
             devices: names(false),
           }),
-          ...((effect.refusedCount ?? 0) > 0
-            ? [t('config.automations.test.effects.refused', { count: effect.refusedCount, devices: names(true) })]
-            : []),
+          ...(refused === undefined ? [] : [t('config.automations.test.effects.refused', refused)]),
         ].join(' ');
       }
+      case 'snapshot':
+      case 'bookmark':
+      case 'showOnScreens':
+        return [
+          t(`config.automations.test.effects.${effect.kind}`, {
+            count: effect.deviceCount ?? 0,
+            devices: names(false),
+            text: effect.text ?? '',
+            hasText: (effect.text ?? '') === '' ? 'no' : 'yes',
+            after: formatDuration(lasting(effect.seconds ?? 0), culture),
+          }),
+          ...(refused === undefined ? [] : [t('config.automations.test.effects.camerasRefused', refused)]),
+        ].join(' ');
       case 'startAutomation': {
         const found = list.find((one) => one.id === effect.automationId);
         const name = found === undefined ? effect.automationId : nameText(found.document['name'] as LocalizedName);

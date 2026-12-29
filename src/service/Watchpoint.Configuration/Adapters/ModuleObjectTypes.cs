@@ -135,7 +135,8 @@ public static class ModuleObjectTypes
                 .. Steps().SelectMany(s => (ReferenceRule[])[new(s + "/target/deviceId", "registry.device"), .. Selector(s + "/target/selector"),
                     new(s + "/deviceId", "registry.device"), new(s + "/automationId", "automations.automation"), new(s + "/recipients/users", "identity.user"), new(s + "/recipients/groups", "rights.userGroup"),
                     new(s + "/recipients/contacts", "notifications.contact"), new(s + "/recipients/rosters", "notifications.roster"),
-                    new(s + "/audience/users", "identity.user"), new(s + "/audience/groups", "rights.userGroup")]),
+                    new(s + "/audience/users", "identity.user"), new(s + "/audience/groups", "rights.userGroup"),
+                    new(s + "/cameras", "registry.device"), new(s + "/camerasOf", "registry.device"), new(s + "/to/users", "identity.user"), new(s + "/to/groups", "rights.userGroup")]),
             ])
         { SupportsSoftLock = true, MatchKey = "/key" },
     ];

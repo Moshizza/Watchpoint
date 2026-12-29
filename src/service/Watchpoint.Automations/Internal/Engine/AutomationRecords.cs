@@ -117,6 +117,19 @@ internal sealed record RunResumedBody(AutomationRunId Run, UserId? By);
 /// <param name="Command">The command or group.</param>
 internal sealed record CommandSentBody(AutomationRunId Run, int Number, SentCommand Command);
 
+/// <summary>Body of <c>automation.screensShown</c>: a step shows cameras to people. The first one of a step counts.</summary>
+/// <param name="Run">The run.</param>
+/// <param name="Number">The number of the step.</param>
+/// <param name="Automation">The automation.</param>
+/// <param name="Text">What stands with them.</param>
+/// <param name="Cameras">The cameras the identity may see.</param>
+/// <param name="To">Who sees them.</param>
+/// <param name="At">Since when.</param>
+/// <param name="Until">Until when.</param>
+/// <param name="Reached">How many sessions of theirs were open.</param>
+internal sealed record ScreensShownBody(AutomationRunId Run, int Number, AutomationId Automation, string Text, IReadOnlyList<DeviceId> Cameras, QuestionAudience To, DateTimeOffset At,
+    DateTimeOffset Until, int Reached);
+
 /// <summary>Body of <c>automation.stepCompleted</c>.</summary>
 /// <param name="Run">The run.</param>
 /// <param name="Number">The number of the step.</param>
@@ -164,6 +177,9 @@ internal static class AutomationRecords
     /// <summary>A start does not run.</summary>
     public const string StartSkipped = "automation.startSkipped";
 
+    /// <summary>A step shows cameras to people.</summary>
+    public const string ScreensShown = "automation.screensShown";
+
     /// <summary>A step is about to have an effect.</summary>
     public const string StepStarted = "automation.stepStarted";
 
@@ -210,6 +226,7 @@ internal static class AutomationRecords
         registry.Register(RunHeld, 1, Info<RunHeldBody>());
         registry.Register(RunResumed, 1, Info<RunResumedBody>());
         registry.Register(CommandSent, 1, Info<CommandSentBody>());
+        registry.Register(ScreensShown, 1, Info<ScreensShownBody>());
         registry.Register(StepCompleted, 1, Info<StepCompletedBody>());
         registry.Register(RunFinished, 1, Info<RunFinishedBody>());
         registry.Register(RequestsRead, 1, Info<RequestsReadBody>());
@@ -267,6 +284,7 @@ internal static class AutomationRecords
 [JsonSerializable(typeof(RunHeldBody))]
 [JsonSerializable(typeof(RunResumedBody))]
 [JsonSerializable(typeof(CommandSentBody))]
+[JsonSerializable(typeof(ScreensShownBody))]
 [JsonSerializable(typeof(StepCompletedBody))]
 [JsonSerializable(typeof(RunFinishedBody))]
 [JsonSerializable(typeof(RequestsReadBody))]

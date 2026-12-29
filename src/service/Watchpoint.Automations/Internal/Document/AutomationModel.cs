@@ -364,6 +364,59 @@ internal abstract record Step(string Id, string Path)
         public override IReadOnlyList<(string Field, TextTemplate? Text, bool IsId)> Texts => [("subject", Subject, false), ("text", Text, false)];
     }
 
+    /// <summary>Does something with cameras (spec AUT §7.9).</summary>
+    /// <param name="Id">The step.</param>
+    /// <param name="Path">Its place.</param>
+    /// <param name="Cameras">The cameras.</param>
+    /// <param name="ContinueOnFailure">Whether the flow goes on when it fails.</param>
+    internal abstract record OnCameras(string Id, string Path, CameraChoice Cameras, bool? ContinueOnFailure) : Effect(Id, Path, ContinueOnFailure)
+    {
+        /// <summary>The most cameras of a step.</summary>
+        public const int MaxCameras = 4;
+
+        /// <summary>Gets the text of <c>camerasOf</c>.</summary>
+        protected (string Field, TextTemplate? Text, bool IsId) Linked => ("camerasOf", (Cameras as CameraChoice.LinkedTo)?.Device, true);
+    }
+
+    /// <summary>Takes a picture of each camera.</summary>
+    /// <param name="Id">The step.</param>
+    /// <param name="Path">Its place.</param>
+    /// <param name="Cameras">The cameras.</param>
+    /// <param name="Alarm">The alarm the pictures belong to: one the run knows; <see langword="null"/>: none.</param>
+    /// <param name="ContinueOnFailure">Whether the flow goes on when it fails.</param>
+    internal sealed record Snapshot(string Id, string Path, CameraChoice Cameras, TextTemplate? Alarm, bool? ContinueOnFailure) : OnCameras(Id, Path, Cameras, ContinueOnFailure)
+    {
+        /// <inheritdoc />
+        public override IReadOnlyList<(string Field, TextTemplate? Text, bool IsId)> Texts => [Linked, ("alarm", Alarm, true)];
+    }
+
+    /// <summary>Sets a bookmark in the recording of each camera.</summary>
+    /// <param name="Id">The step.</param>
+    /// <param name="Path">Its place.</param>
+    /// <param name="Cameras">The cameras.</param>
+    /// <param name="Text">What it says.</param>
+    /// <param name="ContinueOnFailure">Whether the flow goes on when it fails.</param>
+    internal sealed record Bookmark(string Id, string Path, CameraChoice Cameras, TextTemplate Text, bool? ContinueOnFailure) : OnCameras(Id, Path, Cameras, ContinueOnFailure)
+    {
+        /// <inheritdoc />
+        public override IReadOnlyList<(string Field, TextTemplate? Text, bool IsId)> Texts => [Linked, ("text", Text, false)];
+    }
+
+    /// <summary>Shows cameras to people beside their work.</summary>
+    /// <param name="Id">The step.</param>
+    /// <param name="Path">Its place.</param>
+    /// <param name="Cameras">The cameras.</param>
+    /// <param name="Text">What stands with them.</param>
+    /// <param name="To">Who sees them.</param>
+    /// <param name="Duration">For how long, when nobody closes them.</param>
+    /// <param name="ContinueOnFailure">Whether the flow goes on when it fails.</param>
+    internal sealed record ShowOnScreens(string Id, string Path, CameraChoice Cameras, TextTemplate? Text, QuestionAudience To, TimeSpan Duration, bool? ContinueOnFailure)
+        : OnCameras(Id, Path, Cameras, ContinueOnFailure)
+    {
+        /// <inheritdoc />
+        public override IReadOnlyList<(string Field, TextTemplate? Text, bool IsId)> Texts => [Linked, ("text", Text, false)];
+    }
+
     /// <summary>Asks people something and waits for the first answer (spec AUT §7.4).</summary>
     /// <param name="Id">The step.</param>
     /// <param name="Path">Its place.</param>
@@ -487,7 +540,23 @@ internal enum QuestionKind
     Text,
 }
 
-/// <summary>Who may answer a question: whoever is in one of the lists.</summary>
+/// <summary>Which cameras a step means.</summary>
+internal abstract record CameraChoice
+{
+    private CameraChoice()
+    {
+    }
+
+    /// <summary>These ones.</summary>
+    /// <param name="Ids">The cameras.</param>
+    internal sealed record Named(IReadOnlyList<DeviceId> Ids) : CameraChoice;
+
+    /// <summary>Those linked to a device (REG §4, <c>cameraViews</c>).</summary>
+    /// <param name="Device">The device, or a placeholder.</param>
+    internal sealed record LinkedTo(TextTemplate Device) : CameraChoice;
+}
+
+/// <summary>Who may answer a question, or sees what a step shows: whoever is in one of the lists.</summary>
 /// <param name="Users">Users.</param>
 /// <param name="Groups">Members of user groups.</param>
 /// <param name="Workstations">Whoever sits at one of these workstations.</param>
