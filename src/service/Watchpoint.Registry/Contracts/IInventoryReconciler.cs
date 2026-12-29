@@ -84,7 +84,22 @@ public sealed record InventoryLink(
 /// <param name="DefaultLocation">Default location to place auto-imported devices or servers.</param>
 public sealed record ReconcileOptions(
     bool AutoImportNew,
-    LocationId DefaultLocation);
+    LocationId DefaultLocation)
+{
+    /// <summary>Gets who is told how far it is: at the start and after each part that is written (REG §8).</summary>
+    public IProgress<InventoryProgress>? Progress { get; init; }
+}
+
+/// <summary>How far a report is gone through; what is in already counts as done.</summary>
+/// <param name="Devices">The reported devices that are done.</param>
+/// <param name="DevicesTotal">The reported devices.</param>
+/// <param name="Links">The reported links that are done; they come after the devices.</param>
+/// <param name="LinksTotal">The reported links.</param>
+public sealed record InventoryProgress(int Devices, int DevicesTotal, int Links, int LinksTotal)
+{
+    /// <summary>Gets what was left out so far; <see langword="null"/> when nothing was.</summary>
+    public InventoryLeftOut? LeftOut { get; init; }
+}
 
 /// <summary>
 /// Warning produced during inventory reconciliation.

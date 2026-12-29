@@ -133,6 +133,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     // Read from any thread.
     private volatile bool _waitsForHost;
     private ConnectionStatus _status;
+    private ConnectionInventory? _inventory;
     private Instance? _running;
     private int _restartCount;
     private long _lastConnectedTicks;
@@ -164,7 +165,13 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     private DateTimeOffset? LastConnected => Interlocked.Read(ref _lastConnectedTicks) is var ticks and > 0 ? new DateTimeOffset(ticks, TimeSpan.Zero) : null;
 
     public ConnectionStatus Status =>
-        Volatile.Read(ref _status) with { RestartCount = Volatile.Read(ref _restartCount), LastConnectedAt = LastConnected, Counters = Counters.Snapshot() };
+        Volatile.Read(ref _status) with
+        {
+            RestartCount = Volatile.Read(ref _restartCount),
+            LastConnectedAt = LastConnected,
+            Counters = Counters.Snapshot(),
+            Inventory = Volatile.Read(ref _inventory),
+        };
 
     /// <summary>Gets the instance that accepts commands and inventory calls (state <c>Connected</c> or <c>Degraded</c>), if any.</summary>
     internal Instance? Running => Volatile.Read(ref _running);
@@ -1640,6 +1647,8 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         try
         {
             var ct = instance.Stopping.Token;
+            var since = _time.GetUtcNow();
+            ShowInventory(new InventoryRun(since, null), Volatile.Read(ref _inventory)?.Failure);
             if (snapshot is null)
             {
                 if (instance.Hosted is not { } hosted)
@@ -1674,7 +1683,9 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             {
                 // A version on trial creates and orphans nothing: what it sees differently must not outlive a rollback.
                 var (target, seen) = Volatile.Read(ref _canary) ? (Connection with { AutoImport = false }, snapshot with { IsComplete = false }) : (Connection, snapshot);
-                var result = await _services.Inventory.ReconcileAsync(target, seen, ct).ConfigureAwait(false);
+                var progress = new InventoryObserver(p => ShowInventory(new InventoryRun(since, p), Volatile.Read(ref _inventory)?.Failure));
+                var result = await _services.Inventory.ReconcileAsync(target, seen, progress, ct).ConfigureAwait(false);
+                ShowInventory(null, result.IsSuccess ? null : FailureOf(result.Error));
                 if (result.IsSuccess && instance.Services is not null)
                 {
                     instance.Described = true;
@@ -1690,7 +1701,9 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             catch (Exception ex)
             {
                 IntegrationLog.RuntimeOperationFailed(_logger, ex, _connection.Id.Value, "reconcile");
-                return Error.Internal("reconcile failed: " + ex.GetType().Name);
+                var error = Error.Internal("reconcile failed: " + ex.GetType().Name);
+                ShowInventory(null, FailureOf(error));
+                return error;
             }
             finally
             {
@@ -1704,8 +1717,22 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         }
         finally
         {
+            // Ended with its instance, or not described (the state of the connection says why): neither is a failure to take it over.
+            ShowInventory(null, Volatile.Read(ref _inventory)?.Failure);
             _inventoryGate.Release();
         }
+    }
+
+    /// <summary>What the status says of the inventory; written only by who holds the inventory gate.</summary>
+    private void ShowInventory(InventoryRun? run, InventoryFailure? failure) =>
+        Volatile.Write(ref _inventory, run is null && failure is null ? null : new ConnectionInventory(run, failure));
+
+    private InventoryFailure FailureOf(Error error) => new(_time.GetUtcNow(), new KernelMessage(error.MessageKey, error.Args));
+
+    /// <summary>Tells at once: <see cref="Progress{T}"/> would tell later and out of order.</summary>
+    private sealed class InventoryObserver(Action<InventoryProgress> tell) : IProgress<InventoryProgress>
+    {
+        public void Report(InventoryProgress value) => tell(value);
     }
 
     private async Task RefreshAsync(Instance instance, IConnector connector)

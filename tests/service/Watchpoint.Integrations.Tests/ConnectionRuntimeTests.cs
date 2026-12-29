@@ -182,7 +182,7 @@ public sealed class ConnectionRuntimeTests
         await Eventually.UntilAsync(() => h.Registry.ReconciledSnapshot().Count == 1, because: "the first connect reconciles", ct: Ct);
         var (connection, report, options) = h.Registry.ReconciledSnapshot().Single();
         connection.ShouldBe(id);
-        options.ShouldBe(new ReconcileOptions(AutoImportNew: true, DefaultLocation: h.Registry.Root));
+        (options with { Progress = null }).ShouldBe(new ReconcileOptions(AutoImportNew: true, DefaultLocation: h.Registry.Root));
         report.IsComplete.ShouldBeTrue();
         report.Devices.ShouldHaveSingleItem().Type.ShouldBe(FakeTypes.Ref("ac.door", 1, 2, 0));
         h.Host.Created.Single().DescribeCalls.ShouldBe(1);
@@ -586,7 +586,7 @@ public sealed class ConnectionRuntimeTests
         mapped.Report.IsComplete.ShouldBeFalse();
         h.Logs.WithEventId(1832).Count().ShouldBe(2);
 
-        var reconciled = await coordinator.ReconcileAsync(TestConnection(id, h.Registry.Root), snapshot, Ct);
+        var reconciled = await coordinator.ReconcileAsync(TestConnection(id, h.Registry.Root), snapshot, progress: null, Ct);
         reconciled.Value.Warnings.Select(w => w.NativeId).ShouldBe(["d2", "d3"]);
         h.Registry.ReconciledSnapshot().Single().Report.IsComplete.ShouldBeFalse();
     }
@@ -715,6 +715,56 @@ public sealed class ConnectionRuntimeTests
 
         h.Registry.ReconciledSnapshot().Count.ShouldBe(1, "the same report ends at the same place");
         await h.AdvanceUntilAsync(() => h.Registry.ReconciledSnapshot().Count == 2, TimeSpan.FromMinutes(1), "the usual interval");
+    }
+
+    [Fact]
+    public async Task IRT_U_156_The_status_says_how_far_the_inventory_is_and_why_it_failed()
+    {
+        await using var h = new ConnectionHarness();
+        var first = new TaskCompletionSource<Error?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Registry.Reconciling = (_, ct) => first.Task.WaitAsync(ct);
+        var id = await h.StartedAsync();
+        ConnectionInventory? Inventory() => h.Manager.GetStatus(id).Inventory;
+        await Eventually.UntilAsync(() => h.Registry.ReconciledSnapshot().Count == 1, because: "the import runs", ct: Ct);
+
+        var began = Inventory().ShouldNotBeNull();
+        began.Run.ShouldNotBeNull().Progress.ShouldBeNull("nothing is known of how far it is");
+        began.Failure.ShouldBeNull();
+        h.Registry.ReconciledSnapshot()[0].Options.Progress.ShouldNotBeNull().Report(new InventoryProgress(2_000, 20_000, 0, 10));
+        Inventory()!.Run!.Progress.ShouldBe(new InventoryProgress(2_000, 20_000, 0, 10));
+
+        first.SetResult(Error.Create(ErrorKind.Validation, "registry.device.parent_invalid", ("reason", "typeNotAllowed")));
+        await Eventually.UntilAsync(() => Inventory() is { Run: null }, because: "it ended", ct: Ct);
+        var failure = Inventory()!.Failure.ShouldNotBeNull();
+        failure.Reason.Key.ShouldBe("errors.registry.device.parent_invalid");
+        failure.Reason.Args["reason"].ShouldBe("typeNotAllowed");
+
+        // The reason stays while the next one runs, and goes when that succeeds.
+        ConnectionInventory? during = null;
+        h.Registry.Reconciling = (_, _) =>
+        {
+            during = Inventory();
+            return Task.FromResult<Error?>(null);
+        };
+        await h.AdvanceUntilAsync(() => h.Registry.ReconciledSnapshot().Count == 2, h.Options.WatchdogInterval, "it is tried again");
+        during.ShouldNotBeNull().Run.ShouldNotBeNull();
+        during.Failure.ShouldBe(failure);
+        Inventory().ShouldBeNull("all is in");
+    }
+
+    [Fact]
+    public async Task IRT_U_157_An_inventory_that_ends_with_its_connection_did_not_fail()
+    {
+        await using var h = new ConnectionHarness();
+        h.Registry.Reconciling = (_, ct) => new TaskCompletionSource<Error?>().Task.WaitAsync(ct);
+        var id = await h.StartedAsync();
+        await Eventually.UntilAsync(() => h.Registry.ReconciledSnapshot().Count == 1, because: "the import runs", ct: Ct);
+        h.Manager.GetStatus(id).Inventory.ShouldNotBeNull();
+
+        (await h.Manager.StopAsync(id, Ct)).IsSuccess.ShouldBeTrue();
+        await h.WaitForAsync(id, ConnectionState.Disabled);
+
+        await Eventually.UntilAsync(() => h.Manager.GetStatus(id).Inventory is null, because: "nothing runs and nothing failed", ct: Ct);
     }
 
     [Fact]

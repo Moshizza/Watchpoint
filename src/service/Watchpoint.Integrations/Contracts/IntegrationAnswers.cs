@@ -32,10 +32,18 @@ internal sealed record ConnectionDto(Guid Id, LocalizedName Name, string Package
 }
 
 /// <summary>The status of a connection.</summary>
-internal sealed record ConnectionStatusDto(ConnectionState State, MessageDto? Reason, DateTimeOffset Since, int RestartCount, DateTimeOffset? LastConnectedAt, ConnectionCounters Counters)
+internal sealed record ConnectionStatusDto(ConnectionState State, MessageDto? Reason, DateTimeOffset Since, int RestartCount, DateTimeOffset? LastConnectedAt, ConnectionCounters Counters,
+    ConnectionInventoryDto? Inventory)
 {
-    public static ConnectionStatusDto Of(ConnectionStatus s) => new(s.State, MessageDto.OrNull(s.Reason), s.Since, s.RestartCount, s.LastConnectedAt, s.Counters);
+    public static ConnectionStatusDto Of(ConnectionStatus s) => new(s.State, MessageDto.OrNull(s.Reason), s.Since, s.RestartCount, s.LastConnectedAt, s.Counters,
+        s.Inventory is { } i ? new(i.Run, i.Failure is { } f ? new(f.At, MessageDto.OrNull(f.Reason)!) : null) : null);
 }
+
+/// <summary>The inventory being read or taken over, and why the last one failed; absent when there is neither.</summary>
+internal sealed record ConnectionInventoryDto(InventoryRun? Run, InventoryFailureDto? Failure);
+
+/// <summary>Why an inventory was not taken over, or only in part.</summary>
+internal sealed record InventoryFailureDto(DateTimeOffset At, MessageDto Reason);
 
 /// <summary>A change of a connection's state.</summary>
 internal sealed record ConnectionEventDto(DateTimeOffset At, ConnectionState State, MessageDto? Reason)
