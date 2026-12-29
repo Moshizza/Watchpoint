@@ -221,6 +221,7 @@ internal sealed class EventLogWritingCollector(HealthNode self, IEventLogHealthS
             { Stop: EventLogStop.DiskFull } => (HealthStatus.Error,
                 Texts.Says(s.Alone ? "eventLogDiskFull" : "eventLogDiskFullOne", ("since", s.Since), ("free", (s.FreeBytes ?? 0) >> 20), ("count", s.NotRecorded))),
             { Stop: EventLogStop.CannotWrite } => (HealthStatus.Error, Texts.Says("eventLogCannotWrite", ("since", s.Since), ("words", s.Words), ("count", s.NotRecorded))),
+            { Stop: EventLogStop.NotTaken } => (HealthStatus.Error, Texts.Says("eventLogNotTaken", ("since", s.Since), ("streams", s.Words), ("count", s.NotRecorded))),
             { Stop: EventLogStop.ForeignServer } => (HealthStatus.Error, Texts.Says("eventLogForeignServer", ("since", s.Since), ("streams", s.Words), ("count", s.NotRecorded))),
             { NotRecorded: > 0 } => (HealthStatus.Warning,
                 Texts.Says("eventLogNotRecorded", ("count", s.NotRecorded), ("from", s.NotRecordedFrom), ("to", s.NotRecordedTo))),

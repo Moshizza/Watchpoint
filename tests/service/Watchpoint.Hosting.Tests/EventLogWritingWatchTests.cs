@@ -65,6 +65,33 @@ public sealed class EventLogWritingWatchTests : IDisposable
         _writes.Refused = [new StreamRefusal("WP_LOG", _time.GetUtcNow())];
         member.Show();
         _screens.Alerts.ShouldBe(["eventLogFull"], "now the others do not take them either");
+        member.Sample.Alone.ShouldBeTrue("health does not say that the others go on");
+    }
+
+    [Theory]
+    [InlineData(null, 1, true)]
+    [InlineData(null, 3, true)]
+    [InlineData(Full, 1, false)]
+    [InlineData(Full, 3, true)]
+    [InlineData("JetStream stream '$G > WP_LOG' write error: input/output error", 1, false)]
+    [InlineData("JetStream stream '$G > WP_LOG' write error: input/output error", 3, true)]
+    public async Task HST_U_075_Whenever_the_screens_say_it_health_says_why(string? words, int members, bool refuses)
+    {
+        using var guard = new EventLogDiskGuard(_disk, _time, NullLogger<EventLogDiskGuard>.Instance);
+        _disk.Turn = false;
+        _disk.Error = words;
+        await guard.LookAsync(Ct);
+        _writes.Refused = refuses ? [new StreamRefusal("WP_LOG", _time.GetUtcNow().AddMinutes(-1))] : [];
+        using var own = Watch(guard, new Members(members));
+        own.Show();
+
+        _screens.Alerts.ShouldHaveSingleItem().ShouldNotBeNull();
+        own.Sample.Stop.ShouldNotBe(EventLogStop.None);
+        own.Sample.Stop.ShouldNotBe(EventLogStop.ForeignServer, "that one is restarted by hand");
+        if (words is null)
+        {
+            (own.Sample.Stop, own.Sample.Words, own.Sample.Since).ShouldBe((EventLogStop.NotTaken, "WP_LOG", _time.GetUtcNow().AddMinutes(-1)));
+        }
     }
 
     [Fact]

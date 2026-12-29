@@ -134,6 +134,9 @@ public enum EventLogStop
     /// <summary>The server of this node cannot write for another reason.</summary>
     CannotWrite,
 
+    /// <summary>The server of this node can write, but the log takes nothing: no majority of the servers, or no answer.</summary>
+    NotTaken,
+
     /// <summary>A server that is not the node's own answers and takes nothing: it must be restarted by hand.</summary>
     ForeignServer,
 }

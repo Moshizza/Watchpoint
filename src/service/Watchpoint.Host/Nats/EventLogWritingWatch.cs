@@ -38,7 +38,7 @@ internal sealed partial class EventLogWritingWatch(
     private readonly Lock _gate = new();
     private string? _shown;
 
-    /// <summary>Gets how this node gets its records into the log, for its health.</summary>
+    /// <summary>Gets how this node gets its records into the log, for its health. Whenever the screens have the line about the log, it says why.</summary>
     public EventLogWritingSample Sample
     {
         get
@@ -48,10 +48,10 @@ internal sealed partial class EventLogWritingWatch(
             var (stop, since, words) = guard switch
             {
                 { Problem: { } problem } => (problem.Full ? EventLogStop.DiskFull : EventLogStop.CannotWrite, problem.Since, problem.Words),
-                null when refused.Count > 0 => (EventLogStop.ForeignServer, refused.Min(r => r.Since), string.Join(", ", refused.Select(r => r.Stream))),
+                _ when refused.Count > 0 => (guard is null ? EventLogStop.ForeignServer : EventLogStop.NotTaken, refused.Min(r => r.Since), string.Join(", ", refused.Select(r => r.Stream))),
                 _ => (EventLogStop.None, (DateTimeOffset?)null, (string?)null),
             };
-            return new EventLogWritingSample(stop, since, Alone, stop == EventLogStop.DiskFull ? guard!.FreeBytes : null, words, guard?.MarginMissing == true,
+            return new EventLogWritingSample(stop, since, Alone || refused.Count > 0, stop == EventLogStop.DiskFull ? guard!.FreeBytes : null, words, guard?.MarginMissing == true,
                 lost?.Count ?? 0, lost?.From, lost?.To);
         }
     }

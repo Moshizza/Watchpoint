@@ -202,6 +202,7 @@ public sealed class CollectorTests
             (good with { Stop = EventLogStop.DiskFull, MarginMissing = true }, HealthStatus.Error, "eventLogDiskFull"),
             (good with { Stop = EventLogStop.DiskFull, Alone = false }, HealthStatus.Error, "eventLogDiskFullOne"),
             (good with { Stop = EventLogStop.CannotWrite, Words = "input/output error" }, HealthStatus.Error, "eventLogCannotWrite"),
+            (good with { Stop = EventLogStop.NotTaken, Words = "WP_LOG" }, HealthStatus.Error, "eventLogNotTaken"),
             (good with { Stop = EventLogStop.ForeignServer, Words = "WP_LOG" }, HealthStatus.Error, "eventLogForeignServer"),
             (good with { NotRecorded = 3, MarginMissing = true }, HealthStatus.Warning, "eventLogNotRecorded"),
             (good with { MarginMissing = true }, HealthStatus.Warning, "eventLogNoMargin"),
