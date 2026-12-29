@@ -544,6 +544,34 @@ public sealed class RegistryIntegrationTests(PostgresContainerFixture postgres, 
         again.Value.Unchanged.ShouldBe(count + 1);
     }
 
+    [Fact]
+    public async Task REG_I_031_Devices_that_are_refused_are_left_out_of_a_large_inventory_and_the_transactions_before_stay()
+    {
+        var db = await DatabaseAsync(nameof(REG_I_031_Devices_that_are_refused_are_left_out_of_a_large_inventory_and_the_transactions_before_stay));
+        await using var node = await NodeAsync(db);
+        var connection = ConnectionId.New();
+        var root = new Location(LocationId.New(), null, new LocalizedName("Root", new Dictionary<string, string>()), LocationKind.Site, "", 0, null, null, null, 0, 0);
+        (await node.Writer.ApplyAsync(new RegistryChangeBatch([new RegistryChange.UpsertLocation(root)]), _context, Ct)).IsSuccess.ShouldBeTrue();
+
+        // A door with nine readers each; a door under a door is not allowed.
+        const int count = 5_000;
+        HashSet<int> refused = [7, 8, 2_345, 4_999];
+        var report = new InventoryReport(
+            [new InventoryServer("srv-1", null, new TypeRef(TypeId.FromTrusted("generic.server"), SemVersion.Parse("1.0.0").Value), "Server", new Dictionary<string, WpValue>())],
+            [.. Enumerable.Range(0, count).Select(i => new InventoryDevice($"d-{i}", "srv-1", i % 10 == 0 ? null : $"d-{i / 10 * 10}",
+                new TypeRef(TypeId.FromTrusted(i % 10 == 0 || refused.Contains(i) ? "ac.door" : "ac.reader"), SemVersion.Parse("1.0.0").Value), $"Device {i}", new Dictionary<string, WpValue>(),
+                new HashSet<CapabilityId>(), []))],
+            IsComplete: true);
+
+        var result = await node.Reconciler.ReconcileAsync(connection, report, new ReconcileOptions(AutoImportNew: true, root.Id), Ct);
+
+        result.IsSuccess.ShouldBeTrue(result.IsSuccess ? null : result.Error.Code.Value);
+        result.Value.LeftOut!.First.Select(r => r.NativeId).ShouldBe(refused.Select(i => $"d-{i}"), ignoreOrder: true);
+        result.Value.LeftOut.First.ShouldAllBe(r => r.Reason.Code.Value == "registry.device.parent_invalid");
+        (await ScalarAsync<long>(db.ConnectionString, "SELECT count(*) FROM wp_registry.devices")).ShouldBe(count - refused.Count);
+        (await ScalarAsync<long>(db.ConnectionString, "SELECT count(*) FROM wp_registry.discovered_items WHERE status = 'new'")).ShouldBe(refused.Count);
+    }
+
     private async Task<PostgresDatabase> DatabaseAsync(string name)
     {
         var db = await postgres.CreateDatabaseAsync(nameof(RegistryIntegrationTests) + "." + name, Ct);

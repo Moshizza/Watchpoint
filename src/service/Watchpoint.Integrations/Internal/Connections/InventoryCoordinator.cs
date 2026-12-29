@@ -88,7 +88,7 @@ internal sealed class InventoryCoordinator(IInventoryReconciler reconciler, ITyp
         if (logger.IsEnabled(LogLevel.Information))
         {
             var summary = string.Create(CultureInfo.InvariantCulture,
-            $"unchanged {result.Unchanged}, updated {result.Updated}, orphaned {result.Orphaned}, restored {result.Restored}, new {result.NewDiscovered}, imported {result.Imported}, warnings {result.Warnings.Count}{(mapped.Report.IsComplete ? string.Empty : " (partial)")}");
+            $"unchanged {result.Unchanged}, updated {result.Updated}, orphaned {result.Orphaned}, restored {result.Restored}, new {result.NewDiscovered}, imported {result.Imported}, warnings {result.Warnings.Count}, left out {result.LeftOut?.Refused ?? 0} and {result.LeftOut?.Dependent ?? 0} that depend on them{(mapped.Report.IsComplete ? string.Empty : " (partial)")}");
             IntegrationLog.Reconciled(logger, connection.Id.Value, summary);
         }
 

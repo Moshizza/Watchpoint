@@ -1608,11 +1608,12 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
     /// <summary>
     /// Describes and reconciles; when it fails, the watchdog tries again after <see cref="ReconcileRetry"/>: a part of the inventory may be in, the rest not.
+    /// Not when the registry refused too many items: the same report would end at the same place, so that waits for the usual interval.
     /// </summary>
     private async Task<Result<ReconciliationResult>> ReconcileWithRetryAsync(Instance instance, InventorySnapshot? snapshot)
     {
         var result = await ReconcileAsync(instance, snapshot).ConfigureAwait(false);
-        if (!result.IsSuccess)
+        if (!result.IsSuccess && result.Error.Code.Value != RegistryErrors.ReconcileTooManyRefusedCode)
         {
             // Also when the instance is over: its successor does not describe again within the interval.
             Post("reconcile retry", () => _lastDescribe = _time.GetUtcNow() - _connection.DescribeInterval + ReconcileRetry);

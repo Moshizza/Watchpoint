@@ -700,6 +700,24 @@ public sealed class ConnectionRuntimeTests
     }
 
     [Fact]
+    public async Task IRT_U_158_An_inventory_with_too_many_refused_items_is_read_again_at_the_usual_interval_only()
+    {
+        await using var h = new ConnectionHarness();
+        h.Registry.Reconciling = (_, _) => Task.FromResult<Error?>(RegistryErrors.ReconcileTooManyRefused(100, "d-1"));
+        await h.StartedAsync();
+        await Eventually.UntilAsync(() => h.Registry.ReconciledSnapshot().Count == 1, because: "first connect", ct: Ct);
+
+        for (var i = 0; i < 30; i++)
+        {
+            h.Clock.Advance(TimeSpan.FromSeconds(10));
+            await h.SettledAsync();
+        }
+
+        h.Registry.ReconciledSnapshot().Count.ShouldBe(1, "the same report ends at the same place");
+        await h.AdvanceUntilAsync(() => h.Registry.ReconciledSnapshot().Count == 2, TimeSpan.FromMinutes(1), "the usual interval");
+    }
+
+    [Fact]
     public async Task IRT_U_126_A_slow_reload_of_the_device_map_does_not_undo_a_newer_one()
     {
         await using var h = new ConnectionHarness();

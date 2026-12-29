@@ -284,6 +284,15 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
 
     private Task EnsureLoadedAsync(CancellationToken ct) => _store?.LoadAsync(ct) ?? Task.CompletedTask;
 
+    /// <summary>Not for an inventory: it looks for what is refused by trying, and tells it once itself (REG §8).</summary>
+    private void LogRefusal(ChangeContext context, string rule, string detail)
+    {
+        if (context.Actor is not null || !context.Origin.StartsWith("integration:", StringComparison.Ordinal))
+        {
+            RegistryLog.InvariantViolation(_logger, rule, detail);
+        }
+    }
+
     /// <summary>Steps 1–4 without the commit: stage, check the invariants, persist with the revision and the outbox record.</summary>
     private async Task<Result<Staged>> StageAndPersistAsync(RegistryDbContext db, RegistryChangeBatch batch, ChangeContext context, CancellationToken ct)
     {
@@ -359,13 +368,13 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         if (fieldErrors.Count > 0)
         {
             var invalid = CommonErrors.ValidationFailed(fieldErrors);
-            RegistryLog.InvariantViolation(_logger, invalid.Code.Value, $"{fieldErrors.Count} invalid field(s)");
+            LogRefusal(context, invalid.Code.Value, $"{fieldErrors.Count} invalid field(s)");
             return invalid;
         }
 
         if (DeviceFieldRules.FirstInUse(currentSnapshot, devices, locations, customFields) is { } inUse)
         {
-            RegistryLog.InvariantViolation(_logger, inUse.Code.Value, "custom field definition in use");
+            LogRefusal(context, inUse.Code.Value, "custom field definition in use");
             return inUse;
         }
 
@@ -382,7 +391,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
 
         if (!invariantResult.IsSuccess)
         {
-            RegistryLog.InvariantViolation(_logger, invariantResult.Error.Code.Value, invariantResult.Error.DeveloperDetail ?? string.Empty);
+            LogRefusal(context, invariantResult.Error.Code.Value, invariantResult.Error.DeveloperDetail ?? string.Empty);
             return invariantResult.Error;
         }
 
@@ -400,7 +409,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
             if (bytes > _recordLimit.MaxBytes)
             {
                 var tooLarge = RegistryErrors.BatchRecordTooLarge(_recordLimit.MaxBytes, bytes);
-                RegistryLog.InvariantViolation(_logger, tooLarge.Code.Value, $"registry.changed record of {bytes} bytes exceeds {_recordLimit.MaxBytes}");
+                LogRefusal(context, tooLarge.Code.Value, $"registry.changed record of {bytes} bytes exceeds {_recordLimit.MaxBytes}");
                 return tooLarge;
             }
         }

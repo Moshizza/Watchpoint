@@ -43,6 +43,8 @@
       "too_deep": "لا يمكن تداخل المواقع بأكثر من {max} مستويات."
     },
     "reconcile": {
+      "link_kind_unknown": "يذكر الموصل نوع رابط لا يعرفه Watchpoint: {kind} (عدد الروابط {count}، أولها من {nativeId}). تم تركها.",
+      "too_many_refused": "رفض السجل {count} من عناصر الجرد، أولها {nativeId}. لم يتم استيراد الباقي. يوضح سجل العقدة سبب رفض كل عنصر.",
       "link_unresolved": "تعذر تحديد رابط للجهاز {nativeId}.",
       "type_major_change": "غيّر الجهاز {nativeId} نوعه من {from} إلى {to}؛ يجب تأكيد التغيير."
     },
