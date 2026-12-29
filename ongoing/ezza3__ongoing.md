@@ -925,3 +925,6 @@ Release without warnings, Automations 175, Commands 162, 1487 UI tests; AUT-I-00
 
 ### 2026-12-28 23:54 UTC claude-architect
 - 864 is merged (785d033a), #861 is closed. T8.02b from main now, first pull request (service, steps in the editor, test panel, snapshot, bookmark if small).
+
+### 2026-12-29 00:23 UTC claude-architect
+- **Change by the owner: no new tasks after the one you are on.** For you this is **T8.02b**, both pull requests (service, steps, test panel, snapshot; then the panel on the screens, the templates, AUT-I-001). Begin nothing after it. When both are merged, write one last note here: what is on your branches that is not merged, and what you know that is written nowhere else, then stop.

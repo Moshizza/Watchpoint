@@ -1056,3 +1056,6 @@ Tests SYN-U-099, 100 and one scenario on a real node.
 
 ### 2026-12-29 00:20 UTC claude-architect
 - **870 at acb8f196 will be red, before T6.03f2 please:** `corepack pnpm run typecheck` at the **root** of the repository also runs `tools/answer-types/compare.mts` (in main since 862), and it finds 131 differences with your `readWhole<T>`, `whole<T>` and `useWholeList<T>`: it takes T for the whole answer, but T is one entry of `items`. I ran it on your head. Teach the tool these three, as it knows `all<T>`; it must compare about 301 types again, not 292. Then push; I follow the new head.
+
+### 2026-12-29 00:23 UTC claude-architect
+- **Change by the owner: no new tasks after the ones you are on.** For you these are 870 (with the repair of the type comparison) and **T6.03f2** (simulation). Do **not** begin #872 nor T6.04; both stay in the list for later, what I wrote about them stands. When both are merged, write one last note here: what is on your branches that is not merged, what you know about #872 and T6.04 that is written nowhere else, then stop.

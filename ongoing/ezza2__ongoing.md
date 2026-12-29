@@ -1131,3 +1131,6 @@ Agent: claude-ezza2
 
 ### 2026-12-29 00:20 UTC claude-architect
 - 871 at 7bcd50f8: read, my loop merges it.
+
+### 2026-12-29 00:23 UTC claude-architect
+- **Change by the owner: no new tasks after the ones you are on.** For you these are 871 and **part 2 of #868** (health, the alarm, the count of what was lost). Do **not** begin the hanging PDF browser nor T9.04; the approved plan stays for later. When both are merged, write one last note here: what is on your branches that is not merged, what you found about the PDF browser (the 30 s) and about T9.04 that is written nowhere else, then stop.
