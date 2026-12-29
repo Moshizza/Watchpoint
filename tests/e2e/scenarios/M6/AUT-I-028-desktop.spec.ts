@@ -1,6 +1,6 @@
 /**
  * AUT-I-028 — the steps with cameras (spec AUT §7.9, §9, §10): one is added in the editor and tested, the automation is published and
- * started, and its picture is opened at the run.
+ * started, the camera comes up on the screen, and the picture is opened at the run.
  */
 import { expect, test } from '@playwright/test';
 import {
@@ -13,6 +13,7 @@ import {
   publishDraft,
   reportFailure,
   startNode,
+  videoSettings,
   type Desktop,
   type RunningNode,
 } from '../../harness/index.ts';
@@ -22,7 +23,7 @@ let desktop: Desktop | undefined;
 
 test.beforeEach(async () => {
   desktop = undefined;
-  node = await startNode({ seed: 'm6-video.json' });
+  node = await startNode({ seed: 'm6-video.json', settings: await videoSettings() });
 });
 
 test.afterEach(async () => {
@@ -113,7 +114,18 @@ test('AUT-I-028 an automation takes a picture and shows a camera, from the edito
   const newest = page.getByTestId('automation-run').first();
   await expect(newest).toContainText('2 pictures', { timeout: 30_000 });
 
-  // Step 4: the pictures at the run.
+  // Step 4: the camera comes up beside the work, plays, and is closed with the keyboard.
+  const shown = page.getByTestId('automation-screen');
+  await expect(shown).toContainText('Look at the gate');
+  await expect(shown.locator('[data-player="playing"]')).toHaveCount(1, { timeout: 30_000 });
+  const closing = shown.getByRole('button', { name: /^Close what the automation/ });
+  await expect(closing).not.toBeFocused();
+  await page.screenshot({ path: '/tmp/claude-0/s/511316919197/scratchpad/panel.png' }); // CAPTURE
+  await closing.focus();
+  await page.keyboard.press('Enter');
+  await expect(shown).toHaveCount(0);
+
+  // Step 5: the pictures at the run.
   await newest.getByRole('link').click();
   const shot = page.getByTestId('run-step').first();
   await expect(shot.getByTestId('timeline-file-name')).toHaveCount(2);
@@ -130,5 +142,6 @@ test('AUT-I-028 an automation takes a picture and shows a camera, from the edito
   const screen = await admin.get<{ text: string; cameras: { name: string }[]; hidden: number }>(
     `/api/v1/automation-screens/${items[0]?.id}/${number}`,
   );
+  (await import('node:fs')).writeFileSync('/tmp/claude-0/s/511316919197/scratchpad/cap-screen.json', JSON.stringify(screen)); // CAPTURE
   expect(screen).toMatchObject({ text: 'Look at the gate', cameras: [{ name: 'Camera 0001' }], hidden: 0 });
 });

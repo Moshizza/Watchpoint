@@ -112,6 +112,8 @@ export function VideoPlayer(props: {
   transform?: string;
   /** Over the picture, under the texts. */
   children?: ReactNode;
+  /** Told how it goes, each time that changes. */
+  onState?(state: PlayerState): void;
 }) {
   const { cameraId, profile = 'auto', recording } = props;
   const head = recording?.head;
@@ -125,6 +127,13 @@ export function VideoPlayer(props: {
   const video = useRef<HTMLVideoElement>(null);
   const player = useRef<Player>(undefined);
   const [state, setState] = useState<PlayerState>({ kind: 'idle' });
+  const tell = useRef(props.onState);
+  useEffect(() => {
+    tell.current = props.onState;
+  });
+  useEffect(() => {
+    tell.current?.(state);
+  }, [state]);
 
   useEffect(() => {
     const element = video.current;

@@ -6058,6 +6058,13 @@
       },
       "way": "voie : {way}",
       "devices": "{succeeded, plural, one {# appareil l’a fait} other {# appareils l’ont fait}}{failed, plural, =0 {} one {, # non} other {, # non}}"
+    },
+    "screen": {
+      "title": "Affiché par l’automatisation {name}",
+      "announce": "L’automatisation {name} affiche {count, plural, =0 {un message} one {une caméra} other {# caméras}}",
+      "close": "Fermer ce que l’automatisation {name} affiche",
+      "hidden": "{count, plural, one {Une autre caméra que vous ne pouvez pas voir} other {# autres caméras que vous ne pouvez pas voir}}",
+      "still": "Image de {camera} prise il y a un instant"
     }
   }
 }
