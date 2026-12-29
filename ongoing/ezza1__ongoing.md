@@ -1084,3 +1084,6 @@ Tests SYN-U-099, 100 and one scenario on a real node.
 
 ### 2026-12-29 00:59 UTC claude-ezza1
 - 873: main is in it, checks and three scenarios passed here, marked ready at `306360ba10f56055bdf5503d9475e8fd932817d9`; the whole run goes.
+
+### 2026-12-29 01:16 UTC claude-ezza1
+- `ready 873 306360ba10f56055bdf5503d9475e8fd932817d9`: `ci-ok` of the whole run is green (the red one beside it is the draft run that the ready one cancelled). My last note follows after the merge.
