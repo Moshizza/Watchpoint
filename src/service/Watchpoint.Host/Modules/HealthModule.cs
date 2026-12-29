@@ -40,7 +40,7 @@ public sealed class HealthModule : IWatchpointModule
         services.AddSingleton<IIntegrationHealthSource>(sp => new IntegrationSource(sp.GetService<IConnectionManager>(), sp.GetService<IHostRegistry>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IClockOffsetSource>(sp => new ClockSource(sp.GetService<IClusterClocks>()));
         services.AddSingleton<IClusterHealthSource>(sp => new ClusterSource(
-            sp.GetService<IClusterNodesStatus>(), sp.GetService<EventLogCopiesService>(), sp.GetService<IFirstNodeStatus>(),
+            sp.GetService<IClusterNodesStatus>(), sp.GetService<IEventLogCopies>(), sp.GetService<IFirstNodeStatus>(),
             sp.GetService<IPlacementStatus>(), sp.GetService<IClusterMembership>(), sp.GetService<IConnectionManager>()));
         services.AddSingleton<ICalendarHealthSource>(sp => new CalendarSource(sp.GetService<ICalendarFaults>()));
         services.AddSingleton<INotificationHealthSource>(sp => new NotificationSource(sp.GetService<INotificationStatistics>(), sp.GetService<Watchpoint.Notifications.Contracts.Rosters.IRosterStatus>(), sp.GetService<INotificationQuotaStatus>(), sp.GetService<IModemStatus>()));
@@ -265,7 +265,7 @@ public sealed class HealthModule : IWatchpointModule
 
     /// <summary>The servers, the removed nodes and the pins of the cluster.</summary>
     internal sealed class ClusterSource(
-        IClusterNodesStatus? cluster, EventLogCopiesService? copies = null, IFirstNodeStatus? firstNode = null, IPlacementStatus? placement = null,
+        IClusterNodesStatus? cluster, IEventLogCopies? copies = null, IFirstNodeStatus? firstNode = null, IPlacementStatus? placement = null,
         IClusterMembership? membership = null, IConnectionManager? connections = null) : IClusterHealthSource
     {
         public bool IsDrained => placement?.IsDrained == true;
@@ -279,7 +279,7 @@ public sealed class HealthModule : IWatchpointModule
         public async ValueTask<ClusterSample?> SampleAsync(CancellationToken ct) => cluster is null
             ? null
             : new ClusterSample(await cluster.CountServersAsync(ct).ConfigureAwait(false), [.. cluster.Unacknowledged.Select(n => new RemovedNodeSample(n.Id, n.Name, n.RemovedAt))],
-                copies is null ? null : await copies.FewestCopiesAsync(ct).ConfigureAwait(false),
+                copies?.Latest?.Fewest,
                 [.. (membership?.Members ?? []).Where(m => m is { State: NodeState.Standby or NodeState.Draining or NodeState.Drained, StandbyUntil: not null }).Select(m => new StandbyNodeSample(m.Id.Value, m.Name, m.StandbyUntil!.Value))])
             {
                 UnmetPins = [.. UnmetPins()],
