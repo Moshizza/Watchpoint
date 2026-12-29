@@ -1,5 +1,6 @@
 import 'vitest-canvas-mock';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { TabLink } from '@watchpoint/operation';
 import { drawList, looksOf, readPlan } from '@watchpoint/operation/synoptics';
 import { problem, type Handler } from '@watchpoint/operation/testing';
 import axe from 'axe-core';
@@ -214,6 +215,26 @@ describe('the simulation of the editor', () => {
     // A scenario is about all: what was set before it ends.
     fireEvent.click(panel().getByRole('radio', { name: 'All in alarm' }));
     expect(panel().getByRole<HTMLSelectElement>('combobox', { name: 'State' }).value).toBe('');
+    app.unmount();
+  });
+
+  it('SYN-U-100 another plan in the same tab ends it', async () => {
+    const server = planServer({ p1: planContent('p1', elements), p2: planContent('p2', elements) });
+    const links = ['p1', 'p2'].map((id) => <TabLink key={id} to={`/config/synoptics/${id}`}>{`go ${id}`}</TabLink>);
+    const app = await renderPlans(server, '/config/synoptics/p1', {
+      extensions: [{ id: 'links', topBar: <>{links}</> }],
+    });
+    await screen.findByTestId('plan-editor');
+    toggle();
+    expect(screen.getByText(/^SIMULATION/)).toBeDefined();
+    // Straight to the other one, without the list between them; and back it does not come on again.
+    for (const id of ['p2', 'p1']) {
+      const before = screen.getByTestId('plan-editor');
+      fireEvent.click(screen.getByRole('link', { name: `go ${id}` }));
+      await waitFor(() => expect(screen.getByTestId('plan-editor')).not.toBe(before));
+      expect(screen.queryByText(/^SIMULATION/)).toBeNull();
+      expect(screen.getByTestId('drawing-frame').dataset['simulating']).toBe('false');
+    }
     app.unmount();
   });
 });
