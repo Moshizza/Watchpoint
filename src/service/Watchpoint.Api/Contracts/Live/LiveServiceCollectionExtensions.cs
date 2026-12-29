@@ -42,6 +42,7 @@ public static class LiveServiceCollectionExtensions
         services.AddSingleton<ILiveSystemPublisher>(sp => sp.GetRequiredService<LiveSystemState>());
         services.AddLiveTopic<SystemTopic>();
         services.AddLiveTopic<JobsTopic>();
+        services.AddLiveTopic<PopupsTopic>();
         services.AddHostedService<LiveShutdownService>();
         services.TryAddSingleton<ISessionEventSink, LiveSessionEventSink>();
         services.AddSignalR(o =>

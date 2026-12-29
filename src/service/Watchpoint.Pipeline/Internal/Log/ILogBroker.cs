@@ -91,6 +91,11 @@ internal interface ILogBroker
     /// <exception cref="BrokerPlacementException">The cluster cannot place the stream on enough peers.</exception>
     /// <exception cref="BrokerRejectedException">The broker refused the settings.</exception>
     ValueTask UpdateStreamAsync(StreamSettings settings, CancellationToken ct);
+
+    /// <summary>Deletes a stream; one that does not exist is fine.</summary>
+    /// <exception cref="BrokerUnavailableException">The broker did not answer.</exception>
+    /// <exception cref="BrokerRejectedException">The broker refused.</exception>
+    ValueTask DeleteStreamAsync(string name, CancellationToken ct);
 }
 
 /// <summary>A durable consumer of the broker.</summary>

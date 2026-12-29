@@ -548,6 +548,7 @@
     },
     "stream": {
       "incompatible": "Le flux de données {stream} n'est pas compatible avec cette version.",
+      "no_room": "Le journal d'événements ne trouve pas de place : {streams, plural, one {son flux de données a} other {ses # flux de données ont}} besoin d'au moins {neededGb, number} Go. Libérez ou ajoutez de l'espace disque sur chaque serveur du journal (avec vos propres serveurs NATS, augmentez max_file_store), puis redémarrez le service. Aucune donnée n'est perdue.",
       "too_few_peers": "Le cluster NATS n'a pas assez de serveurs pour conserver {replicas} copies du flux de données {stream}."
     },
     "target": {

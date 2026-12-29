@@ -337,6 +337,26 @@ package): the hosting app adds it to `OperationApp`'s extensions.
 - **Routes.** `/alarms` (the console alone: target of the desktop *Open in a new window* button,
   `openInNewWindow("/alarms")`) and `/alarms/:id` (one alarm's details: OS notification target).
 
+### 9.2 What comes up on the screen (T7.06)
+
+One place in the shell for everything that comes up without being asked for (`shell/PopupArea.tsx`): at the top, on the side where a line ends, beside the work, above the panels and
+below every dialog. It takes no focus and lets clicks through where it has no card. A window with a panel alone (§4) and a locked screen show nothing.
+
+- **One order** (`OperationExtension.popups`): a **question** to the operator (AUT §7.4), then **alarms**, then what an **automation** shows. A module gives its part, the shell the place.
+- **One subscription** to `popups` (`shell/popups.tsx`, API §8.5); `usePopups(kind)` gives a module its open entries and `close`. What was open before the page was loaded stays
+  closed. After a cut of the connection, what came meanwhile comes up; what was closed here does not, nor what is `restored` and was not on this screen. The same alarm comes again
+  for another occasion only (an escalation).
+- **Alarms** (`alarms/AlarmPopups.tsx`; which ones: ALM §14). A card has the text, the priority band, the device and the time, *Open the alarm* and *Close*. At most three, the most
+  urgent; the others are one line with their number by priority band, a link to the console and *Close all*. A card goes when anybody acknowledges the alarm, when it is closed, and
+  when its details are open here: a band that opens the details by itself (§9) needs no card. The sound is that of the alarm (§9), a card has none.
+- **Several windows of one person.** What is closed or opened in one goes in the others (channel `watchpoint.popups`, `shared/windowChannel.ts`), also when it is not there yet. That is
+  for the tabs of a browser: on the desktop only the main window has the shell, its other windows show no card.
+- **In a small window** (1024 × 700) the cards lie over the side panel with the summary of a device; page, console and details of an alarm stay free.
+- **Read aloud** once for each alarm: the highest band at once (`role="alert"`), the others politely (`role="status"`); several together as the first and the number of the others.
+- **Questions.** The oldest question that waits, with the number of the others, as a link to the page where they are answered. It cannot be closed; it goes when they are answered or
+  over, and on that page.
+- **Kiosk mode** (DSK §12): an alarm card goes by itself after one minute, because nobody may be there to close it. The shell says so with `getInfo().kiosk` → `OperationPlatform.kiosk`.
+
 ## 10. Commands in the UI (part 2, T2.15)
 
 ### 10.1 Command buttons

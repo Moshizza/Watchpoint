@@ -21,9 +21,9 @@ public sealed class LiveTopicRightsTests
 
     /// <summary>
     /// No permission of the topic: <c>approvals</c>, <c>commandGroups</c>, <c>commands</c> and <c>drafts</c> ask with every item
-    /// they send; <c>jobs</c> are the user's own (an administrator: all); <c>system</c> is for everyone.
+    /// they send; <c>jobs</c> are the user's own (an administrator: all); <c>popups</c> asks before every message; <c>system</c> is for everyone.
     /// </summary>
-    private static readonly string[] _noTopicPermission = ["approvals", "commandGroups", "commands", "drafts", "jobs", "system"];
+    private static readonly string[] _noTopicPermission = ["approvals", "commandGroups", "commands", "drafts", "jobs", "popups", "system"];
 
     [Fact]
     public void API_U_074_Every_live_topic_states_how_it_follows_a_lost_right()

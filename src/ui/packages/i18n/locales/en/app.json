@@ -1378,7 +1378,8 @@
         }
       },
       "escalatedTo": "Escalated to level {level}",
-      "answer": "{step}: {value}"
+      "answer": "{step}: {value}",
+      "popup": "{count, plural, =0 {Pop-up: nobody it is for was signed in} one {Pop-up for one signed-in session} other {Pop-up for # signed-in sessions}}"
     },
     "comment": {
       "label": "Add a comment",
@@ -1436,7 +1437,13 @@
     },
     "popup": {
       "notification": "{band} alarm: {title}",
-      "locked": "There is a new alarm. Unlock Watchpoint to see it."
+      "locked": "There is a new alarm. Unlock Watchpoint to see it.",
+      "close": "Close: {title}",
+      "open": "Open the alarm",
+      "announce": "{band} alarm: {title}{others, plural, =0 {} one {, and one more alarm} other {, and # more alarms}}",
+      "more": "{count, plural, one {One more alarm} other {# more alarms}}",
+      "closeAll": "Close all",
+      "inBand": "{band}: {count}"
     },
     "heading": "Alarms"
   },
@@ -3439,7 +3446,9 @@
         "rosterCall": "How {name} is called",
         "rosterAll": "{name}: everybody on duty at once",
         "rosterStep": "{name}: one after the other",
-        "rosterMinutes": "Minutes until the next call"
+        "rosterMinutes": "Minutes until the next call",
+        "popupWorkstations": "Pop up at workstations",
+        "popupHelp": "Whoever sees the alarm and is in one of the groups, or sits at one of the workstations. None chosen: everyone who sees the alarm."
       },
       "audience": {
         "everyone": "Everyone who sees the devices",
@@ -5948,7 +5957,9 @@
       "yes": "Yes",
       "no": "No",
       "answer": "Answer",
-      "send": "Send"
+      "send": "Send",
+      "asks": "An automation asks: {text}",
+      "more": "{count, plural, one {One more question waits} other {# more questions wait}}"
     },
     "start": {
       "title": "Start by hand",

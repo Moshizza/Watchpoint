@@ -375,6 +375,12 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
     public ValueTask CreateStreamAsync(StreamSettings settings, CancellationToken ct)
     {
         ManagementCalls.Add("create " + settings.Name);
+        if (_settings.TryGetValue(settings.Name, out var there)
+            && (!there.Subjects.SequenceEqual(settings.Subjects) || !(there with { Subjects = settings.Subjects }).Equals(settings)))
+        {
+            throw new BrokerRejectedException("stream name already in use with a different configuration (10058)");
+        }
+
         Reserve(settings);
         return ValueTask.CompletedTask;
     }
@@ -386,6 +392,22 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
         return ValueTask.CompletedTask;
     }
 
+    /// <summary>How long a deletion is on its way, by how many were asked for before.</summary>
+    public Func<int, TimeSpan>? DeletionDelay { get; set; }
+
+    public async ValueTask DeleteStreamAsync(string name, CancellationToken ct)
+    {
+        var before = ManagementCalls.Count(c => c == "delete " + name);
+        ManagementCalls.Add("delete " + name);
+        if (DeletionDelay?.Invoke(before) is { } delay && delay > TimeSpan.Zero)
+        {
+            await Task.Delay(delay, timeProvider, ct);
+        }
+
+        _settings.Remove(name);
+        _streams.Remove(name);
+    }
+
     private void Reserve(StreamSettings settings)
     {
         if (ManagementFault?.Invoke(settings.Name) is { } fault)
@@ -394,8 +416,10 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
         }
 
         var known = timeProvider.GetUtcNow() - ReservationDelay;
-        var others = _settings.Where(s => s.Key != settings.Name && !(_reservedAt.TryGetValue(s.Key, out var at) && at > known)).Sum(s => s.Value.MaxBytes);
-        if (others + settings.MaxBytes > StorageLimit)
+        var others = _settings.Where(s => s.Key != settings.Name && !(_reservedAt.TryGetValue(s.Key, out var at) && at > known)).Sum(s => Math.Max(0, s.Value.MaxBytes)); // without a limit nothing is reserved
+
+        // A full server takes not even a stream that reserves nothing.
+        if (settings.MaxBytes > StorageLimit - others || (settings.MaxBytes < 0 && others >= StorageLimit))
         {
             throw new BrokerStorageException("insufficient storage resources available (10047)");
         }

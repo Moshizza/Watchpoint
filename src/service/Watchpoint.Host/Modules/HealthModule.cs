@@ -61,10 +61,14 @@ public sealed class HealthModule : IWatchpointModule
             sp.GetRequiredService<IIdentityProviderStore>().ListAsync, sp.GetRequiredService<IAuditStatistics>(),
             sp.GetRequiredService<IIdentityStatistics>(), sp.GetRequiredService<TimeProvider>(), sp.GetService<ICommandAuditStatistics>()));
         Watchpoint.Health.HealthModule.AddWatchpointHealth(services, Path.Combine(context.Paths.Data, "diagnostics"),
-            [.. new[] { context.Paths.Data, context.Paths.Logs }.Distinct(StringComparer.Ordinal)]);
+            Volumes(context.Paths.Data, context.Paths.Logs, node.Nats));
         services.AddStartupTask<HealthStartupTask>();
         services.AddStartupTask<HealthStartTask>();
     }
+
+    /// <summary>The folders whose free disk space is watched: a full disk of the event log stops the site (PIP §5.1), also when it has one of its own.</summary>
+    internal static IReadOnlyList<string> Volumes(string data, string logs, NatsSection nats) =>
+        [.. new[] { data, logs, nats.Mode == NatsMode.Bundled && !string.IsNullOrWhiteSpace(nats.StorePath) ? nats.StorePath : data }.Distinct(StringComparer.Ordinal)];
 
     /// <inheritdoc />
     public void MapEndpoints(IEndpointRouteBuilder endpoints) => Watchpoint.Health.HealthEndpoints.MapHealthEndpoints(endpoints);

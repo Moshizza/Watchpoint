@@ -520,9 +520,7 @@ Live topic `alarms`: filter = `AlarmFilter`; snapshot = active alarms matching (
 audience: user's groups/workstation); deltas = alarm DTO after every transition (`Coalescable =
 false`), plus `removed` marker when an alarm no longer matches (closed or out of filter; a new filter removes all of them in one delta).
 The partition worker only numbers and queues a transition; matching and deltas are the
-subscription's own task (API §8.4), so a slow subscriber never delays an alarm. The popup of a raised alarm goes out on a path
-of its own, once per session: a subscription that gets a fresh snapshot instead of its deltas loses none and repeats none.
-Popup actions are delivered as `Notice` messages (`alarm.popup`) to targeted sessions.
+subscription's own task (API §8.4), so a slow subscriber never delays an alarm. What comes up on a screen is a topic of its own, `popups` (§9.1, §14).
 
 ## 9. Persistence of active state
 
@@ -596,15 +594,17 @@ of each `alarm.*` record, with its time and detail as in a replay, and the live 
 - **Taking over.** The position of the evaluation (`GetRecoveryCheckpoint`) stays where this node last evaluated the partition; only the
   position of the alarms shown (`GetFollowedPosition`) goes on. A node that gains the partition loads the stored snapshot (STA §8.3); without
   the database it replays from its own older position, so running delays and counts are rebuilt either way.
-- **One popup per alarm and node.** The popup of a rule's display goes out when the `alarm.raised` record is in the log, not when the alarm is
-  raised: until then the node may lose the partition, and the next one raises the alarm again. It waits 2 s at most (`RaisedAlarms`): when the
-  log is slower, the popup comes without it, and the record that comes later shows none.
+- **One popup per alarm.** What is open on the screens is a list of each node (`AlarmPopups`, topic `popups`, API §8.5), built from the same records everywhere: a person gets it
+  from the node that they are connected to. The popup of a rule's display comes when the `alarm.raised` record is in the log, not when the alarm is raised: until then the node may
+  lose the partition, and the next one raises the alarm again. It waits 2 s at most (`RaisedAlarms`): when the log is slower, the popup comes without it, and the record that comes
+  later shows none. An entry is named by the alarm and its occasion (`raised`, `escalated1`…), so a node that takes over, or announces it again, gives no second card.
 - **First seen at a takeover** (T9.02z3). A node that gains a partition before it has read the last records of the former owner gets their alarms from the stored snapshot or the
   replay. When the partition is complete, each alarm that is `Active` and that this node did not hold before gives its popup, once (`UnseenAlarms`): the node holds every alarm it
   announced and every one older than its start, so no times of two nodes are compared. One acknowledged, shelved or ended meanwhile gives none. A `Popup` **action** (§14) whose
   record was not read before the takeover is not repeated.
+- **After a restart** the list is built again from the open alarms and their rules. Its entries are marked `restored`: a screen that had the card keeps it, no other opens it.
 - **Only what is shown listens to the transitions.** `AlarmRuntime.Transitioned` also tells those of other nodes; what acts on an alarm must
-  not listen (ALM-U-200).
+  not listen (ALM-U-200). The list of the popups listens to take an entry away: the alarm was acknowledged or closed.
 - **What never reached the log.** The lists show a transition at once. When another node runs the partition before its record is written, the
   alarm goes back to what the log says and the open lists get a fresh snapshot (`UnloggedTransitions`; system alarms: when log 2645 drops the record).
 - **Memory.** Closed alarms are forgotten after the same time as on the owner (`OnFollowedTick`). No snapshot is written for them.
@@ -716,7 +716,7 @@ The database gets the places with their priorities as parts (`IAlarmAuthorizer.S
 | Automation | `{ automationId, parameters? }` | Asks AUT (§7.8) for a run of an automation with the trigger `called`, under the action identity (§15), which needs `automations.run` for its place. The outcome is the request's; whether it runs is in the list of runs. The id of the run comes from the alarm, its change and the action, so the same one starts it once. A run that changed the alarm is handed on, for the rule against loops |
 | Notify | `{ channels, recipients, template }` | Not run here: the transition's record asks for it and it is sent from the log (§14.1). `IAlarmNotifyActions` gives the actions of the rules to NOT, which keeps a roster that one of them names (NOT §10) |
 | Snapshot | `{ cameras: "linked" \| [ids] }` | A picture of each camera (VID §10) with the rights of the identity (§15): `video.live`. It refers to the alarm and goes with it (§7.5). 32 cameras at most; `linked`: those of the alarm, none → `alarms.action.no_camera`. Every camera is tried, the first failure is the outcome. Without the video module ignored with warning |
-| Popup | `{ userGroups?, workstations? }` | Live `Notice` `alarm.popup` to the sessions that see the alarm, members of `userGroups` when given. Every node shows it to its own sessions: the others when they read the `alarm.actionExecuted` record of the popup, with the audience of the rule as it is then (§9.1). `workstations` is not applied until sessions carry their workstation (WKS) |
+| Popup | `{ userGroups?, workstations? }` | An entry of the topic `popups` (API §8.5) for whoever sees the alarm and is in one of the groups **or** at one of the workstations; neither given: everyone who sees it. A workstation counts when the session proved it (IDN §12). Rights, groups and workstation are asked with every message and every 30 s. It goes when the alarm is acknowledged or closed; one about an alarm that is closed already (`on: closed`) after 10 min. Every node shows it to its own sessions: the others when they read the `alarm.actionExecuted` record of the popup, with the audience of the rule as it is then (§9.1). The record holds in `sessions` how many open sessions it was for, on all nodes: who was signed in, not who looked. Records before T7.06 have no number |
 | Bookmark | `{ cameras: "linked" \| [ids], text }` | A bookmark at the time of the transition in the recording of each camera, as above; `video.playback`. 1 to 500 characters |
 | Script | `{ scriptId, function }` | SCR (M8); before: ignored with warning |
 
@@ -818,8 +818,6 @@ identity is needed in M2. A failure at start is logged (2634) and retried at the
 | 2632 | Error | Alarm action {Kind} for {AlarmId} threw |
 | 2633 | Information | Created the alarm action identity {UserId} (Script user "Alarm actions") |
 | 2634 | Warning | The alarm action identity could not be created; the first command action tries again |
-| 2635 | Warning | The popup of alarm {AlarmId} could not be sent |
-| 2636 | Warning | The rights of session {SessionId} could not be read for a popup; the last known ones are used |
 | 2643 | Warning | The default rules could not be installed; the next change of devices or types tries again |
 | 2644 | Error | The rules could not be compiled again after a change of the calendars; the next change tries again |
 | 2645 | Information | Record {RecordId} ({Kind}) of a system alarm is not written: partition {Partition} went to another node |
@@ -911,7 +909,6 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-U-063 | Priority bands default and custom settings |
 | ALM-U-064 | Live topic snapshot and transition deltas |
 | ALM-U-065 | Live topic `removed` marker when out of filter |
-| ALM-U-066 | Popup notice routing to targeted sessions |
 | ALM-U-067 | Snapshot participant serialises open alarms and evaluation state |
 | ALM-U-068 | Recovery restores alarms before replay; idempotent replay |
 | ALM-U-069 | Closed alarms removed from snapshots |
@@ -962,7 +959,6 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-U-114 | System templates always installed |
 | ALM-U-115 | Action Command via CMD with AlarmAction issuer and correlation |
 | ALM-U-116 | Action Notify is in the record of its transition |
-| ALM-U-117 | Action Popup |
 | ALM-U-118 | Actions skipped during recovery |
 | ALM-U-119 | Action failure recorded in timeline |
 | ALM-U-120 | Action timeout |
@@ -1001,14 +997,11 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-U-153 | A system alarm raised after the last snapshot is restored from `WP_SYS`, with its later transitions (T2.10f) |
 | ALM-U-154 | A system event nobody handled raises its alarm once after the replay (T2.10f) |
 | ALM-U-155 | A rule does not raise for, or count, replayed events older than itself (T2.10f) |
-| ALM-U-156 | Popups: a subscriber more than 10,000 changes behind and one that resyncs → each popup once per session; the fresh snapshot holds the alarms the deltas did not bring (T1.25e) |
 | ALM-U-157 | A device taken out of the visible scope while its alarm is queued → not sent, nor in the next snapshot (T1.25e) |
-| ALM-U-158 | Popups: the rights of one session cannot be read, or its notice fails → every other session still gets the popup (T1.25e) |
 | ALM-U-159 | Transitions applied after a replay reach an open list in order, once (T1.25e) |
 | ALM-U-164 | Alarms restored by a replay or a stored snapshot reach a list already open: one fresh snapshot per recovery, one for recoveries that wait together (T1.25g) |
 | ALM-U-165 | An alarm closed on another node leaves the open list when its partition comes back (T1.25g) |
 | ALM-U-166 | System alarms restored from `WP_SYS` reach a list already open, with one fresh snapshot (T1.25g), also those of a partition gained while the node runs (T9.02g) |
-| ALM-U-180 | A `Popup` action reads rights again: the right ended since the last message → no `alarm.popup` |
 | ALM-U-160 | A rule reports every calendar it names, in force and in a draft, holds them while it is saved, and is refused when one is being deleted (T3.02f) |
 | ALM-U-161 | A calendar that does not exist is refused in a condition too (T3.02f) |
 | ALM-U-162 | A stored rule whose calendar is missing is reported; it runs again when the calendar is back (T3.02f) |
