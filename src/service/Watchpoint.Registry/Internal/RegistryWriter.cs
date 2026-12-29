@@ -681,6 +681,11 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                         return RegistryErrors.VersionConflict("server", srv2.Id.Value.ToString(), currentSrv.Version, usrv.ExpectedVersion);
                     servers[srv2.Id] = srv2 with { Version = currentSrv.Version + 1 };
                 }
+                else if (usrv.ExpectedVersion is > 0)
+                {
+                    // Deleted since: whoever names a version meant to change it, not to bring it back.
+                    return RegistryErrors.ServerNotFound(srv2.Id.Value.ToString());
+                }
                 else
                 {
                     servers[srv2.Id] = srv2 with { Version = 1 };
@@ -712,6 +717,10 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                     if (udev.ExpectedVersion.HasValue && currentDev.Version != udev.ExpectedVersion.Value)
                         return RegistryErrors.VersionConflict("device", dev2.Id.Value.ToString(), currentDev.Version, udev.ExpectedVersion);
                     devices[dev2.Id] = dev2 with { Geometry = DeviceGeometries.Normalize(dev2.Geometry), Version = currentDev.Version + 1, CreatedAt = currentDev.CreatedAt };
+                }
+                else if (udev.ExpectedVersion is > 0)
+                {
+                    return RegistryErrors.DeviceNotFound(dev2.Id.Value.ToString());
                 }
                 else
                 {
