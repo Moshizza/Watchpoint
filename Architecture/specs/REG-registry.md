@@ -391,7 +391,12 @@ public sealed record InventoryLink(LinkKind Kind, string ToNativeId, string? ToS
 
 public sealed record ReconcileOptions(bool AutoImportNew, LocationId DefaultLocation);
 public sealed record ReconciliationResult(int Unchanged, int Updated, int Orphaned, int Restored,
-    int NewDiscovered, int Imported, IReadOnlyList<ReconcileWarning> Warnings);
+    int NewDiscovered, int Imported, IReadOnlyList<ReconcileWarning> Warnings)
+{
+    public InventoryLeftOut? LeftOut { get; init; }   // null when nothing was refused (#872)
+}
+public sealed record InventoryLeftOut(int Refused, int Dependent, IReadOnlyList<InventoryRefusal> First /* at most 10 */);
+public sealed record InventoryRefusal(string NativeId, string Name, Error Reason);
 ```
 
 Algorithm (per connection):
@@ -410,9 +415,11 @@ Algorithm (per connection):
    - Missing from a complete report → `Orphaned = true`. **Never deleted automatically.**
    - New: if `AutoImportNew` → created (location = parent's location or `DefaultLocation`);
      else upserted into the **discovered items** list with status `new` (or left `ignored`
-     if previously ignored).
+     if previously ignored). With `AutoImportNew` too, an `ignored` one is not created, nor what is under it (that stays
+     `new`): the parent of a device is never set later.
 3. Links reported by native ids are created/updated for imported devices; unresolved peers
-   → warning.
+   → warning. A link of a kind that the registry does not know is left out: `registry.reconcile.link_kind_unknown`, once for each
+   kind with their number.
 4. All registry changes go through `IRegistryWriter.ApplyAsync` in **parts** (Origin
    `integration:<connId>`, #872), so an inventory may be larger than one batch and one record of the log (§6):
    - Order: servers and then devices, each after its parent; devices that are missing; links. A circle of parents is cut.
@@ -421,7 +428,12 @@ Algorithm (per connection):
    - Each part is made from the registry as it is then. When somebody else wrote between that and the write and the
      part is refused, it is made again, at most 5 times: their change stays, and a device they deleted
      is treated as in any report: a new one.
-   - A part that is refused for another reason ends the report. What is written stays and the next report goes on from there,
+   - A part that is refused for what is in it (`Validation`, `Unprocessable`, `NotFound`) is halved until the refused server, device
+     or link is found. That one is left out with what hangs on it (servers and devices under it, its links) and the rest goes on;
+     it is `new` on the list of discovered items. After 100 of them the report ends with `registry.reconcile.too_many_refused`.
+     The log names each one once (1512), not with every report. Measured on PostgreSQL: 99 refused ones spread over 20,000 new devices make
+     the import 38 s long; the next report takes 5 s.
+   - A part that is refused for another reason (the database, another node) ends the report. What is written stays and the next report goes on from there,
      because what is in already is no change. Missing devices come after all reported ones, so a report that ended before does not
      mark any.
    - Cancelled between two parts, it ends in the same way (IRT §7.4).
@@ -468,6 +480,8 @@ them in a transaction of their own (CFG §4): `FindAsync`, and `TakeAsync`, whic
 | `registry.discovered.changed` | Conflict | `nativeId`, `field` (`type`, `serverId`, `parentId`) | §8, in drafts |
 | `registry.discovered.parent_missing` | Unprocessable | `nativeId`, `parentNativeId` | §8, in drafts |
 | `registry.reconcile.type_major_change` | (warning) | `nativeId`, `from`, `to` | §8 |
+| `registry.reconcile.link_kind_unknown` | (warning) | `kind`, `count`, `nativeId` (the first) | §8 |
+| `registry.reconcile.too_many_refused` | Unprocessable | `count`, `nativeId` (the first) | §8 |
 | `registry.reconcile.link_unresolved` | (warning) | `nativeId`, `toNativeId` | §8 |
 
 R1's valid-timezone check and R8's duplicate-key check have no dedicated code in this
@@ -585,6 +599,7 @@ JSON shape of a device (API):
 | 1508 | Information | The registry changes of the other nodes are read again |
 | 1510 | Information | Reconciled connection {ConnectionId}: {Updated} updated, {Orphaned} orphaned, {Restored} restored, {New} new, {Imported} imported |
 | 1511 | Warning | Reconcile warning {Code} for {NativeId} |
+| 1512 | Warning | Connection {ConnectionId}: {NativeId} ({Name}) is left out of the inventory, the registry refuses it: {Code} {Args} |
 
 Metrics (`Watchpoint.Registry`): `watchpoint.registry.devices` (gauge, tags `category`,
 `state` = enabled/disabled/orphaned), `watchpoint.registry.apply.duration` (ms),
