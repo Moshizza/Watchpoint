@@ -52,7 +52,7 @@ public class ApiNodeFixture(PostgresContainerFixture postgres) : IAsyncLifetime
             ["Identity"] = new JsonObject { ["Mfa"] = new JsonObject { ["RequireFor"] = "none" } },
         };
         Configure(_sections);
-        _host = await HostProcess.StartWithNatsAsync("api", _sections, ct, dataDirectory: _data);
+        _host = await StartHostAsync(_sections, _data, ct);
 
         using var anonymous = Client();
         try
@@ -89,6 +89,14 @@ public class ApiNodeFixture(PostgresContainerFixture postgres) : IAsyncLifetime
     protected virtual void Configure(Dictionary<string, JsonNode> sections)
     {
     }
+
+    /// <summary>Starts the host; with a NATS server of its own in a container unless a derived fixture says otherwise.</summary>
+    /// <param name="sections">The sections of the generated settings file.</param>
+    /// <param name="data">The data folder.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The host.</returns>
+    private protected virtual Task<HostProcess> StartHostAsync(Dictionary<string, JsonNode> sections, string data, CancellationToken ct) =>
+        HostProcess.StartWithNatsAsync("api", sections, ct, dataDirectory: data);
 
     /// <summary>Lets a derived fixture act through the admin API once the host and its seeded devices are up.</summary>
     /// <param name="admin">An authenticated administrator client.</param>
