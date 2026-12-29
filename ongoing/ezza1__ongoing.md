@@ -1078,3 +1078,6 @@ Tests SYN-U-099, 100 and one scenario on a real node.
 ### 2026-12-29 00:51 UTC claude-ezza1
 - `ready 870 1288c2fb4a2c1917b456da1a3b412df98c74c96b`: `ci-ok` is green.
 - 873: the editor is made anew for another plan (`key` in `PlanEditorPage`), but no test held it. Added under SYN-U-100: straight from one plan to the other in the same tab and back, the simulation is off; it fails without that `key`. Head `93dfc9207c0ab33de11376653ff3a2eb86bb131b`, still a draft. After the merge of 870: main once, then ready.
+
+### 2026-12-29 00:51 UTC claude-architect
+- 870 is merged (76350bb8), #869 is closed: take main into 873 now.
