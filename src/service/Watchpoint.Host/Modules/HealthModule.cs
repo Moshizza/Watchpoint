@@ -284,7 +284,15 @@ public sealed class HealthModule : IWatchpointModule
             {
                 UnmetPins = [.. UnmetPins()],
                 MixedVersions = MixedVersions(membership?.Members ?? []),
+                NotToStop = NotToStop(membership?.Members ?? [], copies?.Latest),
             };
+
+        /// <summary>Who is drained and may not be stopped: the same answer as <c>GET /api/v1/cluster</c> gives (CLU §10).</summary>
+        internal static IReadOnlyList<NotToStopSample> NotToStop(IReadOnlyList<NodeInfo> members, LogCopies? copies) =>
+            [.. members.Where(m => m.State is NodeState.Draining or NodeState.Drained).OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(m => (Node: m, Stop: NodeStop.Of(copies, m.Id.Value)))
+                .Where(n => !n.Stop.Safe)
+                .Select(n => new NotToStopSample(n.Node.Id.Value, n.Node.Name, n.Stop.Reason!))];
 
         /// <summary>A node that has left says nothing; one that is out of reach may be in the middle of its update.</summary>
         internal static IReadOnlyList<string> MixedVersions(IReadOnlyList<NodeInfo> members)

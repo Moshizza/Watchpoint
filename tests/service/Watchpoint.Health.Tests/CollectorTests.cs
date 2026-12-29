@@ -248,6 +248,22 @@ public sealed class CollectorTests
         }
     }
 
+    [Theory]
+    [InlineData("unknown", "clusterStopUnknown")]
+    [InlineData("oneServer", "clusterStopOneServer")]
+    [InlineData("twoServersStops", "clusterStopTwoServersStops")]
+    [InlineData("twoServersNoRestart", "clusterStopTwoServersNoRestart")]
+    [InlineData("noMajority", "clusterStopNoMajority")]
+    [InlineData("copiesIncomplete", "clusterStopCopiesIncomplete")]
+    public async Task CLU_U_120_A_drained_node_that_must_not_be_stopped_yet_is_a_warning_that_says_why(string reason, string message)
+    {
+        var node = Guid.CreateVersion7();
+        var items = await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(3, []) { NotToStop = [new NotToStopSample(node, "b", reason)] })));
+        var item = items[$"cluster.stop.{node:N}"];
+        (item.Status, item.Message!.Key, item.Message.Args["node"]).ShouldBe((HealthStatus.Warning, "health.messages." + message, "b"));
+        (await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(3, []))))).Keys.ShouldNotContain(k => k.StartsWith("cluster.stop.", StringComparison.Ordinal));
+    }
+
     private sealed class FakeCluster(ClusterSample? sample) : IClusterHealthSource
     {
         public bool IsDrained { get; init; }

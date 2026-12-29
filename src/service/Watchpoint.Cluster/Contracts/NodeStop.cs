@@ -41,8 +41,16 @@ public sealed record NodeStop(bool Safe, string? Reason)
     /// <summary>The event log has one server, this node's.</summary>
     public const string OneServer = "oneServer";
 
-    /// <summary>The event log has two servers: there is one complete copy at most, and waiting does not change that.</summary>
-    public const string TwoServers = "twoServers";
+    /// <summary>
+    /// The event log has two servers, and this node's has what the other lacks: the event log stops when it is stopped. Two servers never become safe.
+    /// </summary>
+    public const string TwoServersStops = "twoServersStops";
+
+    /// <summary>
+    /// The event log has two servers, and the other one has what it needs: it goes on writing, without a majority, and its event log does not work again
+    /// after a restart until this node is back. Two servers never become safe.
+    /// </summary>
+    public const string TwoServersNoRestart = "twoServersNoRestart";
 
     /// <summary>Without this node's server the others are no majority, because one of them does not answer.</summary>
     public const string NoMajority = "noMajority";
@@ -76,9 +84,10 @@ public sealed record NodeStop(bool Safe, string? Reason)
             }
         }
 
+        var keeps = copies.Copies.All(c => c.Complete.Count(s => s != server) >= Majority(c.Wanted));
         if (servers == 2)
         {
-            return NotYet(TwoServers);
+            return NotYet(keeps ? TwoServersNoRestart : TwoServersStops);
         }
 
         if (servers == 1)
@@ -91,7 +100,7 @@ public sealed record NodeStop(bool Safe, string? Reason)
             return NotYet(NoMajority);
         }
 
-        return copies.Copies.All(c => c.Complete.Count(s => s != server) >= Majority(c.Wanted)) ? new(true, null) : NotYet(CopiesIncomplete);
+        return keeps ? new(true, null) : NotYet(CopiesIncomplete);
     }
 
     private static int Majority(int of) => (of / 2) + 1;

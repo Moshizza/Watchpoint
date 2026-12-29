@@ -20,6 +20,7 @@ namespace Watchpoint.Host.Nats;
 /// <param name="gate">One node at a time.</param>
 /// <param name="time">The time.</param>
 /// <param name="logger">The logger.</param>
+/// <param name="membership">The members: a change of them ends what was counted before.</param>
 public sealed partial class EventLogCopiesService(
     NatsProcessSpecFactory factory,
     NodeSettings settings,
@@ -28,7 +29,8 @@ public sealed partial class EventLogCopiesService(
     IConfiguration configuration,
     ILeaseGate gate,
     TimeProvider time,
-    ILogger<EventLogCopiesService> logger) : BackgroundService, IEventLogServers, IEventLogCopies
+    ILogger<EventLogCopiesService> logger,
+    IClusterMembership? membership = null) : BackgroundService, IEventLogServers, IEventLogCopies
 {
     private const string LeaseName = "event-log-copies";
     private const string BucketPrefix = "KV_";
@@ -38,13 +40,12 @@ public sealed partial class EventLogCopiesService(
     private static readonly TimeSpan _interval = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(20);
 
-    /// <summary>How often the copies are counted, how long one count may take, and how old the last one may be to be believed.</summary>
+    /// <summary>From one count to the next, and after one that found nothing: at the start the server may not be there yet.</summary>
     private static readonly TimeSpan _readInterval = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan _readAgain = TimeSpan.FromSeconds(2);
-    private static readonly TimeSpan _readLimit = TimeSpan.FromSeconds(20);
-    private static readonly TimeSpan _tooOld = TimeSpan.FromSeconds(30);
 
-    private volatile Reading? _reading;
+    private readonly LogCopiesSnapshot _snapshot = new(time);
+    private TaskCompletionSource _changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly int? _logCopies = configuration.GetValue<int?>("Log:Replicas");
     private string? _lastFailure;
 
@@ -55,7 +56,7 @@ public sealed partial class EventLogCopiesService(
         : await peers.CountServersAsync(ct).ConfigureAwait(false) ?? 1;
 
     /// <inheritdoc />
-    public LogCopies? Latest => _reading is { } last && time.GetElapsedTime(last.At) < _tooOld ? last.Copies : null;
+    public LogCopies? Latest => _snapshot.Latest;
 
     /// <summary>The fewest complete copies any stream has, with the positions of its durable consumers.</summary>
     /// <param name="ct">The cancellation token.</param>
@@ -67,8 +68,10 @@ public sealed partial class EventLogCopiesService(
     /// <returns>The copies, or <see langword="null"/> when they cannot be counted.</returns>
     internal async Task<LogCopies?> ReadAsync(CancellationToken ct)
     {
-        var began = time.GetTimestamp();
-        using var limit = new CancellationTokenSource(_readLimit, time);
+        var count = _snapshot.Begin();
+
+        // A count that takes longer than it may be old is of no use.
+        using var limit = new CancellationTokenSource(LogCopiesSnapshot.MaxAge, time);
         using var read = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
         LogCopies? copies;
         try
@@ -80,8 +83,7 @@ public sealed partial class EventLogCopiesService(
             copies = null;
         }
 
-        // As old as the count's beginning: what changed while it ran may be missing.
-        _reading = copies is null ? null : new Reading(copies, began);
+        _snapshot.Keep(count, copies);
         return copies;
     }
 
@@ -89,14 +91,10 @@ public sealed partial class EventLogCopiesService(
     {
         var onNodes = settings.Nats.Mode == NatsMode.Bundled;
         await using var api = new JetStreamApi(factory.Endpoint(), "watchpoint-copies");
-        var (streams, missing) = await api.ListWithMissingAsync(ct).ConfigureAwait(false);
-        if (missing.FirstOrDefault(m => !m.StartsWith(TransportPrefix, StringComparison.Ordinal)) is { } unknown)
-        {
-            throw new InvalidOperationException("No answer for the stream " + unknown);
-        }
-
         var copies = new List<LogCopy>();
-        foreach (var stream in streams.Where(s => !s.Name.StartsWith(TransportPrefix, StringComparison.Ordinal)))
+
+        // A stream whose server does not answer is in the list too, with no complete copy.
+        foreach (var stream in (await api.ListAsync(ct).ConfigureAwait(false)).Where(s => !s.Name.StartsWith(TransportPrefix, StringComparison.Ordinal)))
         {
             copies.Add(new LogCopy(stream.Name, stream.Replicas, stream.Complete));
 
@@ -162,7 +160,28 @@ public sealed partial class EventLogCopiesService(
     }
 
     /// <inheritdoc />
-    protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.WhenAll(KeepRaisingAsync(stoppingToken), KeepCountingAsync(stoppingToken));
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (membership is null)
+        {
+            await Task.WhenAll(KeepRaisingAsync(stoppingToken), KeepCountingAsync(stoppingToken)).ConfigureAwait(false);
+            return;
+        }
+
+        void Changed(MembershipChange change) => MembersChanged();
+        void Quorum(bool has) => MembersChanged();
+        membership.Changed += Changed;
+        membership.QuorumChanged += Quorum;
+        try
+        {
+            await Task.WhenAll(KeepRaisingAsync(stoppingToken), KeepCountingAsync(stoppingToken)).ConfigureAwait(false);
+        }
+        finally
+        {
+            membership.Changed -= Changed;
+            membership.QuorumChanged -= Quorum;
+        }
+    }
 
     /// <summary>Every node counts for itself: what it shows of the copies does not depend on the node that raises them.</summary>
     private async Task KeepCountingAsync(CancellationToken stoppingToken)
@@ -170,33 +189,48 @@ public sealed partial class EventLogCopiesService(
         string? last = null;
         while (!stoppingToken.IsCancellationRequested)
         {
+            var changed = Volatile.Read(ref _changed).Task;
+            var began = time.GetTimestamp();
+            var found = false;
             try
             {
-                try
-                {
-                    await ReadAsync(stoppingToken).ConfigureAwait(false);
-                    last = null;
-                }
+                found = await ReadAsync(stoppingToken).ConfigureAwait(false) is not null;
+                last = null;
+            }
 #pragma warning disable CA1031 // Whatever it is, for example an answer that lacks a field: said once, the copies are unknown, and they are counted again.
-                catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException)
 #pragma warning restore CA1031
+            {
+                _snapshot.Outdate();
+                if (ex.Message != last)
                 {
-                    _reading = null;
-                    if (ex.Message != last)
-                    {
-                        last = ex.Message;
-                        LogNotCounted(logger, ex.Message);
-                    }
+                    last = ex.Message;
+                    LogNotCounted(logger, ex.Message);
                 }
-
-                // Sooner while there is nothing to show: at the start the server may not be there yet.
-                await Task.Delay(_reading is null ? _readAgain : _readInterval, time, stoppingToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
-                // Stopping.
+                return;
+            }
+
+            var wait = (found ? _readInterval : _readAgain) - time.GetElapsedTime(began);
+            try
+            {
+                // Sooner when the members changed.
+                await changed.WaitAsync(wait > TimeSpan.Zero ? wait : TimeSpan.Zero, time, stoppingToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is TimeoutException or OperationCanceledException)
+            {
+                // It is time, or the host stops.
             }
         }
+    }
+
+    /// <summary>A node joined, left, stopped answering or is drained: what was counted before is of a state that is over.</summary>
+    private void MembersChanged()
+    {
+        _snapshot.Outdate();
+        Interlocked.Exchange(ref _changed, new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
     }
 
     private async Task KeepRaisingAsync(CancellationToken stoppingToken)
@@ -251,6 +285,4 @@ public sealed partial class EventLogCopiesService(
 
     [LoggerMessage(EventId = 1171, Level = LogLevel.Warning, Message = "The event log has fewer copies than there are servers for; tried again every 30 s: {Reason}")]
     private static partial void LogNotRaised(ILogger logger, string reason);
-
-    private sealed record Reading(LogCopies Copies, long At);
 }

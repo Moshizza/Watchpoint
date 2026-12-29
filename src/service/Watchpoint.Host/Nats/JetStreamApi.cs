@@ -114,15 +114,7 @@ internal sealed class JetStreamApi(NatsEndpoint endpoint, string name = "watchpo
         }
     }
 
-    public async Task<List<JetStreamInfo>> ListAsync(CancellationToken ct) => (await ListWithMissingAsync(ct).ConfigureAwait(false)).Streams;
-
-    /// <summary>The streams, and the names of those the cluster knows but could not ask: their server does not answer.</summary>
-    public async Task<(List<JetStreamInfo> Streams, IReadOnlyList<string> Missing)> ListWithMissingAsync(CancellationToken ct)
-    {
-        var missing = new HashSet<string>(StringComparer.Ordinal);
-        var found = await PagesAsync("$JS.API.STREAM.LIST", "streams", ct, missing).ConfigureAwait(false);
-        return ([.. found.Select(Read)], [.. missing]);
-    }
+    public async Task<List<JetStreamInfo>> ListAsync(CancellationToken ct) => [.. (await PagesAsync("$JS.API.STREAM.LIST", "streams", ct).ConfigureAwait(false)).Select(Read)];
 
     public async Task<JetStreamInfo> InfoAsync(string stream, CancellationToken ct) =>
         Read(await AskAsync("$JS.API.STREAM.INFO." + stream, [], ct).ConfigureAwait(false));
@@ -135,20 +127,17 @@ internal sealed class JetStreamApi(NatsEndpoint endpoint, string name = "watchpo
             c => (c.GetProperty("delivered").GetProperty("stream_seq").GetInt64(), c.GetProperty("ack_floor").GetProperty("stream_seq").GetInt64()), StringComparer.Ordinal);
 
     /// <summary>
-    /// Where the positions of a stream's durable consumers are complete; they get their copies after the stream has its own (measured).
+    /// Where the positions of a stream's durable consumers are complete; they get their copies after the stream has its own (measured). One on a server
+    /// that does not answer is listed all the same, with no complete copy.
     /// </summary>
     /// <param name="stream">The stream.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The consumers; <c>Replicas</c> is 0 for one that has as many as its stream.</returns>
-    public async Task<List<(string Name, int Replicas, IReadOnlyList<string> Complete)>> ConsumerCopiesAsync(string stream, CancellationToken ct)
-    {
-        var missing = new HashSet<string>(StringComparer.Ordinal);
-        var found = await PagesAsync("$JS.API.CONSUMER.LIST." + stream, "consumers", ct, missing).ConfigureAwait(false);
-        return missing.Count > 0
-            ? throw new InvalidOperationException($"{stream}: no answer for the consumers {string.Join(", ", missing)}")
-            : [.. found.Where(c => c.GetProperty("config").TryGetProperty("durable_name", out _))
-                .Select(c => (NameOf(c), c.GetProperty("config").TryGetProperty("num_replicas", out var replicas) ? replicas.GetInt32() : 0, CompleteOf(c)))];
-    }
+    public async Task<List<(string Name, int Replicas, IReadOnlyList<string> Complete)>> ConsumerCopiesAsync(string stream, CancellationToken ct) =>
+        [.. (await PagesAsync("$JS.API.CONSUMER.LIST." + stream, "consumers", ct).ConfigureAwait(false))
+            .Where(c => c.GetProperty("config").TryGetProperty("durable_name", out _))
+            .Select(c => (NameOf(c), c.GetProperty("config").TryGetProperty("num_replicas", out var replicas) ? replicas.GetInt32() : 0,
+                (IReadOnlyList<string>)CompleteOf(c)))];
 
     /// <summary>Whether the record of a number is gone, or old enough to go.</summary>
     public async Task<bool> IsExpiredAsync(JetStreamInfo stream, long sequence, DateTimeOffset now, CancellationToken ct)
@@ -196,7 +185,7 @@ internal sealed class JetStreamApi(NatsEndpoint endpoint, string name = "watchpo
     }
 
     /// <summary>All pages. A list that changes between two of them names an item twice (measured, while a restore puts consumers in their place): the later one counts.</summary>
-    private async Task<IEnumerable<JsonElement>> PagesAsync(string subject, string property, CancellationToken ct, HashSet<string>? missing = null)
+    private async Task<IEnumerable<JsonElement>> PagesAsync(string subject, string property, CancellationToken ct)
     {
         var all = new List<JsonElement>();
         while (true)
@@ -204,11 +193,6 @@ internal sealed class JetStreamApi(NatsEndpoint endpoint, string name = "watchpo
             var page = await AskAsync(subject, JsonSerializer.SerializeToUtf8Bytes(new { offset = all.Count }), ct).ConfigureAwait(false);
             var items = page.TryGetProperty(property, out var found) && found.ValueKind == JsonValueKind.Array ? found.EnumerateArray().ToList() : [];
             all.AddRange(items);
-            if (missing is not null && page.TryGetProperty("missing", out var absent) && absent.ValueKind == JsonValueKind.Array)
-            {
-                missing.UnionWith(absent.EnumerateArray().Select(a => a.GetString()!));
-            }
-
             if (items.Count == 0 || all.Count >= page.GetProperty("total").GetInt32())
             {
                 return all.GroupBy(NameOf, StringComparer.Ordinal).Select(g => g.Last());

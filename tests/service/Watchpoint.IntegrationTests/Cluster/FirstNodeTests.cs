@@ -128,7 +128,7 @@ public sealed class FirstNodeTests : IAsyncDisposable
         c.Factory.WritePeers(all);
         await b.StartAsync(cluster: true);
         await Eventually.UntilAsync(async () => await a.Peers.CountServersAsync(Ct) == 2, TimeSpan.FromSeconds(30), "two count", ct: Ct);
-        await UntilAsync(a, [a, b], [NodeStop.TwoServers, NodeStop.TwoServers], "two servers");
+        await UntilAsync(a, [a, b], [NodeStop.TwoServersStops, NodeStop.TwoServersNoRestart], "two servers");
 
         // The third is there, the log still has its one copy on the first: the new one takes nothing with it.
         await c.StartAsync(cluster: true);
@@ -138,9 +138,13 @@ public sealed class FirstNodeTests : IAsyncDisposable
         await UntilAsync(a, [a, b, c], [null, null, null], "all copies complete");
         a.Copies.Latest!.Copies.ShouldContain(x => x.Name == "LOG history" && x.Complete.Count == 3, "the position of a durable consumer counts too");
 
-        // One is down: a second one must not go, the one that is down takes nothing more with it.
-        await c.StopAsync();
-        await UntilAsync(a, [a, c], [NodeStop.NoMajority, null], "one server down");
+        // One is down: a second one must not go, also while a stream that has its only copy there is out of reach.
+        await a.Js.CreateStreamAsync(new StreamConfig("LONE", ["lone.>"]), Ct);
+        var lone = (await a.InfoAsync("LONE")).Cluster!.Leader;
+        var (down, kept) = lone == c.Peer.Server ? (c, a) : lone == b.Peer.Server ? (b, a) : (a, b);
+        await down.StopAsync();
+        await UntilAsync(kept, [kept], [NodeStop.NoMajority], "one server down");
+        kept.Copies.Latest!.Copies.ShouldContain(x => x.Name == "LONE" && x.Complete.Count == 0, "it is listed, with no complete copy");
     }
 
     private static async Task<string?[]> StopsAsync(Node asked, params Node[] nodes)

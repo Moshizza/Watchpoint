@@ -224,9 +224,12 @@ stream or bucket has as many as there are servers for: 1 with one or two servers
 - With one copy, health says so (`cluster.copies`): if this server fails, the event log stops. That is also so for some seconds after the third server came, until
   the copies are complete: whoever stops the first server before health is good stops the event log until it is back. No answer is `Unknown`, not good.
 - **One count** (#838): every node counts in the background every 10 s (`IEventLogCopies`: for each stream and durable consumer the servers with a complete
-  copy, and the servers that answer). Health, `GET /api/v1/cluster` and the pages read it, so reading them asks the event log nothing and they cannot contradict
-  each other. A count that fails (log 1186 when unexpected), that lacks a stream or consumer whose server does not answer (not the files on their way, §10), or
-  that is older than 30 s is none: `Unknown`, and no node may be stopped.
+  copy, and the servers that answer). Health, `GET /api/v1/cluster` and later the pages read it, so reading them asks the event log nothing and they cannot
+  contradict each other. **How old it may be**: 15 s from the beginning of the count, and not at all once something changed since then: a node that joined,
+  left, stopped answering, changed its state (a drain too) or lost or regained the majority; that begins a new count at once. So the age only covers what the
+  members do not show, such as an event log server that ends while its node runs; a shorter one would leave `Unknown` between two counts. A count that fails
+  (log 1186 when unexpected) or takes longer is none: `Unknown`, and no node may be stopped. A stream or consumer whose server does not answer is still listed,
+  with no complete copy (measured, nats-server 2.15.2).
 
 ### 4.5 The new node (T9.01b)
 
@@ -535,13 +538,15 @@ public interface IPlacementSource                                               
   longest call of a sender that reports for all of them took 1.3 s.
 - **May it be stopped now** (#838): a drain says nothing about the event log, which stays on the server of the drained node. Each member of `GET /api/v1/cluster`
   therefore carries `stop` (`safe`, `reason`), from the count of §4.4. It is a **warning**: the drain and its answer stay as they are, and nothing is refused.
-  Safe means that without this node's server every stream and durable consumer keeps a majority of its copies, and the servers keep theirs. The reasons:
-  `unknown` (nothing can be counted: no fresh count, a server nobody knows, routes written by hand), `oneServer`, `twoServers` (never safe: two servers have
-  one complete copy and form a majority only together), `noMajority` (another server does not answer), `copiesIncomplete` (wait). With `Nats:Mode` External the
-  log is not on the nodes, and every node is safe. A script waits for the state `drained` and `stop.safe`; the answer can be up to 10 s old, at most 30 s.
-  - **Two servers, when one is stopped** (measured, nats-server 2.15.2): without the server that has the log (the first node, as a rule) the event log stops for
-    both. Without the other one, the first goes on writing and reading what it has, but creates no consumer and manages nothing (no majority); when it restarts
-    meanwhile, its event log does not work until the other one is back.
+  Safe means that without this node's server every stream and durable consumer keeps a majority of its copies, and the servers keep theirs.
+  - **A script waits for the state `drained` and `stop.safe`; with two event log servers it must not wait for `safe`, which never comes**: it reads the reason.
+  - Reasons: `unknown` (no count that holds, a server nobody knows, routes written by hand), `oneServer`, `noMajority` (another server does not answer),
+    `copiesIncomplete` (wait), and with two servers, by where the copies are, `twoServersStops` or `twoServersNoRestart`. With `Nats:Mode` External the log is
+    not on the nodes, and every node is safe.
+  - **Two servers, when one is stopped** (measured on the servers, nats-server 2.15.2): without the server that has what the other lacks (as a rule the first
+    node's, which had the log before) that part of the event log stops for both. Without the other one, the first goes on writing and reading what it has, but
+    creates no consumer and manages nothing (no majority); when it restarts meanwhile, its event log does not work until the other one is back.
+  - While a node is `Draining` or `Drained` and not safe, health says so with its name and the reason (`cluster.stop.<node>`, HLT §5). The pages: #879.
 - **Rolling upgrade**: nodes of the same or of two neighbouring minor versions work side by side, for as long as it takes; health says so and names the nodes with
   their versions (`cluster.versions`, a warning). DEP drives: drain → upgrade → undrain per node, one minor version at a time.
   - **Join**: a node of another version than the same or a neighbouring minor one is refused (`cluster.version.incompatible`, `VersionCompatibility` in the kernel).

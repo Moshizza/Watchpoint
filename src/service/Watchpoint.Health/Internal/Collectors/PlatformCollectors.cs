@@ -1,4 +1,5 @@
 using Watchpoint.Health.Contracts;
+using Watchpoint.Kernel.Text;
 using static Watchpoint.Health.Internal.Thresholds.HealthMetrics;
 
 namespace Watchpoint.Health.Internal.Collectors;
@@ -189,6 +190,8 @@ internal sealed class ClusterNodesCollector(IClusterHealthSource? source) : IHea
                 "health.cluster.copies"),
             new("cluster.versions", Category, Texts.Item("clusterVersions"), [], s.MixedVersions.Count > 0 ? HealthStatus.Warning : HealthStatus.Ok,
                 s.MixedVersions.Count > 0 ? Texts.Says("clusterVersions", ("nodes", string.Join(", ", s.MixedVersions))) : null, "health.cluster.versions"),
+            .. s.NotToStop.Select(n => new HealthReading($"cluster.stop.{n.Id:N}", Category, Texts.Item("clusterStop", ("node", n.Name)), [], HealthStatus.Warning,
+                NotToStop(n), "health.cluster.stop")),
             .. (s.Standby ?? []).Select(n => new HealthReading($"cluster.standby.{n.Id:N}", Category, Texts.Item("clusterStandby", ("node", n.Name)), [],
                 n.Until < at ? HealthStatus.Error : HealthStatus.Warning, Texts.Says(n.Until < at ? "clusterStandbyOver" : "clusterStandby", ("node", n.Name), ("until", n.Until)),
                 "health.cluster.standby")),
@@ -198,6 +201,17 @@ internal sealed class ClusterNodesCollector(IClusterHealthSource? source) : IHea
                 HealthStatus.Warning, Texts.Says("clusterPin", ("connection", p.Name), ("node", p.Node)), "health.cluster.pin")),
         ];
     }
+
+    /// <summary>Why a drained node must not be stopped yet, by the reason the API gives (CLU §10).</summary>
+    private static Message NotToStop(NotToStopSample node) => node.Reason switch
+    {
+        "oneServer" => Texts.Says("clusterStopOneServer", ("node", node.Name)),
+        "twoServersStops" => Texts.Says("clusterStopTwoServersStops", ("node", node.Name)),
+        "twoServersNoRestart" => Texts.Says("clusterStopTwoServersNoRestart", ("node", node.Name)),
+        "noMajority" => Texts.Says("clusterStopNoMajority", ("node", node.Name)),
+        "copiesIncomplete" => Texts.Says("clusterStopCopiesIncomplete", ("node", node.Name)),
+        _ => Texts.Says("clusterStopUnknown", ("node", node.Name)),
+    };
 }
 
 /// <summary>

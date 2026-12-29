@@ -53,10 +53,19 @@ public sealed class NodeStopTests
         NodeStop.Of(down, _a).ShouldBe(Not(NodeStop.NoMajority));
         NodeStop.Of(down, _c).ShouldBe(_safe, "it is the one that is down already");
 
-        // Two servers: never, whichever holds the log.
-        var two = Copies(2, ["a", "b"], new LogCopy("LOG", 1, ["a"]));
-        NodeStop.Of(two, _a).ShouldBe(Not(NodeStop.TwoServers));
-        NodeStop.Of(two, _b).ShouldBe(Not(NodeStop.TwoServers));
+        // Two servers: never. What happens then depends on where the copies are, not on which node is the first.
+        var two = Copies(2, ["a", "b"], new LogCopy("LOG", 1, ["a"]), new LogCopy("LOG history", 1, ["a"]));
+        NodeStop.Of(two, _a).ShouldBe(Not(NodeStop.TwoServersStops));
+        NodeStop.Of(two, _b).ShouldBe(Not(NodeStop.TwoServersNoRestart));
+
+        // Something of it on each: whichever stops, a part of the log stops.
+        var spread = Copies(2, ["a", "b"], new LogCopy("LOG", 1, ["a"]), new LogCopy("KV_wp_things", 1, ["b"]));
+        NodeStop.Of(spread, _a).ShouldBe(Not(NodeStop.TwoServersStops));
+        NodeStop.Of(spread, _b).ShouldBe(Not(NodeStop.TwoServersStops));
+
+        // A cluster of three that lost one for good still has three copies on the two: without one of them there is no majority of them.
+        var left = Copies(2, ["a", "b"], new LogCopy("LOG", 3, ["a", "b"]));
+        NodeStop.Of(left, _a).ShouldBe(Not(NodeStop.TwoServersStops));
 
         var one = Copies(1, ["a"], new LogCopy("LOG", 1, ["a"]));
         NodeStop.Of(one, _a).ShouldBe(Not(NodeStop.OneServer));
