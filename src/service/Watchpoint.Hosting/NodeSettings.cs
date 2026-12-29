@@ -186,6 +186,11 @@ public sealed class NodeSettings : IValidatableObject
             results.Add(new ValidationResult($"Nats:Port must be between 1 and 65535, got {Nats.Port}.", [nameof(Nats), nameof(Nats.Port)]));
         }
 
+        if (Nats.DiskMarginMb is < 0 or > 10240)
+        {
+            results.Add(new ValidationResult($"Nats:DiskMarginMb must be between 0 and 10240, got {Nats.DiskMarginMb}.", [nameof(Nats), nameof(Nats.DiskMarginMb)]));
+        }
+
         if (Nats.ClusterPort < 1 || Nats.ClusterPort > 65535 || Nats.ClusterPort == Nats.Port)
         {
             results.Add(new ValidationResult(
@@ -366,6 +371,9 @@ public sealed class NatsSection
 
     /// <summary>NATS JetStream store path.</summary>
     public string? StorePath { get; set; }
+
+    /// <summary>Megabytes kept free for the bundled server on a full disk (HST §7.5), at most 5 % of the disk; 0 keeps nothing.</summary>
+    public int DiskMarginMb { get; set; } = 512;
 
     /// <summary>The server name of the bundled server, unique in the cluster; <c>Node:Id</c> when empty (CLU §4).</summary>
     public string? ServerName { get; set; }

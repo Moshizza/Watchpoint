@@ -48,6 +48,7 @@ public sealed class BundledNatsTests : IDisposable
             "authorization {\n" +
             $"  users: [ {{ user: \"watchpoint\", password: \"{token}\" }} ]\n" +
             "}\n" +
+            $"accounts {{ $SYS {{ users: [ {{ user: \"watchpoint-system\", password: \"{File.ReadAllText(factory.SystemTokenPath)}\" }} ] }} }}\n" +
             "max_payload: 4MB\n");
 
         // 20 % of the free disk, but never less than 10 GB.
