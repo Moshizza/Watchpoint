@@ -1,4 +1,4 @@
-import type { ApiClient, DownloadedFile } from '@watchpoint/api-client';
+import { readWhole, type ApiClient, type DownloadedFile } from '@watchpoint/api-client';
 import { ifMatch, type LocalizedName } from '../shared/configApi.ts';
 import type { SettingsSchema } from './settings.ts';
 
@@ -306,11 +306,6 @@ export interface ConnectionServer {
   nativeId: string;
 }
 
-interface Items<T> {
-  items: T[];
-  nextCursor?: string | null;
-}
-
 const part = encodeURIComponent;
 const packagePath = (id: string, version: string) => `/api/v1/packages/${part(id)}/versions/${part(version)}`;
 const connectionPath = (id: string) => `/api/v1/connections/${part(id)}`;
@@ -320,18 +315,7 @@ export function integrationsApi(api: ApiClient) {
   const get = async <T>(path: string) => (await api.send<T>('GET', path)).body;
   const post = async <T>(path: string, body?: unknown) =>
     (await api.send<T>('POST', path, body === undefined ? {} : { body })).body;
-  /** Every item of a paged list. */
-  const all = async <T>(path: string): Promise<T[]> => {
-    const items: T[] = [];
-    let cursor: string | null | undefined;
-    do {
-      const separator = path.includes('?') ? '&' : '?';
-      const page = await get<Items<T>>(cursor == null ? path : `${path}${separator}cursor=${part(cursor)}`);
-      items.push(...page.items);
-      cursor = page.nextCursor;
-    } while (cursor != null);
-    return items;
-  };
+  const all = <T>(path: string, query?: Readonly<Record<string, string>>) => readWhole<T>(api, path, query);
   return {
     packages: () => all<PackageRecord>('/api/v1/packages'),
     package: (id: string, version: string) => get<PackageDetailsRecord>(packagePath(id, version)),
@@ -384,7 +368,7 @@ export function integrationsApi(api: ApiClient) {
     cancelUpgrade: (id: string) => post<unknown>(`${connectionPath(id)}/upgrade/cancel`),
     createBatch: (toVersion: string, connectionIds: string[], canaryId: string) =>
       post<UpgradeBatch>('/api/v1/connections/upgrades', { toVersion, connectionIds, canaryId }),
-    batches: async () => (await get<Items<UpgradeBatch>>('/api/v1/connections/upgrades')).items,
+    batches: () => all<UpgradeBatch>('/api/v1/connections/upgrades'),
     batch: (id: string) => get<UpgradeBatch>(`/api/v1/connections/upgrades/${part(id)}`),
     approveBatch: (id: string) => post<UpgradeBatch>(`/api/v1/connections/upgrades/${part(id)}/approve`),
     rejectBatch: (id: string, reason: string) =>
@@ -395,7 +379,7 @@ export function integrationsApi(api: ApiClient) {
         'integrations.connection',
       ),
     hosts: () => all<HostRecord>('/api/v1/hosts'),
-    servers: (id: string) => all<ConnectionServer>(`/api/v1/servers?connection=${part(id)}&view=configuration`),
+    servers: (id: string) => all<ConnectionServer>('/api/v1/servers', { connection: id, view: 'configuration' }),
   };
 }
 

@@ -967,7 +967,8 @@
     "placeholder": "Search devices and locations (Ctrl+K)",
     "devices": "Device",
     "locations": "Location",
-    "empty": "No results"
+    "empty": "No results",
+    "more": "There are more. Write more of the name to find the others."
   },
   "userMenu": {
     "label": "User menu",
@@ -2435,7 +2436,8 @@
         "key": "Key",
         "family": "Family",
         "usageTitle": "Used by",
-        "usage": "{more, select, more {more than {count, number} devices} other {{count, plural, =0 {no devices} one {# device} other {# devices}}}}"
+        "usage": "{more, select, more {more than {count, number} devices} other {{count, plural, =0 {no devices} one {# device} other {# devices}}}}",
+        "tooMany": "{count, number} devices have this tag, and at most {limit, number} can be changed at once. Nothing was changed: take the tag from some of them first."
       },
       "importExport": {
         "open": "Import / export",
@@ -4991,7 +4993,8 @@
           "failed": "Test: step {number}, failed{times, plural, one {} other {, # times}}",
           "unfinished": "Test: step {number}, not finished{times, plural, one {} other {, # times}}"
         },
-        "eventsUnread": "The events of the past cannot be read: {reason}"
+        "eventsUnread": "The events of the past cannot be read: {reason}",
+        "latest": "The {count, number} latest events."
       },
       "templates": {
         "open": "From a template",
@@ -5358,7 +5361,8 @@
         "cancel": "Cancel",
         "save": "Save"
       },
-      "historyFailed": "History could not be read."
+      "historyFailed": "History could not be read.",
+      "olderEvents": "Only the latest events were looked through. Older ones are in the event journal."
     },
     "units": {
       "percent": "%",

@@ -1,11 +1,12 @@
 import {
   useInfiniteQuery,
   useQueries,
+  useQuery,
   useQueryClient,
   type InfiniteData,
   type UseQueryResult,
 } from '@tanstack/react-query';
-import type { ApiClient, ApiError } from '@watchpoint/api-client';
+import { readWhole, type ApiClient, type ApiError } from '@watchpoint/api-client';
 import { useApiClient, useApiQuery } from '@watchpoint/api-client/react';
 import type { Location, LocalizedName, WpValue } from '@watchpoint/model';
 import { useCulture } from '@watchpoint/i18n';
@@ -32,9 +33,23 @@ export interface Page<T> {
   nextCursor: string | null;
 }
 
-/** `GET /locations` (all pages are small enough to load at once; the explorer builds the tree client-side). */
+/** A list the page needs as a whole, read to its end. The key begins with its path, as of {@link useApiQuery}. */
+export function useWholeList<T>(
+  path: string,
+  query: Readonly<Record<string, string | boolean>> = {},
+  options: { enabled?: boolean; retry?: false; staleTime?: number; gcTime?: number } = {},
+): UseQueryResult<{ items: T[] }, ApiError> {
+  const api = useApiClient();
+  return useQuery<{ items: T[] }, ApiError>({
+    ...options,
+    queryKey: [path, 'whole', query],
+    queryFn: async () => ({ items: await readWhole<T>(api, path, query) }),
+  });
+}
+
+/** Every place the caller may see; the explorer builds the tree of them here. */
 export function useLocations() {
-  return keptQuery(useApiQuery<Page<Location>>('/api/v1/locations', { query: { limit: 500 } }));
+  return keptQuery(useWholeList<Location>('/api/v1/locations'));
 }
 
 /** `GET /devices?text=` for the global search; disabled below two characters. */
@@ -61,7 +76,7 @@ export interface ServerRow {
 
 /** `GET /servers`. */
 export function useServers() {
-  return keptQuery(useApiQuery<Page<ServerRow>>('/api/v1/servers', { query: { limit: 500 } }));
+  return keptQuery(useWholeList<ServerRow>('/api/v1/servers'));
 }
 
 export interface ConnectionRow {
@@ -71,9 +86,7 @@ export interface ConnectionRow {
 
 /** `GET /connections` (needs a configuration permission; operators without it see servers without connection names). */
 export function useConnections() {
-  return keptQuery(
-    useApiQuery<Page<ConnectionRow>>('/api/v1/connections', { query: { limit: 500 } }, { retry: false }),
-  );
+  return keptQuery(useWholeList<ConnectionRow>('/api/v1/connections', {}, { retry: false }));
 }
 
 export interface DeviceListQuery {
@@ -126,14 +139,14 @@ export function useDeviceList(query: DeviceListQuery, pageSize = 100) {
 }
 
 /** The devices directly below servers and devices (the open nodes of the server tree), in the order of `queries`. */
-export function useDeviceChildren(queries: readonly DeviceListQuery[]): KeptQuery<Page<DeviceRow>>[] {
+export function useDeviceChildren(queries: readonly DeviceListQuery[]): KeptQuery<{ items: DeviceRow[] }>[] {
   const api = useApiClient();
   return useQueries({
     queries: queries.map((query) => ({
       queryKey: ['/api/v1/devices', 'children', query],
-      queryFn: () => fetchDevices(api, query, { limit: '200' }),
+      queryFn: async () => ({ items: await readWhole<DeviceRow>(api, '/api/v1/devices', { ...query }) }),
     })),
-    combine: keptQueries<Page<DeviceRow>>,
+    combine: keptQueries<{ items: DeviceRow[] }>,
   });
 }
 
@@ -152,9 +165,9 @@ export interface CustomFieldDefinition {
 
 /** The custom fields the site defines for devices: their names, for the values of a device. */
 export function useDeviceCustomFields(enabled: boolean) {
-  return useApiQuery<Page<CustomFieldDefinition>>(
+  return useWholeList<CustomFieldDefinition>(
     '/api/v1/custom-fields',
-    { query: { target: 'device' } },
+    { target: 'device' },
     { enabled, staleTime: 60_000 },
   );
 }

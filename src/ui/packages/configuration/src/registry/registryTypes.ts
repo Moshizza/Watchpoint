@@ -283,7 +283,7 @@ export const tagObjectType: ConfigObjectType = {
   labelKey: 'config.registry.types.tag',
   route: (id) => `/config/tags/${id}`,
   read: async (api, id) => {
-    const tag = (await registryApi(api).tags()).items.find((candidate) => candidate.id === id);
+    const tag = (await registryApi(api).tags()).find((candidate) => candidate.id === id);
     if (tag === undefined) {
       throw new Error(`tag ${id} not found`);
     }
@@ -306,7 +306,7 @@ export const customFieldObjectType: ConfigObjectType = {
   labelKey: 'config.registry.types.customField',
   route: (id) => `/config/custom-fields/${id}`,
   read: async (api, id) => {
-    const field = (await registryApi(api).customFields()).items.find((candidate) => candidate.id === id);
+    const field = (await registryApi(api).customFields()).find((candidate) => candidate.id === id);
     if (field === undefined) {
       throw new Error(`custom field ${id} not found`);
     }

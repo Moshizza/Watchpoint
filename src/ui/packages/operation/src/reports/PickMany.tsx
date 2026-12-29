@@ -1,5 +1,6 @@
 import { X } from 'lucide-react';
 import { useId, useState } from 'react';
+import { MoreFound } from '../shared/MoreFound.tsx';
 import { input } from './parts.tsx';
 import { useReportText } from './text.ts';
 
@@ -17,6 +18,8 @@ export function PickMany(props: {
   testId: string;
   chosen: readonly PickItem[];
   found: readonly PickItem[];
+  /** There are more than those found: the list says so. */
+  more: boolean;
   text: string;
   onText: (text: string) => void;
   onAdd: (id: string) => void;
@@ -98,6 +101,9 @@ export function PickMany(props: {
               </li>
             ))
           )}
+          <li>
+            <MoreFound more={props.more} />
+          </li>
         </ul>
       ) : null}
     </div>

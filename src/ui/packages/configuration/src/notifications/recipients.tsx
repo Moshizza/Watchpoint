@@ -67,9 +67,9 @@ function useUserNames(text: string, chosen: readonly string[]) {
     queryKey: ['alarms', 'recipients', text],
     queryFn: async () => {
       try {
-        return (await users.users(text, { limit: 20 })).items;
+        return await users.users(text, 20);
       } catch {
-        return [];
+        return { items: [], nextCursor: null };
       }
     },
   }).data;
@@ -87,8 +87,9 @@ function useUserNames(text: string, chosen: readonly string[]) {
     })),
   });
   return {
-    found: found ?? [],
-    nameOf: (id: string) => found?.find((u) => u.id === id)?.displayName ?? names[chosen.indexOf(id)]?.data,
+    found: found?.items ?? [],
+    more: found?.nextCursor != null,
+    nameOf: (id: string) => found?.items.find((u) => u.id === id)?.displayName ?? names[chosen.indexOf(id)]?.data,
   };
 }
 
@@ -123,7 +124,7 @@ function useRecipientNames(recipients: readonly unknown[], text: string) {
     ...rosters.filter((r) => matches(r.name)).map((r) => ({ kind: 'roster' as const, id: r.id, name: r.name })),
     ...(email.test(text) ? [{ kind: 'address' as const, id: text, name: text }] : []),
   ];
-  return { parts, nameOf, found };
+  return { parts, nameOf, found, more: users.more };
 }
 
 /** Recipients chosen by name, in the order in which they were added (NOT §4). */
@@ -139,7 +140,7 @@ export function RecipientsField(props: {
 }) {
   const t = useT('app');
   const [text, setText] = useState('');
-  const { parts, nameOf, found } = useRecipientNames(props.recipients, text.trim());
+  const { parts, nameOf, found, more } = useRecipientNames(props.recipients, text.trim());
   const note = (kind: string) => t(`config.alarms.actions.recipientKinds.${kind}`);
   return (
     <PickMany
@@ -149,6 +150,7 @@ export function RecipientsField(props: {
       found={found
         .filter((f) => props.kinds.includes(f.kind))
         .map((f) => ({ id: `${f.kind}:${f.id}`, name: f.name, note: note(f.kind) }))}
+      more={more && props.kinds.includes('user')}
       text={text}
       onText={setText}
       onAdd={(key) => {

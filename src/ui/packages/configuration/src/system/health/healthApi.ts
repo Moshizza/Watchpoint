@@ -183,7 +183,7 @@ export function healthApi(api: ApiClient) {
     history: (item: string, from: string, to: string) =>
       get<ItemHistory>(`/api/v1/health/history?item=${enc(item)}&from=${enc(from)}&to=${enc(to)}`),
     events: (from: string, to: string) =>
-      get<{ items: JournalEventDto[] }>(
+      get<{ items: JournalEventDto[]; nextCursor?: string | null }>(
         `/api/v1/events?from=${enc(from)}&to=${enc(to)}&category=system&kind=health.error,health.warning,health.recovered&limit=200`,
       ),
     thresholds: async (): Promise<Thresholds> => {

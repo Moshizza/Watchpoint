@@ -37,6 +37,9 @@ const between = (from: string, to: string) => {
   return `P${String(d)}DT${String(h)}H${String(m)}M${String(seconds % 60)}S`;
 };
 
+/** The most events of the past offered to start with. */
+const mostOffered = 50;
+
 /** The events of the last days that could have started the automation; none without the right to see events. */
 function usePastEvents(document: AutomationDocument) {
   const { api } = useOperation();
@@ -55,7 +58,7 @@ function usePastEvents(document: AutomationDocument) {
     queryFn: async () => {
       const to = new Date();
       const range = { from: new Date(to.getTime() - days * 86_400_000).toISOString(), to: to.toISOString() };
-      const parameters = new URLSearchParams({ ...query, ...range, limit: '50' });
+      const parameters = new URLSearchParams({ ...query, ...range, limit: String(mostOffered) });
       return (await api.send<{ items: JournalEventDto[] }>('GET', `/api/v1/events?${parameters.toString()}`)).body
         .items;
     },
@@ -395,6 +398,9 @@ export function TestPanel(props: {
               </option>
             ))}
           </select>
+          {past.length < mostOffered ? null : (
+            <p className="text-xs text-wp-text-muted">{t('config.automations.test.latest', { count: mostOffered })}</p>
+          )}
           {pastEvents.isPending ? null : pastEvents.isError ? (
             <p className="text-xs text-wp-state-alarm-fg">
               {t('config.automations.test.eventsUnread', { reason: errorText(pastEvents.error).title })}

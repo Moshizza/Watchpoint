@@ -313,7 +313,8 @@ and saved on their own (`PATCH /connections/{id}`), at once; the form says so be
 - **SiteEditor** (`/config/locations/site`, T1.26), linked from the top of the locations: name, time zone (never empty), address and coordinates of the site, in the
   active draft; it cannot be deleted. What another time zone moves is the draft's warning at the field and in the publish dialog (CFG §4).
 - **TagsEditor**: list with colour, key, family, usage count; merge two tags (bulk entries: every device carrying
-  the merged tag gets the other one, then the merged tag's deletion). Tag documents carry no description (CFG §5).
+  the merged tag gets the other one, then the merged tag's deletion; with more devices than one bulk operation may change,
+  5,000, nothing is changed and the dialog says so). Tag documents carry no description (CFG §5).
   Counts (tag usage here, devices of a subtree in LocationsEditor) page through `GET /devices?tag=|location=`
   (REG pages carry no total; 1,000 per page, "more than N" past 20 pages).
 - **CustomFieldsEditor** (T3.12d): list of the custom fields of devices and locations (name, what it is for, key, kind, required); create, change and delete as

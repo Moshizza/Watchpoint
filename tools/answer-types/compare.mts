@@ -296,21 +296,25 @@ function callIn(node: any, wanted: (called: string) => boolean): any {
 
 interface Request {
   type: any;
-  /** `all<T>` gives the items of a paged list. */
+  /** The type is that of one entry of a list, see `ofEntries`. */
   items: boolean;
   methods: string[];
   paths: string[];
 }
 
+/** Helpers that give the entries of a paged list: their type is that of one entry. */
+const ofEntries = /^(all|whole|readWhole|useWholeList|useNamesOf)$/i;
 const verb = /^[A-Z]+$/;
 /** `f<T>(method, path)` or `f<T>(path)`: the method is in the name then, or it is a GET. */
 function asked(call: any, type: any): Request {
   const called = call.expression.getText().split(".").at(-1).toLowerCase();
-  const first = texts(call.arguments[0]);
+  // `readWhole<T>(api, path)`: the client comes first.
+  const from = called === "readwhole" ? 1 : 0;
+  const first = texts(call.arguments[from]);
   const withMethod = first.length > 0 && first.every((t) => verb.test(t));
   return {
     type,
-    items: called === "all",
+    items: ofEntries.test(called),
     methods: withMethod
       ? first
       : [
@@ -320,12 +324,12 @@ function asked(call: any, type: any): Request {
                 /^(post|put|patch|delete)/.exec(called)?.[1] ?? "get"
               ).toUpperCase(),
         ],
-    paths: texts(call.arguments[withMethod ? 1 : 0]),
+    paths: texts(call.arguments[withMethod ? 1 : from]),
   };
 }
 
 const helpers =
-  /^(useApiQuery|useApiMutation|call|send|get|post|put|patch|read|all)$|\.(send|request)$/;
+  /^(useApiQuery|useApiMutation|call|send|get|post|put|patch|read|all|whole|readWhole|useWholeList|useNamesOf)$|\.(send|request)$/;
 function requestOf(node: any): Request | undefined {
   if (ts.isCallExpression(node) && node.typeArguments?.length === 1) {
     const request = asked(node, node.typeArguments[0]);

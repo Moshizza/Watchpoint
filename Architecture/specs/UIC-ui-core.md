@@ -84,6 +84,10 @@ export interface ApiClient {
   same request again within 10 min has the same key, so an action the user repeats is done once.
 - Errors: non-2xx with problem details → thrown `ApiError` (`status`, `code`, `messageKey`,
   `args`, `fieldErrors`, `traceId`); network errors → `NetworkError`.
+- Lists (issue #869): what a choice or a check needs as a whole is read with `readWhole(api, path, query)`, page after page
+  (1,000 each) to the end; nobody asks for one page and takes it for all. What can be too long for that is searched on the
+  server, and a list of matches that stops before the last one says so (`MoreFound` of the operation package). A journal or
+  the versions are read on as somebody asks for more.
 - Query hooks: `@watchpoint/api-client/react` exports `useApiQuery(path, params, options)` and
   `useApiMutation(...)` on TanStack Query with query keys `[path, params]`.
 

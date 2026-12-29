@@ -4,6 +4,7 @@ export const packageName = '@watchpoint/api-client';
 export * from './auth.ts';
 export * from './client.ts';
 export * from './errors.ts';
+export * from './pages.ts';
 import type { components } from './generated/schema.d.ts';
 
 export type { components, operations, paths } from './generated/schema.d.ts';
