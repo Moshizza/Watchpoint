@@ -1,6 +1,6 @@
 using Watchpoint.Automations.Contracts;
-using Watchpoint.Automations.Internal.Control;
 using Watchpoint.Automations.Internal.Compile;
+using Watchpoint.Automations.Internal.Control;
 using Watchpoint.Automations.Internal.Document;
 using Watchpoint.Automations.Internal.Engine;
 using Watchpoint.Commands.Contracts;

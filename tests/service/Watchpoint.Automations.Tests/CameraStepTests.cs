@@ -11,7 +11,7 @@ using Xunit;
 
 namespace Watchpoint.Automations.Tests;
 
-/// <summary>Pictures, bookmarks and cameras on screens (spec AUT §7.8).</summary>
+/// <summary>Pictures, bookmarks and cameras on screens (spec AUT §7.9).</summary>
 public sealed class CameraStepTests : IAsyncDisposable
 {
     private const string Linked = "\"camerasOf\":\"{{trigger.device}}\"";
@@ -90,6 +90,7 @@ public sealed class CameraStepTests : IAsyncDisposable
         IEnumerable<string> Called(string alarm) => H.Compile(H.Document(d =>
         {
             d["trigger"] = JsonNode.Parse("""{"kind":"called","parameters":[{"name":"alarm","type":"string"}]}""");
+            d["concurrency"] = JsonNode.Parse("""{"policy":"parallel"}""");
             Flow(d, Snapshot(Named(_hall), $",\"alarm\":\"{alarm}\""));
         })).Problems.Lines();
         Called("{{trigger.alarm}}").ShouldBeEmpty();

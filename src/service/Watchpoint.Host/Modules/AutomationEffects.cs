@@ -13,8 +13,8 @@ namespace Watchpoint.Host.Modules;
 /// <param name="raising">Raises alarms.</param>
 /// <param name="alarms">Changes alarms.</param>
 /// <param name="notifications">Sends messages.</param>
-/// <param name="pictures">Takes pictures and sets bookmarks.</param>
-internal sealed class AutomationEffects(IAutomationAlarms raising, IAlarmService alarms, INotificationService notifications, IVideoPictureService pictures) : IAutomationEffects
+/// <param name="pictures">Takes pictures and sets bookmarks; asked for at the first use, so that alarms and messages do not depend on video.</param>
+internal sealed class AutomationEffects(IAutomationAlarms raising, IAlarmService alarms, INotificationService notifications, Func<IVideoPictureService> pictures) : IAutomationEffects
 {
     public Task<Result<AlarmId>> RaiseAsync(AlarmToRaise alarm, CancellationToken ct)
     {
@@ -40,13 +40,13 @@ internal sealed class AutomationEffects(IAutomationAlarms raising, IAlarmService
     public async Task<Result<FileId>> TakePictureAsync(PictureToTake picture, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(picture);
-        return (await pictures.TakeAsync(picture.Camera, null, As(picture.Identity, picture.Run), picture.Alarm, ct).ConfigureAwait(false)).TryGetValue(out var file, out var error) ? file.Id : error;
+        return (await pictures().TakeAsync(picture.Camera, null, As(picture.Identity, picture.Run), picture.Alarm, ct).ConfigureAwait(false)).TryGetValue(out var file, out var error) ? file.Id : error;
     }
 
     public Task<Result> SetBookmarkAsync(BookmarkToSet bookmark, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(bookmark);
-        return pictures.MarkAsync(bookmark.Camera, bookmark.At, null, bookmark.Text, As(bookmark.Identity, bookmark.Run), null, ct);
+        return pictures().MarkAsync(bookmark.Camera, bookmark.At, null, bookmark.Text, As(bookmark.Identity, bookmark.Run), null, ct);
     }
 
     private static VideoRequester As(UserId identity, AutomationRunId run) => new(identity, default, null, string.Empty, Run: run);

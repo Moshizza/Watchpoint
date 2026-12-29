@@ -364,7 +364,7 @@ internal abstract record Step(string Id, string Path)
         public override IReadOnlyList<(string Field, TextTemplate? Text, bool IsId)> Texts => [("subject", Subject, false), ("text", Text, false)];
     }
 
-    /// <summary>Does something with cameras (spec AUT §7.8).</summary>
+    /// <summary>Does something with cameras (spec AUT §7.9).</summary>
     /// <param name="Id">The step.</param>
     /// <param name="Path">Its place.</param>
     /// <param name="Cameras">The cameras.</param>

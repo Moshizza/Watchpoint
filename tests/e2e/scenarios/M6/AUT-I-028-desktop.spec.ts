@@ -1,5 +1,5 @@
 /**
- * AUT-I-028 — the steps with cameras (spec AUT §7.8, §9, §10): one is added in the editor and tested, the automation is published and
+ * AUT-I-028 — the steps with cameras (spec AUT §7.9, §9, §10): one is added in the editor and tested, the automation is published and
  * started, and its picture is opened at the run.
  */
 import { expect, test } from '@playwright/test';

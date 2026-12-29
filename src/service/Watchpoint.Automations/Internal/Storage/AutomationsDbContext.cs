@@ -303,7 +303,7 @@ internal sealed class AutomationCallersMigration : Migration
     protected override void Down(MigrationBuilder migrationBuilder) => migrationBuilder.DropColumn(name: "caller_run", schema: "wp_automations", table: "runs");
 }
 
-/// <summary>Adds the pictures a step took (AUT §7.8).</summary>
+/// <summary>Adds the pictures a step took (AUT §7.9).</summary>
 [DbContext(typeof(AutomationsPostgresDbContext))]
 [Migration("20261228220000_AutomationPictures")]
 internal sealed class AutomationPicturesMigration : Migration

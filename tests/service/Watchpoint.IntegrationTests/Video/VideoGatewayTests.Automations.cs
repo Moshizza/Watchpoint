@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Watchpoint.IntegrationTests.Video;
 
-/// <summary>The steps of an automation with cameras (spec AUT §7.8), on a node with cameras.</summary>
+/// <summary>The steps of an automation with cameras (spec AUT §7.9), on a node with cameras.</summary>
 public sealed partial class VideoGatewayTests
 {
     private static readonly string[] _filmRights = ["operate.devices.view", "video.live", "video.playback", "automations.showOnScreens"];
@@ -44,7 +44,7 @@ public sealed partial class VideoGatewayTests
         var run = JsonNode.Parse(await started.Content.ReadAsStringAsync(Ct))!["run"]!.GetValue<Guid>();
         async Task<JsonNode> DetailAsync(HttpClient who) => JsonNode.Parse(await who.GetStringAsync($"api/v1/automation-runs/{run}", Ct))!;
         JsonNode detail = new JsonObject();
-        await ApiNodeFixture.PollAsync(async () => (detail = await DetailAsync(watcher))["run"]!["status"]!.GetValue<string>() is not ("running" or "queued"), TimeSpan.FromSeconds(60), "the run ends", Ct);
+        await ApiNodeFixture.PollAsync(async () => (detail = await DetailAsync(watcher))["run"]!["status"]!.GetValue<string>() is not ("requested" or "queued" or "running"), TimeSpan.FromSeconds(60), "the run ends", Ct);
         detail["run"]!["status"]!.GetValue<string>().ShouldBe("succeeded", detail.ToJsonString());
         detail["run"]!["message"]!.GetValue<string>().ShouldBe("1 2 1");
 

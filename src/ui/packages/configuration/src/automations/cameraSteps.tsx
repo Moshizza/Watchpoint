@@ -18,7 +18,7 @@ import {
   type SetStepProps,
 } from './stepParts.tsx';
 
-/** As many cameras as a step can have (AUT §7.8). */
+/** As many cameras as a step can have (AUT §7.9). */
 const maxCameras = 4;
 const audienceLists = { group: 'groups', user: 'users' } as const;
 const listOf = (value: unknown): string[] =>
@@ -89,7 +89,7 @@ function CamerasForm(props: SetStepProps) {
   );
 }
 
-/** Takes a picture with each camera, for the run and, if wanted, for an alarm (AUT §7.8). */
+/** Takes a picture with each camera, for the run and, if wanted, for an alarm (AUT §7.9). */
 export function SnapshotStep(props: SetStepProps) {
   const t = useT('app');
   const { step, pointer, parts, set } = props;

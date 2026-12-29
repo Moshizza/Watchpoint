@@ -10,7 +10,7 @@ using Watchpoint.Storage.Contracts;
 namespace Watchpoint.Automations.Internal.Engine;
 
 /// <summary>
-/// The steps with cameras (spec AUT §7.8). A picture or a bookmark has no id that a second request could be known by, so an engine that takes over a step under way does
+/// The steps with cameras (spec AUT §7.9). A picture or a bookmark has no id that a second request could be known by, so an engine that takes over a step under way does
 /// not repeat it. What is shown on screens is one record of the log: the first one counts.
 /// </summary>
 /// <param name="finder">Finds the cameras.</param>

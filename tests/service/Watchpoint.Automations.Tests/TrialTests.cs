@@ -271,13 +271,16 @@ public sealed class TrialTests : IAsyncLifetime
             d["trigger"]!["events"] = new JsonArray(kind);
             d["nodes"] = new JsonArray(new JsonObject
             {
-                ["id"] = "end", ["type"] = "end", ["message"] = "{{trigger.deviceName}}, {{trigger.event}}, {{trigger.severity}}, {{trigger.time}}, {{trigger.payload." + field + "}}",
+                ["id"] = "end",
+                ["type"] = "end",
+                ["message"] = "{{trigger.deviceName}}, {{trigger.event}}, {{trigger.severity}}, {{trigger.time}}, {{trigger.payload." + field + "}}",
             });
             (d["edges"], d["variables"]) = (new JsonArray(), new JsonArray());
         });
         JournalEvent Past(DeviceId device, string of = kind, bool masked = false) => new(Guid.CreateVersion7(), 1, of, History.Contracts.EventCategory.Device, Severity.Normal, null, at,
             new EventSource(device.Value, false, "Then", "ac.door", null, [], null, []), new RecordOrigin(RecordOriginType.Connection, device.Value),
-            new Dictionary<string, WpValue> { [field] = WpValue.String(masked ? "•••" : "Jane Doe") }, Message.Of("events.any"), new RecordCorrelation(), personal) { Masked = masked };
+            new Dictionary<string, WpValue> { [field] = WpValue.String(masked ? "•••" : "Jane Doe") }, Message.Of("events.any"), new RecordCorrelation(), personal)
+        { Masked = masked };
         Kernel.Results.Result<TrialResult> Asked(JournalEvent sample, string? trigger = null, JsonObject? of = null) => _node.DryRuns(_s).Test(_id,
             new TrialRequest(Harness.Element(of ?? document), trigger is null ? null : JsonDocument.Parse(trigger).RootElement.Clone(), new Dictionary<string, TrialAnswer>(), sample), _alice, Harness.Ct);
 

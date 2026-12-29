@@ -386,7 +386,7 @@ generated formatters) — schemas listed per topic (§8.5) and exported as TypeS
 | `videoExports` | `{}` | `{ id, state, progress, fileId?, error? }` (VID §10) | same | needs `video.export`; the caller's own, the last 50 first, and those they may approve |
 
 What comes up on a screen has one topic for all modules: a module registers an `ILivePopupSource` (`Kind`, `Changed`, `OpenFor(user, id?)`) and keeps the list of what is open;
-the topic `popups` asks it for each session. `kind` is the module's (`alarm`), `id` what it is about, `occasion` why it came up, the same on every node; `restored` = older than the
+the topic `popups` asks it for each session. `kind` is the module's (`alarm`, `automation`: AUT §7.9), `id` what it is about, `occasion` why it came up, the same on every node; `restored` = older than the
 start of the node. A source that fails for one person, or whose rights cannot be read, holds back nobody else. The data itself comes from the topic or the endpoint of its kind.
 
 Modules add topics (M2: `alarms`, `events`, `commands`) through:

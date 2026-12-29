@@ -5,7 +5,7 @@ using Watchpoint.Rights.Contracts;
 namespace Watchpoint.Automations.Internal.Control;
 
 /// <summary>
-/// What automations show on screens (spec AUT §7.8), for whoever sees it. Every node knows it from the log and tells its own sessions. Each person sees only the cameras
+/// What automations show on screens (spec AUT §7.9), for whoever sees it. Every node knows it from the log and tells its own sessions. Each person sees only the cameras
 /// they may see live now, and how many others there are.
 /// </summary>
 /// <param name="runs">The runs.</param>

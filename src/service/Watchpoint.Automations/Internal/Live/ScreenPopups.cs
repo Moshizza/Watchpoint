@@ -7,7 +7,7 @@ using Watchpoint.Automations.Internal.Engine;
 namespace Watchpoint.Automations.Internal.Live;
 
 /// <summary>
-/// What automations show, as popups (spec AUT §7.8, API §8.5): one for an automation, a later one takes its place. The occasion names the run and the step, with which the
+/// What automations show, as popups (spec AUT §7.9, API §8.5): one for an automation, a later one takes its place. The occasion names the run and the step, with which the
 /// page reads what is shown.
 /// </summary>
 internal sealed class ScreenPopups : ILivePopupSource

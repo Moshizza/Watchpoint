@@ -321,6 +321,9 @@ In the live tiles of the wall and in the tab *Video* of a camera (there without 
 (ALM §7.5); it has no retention of its own and does not count for the limit. The clock behind the time of an alarm can be ahead: its bookmark is never later than now. A recorder
 writes a little later than now: when it says that it has no recording of an alarm less than 10 s old, it is asked again every 2 s until then.
 
+**Automations** (AUT §7.9) take pictures and set bookmarks with the rights of their identity. Theirs count for the limit and are in the audit with the run (`run`), also those of an alarm; the bookmark
+waits for the recorder in the same way.
+
 **Exports**: the recordings of 1 to 16 cameras of one system in one file, made in the background.
 - **Rights**: `video.export`, and `video.playback` with the look back, for every camera. The grant of `video.export` can ask for a reason, a step-up proof and a second person (RGT §5); they are taken together
   over the cameras, and the proof is used up last. Refused at once: a range longer than `Video:MaxExportDuration`, a format or a password the system cannot do, cameras of several systems.

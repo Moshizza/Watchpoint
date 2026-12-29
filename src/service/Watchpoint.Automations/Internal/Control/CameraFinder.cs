@@ -9,7 +9,7 @@ using Watchpoint.Rights.Contracts;
 
 namespace Watchpoint.Automations.Internal.Control;
 
-/// <summary>The cameras of a step (spec AUT §7.8).</summary>
+/// <summary>The cameras of a step (spec AUT §7.9).</summary>
 /// <param name="Allowed">Those the identity may use.</param>
 /// <param name="Refused">Those it may not use, or that are not there.</param>
 internal sealed record FoundCameras(IReadOnlyList<Device> Allowed, IReadOnlyList<DeviceId> Refused);
