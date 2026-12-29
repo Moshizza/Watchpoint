@@ -1,10 +1,13 @@
 // How late a command and a fresh event are while the first states of 50,000 devices come in (#884).
-// Stage first (harness/global-setup.ts). Usage: node measure.ts <label> <isolated 0|1> <phases: node,connection>
+// Stage first (harness/global-setup.ts). Usage: node measure.ts <label> <isolated 0|1> <phases>. The phases: node and connection
+// (the big connection starts again: its own commands and events), other (a small connection beside it) and storm (the big one
+// starts again every 5 s, the small one beside it).
 import { readFile } from 'node:fs/promises';
 import { execSync } from 'node:child_process';
 import { startNode, managementUrl } from '../../harness/node.ts';
 import { ApiDriver } from '../../harness/api.ts';
 const [label, isolated, phasesArg] = [process.argv[2]!, process.argv[3] === '1', process.argv[4] ?? 'node,connection'];
+const EVERY = Number(process.env.EVERY ?? 250);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const t0 = Date.now();
 const log = (...a: unknown[]) => console.log(`[${label} ${((Date.now() - t0) / 1000).toFixed(1)}]`, ...a);
@@ -33,34 +36,42 @@ const stat = (v: number[]) => { const s = [...v].sort((a, b) => a - b); return s
 const node = await startNode({ seed: '../../bench/first-states/site-50000.json', settings: { ...JSON.parse(process.env.EXTRA ?? '{}'), Dev: { SeedFile: new URL('./site-50000.json', import.meta.url).pathname } } });
 try {
   let api = await ApiDriver.signIn('admin', 'E2e-Watchpoint-1!');
-  const total = 50_440;
+  type Connection = Awaited<ReturnType<ApiDriver['connections']>>[number];
+  const named = async (name: string): Promise<Connection> => (await api.connections()).find((c) => JSON.stringify(c.name).includes(name))!;
+  const big = () => named('Simulator');
   for (;;) {
-    const c = (await api.connections())[0]!;
+    const c = await big();
     const text = await (await fetch(`${managementUrl}/metrics`)).text();
-    if (c.status.state === 'connected' && (await metric()) > 100_000) break;
+    if (c.status.state === 'connected' && (await metric()) > 60_000) break;
     if (Date.now() - t0 > 300_000) throw new Error('import too slow ' + text.length);
     await sleep(1000);
   }
   const s0 = await settled();
   log('imported and settled', s0.count, 'rss GB', rss().toFixed(2));
   {
-    const c = (await api.connections())[0]!;
+    const c = await big();
     log('isolation', JSON.stringify(((await api.get(`/api/v1/connections/${c.id}`)) as { hostMode: unknown }).hostMode));
-    if (!isolated) { await api.patch(`/api/v1/connections/${c.id}`, { hostMode: 'inProcess' }); }
+    if (!isolated) for (const x of await api.connections()) await api.patch(`/api/v1/connections/${x.id}`, { hostMode: 'inProcess' });
   }
+  const smallId = (await named('Small')).id;
   const devices = (await api.devices());
-  const doors = devices.filter((d) => /^door-\d+$/.test(d.nativeId ?? ''));
-  log('devices', devices.length, 'doors', doors.length, total);
+  const allDoors = devices.filter((d) => /^door-\d+$/.test(d.nativeId ?? ''));
+  const smallServer = (await api.get<{ items: { id: string; connectionId: string }[] }>('/api/v1/servers')).items.find((s) => s.connectionId === smallId)?.id;
+  const doorsOf = (small: boolean) => allDoors.filter((d) => ((d as unknown as { serverId: string }).serverId === smallServer) === small);
+  log('devices', devices.length, 'doors', doorsOf(false).length, 'and', doorsOf(true).length);
   for (const phase of phasesArg.split(',')) {
     const begin = Date.now();
     if (phase === 'node') { await node.stop(); await node.start(); }
-    else { const c = (await api.connections())[0]!; await api.connectionAction(c.id, 'restart'); await sleep(300); }
+    else if (phase !== 'storm') { await api.connectionAction((await big()).id, 'restart'); await sleep(300); }
+    const beside = phase === 'other' || phase === 'storm';
+    const doors = doorsOf(beside);
     api = await ApiDriver.signIn('admin', 'E2e-Watchpoint-1!');
     let connId = '';
-    for (;;) { const c = (await api.connections())[0]!; connId = c.id; if (c.status.state === 'connected') break; await sleep(50); }
+    for (;;) { const c = await big(); connId = beside ? smallId : c.id; if (c.status.state === 'connected') break; await sleep(50); }
     const connected = Date.now(); const base = phase === 'node' ? 0 : await metric();
     log(phase, 'connected', ((connected - begin) / 1000).toFixed(1), 's after stop');
-    const shift = (Date.now() / 1000) | 0; let running = true, peak = 0; const all = settled().then((r) => { running = false; return r; });
+    const shift = (Date.now() / 1000) | 0; let running = true, peak = 0; const storm = phase === 'storm' ? (async () => { for (let i = 0; i < 8; i++) { await api.connectionAction((await big()).id, 'restart'); await sleep(5000); } })() : Promise.resolve();
+    const all = storm.then(() => settled()).then((r) => { running = false; return r; });
     const cmds: { at: number; ok: number; ver: number }[] = [], evs: { at: number; ms: number }[] = [];
     let fails = 0;
     const slow: string[] = [];
@@ -96,7 +107,7 @@ try {
         }
       } catch (e) { log('event error', String(e).slice(0, 200)); }
     };
-    const every = async (one: (i: number) => Promise<void>) => { const open: Promise<void>[] = []; for (let i = 0; running; i++) { open.push(one(i)); await sleep(1000); } await Promise.all(open); };
+    const every = async (one: (i: number) => Promise<void>) => { const open: Promise<void>[] = []; for (let i = 0; running; i++) { open.push(one(i)); await sleep(EVERY); } await Promise.all(open); };
     const commander = every(oneCommand); const eventer = every(oneEvent);
     const mem = (async () => { while (running) { peak = Math.max(peak, rss()); await sleep(1000); } })();
     const r = await all; await Promise.all([commander, eventer, mem]);
