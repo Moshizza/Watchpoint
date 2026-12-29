@@ -72,6 +72,13 @@ internal sealed class InventoryReconciler(
             .ToHashSetAsync(StringComparer.Ordinal, ct);
     }
 
+    /// <summary>The arguments, and each field that is wrong with its reason; the path without the place in the batch, which says nothing here.</summary>
+    private static string Details(Error error)
+    {
+        static string Args(IReadOnlyDictionary<string, object?> args) => string.Join(", ", args.Select(a => $"{a.Key}={a.Value}"));
+        return string.Join("; ", error.FieldErrors.Select(f => $"{f.Path.Replace("/changes/0", string.Empty, StringComparison.Ordinal)} {f.Code.Value} {Args(f.Args)}").Prepend(Args(error.Args)).Where(t => t.Length > 0));
+    }
+
     /// <summary>Logs what is refused now and was not with the report before: the same items are refused with every report until somebody does something.</summary>
     private void TellRefusals(ConnectionId connection, IReadOnlyList<InventoryRefusal> refusals, bool whole)
     {
@@ -79,8 +86,7 @@ internal sealed class InventoryReconciler(
         HashSet<(string, string)> now = [.. refusals.Select(r => (r.NativeId, r.Reason.Code.Value))];
         foreach (var refusal in refusals.Where(r => !told.Contains((r.NativeId, r.Reason.Code.Value))))
         {
-            RegistryLog.InventoryItemLeftOut(logger, connection.Value, refusal.NativeId, refusal.Name, refusal.Reason.Code.Value,
-                string.Join(", ", refusal.Reason.Args.Select(a => $"{a.Key}={a.Value}")));
+            RegistryLog.InventoryItemLeftOut(logger, connection.Value, refusal.NativeId, refusal.Name, refusal.Reason.Code.Value, Details(refusal.Reason));
         }
 
         // A report that ended early says nothing about the rest.

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Shouldly;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Registry.Internal;
 using Watchpoint.Testing.Logging;
@@ -176,5 +177,14 @@ public sealed partial class RegistryUnitTests
         await reconciler.ReconcileAsync(connection, PartReport([PartDevice("d-3")]), options, Ct);
         await reconciler.ReconcileAsync(ConnectionId.New(), PartReport([PartDevice("d-3") with { Type = _partServer }]), options, Ct);
         logs.WithEventId(1512).Count().ShouldBe(4, "each connection has its own");
+
+        // A value that the type does not allow: the line names it.
+        var writer = new WatchedWriter(_writer)
+        {
+            Refusing = _ => CommonErrors.ValidationFailed([new FieldError("/changes/0/device/attributes/hysteresis", CommonErrorCodes.ValueOutOfRange, new Dictionary<string, object?> { ["min"] = 0 })]),
+        };
+        await new InventoryReconciler(_reader, writer, _types, _factory, _clock, loggers.CreateLogger<InventoryReconciler>())
+            .ReconcileAsync(connection, PartReport([PartDevice("odd") with { VendorName = "Odd" }]), options, Ct);
+        logs.WithEventId(1512).Last().RenderedMessage.ShouldContain("/device/attributes/hysteresis common.value.out_of_range min=0");
     }
 }

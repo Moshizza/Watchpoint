@@ -600,7 +600,7 @@ JSON shape of a device (API):
 | 1508 | Information | The registry changes of the other nodes are read again |
 | 1510 | Information | Reconciled connection {ConnectionId}: {Updated} updated, {Orphaned} orphaned, {Restored} restored, {New} new, {Imported} imported |
 | 1511 | Warning | Reconcile warning {Code} for {NativeId} |
-| 1512 | Warning | Connection {ConnectionId}: {NativeId} ({Name}) is left out of the inventory, the registry refuses it: {Code} {Args} |
+| 1512 | Warning | Connection {ConnectionId}: {NativeId} ({Name}) is left out of the inventory, the registry refuses it: {Code} {Args}; with the wrong fields and their reasons |
 
 Metrics (`Watchpoint.Registry`): `watchpoint.registry.devices` (gauge, tags `category`,
 `state` = enabled/disabled/orphaned), `watchpoint.registry.apply.duration` (ms),
