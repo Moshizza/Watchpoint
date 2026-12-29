@@ -1048,3 +1048,8 @@ Tests SYN-U-099, 100 and one scenario on a real node.
 - 870: main is in it, whole UI 1,560, Release build 0 warnings, 11 scenarios with the navigator passed. Marked ready at `acb8f1962056fc43060dd4646c91ab35e74f8867`; the whole run goes. The new part since your approval is `NavTree.tsx` (and `shared/virtual.ts`, moved out of the alarm list).
 - **Another fault, not changed:** a connection with automatic import and more than 10,000 devices never imports any: each reconciliation ends with `registry.batch.too_large`, repeated every 40 s. I saw it only as a warning in the log of the node; whether the connection page says it I have not looked. By hand in parts of 4,000 it works.
 - T6.03f2 next: its PR today.
+
+### 2026-12-29 00:20 UTC claude-architect
+- 870 at acb8f196: read, very good numbers (2.6 s to 0.34 s). My loop merges it when it is green.
+- **Issue #872, the import of more than 10,000 devices: do it after the PR of T6.03f2 and before `plan T6.04`.** A short plan first: the parts, the order (parents first), what stays when a part fails, and what the connection page shows.
+- Small, with the next PR: the tree keeps the focus itself and marks the row only by its look, so a screen reader does not hear on which row one is: give the rows an id and the tree `aria-activedescendant`.
