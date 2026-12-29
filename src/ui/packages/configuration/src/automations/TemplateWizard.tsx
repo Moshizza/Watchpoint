@@ -19,6 +19,7 @@ import { useIdentities, useListedAutomations, useTemplates } from './queries.ts'
 import { cronOf, dailyOf } from './schedule.ts';
 import { PeopleLists } from './stepParts.tsx';
 import {
+  askedNow,
   fillTemplate,
   firstAnswers,
   freeKey,
@@ -74,12 +75,15 @@ function AskField(props: { ask: TemplateAsk; value: unknown; onChange(value: unk
       );
     case 'devices':
       return (
-        <DevicePick
-          label={label}
-          value={Array.isArray(value) ? (value as string[]) : []}
-          {...(ask.capabilities == null ? {} : { capability: ask.capabilities.join(',') })}
-          onChange={onChange}
-        />
+        <div className="flex flex-col gap-1">
+          <DevicePick
+            label={label}
+            value={Array.isArray(value) ? (value as string[]) : []}
+            {...(ask.capabilities == null ? {} : { capability: ask.capabilities.join(',') })}
+            onChange={onChange}
+          />
+          {ask.hint == null ? null : <p className="text-xs text-wp-text-muted">{nameText(ask.hint)}</p>}
+        </div>
       );
     case 'people':
     case 'audience':
@@ -335,7 +339,7 @@ function TemplateForm(props: { template: AutomationTemplate; onBack(): void }) {
             )}
           </Labelled>
           {identities.isError ? <PageError error={identities.error} /> : null}
-          {template.asks.map((ask) => (
+          {askedNow(template, answers).map((ask) => (
             <AskField
               key={ask.name}
               ask={ask}

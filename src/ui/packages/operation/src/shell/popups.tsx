@@ -30,7 +30,7 @@ export const decodePopup = (raw: readonly unknown[]): PopupItem => ({
 const subjectOf = (popup: Popup) => `${popup.kind}/${popup.id}`;
 const keyOf = (popup: Popup) => `${subjectOf(popup)}/${popup.occasion}`;
 
-/** In kiosk mode nobody may be there to close anything (DSK §12). */
+/** In kiosk mode nobody may be there to close anything (DSK §12). What an automation shows has its own end (AUT §7.9). */
 export const kioskCloseMs = 60_000;
 
 const channelName = 'watchpoint.popups';
@@ -164,7 +164,7 @@ export function PopupsProvider({ children }: { children: ReactNode }) {
     }
     for (const popup of up) {
       const key = keyOf(popup);
-      if (!timers.current.has(key)) {
+      if (popup.kind !== 'automation' && !timers.current.has(key)) {
         timers.current.set(
           key,
           setTimeout(() => {

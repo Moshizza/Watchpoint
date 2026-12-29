@@ -9711,6 +9711,7 @@ export interface components {
             default?: null | string;
             min?: unknown;
             max?: unknown;
+            when?: null | string;
         };
         TemplateDocument: {
             key: string;

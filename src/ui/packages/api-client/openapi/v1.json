@@ -40214,7 +40214,13 @@
             ]
           },
           "min": { },
-          "max": { }
+          "max": { },
+          "when": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
         }
       },
       "TemplateDocument": {

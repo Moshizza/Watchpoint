@@ -83,6 +83,40 @@
       }
     },
     {
+      "name": "cameras",
+      "kind": "devices",
+      "capabilities": [
+        "video"
+      ],
+      "optional": true,
+      "label": {
+        "default": "Cameras to show on screens",
+        "translations": {
+          "fr": "Caméras à afficher sur les écrans",
+          "ar": "الكاميرات التي تُعرض على الشاشات"
+        }
+      },
+      "hint": {
+        "default": "At most 4. The script user then needs the rights to see them and to show cameras on screens.",
+        "translations": {
+          "fr": "4 au plus. L’utilisateur de script a alors besoin des droits de les voir et d’afficher des caméras sur les écrans.",
+          "ar": "4 على الأكثر. يحتاج مستخدم البرنامج النصي عندئذ إلى حق مشاهدتها وحق عرض الكاميرات على الشاشات."
+        }
+      }
+    },
+    {
+      "name": "watchers",
+      "kind": "audience",
+      "when": "cameras",
+      "label": {
+        "default": "Who sees the cameras",
+        "translations": {
+          "fr": "Qui voit les caméras",
+          "ar": "من يرى الكاميرات"
+        }
+      }
+    },
+    {
       "name": "safety",
       "kind": "yesNo",
       "label": {
@@ -211,6 +245,30 @@
                   }
                 },
                 "priority": "critical",
+                "onFailure": "continue"
+              }
+            ],
+            "edges": []
+          },
+          {
+            "$if": "cameras",
+            "name": "screens",
+            "nodes": [
+              {
+                "id": "show",
+                "type": "showOnScreens",
+                "cameras": "${cameras}",
+                "to": "${watchers}",
+                "text": {
+                  "$text": {
+                    "default": "{{trigger.deviceName}} reports a fire.",
+                    "translations": {
+                      "fr": "{{trigger.deviceName}} signale un incendie.",
+                      "ar": "{{trigger.deviceName}} يبلغ عن حريق."
+                    }
+                  }
+                },
+                "duration": "PT15M",
                 "onFailure": "continue"
               }
             ],

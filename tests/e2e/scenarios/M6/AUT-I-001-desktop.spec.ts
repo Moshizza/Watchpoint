@@ -1,6 +1,6 @@
 /**
  * AUT-I-001 — automations made from templates: a fire contact opens the doors of a building that is locked down and a
- * message goes out; a lockdown confirmed afterwards closes them again (spec AUT §9.1).
+ * message goes out, a camera comes up on the screen; a lockdown confirmed afterwards closes them again (spec AUT §9.1).
  */
 import { expect, test, type Page } from '@playwright/test';
 import {
@@ -16,6 +16,7 @@ import {
   reportFailure,
   startNode,
   testMailChannel,
+  videoSettings,
   type Desktop,
   type RunningNode,
 } from '../../harness/index.ts';
@@ -30,7 +31,7 @@ let desktop: Desktop | undefined;
 test.beforeEach(async () => {
   desktop = undefined;
   await clearMail();
-  node = await startNode({ seed: 'm1-sim-scenario.json' });
+  node = await startNode({ seed: 'm6-video.json', settings: await videoSettings() });
 });
 
 test.afterEach(async () => {
@@ -105,6 +106,14 @@ test('AUT-I-001 a fire opens the doors and tells the guard, a lockdown afterward
     .first()
     .click();
   await choose('ask-people', guard.name);
+  // Who sees the cameras is asked for once there is one.
+  await expect(form.getByTestId('ask-watchers')).toHaveCount(0);
+  await form.getByRole('textbox', { name: 'Cameras to show on screens' }).fill('Camera 0001');
+  await form
+    .getByRole('button', { name: /Camera 0001/ })
+    .first()
+    .click();
+  await choose('ask-watchers', 'admin');
   await expect(form.getByRole('button', { name: 'Check' })).toBeDisabled();
   await form.getByRole('radio', { name: 'Yes' }).check();
   await form.getByRole('button', { name: 'Check' }).click();
@@ -115,6 +124,8 @@ test('AUT-I-001 a fire opens the doors and tells the guard, a lockdown afterward
     'alarms.view',
     'commands.doorMode.setMode',
     'commands.priority.critical',
+    'video.live',
+    'automations.showOnScreens',
   ]);
   await form.getByRole('button', { name: 'Change the answers' }).click();
   await form.getByRole('button', { name: 'Check' }).click();
@@ -159,6 +170,13 @@ test('AUT-I-001 a fire opens the doors and tells the guard, a lockdown afterward
   await expect.poll(modes, { timeout: 23_000 }).toEqual(doors.map(() => 'lockedDown'));
   await expect.poll(modes, { timeout: 45_000 }).toEqual(doors.map(() => 'emergencyOpen'));
   expect((await mailTo(guard.email, 'Fire')).text).toContain('Zone 001-01 reports a fire');
+
+  // The camera is beside the work of whoever was chosen, wherever they are.
+  const shown = page.getByTestId('automation-screen');
+  await expect(shown).toContainText('Zone 001-01 reports a fire.');
+  await expect(shown.locator('[data-player="playing"]')).toHaveCount(1, { timeout: 30_000 });
+  await shown.getByRole('button', { name: /^Close what the automation/ }).click();
+  await expect(shown).toHaveCount(0);
 
   // The last command counts: a lockdown that somebody confirms closes the same doors.
   await page.getByRole('radio', { name: 'Operation' }).click();

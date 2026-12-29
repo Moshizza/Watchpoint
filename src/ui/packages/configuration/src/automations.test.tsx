@@ -1457,6 +1457,33 @@ describe('the templates', () => {
     });
   });
 
+  it('AUT-U-223 what hangs on an answer is in the automation only with it, and is asked for only then', async () => {
+    const filled = (key: string, change: Record<string, unknown>) => {
+      const template = templates.find((one) => one.key === key) as AutomationTemplate;
+      const given = Object.fromEntries(template.asks.map((ask) => [ask.name, answer(ask)]));
+      const answers = { ...given, identity: 'robot', ...change };
+      const document = fillTemplate(template, answers, { contacts: new Set(['zoneInput']) }, 'en');
+      const [both] = document['nodes'] as { branches: { name: string }[] }[];
+      expect(JSON.stringify(document)).not.toContain('$if');
+      return { ways: both?.branches.map((way) => way.name), missing: missingAnswers(template, answers) };
+    };
+    expect(filled('fire-doors', {})).toEqual({ ways: ['doors', 'people', 'screens'], missing: [] });
+    expect(filled('fire-doors', { cameras: [], watchers: undefined })).toEqual({
+      ways: ['doors', 'people'],
+      missing: [],
+    });
+    expect(() => filled('fire-doors', { watchers: undefined })).toThrow('no answer to watchers');
+    expect(filled('door-forced', {}).ways).toEqual(['picture', 'message', 'guard']);
+    expect(filled('door-forced', { picture: false })).toEqual({ ways: ['message', 'guard'], missing: [] });
+
+    const { user, form } = await wizard('Fire: open the doors');
+    expect(form.queryByTestId('ask-watchers')).toBeNull();
+    await user.type(form.getByRole('textbox', { name: 'Cameras to show on screens' }), 'cam');
+    await user.click(await form.findByRole('button', { name: 'Camera 1' }));
+    expect(form.getByTestId('ask-watchers')).toBeDefined();
+    expect(plain(screen.getByTestId('template-form').textContent)).toMatch(/Still to answer.*Who sees the cameras/i);
+  });
+
   it('AUT-U-077 the fire template asks whether it protects lives, and makes an automation that is switched off', async () => {
     const { h, checked, user, form } = await wizard('Fire: open the doors', {
       routes: { 'GET /api/v1/types/{id}/versions/{version}': () => ({ ...lockType, capabilities: { zoneInput: {} } }) },
@@ -1569,6 +1596,7 @@ describe('the templates', () => {
       await user.type(within(form.getByTestId(list)).getByRole('searchbox'), 'Gua');
       await user.click(await within(form.getByTestId(list)).findByRole('button', { name: /Guards/ }));
     }
+    await user.click(form.getByRole('radio', { name: 'No' }));
     await user.click(form.getByRole('button', { name: 'Check' }));
     expect(await form.findByText(/^Nothing stands against it/)).toBeDefined();
     h.unmount();

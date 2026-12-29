@@ -6082,6 +6082,13 @@
       },
       "way": "way: {way}",
       "devices": "{succeeded, plural, one {# device did it} other {# devices did it}}{failed, plural, =0 {} one {, # did not} other {, # did not}}"
+    },
+    "screen": {
+      "title": "Shown by the automation {name}",
+      "announce": "The automation {name} shows {count, plural, =0 {a message} one {one camera} other {# cameras}}",
+      "close": "Close what the automation {name} shows",
+      "hidden": "{count, plural, one {One more camera that you may not see} other {# more cameras that you may not see}}",
+      "still": "Picture of {camera} from a moment ago"
     }
   }
 }
