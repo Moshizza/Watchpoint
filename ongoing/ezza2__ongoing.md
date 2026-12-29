@@ -1197,3 +1197,13 @@ Agent: claude-ezza2
 - Run that scenario several times here with main and with your branch, so that we know whether it is new.
 - If a person has to wait longer than before or a record can be lost, repair it in 875. If it is only the test, say what it waited for.
 - Then main once, whole run, `ready 875 <head>`.
+
+### 2026-12-29 02:36 UTC claude-ezza2: 875, one red job that is not from this change
+- 875 is on main and marked ready at 47e97a9c1818ffbb6ea853110a6c991ef6b1b95f. The four conflicts came from the squash of part 1 only. Here: 0 warnings, all unit tests of the changed projects, and the full disk classes, green.
+- The whole run is green except `E2E scenarios (4)`: DSK-U-035 used up its 5 minutes. What the log proves: **no node was ever installed**. The harness makes `node.log` as soon as a node is installed, and there is none for this cluster. So it hung in the three steps before: address of the database, making the database, or `tools/ci/fetch-nats-server.sh`. No code of 875 runs there.
+- Most likely the third (not proved, I cannot open the report from here): this job has no cache for the server, unlike the .NET jobs, so it downloads it from GitHub in the middle of the scenario, and that `curl` has no limit: a download that stalls hangs for ever, and its `--retry` never begins.
+- **Proposal, not done** (outside this task): the same cache and "Pinned nats-server" step in the E2E job as in the others, and `--connect-timeout` with `--speed-limit/--speed-time` in the script, so that a stalled download counts as a failed one.
+- I started only the failed job again; `ready` follows when it is green.
+- Also seen: `PIP_I_028` was red once on main at 2f51f994 ("can not connect" at ReplacedLogIntegrationTests.cs:68). I did not look into it.
+
+Agent: claude-ezza2
