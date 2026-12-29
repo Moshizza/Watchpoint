@@ -96,6 +96,7 @@ database (STO §8) and says so (log 1107); it does not refuse, because the defau
 | `Nats:Url` | url | `nats://127.0.0.1:4222` | |
 | `Nats:Port` | int | 4222 | 1–65535 |
 | `Nats:StorePath` | path | `<Data>/nats` | |
+| `Nats:DiskMarginMb` | int | 512 | 0–10240; bundled mode: kept free for a full disk (§7.5), at most 5 % of the disk; 0 = nothing |
 | `Nats:ServerName` (M9, T9.01) | string | `Node:Id` | Bundled mode; unique in the cluster |
 | `Nats:ClusterPort` (M9, T9.01) | int | 6222 | 1–65535; bundled mode, cluster routes (CLU §4) |
 | `Nats:Routes` (M9, T9.01) | url[] | empty | `nats-route://<host>:<port>` of the other members; empty = single node |
@@ -435,6 +436,32 @@ cluster { name: "<Site:Id>", listen: "0.0.0.0:<Nats:ClusterPort>", routes: [<Nat
 - `Nats:Mode = External` (development compose, clusters): the host does not start NATS and
   connects to `Nats:Url` with the token from settings/vault.
 
+### 7.5 A full disk (#868)
+
+Measured with the pinned server (2.15.2): a stream whose write failed because the disk is full takes **no record any more, also when there is
+space again**, until the server is restarted. Every acknowledged record is kept, reading works, other streams go on writing as long as they can.
+
+- **Margin**: `<Nats:StorePath>/disk-margin`, `Nats:DiskMarginMb` of really written bytes. It is made before the server starts, also at the first
+  start, before the sizes of the streams are planned (PIP §5.1), when the margin and room for twice as much (at most 1 GB) are free. It holds
+  nothing: a backup or a copy of the data folder leaves it out. A disk that cannot be measured (a share without a drive letter) has none; nothing about
+  the margin keeps the node from starting. What a power cut left of one (`disk-margin.part`) is taken away at the next start.
+- **`EventLogDiskGuard`** asks the server of this node every 10 s for its health (system user, `$SYS.REQ.SERVER.<id>.HEALTHZ`). No answer: nothing, the
+  supervisor starts a server that is gone. A **write error** (log 1177):
+  1. The disk is full when the words say so (Linux and Windows have their own, also a quota) or when less than 256 MB (half the margin when that is
+     less) are free. A member of a cluster names only what came of it: "expected sequence does not match store", or "JetStream not enabled" when it
+     switched its store off for want of room and goes on without.
+  2. Is less free, the margin is given back (log 1178). It is there **once**: it is made again only when there is room for more than it.
+  3. With enough free the server is restarted in order through the supervisor (log 1180), once; when that does not help, again after 1, 2, 4 … at
+     most 30 minutes. Without room it waits (log 1179, once).
+  4. In a cluster never two servers at one time: each has its own minute, by the order of the names, and begins only in the first 25 s of it. No
+     lease, because a lease is a record in the log that may not write.
+- **Another write error** (a broken disk, a read-only file system): no restart, log 1177 with the words of the server. The sentence about the sequence with
+  enough room can be both: three restarts, then none.
+- **A start on a full disk** gives the margin back first, so that the server can start.
+- **What an operator sees**: a restart takes about a second. The connections of the node to its server come back by themselves; what is written in that second
+  waits (PIP §7.3) and is stored afterwards. Health may show the items of the event log as Unknown for one look.
+- A server of the customer (`Nats:Mode = External`) is never touched.
+
 ## 8. Development stack (`deploy/dev/compose.yml`)
 
 ```yaml
@@ -580,6 +607,14 @@ Every step is idempotent: applying the seed again creates nothing twice.
 | 1172 | Warning | The cluster of one did not form, tried again: {Reason} |
 | 1173 | Warning | The stream {Stream} is copied once more: a consumer is missing ({Consumer}) |
 | 1174 | Warning | A start was cut off while the event log was made ready for a cluster, and this node does not found one any more: it goes on with the log of before |
+| 1175 | Information | {Megabytes} MB are kept free for the event log on a full disk (§7.5) |
+| 1176 | Warning | No disk space can be kept free for the event log on a full disk, with the reason; once (§7.5) |
+| 1177 | Critical | The event log does not write: {Words} (§7.5) |
+| 1178 | Warning | The {Megabytes} MB kept free for the event log are given back: free disk space now, there is no second margin (§7.5) |
+| 1179 | Error | The event log server is restarted as soon as {Needed} MB are free; now {Free} MB are (§7.5) |
+| 1180 | Warning | The event log server is restarted so that it writes again ({Free} MB are free); if that does not help, not again for {Pause} (§7.5) |
+| 1181 | Information | The event log writes again after {Duration} (§7.5) |
+| 1182 | Warning | The disk of the event log could not be looked at (§7.5) |
 | 1141 | Warning | Development seed section {Section} skipped: no module of this node handles it |
 | 1142 | Information | Development seed not applied: {Section} already has data |
 | 1143 | Information | Development seed {Path} applied: {Sections} |

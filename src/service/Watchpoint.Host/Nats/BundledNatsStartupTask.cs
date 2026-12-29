@@ -11,6 +11,7 @@ public sealed partial class BundledNatsStartupTask(
     ISupervisor supervisor,
     NatsProcessSpecFactory factory,
     FirstNodeConversion firstNode,
+    EventLogDiskGuard disk,
     TimeProvider timeProvider,
     ILogger<BundledNatsStartupTask> logger) : IStartupTask
 {
@@ -28,6 +29,7 @@ public sealed partial class BundledNatsStartupTask(
     /// <inheritdoc />
     public async Task ExecuteAsync(CancellationToken ct)
     {
+        disk.Prepare();
         var version = await factory.ReadVersionAsync(timeProvider, ct).ConfigureAwait(false);
         await firstNode.RunAsync(ct).ConfigureAwait(false);
         var handle = await supervisor.StartAsync(factory.Create(), ct).ConfigureAwait(false);

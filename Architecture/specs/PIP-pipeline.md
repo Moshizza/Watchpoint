@@ -123,7 +123,7 @@ phase `Infrastructure`, order 20) creates or updates the streams idempotently, `
   except that small ones that did fit may already have their copies;
 - **a disk that is really full** (measured with the pinned server): the bundled server takes at least 10 GB as its limit, also with less
   free, so the streams are made and the disk fills later. Then the server stops accepting: a write gets no answer (`pipeline.log.unavailable`), also after
-  space is there again, until the server is restarted. Every acknowledged record is kept. Health warns long before: free space of the
+  space is there again, until the server is restarted: the node does that by itself for the bundled server (HST §7.5). Every acknowledged record is kept. Health warns long before: free space of the
   data, log and event-log folders below 15 % or 20 GB is a warning, 5 % or 5 GB an error (HLT);
 - NATS not reachable → retried for `Log:AppendTimeout` (log 1602), then `pipeline.log.unavailable`;
 - **cluster still forming** (CLU §5): JetStream answers `10005 no suitable peers for placement` to

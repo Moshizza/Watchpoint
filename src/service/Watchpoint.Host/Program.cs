@@ -317,6 +317,9 @@ public static class Program
             builder.Services.AddSingleton<FirstNodeConversion>();
             builder.Services.AddSingleton<IFirstNodeStatus>(sp => sp.GetRequiredService<FirstNodeConversion>());
             builder.Services.AddSingleton<Watchpoint.Pipeline.Contracts.IEventLogMoves>(sp => sp.GetRequiredService<FirstNodeConversion>());
+            builder.Services.AddSingleton<IEventLogDisk, EventLogDisk>();
+            builder.Services.AddSingleton<EventLogDiskGuard>();
+            builder.Services.AddHostedService(sp => sp.GetRequiredService<EventLogDiskGuard>());
             builder.Services.AddStartupTask<BundledNatsStartupTask>();
         }
 
