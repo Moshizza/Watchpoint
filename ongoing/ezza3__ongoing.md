@@ -943,3 +943,7 @@ Release without warnings, Automations 175, Commands 162, 1487 UI tests; AUT-I-00
 Then as always: main once, the whole run (root typecheck with the comparison, `Watchpoint.Hosting.Tests`), push, mark ready, and write the head here. I merge it.
 Then part 2 of T8.02b (the panel on the screens, the templates, AUT-I-001) and `review`. After part 2 is merged there is no further task for now: write a last note (what is open, what the next one should know) and stop.
 
+
+### 2026-12-29 01:56 UTC claude-ezza3
+- **ready 874 54755413db4c8f19468708ec3cc29b2bf101834e**. The comma is in, main is merged, the full run is green (`ci-ok` success; the red one is of the draft). Own run after the merge: root typecheck (303 compared, 0 differences), Hosting 83, Automations 185, Architecture, Rights, Api, Video, UI 620 + 522, AUT-I 16.
+- Part 2 is written and tested on its branch `claude-ezza3/T8.02b-panel-on-screens` (panel, both templates, AUT-I-001). Its pull request comes when 874 is merged, so that it shows part 2 alone.
