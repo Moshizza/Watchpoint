@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
+import { MoreFound } from '@watchpoint/operation';
 import { useState } from 'react';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { PageError } from '../shared/ConfigPage.tsx';
@@ -36,7 +37,7 @@ export function LinksEditor(props: { deviceId: string; readOnly: boolean }) {
   const links = useQuery({
     queryKey: [...registryKeys.links(props.deviceId), draft?.id ?? null, draft?.version ?? null],
     queryFn: async (): Promise<ShownLink[]> => {
-      const live = (await registry.links(props.deviceId)).items;
+      const live = await registry.links(props.deviceId);
       const entries = draft?.entries.filter((entry) => entry.ref.type === registryTypes.link) ?? [];
       const shown: ShownLink[] = live.map((link) => {
         const doc = linkDocument(link);
@@ -93,7 +94,7 @@ export function LinksEditor(props: { deviceId: string; readOnly: boolean }) {
   const candidates = useQuery({
     queryKey: ['registry', 'linkTargets', search],
     enabled: search.trim().length >= 2,
-    queryFn: async () => (await registry.devices({ text: search }, { limit: 10 })).items,
+    queryFn: () => registry.devices({ text: search }, { limit: 10 }),
   });
 
   const change = async (body: Parameters<typeof api.setEntry>[1]) => {
@@ -220,7 +221,7 @@ export function LinksEditor(props: { deviceId: string; readOnly: boolean }) {
             }}
           >
             <option value="">{t('config.registry.links.pick')}</option>
-            {(candidates.data ?? [])
+            {(candidates.data?.items ?? [])
               .filter((device) => device.id !== props.deviceId)
               .map((device) => (
                 <option key={device.id} value={device.id}>
@@ -228,6 +229,7 @@ export function LinksEditor(props: { deviceId: string; readOnly: boolean }) {
                 </option>
               ))}
           </select>
+          <MoreFound more={candidates.data?.nextCursor != null} />
           <button type="button" className={buttonClass} disabled={target === undefined} onClick={add}>
             {t('config.registry.links.add')}
           </button>

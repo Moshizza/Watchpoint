@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
 import { TabLink, useTabs } from '@watchpoint/operation';
 import { useState } from 'react';
@@ -100,7 +100,12 @@ export function VersionsPage() {
     ...(search.get('type') === null ? {} : { type: search.get('type') ?? '' }),
     ...(search.get('objectId') === null ? {} : { objectId: search.get('objectId') ?? '' }),
   };
-  const list = useQuery({ queryKey: ['config', 'versions', filter], queryFn: () => api.listVersions(filter) });
+  const list = useInfiniteQuery({
+    queryKey: ['config', 'versions', 'list', filter],
+    initialPageParam: '',
+    queryFn: ({ pageParam }) => api.listVersions({ ...filter, ...(pageParam === '' ? {} : { cursor: pageParam }) }),
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+  });
   return (
     <ConfigPage path="/config/versions" title={t('config.sections.versions')} error={list.error ?? undefined}>
       <table data-testid="versions-list" className="w-full text-sm">
@@ -124,7 +129,7 @@ export function VersionsPage() {
           </tr>
         </thead>
         <tbody>
-          {(list.data?.items ?? []).map((version) => (
+          {(list.data?.pages.flatMap((page) => page.items) ?? []).map((version) => (
             <tr key={version.version}>
               <td>
                 <TabLink to={`/config/versions/${String(version.version)}`}>{String(version.version)}</TabLink>
@@ -141,6 +146,16 @@ export function VersionsPage() {
           ))}
         </tbody>
       </table>
+      {list.hasNextPage ? (
+        <button
+          type="button"
+          className={`${buttonClass} self-start`}
+          disabled={list.isFetchingNextPage}
+          onClick={() => void list.fetchNextPage()}
+        >
+          {t('datagrid.loadMore')}
+        </button>
+      ) : null}
     </ConfigPage>
   );
 }

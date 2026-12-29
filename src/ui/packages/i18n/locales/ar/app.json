@@ -967,7 +967,8 @@
     "placeholder": "ابحث عن الأجهزة والمواقع (Ctrl+K)",
     "devices": "جهاز",
     "locations": "موقع",
-    "empty": "لا نتائج"
+    "empty": "لا نتائج",
+    "more": "هناك المزيد. اكتب جزءًا أطول من الاسم للعثور على البقية."
   },
   "userMenu": {
     "label": "قائمة المستخدم",
@@ -2415,7 +2416,8 @@
         "key": "المفتاح",
         "family": "العائلة",
         "usageTitle": "مستخدم في",
-        "usage": "{more, select, more {أكثر من {count, number} جهاز} other {{count, plural, =0 {لا أجهزة} one {جهاز واحد} other {# أجهزة}}}}"
+        "usage": "{more, select, more {أكثر من {count, number} جهاز} other {{count, plural, =0 {لا أجهزة} one {جهاز واحد} other {# أجهزة}}}}",
+        "tooMany": "عدد الأجهزة التي تحمل هذه الوسمة: {count, number}، ويمكن تغيير {limit, number} على الأكثر دفعة واحدة. لم يتغير شيء: أزل الوسمة من بعضها أولًا."
       },
       "importExport": {
         "open": "استيراد / تصدير",
@@ -4971,7 +4973,8 @@
           "failed": "التجربة: الخطوة {number}، فشلت{times, plural, one {} other {، # مرات}}",
           "unfinished": "التجربة: الخطوة {number}، لم تنتهِ{times, plural, one {} other {، # مرات}}"
         },
-        "eventsUnread": "لا يمكن قراءة أحداث الماضي: {reason}"
+        "eventsUnread": "لا يمكن قراءة أحداث الماضي: {reason}",
+        "latest": "أحدث الأحداث، وعددها {count, number}."
       },
       "templates": {
         "open": "من قالب",
@@ -5338,7 +5341,8 @@
         "cancel": "إلغاء",
         "save": "حفظ"
       },
-      "historyFailed": "تعذّرت قراءة السجل."
+      "historyFailed": "تعذّرت قراءة السجل.",
+      "olderEvents": "تم فحص أحدث الأحداث فقط. الأحداث الأقدم موجودة في سجل الأحداث."
     },
     "units": {
       "percent": "%",

@@ -1,4 +1,4 @@
-import type { ApiAnswer, ApiClient, DownloadedFile } from '@watchpoint/api-client';
+import { largestPage, readWhole, type ApiAnswer, type ApiClient, type DownloadedFile } from '@watchpoint/api-client';
 import { ifMatch, type LocalizedName, type Problem } from '../shared/configApi.ts';
 import { uploadFile } from '../shared/uploadFile.ts';
 
@@ -144,9 +144,6 @@ export interface DeviceFilters {
   sort?: string;
 }
 
-/** Largest REG page (`PageRequest.MaxLimit`). */
-export const maxPageSize = 1000;
-
 /** The query string of the devices grid: only the filters that are set, then paging. */
 export function deviceSearch(filters: DeviceFilters, paging: { limit?: number; cursor?: string } = {}): string {
   const params = new URLSearchParams();
@@ -192,10 +189,13 @@ export interface BundleImport {
 export type BundleSource = { bundle: unknown } | { file: string };
 
 const enc = encodeURIComponent;
+/** As the configuration shows it: every language, not the caller's own. */
+const configured = { view: 'configuration' };
 
 /** The registry (REG §11) and the CFG import/export endpoints (CFG §10) the registry editors use. */
 export function registryApi(api: ApiClient) {
   const get = async <T>(path: string): Promise<T> => (await api.send<T>('GET', path)).body;
+  const whole = <T>(path: string, query?: Readonly<Record<string, string | boolean>>) => readWhole<T>(api, path, query);
   return {
     devices: (filters: DeviceFilters, paging: { limit?: number; cursor?: string } = {}) =>
       get<RegistryPage<DeviceRecord>>(`/api/v1/devices?${deviceSearch(filters, paging)}`),
@@ -208,7 +208,7 @@ export function registryApi(api: ApiClient) {
       let cursor: string | null = null;
       for (let page = 0; page < maxPages; page += 1) {
         const answer: RegistryPage<DeviceRecord> = await get<RegistryPage<DeviceRecord>>(
-          `/api/v1/devices?${deviceSearch(filters, { limit: maxPageSize, ...(cursor === null ? {} : { cursor }) })}`,
+          `/api/v1/devices?${deviceSearch(filters, { limit: largestPage, ...(cursor === null ? {} : { cursor }) })}`,
         );
         count += answer.items.length;
         cursor = answer.nextCursor;
@@ -218,19 +218,8 @@ export function registryApi(api: ApiClient) {
       }
       return { count, more: true };
     },
-    /** Every device matching `filters` (paging through `GET /devices`), at most `limit`. */
-    allDevices: async (filters: DeviceFilters, limit: number): Promise<DeviceRecord[]> => {
-      const found: DeviceRecord[] = [];
-      let cursor: string | null = null;
-      do {
-        const answer: RegistryPage<DeviceRecord> = await get<RegistryPage<DeviceRecord>>(
-          `/api/v1/devices?${deviceSearch(filters, { limit: maxPageSize, ...(cursor === null ? {} : { cursor }) })}`,
-        );
-        found.push(...answer.items);
-        cursor = answer.nextCursor;
-      } while (cursor !== null && found.length < limit);
-      return found.slice(0, limit);
-    },
+    /** Every device matching `filters`. */
+    allDevices: (filters: DeviceFilters) => whole<DeviceRecord>(`/api/v1/devices`, { ...filters }),
     /** The first devices that `wanted` keeps, at most `limit`; `more` when there may be others after them. */
     firstDevices: async (
       filters: DeviceFilters,
@@ -241,7 +230,7 @@ export function registryApi(api: ApiClient) {
       let cursor: string | null = null;
       do {
         const answer: RegistryPage<DeviceRecord> = await get<RegistryPage<DeviceRecord>>(
-          `/api/v1/devices?${deviceSearch(filters, { limit: maxPageSize, ...(cursor === null ? {} : { cursor }) })}`,
+          `/api/v1/devices?${deviceSearch(filters, { limit: largestPage, ...(cursor === null ? {} : { cursor }) })}`,
         );
         found.push(...answer.items.filter(wanted));
         cursor = answer.nextCursor;
@@ -256,18 +245,16 @@ export function registryApi(api: ApiClient) {
     patchDevice: (id: string, patch: Record<string, unknown>, version: number): Promise<ApiAnswer> =>
       api.send('PATCH', `/api/v1/devices/${enc(id)}`, { body: patch, headers: ifMatch(version) }),
     /** What stands under a device: a reader under its door. */
-    children: (id: string) =>
-      get<RegistryPage<DeviceRecord>>(`/api/v1/devices/${enc(id)}/children?limit=${maxPageSize}`),
-    links: (id: string) => get<RegistryPage<LinkRecord>>(`/api/v1/devices/${enc(id)}/links?view=configuration`),
+    children: (id: string) => whole<DeviceRecord>(`/api/v1/devices/${enc(id)}/children`),
+    links: (id: string) => whole<LinkRecord>(`/api/v1/devices/${enc(id)}/links`, configured),
     site: () => get<SiteRecord>('/api/v1/site'),
-    locations: () => get<RegistryPage<LocationRecord>>(`/api/v1/locations?limit=${maxPageSize}&view=configuration`),
+    locations: () => whole<LocationRecord>('/api/v1/locations', configured),
     location: async (id: string) =>
       (await get<{ location: LocationRecord }>(`/api/v1/locations/${enc(id)}?view=configuration`)).location,
-    tags: () => get<RegistryPage<TagRecord>>(`/api/v1/tags?limit=${maxPageSize}&view=configuration`),
-    tagFamilies: () =>
-      get<RegistryPage<TagFamilyRecord>>(`/api/v1/tag-families?limit=${maxPageSize}&view=configuration`),
-    customFields: () => get<RegistryPage<CustomFieldRecord>>('/api/v1/custom-fields?view=configuration'),
-    servers: () => get<RegistryPage<ServerRecord>>(`/api/v1/servers?limit=${maxPageSize}&view=configuration`),
+    tags: () => whole<TagRecord>('/api/v1/tags', configured),
+    tagFamilies: () => whole<TagFamilyRecord>('/api/v1/tag-families', configured),
+    customFields: () => whole<CustomFieldRecord>('/api/v1/custom-fields', configured),
+    servers: () => whole<ServerRecord>('/api/v1/servers', configured),
     exportTable: (type: string, format: TableFormat, culture: string): Promise<DownloadedFile> =>
       api.download('GET', `/api/v1/config/tables/${enc(type)}?format=${format}&culture=${enc(culture)}`),
     importTable: async (type: string, format: TableFormat, file: Blob, dryRun: boolean) =>

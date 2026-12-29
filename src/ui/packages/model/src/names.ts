@@ -39,9 +39,15 @@ export interface LocationNode extends Named {
   readonly parentId: string | null;
 }
 
+/** The locations of a tree by their id: made once, since the names of all of them are asked for one after the other. */
+const trees = new WeakMap<readonly LocationNode[], ReadonlyMap<string, LocationNode>>();
+
 /** Names of a location and its ancestors from the root to the location itself. */
 export function locationPathNames(location: LocationNode, tree: readonly LocationNode[], culture: string): string[] {
-  const byId = new Map(tree.map((node) => [node.id, node] as const));
+  let byId = trees.get(tree);
+  if (byId === undefined) {
+    trees.set(tree, (byId = new Map(tree.map((node) => [node.id, node] as const))));
+  }
   const names: string[] = [];
   const seen = new Set<string>();
   for (let node: LocationNode | undefined = location; node !== undefined && !seen.has(node.id);) {

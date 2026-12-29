@@ -1,4 +1,4 @@
-import type { ApiClient } from '@watchpoint/api-client';
+import { readWhole, type ApiClient } from '@watchpoint/api-client';
 import { useOperation } from '@watchpoint/operation';
 import { useMemo } from 'react';
 import type { ConfigObjectType } from '../shared/objectTypes.ts';
@@ -268,34 +268,13 @@ const enc = encodeURIComponent;
 export function usersApi(api: ApiClient) {
   const get = async <T>(path: string): Promise<T> => (await api.send<T>('GET', path)).body;
   return {
-    users: (text = '', paging: { limit?: number; cursor?: string } = {}) => {
-      const params = new URLSearchParams();
-      if (text !== '') {
-        params.set('text', text);
-      }
-      params.set('limit', String(paging.limit ?? 500));
-      if (paging.cursor !== undefined) {
-        params.set('cursor', paging.cursor);
-      }
-      return get<Page<UserRecord>>(`/api/v1/users?${params.toString()}`);
-    },
-    /** Every user (paging through `GET /users`), at most `limit`. */
-    allUsers: async (limit = 10_000): Promise<UserRecord[]> => {
-      const found: UserRecord[] = [];
-      let cursor: string | null = null;
-      do {
-        const params = new URLSearchParams({ limit: '1000' });
-        if (cursor !== null) {
-          params.set('cursor', cursor);
-        }
-        const answer: Page<UserRecord> = await get<Page<UserRecord>>(`/api/v1/users?${params.toString()}`);
-        found.push(...answer.items);
-        cursor = answer.nextCursor;
-      } while (cursor !== null && found.length < limit);
-      return found.slice(0, limit);
-    },
+    /** Those whose name or sign-in name has `text`, at most `limit`; `nextCursor` when there are more. */
+    users: (text: string, limit: number) =>
+      get<Page<UserRecord>>(`/api/v1/users?${text === '' ? '' : `text=${enc(text)}&`}limit=${String(limit)}`),
+    /** Every user. */
+    allUsers: () => readWhole<UserRecord>(api, '/api/v1/users'),
     user: (id: string) => get<UserRecord>(`/api/v1/users/${enc(id)}`),
-    groups: async () => (await get<Page<GroupRecord>>('/api/v1/user-groups')).items,
+    groups: () => readWhole<GroupRecord>(api, '/api/v1/user-groups'),
     group: (id: string) => get<GroupRecord>(`/api/v1/user-groups/${enc(id)}`),
     createGroup: async (body: { name: string; description?: string; members: string[]; managers: string[] }) =>
       (await api.send<GroupRecord>('POST', '/api/v1/user-groups', { body })).body,
@@ -348,10 +327,9 @@ export function usersApi(api: ApiClient) {
     },
     lockout: (id: string) => get<LockoutRecord>(`/api/v1/users/${enc(id)}/lockout`),
     /** A user's active sessions (`?user=`), or the caller's. */
-    sessions: async (user?: string) =>
-      (await get<Page<SessionRecord>>(`/api/v1/sessions${user === undefined ? '' : `?user=${enc(user)}`}`)).items,
+    sessions: (user?: string) => readWhole<SessionRecord>(api, '/api/v1/sessions', { user }),
     /** Every user's active sessions (`GET /sessions?all=true`, `admin.sessions.view`). */
-    allSessions: async () => (await get<Page<SessionRecord>>('/api/v1/sessions?all=true')).items,
+    allSessions: () => readWhole<SessionRecord>(api, '/api/v1/sessions', { all: true }),
     revokeSession: async (id: string, reason?: string) => {
       await api.send('DELETE', `/api/v1/sessions/${enc(id)}${reason === undefined ? '' : `?reason=${enc(reason)}`}`);
     },

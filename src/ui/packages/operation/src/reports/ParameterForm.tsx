@@ -1,6 +1,6 @@
 import { locationPathNames } from '@watchpoint/model';
 import { DateTimeInput } from '@watchpoint/ui';
-import { useId, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { usePermissions } from '../permissions/permissions.ts';
 import { deviceTitle } from '../shared/names.ts';
 import { useDeviceList, useDeviceNames, useLocations } from '../shared/queries.ts';
@@ -136,6 +136,9 @@ function RangeField(props: {
   );
 }
 
+/** The most matches offered at once. */
+const mostFound = 50;
+
 function LocationsField(props: {
   label: string;
   value: readonly string[];
@@ -144,17 +147,21 @@ function LocationsField(props: {
 }) {
   const { t, culture } = useReportText();
   const [text, setText] = useState('');
-  const items = useLocations().data?.items ?? [];
-  const names = new Map(items.map((l) => [l.id, locationPathNames(l, items, culture).join(' / ')]));
+  const locations = useLocations().data?.items;
+  const names = useMemo(
+    () => new Map(locations?.map((l) => [l.id, locationPathNames(l, locations, culture).join(' / ')])),
+    [locations, culture],
+  );
   const path = (id: string) => names.get(id) ?? '';
   const wanted = text.trim().toLowerCase();
-  const found = items.map((l) => ({ id: l.id, name: path(l.id) })).filter((l) => l.name.toLowerCase().includes(wanted));
+  const found = [...names].flatMap(([id, name]) => (name.toLowerCase().includes(wanted) ? [{ id, name }] : []));
   return (
     <PickMany
       label={props.label}
       testId="report-locations"
       chosen={props.value.map((id) => ({ id, name: path(id) || t('reportPages.unknown') }))}
-      found={found.slice(0, 50)}
+      found={found.slice(0, mostFound)}
+      more={found.length > mostFound}
       text={text}
       onText={setText}
       onAdd={(id) => props.onChange([...props.value, id])}
@@ -176,13 +183,14 @@ function DevicesField(props: PickFieldProps) {
   const { t, culture } = useReportText();
   const [text, setText] = useState('');
   const nameOf = useDeviceNames(props.value);
-  const found = useDeviceList(text.trim() === '' ? {} : { text: text.trim() }, 20).data?.pages[0]?.items ?? [];
+  const found = useDeviceList(text.trim() === '' ? {} : { text: text.trim() }, 20).data?.pages[0];
   return (
     <PickMany
       label={props.label}
       testId="report-devices"
       chosen={props.value.map((id) => ({ id, name: nameOf(id) ?? t('reportPages.unknown') }))}
-      found={found.map((device) => ({ id: device.id, name: deviceTitle(device, culture) }))}
+      more={found?.nextCursor != null}
+      found={(found?.items ?? []).map((device) => ({ id: device.id, name: deviceTitle(device, culture) }))}
       text={text}
       onText={setText}
       onAdd={(id) => props.onChange([...props.value, id])}
@@ -201,7 +209,7 @@ function PeopleField(props: PickFieldProps & { kind: 'users' | 'userGroups' }) {
   const [text, setText] = useState('');
   const allowed = usePermissions().has(reportPermissions.operators);
   const names = new Map(usePeopleNames(props.kind, props.value, allowed).data?.items.map((p) => [p.id, p.name]));
-  const found = usePeopleSearch(props.kind, text, allowed).data?.items ?? [];
+  const found = usePeopleSearch(props.kind, text, allowed).data;
   if (!allowed) {
     return (
       <p className="text-sm text-wp-text-muted">
@@ -214,7 +222,8 @@ function PeopleField(props: PickFieldProps & { kind: 'users' | 'userGroups' }) {
       label={props.label}
       testId={`report-${props.kind}`}
       chosen={props.value.map((id) => ({ id, name: names.get(id) ?? t('reportPages.unknown') }))}
-      found={found}
+      found={found?.items ?? []}
+      more={found?.nextCursor != null}
       text={text}
       onText={setText}
       onAdd={(id) => props.onChange([...props.value, id])}

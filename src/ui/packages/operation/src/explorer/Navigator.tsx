@@ -53,7 +53,12 @@ function LocationsTree(props: { selectedId: string | undefined; onSelect(path: s
     const items = locations.data?.items ?? [];
     const children = new Map<string | null, typeof items>();
     for (const item of items) {
-      children.set(item.parentId, [...(children.get(item.parentId) ?? []), item]);
+      const siblings = children.get(item.parentId);
+      if (siblings === undefined) {
+        children.set(item.parentId, [item]);
+      } else {
+        siblings.push(item);
+      }
     }
     const build = (parentId: string | null): NavNode[] =>
       (children.get(parentId) ?? [])
@@ -193,7 +198,7 @@ function FavouritesList(props: { onSelect(path: string): void }) {
   return (
     <>
       {entries.some((favourite) => favourite.outdated) ? <StaleNote /> : null}
-      <ul aria-label={t('navigator.favourites')} className="text-sm">
+      <ul aria-label={t('navigator.favourites')} className="min-h-0 flex-1 overflow-y-auto text-sm">
         {entries.map((favourite) => (
           <li key={favourite.id} {...dragsDevice(favourite.id)}>
             <button
@@ -275,7 +280,7 @@ export function Navigator() {
           </button>
         ))}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="flex min-h-0 flex-1 flex-col">
         {tab === 'locations' && (
           <LocationsTree selectedId={match?.[1] === 'locations' ? selectedId : undefined} onSelect={navigate} />
         )}
