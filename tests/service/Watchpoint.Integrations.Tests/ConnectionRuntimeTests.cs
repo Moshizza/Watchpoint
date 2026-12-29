@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Shouldly;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Contracts;
@@ -621,6 +622,81 @@ public sealed class ConnectionRuntimeTests
         devices.All.Select(d => d.Key.NativeId).Order().ShouldBe(["d1", "d4"]);
         devices.TryGet(new DeviceKey("root", "d4"), out var handle).ShouldBeTrue();
         handle!.TypeId.ShouldBe("ac.door");
+    }
+
+    [Fact]
+    public async Task IRT_U_153_A_long_import_ends_when_the_connection_stops_and_goes_on_after_the_next_start()
+    {
+        await using var h = new ConnectionHarness();
+        h.Registry.Reconciling = (_, ct) => new TaskCompletionSource<Error?>().Task.WaitAsync(ct);
+        var id = await h.StartedAsync();
+        await Eventually.UntilAsync(() => h.Registry.ReconciledSnapshot().Count == 1, because: "the import runs", ct: Ct);
+
+        (await h.Manager.StopAsync(id, Ct)).IsSuccess.ShouldBeTrue();
+        await h.WaitForAsync(id, ConnectionState.Disabled);
+        await h.SettledAsync();
+        h.Logs.Entries.ShouldAllBe(e => e.Level < LogLevel.Warning, "a stop during an import is not a fault");
+        h.Registry.Reconciling = null;
+        (await h.Manager.StartAsync(id, Ct)).IsSuccess.ShouldBeTrue();
+        await h.WaitForAsync(id, ConnectionState.Connected, occurrence: 2);
+
+        await h.AdvanceUntilAsync(() => h.Registry.ReconciledSnapshot().Count == 2, h.Options.WatchdogInterval, "what was cut off is not left for the describe interval");
+    }
+
+    [Fact]
+    public async Task IRT_U_154_During_the_first_import_the_devices_that_are_in_work_and_the_others_are_waited_for()
+    {
+        await using var h = new ConnectionHarness();
+        var imported = new TaskCompletionSource<Error?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Registry.Reconciling = (_, ct) => imported.Task.WaitAsync(ct);
+        var id = await h.StartedAsync();
+        await Eventually.UntilAsync(() => h.Registry.ReconciledSnapshot().Count == 1, because: "the import runs", ct: Ct);
+        int Accepted()
+        {
+            h.Clock.Advance(TimeSpan.FromMilliseconds(20)); // the sink gathers reports for a moment
+            return h.Ingest.Batches.SelectMany(b => b).Count(o => o.Kind == ObservationKind.Event);
+        }
+
+        var context = h.Host.Created.Single().Context;
+        context.Sink.ReportEvent(new DeviceKey("root", "d1"), "doorPosition.forced");
+        context.Sink.ReportEvent(new DeviceKey("root", "d2"), "doorPosition.forced");
+
+        // The first part is in.
+        var server = h.Registry.AddServer(id, "root");
+        h.Registry.RaiseDevicesChanged(h.Registry.AddDevice(server, "d1"));
+        await Eventually.UntilAsync(() => Accepted() == 1, because: "the event of the imported device goes on", ct: Ct);
+
+        // The second one takes longer than an unknown device is waited for.
+        h.Clock.Advance(h.Options.UnknownDeviceHold * 3);
+        h.Manager.GetStatus(id).Counters.UnknownDevices.ShouldBe(0);
+        h.Registry.AddDevice(server, "d2");
+        imported.SetResult(null);
+        await Eventually.UntilAsync(() => Accepted() == 2, because: "the event was kept", ct: Ct);
+        h.Manager.GetStatus(id).Counters.UnknownDevices.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task IRT_U_155_Rediscovery_goes_on_when_the_person_who_asked_leaves()
+    {
+        await using var h = new ConnectionHarness();
+        var id = await h.StartedAsync();
+        await Eventually.UntilAsync(() => h.Registry.ReconciledSnapshot().Count == 1, because: "first connect", ct: Ct);
+        var token = CancellationToken.None;
+        var imported = new TaskCompletionSource<Error?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Registry.Reconciling = (_, ct) =>
+        {
+            token = ct;
+            return imported.Task.WaitAsync(ct);
+        };
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+
+        var asked = h.Manager.DescribeAndReconcileAsync(id, request.Token);
+        await Eventually.UntilAsync(() => h.Registry.ReconciledSnapshot().Count == 2, because: "the import runs", ct: Ct);
+        await request.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => asked);
+        token.IsCancellationRequested.ShouldBeFalse();
+        imported.SetResult(null);
     }
 
     [Fact]

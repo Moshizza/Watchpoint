@@ -258,7 +258,8 @@ public sealed record RegistryOutboxRecord(long Revision, DateTimeOffset CreatedA
    batch** (so a batch can create a location and a device in it). Collect all errors
    (Validation error with field errors whose paths are `/changes/<index>/…`).
 2. Optimistic concurrency: `ExpectedVersion` (when given) must equal the current version,
-   else `common.version.conflict` (args `entity`, `id`, `expected`, `actual`).
+   else `common.version.conflict` (args `entity`, `id`, `expected`, `actual`). A server or device written with an expected
+   version above 0 that is deleted meanwhile is not brought back: `registry.server.not_found`, `registry.device.not_found` (#872).
 3. Persist in **one database transaction** (registry schema). Versions incremented by one
    per modified entity. In the same transaction the persisted **revision** (§10, table
    `revision`) is incremented by one and the `registry.changed` record of the batch — revision,
@@ -412,9 +413,19 @@ Algorithm (per connection):
      if previously ignored).
 3. Links reported by native ids are created/updated for imported devices; unresolved peers
    → warning.
-4. All registry changes go through `IRegistryWriter.ApplyAsync` in one batch (Origin
-   `integration:<connId>`). Discovered items are stored in the same transaction scope where
-   possible (separate table, same schema).
+4. All registry changes go through `IRegistryWriter.ApplyAsync` in **parts** (Origin
+   `integration:<connId>`, #872), so an inventory may be larger than one batch and one record of the log (§6):
+   - Order: servers and then devices, each after its parent; devices that are missing; links. A circle of parents is cut.
+   - A part has at most 2,000 changes, the number of ids that other nodes read one by one. One that is refused with
+     `registry.batch.too_large` is halved, and the smaller size is kept for the rest of the report.
+   - Each part is made from the registry as it is then. When somebody else wrote between that and the write and the
+     part is refused, it is made again, at most 5 times: their change stays, and a device they deleted
+     is treated as in any report: a new one.
+   - A part that is refused for another reason ends the report. What is written stays and the next report goes on from there,
+     because what is in already is no change. Missing devices come after all reported ones, so a report that ended before does not
+     mark any.
+   - Cancelled between two parts, it ends in the same way (IRT §7.4).
+   - The discovered items are written after the last part, also when one was refused: what is not in yet is `new` there.
 5. Partial reports (`IsComplete=false`, e.g. incremental notifications) never orphan anything.
 
 Discovered items table (§10) keeps `first_seen`, `last_seen`, proposed type, vendor name,

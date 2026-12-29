@@ -492,6 +492,33 @@ public sealed class ConfigurationIntegrationTests(PostgresContainerFixture postg
         location.Kind.ShouldBe(LocationKind.Room);
     }
 
+    [Theory]
+    [InlineData("registry.device")]
+    [InlineData("registry.server")]
+    public async Task CFG_I_038_A_change_of_something_deleted_meanwhile_is_refused_by_the_draft_and_named(string type)
+    {
+        await using var node = await StartAsync("i038" + type[^6..]);
+        var (server, door) = await SeedAsync(node);
+        var id = type == "registry.server" ? server.Value : door.Value;
+        var live = RegistryDocuments.Load(node.Registry, type, id)!;
+        var edited = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(live.Content)!;
+        edited["name"] = JsonSerializer.SerializeToElement(new { @default = "New name" });
+        var draft = await NewDraftAsync(node);
+        draft = await SetAsync(node, draft, type, id, EntryOperation.Update, JsonSerializer.Serialize(edited), live.Version);
+        (await node.Services.GetRequiredService<IRegistryWriter>().ApplyAsync(new RegistryChangeBatch([new RegistryChange.DeleteServer(server, DeleteDevices: true)]),
+            new ChangeContext(null, "test"), Ct)).IsSuccess.ShouldBeTrue();
+
+        var refused = (await node.Services.GetRequiredService<IDraftPublisher>().PublishDraftAsync(draft.Id, _alice, draft.Version, null, null, Ct)).Error;
+
+        var open = (await Drafts(node).GetAsync(draft.Id, _alice, Ct)).Value;
+        refused.Code.Value.ShouldBe(ConfigurationErrors.PublishInvalid);
+        var problem = open.Problems.Single(p => p.Code == ConfigurationErrors.EntryInvalid);
+        problem.Object.ShouldBe(new ConfigObjectRef(type, id));
+        problem.Args["reason"].ShouldBe("not_found");
+        open.Status.ShouldBe(DraftStatus.Open);
+        node.Registry.GetServer(server).IsSuccess.ShouldBeFalse("it is not brought back");
+    }
+
     [Fact]
     public async Task CFG_I_005_Rollback_end_to_end_restores_the_previous_device()
     {

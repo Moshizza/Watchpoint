@@ -600,7 +600,10 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             return IntegrationErrors.NotRunning(_connection.Id, ConnectionColumns.StateText(Status.State));
         }
 
-        return await ReconcileAsync(instance, null, ct).ConfigureAwait(false);
+        // Who asked may leave: what the registry has only a part of is brought to its end.
+        var reconcile = ReconcileWithRetryAsync(instance, null);
+        _ = Track(reconcile);
+        return await reconcile.WaitAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>Calls the running connector, bounded by <paramref name="timeout"/>; an exception or a hang is a connector fault.</summary>
@@ -1320,7 +1323,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
                         Post("health", () => OnHealth(instance, status, reason));
                     },
-                    snapshot => Track(ReconcileAsync(instance, snapshot, CancellationToken.None)),
+                    snapshot => Track(ReconcileWithRetryAsync(instance, snapshot)),
                     ct, trace: Trace);
                 instance.InitializeCalled = true;
             }
@@ -1603,31 +1606,30 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         Track(ReconcileWithRetryAsync(instance, snapshot));
     }
 
-    /// <summary>An automatic describe and reconcile; when it fails, the watchdog tries again after <see cref="ReconcileRetry"/>.</summary>
-    private async Task ReconcileWithRetryAsync(Instance instance, InventorySnapshot? snapshot)
+    /// <summary>
+    /// Describes and reconciles; when it fails, the watchdog tries again after <see cref="ReconcileRetry"/>: a part of the inventory may be in, the rest not.
+    /// </summary>
+    private async Task<Result<ReconciliationResult>> ReconcileWithRetryAsync(Instance instance, InventorySnapshot? snapshot)
     {
-        var result = await ReconcileAsync(instance, snapshot, CancellationToken.None).ConfigureAwait(false);
+        var result = await ReconcileAsync(instance, snapshot).ConfigureAwait(false);
         if (!result.IsSuccess)
         {
-            Post("reconcile retry", () =>
-            {
-                if (ReferenceEquals(instance, _instance))
-                {
-                    _lastDescribe = _time.GetUtcNow() - _connection.DescribeInterval + ReconcileRetry;
-                }
-            });
+            // Also when the instance is over: its successor does not describe again within the interval.
+            Post("reconcile retry", () => _lastDescribe = _time.GetUtcNow() - _connection.DescribeInterval + ReconcileRetry);
         }
+
+        return result;
     }
 
     /// <summary>The delay before a failed automatic reconciliation is tried again.</summary>
     internal static readonly TimeSpan ReconcileRetry = TimeSpan.FromSeconds(30);
 
     /// <summary>Describes (unless a snapshot is given) and reconciles; one at a time per connection.</summary>
-    private async Task<Result<ReconciliationResult>> ReconcileAsync(Instance instance, InventorySnapshot? snapshot, CancellationToken ct)
+    private async Task<Result<ReconciliationResult>> ReconcileAsync(Instance instance, InventorySnapshot? snapshot)
     {
         try
         {
-            await _inventoryGate.WaitAsync(ct).ConfigureAwait(false);
+            await _inventoryGate.WaitAsync().ConfigureAwait(false);
         }
         catch (ObjectDisposedException)
         {
@@ -1636,6 +1638,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
         try
         {
+            var ct = instance.Stopping.Token;
             if (snapshot is null)
             {
                 if (instance.Hosted is not { } hosted)
@@ -1643,17 +1646,16 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                     return IntegrationErrors.NotRunning(_connection.Id, ConnectionColumns.StateText(Status.State));
                 }
 
-                using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, instance.Stopping.Token);
                 try
                 {
-                    snapshot = await ConnectorCall.RunAsync(() => hosted.Connector.DescribeAsync(linked.Token).AsTask(), _options.DescribeTimeout, _time)
+                    snapshot = await ConnectorCall.RunAsync(() => hosted.Connector.DescribeAsync(ct).AsTask(), _options.DescribeTimeout, _time)
                         .ConfigureAwait(false);
                 }
-                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                catch (OperationCanceledException)
                 {
                     return IntegrationErrors.NotRunning(_connection.Id, ConnectionColumns.StateText(ConnectionState.Stopping));
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex)
                 {
                     Fault(instance, ex, "describe");
                     return Error.Internal("describe failed: " + HostingErrors.ExceptionTypeOf(ex));
@@ -1666,27 +1668,38 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                 return IntegrationErrors.NotRunning(_connection.Id, ConnectionColumns.StateText(ConnectionState.Stopping));
             }
 
-            Result<ReconciliationResult> result;
+            instance.Reconciling = true;
             try
             {
                 // A version on trial creates and orphans nothing: what it sees differently must not outlive a rollback.
                 var (target, seen) = Volatile.Read(ref _canary) ? (Connection with { AutoImport = false }, snapshot with { IsComplete = false }) : (Connection, snapshot);
-                result = await _services.Inventory.ReconcileAsync(target, seen, ct).ConfigureAwait(false);
+                var result = await _services.Inventory.ReconcileAsync(target, seen, ct).ConfigureAwait(false);
+                if (result.IsSuccess && instance.Services is not null)
+                {
+                    instance.Described = true;
+                }
+
+                return result;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                // Between two parts of a long import (REG §8): what is in stays, the next reconciliation goes on from there.
+                return IntegrationErrors.NotRunning(_connection.Id, ConnectionColumns.StateText(ConnectionState.Stopping));
+            }
+            catch (Exception ex)
             {
                 IntegrationLog.RuntimeOperationFailed(_logger, ex, _connection.Id.Value, "reconcile");
                 return Error.Internal("reconcile failed: " + ex.GetType().Name);
             }
-
-            if (result.IsSuccess && instance.Services is not null)
+            finally
             {
-                RebuildMap(instance);
-                instance.Described = true;
-                Signal();
+                instance.Reconciling = false;
+                if (instance.Services is not null)
+                {
+                    RebuildMap(instance);
+                    Signal();
+                }
             }
-
-            return result;
         }
         finally
         {
@@ -1751,8 +1764,9 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
                 try
                 {
+                    var complete = !instance.Reconciling;
                     instance.Services!.Map.Update(DeviceMapSnapshot.Load(_services.Registry, _connection.Id));
-                    instance.Services.Map.MarkReady();
+                    instance.Services.Map.MarkRebuilt(complete);
                 }
                 catch (Exception ex)
                 {
@@ -1935,6 +1949,9 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
         /// <summary>Gets or sets a value indicating whether an inventory of this instance was reconciled.</summary>
         public volatile bool Described;
+
+        /// <summary>Gets or sets a value indicating whether an inventory is being written: the registry may have only a part of it.</summary>
+        public volatile bool Reconciling;
 
         /// <summary>Gets a value indicating whether the instance runs a version on trial.</summary>
         public bool Trial { get; init; }
