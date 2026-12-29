@@ -65,17 +65,17 @@ export function useSiteRecord() {
 
 export function useLocationRecords() {
   const registry = useRegistryApi();
-  return useQuery({ queryKey: registryKeys.locations, queryFn: async () => (await registry.locations()).items });
+  return useQuery({ queryKey: registryKeys.locations, queryFn: () => registry.locations() });
 }
 
 export function useTagRecords() {
   const registry = useRegistryApi();
-  return useQuery({ queryKey: registryKeys.tags, queryFn: async () => (await registry.tags()).items });
+  return useQuery({ queryKey: registryKeys.tags, queryFn: () => registry.tags() });
 }
 
 export function useTagFamilies() {
   const registry = useRegistryApi();
-  return useQuery({ queryKey: registryKeys.tagFamilies, queryFn: async () => (await registry.tagFamilies()).items });
+  return useQuery({ queryKey: registryKeys.tagFamilies, queryFn: () => registry.tagFamilies() });
 }
 
 /** What can carry the values of a custom field today (nothing carries those of server fields yet). */
@@ -87,7 +87,7 @@ export function useCustomFields(target?: CustomFieldTarget) {
   const registry = useRegistryApi();
   return useQuery({
     queryKey: registryKeys.customFields,
-    queryFn: async () => (await registry.customFields()).items,
+    queryFn: () => registry.customFields(),
     select: (fields) =>
       fields.filter((field) => (target === undefined ? field.target !== 'server' : field.target === target)),
   });
@@ -95,7 +95,7 @@ export function useCustomFields(target?: CustomFieldTarget) {
 
 export function useServerRecords() {
   const registry = useRegistryApi();
-  return useQuery({ queryKey: registryKeys.servers, queryFn: async () => (await registry.servers()).items });
+  return useQuery({ queryKey: registryKeys.servers, queryFn: () => registry.servers() });
 }
 
 /** The text of a localized name, or of a server-resolved display name. */

@@ -1,6 +1,7 @@
 import { useApiQuery } from '@watchpoint/api-client/react';
 import { useCulture, useT } from '@watchpoint/i18n';
 import { useEffect, useRef, useState } from 'react';
+import { MoreFound } from '../shared/MoreFound.tsx';
 import { inputClass, secondaryButtonClass } from '../auth/styles.ts';
 import { useErrorText } from '../shared/errors.ts';
 import { deviceTitle, type DeviceRow } from '../shared/names.ts';
@@ -74,6 +75,9 @@ export function CameraPicker(props: { onPick(id: string): void; onCancel(): void
               </button>
             </li>
           ))}
+          <li>
+            <MoreFound more={cameras.data?.nextCursor != null} />
+          </li>
         </ul>
       )}
     </div>

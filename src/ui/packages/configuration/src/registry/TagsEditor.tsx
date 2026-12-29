@@ -58,6 +58,7 @@ function MergeDialog(props: { tags: TagRecord[]; onClose(): void }) {
   const [progress, setProgress] = useState<{ done: number; total: number } | undefined>(undefined);
   const [outcome, setOutcome] = useState<BulkOutcome | undefined>(undefined);
   const [error, setError] = useState<unknown>(undefined);
+  const [tooMany, setTooMany] = useState<number | undefined>(undefined);
   const find = (id: string) => props.tags.find((tag) => tag.id === id);
   const merge = async () => {
     const from = find(source);
@@ -66,8 +67,14 @@ function MergeDialog(props: { tags: TagRecord[]; onClose(): void }) {
       return;
     }
     setError(undefined);
+    setTooMany(undefined);
     try {
-      const devices = await registry.allDevices({ tag: from.id }, bulkLimit);
+      const devices = await registry.allDevices({ tag: from.id });
+      // All or none: the tag is deleted at the end, also for the devices that would be left out.
+      if (devices.length > bulkLimit) {
+        setTooMany(devices.length);
+        return;
+      }
       setOutcome(
         await bulk.run(mergeChanges(from, to, devices), undefined, (done, total) => {
           setProgress({ done, total });
@@ -120,6 +127,11 @@ function MergeDialog(props: { tags: TagRecord[]; onClose(): void }) {
       {choice(t('config.registry.tags.mergeSource'), source, setSource)}
       {choice(t('config.registry.tags.mergeTarget'), target, setTarget)}
       {error === undefined ? null : <PageError error={error} />}
+      {tooMany === undefined ? null : (
+        <p role="alert" className="text-sm text-wp-state-alarm-fg">
+          {t('config.registry.tags.tooMany', { count: tooMany, limit: bulkLimit })}
+        </p>
+      )}
       {progress === undefined ? null : (
         <span data-testid="merge-progress" className="text-sm">
           {t('config.registry.bulk.progressText', { done: progress.done, total: progress.total })}

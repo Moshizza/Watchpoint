@@ -462,7 +462,7 @@ function VerificationChip() {
   const queryClient = useQueryClient();
   const { culture } = useCulture();
   const timeZone = useUserTimeZone();
-  const reports = useQuery({ queryKey: verificationKey, queryFn: async () => (await system.verification()).items });
+  const reports = useQuery({ queryKey: verificationKey, queryFn: () => system.verification() });
   const verify = useMutation({ mutationFn: () => system.verifyNow() });
   const jobId = verify.data?.jobId;
   const job = useQuery({

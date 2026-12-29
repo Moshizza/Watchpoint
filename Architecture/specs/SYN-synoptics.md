@@ -460,10 +460,18 @@ metres. Both points can be written, so it works by key, and so can the metres of
 
 ## 11. Simulation mode (T6.03)
 
-Editor preview with a state override panel: set overall state per device/zone (or "all
-alarm", "all offline", "fire scenario" = all fire category devices in alarm), property values for
-value elements; renderer uses an injected `StateSource` (live or simulated). Nothing is sent to
-the server.
+A switch in the editor, and nowhere on the operation side, replaces the states of the drawing by invented ones.
+
+- **Nobody takes them for real.** While it is on, a band in words stands over the drawing at every zoom and the drawing has a frame of its own. The plan
+  cannot be changed. Rules, blinking and hidden elements are shown as an operator would see them.
+- **Scenarios**: all normal, all in alarm, all offline, and fire (the devices of the category `fire` in alarm, the others normal), which is offered only
+  when the plan has such a device. For what is selected: the state of a device or of a zone with a location, and the values of those
+  properties of a device that the plan uses (readings, rules, expressions), in the form of their type; dates, durations, places and lists have no field. A
+  scenario ends the states set by hand, not the values. A zone with devices follows them; a zone with a location counts as one, since the plan does not
+  know all that stands there, and stays normal in "fire". A device whose type cannot be read has its state only.
+- The states have the form of the live ones (`LiveData`), so the viewer's code draws them. Of what is live only the devices that the person
+  sees now and their types are taken; one they do not see stays unknown. Nothing is sent or kept: it ends with the switch, another plan, or leaving the
+  page. Alarms, sounds, badges and the top bar never hear of it. Widgets, video, trends and commands are not simulated.
 
 ## 12. Map synoptics (T6.04)
 

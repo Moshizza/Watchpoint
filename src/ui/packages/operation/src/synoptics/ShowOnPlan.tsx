@@ -1,10 +1,9 @@
-import { useApiQuery } from '@watchpoint/api-client/react';
 import { useT } from '@watchpoint/i18n';
 import { ErrorView } from '@watchpoint/ui';
 import { useEffect } from 'react';
 import { useParams } from 'react-router';
 
-import { useDevice, useLocations } from '../shared/queries.ts';
+import { useDevice, useLocations, useWholeList } from '../shared/queries.ts';
 import { useErrorText } from '../shared/errors.ts';
 import { TabLink } from '../shell/TabLink.tsx';
 import { useTabs } from '../shell/tabs.tsx';
@@ -15,9 +14,9 @@ export function ShowOnPlan() {
   const { device = '' } = useParams();
   const t = useT('app');
   const errorText = useErrorText();
-  const plans = useApiQuery<{ items: { id: string; location?: string | null }[] }>(
+  const plans = useWholeList<{ id: string; location?: string | null }>(
     `/api/v1/synoptics/for-device/${device}`,
-    undefined,
+    {},
     { gcTime: 0 },
   );
   const info = useDevice(device);
