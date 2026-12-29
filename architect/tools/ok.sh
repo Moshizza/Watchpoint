@@ -1,0 +1,3 @@
+# ok.sh PR...: head, last ci-ok, conflicts, failed tests; of each check only the newest one counts (a head can have several runs)
+for p in "$@"; do H=$(gh api repos/Moshizza/Watchpoint/pulls/$p --jq '"\(.head.sha) \(.mergeable_state) draft=\(.draft)"')
+gh api --paginate "repos/Moshizza/Watchpoint/commits/${H%% *}/check-runs?per_page=100" --jq '.check_runs[]|{name,status,conclusion,id,s:.started_at}' | jq -rs --arg h "#$p $H" 'group_by(.name)|map(max_by([.s,.id])) as $n | ($n|map(select(.name=="ci-ok"))|first) as $o | "\($h) ci-ok: \($o.status) \($o.conclusion) running: \([$n[]|select(.status!="completed")]|length) failed: \([$n[]|select(.conclusion=="failure" and .name!="ci-ok")|"\(.name) \(.id)"]|join(", "))"'; done
