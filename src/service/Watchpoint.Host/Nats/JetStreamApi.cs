@@ -126,11 +126,18 @@ internal sealed class JetStreamApi(NatsEndpoint endpoint, string name = "watchpo
         .ToDictionary(c => c.GetProperty("name").GetString()!,
             c => (c.GetProperty("delivered").GetProperty("stream_seq").GetInt64(), c.GetProperty("ack_floor").GetProperty("stream_seq").GetInt64()), StringComparer.Ordinal);
 
-    /// <summary>The fewest complete copies the positions of a stream's durable consumers have; they get theirs after the stream has its own (measured).</summary>
-    public async Task<int?> ConsumerCopiesAsync(string stream, CancellationToken ct) =>
-        (await PagesAsync("$JS.API.CONSUMER.LIST." + stream, "consumers", ct).ConfigureAwait(false))
-        .Where(c => c.GetProperty("config").TryGetProperty("durable_name", out _))
-        .Min(c => (int?)UpToDate(c));
+    /// <summary>
+    /// Where the positions of a stream's durable consumers are complete; they get their copies after the stream has its own (measured). One on a server
+    /// that does not answer is listed all the same, with no complete copy.
+    /// </summary>
+    /// <param name="stream">The stream.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The consumers; <c>Replicas</c> is 0 for one that has as many as its stream.</returns>
+    public async Task<List<(string Name, int Replicas, IReadOnlyList<string> Complete)>> ConsumerCopiesAsync(string stream, CancellationToken ct) =>
+        [.. (await PagesAsync("$JS.API.CONSUMER.LIST." + stream, "consumers", ct).ConfigureAwait(false))
+            .Where(c => c.GetProperty("config").TryGetProperty("durable_name", out _))
+            .Select(c => (NameOf(c), c.GetProperty("config").TryGetProperty("num_replicas", out var replicas) ? replicas.GetInt32() : 0,
+                (IReadOnlyList<string>)CompleteOf(c)))];
 
     /// <summary>Whether the record of a number is gone, or old enough to go.</summary>
     public async Task<bool> IsExpiredAsync(JetStreamInfo stream, long sequence, DateTimeOffset now, CancellationToken ct)
@@ -144,10 +151,29 @@ internal sealed class JetStreamApi(NatsEndpoint endpoint, string name = "watchpo
     /// <summary>A consumer has its name at the top, a stream in its configuration.</summary>
     private static string NameOf(JsonElement item) => (item.TryGetProperty("name", out var name) ? name : item.GetProperty("config").GetProperty("name")).GetString()!;
 
-    /// <summary>The leader, and the others that have everything.</summary>
-    private static int UpToDate(JsonElement info) => 1 + (info.TryGetProperty("cluster", out var cluster) && cluster.TryGetProperty("replicas", out var others) && others.ValueKind == JsonValueKind.Array
-        ? others.EnumerateArray().Count(o => o.TryGetProperty("current", out var current) && current.GetBoolean() && !(o.TryGetProperty("offline", out var offline) && offline.GetBoolean()))
-        : 0);
+    /// <summary>The servers that have everything: the leader, and the others that are current. A server on its own names none: one copy, its own.</summary>
+    private static List<string> CompleteOf(JsonElement info)
+    {
+        if (!info.TryGetProperty("cluster", out var cluster))
+        {
+            return [string.Empty];
+        }
+
+        var complete = new List<string>();
+        if (cluster.TryGetProperty("leader", out var leader) && leader.GetString() is { Length: > 0 } name)
+        {
+            complete.Add(name);
+        }
+
+        if (cluster.TryGetProperty("replicas", out var others) && others.ValueKind == JsonValueKind.Array)
+        {
+            complete.AddRange(others.EnumerateArray()
+                .Where(o => o.TryGetProperty("current", out var current) && current.GetBoolean() && !(o.TryGetProperty("offline", out var offline) && offline.GetBoolean()))
+                .Select(o => o.GetProperty("name").GetString()!));
+        }
+
+        return complete;
+    }
 
     private static JetStreamInfo Read(JsonElement info)
     {
@@ -155,7 +181,7 @@ internal sealed class JetStreamApi(NatsEndpoint endpoint, string name = "watchpo
         long Number(string name) => state.TryGetProperty(name, out var value) ? value.GetInt64() : 0;
         return new JetStreamInfo(config.GetProperty("name").GetString()!, info.GetProperty("created").GetDateTimeOffset().UtcTicks, Number("first_seq"), Number("last_seq"),
             Number("num_deleted"), Number("bytes"), config.TryGetProperty("max_age", out var age) ? TimeSpan.FromTicks(age.GetInt64() / 100) : TimeSpan.Zero,
-            config.GetProperty("num_replicas").GetInt32(), config, UpToDate(info));
+            config.GetProperty("num_replicas").GetInt32(), config, CompleteOf(info));
     }
 
     /// <summary>All pages. A list that changes between two of them names an item twice (measured, while a restore puts consumers in their place): the later one counts.</summary>
@@ -185,9 +211,9 @@ internal sealed class JetStreamApi(NatsEndpoint endpoint, string name = "watchpo
 /// <param name="MaxAge">How long it keeps a record; zero: for ever.</param>
 /// <param name="Replicas">The copies it should have.</param>
 /// <param name="Config">Its configuration.</param>
-/// <param name="UpToDate">The copies that are complete.</param>
+/// <param name="Complete">The servers whose copy is complete.</param>
 internal sealed record JetStreamInfo(
-    string Name, long Created, long FirstSequence, long LastSequence, long Deleted, long Bytes, TimeSpan MaxAge, int Replicas, JsonElement Config, int UpToDate)
+    string Name, long Created, long FirstSequence, long LastSequence, long Deleted, long Bytes, TimeSpan MaxAge, int Replicas, JsonElement Config, IReadOnlyList<string> Complete)
 {
     public override string ToString() => $"{FirstSequence}-{LastSequence} with {Deleted} holes";
 }

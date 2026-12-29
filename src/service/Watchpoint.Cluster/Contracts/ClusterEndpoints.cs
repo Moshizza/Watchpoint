@@ -74,8 +74,9 @@ public static class ClusterEndpoints
         }
 
         var drains = services.GetService<PlacementOrders>()?.Drains ?? [];
+        var copies = services.GetService<IEventLogCopies>()?.Latest;
         var members = membership.Members.OrderBy(m => m.Name, StringComparer.Ordinal)
-            .Select(m => MemberDto.Of(m, drains.FirstOrDefault(d => d.Node == m.Id.Value))).ToList();
+            .Select(m => MemberDto.Of(m, drains.FirstOrDefault(d => d.Node == m.Id.Value), NodeStop.Of(copies, m.Id.Value))).ToList();
         var all = leases.List(string.Empty);
         var byNode = all.GroupBy(l => l.Owner)
             .Select(g => new NodeLeasesDto(
@@ -198,7 +199,7 @@ public static class ClusterEndpoints
 
 /// <summary>Asks for a join token.</summary>
 /// <param name="StepUpToken">The step-up proof (IDN §10), used once.</param>
-/// <param name="WithoutWitness">Accepts a cluster of two nodes without a witness: one that stops, stops both.</param>
+/// <param name="WithoutWitness">Accepts a cluster of two nodes without a witness: while one is stopped, the system works only in part or not at all.</param>
 public sealed record JoinTokenBody(string? StepUpToken, bool WithoutWitness = false);
 
 /// <summary>A join token.</summary>
@@ -270,14 +271,15 @@ public sealed record NodeRemovedDto(Guid Id, bool OutOfMajority, bool KnowsSecre
 /// <param name="LastHeartbeat">The last heartbeat.</param>
 /// <param name="Load">The reported load.</param>
 /// <param name="Drain">Who ordered to drain it, and when, or null.</param>
+/// <param name="Stop">Whether it may be stopped now without stopping the event log.</param>
 public sealed record MemberDto(
     Guid Id, string Name, IReadOnlyList<string> Roles, string State, string Version, IReadOnlyList<string> Endpoints, string Os, DateTimeOffset LastHeartbeat,
-    NodeLoad Load, DrainDto? Drain)
+    NodeLoad Load, DrainDto? Drain, NodeStop Stop)
 {
-    internal static MemberDto Of(NodeInfo node, DrainValue? drain) => new(
+    internal static MemberDto Of(NodeInfo node, DrainValue? drain, NodeStop stop) => new(
         node.Id.Value, node.Name, [.. node.Roles.Order().Select(r => r.ToString().ToLowerInvariant())], node.State.ToString().ToLowerInvariant(),
         node.Version, [.. node.Endpoints.Select(e => e.ToString())], node.Os, node.LastHeartbeat, node.Load,
-        drain is null ? null : new DrainDto(drain.By, drain.At));
+        drain is null ? null : new DrainDto(drain.By, drain.At), stop);
 }
 
 /// <summary>An order to drain a node.</summary>
