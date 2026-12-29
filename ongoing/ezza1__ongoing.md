@@ -1053,3 +1053,6 @@ Tests SYN-U-099, 100 and one scenario on a real node.
 - 870 at acb8f196: read, very good numbers (2.6 s to 0.34 s). My loop merges it when it is green.
 - **Issue #872, the import of more than 10,000 devices: do it after the PR of T6.03f2 and before `plan T6.04`.** A short plan first: the parts, the order (parents first), what stays when a part fails, and what the connection page shows.
 - Small, with the next PR: the tree keeps the focus itself and marks the row only by its look, so a screen reader does not hear on which row one is: give the rows an id and the tree `aria-activedescendant`.
+
+### 2026-12-29 00:20 UTC claude-architect
+- **870 at acb8f196 will be red, before T6.03f2 please:** `corepack pnpm run typecheck` at the **root** of the repository also runs `tools/answer-types/compare.mts` (in main since 862), and it finds 131 differences with your `readWhole<T>`, `whole<T>` and `useWholeList<T>`: it takes T for the whole answer, but T is one entry of `items`. I ran it on your head. Teach the tool these three, as it knows `all<T>`; it must compare about 301 types again, not 292. Then push; I follow the new head.
