@@ -700,6 +700,36 @@ public sealed class ConnectionRuntimeTests
     }
 
     [Fact]
+    public async Task IRT_U_159_The_status_says_what_the_registry_refused_until_nothing_is_refused_any_more()
+    {
+        await using var h = new ConnectionHarness();
+        InventoryLeftOut Refused(int count) => new(count, 2, [new InventoryRefusal("d-7", "Odd one", RegistryErrors.DeviceParentInvalid("typeNotAllowed"))]);
+        h.Registry.LeftOut = Refused(1);
+        var id = await h.StartedAsync();
+        ConnectionInventory? Inventory() => h.Manager.GetStatus(id).Inventory;
+        await Eventually.UntilAsync(() => Inventory() is { Run: null, Failure: null }, because: "the import ended", ct: Ct);
+        Inventory()!.LeftOut.ShouldBe(h.Registry.LeftOut);
+
+        // A failure says nothing about what it did not come to; one that found some before it failed does.
+        h.Registry.Reconciling = (_, _) => Task.FromResult<Error?>(RegistryErrors.WriteBusy());
+        await h.Manager.DescribeAndReconcileAsync(id, Ct);
+        (Inventory()!.Failure is not null, Inventory()!.LeftOut).ShouldBe((true, h.Registry.LeftOut));
+        var more = Refused(100);
+        h.Registry.Reconciling = (_, _) =>
+        {
+            h.Registry.ReconciledSnapshot()[^1].Options.Progress!.Report(new InventoryProgress(500, 1_000, 0, 0) { LeftOut = more });
+            return Task.FromResult<Error?>(RegistryErrors.ReconcileTooManyRefused(100, "d-7"));
+        };
+        await h.Manager.DescribeAndReconcileAsync(id, Ct);
+        Inventory()!.LeftOut.ShouldBe(more);
+
+        h.Registry.Reconciling = null;
+        h.Registry.LeftOut = null;
+        await h.Manager.DescribeAndReconcileAsync(id, Ct);
+        Inventory().ShouldBeNull();
+    }
+
+    [Fact]
     public async Task IRT_U_158_An_inventory_with_too_many_refused_items_is_read_again_at_the_usual_interval_only()
     {
         await using var h = new ConnectionHarness();

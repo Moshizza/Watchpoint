@@ -287,7 +287,8 @@ public sealed record ConnectionStatus(ConnectionId Id, ConnectionState State, Me
     DateTimeOffset Since, int RestartCount, DateTimeOffset? LastConnectedAt, ConnectionCounters Counters)
 { public SemVersion? UpdateAvailable { get; init; }  public bool Upgrading { get; init; }   // §11
   public ConnectionInventory? Inventory { get; init; } }   // §7.4
-public sealed record ConnectionInventory(InventoryRun? Run, InventoryFailure? Failure);
+public sealed record ConnectionInventory(InventoryRun? Run, InventoryFailure? Failure)
+{ public InventoryLeftOut? LeftOut { get; init; } }   // REG §8
 public sealed record InventoryRun(DateTimeOffset Since, InventoryProgress? Progress);   // REG §8
 public sealed record InventoryFailure(DateTimeOffset At, Message Reason);
 public sealed record ConnectionCounters(long ObservationsAccepted, long ObservationsRejected,
@@ -498,7 +499,9 @@ connector never delays the others:
 - **What a person sees of it** (#872): `ConnectionStatus.Inventory`, in the REST status as `inventory`: `run` (since when, and how
   many of the reported devices and links are done; no numbers while the connector still describes) and `failure` (when, and the
   error as a message `errors.<code>`). A failure stays until a reconciliation succeeds, also while the next one runs.
-  `null` when nothing runs and the last one succeeded. One that ends with its instance did not fail, and a `DescribeAsync` that fails is told by the
+  `leftOut` says how many items the registry refused, how many hang on them, and the first 10 with their reasons; it stays until a
+  reconciliation succeeds with nothing refused.
+  `null` when nothing runs and the last one succeeded with nothing refused. One that ends with its instance did not fail, and a `DescribeAsync` that fails is told by the
   state of the connection. As the counters, it is that of the node that answers and not on the live topic: a node that does not
   run the connection says `null`.
 - Measured (#872; 4 cores, PostgreSQL, NATS and the node on one machine; simulator with 20 doors that report all the time, a command

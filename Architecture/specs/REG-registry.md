@@ -393,7 +393,10 @@ public sealed record ReconcileOptions(bool AutoImportNew, LocationId DefaultLoca
 {
     public IProgress<InventoryProgress>? Progress { get; init; }   // told at the start and after each part (#872)
 }
-public sealed record InventoryProgress(int Devices, int DevicesTotal, int Links, int LinksTotal);   // what is in already counts as done
+public sealed record InventoryProgress(int Devices, int DevicesTotal, int Links, int LinksTotal)   // what is in already counts as done
+{
+    public InventoryLeftOut? LeftOut { get; init; }   // so far; also of a report that ends with a failure
+}
 public sealed record ReconciliationResult(int Unchanged, int Updated, int Orphaned, int Restored,
     int NewDiscovered, int Imported, IReadOnlyList<ReconcileWarning> Warnings)
 {

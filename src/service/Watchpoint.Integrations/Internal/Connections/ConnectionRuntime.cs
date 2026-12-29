@@ -1648,7 +1648,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         {
             var ct = instance.Stopping.Token;
             var since = _time.GetUtcNow();
-            ShowInventory(new InventoryRun(since, null), Volatile.Read(ref _inventory)?.Failure);
+            ShowInventory(new InventoryRun(since, null), LastInventory?.Failure, LastInventory?.LeftOut);
             if (snapshot is null)
             {
                 if (instance.Hosted is not { } hosted)
@@ -1683,9 +1683,9 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             {
                 // A version on trial creates and orphans nothing: what it sees differently must not outlive a rollback.
                 var (target, seen) = Volatile.Read(ref _canary) ? (Connection with { AutoImport = false }, snapshot with { IsComplete = false }) : (Connection, snapshot);
-                var progress = new InventoryObserver(p => ShowInventory(new InventoryRun(since, p), Volatile.Read(ref _inventory)?.Failure));
+                var progress = new InventoryObserver(p => ShowInventory(new InventoryRun(since, p), LastInventory?.Failure, p.LeftOut ?? LastInventory?.LeftOut));
                 var result = await _services.Inventory.ReconcileAsync(target, seen, progress, ct).ConfigureAwait(false);
-                ShowInventory(null, result.IsSuccess ? null : FailureOf(result.Error));
+                ShowInventory(null, result.IsSuccess ? null : FailureOf(result.Error), result.IsSuccess ? result.Value.LeftOut : LastInventory?.LeftOut);
                 if (result.IsSuccess && instance.Services is not null)
                 {
                     instance.Described = true;
@@ -1702,7 +1702,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             {
                 IntegrationLog.RuntimeOperationFailed(_logger, ex, _connection.Id.Value, "reconcile");
                 var error = Error.Internal("reconcile failed: " + ex.GetType().Name);
-                ShowInventory(null, FailureOf(error));
+                ShowInventory(null, FailureOf(error), LastInventory?.LeftOut);
                 return error;
             }
             finally
@@ -1718,14 +1718,16 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         finally
         {
             // Ended with its instance, or not described (the state of the connection says why): neither is a failure to take it over.
-            ShowInventory(null, Volatile.Read(ref _inventory)?.Failure);
+            ShowInventory(null, LastInventory?.Failure, LastInventory?.LeftOut);
             _inventoryGate.Release();
         }
     }
 
     /// <summary>What the status says of the inventory; written only by who holds the inventory gate.</summary>
-    private void ShowInventory(InventoryRun? run, InventoryFailure? failure) =>
-        Volatile.Write(ref _inventory, run is null && failure is null ? null : new ConnectionInventory(run, failure));
+    private void ShowInventory(InventoryRun? run, InventoryFailure? failure, InventoryLeftOut? leftOut) =>
+        Volatile.Write(ref _inventory, run is null && failure is null && leftOut is null ? null : new ConnectionInventory(run, failure) { LeftOut = leftOut });
+
+    private ConnectionInventory? LastInventory => Volatile.Read(ref _inventory);
 
     private InventoryFailure FailureOf(Error error) => new(_time.GetUtcNow(), new KernelMessage(error.MessageKey, error.Args));
 

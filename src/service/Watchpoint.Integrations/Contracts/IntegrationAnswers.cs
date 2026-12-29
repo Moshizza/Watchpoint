@@ -36,11 +36,29 @@ internal sealed record ConnectionStatusDto(ConnectionState State, MessageDto? Re
     ConnectionInventoryDto? Inventory)
 {
     public static ConnectionStatusDto Of(ConnectionStatus s) => new(s.State, MessageDto.OrNull(s.Reason), s.Since, s.RestartCount, s.LastConnectedAt, s.Counters,
-        s.Inventory is { } i ? new(i.Run, i.Failure is { } f ? new(f.At, MessageDto.OrNull(f.Reason)!) : null) : null);
+        s.Inventory is { } i ? ConnectionInventoryDto.Of(i) : null);
 }
 
-/// <summary>The inventory being read or taken over, and why the last one failed; absent when there is neither.</summary>
-internal sealed record ConnectionInventoryDto(InventoryRun? Run, InventoryFailureDto? Failure);
+/// <summary>The inventory being read or taken over, why the last one failed, and what the registry refused; absent when there is none of it.</summary>
+internal sealed record ConnectionInventoryDto(InventoryRunDto? Run, InventoryFailureDto? Failure, InventoryLeftOutDto? LeftOut)
+{
+    public static ConnectionInventoryDto Of(ConnectionInventory i) => new(
+        i.Run is { } run ? new(run.Since, run.Progress is { } p ? new(p.Devices, p.DevicesTotal, p.Links, p.LinksTotal) : null) : null,
+        i.Failure is { } f ? new(f.At, MessageDto.Of(f.Reason)) : null,
+        i.LeftOut is { } l ? new(l.Refused, l.Dependent, [.. l.First.Select(r => new InventoryRefusalDto(r.NativeId, r.Name, MessageDto.Of(new Message(r.Reason.MessageKey, r.Reason.Args))))]) : null);
+}
+
+/// <summary>An inventory under way; no progress while the connector still reads it.</summary>
+internal sealed record InventoryRunDto(DateTimeOffset Since, InventoryProgressDto? Progress);
+
+/// <summary>How many of the reported devices and links are done.</summary>
+internal sealed record InventoryProgressDto(int Devices, int DevicesTotal, int Links, int LinksTotal);
+
+/// <summary>What the registry refused, what was left out because it hangs on that, and the first refused ones.</summary>
+internal sealed record InventoryLeftOutDto(int Refused, int Dependent, IReadOnlyList<InventoryRefusalDto> First);
+
+/// <summary>A server, device or link that the registry refused, and why.</summary>
+internal sealed record InventoryRefusalDto(string NativeId, string Name, MessageDto Reason);
 
 /// <summary>Why an inventory was not taken over, or only in part.</summary>
 internal sealed record InventoryFailureDto(DateTimeOffset At, MessageDto Reason);

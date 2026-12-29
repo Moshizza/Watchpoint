@@ -996,21 +996,51 @@ describe('connection details', () => {
 
   /** Answers of a node that imports 20,058 devices (#872). */
   const inventories = {
-    reading: { run: { since: '2026-12-29T18:49:47.397Z', progress: null }, failure: null },
+    reading: { run: { since: '2026-12-29T18:49:47.397Z', progress: null }, failure: null, leftOut: null },
     devices: {
       run: {
         since: '2026-12-29T18:49:47.397Z',
         progress: { devices: 11998, devicesTotal: 20058, links: 0, linksTotal: 10 },
       },
       failure: null,
+      leftOut: null,
     },
     failed: {
       run: null,
       failure: { at: '2026-12-29T18:50:37.953Z', reason: { key: 'errors.registry.write.busy', args: {} } },
+      leftOut: null,
     },
     again: {
       run: { since: '2026-12-29T18:51:16.575Z', progress: null },
       failure: { at: '2026-12-29T18:50:37.953Z', reason: { key: 'errors.registry.write.busy', args: {} } },
+      leftOut: null,
+    },
+    leftOut: {
+      run: null,
+      failure: null,
+      leftOut: {
+        refused: 21,
+        dependent: 3,
+        first: [
+          ['door-0001', 'Door 0001'],
+          ['door-0002', 'Door 0002'],
+          ['door-0003', 'Door 0003'],
+          ['area-001', 'Area 001'],
+          ['zone-001-01', 'Zone 001-01'],
+          ['zone-001-02', 'Zone 001-02'],
+          ['zone-001-03', 'Zone 001-03'],
+          ['area-002', 'Area 002'],
+          ['zone-002-01', 'Zone 002-01'],
+          ['zone-002-02', 'Zone 002-02'],
+        ].map(([nativeId = '', name = '']) => ({
+          nativeId,
+          name,
+          reason: {
+            key: 'errors.registry.location.not_found',
+            args: { id: '8c85b28f-7e93-459a-80c9-954fa4bb12e0' },
+          },
+        })),
+      },
     },
   };
   const withInventory = (inventory: ConnectionRecord['status']['inventory']) => [
@@ -1068,6 +1098,25 @@ describe('connection details', () => {
       expectNoUntranslatedText(document.body);
       h.unmount();
     }
+  });
+
+  it('UIF-U-225 what the registry refused, with the reasons', async () => {
+    await renderIntegrations({
+      initialEntries: [connectionPage],
+      connections: withInventory(inventories.leftOut),
+    });
+    const shown = await screen.findByTestId('connection-inventory-left-out');
+    const text = plain(shown.textContent);
+    expect(text).toContain('The registry refused 21 items of the inventory. They are left out:');
+    const items = within(shown).getAllByRole('listitem');
+    expect(items).toHaveLength(10);
+    expect(plain(items[3]?.textContent)).toBe(
+      'Area 001 (area-001): Location 8c85b28f-7e93-459a-80c9-954fa4bb12e0 was not found.',
+    );
+    expect(text).toContain('11 more are named in the log of the node.');
+    expect(text).toContain('3 items that belong to them are left out too.');
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expectNoUntranslatedText(document.body);
   });
 
   it('UIF-U-044 devices of the connection open the devices grid filtered by server', async () => {

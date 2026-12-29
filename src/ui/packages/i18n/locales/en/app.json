@@ -3888,7 +3888,11 @@
         "devices": "Taking over the inventory: {done, number} of {total, number} devices",
         "links": "Taking over the inventory: all {devices, number} devices, {done, number} of {total, number} links",
         "failed": "The inventory was not taken over completely ({at}): {reason}",
-        "again": "What is in stays. It is tried again by itself while the connection runs."
+        "again": "What is in stays. It is tried again by itself while the connection runs.",
+        "leftOut": "{count, plural, one {The registry refused # item of the inventory. It is left out:} other {The registry refused # items of the inventory. They are left out:}}",
+        "item": "{name} ({nativeId}): {reason}",
+        "more": "{count, plural, one {# more is named in the log of the node.} other {# more are named in the log of the node.}}",
+        "dependent": "{count, plural, one {# item that belongs to them is left out too.} other {# items that belong to them are left out too.}}"
       },
       "counters": {
         "observationsAccepted": "Updates accepted",

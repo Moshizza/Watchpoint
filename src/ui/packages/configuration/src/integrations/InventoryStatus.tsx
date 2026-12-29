@@ -7,7 +7,7 @@ import type { ConnectionRecord } from './integrationsApi.ts';
 import { integrationKeys } from './queries.ts';
 import { useIntegrationTexts } from './texts.ts';
 
-/** How far the inventory of a connection is taken over, and why the last one was not (UIF §7.3); nothing when all is in. */
+/** How far the inventory of a connection is taken over, why the last one was not, and what was refused (UIF §7.3); nothing when all is in. */
 export function InventoryStatus(props: { connection: ConnectionRecord }) {
   const t = useT('app');
   const { culture } = useCulture();
@@ -18,6 +18,7 @@ export function InventoryStatus(props: { connection: ConnectionRecord }) {
   const { id, packageId, status } = props.connection;
   const run = status.inventory?.run ?? null;
   const failure = status.inventory?.failure ?? null;
+  const leftOut = status.inventory?.leftOut ?? null;
 
   // What it brought is on this page too.
   const ran = useRef(false);
@@ -31,7 +32,7 @@ export function InventoryStatus(props: { connection: ConnectionRecord }) {
     ran.current = runs;
   }, [runs, id, queryClient]);
 
-  if (run === null && failure === null) {
+  if (run === null && failure === null && leftOut === null) {
     return null;
   }
   const progress = run?.progress ?? null;
@@ -45,6 +46,29 @@ export function InventoryStatus(props: { connection: ConnectionRecord }) {
           })}{' '}
           {t('config.integrations.inventory.again')}
         </p>
+      )}
+      {leftOut === null ? null : (
+        <div data-testid="connection-inventory-left-out" className="flex flex-col gap-1">
+          <p>{t('config.integrations.inventory.leftOut', { count: leftOut.refused })}</p>
+          <ul className="list-disc ps-5">
+            {leftOut.first.map((item, index) => (
+              // One device can have two links that are refused.
+              <li key={index}>
+                {t('config.integrations.inventory.item', {
+                  name: item.name,
+                  nativeId: item.nativeId,
+                  reason: texts.message(item.reason, packageId),
+                })}
+              </li>
+            ))}
+          </ul>
+          {leftOut.refused > leftOut.first.length ? (
+            <p>{t('config.integrations.inventory.more', { count: leftOut.refused - leftOut.first.length })}</p>
+          ) : null}
+          {leftOut.dependent > 0 ? (
+            <p>{t('config.integrations.inventory.dependent', { count: leftOut.dependent })}</p>
+          ) : null}
+        </div>
       )}
       {run === null ? null : (
         <div className="flex flex-col gap-1">

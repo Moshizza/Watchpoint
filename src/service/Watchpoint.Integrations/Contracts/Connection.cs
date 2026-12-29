@@ -89,14 +89,18 @@ public sealed record ConnectionStatus(ConnectionId Id, ConnectionState State, Me
     /// <summary>Gets a value indicating whether a package upgrade of the connection is under way (IRT §11): a pause is not a fault.</summary>
     public bool Upgrading { get; init; }
 
-    /// <summary>Gets the inventory work under way and the last failure (IRT §7.4); <see langword="null"/> when nothing runs and the last one succeeded.</summary>
+    /// <summary>Gets the inventory work under way the last failure and what was left out (IRT §7.4); <see langword="null"/> when nothing runs and the last one succeeded with nothing refused.</summary>
     public ConnectionInventory? Inventory { get; init; }
 }
 
 /// <summary>What the inventory of a connection does, on the node that runs it (IRT §7.4).</summary>
 /// <param name="Run">What runs now, if anything.</param>
 /// <param name="Failure">Why the last one failed; it stays until one succeeds, also while the next one runs.</param>
-public sealed record ConnectionInventory(InventoryRun? Run, InventoryFailure? Failure);
+public sealed record ConnectionInventory(InventoryRun? Run, InventoryFailure? Failure)
+{
+    /// <summary>Gets what the registry refused; it stays until an inventory is taken over with nothing refused.</summary>
+    public InventoryLeftOut? LeftOut { get; init; }
+}
 
 /// <summary>An inventory that is being read or taken over.</summary>
 /// <param name="Since">When it began.</param>

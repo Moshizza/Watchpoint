@@ -26327,7 +26327,8 @@
       "ConnectionInventoryDto": {
         "required": [
           "run",
-          "failure"
+          "failure",
+          "leftOut"
         ],
         "type": "object",
         "properties": {
@@ -26337,7 +26338,7 @@
                 "type": "null"
               },
               {
-                "$ref": "#/components/schemas/InventoryRun"
+                "$ref": "#/components/schemas/InventoryRunDto"
               }
             ]
           },
@@ -26348,6 +26349,16 @@
               },
               {
                 "$ref": "#/components/schemas/InventoryFailureDto"
+              }
+            ]
+          },
+          "leftOut": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InventoryLeftOutDto"
               }
             ]
           }
@@ -31638,7 +31649,31 @@
           }
         }
       },
-      "InventoryProgress": {
+      "InventoryLeftOutDto": {
+        "required": [
+          "refused",
+          "dependent",
+          "first"
+        ],
+        "type": "object",
+        "properties": {
+          "refused": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "dependent": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "first": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InventoryRefusalDto"
+            }
+          }
+        }
+      },
+      "InventoryProgressDto": {
         "required": [
           "devices",
           "devicesTotal",
@@ -31665,7 +31700,26 @@
           }
         }
       },
-      "InventoryRun": {
+      "InventoryRefusalDto": {
+        "required": [
+          "nativeId",
+          "name",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "nativeId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/MessageDto"
+          }
+        }
+      },
+      "InventoryRunDto": {
         "required": [
           "since",
           "progress"
@@ -31682,7 +31736,7 @@
                 "type": "null"
               },
               {
-                "$ref": "#/components/schemas/InventoryProgress"
+                "$ref": "#/components/schemas/InventoryProgressDto"
               }
             ]
           }

@@ -6125,8 +6125,9 @@ export interface components {
             reason: null | components["schemas"]["MessageDto"];
         };
         ConnectionInventoryDto: {
-            run: null | components["schemas"]["InventoryRun"];
+            run: null | components["schemas"]["InventoryRunDto"];
             failure: null | components["schemas"]["InventoryFailureDto"];
+            leftOut: null | components["schemas"]["InventoryLeftOutDto"];
         };
         /** @enum {unknown} */
         ConnectionState: "configured" | "disabled" | "starting" | "connected" | "degraded" | "reconnecting" | "faulted" | "stopping";
@@ -7421,7 +7422,14 @@ export interface components {
             at: string;
             reason: components["schemas"]["MessageDto"];
         };
-        InventoryProgress: {
+        InventoryLeftOutDto: {
+            /** Format: int32 */
+            refused: number;
+            /** Format: int32 */
+            dependent: number;
+            first: components["schemas"]["InventoryRefusalDto"][];
+        };
+        InventoryProgressDto: {
             /** Format: int32 */
             devices: number;
             /** Format: int32 */
@@ -7431,10 +7439,15 @@ export interface components {
             /** Format: int32 */
             linksTotal: number;
         };
-        InventoryRun: {
+        InventoryRefusalDto: {
+            nativeId: string;
+            name: string;
+            reason: components["schemas"]["MessageDto"];
+        };
+        InventoryRunDto: {
             /** Format: date-time */
             since: string;
-            progress: null | components["schemas"]["InventoryProgress"];
+            progress: null | components["schemas"]["InventoryProgressDto"];
         };
         ItemHistoryDto: {
             item: string;
