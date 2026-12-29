@@ -55,6 +55,7 @@ public static class PipelineModule
         services.AddSingleton(options);
         services.AddSingleton<PipelineMetrics>();
         services.AddSingleton<IPipelineStatistics, PipelineStatisticsSource>();
+        services.AddSingleton<IEventLogWriteStatus>(sp => sp.GetRequiredService<PipelineMetrics>().Writes);
         services.AddSingleton<ILogRecordTypeRegistry>(_ => CreateRegistry());
         services.AddSingleton<NatsConnectionProvider>();
         services.AddSingleton<IEventLogConnectionOptions, EventLogConnectionOptions>();

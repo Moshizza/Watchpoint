@@ -182,6 +182,23 @@ internal sealed class EventLogWriter : IEventLogWriter, IDisposable
         int lane, List<int> indexes, BrokerMessage[] messages, long[] sequences, HashSet<Guid>? held, CancellationToken budget,
         CancellationToken ct)
     {
+        var stream = messages[indexes[0]].Stream;
+        try
+        {
+            await AppendInOrderAsync(lane, indexes, messages, sequences, held, budget, ct).ConfigureAwait(false);
+            _metrics.Writes.Takes(stream);
+        }
+        catch (PipelineException ex) when (ex.Error.Code.Value == PipelineErrors.LogUnavailableCode)
+        {
+            _metrics.Writes.Refuses(stream);
+            throw;
+        }
+    }
+
+    private async Task AppendInOrderAsync(
+        int lane, List<int> indexes, BrokerMessage[] messages, long[] sequences, HashSet<Guid>? held, CancellationToken budget,
+        CancellationToken ct)
+    {
         var gate = _lanes[lane];
         try
         {

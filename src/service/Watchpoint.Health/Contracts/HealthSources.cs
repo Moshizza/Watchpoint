@@ -110,6 +110,9 @@ public interface IEventLogHealthSource
     /// <summary>Gets the streams that were found replaced and that nobody has acknowledged (spec PIP §5.6); read from memory.</summary>
     IReadOnlyList<ReplacedStreamSample> Replaced => [];
 
+    /// <summary>Gets how this node gets its records into the event log; read from memory. <see langword="null"/>: not known.</summary>
+    EventLogWritingSample? Writing => null;
+
     /// <summary>Acknowledges a replacement.</summary>
     /// <param name="stream">The stream name.</param>
     /// <param name="generation">The generation the operator saw.</param>
@@ -118,6 +121,36 @@ public interface IEventLogHealthSource
     /// <returns><see langword="false"/> when there is nothing of that generation to acknowledge.</returns>
     Task<bool> AcknowledgeReplacedAsync(string stream, int generation, string by, CancellationToken ct) => Task.FromResult(false);
 }
+
+/// <summary>Why the event log does not take the records of a node.</summary>
+public enum EventLogStop
+{
+    /// <summary>It takes them.</summary>
+    None,
+
+    /// <summary>The disk of the server of this node is full; it is restarted by itself when there is room.</summary>
+    DiskFull,
+
+    /// <summary>The server of this node cannot write for another reason.</summary>
+    CannotWrite,
+
+    /// <summary>A server that is not the node's own answers and takes nothing: it must be restarted by hand.</summary>
+    ForeignServer,
+}
+
+/// <summary>How a node gets its records into the event log (spec HST §7.5).</summary>
+/// <param name="Stop">Why it does not.</param>
+/// <param name="Since">Since when.</param>
+/// <param name="Alone">Whether no other server of the event log goes on.</param>
+/// <param name="FreeBytes">What is free on its disk, when that is known.</param>
+/// <param name="Words">The words of the server, or the streams that take nothing.</param>
+/// <param name="MarginMissing">Whether the space kept for a full disk is missing.</param>
+/// <param name="NotRecorded">The reports that were not recorded and of which the log knows nothing yet.</param>
+/// <param name="NotRecordedFrom">When the first of them came.</param>
+/// <param name="NotRecordedTo">When the last of them came.</param>
+public sealed record EventLogWritingSample(
+    EventLogStop Stop, DateTimeOffset? Since, bool Alone, long? FreeBytes, string? Words, bool MarginMissing, long NotRecorded, DateTimeOffset? NotRecordedFrom,
+    DateTimeOffset? NotRecordedTo);
 
 /// <summary>A stream of the event log that was lost or restored.</summary>
 /// <param name="Stream">The stream name.</param>

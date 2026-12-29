@@ -792,6 +792,8 @@ Worker rules (T1.10):
 - **Order of a batch**: change detection → append → `OnRecords` (all subscribers, then the follow-ups
   they emitted, level by level) → `OnTouched` and `OnClockDrift` for the observations of the batch →
   the callers. A follow-up must belong to the worker's partition (`Emit` throws otherwise).
+- `IEventLogWriteStatus` (#868) knows from memory which streams refuse records now, and counts the observations rejected with `pipeline.log.unavailable`
+  on the node that took them from the connection; the host tells the journal (HST §7.5).
 - **When the log does not take a record.** `pipeline.log.unavailable` (after `Log:AppendTimeout`): the
   worker reads the partition back from its last sequence to learn which records of the batch were
   stored (a prefix, §5.4). Those are accepted and dispatched; the first missing one and everything

@@ -1,5 +1,4 @@
 using System.Reflection;
-using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Cluster;
 using Watchpoint.Cluster.Contracts;
 using Watchpoint.Hosting;
@@ -50,7 +49,6 @@ public sealed class ClusterModule : IWatchpointModule
         services.AddSingleton<Nats.EventLogCopiesService>();
         services.AddSingleton<Watchpoint.Pipeline.Contracts.IEventLogServers>(sp => sp.GetRequiredService<Nats.EventLogCopiesService>());
         services.AddHostedService(sp => sp.GetRequiredService<Nats.EventLogCopiesService>());
-        services.AddHostedService<ClusterAlert>();
         services.AddStartupTask<ClusterStartupTask>();
         services.AddShutdownTask<ClusterShutdownTask>();
     }
@@ -95,45 +93,6 @@ public sealed class ClusterModule : IWatchpointModule
             return Watchpoint.Cluster.ClusterModule.RegistryNotLoaded;
         }
     };
-}
-
-/// <summary>Tells the screens of this node when it is drained and nobody else works (CLU §10).</summary>
-/// <param name="placement">What is known about the place of work.</param>
-/// <param name="screens">The screens.</param>
-internal sealed class ClusterAlert(IPlacementStatus placement, ILiveSystemPublisher screens) : IHostedService
-{
-    /// <summary>The code of the alert.</summary>
-    internal const string DrainedAlone = "drainedAlone";
-
-    private readonly Lock _gate = new();
-    private bool _shown;
-
-    /// <inheritdoc />
-    public Task StartAsync(CancellationToken cancellationToken)
-    {
-        placement.Changed += Show;
-        Show();
-        return Task.CompletedTask;
-    }
-
-    /// <inheritdoc />
-    public Task StopAsync(CancellationToken cancellationToken)
-    {
-        placement.Changed -= Show;
-        return Task.CompletedTask;
-    }
-
-    private void Show()
-    {
-        lock (_gate)
-        {
-            if (placement.IsDrainedAlone != _shown)
-            {
-                _shown = !_shown;
-                screens.SetClusterAlert(_shown ? DrainedAlone : null);
-            }
-        }
-    }
 }
 
 /// <summary>Phase <c>Infrastructure</c>, order 30: opens the cluster buckets and starts the cluster loops (CLU §4–§6).</summary>

@@ -187,6 +187,42 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_113_Whether_the_event_log_takes_the_records_of_this_node()
+    {
+        var self = new HealthNode(Guid.CreateVersion7(), "a", []);
+        async Task<HealthItem?> Of(EventLogWritingSample? sample) =>
+            (await RunAsync(new EventLogWritingCollector(self, new Log(sample)))).GetValueOrDefault($"log.disk.{self.Id:N}");
+        (await Of(null)).ShouldBeNull();
+        var good = new EventLogWritingSample(EventLogStop.None, null, true, null, null, false, 0, null, null);
+        var ok = (await Of(good))!;
+        (ok.Status, ok.Message).ShouldBe((HealthStatus.Ok, null));
+
+        foreach (var (sample, status, message) in new[]
+        {
+            (good with { Stop = EventLogStop.DiskFull, MarginMissing = true }, HealthStatus.Error, "eventLogDiskFull"),
+            (good with { Stop = EventLogStop.DiskFull, Alone = false }, HealthStatus.Error, "eventLogDiskFullOne"),
+            (good with { Stop = EventLogStop.CannotWrite, Words = "input/output error" }, HealthStatus.Error, "eventLogCannotWrite"),
+            (good with { Stop = EventLogStop.ForeignServer, Words = "WP_LOG" }, HealthStatus.Error, "eventLogForeignServer"),
+            (good with { NotRecorded = 3, MarginMissing = true }, HealthStatus.Warning, "eventLogNotRecorded"),
+            (good with { MarginMissing = true }, HealthStatus.Warning, "eventLogNoMargin"),
+        })
+        {
+            var item = (await Of(sample))!;
+            (item.Status, item.Message!.Key).ShouldBe((status, "health.messages." + message));
+        }
+
+        var full = (await Of(good with { Stop = EventLogStop.DiskFull, Since = At(0), FreeBytes = 5L << 20, NotRecorded = 7 }))!;
+        (full.Message!.Args["free"], full.Message.Args["count"], full.Message.Args["since"]).ShouldBe((5L, 7L, At(0)));
+    }
+
+    private sealed class Log(EventLogWritingSample? writing) : IEventLogHealthSource
+    {
+        public EventLogWritingSample? Writing => writing;
+
+        public ValueTask<EventLogSample?> SampleAsync(CancellationToken ct) => ValueTask.FromResult<EventLogSample?>(null);
+    }
+
+    [Fact]
     public async Task HLT_U_107_A_drained_node_says_so_and_it_is_an_error_when_nobody_else_works()
     {
         var self = new HealthNode(Guid.CreateVersion7(), "a", []);

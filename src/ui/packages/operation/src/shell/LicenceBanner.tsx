@@ -6,8 +6,8 @@ import { useState } from 'react';
 /** The codes the `system` topic shows (LIC §11); a licensed or not yet known site shows none. */
 const codes = ['trial', 'trialEnding', 'grace', 'restricted', 'unlicensed'];
 
-/** The codes a node shows about its place in the cluster (CLU §10). */
-const clusterCodes = ['drainedAlone'];
+/** The codes a node shows about its place in the cluster (CLU §10) and about an event log that records nothing (HST §7.5). */
+const clusterCodes = ['drainedAlone', 'eventLogFull', 'eventLogNotWriting'];
 
 /** What the `system` topic says to everybody on this node. */
 export interface SystemCodes {

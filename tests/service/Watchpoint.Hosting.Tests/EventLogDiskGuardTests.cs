@@ -17,7 +17,7 @@ public sealed class EventLogDiskGuardTests : IDisposable
 
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
     private readonly LogCollector _logs = new();
-    private readonly Disk _disk = new();
+    private readonly FakeEventLogDisk _disk = new();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -216,64 +216,6 @@ public sealed class EventLogDiskGuardTests : IDisposable
         {
             await guard.LookAsync(Ct);
             _time.Advance(TimeSpan.FromSeconds(10));
-        }
-    }
-
-    private sealed class Disk : IEventLogDisk
-    {
-        public List<string> Done { get; } = [];
-
-        public long Free { get; set; } = 100_000 * Mb;
-
-        public string? Error { get; set; }
-
-        public bool Answers { get; set; } = true;
-
-        public bool Turn { get; set; } = true;
-
-        public bool MakeFails { get; set; }
-
-        public Action? OnRestart { get; set; }
-
-        public long FreeBytes => Free;
-
-        public long MarginBytes => 512 * Mb;
-
-        public bool HasMargin { get; set; }
-
-        public Exception? NotMeasured => null;
-
-        public void Tidy()
-        {
-        }
-
-        public void MakeMargin()
-        {
-            if (MakeFails)
-            {
-                throw new IOException("full");
-            }
-
-            Done.Add("make");
-            HasMargin = true;
-        }
-
-        public void GiveMarginBack()
-        {
-            Done.Add("give back");
-            HasMargin = false;
-            Free += MarginBytes;
-        }
-
-        public Task<EventLogWriting> AskAsync(CancellationToken ct) => Task.FromResult(new EventLogWriting(Answers, Error));
-
-        public Task<bool> IsTurnAsync(CancellationToken ct) => Task.FromResult(Turn);
-
-        public Task RestartAsync(CancellationToken ct)
-        {
-            Done.Add("restart");
-            OnRestart?.Invoke();
-            return Task.CompletedTask;
         }
     }
 }
