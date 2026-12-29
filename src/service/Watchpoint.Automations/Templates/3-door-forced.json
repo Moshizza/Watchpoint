@@ -62,6 +62,24 @@
           "ar": "مدة انتظار الإجابة"
         }
       }
+    },
+    {
+      "name": "picture",
+      "kind": "yesNo",
+      "label": {
+        "default": "Take a picture with the cameras that see the door?",
+        "translations": {
+          "fr": "Prendre une image avec les caméras qui voient la porte ?",
+          "ar": "التقاط صورة بالكاميرات التي ترى الباب؟"
+        }
+      },
+      "hint": {
+        "default": "Yes: the pictures are at the run of the automation. The script user needs the right to see these cameras, and the door needs a camera linked to it.",
+        "translations": {
+          "fr": "Oui : les images se trouvent dans l’exécution de l’automatisation. L’utilisateur de script a besoin du droit de voir ces caméras, et une caméra doit être liée à la porte.",
+          "ar": "نعم: توجد الصور في تشغيل الأتمتة. يحتاج مستخدم البرنامج النصي إلى حق مشاهدة هذه الكاميرات، ويجب ربط كاميرا بالباب."
+        }
+      }
     }
   ],
   "document": {
@@ -87,91 +105,109 @@
     },
     "nodes": [
       {
-        "id": "tell",
-        "type": "notify",
-        "recipients": "${people}",
-        "subject": {
-          "$text": {
-            "default": "Door forced",
-            "translations": {
-              "fr": "Porte forcée",
-              "ar": "باب مخلوع"
-            }
+        "id": "together",
+        "type": "parallel",
+        "join": "all",
+        "branches": [
+          {
+            "$if": "picture",
+            "name": "picture",
+            "nodes": [
+              {
+                "id": "shot",
+                "type": "snapshot",
+                "camerasOf": "{{trigger.device}}",
+                "onFailure": "continue"
+              }
+            ],
+            "edges": []
+          },
+          {
+            "name": "message",
+            "nodes": [
+              {
+                "id": "tell",
+                "type": "notify",
+                "recipients": "${people}",
+                "subject": {
+                  "$text": {
+                    "default": "Door forced",
+                    "translations": {
+                      "fr": "Porte forcée",
+                      "ar": "باب مخلوع"
+                    }
+                  }
+                },
+                "text": {
+                  "$text": {
+                    "default": "{{trigger.deviceName}} was forced.",
+                    "translations": {
+                      "fr": "{{trigger.deviceName}} a été forcée.",
+                      "ar": "تم خلع {{trigger.deviceName}}."
+                    }
+                  }
+                },
+                "priority": "high",
+                "onFailure": "continue"
+              }
+            ],
+            "edges": []
+          },
+          {
+            "name": "guard",
+            "nodes": [
+              {
+                "id": "go",
+                "type": "askOperator",
+                "audience": "${guards}",
+                "kind": "confirm",
+                "text": {
+                  "default": "{{trigger.deviceName}} was forced. Do you go there?",
+                  "translations": {
+                    "fr": "{{trigger.deviceName}} a été forcée. Y allez-vous ?",
+                    "ar": "تم خلع {{trigger.deviceName}}. هل ستذهب إلى هناك؟"
+                  }
+                },
+                "timeout": "${patience}",
+                "default": "no"
+              },
+              {
+                "id": "goes",
+                "type": "if",
+                "condition": "steps.go.answer == 'yes'"
+              },
+              {
+                "id": "nobody",
+                "type": "raiseAlarm",
+                "deviceId": "{{trigger.device}}",
+                "text": {
+                  "$text": {
+                    "default": "Nobody goes to the forced door {{trigger.deviceName}}",
+                    "translations": {
+                      "fr": "Personne ne va à la porte forcée {{trigger.deviceName}}",
+                      "ar": "لا أحد يذهب إلى الباب المخلوع {{trigger.deviceName}}"
+                    }
+                  }
+                },
+                "priority": 100
+              }
+            ],
+            "edges": [
+              {
+                "from": "go",
+                "to": "goes"
+              },
+              {
+                "from": "goes",
+                "to": "nobody",
+                "branch": "else"
+              }
+            ]
           }
-        },
-        "text": {
-          "$text": {
-            "default": "{{trigger.deviceName}} was forced.",
-            "translations": {
-              "fr": "{{trigger.deviceName}} a été forcée.",
-              "ar": "تم خلع {{trigger.deviceName}}."
-            }
-          }
-        },
-        "priority": "high",
-        "onFailure": "continue"
-      },
-      {
-        "id": "go",
-        "type": "askOperator",
-        "audience": "${guards}",
-        "kind": "confirm",
-        "text": {
-          "default": "{{trigger.deviceName}} was forced. Do you go there?",
-          "translations": {
-            "fr": "{{trigger.deviceName}} a été forcée. Y allez-vous ?",
-            "ar": "تم خلع {{trigger.deviceName}}. هل ستذهب إلى هناك؟"
-          }
-        },
-        "timeout": "${patience}",
-        "default": "no"
-      },
-      {
-        "id": "goes",
-        "type": "if",
-        "condition": "steps.go.answer == 'yes'"
-      },
-      {
-        "id": "seen",
-        "type": "end",
-        "status": "succeeded"
-      },
-      {
-        "id": "nobody",
-        "type": "raiseAlarm",
-        "deviceId": "{{trigger.device}}",
-        "text": {
-          "$text": {
-            "default": "Nobody goes to the forced door {{trigger.deviceName}}",
-            "translations": {
-              "fr": "Personne ne va à la porte forcée {{trigger.deviceName}}",
-              "ar": "لا أحد يذهب إلى الباب المخلوع {{trigger.deviceName}}"
-            }
-          }
-        },
-        "priority": 100
+        ]
       }
     ],
-    "edges": [
-      {
-        "from": "tell",
-        "to": "go"
-      },
-      {
-        "from": "go",
-        "to": "goes"
-      },
-      {
-        "from": "goes",
-        "to": "seen",
-        "branch": "then"
-      },
-      {
-        "from": "goes",
-        "to": "nobody",
-        "branch": "else"
-      }
-    ],
+    "edges": [],
     "limits": {
       "maxDuration": "PT2H"
     }

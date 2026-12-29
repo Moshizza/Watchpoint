@@ -464,5 +464,24 @@
       }
     ],
     "at": []
+  },
+  "screen": {
+    "run": "01a2bf73-e108-7b4e-9d6a-9f05ee537c97",
+    "number": 2,
+    "automationId": "6f0e3e93-8a42-48e5-9ace-056d70487a5b",
+    "automationName": {
+      "default": "Film it",
+      "translations": {}
+    },
+    "text": "Look at the gate",
+    "cameras": [
+      {
+        "id": "01a2bf73-cc3a-7147-bbf2-b97af5698428",
+        "name": "Camera 0001"
+      }
+    ],
+    "hidden": 0,
+    "at": "2026-12-29T01:39:32.851Z",
+    "until": "2026-12-29T01:44:32.851Z"
   }
 }

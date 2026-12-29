@@ -39,7 +39,8 @@ internal static class AutomationTemplates
 /// <param name="Document">
 /// The document. A text <c>${name}</c> stands for the answer as it is, and within a longer text for its characters; <c>{ "$text": … }</c> is a text in the language of
 /// whoever makes the automation; <c>{ "$kinds": { of, conditions } }</c> is the condition for the capability the chosen devices have, and for several kinds of devices each condition
-/// behind <c>has(device.capability)</c>: a condition for a capability no chosen device has would be refused. <c>${identity}</c> is the script user.
+/// behind <c>has(device.capability)</c>: a condition for a capability no chosen device has would be refused. An object with <c>$if</c> is there only when that question was answered,
+/// and not with no. <c>${identity}</c> is the script user.
 /// </param>
 internal sealed record AutomationTemplate(string Key, LocalizedName Name, LocalizedName Description, IReadOnlyList<LocalizedName> Notes, IReadOnlyList<TemplateAsk> Asks, JsonElement Document);
 
@@ -53,5 +54,6 @@ internal sealed record AutomationTemplate(string Key, LocalizedName Name, Locali
 /// <param name="Default">The answer that is there at the start. What has none has to be answered.</param>
 /// <param name="Min">The least one.</param>
 /// <param name="Max">The greatest one.</param>
+/// <param name="When">Asked only when this other question was answered, and not with no; then it has to be answered.</param>
 internal sealed record TemplateAsk(string Name, string Kind, LocalizedName Label, LocalizedName? Hint = null, bool Optional = false, IReadOnlyList<string>? Capabilities = null, string? Default = null,
-    JsonElement? Min = null, JsonElement? Max = null);
+    JsonElement? Min = null, JsonElement? Max = null, string? When = null);

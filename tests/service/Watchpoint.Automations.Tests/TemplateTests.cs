@@ -54,6 +54,7 @@ public sealed partial class TemplateTests : IDisposable
         "binaryValue" => "generic.binary-input",
         "zoneInput" => "intrusion.zone",
         "armable" => "intrusion.area",
+        "video" => "video.camera",
         "measurement" => "generic.analog-input",
         _ => throw new InvalidOperationException($"No type with {capability}."),
     };
@@ -81,9 +82,9 @@ public sealed partial class TemplateTests : IDisposable
                 var parts = kinds["conditions"]!.AsObject().Where(c => chosen.Contains(c.Key)).Select(c => (Capability: c.Key, Condition: (string)c.Value!)).ToList();
                 return parts.Count == 1 ? parts[0].Condition : string.Join(" || ", parts.Select(c => $"(has(device.{c.Capability}) && {c.Condition})"));
             case JsonObject o:
-                return new JsonObject(o.Select(m => KeyValuePair.Create(m.Key, (JsonNode?)Fill(m.Value!, answers, language))));
+                return new JsonObject(o.Where(m => m.Key != "$if").Select(m => KeyValuePair.Create(m.Key, (JsonNode?)Fill(m.Value!, answers, language))));
             case JsonArray a:
-                return new JsonArray([.. a.Select(i => Fill(i!, answers, language))]);
+                return new JsonArray([.. a.Where(i => IsThere(i!, answers)).Select(i => Fill(i!, answers, language))]);
             case JsonValue v when v.TryGetValue<string>(out var said):
                 return Gap().Match(said) is { Success: true } whole && whole.Value == said
                     ? answers[whole.Groups[1].Value].DeepClone()
@@ -92,6 +93,9 @@ public sealed partial class TemplateTests : IDisposable
                 return node.DeepClone();
         }
     }
+
+    private static bool IsThere(JsonNode node, Dictionary<string, JsonNode> answers) =>
+        node is not JsonObject o || (string?)o["$if"] is not { } name || (answers.TryGetValue(name, out var said) && said.ToJsonString() is not ("false" or "[]"));
 
     [GeneratedRegex(@"\$\{([a-z][a-zA-Z]*)\}")]
     private static partial Regex Gap();
@@ -107,8 +111,32 @@ public sealed partial class TemplateTests : IDisposable
         }
 
         // Nothing is asked for in vain, and no gap is left that nobody is asked about.
-        var gaps = Gap().Matches(template.Document.GetRawText()).Select(m => m.Groups[1].Value).Distinct();
+        var gaps = Gap().Matches(template.Document.GetRawText()).Select(m => m.Groups[1].Value).Concat(Conditions().Matches(template.Document.GetRawText()).Select(m => m.Groups[1].Value)).Distinct();
         gaps.ShouldBe(["identity", .. template.Asks.Select(a => a.Name)], ignoreOrder: true);
+    }
+
+    [GeneratedRegex("\"\\$if\": \"([a-z][a-zA-Z]*)\"")]
+    private static partial Regex Conditions();
+
+    [Fact]
+    public void AUT_U_224_Cameras_are_in_a_template_only_when_they_were_asked_for_and_hold_up_nothing()
+    {
+        IReadOnlyList<Flow> Ways(string key, Action<Dictionary<string, JsonNode>>? change = null)
+        {
+            var compiled = _h.Compile(Fill(Find(key), change: change));
+            compiled.Problems.Lines().ShouldBeEmpty();
+            return compiled.Compiled.ShouldNotBeNull().Automation.Steps.OfType<Step.Parallel>().ShouldHaveSingleItem().Ways;
+        }
+
+        Ways("fire-doors").Count.ShouldBe(3);
+        Ways("fire-doors")[^1].Steps.ShouldHaveSingleItem().ShouldBeOfType<Step.ShowOnScreens>().ContinueOnFailure.ShouldBe(true);
+        Ways("fire-doors", a => a["cameras"] = new JsonArray()).SelectMany(w => w.Steps).ShouldNotContain(s => s is Step.OnCameras);
+        Ways("door-forced", a => a["picture"] = true)[0].Steps.ShouldHaveSingleItem().ShouldBeOfType<Step.Snapshot>().ContinueOnFailure.ShouldBe(true);
+        Ways("door-forced", a => a["picture"] = false).SelectMany(w => w.Steps).ShouldNotContain(s => s is Step.OnCameras);
+        foreach (var ask in AutomationTemplates.All.SelectMany(t => t.Asks.Where(a => a.When is not null).Select(a => (Template: t, Ask: a))))
+        {
+            ask.Template.Asks.Select(a => a.Name).ShouldContain(ask.Ask.When!);
+        }
     }
 
     [Fact]
@@ -150,7 +178,7 @@ public sealed partial class TemplateTests : IDisposable
         var automation = _h.Compile(Fill(Find("fire-doors"), change: a => a["safety"] = true)).Compiled.ShouldNotBeNull().Automation;
         automation.Safety.ShouldBeTrue();
         var ways = automation.Steps.OfType<Step.Parallel>().ShouldHaveSingleItem().Ways;
-        ways.Count.ShouldBe(2);
+        ways.Count.ShouldBe(3);
         var release = ways[0].Steps[0].ShouldBeOfType<Step.Command>();
         release.ContinueOnFailure.ShouldBe(true);
         release.CommandPath.Value.ShouldBe("doorMode.setMode");

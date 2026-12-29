@@ -13,6 +13,8 @@ export interface TemplateAsk {
   default?: string | null;
   min?: unknown;
   max?: unknown;
+  /** Asked only when this other question was answered with something, and not with no; then it has to be answered. */
+  when?: string | null;
 }
 
 /** An automation with gaps (`GET /automation-templates`). */
@@ -42,9 +44,16 @@ function isGiven(value: unknown): boolean {
   return isMembers(value) ? Object.values(value).some(isGiven) : value !== undefined && value !== '';
 }
 
+/** Whether an answer wants the part of the document that hangs on it. */
+const isWanted = (value: unknown) => value !== false && isGiven(value);
+
+/** The questions that count with these answers. */
+export const askedNow = (template: AutomationTemplate, answers: Answers): TemplateAsk[] =>
+  template.asks.filter((ask) => ask.when == null || isWanted(answers[ask.when]));
+
 /** What still has to be answered before anything is made. */
 export const missingAnswers = (template: AutomationTemplate, answers: Answers): TemplateAsk[] =>
-  template.asks.filter((ask) => {
+  askedNow(template, answers).filter((ask) => {
     const value = answers[ask.name];
     if (!isGiven(value)) {
       return !ask.optional;
@@ -64,7 +73,7 @@ const gap = /\$\{([a-z][a-zA-Z]*)\}/g;
 /**
  * The document of the template with the answers in its gaps: `${name}` alone is the answer as it is, within a text its
  * characters, and `{ $text }` a text in the language of whoever makes the automation. A member whose answer was left empty
- * is left out. `{ $kinds }` is the condition for the capability the chosen devices have; for several kinds of devices each
+ * is left out, and so is a member or a part of a list `{ $if: name, … }` whose question was not answered, or with no. `{ $kinds }` is the condition for the capability the chosen devices have; for several kinds of devices each
  * condition stands behind `has(device.…)`. One for a capability that none of them has would be refused. A gap nobody was asked about is an error: it must never become a target that means everything.
  */
 export function fillTemplate(
@@ -74,6 +83,16 @@ export function fillTemplate(
   language: string,
 ): AutomationDocument {
   const optional = new Set(template.asks.filter((ask) => ask.optional).map((ask) => ask.name));
+  const isThere = (node: unknown) => {
+    if (!isMembers(node) || !('$if' in node)) {
+      return true;
+    }
+    const name = textOf(node['$if']);
+    if (!isGiven(answers[name]) && !optional.has(name)) {
+      throw new Error(`${template.key}: no answer to ${name}`);
+    }
+    return isWanted(answers[name]);
+  };
   const fill = (node: unknown): unknown => {
     if (typeof node === 'string') {
       const alone = whole.exec(node)?.[1];
@@ -96,7 +115,7 @@ export function fillTemplate(
       });
     }
     if (Array.isArray(node)) {
-      return (node as unknown[]).map(fill);
+      return (node as unknown[]).filter(isThere).map(fill);
     }
     if (!isMembers(node)) {
       return node;
@@ -117,7 +136,7 @@ export function fillTemplate(
     }
     return Object.fromEntries(
       Object.entries(node).flatMap(([name, value]) => {
-        const filled = fill(value);
+        const filled = name === '$if' || !isThere(value) ? undefined : fill(value);
         return filled === undefined ? [] : [[name, filled]];
       }),
     );

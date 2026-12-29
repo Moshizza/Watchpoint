@@ -120,7 +120,6 @@ test('AUT-I-028 an automation takes a picture and shows a camera, from the edito
   await expect(shown.locator('[data-player="playing"]')).toHaveCount(1, { timeout: 30_000 });
   const closing = shown.getByRole('button', { name: /^Close what the automation/ });
   await expect(closing).not.toBeFocused();
-  await page.screenshot({ path: '/tmp/claude-0/s/511316919197/scratchpad/panel.png' }); // CAPTURE
   await closing.focus();
   await page.keyboard.press('Enter');
   await expect(shown).toHaveCount(0);
@@ -142,6 +141,5 @@ test('AUT-I-028 an automation takes a picture and shows a camera, from the edito
   const screen = await admin.get<{ text: string; cameras: { name: string }[]; hidden: number }>(
     `/api/v1/automation-screens/${items[0]?.id}/${number}`,
   );
-  (await import('node:fs')).writeFileSync('/tmp/claude-0/s/511316919197/scratchpad/cap-screen.json', JSON.stringify(screen)); // CAPTURE
   expect(screen).toMatchObject({ text: 'Look at the gate', cameras: [{ name: 'Camera 0001' }], hidden: 0 });
 });

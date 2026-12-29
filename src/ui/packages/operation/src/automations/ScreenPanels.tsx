@@ -228,7 +228,8 @@ export function ScreenPanels() {
       setWords((before) => (before === text ? `${text}\u00a0` : text));
     }
   }, []);
-  return (
+  // The region is there before its words are: they come with the answer of the service.
+  return up.length === 0 && words === '' ? null : (
     <>
       <div role="status" className="sr-only">
         {words}
