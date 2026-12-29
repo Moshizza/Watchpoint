@@ -79,6 +79,24 @@ public sealed partial class RegistryUnitTests
     }
 
     [Fact]
+    public async Task REG_U_109_An_item_whose_record_alone_is_too_large_is_left_out_and_the_parts_after_it_are_large_again()
+    {
+        var connection = ConnectionId.New();
+        var writer = new WatchedWriter(_writer)
+        {
+            Refusing = b => b.Changes.Any(c => c is RegistryChange.UpsertDevice { Device.NativeId: "d-100" }) ? RegistryErrors.BatchRecordTooLarge(1_000, 1_001) : null,
+        };
+
+        var result = await PartsReconciler(writer).ReconcileAsync(connection, PartReport([.. Enumerable.Range(0, 3_000).Select(i => PartDevice($"d-{i}"))]), new ReconcileOptions(true, Root.Id), Ct);
+
+        result.IsSuccess.ShouldBeTrue(result.IsSuccess ? null : result.Error.Code.Value);
+        var refused = result.Value.LeftOut!.First.Single();
+        (refused.NativeId, refused.Reason.Code.Value).ShouldBe(("d-100", "registry.batch.too_large"));
+        DevicesByNativeId().Count.ShouldBe(2_999);
+        writer.Attempts.ShouldBeLessThan(60, "one item does not make every part after it small");
+    }
+
+    [Fact]
     public async Task REG_U_106_A_server_that_is_refused_is_left_out_with_its_devices()
     {
         var connection = ConnectionId.New();

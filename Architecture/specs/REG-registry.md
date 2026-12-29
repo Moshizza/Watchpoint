@@ -404,8 +404,8 @@ Algorithm (per connection):
 1. Servers: match by `(connectionId, nativeId)`. New → created automatically (servers are
    always imported; default location = connection's location). Existing → update
    `VendorName`, vendor attributes (keys declared by the type as vendor-managed: attributes
-   with `x-wp-vendor: true` in the type schema), parent. Missing (only if `IsComplete`) →
-   `Orphaned = true`.
+   with `x-wp-vendor: true` in the type schema), parent. Missing → it stays as it is and is never
+   deleted; a complete report marks all its devices (step 2), which is what a person sees of it. A server has no `Orphaned` (#872).
 2. Devices: match by `(serverId, nativeId)`.
    - Existing: update `VendorName`, vendor attributes, `UnsupportedOptionalCapabilities`,
      type **minor/patch** upgrade (same major) — a major type change produces a warning
@@ -424,7 +424,8 @@ Algorithm (per connection):
    `integration:<connId>`, #872), so an inventory may be larger than one batch and one record of the log (§6):
    - Order: servers and then devices, each after its parent; devices that are missing; links. A circle of parents is cut.
    - A part has at most 2,000 changes, the number of ids that other nodes read one by one. One that is refused with
-     `registry.batch.too_large` is halved, and the smaller size is kept for the rest of the report.
+     `registry.batch.too_large` is halved, and the smaller size is kept for the rest of the report. One item that is
+     too large alone is left out like any refused one (below), and the size is that of the beginning again.
    - Each part is made from the registry as it is then. When somebody else wrote between that and the write and the
      part is refused, it is made again, at most 5 times: their change stays, and a device they deleted
      is treated as in any report: a new one.
@@ -505,7 +506,7 @@ published by PIP (§5.5); a log outage or a node stop cannot lose it.
 | `locations` | id uuid, parent_id uuid null, name jsonb, kind text, path text, depth smallint, time_zone text null, address text null, geo_lat double null, geo_lon double null, notes text null, custom_fields jsonb null (by definition id; T3.12e), sort_order int, row_version, created_at, updated_at | PK id; FK parent_id → locations; index path (text_pattern_ops); unique (parent_id, name_key) where name_key = normalised default name |
 | `tag_families` | id, name jsonb, exclusive bool, row_version, … | PK id |
 | `tags` | id, key text, name jsonb, family_id uuid null, color text null, row_version, … | PK id; unique key; FK family_id |
-| `servers` | id, type_id text, type_version text, connection_id uuid, parent_id uuid null, native_id text null, name jsonb null, vendor_name text, location_id uuid, attributes jsonb, enabled bool, orphaned bool, row_version, … | PK id; unique (connection_id, native_id); FK parent_id, location_id |
+| `servers` | id, type_id text, type_version text, connection_id uuid, parent_id uuid null, native_id text null, name jsonb null, vendor_name text, location_id uuid, attributes jsonb, enabled bool, row_version, … | PK id; unique (connection_id, native_id); FK parent_id, location_id |
 | `devices` | id, type_id, type_version, server_id uuid, parent_id uuid null, native_id text, name jsonb null, vendor_name text, location_id uuid, attributes jsonb, custom_fields jsonb (by definition id), unsupported_caps text[], geometry jsonb null (a GeoJSON point of older versions is read as latitude and longitude), enabled bool, maintenance bool, orphaned bool, row_version, created_at, updated_at | PK id; unique (server_id, native_id); FK server_id, parent_id, location_id; index location_id; index type_id |
 | `object_tags` | object_kind text, object_id uuid, tag_id uuid | PK (object_kind, object_id, tag_id); index tag_id |
 | `device_links` | id, kind text, from_id uuid, to_id uuid, row_version, … | PK id; unique (kind, from_id, to_id); FK from_id, to_id ON DELETE CASCADE |

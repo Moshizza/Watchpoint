@@ -125,6 +125,11 @@ internal sealed class InventoryPass(IRegistryReader reader, IRegistryWriter writ
                     // Refused ones are often neighbours: the next one alone, then in parts that grow.
                     steps[last] = _nothing;
                     (refusedTo, window) = (0, last + 2 - at);
+                    if (written.Error.Code == RegistryErrors.BatchTooLargeCode)
+                    {
+                        size = partSize; // It was made small for this one.
+                    }
+
                     continue;
                 }
             }
@@ -142,8 +147,7 @@ internal sealed class InventoryPass(IRegistryReader reader, IRegistryWriter writ
     }
 
     /// <summary>Whether the registry refuses what an item is; else it is the database, another node or a race.</summary>
-    private static bool IsOfAnItem(Error error) =>
-        error.Kind is ErrorKind.Validation or ErrorKind.Unprocessable or ErrorKind.NotFound && error.Code != RegistryErrors.BatchTooLargeCode;
+    private static bool IsOfAnItem(Error error) => error.Kind is ErrorKind.Validation or ErrorKind.Unprocessable or ErrorKind.NotFound;
 
     /// <summary>Notes what the registry refused.</summary>
     /// <returns>The end of the pass when it is too much.</returns>
