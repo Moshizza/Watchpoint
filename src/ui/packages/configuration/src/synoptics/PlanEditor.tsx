@@ -39,8 +39,10 @@ import { SideTabs } from './SideTabs.tsx';
 import { useSmartSymbols, useSymbolOf } from './smartApi.ts';
 import { answersOf, SmartFields } from './SmartFields.tsx';
 import { putInstance, setAnswers, symbolsOf } from './smartSymbols.ts';
+import { SimulationPanel } from './SimulationPanel.tsx';
 import { SlotsDialog } from './SlotsDialog.tsx';
 import { SymbolsPanel } from './SymbolsPanel.tsx';
+import { useSimulation } from './useSimulation.ts';
 import { useAids } from './useAids.ts';
 import { useArrange } from './useArrange.ts';
 
@@ -73,7 +75,7 @@ export function PlanEditor(props: {
   const { culture } = useCulture();
   const codeText = useCodeText();
   const { focus } = useDrafts();
-  const { session, model, readOnly, problems } = props;
+  const { session, model, problems } = props;
   const { document, selection } = model;
   const [stage, setStage] = useState<EditorStage>();
   const [panning, setPanning] = useState(false);
@@ -94,6 +96,10 @@ export function PlanEditor(props: {
   const [placing, setPlacing] = useState<{ symbol: string; device?: string; at: At }>();
   const smart = useSmartSymbols(document);
   const { shown } = smart;
+  const simulation = useSimulation(shown);
+  const simulating = simulation.invented !== undefined;
+  // What is looked at is not what is there: nothing is changed in it.
+  const readOnly = props.readOnly || simulating;
   const placed = useSymbolOf(document, placing?.symbol);
   const name = pick(document.name, culture);
   const scale = (document.canvas as Readonly<Record<string, unknown>>)['scaleMetersPerUnit'];
@@ -101,9 +107,11 @@ export function PlanEditor(props: {
 
   const act = useCallback(
     (label: string, command: Command, options?: Parameters<Session['act']>[2]) => {
-      session.act(label, command, options);
+      if (!simulating) {
+        session.act(label, command, options);
+      }
     },
-    [session],
+    [session, simulating],
   );
   const roots = useMemo(() => {
     const byId = new Map(document.elements.map((e) => [e.id, e]));
@@ -180,6 +188,9 @@ export function PlanEditor(props: {
   };
   /** While something is drawn the last step is its last corner: a step of the plan would drop it. */
   const step = (way: 'undo' | 'redo') => {
+    if (simulating) {
+      return;
+    }
     if (stage?.isDrawing() !== true) {
       session[way]();
     } else if (way === 'undo') {
@@ -259,7 +270,7 @@ export function PlanEditor(props: {
     </button>
   );
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2" data-testid="plan-editor" data-editable={!readOnly}>
+    <div className="flex min-h-0 flex-1 flex-col gap-2" data-testid="plan-editor" data-editable={!props.readOnly}>
       <div role="toolbar" aria-label={t('config.synoptics.tools')} className="flex flex-wrap items-center gap-1">
         {control('undo', () => step('undo'), readOnly || (!drawing && model.past === undefined))}
         {control('redo', () => step('redo'), readOnly || drawing || model.future === undefined)}
@@ -290,21 +301,34 @@ export function PlanEditor(props: {
           },
           readOnly,
         )}
+        {control('simulation.title', simulation.toggle, false, simulating)}
         <div className="flex flex-1 items-center justify-end gap-2 text-sm">{props.saving}</div>
       </div>
-      <div className="flex flex-wrap items-end gap-3">
-        <ArrangeBar arrange={arrange} />
-        <AidFields settings={aidSettings} ofPlan={ofPlan} onChange={changeAids} />
-      </div>
+      {simulating ? null : (
+        <div className="flex flex-wrap items-end gap-3">
+          <ArrangeBar arrange={arrange} />
+          <AidFields settings={aidSettings} ofPlan={ofPlan} onChange={changeAids} />
+        </div>
+      )}
       <div className="flex min-h-0 flex-1 gap-3">
-        <DrawBar tool={tool} usable={usable} onTool={chooseTool} />
+        {simulating ? null : <DrawBar tool={tool} usable={usable} onTool={chooseTool} />}
         {/* Every key of the drawing has a button or a field too. */}
-        <div className="flex min-h-0 min-w-0 flex-1">
+        <div
+          className={`flex min-h-0 min-w-0 flex-1 flex-col ${simulating ? 'border-8 border-double border-wp-state-warning-fg' : ''}`}
+          data-testid="drawing-frame"
+          data-simulating={simulating}
+        >
+          {simulating ? (
+            <p role="status" className="bg-wp-state-warning-bg p-1 text-center font-bold text-wp-state-warning-fg">
+              {t('config.synoptics.simulation.band')}
+            </p>
+          ) : null}
           <EditorCanvas
             document={shown}
             selection={selection}
             readOnly={readOnly}
             aids={aids}
+            looks={simulation.looks}
             label={t('config.synoptics.drawing', { name })}
             onSelect={session.select}
             onChange={act}
@@ -334,91 +358,98 @@ export function PlanEditor(props: {
               ? t('config.synoptics.selected', { count: selection.length })
               : t(`config.synoptics.draw.how.${wayOf(tool)}`)}
           </p>
-          <SideTabs
-            elements={
-              <>
-                <ElementList elements={roots} selection={selection} onSelect={session.select} />
-                <div role="status">{arrange.lost ? <p>{t('config.synoptics.arrange.lost')}</p> : null}</div>
-                <SmartFields
+          {simulating ? (
+            <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto">
+              <ElementList elements={roots} selection={selection} onSelect={session.select} />
+              <SimulationPanel simulation={simulation} selection={selection} />
+            </div>
+          ) : (
+            <SideTabs
+              elements={
+                <>
+                  <ElementList elements={roots} selection={selection} onSelect={session.select} />
+                  <div role="status">{arrange.lost ? <p>{t('config.synoptics.arrange.lost')}</p> : null}</div>
+                  <SmartFields
+                    document={document}
+                    selection={selection}
+                    readOnly={locked}
+                    definitionOf={smart.definitionOf}
+                    onMake={() => {
+                      setMaking(true);
+                    }}
+                    onChange={(label, command, options) => {
+                      act(label, command, options);
+                      return session.state().model?.document;
+                    }}
+                  />
+                  <PropertyFields
+                    elements={roots.filter((e) => selection.includes(e.id))}
+                    readOnly={locked}
+                    onChange={act}
+                    onEdit={setEdited}
+                  />
+                  {single === undefined ? null : (
+                    <>
+                      {single.type === 'gauge' || single.type === 'bar' ? (
+                        <LimitFields key={`${single.id} limits`} element={single} readOnly={locked} onChange={act} />
+                      ) : null}
+                      <RulesPanel key={`${single.id} rules`} element={single} readOnly={locked} onChange={act} />
+                      <GeometryFields key={single.id} element={single} item={item} readOnly={locked} onChange={act} />
+                      <CornerFields key={`${single.id} corners`} element={single} readOnly={locked} onChange={act} />
+                    </>
+                  )}
+                  {selection.length === 0 ? null : (
+                    <LayerSelect document={document} selection={selection} readOnly={locked} onChange={act} />
+                  )}
+                </>
+              }
+              devices={
+                <DevicesPanel
                   document={document}
-                  selection={selection}
-                  readOnly={locked}
-                  definitionOf={smart.definitionOf}
-                  onMake={() => {
-                    setMaking(true);
+                  disabled={noTools}
+                  symbols={smart.listed}
+                  asSymbol={asSymbol}
+                  onAsSymbol={setWished}
+                  onPutAsSymbol={(device) => {
+                    if (stage !== undefined) {
+                      setPlacing({ symbol: asSymbol, device, at: stage.middle().at });
+                    }
                   }}
-                  onChange={(label, command, options) => {
-                    act(label, command, options);
-                    return session.state().model?.document;
+                  symbolSize={() => symbolSize(document, stage?.middle().unit ?? 1)}
+                  onPut={(devices, as) => {
+                    if (stage !== undefined) {
+                      const { at, unit } = stage.middle();
+                      putMany(devices, around(devices.length, at, as, symbolSize(document, unit)), as, unit);
+                    }
+                  }}
+                  onChange={(label, command, select) => {
+                    act(label, command, { select });
+                  }}
+                  onReveal={reveal}
+                  onDrag={(devices) => {
+                    dragged.current = devices;
                   }}
                 />
-                <PropertyFields
-                  elements={roots.filter((e) => selection.includes(e.id))}
-                  readOnly={locked}
+              }
+              symbols={
+                <SymbolsPanel
+                  document={document}
+                  listed={smart.listed}
+                  changesSite={smart.changesSite}
+                  error={smart.error}
+                  disabled={noTools}
+                  readOnly={readOnly}
+                  onPut={(symbol) => {
+                    if (stage !== undefined) {
+                      setPlacing({ symbol, at: stage.middle().at });
+                    }
+                  }}
                   onChange={act}
-                  onEdit={setEdited}
                 />
-                {single === undefined ? null : (
-                  <>
-                    {single.type === 'gauge' || single.type === 'bar' ? (
-                      <LimitFields key={`${single.id} limits`} element={single} readOnly={locked} onChange={act} />
-                    ) : null}
-                    <RulesPanel key={`${single.id} rules`} element={single} readOnly={locked} onChange={act} />
-                    <GeometryFields key={single.id} element={single} item={item} readOnly={locked} onChange={act} />
-                    <CornerFields key={`${single.id} corners`} element={single} readOnly={locked} onChange={act} />
-                  </>
-                )}
-                {selection.length === 0 ? null : (
-                  <LayerSelect document={document} selection={selection} readOnly={locked} onChange={act} />
-                )}
-              </>
-            }
-            devices={
-              <DevicesPanel
-                document={document}
-                disabled={noTools}
-                symbols={smart.listed}
-                asSymbol={asSymbol}
-                onAsSymbol={setWished}
-                onPutAsSymbol={(device) => {
-                  if (stage !== undefined) {
-                    setPlacing({ symbol: asSymbol, device, at: stage.middle().at });
-                  }
-                }}
-                symbolSize={() => symbolSize(document, stage?.middle().unit ?? 1)}
-                onPut={(devices, as) => {
-                  if (stage !== undefined) {
-                    const { at, unit } = stage.middle();
-                    putMany(devices, around(devices.length, at, as, symbolSize(document, unit)), as, unit);
-                  }
-                }}
-                onChange={(label, command, select) => {
-                  act(label, command, { select });
-                }}
-                onReveal={reveal}
-                onDrag={(devices) => {
-                  dragged.current = devices;
-                }}
-              />
-            }
-            symbols={
-              <SymbolsPanel
-                document={document}
-                listed={smart.listed}
-                changesSite={smart.changesSite}
-                error={smart.error}
-                disabled={noTools}
-                readOnly={readOnly}
-                onPut={(symbol) => {
-                  if (stage !== undefined) {
-                    setPlacing({ symbol, at: stage.middle().at });
-                  }
-                }}
-                onChange={act}
-              />
-            }
-            layers={<LayersPanel document={document} readOnly={readOnly} onChange={act} />}
-          />
+              }
+              layers={<LayersPanel document={document} readOnly={readOnly} onChange={act} />}
+            />
+          )}
           {problems.length === 0 ? null : (
             <section aria-label={t('config.problems.title')} data-testid="plan-problems">
               <h2 className="font-medium">{t('config.problems.title')}</h2>
