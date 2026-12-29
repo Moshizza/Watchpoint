@@ -108,6 +108,7 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
         using var ended = CancellationTokenSource.CreateLinkedTokenSource(limit);
         Process? process = null;
         var (tooLarge, hangs, writes) = (false, false, false);
+        var step = "start";
         try
         {
             var words = new List<string>();
@@ -128,7 +129,7 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
             {
                 if (silent && !last)
                 {
-                    LogHung();
+                    LogHung(step);
                     return null;
                 }
 
@@ -150,6 +151,11 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
                 var watch = WatchAsync(browser, process, () => tooLarge = true, async hung =>
                 {
                     // The last browser has the time that is left; whether it hung at the end is the reason.
+                    if (hung && !hangs)
+                    {
+                        LogHung(step);
+                    }
+
                     hangs = hung;
                     if (hung && !last)
                     {
@@ -159,7 +165,7 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
                 Stream pdf;
                 try
                 {
-                    pdf = await PrintAsync(browser, html).WaitAsync(ended.Token).ConfigureAwait(false);
+                    pdf = await PrintAsync(browser, html, now => step = now).WaitAsync(ended.Token).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -180,7 +186,6 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
         {
             if (hangs && !last && !writes && !clock.IsCancellationRequested)
             {
-                LogHung();
                 return null;
             }
 
@@ -212,10 +217,11 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
         "about:blank",
     ];
 
-    private static async Task<Stream> PrintAsync(IBrowser browser, string html)
+    private static async Task<Stream> PrintAsync(IBrowser browser, string html, Action<string> step)
     {
         // Zero is no limit: the library has 30 s for a new page, for the fonts and for the print, and a slow document needs more.
         browser.DefaultWaitForTimeout = 0;
+        step("page");
         var page = await browser.NewPageAsync().ConfigureAwait(false);
         page.DefaultTimeout = 0;
         await page.SetJavaScriptEnabledAsync(false).ConfigureAwait(false);
@@ -223,7 +229,11 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
 
         // Aborted, not blocked: a document that tries to go elsewhere stays what it is, instead of an error page.
         page.Request += (_, e) => _ = e.Request.Url.StartsWith("data:", StringComparison.Ordinal) ? e.Request.ContinueAsync() : e.Request.AbortAsync(RequestAbortErrorCode.Aborted);
+        step("document");
         await page.SetContentAsync(html, new SetContentOptions { WaitUntil = [WaitUntilNavigation.Load], Timeout = 0 }).ConfigureAwait(false);
+
+        // The library waits for the fonts first.
+        step("print");
         return await page.PdfStreamAsync(new PuppeteerSharp.PdfOptions { PreferCSSPageSize = true, PrintBackground = true, Tagged = true, Timeout = 0 }).ConfigureAwait(false);
     }
 
@@ -469,8 +479,8 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
         }
     }
 
-    [LoggerMessage(EventId = 3276, Level = LogLevel.Warning, Message = "The PDF browser hung and was ended; the document is tried once more")]
-    private partial void LogHung();
+    [LoggerMessage(EventId = 3276, Level = LogLevel.Warning, Message = "The PDF browser hangs ({Step})")]
+    private partial void LogHung(string step);
 
     [LoggerMessage(EventId = 3277, Level = LogLevel.Warning, Message = "The folder {Folder} of the PDF browser could not be deleted")]
     private partial void LogLeft(Exception exception, string folder);

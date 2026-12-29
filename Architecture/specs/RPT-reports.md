@@ -195,7 +195,7 @@ never higher than a page. Tables repeat their head.
   5 % of one processor although an answer is due. A browser that says nothing for 30 s at its start hangs too. It is ended with its
   processes and its folder, and the document is made once more with a new browser and an empty profile, within the same 120 s. Never a third time, and not
   when something was written, when the run was cancelled, or after the memory limit or another error. When the second hangs as well, it has the
-  time that is left; the reason is then `browser`.
+  time that is left; the reason is then `browser`. The log names the step (`start`, `page`, `document`, `print`).
 - Fonts: Noto Sans (Latin, Greek, Cyrillic) and Noto Sans Arabic (OFL) are in the document. Other scripts use the fonts of the server.
 
 ### 6.4 XLSX and CSV
@@ -360,7 +360,7 @@ Errors: `reports.template.invalid`, `reports.template.not_found`, `reports.datas
 | 3260 | Warning | The PDF browser does not start ({Reason}); there is no PDF. It said: {Words} |
 | 3261 | Warning | The PDF browser failed ({Reason}) |
 | 3262 | Warning | The PDF browser was ended ({Reason}) |
-| 3276 | Warning | The PDF browser hung and was ended; the document is tried once more |
+| 3276 | Warning | The PDF browser hangs ({Step}) |
 | 3277 | Warning | The folder {Folder} of the PDF browser could not be deleted |
 | 3270 | Information | Scheduled report {Schedule} delivered to {Recipients} recipients |
 | 3271 | Warning | Schedule {Schedule} stopped: its owner {Owner} does not have the rights for it |
