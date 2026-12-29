@@ -109,7 +109,8 @@ public sealed class FullDiskTests
             }, timeout: _limit, because: "the cluster has a leader", ct: Ct);
 
             // Each copy fills its own disk: with two of three full nobody writes any more.
-            var before = await nodes[0].FillAsync(Ct);
+            await nodes[0].FillAsync(Ct);
+            var acknowledged = nodes[0].Acknowledged;
 
             var now = DateTimeOffset.UtcNow;
             for (var i = 0; i < 60 && !await nodes[0].TryAsync("log.small", 10, Ct); i++)
@@ -120,12 +121,11 @@ public sealed class FullDiskTests
                     node.Time.SetUtcNow(now);
                     await node.LookAsync(Ct);
                 }
-
             }
 
-
             (await nodes[0].TryAsync("log.small", 10, Ct)).ShouldBeTrue(string.Join("; ", nodes.SelectMany(n => n.Logs.Entries).Where(e => e.EventId is >= 1175 and <= 1182).Select(e => e.RenderedMessage)));
-            (await nodes[0].LastAsync(Ct)).ShouldBeGreaterThan(before, "nothing is gone");
+
+            nodes[0].Acknowledged.ShouldBeGreaterThan(acknowledged);
             nodes.Count(n => n.Logs.WithEventId(1180).Any()).ShouldBeGreaterThanOrEqualTo(2);
 
             // All copies come up to date again.
@@ -146,6 +146,11 @@ public sealed class FullDiskTests
                 var info = (await nodes[0].Js.GetStreamAsync("LOG", cancellationToken: Ct)).Info;
                 return nodes.All(n => n.Guard.Problem is null) && info.Cluster?.Replicas?.Count(r => r is { Current: true, Offline: false }) == 2;
             }, timeout: _limit, because: "every server has all records", ct: Ct);
+
+            // Every record that was acknowledged is there. A last one without an answer may be too: one copy had it, not two.
+            var state = (await nodes[0].Js.GetStreamAsync("LOG", cancellationToken: Ct)).Info.State;
+            (state.FirstSeq, (ulong)state.Messages).ShouldBe((1UL, state.LastSeq));
+            state.LastSeq.ShouldBeGreaterThanOrEqualTo(nodes[0].Acknowledged, "nothing is gone");
         }
         finally
         {
@@ -197,6 +202,9 @@ internal sealed class FullDiskNode : IAsyncDisposable
 
     public NatsJSContext Js { get; }
 
+    /// <summary>Gets the number of the last record the log acknowledged.</summary>
+    public ulong Acknowledged { get; private set; }
+
     public static async Task<FullDiskNode> StartAsync(string data, NodeSettings settings, CancellationToken ct)
     {
         await NatsServerBinary.InstallAsync(Path.Combine(data, "bin"), ct);
@@ -216,7 +224,9 @@ internal sealed class FullDiskNode : IAsyncDisposable
         limit.CancelAfter(TimeSpan.FromSeconds(3));
         try
         {
-            return (await Js.PublishAsync(subject, new byte[size], cancellationToken: limit.Token)).Error is null;
+            var answer = await Js.PublishAsync(subject, new byte[size], cancellationToken: limit.Token);
+            Acknowledged = answer.Error is null ? answer.Seq : Acknowledged;
+            return answer.Error is null;
         }
         catch (Exception ex) when (ex is NatsException or OperationCanceledException && !ct.IsCancellationRequested)
         {

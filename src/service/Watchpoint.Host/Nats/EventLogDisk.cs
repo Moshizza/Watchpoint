@@ -179,7 +179,7 @@ public sealed class EventLogDisk(NatsProcessSpecFactory factory, NodeSettings se
             said.AddRange(all.EnumerateArray().Select(e => e.TryGetProperty("error", out var text) ? text.GetString() : null));
         }
 
-        return new EventLogWriting(true, said.FirstOrDefault(s => s?.Contains("write error", StringComparison.OrdinalIgnoreCase) == true));
+        return new EventLogWriting(true, said.FirstOrDefault(s => s is not null && (s.Contains("write error", StringComparison.OrdinalIgnoreCase) || IsSwitchedOff(s))));
     }
 
     /// <summary>Whether the words of the system mean that there is no room: any other write error is a disk that is broken.</summary>
@@ -192,7 +192,10 @@ public sealed class EventLogDisk(NatsProcessSpecFactory factory, NodeSettings se
     /// Whether the words name only what came of an earlier write that failed. In a cluster the server says nothing else after a full disk
     /// (measured, NATS 2.15.2), and a restart helps: it reads its store again.
     /// </summary>
-    internal static bool IsConsequence(string words) => words.Contains("does not match store", StringComparison.OrdinalIgnoreCase);
+    internal static bool IsConsequence(string words) => words.Contains("does not match store", StringComparison.OrdinalIgnoreCase) || IsSwitchedOff(words);
+
+    /// <summary>Whether the server switched its store off: it does that when a write fails for want of room, and goes on without (seen in a cluster).</summary>
+    private static bool IsSwitchedOff(string words) => words.Contains("JetStream not enabled", StringComparison.OrdinalIgnoreCase);
 
     /// <inheritdoc />
     public async Task<bool> IsTurnAsync(CancellationToken ct)

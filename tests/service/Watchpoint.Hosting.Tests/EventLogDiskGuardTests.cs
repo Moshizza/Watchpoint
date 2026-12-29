@@ -190,6 +190,11 @@ public sealed class EventLogDiskGuardTests : IDisposable
 
         EventLogDisk.Read(Encoding.UTF8.GetBytes(said)).ShouldBe(new EventLogWriting(true, error));
         EventLogDisk.Read("""{"data":{"status":"unavailable","error":"JetStream is not current"}}"""u8.ToArray()).ShouldBe(new EventLogWriting(true, null));
+
+        // After a full disk a server can switch its store off and go on without: a restart helps then too.
+        var off = EventLogDisk.Read("""{"data":{"status":"error","errors":[{"type":"JETSTREAM","error":"JetStream not enabled (10076)"}]}}"""u8.ToArray());
+        off.ShouldBe(new EventLogWriting(true, "JetStream not enabled (10076)"));
+        EventLogDisk.IsConsequence(off.WriteError!).ShouldBeTrue();
         EventLogDisk.Read("{}"u8.ToArray()).Answered.ShouldBeFalse();
     }
 
