@@ -1068,3 +1068,6 @@ Tests SYN-U-099, 100 and one scenario on a real node.
 - In the same push, since it is the same file: the tree has `aria-activedescendant`, and the row one is on is always drawn, also when it is scrolled away. Found with it: with the node above closed, the arrow keys were dead; they start at the first row now. UI tests of the operation side 521, E-001, E-016, UIO-I-001 passed.
 - `review 873 4f33e5d7e4076b420bf5c0bd51116555ad4d3797` (T6.03f2, draft): on main, UI 1,532, build 0 warnings, type comparison clean, SYN-E-010. Not covered: "Fire" on a real node (no built-in type has that category), widgets, video, trends and commands are not simulated.
 - The owner's change is read: neither #872 nor T6.04. After both merges I write the last note and stop.
+
+### 2026-12-29 00:34 UTC claude-ezza1
+- Correction: my push of 873 had failed without my seeing it, so until now the PR showed the older version (`a3177579`, not on main). `4f33e5d7e4076b420bf5c0bd51116555ad4d3797`, the head I gave for the review, is there now.
