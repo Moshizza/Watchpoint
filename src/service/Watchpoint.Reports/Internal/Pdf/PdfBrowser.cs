@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.IO.Pipes;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using PuppeteerSharp;
@@ -28,7 +29,8 @@ internal sealed class PdfOptions
 /// <summary>
 /// Turns a document into PDF with a headless Chromium (spec RPT §6.3). Each document has a browser of its own, which ends with it: nothing of one
 /// report is left for the next. The browser runs in its sandbox or not at all; scripts are off, every request is refused, and the network leads
-/// nowhere. It is ended when it takes too long or too much memory.
+/// nowhere. It is ended when it takes too long or too much memory. One that hangs is ended as well, and the document is tried once more with a new
+/// one. Only the limit here ends the work: the library's own, many of them 30 s, are off.
 /// </summary>
 internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvider time, ILogger<PdfBrowser> logger)
 {
@@ -37,6 +39,12 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
 
     /// <summary>The browser cannot use its sandbox here, so it is not used.</summary>
     public const string NoSandbox = "sandbox";
+
+    /// <summary>How often a folder is tried to be deleted, every 100 ms.</summary>
+    private const int Deletes = 100;
+
+    /// <summary>The part of one processor that an idle browser stays under, our own questions included.</summary>
+    private const double Idle = 0.05;
 
     /// <summary>The browser does not start for another reason; the log has its words.</summary>
     public const string NotStarted = "not_started";
@@ -52,6 +60,9 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
     /// <summary>Gets the path of the browser.</summary>
     public string Path { get; } = options.Value.Browser is { Length: > 0 } own ? own
         : System.IO.Path.Combine(AppContext.BaseDirectory, "chromium", OperatingSystem.IsWindows() ? "chrome-headless-shell.exe" : "chrome-headless-shell");
+
+    /// <summary>Gets how long a browser may give no sign of life: no answer, or next to no work of its processor.</summary>
+    internal TimeSpan Quiet { get; init; } = TimeSpan.FromSeconds(10);
 
     /// <summary>Gets what stands between the library and the browser, for the tests: they lose a message there, so that the browser hangs.</summary>
     internal Func<IConnectionTransport, Process, IConnectionTransport>? Wire { get; init; }
@@ -81,19 +92,31 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
             return ReportErrors.PdfUnavailable(NotInstalled);
         }
 
-        var folder = Directory.CreateTempSubdirectory("wp-pdf-");
         using var clock = new CancellationTokenSource(options.Value.Timeout, time);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct, clock.Token);
+        return await TryAsync(html, output, last: false, clock.Token, limit.Token, ct).ConfigureAwait(false)
+            ?? await TryAsync(html, output, last: true, clock.Token, limit.Token, ct).ConfigureAwait(false)
+            ?? ReportErrors.RenderFailed("browser");
+    }
+
+    /// <summary>Makes the document with a browser of its own.</summary>
+    /// <returns>The result, or <see langword="null"/> when the browser hung, nothing was written and there is time for another; never when this is the last try.</returns>
+    private async Task<Result?> TryAsync(string html, Stream output, bool last, CancellationToken clock, CancellationToken limit, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var folder = Directory.CreateTempSubdirectory("wp-pdf-");
+        using var ended = CancellationTokenSource.CreateLinkedTokenSource(limit);
         Process? process = null;
-        var tooLarge = false;
+        var (tooLarge, hangs, writes) = (false, false, false);
         try
         {
             var words = new List<string>();
             IBrowser? connected = null;
+            var silent = false;
             try
             {
                 (process, var pipe) = Start(folder.FullName);
-                connected = await ConnectAsync(process, pipe, words, limit.Token).ConfigureAwait(false);
+                (connected, silent) = await ConnectAsync(process, pipe, words, limit).ConfigureAwait(false);
             }
             catch (System.ComponentModel.Win32Exception e)
             {
@@ -103,6 +126,12 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
 
             if (connected is not { } browser || process is null)
             {
+                if (silent && !last)
+                {
+                    LogHung();
+                    return null;
+                }
+
                 string[] said;
                 lock (words)
                 {
@@ -117,16 +146,31 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
             _unavailable = null;
             await using (browser.ConfigureAwait(false))
             {
-                using var done = CancellationTokenSource.CreateLinkedTokenSource(limit.Token);
-                var watch = WatchAsync(browser, process, () => tooLarge = true, done.Token);
+                using var done = CancellationTokenSource.CreateLinkedTokenSource(limit);
+                var watch = WatchAsync(browser, process, () => tooLarge = true, async hung =>
+                {
+                    // The last browser has the time that is left; whether it hung at the end is the reason.
+                    hangs = hung;
+                    if (hung && !last)
+                    {
+                        await ended.CancelAsync().ConfigureAwait(false);
+                    }
+                }, done.Token);
+                Stream pdf;
                 try
                 {
-                    await PrintAsync(browser, html, output).WaitAsync(limit.Token).ConfigureAwait(false);
+                    pdf = await PrintAsync(browser, html).WaitAsync(ended.Token).ConfigureAwait(false);
                 }
                 finally
                 {
                     await done.CancelAsync().ConfigureAwait(false);
                     await watch.ConfigureAwait(false);
+                }
+
+                await using (pdf.ConfigureAwait(false))
+                {
+                    writes = true;
+                    await pdf.CopyToAsync(output, limit).ConfigureAwait(false);
                 }
             }
 
@@ -134,7 +178,13 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            var reason = tooLarge ? "memory" : clock.IsCancellationRequested ? "time" : "browser";
+            if (hangs && !last && !writes && !clock.IsCancellationRequested)
+            {
+                LogHung();
+                return null;
+            }
+
+            var reason = tooLarge ? "memory" : clock.IsCancellationRequested && !hangs ? "time" : "browser";
             LogEnded(reason);
             return ReportErrors.RenderFailed(reason);
         }
@@ -162,23 +212,22 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
         "about:blank",
     ];
 
-    private static async Task PrintAsync(IBrowser browser, string html, Stream output)
+    private static async Task<Stream> PrintAsync(IBrowser browser, string html)
     {
+        // Zero is no limit: the library has 30 s for a new page, for the fonts and for the print, and a slow document needs more.
+        browser.DefaultWaitForTimeout = 0;
         var page = await browser.NewPageAsync().ConfigureAwait(false);
+        page.DefaultTimeout = 0;
         await page.SetJavaScriptEnabledAsync(false).ConfigureAwait(false);
         await page.SetRequestInterceptionAsync(true).ConfigureAwait(false);
 
         // Aborted, not blocked: a document that tries to go elsewhere stays what it is, instead of an error page.
         page.Request += (_, e) => _ = e.Request.Url.StartsWith("data:", StringComparison.Ordinal) ? e.Request.ContinueAsync() : e.Request.AbortAsync(RequestAbortErrorCode.Aborted);
         await page.SetContentAsync(html, new SetContentOptions { WaitUntil = [WaitUntilNavigation.Load], Timeout = 0 }).ConfigureAwait(false);
-        var pdf = await page.PdfStreamAsync(new PuppeteerSharp.PdfOptions { PreferCSSPageSize = true, PrintBackground = true, Tagged = true }).ConfigureAwait(false);
-        await using (pdf.ConfigureAwait(false))
-        {
-            await pdf.CopyToAsync(output).ConfigureAwait(false);
-        }
+        return await page.PdfStreamAsync(new PuppeteerSharp.PdfOptions { PreferCSSPageSize = true, PrintBackground = true, Tagged = true, Timeout = 0 }).ConfigureAwait(false);
     }
 
-    private static async Task EndAsync(Process? process, DirectoryInfo folder)
+    private async Task EndAsync(Process? process, DirectoryInfo folder)
     {
         if (process is not null)
         {
@@ -196,16 +245,26 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
             }
         }
 
-        for (var attempt = 0; attempt < 5; attempt++)
+        for (var attempt = 1; ; attempt++)
         {
             try
             {
                 folder.Delete(recursive: true);
                 return;
             }
+            catch (DirectoryNotFoundException)
+            {
+                return;
+            }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 // A process that just ended may still hold a file on Windows.
+                if (attempt == Deletes)
+                {
+                    LogLeft(e, folder.FullName);
+                    return;
+                }
+
                 await Task.Delay(100).ConfigureAwait(false);
             }
         }
@@ -277,21 +336,22 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
     }
 
     /// <summary>Waits until the browser answers.</summary>
-    /// <returns>The browser, or <see langword="null"/> when it ended or said nothing in time; <paramref name="words"/> is what it said.</returns>
-    private async Task<IBrowser?> ConnectAsync(Process process, PipeTransport pipe, List<string> words, CancellationToken ct)
+    /// <returns>The browser, or <see langword="null"/> when it ended or said nothing in time (<c>Silent</c>); <paramref name="words"/> is what it said.</returns>
+    private async Task<(IBrowser? Browser, bool Silent)> ConnectAsync(Process process, PipeTransport pipe, List<string> words, CancellationToken ct)
     {
         using var clock = new CancellationTokenSource(_startTimeout, time);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct, clock.Token);
         var ended = ReadAsync(process.StandardError, words);
         Task<IBrowser>? connected = null;
+        var silent = false;
         try
         {
             // The pipe reads before the first question is written: a browser that is already gone closes it.
             pipe.Start();
-            connected = Puppeteer.ConnectAsync(new ConnectOptions { BrowserWSEndpoint = "ws://pipe", DefaultViewport = null, TransportFactory = (_, _, _) => Task.FromResult(Wire?.Invoke(pipe, process) ?? pipe) });
+            connected = Puppeteer.ConnectAsync(new ConnectOptions { BrowserWSEndpoint = "ws://pipe", DefaultViewport = null, ProtocolTimeout = 0, TransportFactory = (_, _, _) => Task.FromResult(Wire?.Invoke(pipe, process) ?? pipe) });
             if (await Task.WhenAny(connected, ended).WaitAsync(limit.Token).ConfigureAwait(false) == connected)
             {
-                return await connected.ConfigureAwait(false);
+                return (await connected.ConfigureAwait(false), false);
             }
         }
         catch (Exception e) when (e is not OperationCanceledException)
@@ -301,11 +361,12 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
+            silent = true;
             Say(words, "no answer in time");
         }
 
         _ = connected?.ContinueWith(t => t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
-        return null;
+        return (null, silent);
     }
 
     private static async Task ReadAsync(StreamReader from, List<string> words)
@@ -334,21 +395,34 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
         }
     }
 
-    /// <summary>Ends the browser when it and its processes take too much memory together.</summary>
-    private async Task WatchAsync(IBrowser browser, Process process, Action tooLarge, CancellationToken ct)
+    /// <summary>
+    /// Ends the browser when it and its processes take too much memory together, and tells when it hangs: it does not answer, or it has next to
+    /// nothing to do although it owes us an answer. A slow browser works.
+    /// </summary>
+    private async Task WatchAsync(IBrowser browser, Process process, Action tooLarge, Func<bool, Task> hangs, CancellationToken ct)
     {
         try
         {
-            var session = await browser.Target.CreateCDPSessionAsync().WaitAsync(ct).ConfigureAwait(false);
+            var session = await LifeAsync(browser.Target.CreateCDPSessionAsync(), hangs, ct).ConfigureAwait(false);
+            var (since, worked) = (time.GetTimestamp(), 0.0);
             while (true)
             {
-                var info = await session.SendAsync("SystemInfo.getProcessInfo").WaitAsync(ct).ConfigureAwait(false);
-                var used = info is { } json ? json.GetProperty("processInfo").EnumerateArray().Sum(p => Memory(p.GetProperty("id").GetInt32())) : 0;
-                if (used > options.Value.MemoryLimitMb * 1024L * 1024)
+                var info = await LifeAsync(session.SendAsync("SystemInfo.getProcessInfo"), hangs, ct).ConfigureAwait(false);
+                List<JsonElement> processes = info is { } json ? [.. json.GetProperty("processInfo").EnumerateArray()] : [];
+                if (processes.Sum(p => Memory(p.GetProperty("id").GetInt32())) > options.Value.MemoryLimitMb * 1024L * 1024)
                 {
                     tooLarge();
                     process.Kill(entireProcessTree: true);
                     return;
+                }
+
+                // Less than before: a process ended, which is life too.
+                var work = processes.Sum(p => p.GetProperty("cpuTime").GetDouble());
+                var alive = work < worked || work - worked > Quiet.TotalSeconds * Idle;
+                if (alive || time.GetElapsedTime(since) > Quiet)
+                {
+                    (since, worked) = (time.GetTimestamp(), work);
+                    await hangs(!alive).ConfigureAwait(false);
                 }
 
                 await Task.Delay(_look, time, ct).ConfigureAwait(false);
@@ -357,6 +431,20 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
         catch (Exception) when (ct.IsCancellationRequested || process.HasExited || browser.IsClosed)
         {
             // The document is done, or the browser is gone.
+        }
+    }
+
+    /// <summary>Waits for an answer, and says that the browser hangs when it is long in coming.</summary>
+    private async Task<T> LifeAsync<T>(Task<T> answer, Func<bool, Task> hangs, CancellationToken ct)
+    {
+        try
+        {
+            return await answer.WaitAsync(Quiet, time, ct).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            await hangs(true).ConfigureAwait(false);
+            return await answer.WaitAsync(ct).ConfigureAwait(false);
         }
     }
 
@@ -380,6 +468,12 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
             return 0;
         }
     }
+
+    [LoggerMessage(EventId = 3276, Level = LogLevel.Warning, Message = "The PDF browser hung and was ended; the document is tried once more")]
+    private partial void LogHung();
+
+    [LoggerMessage(EventId = 3277, Level = LogLevel.Warning, Message = "The folder {Folder} of the PDF browser could not be deleted")]
+    private partial void LogLeft(Exception exception, string folder);
 
     [LoggerMessage(EventId = 3260, Level = LogLevel.Warning, Message = "The PDF browser does not start ({Reason}); there is no PDF. It said: {Words}")]
     private partial void LogNotStarted(string reason, string words);

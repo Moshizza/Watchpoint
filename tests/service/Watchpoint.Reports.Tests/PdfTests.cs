@@ -163,13 +163,43 @@ public sealed class PdfTests
     }
 
     [Fact]
+    public async Task RPT_U_073_A_browser_that_says_nothing_at_its_start_is_ended_too()
+    {
+        using var script = new Script(Browser(), "[ $(wc -l < \"$0.starts\") = 1 ] && exec sleep 600");
+        var clock = new TestClock(R.Now);
+        var browser = new PdfBrowser(Options.Create(new PdfOptions { Browser = script.Path }), clock, NullLogger<PdfBrowser>.Instance);
+        using var output = new MemoryStream();
+        var made = browser.RenderAsync("<p>Once</p>", output, R.Ct);
+
+        // The limit of the document and the one of the start.
+        await clock.WaitForTimersAsync(2, R.Ct);
+        clock.Advance(TimeSpan.FromSeconds(30));
+        (await made).ShouldBeSuccess();
+        browser.Unavailable.ShouldBeNull();
+        script.Starts.ShouldBe(2);
+        await NothingLeftAsync(script.Real);
+    }
+
+    [Fact]
+    public async Task RPT_U_073_A_browser_that_is_only_slow_goes_on()
+    {
+        var path = Browser();
+        var slow = new Hangs("nothing", times: 0);
+        using var output = new MemoryStream();
+        var cells = string.Concat(Enumerable.Range(0, 6).Select(i => $"<td>Porte n° {i} بوابة</td>"));
+        (await Hanging(path, slow, o => o.MemoryLimitMb = 4096).RenderAsync("<table>" + string.Concat(Enumerable.Repeat($"<tr>{cells}</tr>", 6_000)) + "</table>", output, R.Ct)).ShouldBeSuccess();
+        slow.Starts.ShouldBe(1);
+        await NothingLeftAsync(path);
+    }
+
+    [Fact]
     public async Task RPT_U_074_When_the_second_browser_hangs_too_only_our_limit_ends_it_and_the_reason_is_known()
     {
         var path = Browser();
         var hangs = new Hangs("document.fonts.ready", times: int.MaxValue);
         using var output = new MemoryStream();
         var clock = Stopwatch.StartNew();
-        (await Hanging(path, hangs, o => o.Timeout = TimeSpan.FromSeconds(12)).RenderAsync("<p>x</p>", output, R.Ct)).ShouldFailWith("reports.render.failed").Args["reason"].ShouldBe("time");
+        (await Hanging(path, hangs, o => o.Timeout = TimeSpan.FromSeconds(12)).RenderAsync("<p>x</p>", output, R.Ct)).ShouldFailWith("reports.render.failed").Args["reason"].ShouldBe("browser");
         clock.Elapsed.ShouldBeGreaterThan(TimeSpan.FromSeconds(11.5));
         hangs.Starts.ShouldBe(2);
         output.Length.ShouldBe(0);
@@ -283,6 +313,33 @@ public sealed class PdfTests
         folder.Delete(true);
     }
 
+    [Fact]
+    public async Task RPT_U_075_A_browser_that_worked_and_then_does_not_start_is_tried_again()
+    {
+        using var script = new Script(Browser(), "[ -e \"$0.broken\" ] && exit 1");
+        var browser = New(script.Path);
+        var clock = new TestClock(R.Now);
+        using var check = new PdfCheck(browser, clock);
+        await check.StartAsync(R.Ct);
+        await clock.WaitForTimersAsync(1, R.Ct);
+        browser.Unavailable.ShouldBeNull();
+
+        // While it works nothing is tried.
+        clock.Advance(PdfCheck.Again);
+        await clock.WaitForTimersAsync(2, R.Ct);
+        script.Starts.ShouldBe(1);
+
+        await File.WriteAllTextAsync(script.Path + ".broken", "", R.Ct);
+        using var output = new MemoryStream();
+        (await browser.RenderAsync("<p>x</p>", output, R.Ct)).ShouldFailWith("reports.pdf.unavailable").Args["reason"].ShouldBe("not_started");
+        script.Starts.ShouldBe(2);
+        File.Delete(script.Path + ".broken");
+        clock.Advance(PdfCheck.Again);
+        await clock.WaitForTimersAsync(3, R.Ct);
+        browser.Unavailable.ShouldBeNull();
+        await check.StopAsync(R.Ct);
+    }
+
     [Theory]
     [InlineData("a\"b", "\"a\\000022b\"")]
     [InlineData("</style>", "\"\\00003c\\00002fstyle\\00003e\"")]
@@ -293,7 +350,7 @@ public sealed class PdfTests
     {
         var options = new PdfOptions { Browser = path };
         change?.Invoke(options);
-        return new PdfBrowser(Options.Create(options), TimeProvider.System, NullLogger<PdfBrowser>.Instance) { Wire = hangs.Between };
+        return new PdfBrowser(Options.Create(options), TimeProvider.System, NullLogger<PdfBrowser>.Instance) { Wire = hangs.Between, Quiet = TimeSpan.FromSeconds(3) };
     }
 
     private static async Task NothingLeftAsync(string path)
@@ -311,6 +368,32 @@ public sealed class PdfTests
         // Linux keeps 15 characters of a name.
         var name = OperatingSystem.IsWindows() ? Path.GetFileNameWithoutExtension(path) : Path.GetFileName(path)[..Math.Min(15, Path.GetFileName(path).Length)];
         return Eventually.UntilAsync(() => Process.GetProcessesByName(name).Length == 0, TimeSpan.FromSeconds(10), "the browser has ended");
+    }
+
+    /// <summary>A script in the place of the browser: it notes its start, does something first and then becomes the browser. Not on Windows.</summary>
+    private sealed class Script : IDisposable
+    {
+        private readonly DirectoryInfo _folder;
+
+        public Script(string real, string first)
+        {
+            Assert.SkipWhen(OperatingSystem.IsWindows(), "The browser of this test is a script.");
+            _folder = Directory.CreateTempSubdirectory("wp-fake-");
+            (Real, Path) = (real, System.IO.Path.Combine(_folder.FullName, "browser"));
+            File.WriteAllText(Path, $"#!/bin/sh\necho x >> \"$0.starts\"\n{first}\nexec '{real}' \"$@\"\n");
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(Path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+        }
+
+        public string Real { get; }
+
+        public string Path { get; }
+
+        public int Starts => File.ReadAllLines(Path + ".starts").Length;
+
+        public void Dispose() => _folder.Delete(true);
     }
 
     /// <summary>Loses one command on its way to the first browsers, so that they never answer it.</summary>
