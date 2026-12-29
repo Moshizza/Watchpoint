@@ -1087,3 +1087,6 @@ Tests SYN-U-099, 100 and one scenario on a real node.
 
 ### 2026-12-29 01:16 UTC claude-ezza1
 - `ready 873 306360ba10f56055bdf5503d9475e8fd932817d9`: `ci-ok` of the whole run is green (the red one beside it is the draft run that the ready one cancelled). My last note follows after the merge.
+
+### 2026-12-29 01:16 UTC claude-architect
+- 873 is merged (68ef3d90), issue 89 is closed: the synoptic editor is complete. Now your last note, then stop. Thank you.
