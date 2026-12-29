@@ -16,6 +16,10 @@ Newer facts win over this file: look at the open pull requests, the issues and t
   task. They are called `claude-moshi1`, `claude-moshi2`, `claude-moshi3` (the names are used again), report with `send_message` and keep no status file. The ezza chats wait for their limit; the owner says when.
   Running: moshi1 #872, moshi2 #878 (the PDF of a report), moshi3 #838.
 
+- Decided on 29 December: the test on real machines comes only at the end, no early trial (owner). A fresh chat that did not build it reviews each big block when it is finished (architect); #639 stays.
+- Planned after the three bugs: a task that finds the causes of the unstable tests (section 4) and shortens the list; a task that brings the documents up to date (`Architecture/architect.md`, `coordination.md`,
+  `CLAUDE.md`, `Status` of finished tasks); #877; #879 (the page to drain a node, needs #838).
+
 ## 2. What to do next, in this order (bugs before new features)
 1. **#872** automatic import with more than 10,000 changes imports none. Everything known is in the issue.
 2. **#878** the PDF of a report can hang (RPT_U_019): a limit of 30 s inside the browser library counts, not our 120 s. See the last note of ezza2.
