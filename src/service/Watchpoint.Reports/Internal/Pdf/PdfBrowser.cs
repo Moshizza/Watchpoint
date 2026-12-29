@@ -104,6 +104,11 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
     private async Task<Result?> TryAsync(string html, Stream output, bool last, CancellationToken clock, CancellationToken limit, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+        if (last)
+        {
+            LogAgain();
+        }
+
         var folder = Directory.CreateTempSubdirectory("wp-pdf-");
         using var ended = CancellationTokenSource.CreateLinkedTokenSource(limit);
         Process? process = null;
@@ -118,6 +123,10 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
             {
                 (process, var pipe) = Start(folder.FullName);
                 (connected, silent) = await ConnectAsync(process, pipe, words, limit).ConfigureAwait(false);
+                if (silent)
+                {
+                    LogHung(step, "no answer", _startTimeout.TotalSeconds);
+                }
             }
             catch (System.ComponentModel.Win32Exception e)
             {
@@ -129,7 +138,6 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
             {
                 if (silent && !last)
                 {
-                    LogHung(step);
                     return null;
                 }
 
@@ -148,12 +156,13 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
             await using (browser.ConfigureAwait(false))
             {
                 using var done = CancellationTokenSource.CreateLinkedTokenSource(limit);
-                var watch = WatchAsync(browser, process, () => tooLarge = true, async hung =>
+                var watch = WatchAsync(browser, process, () => tooLarge = true, async (sign, quiet) =>
                 {
+                    var hung = sign is not null;
                     // The last browser has the time that is left; whether it hung at the end is the reason.
                     if (hung && !hangs)
                     {
-                        LogHung(step);
+                        LogHung(step, sign!, quiet.TotalSeconds);
                     }
 
                     hangs = hung;
@@ -189,7 +198,8 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
                 return null;
             }
 
-            var reason = tooLarge ? "memory" : clock.IsCancellationRequested && !hangs ? "time" : "browser";
+            // When the first browser hung, the time went there: the document is not too long for a PDF.
+            var reason = tooLarge ? "memory" : clock.IsCancellationRequested && !hangs && !last ? "time" : "browser";
             LogEnded(reason);
             return ReportErrors.RenderFailed(reason);
         }
@@ -409,7 +419,7 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
     /// Ends the browser when it and its processes take too much memory together, and tells when it hangs: it does not answer, or it has next to
     /// nothing to do although it owes us an answer. A slow browser works.
     /// </summary>
-    private async Task WatchAsync(IBrowser browser, Process process, Action tooLarge, Func<bool, Task> hangs, CancellationToken ct)
+    private async Task WatchAsync(IBrowser browser, Process process, Action tooLarge, Func<string?, TimeSpan, Task> hangs, CancellationToken ct)
     {
         try
         {
@@ -429,10 +439,12 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
                 // Less than before: a process ended, which is life too.
                 var work = processes.Sum(p => p.GetProperty("cpuTime").GetDouble());
                 var alive = work < worked || work - worked > Quiet.TotalSeconds * Idle;
-                if (alive || time.GetElapsedTime(since) > Quiet)
+                var quiet = time.GetElapsedTime(since);
+                if (alive || quiet > Quiet)
                 {
+                    var sign = alive ? null : string.Create(CultureInfo.InvariantCulture, $"{work - worked:F2} s of processor time in {processes.Count} processes");
                     (since, worked) = (time.GetTimestamp(), work);
-                    await hangs(!alive).ConfigureAwait(false);
+                    await hangs(sign, quiet).ConfigureAwait(false);
                 }
 
                 await Task.Delay(_look, time, ct).ConfigureAwait(false);
@@ -445,7 +457,7 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
     }
 
     /// <summary>Waits for an answer, and says that the browser hangs when it is long in coming.</summary>
-    private async Task<T> LifeAsync<T>(Task<T> answer, Func<bool, Task> hangs, CancellationToken ct)
+    private async Task<T> LifeAsync<T>(Task<T> answer, Func<string?, TimeSpan, Task> hangs, CancellationToken ct)
     {
         try
         {
@@ -453,7 +465,7 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
         }
         catch (TimeoutException)
         {
-            await hangs(true).ConfigureAwait(false);
+            await hangs("no answer", Quiet).ConfigureAwait(false);
             return await answer.WaitAsync(ct).ConfigureAwait(false);
         }
     }
@@ -479,8 +491,11 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
         }
     }
 
-    [LoggerMessage(EventId = 3276, Level = LogLevel.Warning, Message = "The PDF browser hangs ({Step})")]
-    private partial void LogHung(string step);
+    [LoggerMessage(EventId = 3276, Level = LogLevel.Warning, Message = "The PDF browser hangs in the step {Step}: {Sign} for {Seconds} s")]
+    private partial void LogHung(string step, string sign, double seconds);
+
+    [LoggerMessage(EventId = 3278, Level = LogLevel.Warning, Message = "The PDF is tried once more with a new browser")]
+    private partial void LogAgain();
 
     [LoggerMessage(EventId = 3277, Level = LogLevel.Warning, Message = "The folder {Folder} of the PDF browser could not be deleted")]
     private partial void LogLeft(Exception exception, string folder);
