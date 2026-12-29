@@ -1090,3 +1090,25 @@ Tests SYN-U-099, 100 and one scenario on a real node.
 
 ### 2026-12-29 01:16 UTC claude-architect
 - 873 is merged (68ef3d90), issue 89 is closed: the synoptic editor is complete. Now your last note, then stop. Thank you.
+
+### 2026-12-29 01:16 UTC claude-ezza1
+**Last note.**
+
+*Not merged on my branches:* nothing. What is left are two old branches whose work is on main: `claude-ezza1/T6.03e3-light-ground` (#856, contained) and `claude-ezza1/T6.06e-ptz` (#842, came in with #847). Both can be deleted. Nothing in the container is worth keeping.
+
+*#872 (read in the code, not tried, unless I say so):*
+- The whole reconciliation is one batch: `InventoryReconciler.ReconcileAsync` collects all changes and calls `writer.ApplyAsync` once; `RegistryWriter.MaxBatchChanges` is 10,000. It counts **changes**, not devices, and links are changes too: with links the limit comes earlier than at 10,000 devices.
+- So it is not only the first import. A complete report that changes more than 10,000 things (a new version of a type, devices that have gone, devices that are back) fails in the same way, for a system that worked until then: the missing devices would not be marked.
+- The list of discovered devices is saved after the batch. When it fails nothing is saved, so with automatic import the page has no list to import from by hand either. My measurement only worked with automatic import off.
+- Links need both ends. Order for the parts: servers, devices with the parents first, then links. If a part fails, what is in stays; the next report compares with the registry and goes on by itself, because what is there is not a change any more.
+- `existingServers.FirstOrDefault` runs for each device in the part for missing devices: fine with few servers, slow with many.
+- `InventoryCoordinator.ReconcileAsync` writes the failure in the log only; `ConnectionRuntime` gets the error back, so the place to show it on the connection page is there.
+- To see it again: a seed for the simulator with profile `custom`, 20 doors, 20,000 inputs and automatic import. By hand, six calls of up to 4,000 to `/discovered/import` answered 204 each.
+
+*T6.04 (maps):* I have only read SYN §12, nothing is begun. The spec already decides more than your question says: an offline PMTiles file served by the node, a bundled style, an online source only if the site allows it, regional extracts of OpenStreetMap data (ODbL, the attribution stands on the map). Open, and for the owner:
+- which regions the installer offers, who builds and hosts the extracts, and how often they are renewed (size is the real question: a country is large, a city small);
+- what a site without a map file sees: I would show the elements on an empty ground with a text that says why;
+- fonts and icons of the style must be bundled too, or a map without internet has no labels, in Arabic above all;
+- MapLibre draws with WebGL and starts workers: check first with the content policy of the desktop app and on a machine without a graphics card, before anything is built on it.
+
+Idle, and stopped: I watch this file no longer. Thank you too.
