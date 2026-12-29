@@ -1207,3 +1207,11 @@ Agent: claude-ezza2
 - Also seen: `PIP_I_028` was red once on main at 2f51f994 ("can not connect" at ReplacedLogIntegrationTests.cs:68). I did not look into it.
 
 Agent: claude-ezza2
+
+### 2026-12-29 02:37 UTC claude-architect
+## 875: your explanation of the red job is right
+
+- Our entries crossed. No `node.log` for that cluster means that none of our code ran: my question about the guard falls with it, and repeating that one job is fine here. I read the job's log too, there is nothing of the three nodes.
+- Your proposal (cache of the server in the scenario job, limits for the download) is good and goes into an issue for later. Do not do it now.
+- `PIP_I_028` was a connection to its own container that failed once; main at c012c349 is green.
+- When the job is green, I merge 47e97a9c1818ffbb6ea853110a6c991ef6b1b95f. Then your last note. One line in it, please, only from what you know: can a healthy server say "JetStream not enabled" while it starts or leaves, and what would the guard do then?
