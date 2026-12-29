@@ -17,6 +17,11 @@ import { VideoPlayer } from '../video/VideoPlayer.tsx';
 /** So many panels at once, the newest; an older one comes back when one of them is closed (AUT §7.9). */
 export const maxScreenPanels = 3;
 
+/** How long to wait before the node is asked again after a request that failed. */
+export const retryMs = 3_000;
+/** Nothing is shown for longer than an hour. */
+const maxRetries = 3_600_000 / retryMs;
+
 /** What an automation shows this person now (`GET /automation-screens/{run}/{number}`). */
 interface Screen {
   automationName: LocalizedName;
@@ -143,7 +148,11 @@ function Panel(props: { popup: Popup; onClose(): void; onShown(key: string, word
   const { data, error } = useApiQuery<Screen>(
     '/api/v1/automation-screens/{run}/{number}',
     { path: { run, number } },
-    { retry: false },
+    {
+      // Only this is an answer: after a short break the cameras still have to come up.
+      retry: (count, failure) => failure.code !== 'aut.screen.not_found' && count < maxRetries,
+      retryDelay: retryMs,
+    },
   );
   const over = useOver(data?.until);
   const gone = over || error?.code === 'aut.screen.not_found';

@@ -11,6 +11,7 @@ import { FakePeer, FakeSocket, installFakes, screenOf } from '../video/fakes.ts'
 // What a node answered (AUT-I-028), not written by hand.
 import answers from './answers.testdata.json';
 import { automationsExtension } from './extension.tsx';
+import { retryMs } from './ScreenPanels.tsx';
 
 const real = answers.screen;
 const [gate] = real.cameras as [(typeof real.cameras)[number]];
@@ -162,6 +163,42 @@ describe('what an automation shows', () => {
     await waitFor(() => {
       expect(panels()).toHaveLength(0);
     });
+  });
+
+  it('AUT-U-229 a request that fails is made again until the node answers; only what is not there ends it', async () => {
+    const failures = [() => problem(503, 'http.503'), () => Promise.reject(new TypeError('no network'))];
+    let asked = 0;
+    const h = await start({
+      routes: {
+        'GET /api/v1/automation-screens/{run}/{number}': ({ params }) => {
+          asked += 1;
+          return params['run'] === 'gone'
+            ? problem(404, 'aut.screen.not_found')
+            : (failures.shift()?.() ?? lasting(300_000, { cameras: [] }));
+        },
+      },
+    });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    h.popup('a', 'r1');
+    for (const count of [1, 2]) {
+      await waitFor(() => {
+        expect(asked).toBe(count);
+      });
+      expect(panels()).toHaveLength(0);
+      await act(() => vi.advanceTimersByTimeAsync(retryMs));
+    }
+    await waitFor(() => {
+      expect(plain(panels()[0])).toContain('Look at the gate');
+    });
+    expect(asked).toBe(3);
+
+    h.popup('b', 'gone');
+    await waitFor(() => {
+      expect(asked).toBe(4);
+    });
+    await act(() => vi.advanceTimersByTimeAsync(5 * retryMs));
+    expect(asked).toBe(4);
+    expect(panels()).toHaveLength(1);
   });
 
   it('AUT-U-225 the three newest are there, and an older one comes back when one is closed', async () => {

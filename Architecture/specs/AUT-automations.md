@@ -458,6 +458,7 @@ they are when the step runs). A device without one fails the step (`aut.step.no_
   - **The panel** (`automations/ScreenPanels.tsx`, in the place of UIO §9.2, below questions and alarms): the name of the automation and the time, the text, the cameras live with a link to
     each, how many others there are, *Close*. It takes no focus, is read aloud once and politely, and changes nothing in the layouts of the person. The three newest; an older one comes back
     when one is closed. It goes by the clock of the node when its time is over. What was shown before the page was loaded does not come up.
+    A request for it that fails is made again every 3 s; only `aut.screen.not_found` ends it.
   - Its live pictures count for the streams of the person (`Video:MaxStreamsPerUser`). When there is none left, one picture of now is taken (VID §10, for this person, in the audit) and stands
     there with the reason until there is a stream again; a camera that gives no pictures has the reason alone.
   - In kiosk mode it stays for its `duration`, not for the minute of an alarm card: it ends by itself in any case.
