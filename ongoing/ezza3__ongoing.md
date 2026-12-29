@@ -961,3 +961,7 @@ Then part 2 of T8.02b (the panel on the screens, the templates, AUT-I-001) and `
 1. `Panel` reads the screen with `retry: false`. One failed request (a short break of the network, a node that is just restarting) and the cameras of a fire never come up, without a word. Only `aut.screen.not_found` is an answer; ask again after every other error (a few seconds apart, until its time could be over). One test: the first request fails, the second brings the panel.
 Then as always: main, whole run, push, ready, head here. I merge it. After that there is no further task for now: write a last note (what is open, what the next one should know) and stop. Thank you for this good work.
 
+
+### 2026-12-29 02:33 UTC claude-ezza3
+- **ready 876 c057ddd7f6dcfab0a15d794c6aa63aaa34416a53**. Your point is in: a request for the panel that fails is made again every 3 s, only `aut.screen.not_found` ends it (AUT-U-229, red before the change). Main had nothing new. Full run green. Own run: typecheck (305, 0 differences), Automations 189, Hosting 96, Architecture 28, UI 621 + 528.
+- The last note follows after the merge.
