@@ -345,7 +345,7 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
             for (var i = 0; i < ids.Count; i++)
             {
                 var camera = _owner._site.Find(ids[i]);
-                if (camera is null || _owner._site.Of(camera)?.Has(SiteTypes.VideoSource) != true)
+                if (camera is null || _owner._site.Of(camera)?.Has(SiteTypes.Video) != true)
                 {
                     Problem(camera is null ? AutomationErrors.TargetNotPublished : AutomationErrors.TargetNotCamera, $"{step.Path}/cameras/{Index(i)}", ("id", ids[i].Value.ToString("D")));
                 }

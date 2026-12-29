@@ -95,7 +95,7 @@ public sealed class VideoNodeFixture(PostgresContainerFixture postgres) : ApiNod
 [Trait("spec", "VID")]
 [Collection(SerialHostProcesses.Name)]
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test naming convention")]
-public sealed class VideoGatewayTests(VideoNodeFixture node) : IClassFixture<VideoNodeFixture>
+public sealed partial class VideoGatewayTests(VideoNodeFixture node) : IClassFixture<VideoNodeFixture>
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

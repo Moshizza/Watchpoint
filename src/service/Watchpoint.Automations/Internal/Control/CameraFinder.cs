@@ -77,7 +77,7 @@ internal sealed class SignedIn(ISessionRegistry sessions, IUserGroupService grou
     /// <param name="audience">The audience.</param>
     /// <returns>How many.</returns>
     public int Reached(QuestionAudience audience) =>
-        sessions.ListActive(new SessionQuery()).Count(s => s.Side == SessionSide.Operation && groups.Includes(audience, s.UserId, s.WorkstationId));
+        sessions.ListActive(new SessionQuery()).Count(s => s.Side == SessionSide.Operation && groups.Includes(audience, s.UserId, s.WorkstationVerified ? s.WorkstationId : null));
 }
 
 /// <summary>Who belongs to an audience.</summary>

@@ -36,7 +36,7 @@ internal sealed class SiteTypes(IRegistryReader registry, ITypeCatalog catalog)
     public Device? Find(Kernel.Ids.DeviceId id) => registry.GetDevice(id).TryGetValue(out var device, out _) ? device : null;
 
     /// <summary>What a camera has.</summary>
-    public static readonly CapabilityId VideoSource = CapabilityId.FromTrusted("videoSource");
+    public static readonly CapabilityId Video = CapabilityId.FromTrusted("video");
 
     /// <summary>The cameras that view a device (REG §4), by name.</summary>
     /// <param name="device">The device.</param>

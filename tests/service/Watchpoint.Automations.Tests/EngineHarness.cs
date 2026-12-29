@@ -210,8 +210,19 @@ internal sealed class FakeEffects : IAutomationEffects
 
     public Task<Result> SendAsync(MessageToSend message, CancellationToken ct) => Task.FromResult(Do(message.Id, message) is { } error ? Result.Failure(error) : Result.Success());
 
-    public Task<Result<FileId>> TakePictureAsync(PictureToTake picture, CancellationToken ct) =>
-        Task.FromResult(Do(Guid.NewGuid(), picture) is { } error ? Result.Failure<FileId>(error) : FileId.New());
+    /// <summary>Gets or sets a value indicating whether a camera never answers.</summary>
+    public bool Hangs { get; set; }
+
+    public async Task<Result<FileId>> TakePictureAsync(PictureToTake picture, CancellationToken ct)
+    {
+        var refusal = Do(Guid.NewGuid(), picture);
+        if (Hangs)
+        {
+            await new TaskCompletionSource().Task.WaitAsync(ct);
+        }
+
+        return refusal is { } error ? Result.Failure<FileId>(error) : FileId.New();
+    }
 
     public Task<Result> SetBookmarkAsync(BookmarkToSet bookmark, CancellationToken ct) => Task.FromResult(Do(Guid.NewGuid(), bookmark) is { } error ? Result.Failure(error) : Result.Success());
 
