@@ -15,6 +15,7 @@ using Shouldly;
 using Watchpoint.Cluster.Contracts;
 using Watchpoint.Ctl;
 using Watchpoint.IntegrationTests.Host;
+using Watchpoint.Integrations.Testing;
 using Watchpoint.Secrets.Contracts;
 using Watchpoint.Secrets.Internal;
 using Watchpoint.Testing.Async;
@@ -43,12 +44,17 @@ public sealed class JoinHostTests(PostgresContainerFixture postgres)
         await using var db = await postgres.CreateDatabaseAsync(nameof(JoinHostTests), Ct);
         var database = new NpgsqlConnectionStringBuilder(db.ConnectionString);
         var (a, b) = (HostProcess.NewDataDirectory("i003a"), HostProcess.NewDataDirectory("i003b"));
+        using var packageKey = new TestKey("dev-cluster");
         try
         {
             foreach (var data in new[] { a, b })
             {
                 Directory.CreateDirectory(Path.Combine(data, "bin"));
                 File.Copy(await NatsServerBinary.GetAsync(Ct), Path.Combine(data, "bin", NatsServerBinary.FileName));
+
+                // Both have the simulator: which node runs the connection is for the cluster to say.
+                packageKey.WriteDevelopmentKey(Path.Combine(data, "integrations", "dev-keys"));
+                SimulatorPackage.Stage(AppContext.BaseDirectory, Path.Combine(data, "builtin", "simulator"), packageKey);
             }
 
             // As after the set-up of a site: the password is a secret of the node, not a setting.
@@ -56,7 +62,9 @@ public sealed class JoinHostTests(PostgresContainerFixture postgres)
             new BootstrapSecretStore(options, new MasterKeyAccessor(options, _ => null, NullLogger<MasterKeyAccessor>.Instance), NullLogger<BootstrapSecretStore>.Instance)
                 .Write("database.default", Encoding.UTF8.GetBytes(database.Password!)).IsSuccess.ShouldBeTrue();
             await File.WriteAllTextAsync(Path.Combine(a, "seed.json"), $$"""
-                { "site": { "name": "Site", "timeZone": "Europe/Paris" }, "locations": [ { "key": "hq", "name": "HQ", "kind": "site" } ], "users": [ { "login": "admin", "password": "{{Password}}", "administrator": true } ] }
+                { "site": { "name": "Site", "timeZone": "Europe/Paris" }, "locations": [ { "key": "hq", "name": "HQ", "kind": "site" } ], "users": [ { "login": "admin", "password": "{{Password}}", "administrator": true } ],
+                  "connections": [ { "package": "watchpoint.integration.simulator", "serverType": "sim.server", "name": "Simulator", "location": "hq", "autoImport": true, "secrets": {},
+                    "settings": { "profile": "office", "doors": 20, "areas": 1, "zonesPerArea": 1, "seed": 3, "activity": "busy" } } ] }
                 """, Ct);
             var ports = Enumerable.Range(0, 4).Select(_ => TestPorts.Free()).ToArray();
             var section = HostProcess.DatabaseSection(db.ConnectionString);
@@ -71,6 +79,7 @@ public sealed class JoinHostTests(PostgresContainerFixture postgres)
                 ["Log"] = new JsonObject { ["MaxBytes"] = "1GB" },
                 ["Cluster"] = new JsonObject { ["Enabled"] = true },
                 ["Dev"] = new JsonObject { ["SeedFile"] = Path.Combine(a, "seed.json") },
+                ["Integrations"] = new JsonObject { ["BuiltinPath"] = Path.Combine(a, "builtin") },
                 ["Identity"] = new JsonObject { ["Mfa"] = new JsonObject { ["RequireFor"] = "none" } },
             }, null, a);
             await ReadyAsync(first);
@@ -86,6 +95,7 @@ public sealed class JoinHostTests(PostgresContainerFixture postgres)
                 ["Paths"] = new JsonObject { ["Data"] = b, ["Logs"] = Path.Combine(b, "logs"), ["Packages"] = Path.Combine(b, "packages"), ["Binaries"] = Path.Combine(b, "bin") },
                 ["Nats"] = new JsonObject { ["Port"] = ports[2], ["ClusterPort"] = ports[3], ["ServerName"] = "mine" },
                 ["Log"] = new JsonObject { ["MaxBytes"] = "1GB" },
+                ["Integrations"] = new JsonObject { ["BuiltinPath"] = Path.Combine(b, "builtin") },
                 ["Identity"] = new JsonObject { ["Mfa"] = new JsonObject { ["RequireFor"] = "none" } },
             }.ToJsonString(), Ct);
             var url = $"https://127.0.0.1:{first.MainPort}";
@@ -132,18 +142,34 @@ public sealed class JoinHostTests(PostgresContainerFixture postgres)
                 // Two servers: neither node may be stopped, and the answer says what stopping it would do. The log of before is on the first one's.
                 var ids = await MembersAsync(there, m => (Name: m["name"]!.GetValue<string>(), Id: m["id"]!.GetValue<Guid>()));
                 var (one, two) = (ids.Single(n => n.Name != "node-b"), ids.Single(n => n.Name == "node-b"));
-                await Eventually.UntilAsync(async () => await StopReasonsAsync(there) is var reasons && reasons[one.Id] == NodeStop.TwoServersStops && reasons[two.Id] == NodeStop.TwoServersNoRestart,
+                await Eventually.UntilAsync(async () => await StopReasonsAsync(there) is var reasons && reasons[one.Id] == NodeStop.TwoServersStops && reasons[two.Id] == NodeStop.TwoServersDegraded,
                     TimeSpan.FromSeconds(60), "what stopping each does", ct: Ct);
 
                 // Drained, health says that the new one must not be stopped yet, and why; let work again, it says nothing.
                 (await admin.PostAsync($"api/v1/cluster/nodes/{two.Id}/drain", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
                 var item = "cluster.stop." + two.Id.ToString("N");
-                await Eventually.UntilAsync(async () => await HealthMessageAsync(admin, item) == "health.messages.clusterStopTwoServersNoRestart", TimeSpan.FromSeconds(60), "health warns", ct: Ct);
+                await Eventually.UntilAsync(async () => await HealthMessageAsync(admin, item) == "health.messages.clusterStopTwoServersDegraded", TimeSpan.FromSeconds(60), "health warns", ct: Ct);
                 (await admin.PostAsync($"api/v1/cluster/nodes/{two.Id}/undrain", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
                 await Eventually.UntilAsync(async () => await HealthMessageAsync(admin, item) is null, TimeSpan.FromSeconds(60), "health is quiet", ct: Ct);
+
+                // Drained and stopped, the first node goes on recording (only in part, CLU §10; what is asked here is what holds every time).
+                await DoorsImportedAsync(admin);
+                (await admin.PostAsync($"api/v1/cluster/nodes/{two.Id}/drain", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+                await Eventually.UntilAsync(async () => (await MembersAsync(admin, m => (Id: m["id"]!.GetValue<Guid>(), State: m["state"]!.GetValue<string>()))).Contains((two.Id, "drained")),
+                    TimeSpan.FromSeconds(60), "the new node is drained", ct: Ct);
                 second.RequestStop();
                 await second.WaitForExitAsync(Ct);
             }
+
+            var stopped = DateTimeOffset.UtcNow;
+            await Eventually.UntilAsync(async () => await HasSiteEventSinceAsync(admin, stopped), TimeSpan.FromSeconds(60), "an event is recorded", ct: Ct);
+
+            // It must not be restarted meanwhile: alone, its event log does not work, and it gives the start up.
+            first.RequestStop();
+            await first.WaitForExitAsync(Ct);
+            await using var again = HostProcess.StartAsIs(a);
+            await again.WaitForExitAsync(Ct);
+            (again.ExitCode != 0, again.Output.Contains("did not accept a client connection", StringComparison.Ordinal)).ShouldBe((true, true), again.StoppedDescription());
         }
         finally
         {
@@ -234,6 +260,19 @@ public sealed class JoinHostTests(PostgresContainerFixture postgres)
 
     private static async Task<string?> HealthMessageAsync(HttpClient client, string item) =>
         JsonNode.Parse(await client.GetStringAsync("api/v1/health", Ct))!["items"]!.AsArray().SingleOrDefault(i => i!["id"]!.GetValue<string>() == item)?["message"]!["key"]!.GetValue<string>();
+
+    private static Task DoorsImportedAsync(HttpClient client) =>
+        Eventually.UntilAsync(
+            async () => JsonNode.Parse(await client.GetStringAsync("api/v1/devices?limit=500", Ct))!["items"]!.AsArray().Any(d => d!["nativeId"]!.GetValue<string>() == "door-0001"),
+            TimeSpan.FromSeconds(60), "the simulator's doors are imported", ct: Ct);
+
+    /// <summary>Whether something that happened at a door after that time is in the log.</summary>
+    private static async Task<bool> HasSiteEventSinceAsync(HttpClient client, DateTimeOffset from)
+    {
+        var range = $"from={Uri.EscapeDataString(from.ToString("O", CultureInfo.InvariantCulture))}&to={Uri.EscapeDataString(from.AddHours(1).ToString("O", CultureInfo.InvariantCulture))}";
+        return JsonNode.Parse(await client.GetStringAsync($"api/v1/events?{range}&limit=200", Ct))!["items"]!.AsArray()
+            .Any(e => e!["kind"]!.GetValue<string>() is var kind && (kind.StartsWith("accessEvents.", StringComparison.Ordinal) || kind.StartsWith("doorPosition.", StringComparison.Ordinal)));
+    }
 
     private static async Task<string> TokenAsync(HttpClient admin)
     {

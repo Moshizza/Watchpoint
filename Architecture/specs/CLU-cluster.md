@@ -142,7 +142,7 @@ A node that joins gets every secret of the site, so this exchange trusts neither
 - **Once**: the token is used up (compare-and-set) just before the answer is made; the same request again gets nothing. Unknown, used, expired and wrong are
   one answer after the same work. The audit record `cluster.nodeJoined` is written before the answer.
 - **A refusal costs nothing** once the token is proved: a version that does not work with this one (§10), an id or name that is a member, fields or CSRs that cannot be used, two nodes without a
-  witness that nobody accepted (`withoutWitness`, with the token or the request: one that stops, stops both), no quorum. It is told, logged and audited. An
+  witness that nobody accepted (`withoutWitness`, with the token or the request: while one is stopped, the system works only in part or not at all, §10), no quorum. It is told, logged and audited. An
   unproved request is only logged.
 - **The database** must have an address every node reaches: with `localhost` no token is made (`cluster.join.database_local`).
 - Logs, audit details, addresses and `ToString` never hold the token, its secret or its hash.
@@ -541,11 +541,23 @@ public interface IPlacementSource                                               
   Safe means that without this node's server every stream and durable consumer keeps a majority of its copies, and the servers keep theirs.
   - **A script waits for the state `drained` and `stop.safe`; with two event log servers it must not wait for `safe`, which never comes**: it reads the reason.
   - Reasons: `unknown` (no count that holds, a server nobody knows, routes written by hand), `oneServer`, `noMajority` (another server does not answer),
-    `copiesIncomplete` (wait), and with two servers, by where the copies are, `twoServersStops` or `twoServersNoRestart`. With `Nats:Mode` External the log is
+    `copiesIncomplete` (wait), and with two servers, by where the copies are, `twoServersStops` or `twoServersDegraded`. With `Nats:Mode` External the log is
     not on the nodes, and every node is safe.
-  - **Two servers, when one is stopped** (measured on the servers, nats-server 2.15.2): without the server that has what the other lacks (as a rule the first
+  - **Two servers, when one is stopped.** Measured on the servers alone (nats-server 2.15.2): without the server that has what the other lacks (as a rule the first
     node's, which had the log before) that part of the event log stops for both. Without the other one, the first goes on writing and reading what it has, but
     creates no consumer and manages nothing (no majority); when it restarts meanwhile, its event log does not work until the other one is back.
+    Measured on two whole nodes (no witness, the simulator, one machine):
+    - **The second stopped, drained before**, two results, and why they differ is not known (#886). In two runs (one drain, stopped 20 s later, first command
+      after 30 s) commands were carried out, 8 of 8 over several minutes. In other runs (drained, let work again, drained again, stopped as soon as it said
+      `drained`) every command was refused for as long as it was watched (75 s; `503 pipeline.operation.not_confirmed`), and the first node's writes to the event
+      log timed out, although it held the connection, every partition and every singleton. In the first two runs too the engine of the
+      automations stops and starts again every 45 s or so (no rule was run), the worker of the system alarms and the live event feed fail and try again, and in one
+      run 1 of 64 partitions took nothing for 144 s, until the node was back; what waited was taken then.
+    - **The second stopped while it had the work** (not drained): nothing is recorded and commands are refused (`503 pipeline.operation.not_taken`) until it is
+      back (watched for 110 s). The first still says `active` with a majority (#886).
+    - **The first restarted while the second is down**: it does not start.
+    - **The first stopped, drained before**: the second is `isolated`, without a majority, and refuses commands.
+    - The cause, **concluded and not measured by itself**: without both servers no consumer can be created, so whatever has to start anew cannot.
   - While a node is `Draining` or `Drained` and not safe, health says so with its name and the reason (`cluster.stop.<node>`, HLT §5). The pages: #879.
 - **Rolling upgrade**: nodes of the same or of two neighbouring minor versions work side by side, for as long as it takes; health says so and names the nodes with
   their versions (`cluster.versions`, a warning). DEP drives: drain → upgrade → undrain per node, one minor version at a time.
@@ -688,7 +700,7 @@ Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quor
 | CLU-U-088 | The takeover grace of a node that has just joined starts after its settle delay (T9.02e) |
 | CLU-I-001 | 3-node cluster (2 nodes + witness containers) forms; streams R3 |
 | CLU-I-002 | Leases distributed; partitions split across nodes |
-| CLU-I-003 | Join a node with a token; certificate and secrets work: two whole hosts, `wpctl cluster join` with and without `--without-witness`, a half join does not start (T9.01b); neither of the two may be stopped, each with what it would do, and health says so for a drained one (#838) |
+| CLU-I-003 | Join a node with a token; certificate and secrets work: two whole hosts, `wpctl cluster join` with and without `--without-witness`, a half join does not start (T9.01b); neither of the two may be stopped, each with what it would do, and health says so for a drained one; that one drained and stopped, the first records an event, and restarted alone it does not start (#838; commands after that stop: #886) |
 | CLU-I-004 | Witness down: cluster continues with 2 of 3 |
 | CLU-I-005 | Clock skew > 2 s detected by HLT warning |
 | CLU-I-006 | Lease store throughput: 5,000 leases renewed every 2 s |

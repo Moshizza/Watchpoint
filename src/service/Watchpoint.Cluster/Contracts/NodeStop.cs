@@ -47,10 +47,11 @@ public sealed record NodeStop(bool Safe, string? Reason)
     public const string TwoServersStops = "twoServersStops";
 
     /// <summary>
-    /// The event log has two servers, and the other one has what it needs: it goes on writing, without a majority, and its event log does not work again
-    /// after a restart until this node is back. Two servers never become safe.
+    /// The event log has two servers, and the other one has what it lacks: it goes on writing, but without a majority. So the system works only in part
+    /// while this node is stopped, commands may be refused even after a drain, nothing is recorded when the node is stopped with work on it, and the other
+    /// node does not start again until this one is back (CLU §10, #886). Two servers never become safe.
     /// </summary>
-    public const string TwoServersNoRestart = "twoServersNoRestart";
+    public const string TwoServersDegraded = "twoServersDegraded";
 
     /// <summary>Without this node's server the others are no majority, because one of them does not answer.</summary>
     public const string NoMajority = "noMajority";
@@ -87,7 +88,7 @@ public sealed record NodeStop(bool Safe, string? Reason)
         var keeps = copies.Copies.All(c => c.Complete.Count(s => s != server) >= Majority(c.Wanted));
         if (servers == 2)
         {
-            return NotYet(keeps ? TwoServersNoRestart : TwoServersStops);
+            return NotYet(keeps ? TwoServersDegraded : TwoServersStops);
         }
 
         if (servers == 1)

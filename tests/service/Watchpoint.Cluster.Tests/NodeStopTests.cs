@@ -56,7 +56,7 @@ public sealed class NodeStopTests
         // Two servers: never. What happens then depends on where the copies are, not on which node is the first.
         var two = Copies(2, ["a", "b"], new LogCopy("LOG", 1, ["a"]), new LogCopy("LOG history", 1, ["a"]));
         NodeStop.Of(two, _a).ShouldBe(Not(NodeStop.TwoServersStops));
-        NodeStop.Of(two, _b).ShouldBe(Not(NodeStop.TwoServersNoRestart));
+        NodeStop.Of(two, _b).ShouldBe(Not(NodeStop.TwoServersDegraded));
 
         // Something of it on each: whichever stops, a part of the log stops.
         var spread = Copies(2, ["a", "b"], new LogCopy("LOG", 1, ["a"]), new LogCopy("KV_wp_things", 1, ["b"]));

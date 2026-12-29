@@ -206,7 +206,7 @@ internal sealed class ClusterNodesCollector(IClusterHealthSource? source) : IHea
     {
         "oneServer" => Texts.Says("clusterStopOneServer", ("node", node.Name)),
         "twoServersStops" => Texts.Says("clusterStopTwoServersStops", ("node", node.Name)),
-        "twoServersNoRestart" => Texts.Says("clusterStopTwoServersNoRestart", ("node", node.Name)),
+        "twoServersDegraded" => Texts.Says("clusterStopTwoServersDegraded", ("node", node.Name)),
         "noMajority" => Texts.Says("clusterStopNoMajority", ("node", node.Name)),
         "copiesIncomplete" => Texts.Says("clusterStopCopiesIncomplete", ("node", node.Name)),
         _ => Texts.Says("clusterStopUnknown", ("node", node.Name)),

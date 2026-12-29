@@ -156,7 +156,7 @@ internal sealed class ClusterJoin(
             return cannot;
         }
 
-        // With two servers each needs the other: one that stops, stops both.
+        // With two servers each needs the other: while one is stopped, the system works only in part or not at all.
         if (!token.Record.WithoutWitness && !request.WithoutWitness)
         {
             if (await servers(ct).ConfigureAwait(false) is not { } count)

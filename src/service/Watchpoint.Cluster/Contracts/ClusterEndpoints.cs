@@ -199,7 +199,7 @@ public static class ClusterEndpoints
 
 /// <summary>Asks for a join token.</summary>
 /// <param name="StepUpToken">The step-up proof (IDN §10), used once.</param>
-/// <param name="WithoutWitness">Accepts a cluster of two nodes without a witness: one that stops, stops both.</param>
+/// <param name="WithoutWitness">Accepts a cluster of two nodes without a witness: while one is stopped, the system works only in part or not at all.</param>
 public sealed record JoinTokenBody(string? StepUpToken, bool WithoutWitness = false);
 
 /// <summary>A join token.</summary>

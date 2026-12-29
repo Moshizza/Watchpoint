@@ -128,7 +128,7 @@ public sealed class FirstNodeTests : IAsyncDisposable
         c.Factory.WritePeers(all);
         await b.StartAsync(cluster: true);
         await Eventually.UntilAsync(async () => await a.Peers.CountServersAsync(Ct) == 2, TimeSpan.FromSeconds(30), "two count", ct: Ct);
-        await UntilAsync(a, [a, b], [NodeStop.TwoServersStops, NodeStop.TwoServersNoRestart], "two servers");
+        await UntilAsync(a, [a, b], [NodeStop.TwoServersStops, NodeStop.TwoServersDegraded], "two servers");
 
         // The third is there, the log still has its one copy on the first: the new one takes nothing with it.
         await c.StartAsync(cluster: true);

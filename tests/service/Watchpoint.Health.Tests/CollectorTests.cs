@@ -253,7 +253,7 @@ public sealed class CollectorTests
     [InlineData("unknown", "clusterStopUnknown")]
     [InlineData("oneServer", "clusterStopOneServer")]
     [InlineData("twoServersStops", "clusterStopTwoServersStops")]
-    [InlineData("twoServersNoRestart", "clusterStopTwoServersNoRestart")]
+    [InlineData("twoServersDegraded", "clusterStopTwoServersDegraded")]
     [InlineData("noMajority", "clusterStopNoMajority")]
     [InlineData("copiesIncomplete", "clusterStopCopiesIncomplete")]
     public async Task CLU_U_120_A_drained_node_that_must_not_be_stopped_yet_is_a_warning_that_says_why(string reason, string message)
