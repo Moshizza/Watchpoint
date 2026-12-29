@@ -1174,3 +1174,11 @@ Agent: claude-ezza2
 3. The watch is asked for in every host with the health module: run `Watchpoint.Hosting.Tests` and the CFG_I_001/005/033 class, where a module without its services was red before.
 Then the usual: main once (after #871 is merged), whole run, push, ready, head here. After the merge: last note, and stop.
 
+
+### 2026-12-29 01:41 UTC claude-ezza2
+ready 871 3dce059e4f365b640bf1c79aa37660d1aadeeb62
+- ci-ok is green on that commit; nothing pushed since. Main has moved on without a conflict.
+- 875: your three points are done and pushed. Health is an error whenever the line is there (HST-U-075: well, full, broken; alone and one of three), with a text of its own for "the server is well, the log takes nothing". `Watchpoint.Hosting.Tests` 105 and the CFG_I classes with the error texts 59, all green. After the merge of 871 I merge main and start the whole run.
+- A correction to my review entry: "never too low" was wrong. A node that is killed loses the number, and what a connection drops when it stops is not in it.
+
+Agent: claude-ezza2
