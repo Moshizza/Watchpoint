@@ -682,6 +682,9 @@ internal sealed class FakeRegistry : IRegistryReader, IRegistryWriter, IInventor
     /// <summary>Called by the reconciler fake (e.g. to import devices).</summary>
     public Action<ConnectionId, InventoryReport>? OnReconcile { get; set; }
 
+    /// <summary>What the reconciler fake does before it answers, with the caller's token (e.g. a long import).</summary>
+    public Func<InventoryReport, CancellationToken, Task<Error?>>? Reconciling { get; set; }
+
     /// <summary>Called after a query of the devices has read them, before it returns (e.g. to hold a slow reader).</summary>
     public Action? OnQueried { get; set; }
 
@@ -754,7 +757,7 @@ internal sealed class FakeRegistry : IRegistryReader, IRegistryWriter, IInventor
         return Task.FromResult(Result.Success());
     }
 
-    public Task<Result<ReconciliationResult>> ReconcileAsync(ConnectionId connection, InventoryReport report, ReconcileOptions options, CancellationToken ct = default)
+    public async Task<Result<ReconciliationResult>> ReconcileAsync(ConnectionId connection, InventoryReport report, ReconcileOptions options, CancellationToken ct = default)
     {
         lock (_lock)
         {
@@ -762,7 +765,12 @@ internal sealed class FakeRegistry : IRegistryReader, IRegistryWriter, IInventor
         }
 
         OnReconcile?.Invoke(connection, report);
-        return Task.FromResult<Result<ReconciliationResult>>(new ReconciliationResult(0, 0, 0, 0, report.Devices.Count, options.AutoImportNew ? report.Devices.Count : 0, []));
+        if (Reconciling is { } work && await work(report, ct) is { } refused)
+        {
+            return refused;
+        }
+
+        return new ReconciliationResult(0, 0, 0, 0, report.Devices.Count, options.AutoImportNew ? report.Devices.Count : 0, []);
     }
 
     public IReadOnlyList<(ConnectionId Connection, InventoryReport Report, ReconcileOptions Options)> ReconciledSnapshot()

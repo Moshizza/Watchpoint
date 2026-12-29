@@ -71,7 +71,7 @@ internal sealed class DeviceMap(ILogger logger, Guid connectionId) : IDeviceMap
     public event EventHandler<DeviceMapChangedEventArgs>? Changed;
 
     /// <summary>
-    /// Raised by every <see cref="MarkReady"/>, once the rebuilt snapshot is visible: <see cref="ObservationSink"/> then
+    /// Raised by every <see cref="MarkRebuilt"/>, once the rebuilt snapshot is visible: <see cref="ObservationSink"/> then
     /// replays the reports it held because their target was not in the map yet (IRT §7.4, §8).
     /// </summary>
     public event Action? Rebuilt;
@@ -82,15 +82,20 @@ internal sealed class DeviceMap(ILogger logger, Guid connectionId) : IDeviceMap
 
     /// <summary>Gets a value indicating whether this instance's map has been rebuilt from the registry at least once
     /// since connect. <see langword="false"/> right after launch even though the context factory preloads the
-    /// snapshot eagerly (<c>Create</c>, before the connector starts) — only <see cref="MarkReady"/> flips it.</summary>
+    /// snapshot eagerly (<c>Create</c>, before the connector starts) — only <see cref="MarkRebuilt"/> flips it, not while the inventory is still being written (REG §8).</summary>
     public bool Ready => Volatile.Read(ref _ready) != 0;
 
     public bool TryGet(DeviceKey key, [NotNullWhen(true)] out DeviceHandle? handle) => Snapshot.Handles.TryGetValue(key, out handle);
 
     /// <summary>Marks the map as rebuilt from the registry since connect; called after each rebuild, raises <see cref="Rebuilt"/>.</summary>
-    public void MarkReady()
+    /// <param name="complete">Whether the registry has the whole inventory; if not, <see cref="Ready"/> stays as it is.</param>
+    public void MarkRebuilt(bool complete = true)
     {
-        Volatile.Write(ref _ready, 1);
+        if (complete)
+        {
+            Volatile.Write(ref _ready, 1);
+        }
+
         try
         {
             Rebuilt?.Invoke();

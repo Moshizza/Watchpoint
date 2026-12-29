@@ -146,7 +146,7 @@ public sealed class ClusterSinkTests
         h.Ingest.HoldBatch = batch => batch.Any(o => o.Device == stuck) ? owner : null;
         var map = new DeviceMap(h.Logger, id.Value);
         map.Update(DeviceMapSnapshot.Load(h.Registry, id));
-        map.MarkReady();
+        map.MarkRebuilt();
         counters = new ConnectionCounterSource();
         return new ObservationSink(id, h.Ingest, map, counters, _ => { }, h.Options.SinkBuffer, h.Options.UnknownDeviceHold, h.Clock, h.Logger, clustered: clustered);
     }
