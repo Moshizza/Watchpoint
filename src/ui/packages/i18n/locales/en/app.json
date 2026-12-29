@@ -563,6 +563,10 @@
         "answer": {
           "label": "Answer automations",
           "description": "Answer the questions an automation asks operators."
+        },
+        "showOnScreens": {
+          "label": "Show cameras on screens",
+          "description": "Let an automation show cameras on the screens of others. Each person still sees only the cameras they may see."
         }
       },
       "video": {
@@ -972,7 +976,8 @@
     "placeholder": "Search devices and locations (Ctrl+K)",
     "devices": "Device",
     "locations": "Location",
-    "empty": "No results"
+    "empty": "No results",
+    "more": "There are more. Write more of the name to find the others."
   },
   "userMenu": {
     "label": "User menu",
@@ -2210,6 +2215,26 @@
         "buildingHint": "A zone for each place directly under the location; a click opens the plan of that place.",
         "zones": "{count, plural, =0 {There is no place under it that you may see.} one {# zone} other {# zones}}",
         "missing": "Still missing: {names}."
+      },
+      "simulation": {
+        "title": "Simulation",
+        "band": "SIMULATION: these states are invented. Nothing here is real.",
+        "scenario": "Scenario",
+        "scenarios": {
+          "normal": "All normal",
+          "alarm": "All in alarm",
+          "offline": "All offline",
+          "fire": "Fire: all fire devices in alarm"
+        },
+        "state": "State",
+        "asScenario": "As in the scenario",
+        "noValue": "No value",
+        "noNumber": "This is not a number.",
+        "noInteger": "This is not a whole number.",
+        "noType": "The type of this device cannot be read: only its state can be set.",
+        "select": "Select elements to set their states and values.",
+        "unknown": "{count, plural, one {# device of this plan is not known to you now and stays unknown.} other {# devices of this plan are not known to you now and stay unknown.}}",
+        "more": "{count, plural, one {and # more device} other {and # more devices}}"
       }
     },
     "locks": {
@@ -2420,7 +2445,8 @@
         "key": "Key",
         "family": "Family",
         "usageTitle": "Used by",
-        "usage": "{more, select, more {more than {count, number} devices} other {{count, plural, =0 {no devices} one {# device} other {# devices}}}}"
+        "usage": "{more, select, more {more than {count, number} devices} other {{count, plural, =0 {no devices} one {# device} other {# devices}}}}",
+        "tooMany": "{count, number} devices have this tag, and at most {limit, number} can be changed at once. Nothing was changed: take the tag from some of them first."
       },
       "importExport": {
         "open": "Import / export",
@@ -4662,6 +4688,9 @@
           "closeAlarm": "Close an alarm",
           "notify": "Send a message",
           "askOperator": "Ask an operator",
+          "showOnScreens": "Show cameras on screens",
+          "snapshot": "Take a picture",
+          "bookmark": "Set a bookmark in a recording",
           "startAutomation": "Start another automation",
           "if": "Decide: yes or no",
           "switch": "Decide by a value",
@@ -4821,7 +4850,27 @@
         "addWay": "Add a way",
         "between": "From {min} to {max}",
         "notSet": "not set",
-        "choose": "Choose…"
+        "choose": "Choose…",
+        "cameras": "Which cameras",
+        "whichCameras": {
+          "trigger": "Those that see the device that started it",
+          "device": "Those that see another device",
+          "named": "Cameras by name"
+        },
+        "linkedHint": "The first {max} by name, as the links of the device say when the step runs.",
+        "cameraNames": "Cameras (at most {max})",
+        "cameraDevice": "Device that the cameras see",
+        "chooseCamera": "Choose at least one camera.",
+        "pictureAlarm": "Put the pictures also at",
+        "noPictureAlarm": "no alarm",
+        "pictureHint": "The pictures are listed at the run. Only people who may see the camera can open them.",
+        "bookmarkText": "Text of the bookmark",
+        "showTo": "Who sees them",
+        "nobodyShown": "Choose who sees them.",
+        "showAt": "Workstations at which they are shown",
+        "showText": "Text beside the cameras",
+        "showFor": "Show for at most",
+        "showHint": "Each person sees only the cameras they may see. “reached” counts who was signed in, not who looked."
       },
       "placeholderList": "Values that can stand in the text",
       "schedule": {
@@ -4961,7 +5010,11 @@
           "startAutomation": "Would start “{name}”.",
           "priority": "Would change the priority of the alarm.",
           "comment": "Would write a comment at the alarm.",
-          "close": "Would close the alarm."
+          "close": "Would close the alarm.",
+          "snapshot": "Would take a picture with {count, plural, =0 {no camera} one {# camera: {devices}} other {# cameras: {devices}}}.",
+          "bookmark": "Would set the bookmark “{text}” in the recording of {count, plural, =0 {no camera} one {# camera: {devices}} other {# cameras: {devices}}}.",
+          "showOnScreens": "Would show {count, plural, =0 {no camera} one {# camera ({devices})} other {# cameras ({devices})}} for {after}{hasText, select, no {} other { with “{text}”}}.",
+          "camerasRefused": "{count, plural, one {# camera} other {# cameras}} it may not use, or that {count, plural, one {is} other {are}} not there: {devices}."
         },
         "assumed": {
           "title": "What the test supposed",
@@ -4976,7 +5029,8 @@
           "failed": "Test: step {number}, failed{times, plural, one {} other {, # times}}",
           "unfinished": "Test: step {number}, not finished{times, plural, one {} other {, # times}}"
         },
-        "eventsUnread": "The events of the past cannot be read: {reason}"
+        "eventsUnread": "The events of the past cannot be read: {reason}",
+        "latest": "The {count, number} latest events."
       },
       "templates": {
         "open": "From a template",
@@ -5351,7 +5405,8 @@
         "cancel": "Cancel",
         "save": "Save"
       },
-      "historyFailed": "History could not be read."
+      "historyFailed": "History could not be read.",
+      "olderEvents": "Only the latest events were looked through. Older ones are in the event journal."
     },
     "units": {
       "percent": "%",

@@ -712,6 +712,33 @@ describe('drafts', () => {
     expect(await screen.findByTestId('diff-view')).toBeTruthy();
   });
 
+  it('UIF-U-222 the older versions are read when somebody asks for them', async () => {
+    const version = (number: number) => ({
+      version: number,
+      publishedAt: '2026-12-16T08:00:00Z',
+      author: 'user-2',
+      comment: null,
+      draft: 'd0',
+      summary: {},
+    });
+    await renderConfig({
+      initialEntries: ['/config/versions'],
+      routes: {
+        'GET /api/v1/config/versions': ({ url }) =>
+          url.searchParams.get('cursor') === '1'
+            ? { items: [version(1)], nextCursor: null }
+            : { items: [version(2)], nextCursor: '1' },
+      },
+    });
+    const list = await screen.findByTestId('versions-list');
+    await within(list).findByRole('link', { name: '2' });
+    expect(within(list).queryByRole('link', { name: '1' })).toBeNull();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Load more' }));
+    await within(list).findByRole('link', { name: '1' });
+    expect(within(list).getByRole('link', { name: '2' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+  });
+
   it('UIF-U-193 versions and conflicts show the fields of the editor and the names of objects', async () => {
     const user = userEvent.setup();
     const names = {

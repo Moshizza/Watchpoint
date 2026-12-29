@@ -98,16 +98,13 @@ const mostLinked = 50;
 /** A device, and what stands under it, above it, or is linked to it, that the person may see. */
 async function linkedWith(registry: RegistryApi, id: string): Promise<{ own: Known; linked: readonly Known[] }> {
   const [own, children, links] = await Promise.all([registry.device(id), registry.children(id), registry.links(id)]);
-  const known = new Set(children.items.map((child) => child.id));
-  const others = [
-    ...(own.parentId === null ? [] : [own.parentId]),
-    ...links.items.flatMap(({ from, to }) => [from, to]),
-  ]
+  const known = new Set(children.map((child) => child.id));
+  const others = [...(own.parentId === null ? [] : [own.parentId]), ...links.flatMap(({ from, to }) => [from, to])]
     .filter((other) => other !== id && !known.has(other))
     .slice(0, mostLinked);
   const found = await Promise.all([...new Set(others)].map((other) => registry.device(other).catch(() => undefined)));
   const of = (device: { id: string; type: { id: string } }): Known => ({ id: device.id, type: device.type.id });
-  return { own: of(own), linked: [...children.items, ...found.flatMap((one) => one ?? [])].map(of) };
+  return { own: of(own), linked: [...children, ...found.flatMap((one) => one ?? [])].map(of) };
 }
 
 export function useLinked(device: string | undefined) {

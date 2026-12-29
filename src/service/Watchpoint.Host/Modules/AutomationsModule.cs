@@ -13,6 +13,7 @@ using Watchpoint.Maintenance.Contracts;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Scheduling;
+using Watchpoint.Video.Contracts;
 
 namespace Watchpoint.Host.Modules;
 
@@ -29,6 +30,7 @@ public sealed class AutomationsModule : IWatchpointModule
         Watchpoint.Automations.AutomationsModule.AddWatchpointAutomations(services);
         services.AddSingleton<IActiveCalendars, Calendars>();
         services.AddSingleton<IAutomationReports, Reports>();
+        services.AddSingleton<Func<IVideoPictureService>>(sp => sp.GetRequiredService<IVideoPictureService>);
         services.AddSingleton<IAutomationEffects, AutomationEffects>();
         services.AddSingleton<IAlarmAutomations, AlarmStarts>();
         services.AddSingleton<IAutomationStarters, Starters>();

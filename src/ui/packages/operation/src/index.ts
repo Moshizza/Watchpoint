@@ -22,6 +22,7 @@ export type { JournalEventDto } from './events/model.ts';
 export * from './permissions/permissions.ts';
 export * from './platform.ts';
 export * from './shared/errors.ts';
+export { MoreFound } from './shared/MoreFound.tsx';
 export * from './shared/liveStatus.ts';
 export * from './shared/session.ts';
 export * from './sounds/webAudio.ts';

@@ -11,9 +11,9 @@ using Watchpoint.Automations.Internal.Control;
 using Watchpoint.Automations.Internal.Document;
 using Watchpoint.Automations.Internal.Engine;
 using Watchpoint.Automations.Internal.History;
+using Watchpoint.Automations.Internal.Storage;
 using Watchpoint.Automations.Internal.Templates;
 using Watchpoint.Automations.Internal.Trial;
-using Watchpoint.Automations.Internal.Storage;
 using Watchpoint.Automations.Internal.Triggers;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Events.Contracts;
@@ -38,6 +38,9 @@ public static class AutomationPermissions
 
     /// <summary>Answer the questions of automations.</summary>
     public const string Answer = "automations.answer";
+
+    /// <summary>Show cameras on the screens of others: for the script users of automations.</summary>
+    public const string ShowOnScreens = "automations.showOnScreens";
 
     /// <summary>See the configuration of automations.</summary>
     public const string ConfigView = "config.automations.view";
@@ -91,6 +94,8 @@ public static class AutomationEndpoints
         tasks.MapPost("/{run:guid}/{number:int}/answer", (Guid run, int number, AnswerBody? body, HttpContext http, [FromServices] OperatorQuestions questions, CancellationToken ct) =>
             DoneAsync(questions.AnswerAsync(AutomationRunId.From(run), number, body?.Answer, CallerOf(http), ct)))
             .RequirePermission(AutomationPermissions.Answer).Produces(StatusCodes.Status204NoContent).WithName("AutomationTasks_Answer").WithSummary("Answer a question of an automation: the first answer counts");
+        endpoints.MapGet("/api/v1/automation-screens/{run:guid}/{number:int}", GetScreen).RequireAuthentication().OperationRead().Produces<ScreenDto>().WithTags("Automations").WithName("AutomationScreens_Get")
+            .WithSummary("What an automation shows to the caller now, with the cameras they may see");
         return endpoints;
     }
 
@@ -170,6 +175,36 @@ public static class AutomationEndpoints
             JsonNamingPolicy.CamelCase.ConvertName(q.Question.Kind.ToString()), q.Question.Text, [.. q.Question.Options.Select(o => new OptionDto(o.Key, o.Label))], q.Step.At, q.Step.Until!.Value,
             Of(q.Run, "device"), Of(q.Run, "alarm"))).ToList());
 
+    /// <summary>A camera of a panel.</summary>
+    internal sealed record ScreenCameraDto(Guid Id, string Name);
+
+    /// <summary>What an automation shows to the caller.</summary>
+    /// <param name="Run">The run.</param>
+    /// <param name="Number">The number of the step.</param>
+    /// <param name="AutomationId">The automation.</param>
+    /// <param name="AutomationName">Its name.</param>
+    /// <param name="Text">What stands with the cameras; <see langword="null"/>: nothing.</param>
+    /// <param name="Cameras">The cameras the caller may see live now.</param>
+    /// <param name="Hidden">How many others there are.</param>
+    /// <param name="At">Since when.</param>
+    /// <param name="Until">Until when.</param>
+    internal sealed record ScreenDto(Guid Run, int Number, Guid AutomationId, LocalizedName AutomationName, string? Text, IReadOnlyList<ScreenCameraDto> Cameras, int Hidden, DateTimeOffset At,
+        DateTimeOffset Until);
+
+    private static IResult GetScreen(Guid run, int number, HttpContext http, [FromServices] ScreenPanels panels, [FromServices] AutomationCatalog catalog, [FromServices] SiteTypes site)
+    {
+        var caller = CallerOf(http);
+        if (panels.Find(caller, AutomationRunId.From(run), number) is not { } shown)
+        {
+            return HttpResults.Problem(Error.NotFound(AutomationErrors.ScreenNotFound));
+        }
+
+        // What it does not name counts as well: a camera that is gone.
+        List<ScreenCameraDto> cameras = [.. panels.Seen(caller, shown).Select(site.Find).OfType<Watchpoint.Registry.Contracts.Device>().Select(d => new ScreenCameraDto(d.Id.Value, DeviceObject.NameOf(d)))];
+        return ApiResults.Ok(new ScreenDto(run, number, shown.Automation.Value, catalog.All.GetValueOrDefault(shown.Automation)?.Automation?.Name ?? LocalizedName.Of(shown.Automation.Value.ToString("D")),
+            shown.Text.Length == 0 ? null : shown.Text, cameras, shown.Cameras.Count - cameras.Count, shown.At, shown.Until));
+    }
+
     private static Guid? Of(RunState run, string name) =>
         run.Trigger.TryGetValue(name, out var value) && value.Kind == Kernel.Values.WpValueKind.String && Guid.TryParse(value.AsString(), out var id) ? id : null;
 
@@ -241,8 +276,12 @@ public static class AutomationEndpoints
     /// <param name="CommandGroup">Whether that is a group.</param>
     /// <param name="Succeeded">How many devices did it.</param>
     /// <param name="Failed">How many did not.</param>
+    /// <param name="Pictures">The pictures it took, of the cameras the caller may see live now. They may be gone already (VID §10).</param>
     internal sealed record StepDto(int Number, string Step, string? Branch, string? Error, DateTimeOffset StartedAt, DateTimeOffset? CompletedAt, Guid? CommandId, bool CommandGroup,
-        int? Succeeded, int? Failed);
+        int? Succeeded, int? Failed, IReadOnlyList<StepPictureDto> Pictures);
+
+    /// <summary>A picture a step took; its content is at <c>/api/v1/files/{id}</c>.</summary>
+    internal sealed record StepPictureDto(Guid FileId, Guid CameraId);
 
     /// <summary>A run with its steps in their order.</summary>
     /// <param name="Run">The run.</param>
@@ -336,7 +375,7 @@ public static class AutomationEndpoints
         IReadOnlyDictionary<string, string> Values, IReadOnlyList<TestEffectDto> Effects);
 
     /// <summary>What a step would have done.</summary>
-    /// <param name="Kind"><c>command</c>, <c>raiseAlarm</c>, <c>changeAlarm</c>, <c>message</c>, <c>question</c> or <c>startAutomation</c>.</param>
+    /// <param name="Kind"><c>command</c>, <c>raiseAlarm</c>, <c>changeAlarm</c>, <c>message</c>, <c>question</c>, <c>startAutomation</c>, <c>snapshot</c>, <c>bookmark</c> or <c>showOnScreens</c>.</param>
     internal sealed record TestEffectDto(string Kind)
     {
         /// <summary>Gets the command.</summary>
@@ -375,7 +414,13 @@ public static class AutomationEndpoints
         /// <summary>Gets the priority.</summary>
         public string? Priority { get; init; }
 
-        /// <summary>Gets who gets the message.</summary>
+        /// <summary>Gets how long cameras are shown, in seconds.</summary>
+        public int? Seconds { get; init; }
+
+        /// <summary>Gets at which workstations cameras are shown.</summary>
+        public IReadOnlyList<Guid>? Workstations { get; init; }
+
+        /// <summary>Gets who gets the message, or sees the cameras.</summary>
         public MessageRecipients? To { get; init; }
     }
 
@@ -416,6 +461,12 @@ public static class AutomationEndpoints
                 .Take(100)],
         },
         TrialEffect.Asks a => new TestEffectDto("question") { Text = a.Asked.Text.Default },
+        TrialEffect.Films f => ToDto(f.Request) with
+        {
+            DeviceCount = f.Cameras.Allowed.Count,
+            RefusedCount = f.Cameras.Refused.Count,
+            Devices = [.. f.Cameras.Refused.Select(d => new TestDeviceDto(d.Value, null, true)), .. f.Cameras.Allowed.Select(d => new TestDeviceDto(d.Id.Value, DeviceObject.NameOf(d), false))],
+        },
         TrialEffect.Other o => ToDto(o.Request),
         _ => throw new InvalidOperationException(effect.GetType().Name),
     };
@@ -438,6 +489,15 @@ public static class AutomationEndpoints
             To = s.Message.To,
         },
         EffectRequest.Start s => new TestEffectDto("startAutomation") { AutomationId = s.Automation.Value, Arguments = s.Parameters },
+        EffectRequest.Photograph p => new TestEffectDto("snapshot") { AlarmId = p.Alarm?.Value },
+        EffectRequest.Mark m => new TestEffectDto("bookmark") { Text = m.Text },
+        EffectRequest.Show s => new TestEffectDto("showOnScreens")
+        {
+            Text = s.Text.Length == 0 ? null : s.Text,
+            To = new MessageRecipients(s.To.Users, s.To.Groups, [], []),
+            Workstations = s.To.Workstations,
+            Seconds = (int)s.Duration.TotalSeconds,
+        },
         _ => throw new InvalidOperationException(request.GetType().Name),
     };
 
@@ -478,13 +538,14 @@ public static class AutomationEndpoints
     }
 
     private static async Task<IResult> GetRunAsync(Guid id, HttpContext http, [FromServices] AutomationCatalog catalog, [FromServices] AutomationControl control,
-        [FromServices] RunStore runs, [FromServices] IUserNames names, CancellationToken ct)
+        [FromServices] RunStore runs, [FromServices] IUserNames names, [FromServices] CameraFinder cameras, CancellationToken ct)
     {
         var known = await control.FindAsync(AutomationRunId.From(id), ct).ConfigureAwait(false);
         var run = known?.Run;
         return run is not null && control.May(http.CurrentUser().UserId, AutomationPermissions.View, catalog.All.GetValueOrDefault(AutomationId.From(run.AutomationId)))
             ? ApiResults.Ok(new RunDetailDto(ToDto(run, catalog, names), [.. (known?.Steps ?? []).Select(s =>
-                new StepDto(s.Number, s.Step, s.Branch, s.Error, s.StartedAt, s.CompletedAt, s.CommandId, s.CommandGroup, s.Succeeded, s.Failed))],
+                new StepDto(s.Number, s.Step, s.Branch, s.Error, s.StartedAt, s.CompletedAt, s.CommandId, s.CommandGroup, s.Succeeded, s.Failed,
+                    [.. RunPictures.Read(s.Pictures).Where(p => cameras.May(http.CurrentUser().UserId, CameraFinder.Live, p.Camera)).Select(p => new StepPictureDto(p.File.Value, p.Camera.Value))]))],
                 runs.Find(AutomationRunId.From(id))?.Places ?? []))
             : HttpResults.Problem(Error.NotFound(AutomationErrors.RunNotFound, ("id", id)));
     }

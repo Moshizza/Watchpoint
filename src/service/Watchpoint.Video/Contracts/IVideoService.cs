@@ -11,8 +11,10 @@ namespace Watchpoint.Video.Contracts;
 /// <param name="Client">The kind of client.</param>
 /// <param name="Address">The address of the client, as the node sees it.</param>
 /// <param name="Workstation">The workstation, if known.</param>
+/// <param name="Run">The run of an automation that asks for its script user: its pictures are counted and audited, also those of an alarm.</param>
 /// <param name="SignedUntil">When the access token of the request ends. It limits a stream only while the node cannot read who was signed out (spec IDN §6.2).</param>
-public sealed record VideoRequester(UserId User, SessionId Session, ClientKind? Client, string Address, string? Workstation = null, DateTimeOffset? SignedUntil = null);
+public sealed record VideoRequester(UserId User, SessionId Session, ClientKind? Client, string Address, string? Workstation = null, DateTimeOffset? SignedUntil = null,
+    AutomationRunId? Run = null);
 
 /// <summary>What a stream is.</summary>
 /// <param name="Profile">The profile asked for.</param>

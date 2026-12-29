@@ -1,7 +1,6 @@
-import type { ApiClient } from '@watchpoint/api-client';
+import { readWhole, type ApiClient } from '@watchpoint/api-client';
 import { useOperation } from '@watchpoint/operation';
 import { useMemo } from 'react';
-import type { Page } from './usersApi.ts';
 
 export const tlsModes = ['ldaps', 'startTls', 'none'] as const;
 export const membershipModes = ['memberOf', 'nestedMemberOf', 'groupSearch'] as const;
@@ -95,7 +94,7 @@ function providersApi(api: ApiClient) {
   const get = async <T>(url: string) => (await api.send<T>('GET', url)).body;
   const one = (id: string) => `${path}/${encodeURIComponent(id)}`;
   return {
-    list: async () => (await get<Page<ProviderRecord>>(path)).items,
+    list: () => readWhole<ProviderRecord>(api, path),
     get: (id: string) => get<ProviderRecord>(one(id)),
     create: async (body: WithSecret) => (await api.send<ProviderRecord>('POST', path, { body })).body,
     update: async (id: string, body: WithSecret, version: number) =>

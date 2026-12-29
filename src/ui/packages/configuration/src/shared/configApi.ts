@@ -246,7 +246,7 @@ export function configApi(api: ApiClient) {
       call<undefined>('POST', `${drafts}/${enc(draftId)}/reject`, { body: { reason } }),
     settings: () => call<ConfigSettings>('GET', '/api/v1/config/settings'),
     /** Published versions, optionally those touching one object (`type`, `objectId`). */
-    listVersions: (filter: { type?: string; objectId?: string } = {}) => {
+    listVersions: (filter: { type?: string; objectId?: string; cursor?: string } = {}) => {
       const query = new URLSearchParams(
         Object.entries(filter).filter((pair): pair is [string, string] => pair[1] !== undefined),
       );

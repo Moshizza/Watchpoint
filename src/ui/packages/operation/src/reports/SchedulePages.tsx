@@ -190,7 +190,7 @@ function ScheduleDetails({ schedule }: { schedule: ReportSchedule }) {
   const [generation, setGeneration] = useState(0);
   const me = useSession()?.user?.id;
   const names = useRecipientNames(
-    [schedule.owner, ...schedule.recipients, ...(runs.data?.items.map((r) => r.reader) ?? [])].slice(0, 100),
+    [schedule.owner, ...schedule.recipients, ...(runs.data?.items.map((r) => r.reader) ?? [])],
     canManage,
   ).data?.items;
   const nameOf = (id: string) =>
@@ -480,6 +480,7 @@ function ScheduleForm(props: {
           label={t('reportPages.schedules.recipients')}
           testId="report-recipients"
           chosen={[...recipients, ...contacts].map(named)}
+          more={search.data?.nextCursor != null}
           found={found.map((r) => ({
             id: r.id,
             name: r.name,

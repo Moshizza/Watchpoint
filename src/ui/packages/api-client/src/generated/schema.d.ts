@@ -440,6 +440,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/automation-screens/{run}/{number}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What an automation shows to the caller now, with the cameras they may see */
+        get: operations["AutomationScreens_Get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -9184,6 +9201,28 @@ export interface components {
             type: string;
             location: components["schemas"]["LocationId"];
         };
+        ScreenCameraDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        ScreenDto: {
+            /** Format: uuid */
+            run: string;
+            /** Format: int32 */
+            number: number;
+            /** Format: uuid */
+            automationId: string;
+            automationName: components["schemas"]["LocalizedName"];
+            text: null | string;
+            cameras: components["schemas"]["ScreenCameraDto"][];
+            /** Format: int32 */
+            hidden: number;
+            /** Format: date-time */
+            at: string;
+            /** Format: date-time */
+            until: string;
+        };
         /**
          * Format: uuid
          * @description Identifier of a script (prefix `scr`).
@@ -9499,6 +9538,13 @@ export interface components {
             succeeded: null | number;
             /** Format: int32 */
             failed: null | number;
+            pictures: components["schemas"]["StepPictureDto"][];
+        };
+        StepPictureDto: {
+            /** Format: uuid */
+            fileId: string;
+            /** Format: uuid */
+            cameraId: string;
         };
         StepUpBody: {
             password: null | string;
@@ -9773,6 +9819,9 @@ export interface components {
             subject?: null | string;
             text?: null | string;
             priority?: null | string;
+            /** Format: int32 */
+            seconds?: null | number;
+            workstations?: null | string[];
             to?: null | components["schemas"]["MessageRecipients"];
         };
         TestProblemDto: {
@@ -11977,6 +12026,65 @@ export interface operations {
             };
             /** @description Problem details (RFC 9457) */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    AutomationScreens_Get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number: number;
+                run: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScreenDto"];
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

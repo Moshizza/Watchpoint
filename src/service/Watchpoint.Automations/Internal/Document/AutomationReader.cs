@@ -28,7 +28,7 @@ internal static partial class AutomationReader
 
     /// <summary>The steps of the specification this version does not run.</summary>
     private static readonly HashSet<string> _laterSteps = new(
-        ["showOnScreens", "setVirtual", "callScript", "http", "bookmark", "snapshot"],
+        ["setVirtual", "callScript", "http"],
         StringComparer.Ordinal);
 
     /// <summary>The longest text somebody can answer.</summary>
@@ -331,6 +331,15 @@ internal static partial class AutomationReader
                 case "notify":
                     step = Notify(f, at);
                     break;
+                case "snapshot":
+                    step = Snapshot(f, at);
+                    break;
+                case "bookmark":
+                    step = Bookmark(f, at);
+                    break;
+                case "showOnScreens":
+                    step = ShowOnScreens(f, at);
+                    break;
                 case "askOperator":
                     step = AskOperator(f, at);
                     break;
@@ -364,7 +373,7 @@ internal static partial class AutomationReader
                     step = new Step.End(at, f.Path, f.Word("status", (EndStatus?)EndStatus.Succeeded) == EndStatus.Failed, f.Template("message"));
                     break;
                 default:
-                    Unknown(f, "type", type, _laterSteps, ["command", "if", "switch", "setVariable", "raiseAlarm", "updateAlarm", "comment", "closeAlarm", "notify", "askOperator", "startAutomation", "wait", "waitUntil", "repeat", "parallel", "try", "end"]);
+                    Unknown(f, "type", type, _laterSteps, ["command", "if", "switch", "setVariable", "raiseAlarm", "updateAlarm", "comment", "closeAlarm", "notify", "askOperator", "showOnScreens", "snapshot", "bookmark", "startAutomation", "wait", "waitUntil", "repeat", "parallel", "try", "end"]);
                     continue;
             }
 
@@ -563,18 +572,80 @@ internal static partial class AutomationReader
         return to is null || subject is null || text is null || priority is null ? null : new Step.Notify(id, f.Path, to, channels, subject, text, priority.Value, goesOn);
     }
 
+    private static QuestionAudience? Audience(Fields f, string name)
+    {
+        if (f.Object(name, required: true) is not { } a)
+        {
+            return null;
+        }
+
+        var audience = new QuestionAudience(Ids(a, "users"), Ids(a, "groups"), Ids(a, "workstations"));
+        a.Done();
+        if (audience.Users.Count + audience.Groups.Count + audience.Workstations.Count == 0)
+        {
+            f.Refuse(CommonErrorCodes.ValueRequired.Value, name);
+        }
+
+        return audience;
+    }
+
+    /// <summary>The cameras of a step: <c>cameras</c>, or <c>camerasOf</c> a device, never both.</summary>
+    private static CameraChoice? Cameras(Fields f)
+    {
+        if (f.Get("camerasOf") is not null)
+        {
+            if (f.Get("cameras") is not null)
+            {
+                f.Refuse(CommonErrorCodes.ValueNotAllowed.Value, "cameras", ("allowed", Array.Empty<string>()));
+            }
+
+            return IdOrPlaceholder(f, "camerasOf") is { } device ? new CameraChoice.LinkedTo(device) : null;
+        }
+
+        f.Get("cameras", required: true);
+        var ids = Ids(f, "cameras").Distinct().Select(DeviceId.From).ToList();
+        if (ids.Count is 0 or > Step.OnCameras.MaxCameras)
+        {
+            if (f.Get("cameras") is { ValueKind: JsonValueKind.Array })
+            {
+                f.Refuse(CommonErrorCodes.ValueOutOfRange.Value, "cameras", ("min", 1), ("max", Step.OnCameras.MaxCameras));
+            }
+
+            return null;
+        }
+
+        return new CameraChoice.Named(ids);
+    }
+
+    private static Step.Snapshot? Snapshot(Fields f, string id)
+    {
+        var cameras = Cameras(f);
+        var alarm = f.Get("alarm") is null ? null : IdOrPlaceholder(f, "alarm");
+        var goesOn = GoesOn(f);
+        return cameras is null ? null : new Step.Snapshot(id, f.Path, cameras, alarm, goesOn);
+    }
+
+    private static Step.Bookmark? Bookmark(Fields f, string id)
+    {
+        var cameras = Cameras(f);
+        var text = f.Template("text", required: true);
+        var goesOn = GoesOn(f);
+        return cameras is null || text is null ? null : new Step.Bookmark(id, f.Path, cameras, text, goesOn);
+    }
+
+    private static Step.ShowOnScreens? ShowOnScreens(Fields f, string id)
+    {
+        var cameras = Cameras(f);
+        var text = f.Template("text");
+        var to = Audience(f, "to");
+        var duration = f.Duration("duration", TimeSpan.FromMinutes(5), TimeSpan.FromSeconds(10), TimeSpan.FromHours(1));
+        var goesOn = GoesOn(f);
+        return cameras is null || to is null ? null : new Step.ShowOnScreens(id, f.Path, cameras, text, to, duration, goesOn);
+    }
+
     private static Step.AskOperator? AskOperator(Fields f, string id)
     {
-        QuestionAudience? audience = null;
-        if (f.Object("audience", required: true) is { } a)
-        {
-            audience = new QuestionAudience(Ids(a, "users"), Ids(a, "groups"), Ids(a, "workstations"));
-            a.Done();
-            if (audience.Users.Count + audience.Groups.Count + audience.Workstations.Count == 0)
-            {
-                f.Refuse(CommonErrorCodes.ValueRequired.Value, "audience");
-            }
-        }
+        var audience = Audience(f, "audience");
 
         TextTemplate? text = null;
         Dictionary<string, TextTemplate> translations = new(StringComparer.Ordinal);

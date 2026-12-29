@@ -237,6 +237,29 @@ public sealed class TrialTests : IAsyncLifetime
     }
 
     [Fact]
+    public void AUT_U_216_A_test_says_which_cameras_and_how_many_people_and_does_nothing()
+    {
+        var (hall, yard, guard) = (H.Registry.Add("video.camera", H.BuildingA), H.Registry.Add("video.camera", H.BuildingB), UserId.New());
+        _s.Sessions.SignIn(guard);
+        H.Rights.Denied.Add((H.Robot, "video.live", yard));
+        var document = Flow($$$"""
+            {"id":"shot","type":"snapshot","cameras":["{{{hall.Value}}}","{{{yard.Value}}}"],"onFailure":"continue"},
+            {"id":"show","type":"showOnScreens","cameras":["{{{hall.Value}}}"],"text":"Look","to":{"users":["{{{guard.Value}}}"]}},
+            {"id":"end","type":"end","message":"{{steps.shot.taken}} {{steps.shot.failed}} {{steps.show.reached}}"}
+            """, """{"from":"shot","to":"show"},{"from":"show","to":"end"}""");
+        Test(document).Trial.ShouldBeNull("a named camera it may not use is an error");
+
+        H.Registry.Cameras[H.DoorA1] = [hall, yard];
+        var linked = JsonNode.Parse(document.ToJsonString().Replace($"\"cameras\":[\"{hall.Value}\",\"{yard.Value}\"]", "\"camerasOf\":\"{{trigger.parameters.door}}\"", StringComparison.Ordinal))!.AsObject();
+        var ran = Run(linked, $$$"""{"parameters":{"door":"{{{H.DoorA1.Value}}}"}}""");
+        ran.Message.ShouldBe("1 1 1");
+        var films = ran.Steps[0].Effects.ShouldHaveSingleItem().ShouldBeOfType<TrialEffect.Films>();
+        (films.Cameras.Allowed.Single().Id, films.Cameras.Refused.Single()).ShouldBe((hall, yard));
+        _s.Effects.Asked.ShouldBeEmpty();
+        _node.Store.Shown().ShouldBeEmpty();
+    }
+
+    [Fact]
     public void AUT_U_205_An_event_of_the_past_gives_what_it_gave_but_no_personal_data_that_somebody_may_not_see()
     {
         var at = new DateTimeOffset(2026, 3, 1, 8, 30, 0, TimeSpan.Zero);
@@ -248,13 +271,16 @@ public sealed class TrialTests : IAsyncLifetime
             d["trigger"]!["events"] = new JsonArray(kind);
             d["nodes"] = new JsonArray(new JsonObject
             {
-                ["id"] = "end", ["type"] = "end", ["message"] = "{{trigger.deviceName}}, {{trigger.event}}, {{trigger.severity}}, {{trigger.time}}, {{trigger.payload." + field + "}}",
+                ["id"] = "end",
+                ["type"] = "end",
+                ["message"] = "{{trigger.deviceName}}, {{trigger.event}}, {{trigger.severity}}, {{trigger.time}}, {{trigger.payload." + field + "}}",
             });
             (d["edges"], d["variables"]) = (new JsonArray(), new JsonArray());
         });
         JournalEvent Past(DeviceId device, string of = kind, bool masked = false) => new(Guid.CreateVersion7(), 1, of, History.Contracts.EventCategory.Device, Severity.Normal, null, at,
             new EventSource(device.Value, false, "Then", "ac.door", null, [], null, []), new RecordOrigin(RecordOriginType.Connection, device.Value),
-            new Dictionary<string, WpValue> { [field] = WpValue.String(masked ? "•••" : "Jane Doe") }, Message.Of("events.any"), new RecordCorrelation(), personal) { Masked = masked };
+            new Dictionary<string, WpValue> { [field] = WpValue.String(masked ? "•••" : "Jane Doe") }, Message.Of("events.any"), new RecordCorrelation(), personal)
+        { Masked = masked };
         Kernel.Results.Result<TrialResult> Asked(JournalEvent sample, string? trigger = null, JsonObject? of = null) => _node.DryRuns(_s).Test(_id,
             new TrialRequest(Harness.Element(of ?? document), trigger is null ? null : JsonDocument.Parse(trigger).RootElement.Clone(), new Dictionary<string, TrialAnswer>(), sample), _alice, Harness.Ct);
 

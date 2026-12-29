@@ -18,6 +18,9 @@ const stepMembers: Readonly<Record<string, readonly string[]>> = {
   command: ['succeeded', 'failed', 'total'],
   raiseAlarm: ['alarm'],
   startAutomation: ['run'],
+  snapshot: ['taken', 'failed'],
+  bookmark: ['marked', 'failed'],
+  showOnScreens: ['reached'],
   askOperator: ['answer', 'answered', 'answeredBy'],
 };
 

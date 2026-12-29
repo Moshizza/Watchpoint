@@ -62,6 +62,8 @@ export function useStepSummary() {
       case 'updateAlarm':
         return textOf(step['comment']);
       case 'comment':
+      case 'bookmark':
+      case 'showOnScreens':
         return textOf(step['text']);
       case 'closeAlarm':
         return textOf(step['report']);

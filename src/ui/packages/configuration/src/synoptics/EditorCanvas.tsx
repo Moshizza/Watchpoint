@@ -7,6 +7,7 @@ import {
   createPictures,
   drawList,
   looksOf,
+  type LiveLook,
   maxDevices,
   readPlan,
   useLiveStale,
@@ -80,6 +81,8 @@ export function EditorCanvas(props: {
   selection: readonly string[];
   readOnly: boolean;
   aids: Aids;
+  /** Invented ones in place of the live ones (spec SYN §11): as an operator would see them, blinking and hidden too. */
+  looks?: ReadonlyMap<string, LiveLook> | undefined;
   label: string;
   onSelect: EditorStageOptions['onSelect'];
   onChange: EditorStageOptions['onChange'];
@@ -114,7 +117,8 @@ export function EditorCanvas(props: {
     [culture, t],
   );
   const background = useBackground(document);
-  const looks = useLooks(document, words);
+  const live = useLooks(document, words);
+  const looks = props.looks ?? live;
 
   useEffect(() => {
     const element = host.current;

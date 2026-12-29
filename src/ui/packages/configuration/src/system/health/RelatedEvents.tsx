@@ -8,6 +8,9 @@ import { healthApi } from './healthApi.ts';
 
 const days = 7;
 
+/** The most events listed. */
+const mostShown = 20;
+
 /** The `health.*` system events of one item over the last week, newest first (HLT §9). */
 export function RelatedEvents(props: { item: string }) {
   const t = useT('app');
@@ -29,7 +32,9 @@ export function RelatedEvents(props: { item: string }) {
   if (events.isPending || (events.error instanceof ApiError && events.error.status === 403)) {
     return null;
   }
-  const related = (events.data?.items ?? []).filter((event) => event.payload['item'] === props.item).slice(0, 20);
+  const own = (events.data?.items ?? []).filter((event) => event.payload['item'] === props.item);
+  const related = own.slice(0, mostShown);
+  const older = events.data?.nextCursor != null || own.length > related.length;
   return (
     <section aria-labelledby="health-events" className="flex flex-col gap-1" data-testid="health-events">
       <h3 id="health-events" className="font-medium">
@@ -53,6 +58,7 @@ export function RelatedEvents(props: { item: string }) {
           ))}
         </ul>
       )}
+      {older ? <p className="text-sm text-wp-text-muted">{t('health.ui.olderEvents')}</p> : null}
     </section>
   );
 }

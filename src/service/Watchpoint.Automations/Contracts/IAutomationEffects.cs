@@ -91,6 +91,21 @@ public sealed record MessageRecipients(IReadOnlyList<Guid> Users, IReadOnlyList<
 /// <param name="Priority">How urgent it is.</param>
 public sealed record MessageToSend(Guid Id, AutomationRunId Run, UserId Identity, MessageRecipients To, IReadOnlyList<MessageChannel>? Channels, string Subject, string Text, MessagePriority Priority);
 
+/// <summary>A picture a run takes of a camera, as it is now.</summary>
+/// <param name="Camera">The camera.</param>
+/// <param name="Run">The run.</param>
+/// <param name="Identity">Who the automation acts as: their rights of this moment decide.</param>
+/// <param name="Alarm">The alarm it belongs to and goes with; <see langword="null"/>: it is kept as one that a person takes.</param>
+public sealed record PictureToTake(DeviceId Camera, AutomationRunId Run, UserId Identity, AlarmId? Alarm);
+
+/// <summary>A bookmark a run sets in the recording of a camera.</summary>
+/// <param name="Camera">The camera.</param>
+/// <param name="At">The time it marks.</param>
+/// <param name="Text">What it says.</param>
+/// <param name="Run">The run.</param>
+/// <param name="Identity">Who the automation acts as: their rights of this moment decide.</param>
+public sealed record BookmarkToSet(DeviceId Camera, DateTimeOffset At, string Text, AutomationRunId Run, UserId Identity);
+
 /// <summary>
 /// What runs do outside of the automations, commands aside; the host connects it to the alarms and the notifications. Each request has an id made from its step,
 /// so that it can be asked again when the answer is lost. An error of the kind <see cref="ErrorKind.Unavailable"/> says: ask again.
@@ -114,4 +129,16 @@ public interface IAutomationEffects
     /// <param name="ct">Cancellation.</param>
     /// <returns>The outcome; <c>aut.step.nobody_notified</c> when no recipient can be reached.</returns>
     Task<Result> SendAsync(MessageToSend message, CancellationToken ct);
+
+    /// <summary>Takes a picture of a camera and stores it. Asked again it takes another one.</summary>
+    /// <param name="picture">The picture.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The file.</returns>
+    Task<Result<FileId>> TakePictureAsync(PictureToTake picture, CancellationToken ct);
+
+    /// <summary>Sets a bookmark in the recording of a camera. Asked again it sets another one.</summary>
+    /// <param name="bookmark">The bookmark.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The outcome.</returns>
+    Task<Result> SetBookmarkAsync(BookmarkToSet bookmark, CancellationToken ct);
 }

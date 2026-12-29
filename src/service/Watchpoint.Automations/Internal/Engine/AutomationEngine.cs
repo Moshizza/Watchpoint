@@ -39,11 +39,12 @@ namespace Watchpoint.Automations.Internal.Engine;
 /// <param name="metrics">The metrics.</param>
 /// <param name="reports">Tells the operators.</param>
 /// <param name="effects">What steps do outside, commands aside; asked for at the first use, like the commands.</param>
+/// <param name="cameras">The steps with cameras.</param>
 /// <param name="time">The clock.</param>
 /// <param name="logger">The logger.</param>
 internal sealed class AutomationEngine(RunStore store, RunJournal journal, AutomationCatalog catalog, IAutomationStore automations, IdentityCheck identities, Func<ICommandService> commands,
     ILogConsumerFactory consumers, IEventLogReader reader, ILogRecordTypeRegistry registry, IEventLogIdentity log, IActiveCalendars calendars, SiteZone zone, TriggerDevice devices, AutomationsOptions options,
-    IAutomationMaintenance maintenance, AutomationMetrics metrics, IAutomationReports reports, Func<IAutomationEffects> effects, TimeProvider time, ILogger<AutomationEngine> logger)
+    IAutomationMaintenance maintenance, AutomationMetrics metrics, IAutomationReports reports, Func<IAutomationEffects> effects, CameraSteps cameras, TimeProvider time, ILogger<AutomationEngine> logger)
 {
     /// <summary>How many starts of an automation that do not run for the same reason are recorded one by one within a minute; the others are counted.</summary>
     public const int SkipsInFull = 10;
@@ -89,6 +90,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
     private readonly AutomationMetrics _metrics = metrics;
     private readonly IAutomationReports _reports = reports;
     private readonly Func<IAutomationEffects> _effects = effects;
+    private readonly CameraSteps _cameras = cameras;
     private readonly TimeProvider _time = time;
     private readonly ILogger<AutomationEngine> _logger = logger;
 
@@ -685,7 +687,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                 var step = new StepAt(id, acts.Strand, run.Strands[acts.Strand].Current!);
                 if (!sending.Exists(x => x.Step.Current.Record == step.Current.Record))
                 {
-                    sending.Add(new Sending(step, acts.Step, engine._time.GetTimestamp(), EffectAsync(compiled, step, acts)));
+                    sending.Add(new Sending(step, acts.Step, engine._time.GetTimestamp(), EffectAsync(compiled, step, acts, inherited.Contains(step.Current.Record))));
                 }
             }
 
@@ -809,7 +811,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
 
         /// <summary>Does what a step under way asks for, one after the other.</summary>
         /// <returns>The result; <see langword="null"/>: the run ended or went on without it.</returns>
-        private async Task<StepResult?> EffectAsync(CompiledAutomation compiled, StepAt step, RunMove.Acts acts)
+        private async Task<StepResult?> EffectAsync(CompiledAutomation compiled, StepAt step, RunMove.Acts acts, bool inherited)
         {
             await Task.Yield();
             if (acts.Error is { } impossible)
@@ -820,6 +822,11 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
             if (acts.Effects is [EffectRequest.Start starts])
             {
                 return await CallAsync(compiled.Automation, step, starts).ConfigureAwait(false);
+            }
+
+            if (acts.Effects is [EffectRequest.OnCameras films])
+            {
+                return await engine._cameras.DoAsync(compiled.Automation, step.Run, step.Current, films, inherited, ct).ConfigureAwait(false);
             }
 
             var last = new StepResult(0, 0, null);

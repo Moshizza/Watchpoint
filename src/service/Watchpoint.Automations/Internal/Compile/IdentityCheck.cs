@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Watchpoint.Automations.Contracts;
+using Watchpoint.Automations.Internal.Control;
 using Watchpoint.Automations.Internal.Document;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Configuration.Contracts;
@@ -80,6 +81,11 @@ internal sealed class IdentityCheck(SiteTypes site, IUserDirectory users, IRight
             foreach (var step in automation.Steps.OfType<Step.Effect>())
             {
                 CheckEffect(automation, step, name, now, problems);
+            }
+
+            foreach (var step in automation.Steps.OfType<Step.OnCameras>())
+            {
+                CheckCameras(automation, step, name, now, problems);
             }
         }
 
@@ -423,6 +429,41 @@ internal sealed class IdentityCheck(SiteTypes site, IUserDirectory users, IRight
             var decision = rights.Authorize(automation.Identity, permission, target, now);
             return step is Step.RaiseAlarm raised ? decision.Allows(raised.Priority) : decision.Allowed;
         }
+    }
+
+    /// <summary>What a step with cameras needs: the right on each of them, and the one to show them on the screens of others.</summary>
+    private void CheckCameras(Automation automation, Step.OnCameras step, string identity, DateTimeOffset now, List<Problem> problems)
+    {
+        if (step is Step.ShowOnScreens && !rights.HasPermission(automation.Identity, CameraFinder.Show, now))
+        {
+            Missing(CameraFinder.Show, []);
+        }
+
+        var (cameras, certain) = step.Cameras switch
+        {
+            CameraChoice.Named named => ([.. named.Ids.Select(site.Find).OfType<Device>()], true),
+            CameraChoice.LinkedTo { Device: { IsPlain: true } one } => (site.CamerasOf(DeviceId.From(Guid.Parse(one.Source))), true),
+            CameraChoice.LinkedTo { Device.Single: "trigger.device" } when FlowCompiler.ScopeOf(automation.Trigger) is { } scope =>
+                ([.. site.Devices(scope.Widest()).SelectMany(d => site.CamerasOf(d.Id)).DistinctBy(d => d.Id)], false),
+            _ => ((IReadOnlyList<Device>?)null, false),
+        };
+        if (cameras is { Count: 0 } && step.Cameras is CameraChoice.LinkedTo)
+        {
+            problems.Add(Fields.Error(AutomationErrors.StepNoCamera, step.Path + "/camerasOf") with { Severity = ProblemSeverity.Warning });
+        }
+
+        var permission = step is Step.Bookmark ? CameraFinder.Playback : CameraFinder.Live;
+        var missing = cameras?.Where(c => !rights.Authorize(automation.Identity, permission, new AuthorizationTarget.Device(c.Id), now).Allowed).ToList() ?? [];
+        if (missing.Count > 0 || !rights.HasPermission(automation.Identity, permission, now))
+        {
+            // Which cameras it will be is known in a run only.
+            Missing(permission, missing, !certain && missing.Count > 0 && missing.Count < cameras!.Count);
+        }
+
+        void Missing(PermissionCode right, List<Device> devices, bool warning = false) =>
+            problems.Add(Fields.Error(AutomationErrors.IdentityMissingRights, step.Path, ("identity", identity), ("permission", right.Value), ("count", devices.Count), ("devices", Some(devices)))
+                with
+            { Severity = warning ? ProblemSeverity.Warning : ProblemSeverity.Error });
     }
 
     /// <summary>The devices a step can reach now, and whether it will reach all of them.</summary>

@@ -563,6 +563,10 @@
         "answer": {
           "label": "Répondre aux automatisations",
           "description": "Répondre aux questions qu'une automatisation pose aux opérateurs."
+        },
+        "showOnScreens": {
+          "label": "Afficher des caméras sur des écrans",
+          "description": "Permettre à une automatisation d’afficher des caméras sur les écrans d’autres personnes. Chacun ne voit toujours que les caméras auxquelles il a droit."
         }
       },
       "video": {
@@ -972,7 +976,8 @@
     "placeholder": "Rechercher équipements et lieux (Ctrl+K)",
     "devices": "Équipement",
     "locations": "Lieu",
-    "empty": "Aucun résultat"
+    "empty": "Aucun résultat",
+    "more": "Il y en a d’autres. Écrivez une plus grande partie du nom pour les trouver."
   },
   "userMenu": {
     "label": "Menu utilisateur",
@@ -2210,6 +2215,26 @@
         "buildingHint": "Une zone pour chaque lieu directement sous l’emplacement ; un clic ouvre le plan de ce lieu.",
         "zones": "{count, plural, =0 {Aucun lieu que vous pouvez voir ne se trouve dessous.} one {# zone} other {# zones}}",
         "missing": "Il manque encore : {names}."
+      },
+      "simulation": {
+        "title": "Simulation",
+        "band": "SIMULATION : ces états sont inventés. Rien ici n’est réel.",
+        "scenario": "Scénario",
+        "scenarios": {
+          "normal": "Tout normal",
+          "alarm": "Tout en alarme",
+          "offline": "Tout hors ligne",
+          "fire": "Incendie : tous les équipements incendie en alarme"
+        },
+        "state": "État",
+        "asScenario": "Comme dans le scénario",
+        "noValue": "Aucune valeur",
+        "noNumber": "Ce n’est pas un nombre.",
+        "noInteger": "Ce n’est pas un nombre entier.",
+        "noType": "Le type de cet équipement ne peut pas être lu : seul son état peut être choisi.",
+        "select": "Sélectionnez des éléments pour choisir leurs états et leurs valeurs.",
+        "unknown": "{count, plural, one {# équipement de ce plan ne vous est pas connu pour l’instant et reste inconnu.} other {# équipements de ce plan ne vous sont pas connus pour l’instant et restent inconnus.}}",
+        "more": "{count, plural, one {et # autre équipement} other {et # autres équipements}}"
       }
     },
     "locks": {
@@ -2420,7 +2445,8 @@
         "key": "Clé",
         "family": "Famille",
         "usageTitle": "Utilisée par",
-        "usage": "{more, select, more {plus de {count, number} équipements} other {{count, plural, =0 {aucun équipement} one {# équipement} other {# équipements}}}}"
+        "usage": "{more, select, more {plus de {count, number} équipements} other {{count, plural, =0 {aucun équipement} one {# équipement} other {# équipements}}}}",
+        "tooMany": "{count, number} équipements portent cette étiquette, et {limit, number} au plus peuvent être modifiés à la fois. Rien n’a été modifié : retirez d’abord l’étiquette de certains d’entre eux."
       },
       "importExport": {
         "open": "Importer / exporter",
@@ -4662,6 +4688,9 @@
           "closeAlarm": "Clore une alarme",
           "notify": "Envoyer un message",
           "askOperator": "Demander à un opérateur",
+          "showOnScreens": "Afficher des caméras sur des écrans",
+          "snapshot": "Prendre une image",
+          "bookmark": "Placer un signet dans un enregistrement",
           "startAutomation": "Démarrer une autre automatisation",
           "if": "Décider : oui ou non",
           "switch": "Décider selon une valeur",
@@ -4821,7 +4850,27 @@
         "addWay": "Ajouter une voie",
         "between": "De {min} à {max}",
         "notSet": "non défini",
-        "choose": "Choisir…"
+        "choose": "Choisir…",
+        "cameras": "Quelles caméras",
+        "whichCameras": {
+          "trigger": "Celles qui voient l’équipement qui l’a démarrée",
+          "device": "Celles qui voient un autre équipement",
+          "named": "Des caméras par leur nom"
+        },
+        "linkedHint": "Les {max} premières par nom, selon les liens de l’équipement au moment de l’étape.",
+        "cameraNames": "Caméras ({max} au plus)",
+        "cameraDevice": "Équipement que voient les caméras",
+        "chooseCamera": "Choisissez au moins une caméra.",
+        "pictureAlarm": "Joindre aussi les images à",
+        "noPictureAlarm": "aucune alarme",
+        "pictureHint": "Les images figurent dans l’exécution. Seules les personnes autorisées à voir la caméra peuvent les ouvrir.",
+        "bookmarkText": "Texte du signet",
+        "showTo": "Qui les voit",
+        "nobodyShown": "Choisissez qui les voit.",
+        "showAt": "Postes de travail où elles s’affichent",
+        "showText": "Texte à côté des caméras",
+        "showFor": "Afficher au plus pendant",
+        "showHint": "Chaque personne ne voit que les caméras auxquelles elle a droit. « reached » compte les personnes connectées, pas celles qui ont regardé."
       },
       "placeholderList": "Valeurs possibles dans le texte",
       "schedule": {
@@ -4961,7 +5010,11 @@
           "startAutomation": "Démarrerait « {name} ».",
           "priority": "Changerait la priorité de l’alarme.",
           "comment": "Écrirait un commentaire à l’alarme.",
-          "close": "Fermerait l’alarme."
+          "close": "Fermerait l’alarme.",
+          "snapshot": "Prendrait une image avec {count, plural, =0 {aucune caméra} one {# caméra : {devices}} other {# caméras : {devices}}}.",
+          "bookmark": "Placerait le signet « {text} » dans l’enregistrement de {count, plural, =0 {aucune caméra} one {# caméra : {devices}} other {# caméras : {devices}}}.",
+          "showOnScreens": "Afficherait {count, plural, =0 {aucune caméra} one {# caméra ({devices})} other {# caméras ({devices})}} pendant {after}{hasText, select, no {} other { avec « {text} »}}.",
+          "camerasRefused": "{count, plural, one {# caméra qu’elle ne peut pas utiliser ou qui n’existe pas} other {# caméras qu’elle ne peut pas utiliser ou qui n’existent pas}} : {devices}."
         },
         "assumed": {
           "title": "Ce que l’essai a supposé",
@@ -4976,7 +5029,8 @@
           "failed": "Essai : étape {number}, échouée{times, plural, one {} other {, # fois}}",
           "unfinished": "Essai : étape {number}, non terminée{times, plural, one {} other {, # fois}}"
         },
-        "eventsUnread": "Les événements passés ne peuvent pas être lus : {reason}"
+        "eventsUnread": "Les événements passés ne peuvent pas être lus : {reason}",
+        "latest": "Les {count, number} derniers événements."
       },
       "templates": {
         "open": "À partir d’un modèle",
@@ -5351,7 +5405,8 @@
         "cancel": "Annuler",
         "save": "Enregistrer"
       },
-      "historyFailed": "Impossible de lire l’historique."
+      "historyFailed": "Impossible de lire l’historique.",
+      "olderEvents": "Seuls les derniers événements ont été parcourus. Les plus anciens sont dans le journal des événements."
     },
     "units": {
       "percent": "%",

@@ -116,6 +116,9 @@ internal sealed class RunStepRow
     public int? Succeeded { get; set; }
 
     public int? Failed { get; set; }
+
+    /// <summary>The pictures it took (<see cref="Engine.RunPictures"/>).</summary>
+    public string? Pictures { get; set; }
 }
 
 /// <summary>The row of <c>wp_automations.history</c>: up to where <c>WP_AUT</c> is in the tables.</summary>

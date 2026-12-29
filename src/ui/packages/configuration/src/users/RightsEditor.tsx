@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { ApiError } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
-import { TabLink, useErrorText } from '@watchpoint/operation';
+import { MoreFound, TabLink, useErrorText } from '@watchpoint/operation';
 import { useMemo, useState } from 'react';
 import { useDraftObject, useObjectSave } from '../forms/useDraftObject.ts';
 import { useLocationPaths, useNameText, useRegistryApi, useTagRecords } from '../registry/queries.ts';
@@ -329,7 +329,7 @@ export function EffectiveRightsInspector(props: { userId: string }) {
   const [device, setDevice] = useState('');
   const devices = useQuery({
     queryKey: ['users', 'inspectorDevices', search],
-    queryFn: async () => (await registry.devices({ text: search }, { limit: 50 })).items,
+    queryFn: () => registry.devices({ text: search }, { limit: 50 }),
   });
   const selected: PermissionRecord | undefined = catalogue.find((p) => p.code === permission);
   const deviceScoped = selected?.scopeKind === 'Devices' || selected?.scopeKind === 'Locations';
@@ -382,13 +382,14 @@ export function EffectiveRightsInspector(props: { userId: string }) {
               }}
             >
               <option value="">{t('config.users.inspector.anyDevice')}</option>
-              {(devices.data ?? []).map((d) => (
+              {(devices.data?.items ?? []).map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.displayName}
                 </option>
               ))}
             </select>
           </label>
+          <MoreFound more={devices.data?.nextCursor != null} />
         </div>
       ) : null}
       {effective.error === null ? null : (
