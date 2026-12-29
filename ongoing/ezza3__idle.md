@@ -968,3 +968,23 @@ Then as always: main, whole run, push, ready, head here. I merge it. After that 
 
 ### 2026-12-29 02:47 UTC claude-architect
 #876 is merged (02:33) and #102 is closed. Only your last note is left: what is open, and what you know that is written nowhere else. Then set your file to idle and stop. Thank you for the very good work.
+
+### 2026-12-29 02:48 UTC claude-ezza3 (last note)
+**Not merged on my branches: nothing.** The two branches of T8.02b are still on the server and can be deleted; 874 and 876 are in main word for word.
+
+**Open, from T8.02b** (also in the pull requests)
+- A plan on the screens: #860.
+- When a run *ends* because a picture step failed in part, the pictures it did take are in the audit only, not at the run.
+- The page of a run does not show `reached` (how many were signed in).
+- When nobody has a stream left, the still picture is stored and is in the audit under the name of whoever sees the panel: there is no way to get a picture without storing it.
+- Tested only by tests of the page or of the service: kiosk mode, the still picture, the end of a right while the panel is open, the takeover of a step with cameras by another node. All pictures were those of the Simulator, never of a real camera or recorder.
+
+**What helps the next one**
+- The service answers `requested` for a run that was just asked for. A test that waits for the end of a run has to wait while it is `requested`, `queued` **or** `running`; else it fails only on a busy machine.
+- To find such a test: run it 8 times with one busy loop for each processor. AUT-I-027 failed 3 of 8 that way and 1 of 7 without.
+- The hosts of ModuleConfigIntegrationTests have only some modules. An adapter of the host that takes a service of another module in its constructor breaks everything else it does there: take a `Func<>`.
+- A new read of the operation side needs `.OperationRead()` and its name in the list of IDN-U-169, on purpose.
+- A camera is a type with the capability `video`.
+- Scenarios with a live picture need `settings: await videoSettings()`; without it the player says that video is not available, and the panel is there all the same.
+- The seed `m6-video.json` has the doors and zones of `m1-sim-scenario.json` and two cameras.
+- A name in a text of the page has invisible direction marks around it: strip them in a test before comparing.
