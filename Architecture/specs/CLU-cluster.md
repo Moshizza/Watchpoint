@@ -688,7 +688,7 @@ Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quor
 | CLU-U-088 | The takeover grace of a node that has just joined starts after its settle delay (T9.02e) |
 | CLU-I-001 | 3-node cluster (2 nodes + witness containers) forms; streams R3 |
 | CLU-I-002 | Leases distributed; partitions split across nodes |
-| CLU-I-003 | Join a node with a token; certificate and secrets work: two whole hosts, `wpctl cluster join` with and without `--without-witness`, a half join does not start (T9.01b) |
+| CLU-I-003 | Join a node with a token; certificate and secrets work: two whole hosts, `wpctl cluster join` with and without `--without-witness`, a half join does not start (T9.01b); neither of the two may be stopped, each with what it would do, and health says so for a drained one (#838) |
 | CLU-I-004 | Witness down: cluster continues with 2 of 3 |
 | CLU-I-005 | Clock skew > 2 s detected by HLT warning |
 | CLU-I-006 | Lease store throughput: 5,000 leases renewed every 2 s |

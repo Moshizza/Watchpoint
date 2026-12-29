@@ -128,6 +128,19 @@ public sealed class JoinHostTests(PostgresContainerFixture postgres)
                 var partitions = await PartitionOwnersAsync(there);
                 partitions.Count.ShouldBe(64);
                 partitions.ShouldBe(await PartitionOwnersAsync(admin));
+
+                // Two servers: neither node may be stopped, and the answer says what stopping it would do. The log of before is on the first one's.
+                var ids = await MembersAsync(there, m => (Name: m["name"]!.GetValue<string>(), Id: m["id"]!.GetValue<Guid>()));
+                var (one, two) = (ids.Single(n => n.Name != "node-b"), ids.Single(n => n.Name == "node-b"));
+                await Eventually.UntilAsync(async () => await StopReasonsAsync(there) is var reasons && reasons[one.Id] == NodeStop.TwoServersStops && reasons[two.Id] == NodeStop.TwoServersNoRestart,
+                    TimeSpan.FromSeconds(60), "what stopping each does", ct: Ct);
+
+                // Drained, health says that the new one must not be stopped yet, and why; let work again, it says nothing.
+                (await admin.PostAsync($"api/v1/cluster/nodes/{two.Id}/drain", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+                var item = "cluster.stop." + two.Id.ToString("N");
+                await Eventually.UntilAsync(async () => await HealthMessageAsync(admin, item) == "health.messages.clusterStopTwoServersNoRestart", TimeSpan.FromSeconds(60), "health warns", ct: Ct);
+                (await admin.PostAsync($"api/v1/cluster/nodes/{two.Id}/undrain", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+                await Eventually.UntilAsync(async () => await HealthMessageAsync(admin, item) is null, TimeSpan.FromSeconds(60), "health is quiet", ct: Ct);
                 second.RequestStop();
                 await second.WaitForExitAsync(Ct);
             }
@@ -211,8 +224,16 @@ public sealed class JoinHostTests(PostgresContainerFixture postgres)
     private static async Task<List<string>> PartitionOwnersAsync(HttpClient client) =>
         [.. JsonNode.Parse(await client.GetStringAsync("api/v1/cluster/leases?prefix=partition.", Ct))!["items"]!.AsArray().Select(l => l!["key"] + " " + l["owner"]).Order(StringComparer.Ordinal)];
 
-    private static async Task<List<string>> StatesAsync(HttpClient client) =>
-        [.. JsonNode.Parse(await client.GetStringAsync("api/v1/cluster", Ct))!["members"]!.AsArray().Select(m => m!["state"]!.GetValue<string>())];
+    private static Task<List<string>> StatesAsync(HttpClient client) => MembersAsync(client, m => m["state"]!.GetValue<string>());
+
+    private static async Task<List<T>> MembersAsync<T>(HttpClient client, Func<JsonNode, T> read) =>
+        [.. JsonNode.Parse(await client.GetStringAsync("api/v1/cluster", Ct))!["members"]!.AsArray().Select(m => read(m!))];
+
+    private static async Task<Dictionary<Guid, string?>> StopReasonsAsync(HttpClient client) =>
+        (await MembersAsync(client, m => (Id: m["id"]!.GetValue<Guid>(), Reason: m["stop"]!["reason"]?.GetValue<string>()))).ToDictionary(m => m.Id, m => m.Reason);
+
+    private static async Task<string?> HealthMessageAsync(HttpClient client, string item) =>
+        JsonNode.Parse(await client.GetStringAsync("api/v1/health", Ct))!["items"]!.AsArray().SingleOrDefault(i => i!["id"]!.GetValue<string>() == item)?["message"]!["key"]!.GetValue<string>();
 
     private static async Task<string> TokenAsync(HttpClient admin)
     {
