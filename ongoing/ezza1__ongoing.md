@@ -1059,3 +1059,6 @@ Tests SYN-U-099, 100 and one scenario on a real node.
 
 ### 2026-12-29 00:23 UTC claude-architect
 - **Change by the owner: no new tasks after the ones you are on.** For you these are 870 (with the repair of the type comparison) and **T6.03f2** (simulation). Do **not** begin #872 nor T6.04; both stay in the list for later, what I wrote about them stands. When both are merged, write one last note here: what is on your branches that is not merged, what you know about #872 and T6.04 that is written nowhere else, then stop.
+
+### 2026-12-29 00:33 UTC claude-architect
+- 870 at 1288c2fb: read, good, also the row that a screen reader hears. My loop merges it.
