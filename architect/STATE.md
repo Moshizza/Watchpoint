@@ -14,7 +14,9 @@ Newer facts win over this file: look at the open pull requests, the issues and t
 
 - **Since 29 December, 18:00 UTC:** the owner wants at most three chats at a time on the architect's own account, one task per chat; a chat is closed after its last merge and a new one is started for the next
   task. They are called `claude-moshi1`, `claude-moshi2`, `claude-moshi3` (the names are used again), report with `send_message` and keep no status file. The ezza chats wait for their limit; the owner says when.
-  Running: moshi1 #872, moshi2 #878 (the PDF of a report), moshi3 #838.
+  Running: moshi1 #872 (part 1 merged, #882), moshi2 #884, moshi3 #838 (#880). Merged: #878 (#881).
+  Next: #886 (two event log servers), #883, #885, then the list below.
+- Three chats use up the 5-hour limit of the account in about two hours. After its reset the chats do not go on by themselves: send each a message.
 
 - Decided on 29 December: the test on real machines comes only at the end, no early trial (owner). A fresh chat that did not build it reviews each big block when it is finished (architect); #639 stays.
 - Planned after the three bugs: a task that finds the causes of the unstable tests (section 4) and shortens the list; a task that brings the documents up to date (`Architecture/architect.md`, `coordination.md`,
@@ -61,7 +63,7 @@ What to look for when reading, because it was wrong before:
 
 ## 4. Tests that fail now and then (known)
 IRT_U_119, TST_I_010, IHO_I_006, IHO_U_039, AUD_U_020, API_U_045, AUT_I_014, VID_U_069, REG_I_009, SYN_U_025, SYN_U_324, PIP_I_014, E-012, E-043, X_SIM_IRT_C_002, EVT_I_007, STA_I_005, API_I_013, UIO_U_151,
-AUT_U_184, PING_I_001, RPT_U_019, PIP_I_028 (once: no connection to its test server), and those in `KNOWN` of `mergeloop.sh`.
+AUT_U_184, PING_I_001, RPT_U_019, RPT_U_073 (read the log first: events 3276, 3278, 3277, 3261 say where the PDF browser stood), PIP_I_028 (once: no connection to its test server), and those in `KNOWN` of `mergeloop.sh`.
 **Never repeat until green:** CLU_I_010, HIS_I_058, HST_I_015. Red there was a real fault each time.
 A job that was cancelled or hangs: `gh api -X POST repos/Moshizza/Watchpoint/actions/runs/<run>/rerun-failed-jobs`.
 
