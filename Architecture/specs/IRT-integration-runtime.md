@@ -285,7 +285,11 @@ public enum ConnectionState { Configured, Disabled, Starting, Connected, Degrade
 // settingsChanged, packageDisabled, packageUnavailable, hungCommand, deleted, shutdown).
 public sealed record ConnectionStatus(ConnectionId Id, ConnectionState State, Message? Reason,
     DateTimeOffset Since, int RestartCount, DateTimeOffset? LastConnectedAt, ConnectionCounters Counters)
-{ public SemVersion? UpdateAvailable { get; init; }  public bool Upgrading { get; init; } }   // §11
+{ public SemVersion? UpdateAvailable { get; init; }  public bool Upgrading { get; init; }   // §11
+  public ConnectionInventory? Inventory { get; init; } }   // §7.4
+public sealed record ConnectionInventory(InventoryRun? Run, InventoryFailure? Failure);
+public sealed record InventoryRun(DateTimeOffset Since, InventoryProgress? Progress);   // REG §8
+public sealed record InventoryFailure(DateTimeOffset At, Message Reason);
 public sealed record ConnectionCounters(long ObservationsAccepted, long ObservationsRejected,
     long UnknownDevices, long CommandsSucceeded, long CommandsFailed, double CommandLatencyP95Ms, long SourceTimesBack);
 
