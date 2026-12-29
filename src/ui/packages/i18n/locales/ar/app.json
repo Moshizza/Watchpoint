@@ -3883,6 +3883,13 @@
         "never": "أبدًا",
         "restarts": "مرات إعادة التشغيل بعد عطل"
       },
+      "inventory": {
+        "reading": "جارٍ قراءة الجرد…",
+        "devices": "جارٍ استيراد الجرد: {done, number} من {total, number} جهاز",
+        "links": "جارٍ استيراد الجرد: كل الأجهزة ({devices, number})، و{done, number} من {total, number} رابط",
+        "failed": "لم يُستورد الجرد بالكامل ({at}): {reason}",
+        "again": "ما تم استيراده يبقى. تُعاد المحاولة تلقائيًا ما دام الاتصال يعمل."
+      },
       "counters": {
         "observationsAccepted": "التحديثات المقبولة",
         "observationsRejected": "التحديثات المرفوضة",

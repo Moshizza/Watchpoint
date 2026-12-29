@@ -26324,6 +26324,35 @@
           }
         }
       },
+      "ConnectionInventoryDto": {
+        "required": [
+          "run",
+          "failure"
+        ],
+        "type": "object",
+        "properties": {
+          "run": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InventoryRun"
+              }
+            ]
+          },
+          "failure": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InventoryFailureDto"
+              }
+            ]
+          }
+        }
+      },
       "ConnectionState": {
         "enum": [
           "configured",
@@ -26343,7 +26372,8 @@
           "since",
           "restartCount",
           "lastConnectedAt",
-          "counters"
+          "counters",
+          "inventory"
         ],
         "type": "object",
         "properties": {
@@ -26377,6 +26407,16 @@
           },
           "counters": {
             "$ref": "#/components/schemas/ConnectionCounters"
+          },
+          "inventory": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ConnectionInventoryDto"
+              }
+            ]
           }
         }
       },
@@ -31579,6 +31619,72 @@
           "files": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "InventoryFailureDto": {
+        "required": [
+          "at",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/MessageDto"
+          }
+        }
+      },
+      "InventoryProgress": {
+        "required": [
+          "devices",
+          "devicesTotal",
+          "links",
+          "linksTotal"
+        ],
+        "type": "object",
+        "properties": {
+          "devices": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "devicesTotal": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "links": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "linksTotal": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "InventoryRun": {
+        "required": [
+          "since",
+          "progress"
+        ],
+        "type": "object",
+        "properties": {
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "progress": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InventoryProgress"
+              }
+            ]
           }
         }
       },

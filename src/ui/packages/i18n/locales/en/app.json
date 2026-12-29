@@ -3883,6 +3883,13 @@
         "never": "Never",
         "restarts": "Restarts after a fault"
       },
+      "inventory": {
+        "reading": "Reading the inventory…",
+        "devices": "Taking over the inventory: {done, number} of {total, number} devices",
+        "links": "Taking over the inventory: all {devices, number} devices, {done, number} of {total, number} links",
+        "failed": "The inventory was not taken over completely ({at}): {reason}",
+        "again": "What is in stays. It is tried again by itself while the connection runs."
+      },
       "counters": {
         "observationsAccepted": "Updates accepted",
         "observationsRejected": "Updates rejected",

@@ -263,6 +263,10 @@ counters; actions start/stop/restart (`config.integrations.operate`), rediscover
 grid filtered by it (`/config/devices?server=`); state timeline (one bar per period of 1 hour, 24 hours or
 7 days, with its legend and the changes as a table; the time before the first known change is "not known").
 
+The inventory (IRT §7.4, #872; from REST, every 2 s while one runs and else with the counters): "reading" with a bar without a value,
+then how many of the devices are taken over, then of the links; why the last one was not taken over completely, until one is. When
+one ends, the servers and the discovered devices of the page are read again.
+
 Diagnostics (`config.integrations.operate`): items of the connector and the actions its package declares
 (IRT §10; parameters as a form; listed but not runnable while the connection is stopped; none → "no actions"),
 with the message each answers. An action with `writesToDevice` asks for a confirmation that names the action and

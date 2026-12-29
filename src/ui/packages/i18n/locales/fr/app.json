@@ -3883,6 +3883,13 @@
         "never": "Jamais",
         "restarts": "Redémarrages après défaut"
       },
+      "inventory": {
+        "reading": "Lecture de l'inventaire…",
+        "devices": "Reprise de l'inventaire : {done, number} équipements sur {total, number}",
+        "links": "Reprise de l'inventaire : les {devices, number} équipements, {done, number} liens sur {total, number}",
+        "failed": "L'inventaire n'a pas été repris en entier ({at}) : {reason}",
+        "again": "Ce qui est repris reste. Un nouvel essai se fait de lui-même tant que la connexion fonctionne."
+      },
       "counters": {
         "observationsAccepted": "Mises à jour acceptées",
         "observationsRejected": "Mises à jour rejetées",

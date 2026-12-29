@@ -6124,6 +6124,10 @@ export interface components {
             state: components["schemas"]["ConnectionState"];
             reason: null | components["schemas"]["MessageDto"];
         };
+        ConnectionInventoryDto: {
+            run: null | components["schemas"]["InventoryRun"];
+            failure: null | components["schemas"]["InventoryFailureDto"];
+        };
         /** @enum {unknown} */
         ConnectionState: "configured" | "disabled" | "starting" | "connected" | "degraded" | "reconnecting" | "faulted" | "stopping";
         ConnectionStatusDto: {
@@ -6136,6 +6140,7 @@ export interface components {
             /** Format: date-time */
             lastConnectedAt: null | string;
             counters: components["schemas"]["ConnectionCounters"];
+            inventory: null | components["schemas"]["ConnectionInventoryDto"];
         };
         ConnectionTestDto: {
             success: boolean;
@@ -7410,6 +7415,26 @@ export interface components {
             draft: null | string;
             /** Format: int32 */
             files: number;
+        };
+        InventoryFailureDto: {
+            /** Format: date-time */
+            at: string;
+            reason: components["schemas"]["MessageDto"];
+        };
+        InventoryProgress: {
+            /** Format: int32 */
+            devices: number;
+            /** Format: int32 */
+            devicesTotal: number;
+            /** Format: int32 */
+            links: number;
+            /** Format: int32 */
+            linksTotal: number;
+        };
+        InventoryRun: {
+            /** Format: date-time */
+            since: string;
+            progress: null | components["schemas"]["InventoryProgress"];
         };
         ItemHistoryDto: {
             item: string;

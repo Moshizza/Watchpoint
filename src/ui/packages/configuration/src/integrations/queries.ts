@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ApiError } from '@watchpoint/api-client';
 import { useOperation } from '@watchpoint/operation';
 import { useMemo } from 'react';
-import { integrationsApi } from './integrationsApi.ts';
+import { integrationsApi, type ConnectionRecord } from './integrationsApi.ts';
 
 /** The integrations API over the shell's client. */
 export function useIntegrationsApi() {
@@ -48,12 +48,16 @@ export function useConnections(options: { enabled?: boolean } = {}) {
   });
 }
 
-export function useConnection(id: string, options: { pollMs?: number } = {}) {
+export function useConnection(
+  id: string,
+  options: { pollMs?: number | ((connection: ConnectionRecord | undefined) => number) } = {},
+) {
+  const { pollMs = false } = options;
   const integrations = useIntegrationsApi();
   return useQuery({
     queryKey: integrationKeys.connection(id),
     queryFn: () => integrations.connection(id),
-    refetchInterval: options.pollMs ?? false,
+    refetchInterval: typeof pollMs === 'function' ? ({ state }) => pollMs(state.data) : pollMs,
   });
 }
 

@@ -994,6 +994,82 @@ describe('connection details', () => {
     });
   });
 
+  /** Answers of a node that imports 20,058 devices (#872). */
+  const inventories = {
+    reading: { run: { since: '2026-12-29T18:49:47.397Z', progress: null }, failure: null },
+    devices: {
+      run: {
+        since: '2026-12-29T18:49:47.397Z',
+        progress: { devices: 11998, devicesTotal: 20058, links: 0, linksTotal: 10 },
+      },
+      failure: null,
+    },
+    failed: {
+      run: null,
+      failure: { at: '2026-12-29T18:50:37.953Z', reason: { key: 'errors.registry.write.busy', args: {} } },
+    },
+    again: {
+      run: { since: '2026-12-29T18:51:16.575Z', progress: null },
+      failure: { at: '2026-12-29T18:50:37.953Z', reason: { key: 'errors.registry.write.busy', args: {} } },
+    },
+  };
+  const withInventory = (inventory: ConnectionRecord['status']['inventory']) => [
+    connection({ status: { ...connection().status, inventory } }),
+  ];
+
+  it('UIF-U-223 how far an import is, then its devices', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const h = await renderIntegrations({ initialEntries: [connectionPage] });
+      await screen.findByTestId('connection-status');
+      expect(screen.queryByTestId('connection-inventory')).toBeNull();
+      h.unmount();
+
+      const page = await renderIntegrations({
+        initialEntries: [connectionPage],
+        connections: withInventory(inventories.reading),
+      });
+      const shown = await screen.findByTestId('connection-inventory');
+      expect(shown.textContent).toContain('Reading the inventory');
+      expect(within(shown).getByRole('progressbar').hasAttribute('value')).toBe(false);
+      const servers = () => sent(page, 'GET', '/api/v1/servers').length;
+      const before = servers();
+
+      // Read again soon while it runs, not at the pace of the counters.
+      page.setConnections(withInventory(inventories.devices));
+      await act(() => vi.advanceTimersByTimeAsync(2_000));
+      expect(plain(shown.textContent)).toContain('11,998 of 20,058 devices');
+      const bar = within(shown).getByRole('progressbar');
+      expect([bar.getAttribute('value'), bar.getAttribute('max')]).toEqual(['11998', '20068']);
+      expect(servers()).toBe(before);
+      expectNoUntranslatedText(document.body);
+
+      page.setConnections(withInventory(null));
+      await act(() => vi.advanceTimersByTimeAsync(2_000));
+      expect(screen.queryByTestId('connection-inventory')).toBeNull();
+      expect(servers()).toBe(before + 1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('UIF-U-224 why an import failed, also while it is tried again', async () => {
+    for (const inventory of [inventories.failed, inventories.again]) {
+      const h = await renderIntegrations({
+        initialEntries: [connectionPage],
+        connections: withInventory(inventory),
+      });
+      const alert = await within(await screen.findByTestId('connection-inventory')).findByRole('alert');
+      expect(alert.textContent).toContain('Another node is writing a large change to the registry');
+      expect(alert.textContent).toContain('What is in stays');
+      expect(within(screen.getByTestId('connection-inventory')).queryAllByRole('progressbar')).toHaveLength(
+        inventory.run === null ? 0 : 1,
+      );
+      expectNoUntranslatedText(document.body);
+      h.unmount();
+    }
+  });
+
   it('UIF-U-044 devices of the connection open the devices grid filtered by server', async () => {
     const h = await renderIntegrations({ initialEntries: [connectionPage] });
     const user = userEvent.setup();

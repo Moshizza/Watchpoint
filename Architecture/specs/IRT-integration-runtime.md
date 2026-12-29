@@ -491,6 +491,12 @@ connector never delays the others:
   `registry.reconcile.too_many_refused` only after the usual interval, because the same report ends at the same place. A person who asked for
   it and leaves ends only their own wait. The device map follows each part, so events and commands of the devices that are in work
   during the import.
+- **What a person sees of it** (#872): `ConnectionStatus.Inventory`, in the REST status as `inventory`: `run` (since when, and how
+  many of the reported devices and links are done; no numbers while the connector still describes) and `failure` (when, and the
+  error as a message `errors.<code>`). A failure stays until a reconciliation succeeds, also while the next one runs.
+  `null` when nothing runs and the last one succeeded. One that ends with its instance did not fail, and a `DescribeAsync` that fails is told by the
+  state of the connection. As the counters, it is that of the node that answers and not on the live topic: a node that does not
+  run the connection says `null`.
 - Measured (#872; 4 cores, PostgreSQL, NATS and the node on one machine; simulator with 20 doors that report all the time, a command
   to a door at a time): 20,058 devices in about 13 s, 50,242 devices and 10,000 links in about 34 s, about 1 s for a part of
   2,000. Of 20,058 devices the commands took 0.8 s (median) and 6.5 s at most. Of 50,242 they took up to 20 s and more: the

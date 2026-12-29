@@ -1,4 +1,4 @@
-import { readWhole, type ApiClient, type DownloadedFile } from '@watchpoint/api-client';
+import { readWhole, type ApiClient, type DownloadedFile, type Schemas } from '@watchpoint/api-client';
 import { ifMatch, type LocalizedName } from '../shared/configApi.ts';
 import type { SettingsSchema } from './settings.ts';
 
@@ -89,6 +89,8 @@ export interface ConnectionStatusRecord {
   restartCount: number;
   lastConnectedAt: string | null;
   counters: ConnectionCounters;
+  /** What the inventory does now and why the last one failed (IRT §7.4). */
+  inventory: Schemas['ConnectionInventoryDto'] | null;
 }
 
 /** `GET /connections` and `GET /connections/{id}`. */
