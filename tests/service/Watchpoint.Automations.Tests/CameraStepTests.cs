@@ -85,6 +85,15 @@ public sealed class CameraStepTests : IAsyncDisposable
         Problems($"{Raise},{Snapshot(more: ""","alarm":"{{steps.raise.alarm}}" """)}", """{"from":"raise","to":"shot"}""").ShouldBeEmpty();
         Problems(Snapshot(more: $",\"alarm\":\"{Guid.NewGuid()}\"")).ShouldBe(["aut.alarm.not_of_run /nodes/0/alarm"]);
         Problems(Snapshot(more: ""","alarm":"{{trigger.device}}" """)).ShouldBe(["aut.alarm.not_of_run /nodes/0/alarm"]);
+
+        // An alarm rule starts it, and the alarms say which alarm it was.
+        IEnumerable<string> Called(string alarm) => H.Compile(H.Document(d =>
+        {
+            d["trigger"] = JsonNode.Parse("""{"kind":"called","parameters":[{"name":"alarm","type":"string"}]}""");
+            Flow(d, Snapshot(Named(_hall), $",\"alarm\":\"{alarm}\""));
+        })).Problems.Lines();
+        Called("{{trigger.alarm}}").ShouldBeEmpty();
+        Called("{{trigger.parameters.alarm}}").ShouldBe(["aut.alarm.not_of_run /nodes/0/alarm"]);
     }
 
     [Fact]

@@ -1719,6 +1719,71 @@
         "x-wp-config": true
       }
     },
+    "/api/v1/automation-screens/{run}/{number}": {
+      "get": {
+        "tags": [
+          "Automations"
+        ],
+        "summary": "What an automation shows to the caller now, with the cameras they may see",
+        "operationId": "AutomationScreens_Get",
+        "parameters": [
+          {
+            "name": "number",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "run",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreenDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/health": {
       "get": {
         "tags": [
@@ -38185,6 +38250,77 @@
           }
         }
       },
+      "ScreenCameraDto": {
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "ScreenDto": {
+        "required": [
+          "run",
+          "number",
+          "automationId",
+          "automationName",
+          "text",
+          "cameras",
+          "hidden",
+          "at",
+          "until"
+        ],
+        "type": "object",
+        "properties": {
+          "run": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "automationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "automationName": {
+            "$ref": "#/components/schemas/LocalizedName"
+          },
+          "text": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cameras": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScreenCameraDto"
+            }
+          },
+          "hidden": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "until": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "ScriptId": {
         "type": "string",
         "description": "Identifier of a script (prefix `scr`).",
@@ -39316,7 +39452,8 @@
           "commandId",
           "commandGroup",
           "succeeded",
-          "failed"
+          "failed",
+          "pictures"
         ],
         "type": "object",
         "properties": {
@@ -39373,6 +39510,29 @@
               "integer"
             ],
             "format": "int32"
+          },
+          "pictures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StepPictureDto"
+            }
+          }
+        }
+      },
+      "StepPictureDto": {
+        "required": [
+          "fileId",
+          "cameraId"
+        ],
+        "type": "object",
+        "properties": {
+          "fileId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "cameraId": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -40553,6 +40713,23 @@
               "null",
               "string"
             ]
+          },
+          "seconds": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "workstations": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           },
           "to": {
             "oneOf": [

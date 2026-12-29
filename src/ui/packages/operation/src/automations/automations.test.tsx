@@ -104,6 +104,27 @@ describe('the runs of automations', () => {
     app.unmount();
   });
 
+  it('AUT-U-220 the pictures of a step are listed by name and opened there', async () => {
+    const [first] = answers.films.steps[0]?.pictures ?? [];
+    const file = { id: first?.fileId, name: 'Camera 0001 2026-12-29 01-13-16.jpg', contentType: 'image/jpeg' };
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:picture');
+    const app = await open(`/automations/runs/${answers.films.run.id}`, {
+      'GET /api/v1/automation-runs/{id}': () => answers.films,
+      'GET /api/v1/files/{id}': ({ params }) =>
+        params['id'] === file.id ? file : problem(404, 'files.file.not_found', {}),
+      'GET /api/v1/files/{id}/content': () => new Response('x', { headers: { 'Content-Type': 'image/jpeg' } }),
+    });
+    const [shot, show] = await screen.findAllByTestId('run-step');
+    const line = within(shot as HTMLElement);
+    expect((await line.findByTestId('timeline-file-name')).textContent).toBe(file.name);
+    // One that is gone, or not for this person, says so.
+    expect(await line.findByTestId('timeline-file-gone')).toBeDefined();
+    expect(show?.textContent).not.toContain('device');
+    fireEvent.click(line.getByTestId('timeline-file-show'));
+    expect((await line.findByRole('img', { name: file.name })).getAttribute('src')).toBe('blob:picture');
+    app.unmount();
+  });
+
   it('AUT-U-081 pause, go on and end are there for who may, and an end is asked about first', async () => {
     const posted: string[] = [];
     let detail: object = running;

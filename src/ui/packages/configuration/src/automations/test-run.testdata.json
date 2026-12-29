@@ -504,5 +504,128 @@
       }
     ],
     "run": null
+  },
+  "films": {
+    "problems": [],
+    "run": {
+      "status": "succeeded",
+      "error": null,
+      "message": "2 pictures",
+      "startedAt": "2026-12-29T00:15:05.976Z",
+      "finishedAt": "2026-12-29T00:15:05.976Z",
+      "steps": [
+        {
+          "number": 1,
+          "step": "shot",
+          "startedAt": "2026-12-29T00:15:05.976Z",
+          "completedAt": "2026-12-29T00:15:05.976Z",
+          "branch": null,
+          "error": null,
+          "cause": null,
+          "values": {
+            "steps.shot.taken": "2",
+            "steps.shot.failed": "0"
+          },
+          "effects": [
+            {
+              "kind": "snapshot",
+              "command": null,
+              "arguments": null,
+              "deviceCount": 2,
+              "refusedCount": 0,
+              "devices": [
+                {
+                  "id": "01a2bf26-81d7-7559-9572-6b3cb11b9afa",
+                  "name": "Camera 0001",
+                  "refuses": false
+                },
+                {
+                  "id": "01a2bf26-81d7-7832-a634-194c58c3352e",
+                  "name": "Camera 0002",
+                  "refuses": false
+                }
+              ],
+              "deviceId": null,
+              "alarmId": null,
+              "change": null,
+              "automationId": null,
+              "subject": null,
+              "text": null,
+              "priority": null,
+              "seconds": null,
+              "workstations": null,
+              "to": null
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "step": "showOnScreens",
+          "startedAt": "2026-12-29T00:15:05.976Z",
+          "completedAt": "2026-12-29T00:15:05.976Z",
+          "branch": null,
+          "error": null,
+          "cause": null,
+          "values": {
+            "steps.showOnScreens.reached": "2"
+          },
+          "effects": [
+            {
+              "kind": "showOnScreens",
+              "command": null,
+              "arguments": null,
+              "deviceCount": 1,
+              "refusedCount": 0,
+              "devices": [
+                {
+                  "id": "01a2bf26-81d7-7559-9572-6b3cb11b9afa",
+                  "name": "Camera 0001",
+                  "refuses": false
+                }
+              ],
+              "deviceId": null,
+              "alarmId": null,
+              "change": null,
+              "automationId": null,
+              "subject": null,
+              "text": "Look at the gate",
+              "priority": null,
+              "seconds": 300,
+              "workstations": [],
+              "to": {
+                "users": ["01a2bf26-7b8d-7ee4-bc25-65061ea62466"],
+                "groups": [],
+                "contacts": [],
+                "rosters": [],
+                "isEmpty": false
+              }
+            }
+          ]
+        },
+        {
+          "number": 3,
+          "step": "done",
+          "startedAt": "2026-12-29T00:15:05.976Z",
+          "completedAt": "2026-12-29T00:15:05.976Z",
+          "branch": null,
+          "error": null,
+          "cause": null,
+          "values": {},
+          "effects": []
+        }
+      ],
+      "stepCount": 3,
+      "failureAlarm": null,
+      "assumed": [
+        {
+          "what": "step",
+          "name": "shot"
+        },
+        {
+          "what": "step",
+          "name": "showOnScreens"
+        }
+      ]
+    }
   }
 }

@@ -783,6 +783,52 @@ describe('the editor of an automation', () => {
     expect(step).toEqual({ ...asked, kind: 'choose', options: [{ key: 'option1', label: { default: '' } }] });
   });
 
+  it('AUT-U-218 the steps with cameras: which cameras, who sees them, and the alarm a picture is put at', async () => {
+    const h = await render({ initialEntries: ['/config/automations/a1'] });
+    const user = userEvent.setup();
+    await openStep(user, 'tell');
+    const place = 'Decide: yes or no (check): Yes';
+    await addStep(user, place, 'showOnScreens');
+    let form = await openStep(user, 'showOnScreens');
+    expect(form.textContent).toContain('Choose who sees them.');
+    await user.type(within(form).getByRole('searchbox'), 'Gua');
+    await user.click(await within(form).findByRole('button', { name: /Guards/ }));
+    expectNoUntranslatedText(form);
+    const shown = nodesOf(await saved(h, user)).at(-1);
+    expect(shown).toMatchObject({ camerasOf: '{{trigger.device}}', duration: 'PT5M' });
+    expect(Object.keys(shown?.['to'] as object)).toEqual(['groups']);
+
+    // By name: never both, and at most four.
+    await user.selectOptions(within(form).getByRole('combobox', { name: 'Which cameras' }), 'named');
+    expect(form.textContent).toContain('Choose at least one camera.');
+    await user.type(within(form).getByRole('textbox', { name: named('Cameras (at most 4)') }), 'cam');
+    await user.click(await within(form).findByRole('button', { name: 'Camera 1' }));
+    const step = nodesOf(await saved(h, user)).at(-1);
+    expect(step?.['cameras']).toHaveLength(1);
+    expect(step).not.toHaveProperty('camerasOf');
+
+    // The run knows the alarm that a step before raised.
+    await addStep(user, place, 'snapshot');
+    form = await openStep(user, 'snapshot');
+    const alarm = within(form).getByRole('combobox', { name: 'Put the pictures also at' });
+    await user.selectOptions(alarm, within(alarm).getByRole('option', { name: named('The alarm of the step tell') }));
+    expectNoUntranslatedText(form);
+    expect(nodesOf(await saved(h, user)).at(-1)).toEqual({
+      id: 'snapshot',
+      type: 'snapshot',
+      camerasOf: '{{trigger.device}}',
+      alarm: '{{steps.tell.alarm}}',
+    });
+
+    await addStep(user, place, 'bookmark');
+    form = await openStep(user, 'bookmark');
+    fireEvent.change(within(form).getByRole('textbox', { name: 'Text of the bookmark' }), {
+      target: { value: 'Here' },
+    });
+    expectNoUntranslatedText(form);
+    expect(nodesOf(await saved(h, user)).at(-1)).toMatchObject({ camerasOf: '{{trigger.device}}', text: 'Here' });
+  });
+
   it('AUT-U-195 starts another automation that is started by others, with the values it asks for', async () => {
     const lights: AutomationRecord = {
       ...daily,
@@ -1241,6 +1287,36 @@ describe('the test panel', () => {
       expect(plain(result().textContent)).toContain('Failed after 1 min');
     });
     expect(plain(result().textContent)).not.toContain('Seen to');
+    expectNoUntranslatedText(result());
+  });
+
+  it('AUT-U-219 the test says which cameras, for how long, and which it may not use', async () => {
+    let answer: unknown = real.films;
+    const { panel, user } = await open(() => answer);
+    const run = async () => {
+      await user.click(await panel.findByRole('button', { name: 'Test' }));
+    };
+    await run();
+    await waitFor(() => {
+      expect(plain(result().textContent)).toContain('Would take a picture with 2 cameras: Camera 0001, Camera 0002.');
+    });
+    expect(plain(result().textContent)).toContain(
+      'Would show 1 camera (Camera 0001) for 5 min with “Look at the gate”.',
+    );
+
+    const [shot, ...rest] = real.films.run.steps;
+    const [one, two] = shot?.effects[0]?.devices ?? [];
+    const effect = {
+      ...shot?.effects[0],
+      deviceCount: 1,
+      refusedCount: 1,
+      devices: [one, { ...two, refuses: true }],
+    };
+    answer = { ...real.films, run: { ...real.films.run, steps: [{ ...shot, effects: [effect] }, ...rest] } };
+    await run();
+    await waitFor(() => {
+      expect(plain(result().textContent)).toContain('1 camera it may not use, or that is not there: Camera 0002.');
+    });
     expectNoUntranslatedText(result());
   });
 

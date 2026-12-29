@@ -9,6 +9,7 @@ import { FieldProblems } from '../forms/ObjectEditor.tsx';
 import { useCodeText } from '../shared/problems.ts';
 import type { AutomationDocument, EditableStep } from './automationTypes.ts';
 import type { StepNode } from './flow.ts';
+import { BookmarkStep, ShowOnScreensStep, SnapshotStep } from './cameraSteps.tsx';
 import { AlarmStep, AskStep, CasesForm, ParallelForm, StartStep } from './moreSteps.tsx';
 import {
   ChoicePart,
@@ -36,6 +37,9 @@ import {
   type SetStepProps,
   type StepFormProps,
 } from './stepParts.tsx';
+
+const newCameras = (document: AutomationDocument) =>
+  hasTriggerDevice(document) ? { camerasOf: triggerDevice } : { cameras: [] };
 
 /** A new step with what it needs to be understood; what only a person can say is empty. */
 export function newStep(type: EditableStep, id: string, document: AutomationDocument): StepNode {
@@ -70,6 +74,12 @@ export function newStep(type: EditableStep, id: string, document: AutomationDocu
       return { id, type, alarm: hasTriggerAlarm(document) ? '{{trigger.alarm}}' : '' };
     case 'askOperator':
       return { id, type, audience: {}, kind: 'confirm', text: { default: '' }, timeout: 'PT5M' };
+    case 'showOnScreens':
+      return { id, type, ...newCameras(document), to: {}, text: '', duration: 'PT5M' };
+    case 'snapshot':
+      return { id, type, ...newCameras(document) };
+    case 'bookmark':
+      return { id, type, ...newCameras(document), text: '' };
     case 'startAutomation':
       return { id, type, automationId: '', await: 'started' };
     case 'switch':
@@ -103,6 +113,9 @@ export const shownFields: Readonly<Record<EditableStep, readonly string[]>> = {
   comment: ['alarm', 'text', 'onFailure'],
   closeAlarm: ['alarm', 'report', 'onFailure'],
   askOperator: ['audience', 'kind', 'text', 'options', 'timeout', 'default', 'onFailure'],
+  showOnScreens: ['cameras', 'camerasOf', 'to', 'text', 'duration', 'onFailure'],
+  snapshot: ['cameras', 'camerasOf', 'alarm', 'onFailure'],
+  bookmark: ['cameras', 'camerasOf', 'text', 'onFailure'],
   startAutomation: ['automationId', 'parameters', 'await', 'timeout', 'onFailure'],
   switch: ['value', 'cases'],
   waitUntil: ['condition', 'timeout'],
@@ -547,6 +560,12 @@ export function StepForm(props: StepFormProps) {
       return <AlarmStep {...props} set={set} />;
     case 'askOperator':
       return <AskStep {...props} set={set} />;
+    case 'showOnScreens':
+      return <ShowOnScreensStep {...props} set={set} />;
+    case 'snapshot':
+      return <SnapshotStep {...props} set={set} />;
+    case 'bookmark':
+      return <BookmarkStep {...props} set={set} />;
     case 'startAutomation':
       return <StartStep {...props} set={set} />;
     case 'switch':

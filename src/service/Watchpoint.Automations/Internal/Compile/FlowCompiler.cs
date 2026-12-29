@@ -351,9 +351,9 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
                 }
             }
 
-            // A picture is never put at an alarm that somebody names from outside: only at that of the trigger, or one a step before raised.
+            // A picture is never put at an alarm that somebody names from outside: only at that of the start, which the alarms themselves say, or one a step before raised.
             if (step is Step.Snapshot { Alarm: { } alarm } && !(alarm.Single is { } name
-                && ((name == "trigger.alarm" && _automation.Trigger is Trigger.Alarm) || _automation.Steps.OfType<Step.RaiseAlarm>().Any(s => name == $"steps.{s.Id}.alarm"))))
+                && ((name == "trigger.alarm" && _automation.Trigger is Trigger.Alarm or Trigger.Called) || _automation.Steps.OfType<Step.RaiseAlarm>().Any(s => name == $"steps.{s.Id}.alarm"))))
             {
                 Problem(AutomationErrors.AlarmNotOfRun, step.Path + "/alarm");
             }

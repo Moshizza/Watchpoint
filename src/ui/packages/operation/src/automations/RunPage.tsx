@@ -3,6 +3,7 @@ import { localize } from '@watchpoint/model';
 import { ConfirmDialog } from '@watchpoint/ui';
 import { useState, type ReactNode } from 'react';
 import { useParams } from 'react-router';
+import { AttachedFiles } from '../alarms/files.tsx';
 import { useErrorText } from '../shared/errors.ts';
 import { useDeviceNames } from '../shared/queries.ts';
 import { useSiteTime } from '../shared/siteTime.ts';
@@ -188,6 +189,7 @@ function StepLine({ step, over }: { step: RunStep; over: boolean }) {
       {counts === 0 ? null : (
         <span>{t('automations.run.devices', { succeeded: step.succeeded ?? 0, failed: step.failed ?? 0 })}</span>
       )}
+      <AttachedFiles ids={step.pictures.map((picture) => picture.fileId)} />
       {step.error === null || stopped ? null : <span>{reason(step.error)}</span>}
     </li>
   );

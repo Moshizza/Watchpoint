@@ -563,6 +563,10 @@
         "answer": {
           "label": "Répondre aux automatisations",
           "description": "Répondre aux questions qu'une automatisation pose aux opérateurs."
+        },
+        "showOnScreens": {
+          "label": "Afficher des caméras sur des écrans",
+          "description": "Permettre à une automatisation d’afficher des caméras sur les écrans d’autres personnes. Chacun ne voit toujours que les caméras auxquelles il a droit."
         }
       },
       "video": {
@@ -4657,6 +4661,9 @@
           "closeAlarm": "Clore une alarme",
           "notify": "Envoyer un message",
           "askOperator": "Demander à un opérateur",
+          "showOnScreens": "Afficher des caméras sur des écrans",
+          "snapshot": "Prendre une image",
+          "bookmark": "Placer un signet dans un enregistrement",
           "startAutomation": "Démarrer une autre automatisation",
           "if": "Décider : oui ou non",
           "switch": "Décider selon une valeur",
@@ -4816,7 +4823,27 @@
         "addWay": "Ajouter une voie",
         "between": "De {min} à {max}",
         "notSet": "non défini",
-        "choose": "Choisir…"
+        "choose": "Choisir…",
+        "cameras": "Quelles caméras",
+        "whichCameras": {
+          "trigger": "Celles qui voient l’équipement qui l’a démarrée",
+          "device": "Celles qui voient un autre équipement",
+          "named": "Des caméras par leur nom"
+        },
+        "linkedHint": "Les {max} premières par nom, selon les liens de l’équipement au moment de l’étape.",
+        "cameraNames": "Caméras ({max} au plus)",
+        "cameraDevice": "Équipement que voient les caméras",
+        "chooseCamera": "Choisissez au moins une caméra.",
+        "pictureAlarm": "Joindre aussi les images à",
+        "noPictureAlarm": "aucune alarme",
+        "pictureHint": "Les images figurent dans l’exécution. Seules les personnes autorisées à voir la caméra peuvent les ouvrir.",
+        "bookmarkText": "Texte du signet",
+        "showTo": "Qui les voit",
+        "nobodyShown": "Choisissez qui les voit.",
+        "showAt": "Postes de travail où elles s’affichent",
+        "showText": "Texte à côté des caméras",
+        "showFor": "Afficher au plus pendant",
+        "showHint": "Chaque personne ne voit que les caméras auxquelles elle a droit. « reached » compte les personnes connectées, pas celles qui ont regardé."
       },
       "placeholderList": "Valeurs possibles dans le texte",
       "schedule": {
@@ -4956,7 +4983,11 @@
           "startAutomation": "Démarrerait « {name} ».",
           "priority": "Changerait la priorité de l’alarme.",
           "comment": "Écrirait un commentaire à l’alarme.",
-          "close": "Fermerait l’alarme."
+          "close": "Fermerait l’alarme.",
+          "snapshot": "Prendrait une image avec {count, plural, =0 {aucune caméra} one {# caméra : {devices}} other {# caméras : {devices}}}.",
+          "bookmark": "Placerait le signet « {text} » dans l’enregistrement de {count, plural, =0 {aucune caméra} one {# caméra : {devices}} other {# caméras : {devices}}}.",
+          "showOnScreens": "Afficherait {count, plural, =0 {aucune caméra} one {# caméra ({devices})} other {# caméras ({devices})}} pendant {after}{hasText, select, no {} other { avec « {text} »}}.",
+          "camerasRefused": "{count, plural, one {# caméra qu’elle ne peut pas utiliser ou qui n’existe pas} other {# caméras qu’elle ne peut pas utiliser ou qui n’existent pas}} : {devices}."
         },
         "assumed": {
           "title": "Ce que l’essai a supposé",
