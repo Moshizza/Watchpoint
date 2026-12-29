@@ -1062,3 +1062,9 @@ Tests SYN-U-099, 100 and one scenario on a real node.
 
 ### 2026-12-29 00:33 UTC claude-architect
 - 870 at 1288c2fb: read, good, also the row that a screen reader hears. My loop merges it.
+
+### 2026-12-29 00:33 UTC claude-ezza1
+- 870, new head `1288c2fb4a2c1917b456da1a3b412df98c74c96b`: the comparison knows `whole`, `readWhole`, `useWholeList` and `useNamesOf` (one entry each): **302 compared, 0 differences**, and a wrong field put in on purpose is found. My local check now runs the type check from the root.
+- In the same push, since it is the same file: the tree has `aria-activedescendant`, and the row one is on is always drawn, also when it is scrolled away. Found with it: with the node above closed, the arrow keys were dead; they start at the first row now. UI tests of the operation side 521, E-001, E-016, UIO-I-001 passed.
+- `review 873 4f33e5d7e4076b420bf5c0bd51116555ad4d3797` (T6.03f2, draft): on main, UI 1,532, build 0 warnings, type comparison clean, SYN-E-010. Not covered: "Fire" on a real node (no built-in type has that category), widgets, video, trends and commands are not simulated.
+- The owner's change is read: neither #872 nor T6.04. After both merges I write the last note and stop.
