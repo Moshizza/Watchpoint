@@ -375,7 +375,7 @@ public static class AutomationEndpoints
         IReadOnlyDictionary<string, string> Values, IReadOnlyList<TestEffectDto> Effects);
 
     /// <summary>What a step would have done.</summary>
-    /// <param name="Kind"><c>command</c>, <c>raiseAlarm</c>, <c>changeAlarm</c>, <c>message</c>, <c>question</c> <c>startAutomation</c>, <c>snapshot</c>, <c>bookmark</c> or <c>showOnScreens</c>.</param>
+    /// <param name="Kind"><c>command</c>, <c>raiseAlarm</c>, <c>changeAlarm</c>, <c>message</c>, <c>question</c>, <c>startAutomation</c>, <c>snapshot</c>, <c>bookmark</c> or <c>showOnScreens</c>.</param>
     internal sealed record TestEffectDto(string Kind)
     {
         /// <summary>Gets the command.</summary>
