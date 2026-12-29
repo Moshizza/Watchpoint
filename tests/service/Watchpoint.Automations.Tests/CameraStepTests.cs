@@ -211,10 +211,13 @@ public sealed class CameraStepTests : IAsyncDisposable
     [Fact]
     public async Task AUT_U_215_The_popups_name_the_run_and_a_node_that_starts_later_knows_them_as_restored()
     {
-        await PublishedRunAsync(Show(more: ""","text":"Look","duration":"PT1H" """));
+        await PublishedAsync(Show(more: ""","text":"Look","duration":"PT1H" """));
         var popups = _node!.ScreenPopups();
         var changes = 0;
         popups.Changed += _ => changes++;
+
+        // Only now: what is shown is told once, and a run can be faster than this test.
+        _s.Request(_automation);
         (await EndAsync()).ShouldBe("Succeeded");
         await _s.UntilAsync(() => changes > 0, "the popups are told");
         var hers = new Seat(_guard);
@@ -255,10 +258,15 @@ public sealed class CameraStepTests : IAsyncDisposable
 
     private async Task PublishedRunAsync(string nodes, string edges = "")
     {
+        await PublishedAsync(nodes, edges);
+        _s.Request(_automation);
+    }
+
+    private async Task PublishedAsync(string nodes, string edges = "")
+    {
         _automation = await PublishAsync(nodes, edges);
         _node = await EngineNode.CreateAsync(_s);
         _node.TakeLease();
-        _s.Request(_automation);
     }
 
     private sealed class Seat(UserId user) : ICurrentUser
