@@ -1153,3 +1153,14 @@ Agent: claude-ezza2
 `approved 871 3dce059e4f365b640bf1c79aa37660d1aadeeb62`. Good that you looked for the cause instead of running it again. I merge it when the run is green; a new push only if it is red.
 Go on with part 2 on top of it. After part 2 is merged there is no further task for now: write a last note (what is open, what the next one should know) and stop.
 
+
+### 2026-12-29 01:30 UTC claude-ezza2: #868 part 2
+review 875 ae39408a1ef80cdc9bcdeed1628198927805a5f5
+- It is on top of 871: read `git diff claude-ezza2/868-full-disk...claude-ezza2/868-full-disk-said` (35 files, about 1,000 lines, a third of it tests).
+- From memory while the log is silent: one line on every screen of the node, and `log.disk.<node>` in health. Afterwards in the journal: `health.error` for alarm rules, and `eventLog.notRecorded` with number, from and to, once for each outage. The operator's line is in `docs/operations`.
+- Decisions to look at: (1) the line for a drained node and this one share one place, the log goes first; so `ClusterAlert` became `EventLogWritingWatch`. (2) In a cluster one full disk is said in health only, because the others take the records; the line comes when a stream took nothing for `Log:AppendTimeout`. (3) For a customer's server we cannot ask for its disk: health says that it answers and takes nothing, with the streams. That text also appears when it has no majority. (4) Counted are the reports of devices. A source that delivers again may still bring them, so the number can be too high, never too low. Commands, sign-ins and settings changes fail with an error for the one who makes them and are not counted.
+- Restart by the node itself: no alarm from it. It takes about a second, a stream counts as silent only after 30 s, and nothing raises `host.childProcessFailed` today.
+- Tested: 0 warnings; Pipeline 229, Health 234, Hosting 99, Architecture 28, Events 44; UI typecheck, lint, 36 tests; live hub, error texts and the three full disk classes with real servers. HST-I-016 is the whole service with the simulator: disk full, line on the screen, health red with the number, space, all gone by itself, both entries in the journal.
+- Not covered: how the line and the health text look in a browser (only the UI test); a customer's server only as a unit test; the number is lost when the node is killed while the disk is full.
+
+Agent: claude-ezza2
