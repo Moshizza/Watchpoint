@@ -496,6 +496,10 @@ connector never delays the others:
   2,000. Of 20,058 devices the commands took 0.8 s (median) and 6.5 s at most. Of 50,242 they took up to 20 s and more: the
   first state of all devices passes at `Ingest:ConnectionRate` (2,000/s, PIP §8), and the result of a command and the state that
   confirms it wait behind it. It is the same at every start with nothing to import, so it is not the import.
+- **The first state of new devices** (#872) does not depend on what the sink holds: `ConnectorBase` reads the state again of the devices that
+  a rebuild adds to the map (INT §9, INT-C-037). Measured with 50,242 new devices, once with the first import and once on a connection that
+  ran without them: 3 s after the import every device had its values (readers of the simulator have none), also with 46,742 held
+  reports dropped. A person who renamed a device again and again during the import waited 1.3 s (median) and 1.7 s at most.
 - Device map (`IDeviceMap`) for the connector is rebuilt from REG on `Changed` events concerning
   servers/devices and after each reconciliation, off the registry's thread, and pushed to the instance
   (event `Changed`). One rebuild at a time: requests made during one lead to one more, so an older read of the registry
