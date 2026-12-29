@@ -86,7 +86,7 @@ public sealed class FirstNodeTests : IAsyncDisposable
         Directory.Exists(Path.Combine(a.Factory.StorePath, "store-single")).ShouldBeFalse();
         _logs.WithEventId(1164).ShouldHaveSingleItem();
         _logs.WithEventId(1168).ShouldHaveSingleItem();
-        (await a.Copies.FewestCopiesAsync(Ct)).ShouldBe(1);
+        (await a.Copies.ReadAsync(Ct)).ShouldNotBeNull().Fewest.ShouldBe(1);
 
         // Two more servers: with two nothing changes, with three every stream and bucket gets three copies.
         var (b, c) = (await CreateAsync(1, a), await CreateAsync(2, a));
@@ -99,7 +99,7 @@ public sealed class FirstNodeTests : IAsyncDisposable
         (await a.Copies.RaiseAsync(Ct)).ShouldBeTrue();
         (await a.InfoAsync("LOG")).Config.NumReplicas.ShouldBe(1);
         await c.StartAsync(cluster: true);
-        await Eventually.UntilAsync(async () => await a.Copies.RaiseAsync(Ct) && await a.Copies.FewestCopiesAsync(Ct) == 3, TimeSpan.FromSeconds(60), "three copies", ct: Ct);
+        await Eventually.UntilAsync(async () => await a.Copies.RaiseAsync(Ct) && (await a.Copies.ReadAsync(Ct))?.Fewest == 3, TimeSpan.FromSeconds(60), "three copies", ct: Ct);
 
         // The first one is gone: nothing is lost, and nobody lowers the copies.
         await a.StopAsync();
@@ -134,7 +134,7 @@ public sealed class FirstNodeTests : IAsyncDisposable
         await c.StartAsync(cluster: true);
         await UntilAsync(a, [a, c], [NodeStop.CopiesIncomplete, null], "three servers, copies not raised");
 
-        await Eventually.UntilAsync(async () => await a.Copies.RaiseAsync(Ct) && await a.Copies.FewestCopiesAsync(Ct) == 3, TimeSpan.FromSeconds(60), "three copies", ct: Ct);
+        await Eventually.UntilAsync(async () => await a.Copies.RaiseAsync(Ct) && (await a.Copies.ReadAsync(Ct))?.Fewest == 3, TimeSpan.FromSeconds(60), "three copies", ct: Ct);
         await UntilAsync(a, [a, b, c], [null, null, null], "all copies complete");
         a.Copies.Latest!.Copies.ShouldContain(x => x.Name == "LOG history" && x.Complete.Count == 3, "the position of a durable consumer counts too");
 

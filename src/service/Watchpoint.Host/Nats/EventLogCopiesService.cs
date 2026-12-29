@@ -58,11 +58,6 @@ public sealed partial class EventLogCopiesService(
     /// <inheritdoc />
     public LogCopies? Latest => _snapshot.Latest;
 
-    /// <summary>The fewest complete copies any stream has, with the positions of its durable consumers.</summary>
-    /// <param name="ct">The cancellation token.</param>
-    /// <returns>The copies, or <see langword="null"/> when the log does not answer.</returns>
-    public async ValueTask<int?> FewestCopiesAsync(CancellationToken ct) => (await ReadAsync(ct).ConfigureAwait(false))?.Fewest;
-
     /// <summary>Counts the copies now, and keeps what it found for <see cref="Latest"/>.</summary>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The copies, or <see langword="null"/> when they cannot be counted.</returns>

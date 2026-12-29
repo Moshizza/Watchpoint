@@ -5172,6 +5172,7 @@
       "clockPeer": "Offset of {offset} s against {peer}.",
       "clusterNoWitness": "The cluster has two event log servers and no witness: one that stops, stops both. Add a third node or a witness.",
       "clusterVersions": "The nodes run different versions: {nodes}. They work together, but finish the update soon.",
+      "clusterNoCopy": "No server that answers has a complete copy of a part of the event log now. If a server is stopped, start it.",
       "clusterOneCopy": "There is one copy of the event log: if this server fails, the event log stops. With three servers it is copied to all of them by itself.",
       "clusterStopUnknown": "Do not stop {node} yet: the copies of the event log cannot be counted now.",
       "clusterStopOneServer": "Do not stop {node}: it has the only event log server, and the event log stops until it is back.",
