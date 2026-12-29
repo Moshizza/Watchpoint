@@ -101,6 +101,9 @@ describe('lists of the operation side that are needed as a whole', () => {
     for (let step = 0; step < 300; step += 1) {
       fireEvent.keyDown(tree, { key: 'ArrowDown' });
     }
+    // The focus stays with the tree, which says on which row one is.
+    const on = document.getElementById(tree.getAttribute('aria-activedescendant') ?? '');
+    expect(on?.textContent).toBe('Device 300');
     fireEvent.keyDown(tree, { key: 'Enter' });
     expect(chosen).toEqual(['300']);
   });

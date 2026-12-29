@@ -1,7 +1,7 @@
-import { useVirtualizer } from '@tanstack/react-virtual';
+import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import { useT } from '@watchpoint/i18n';
 import { ChevronDown, ChevronRight } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { dragsDevice } from '../shared/dragDevice.ts';
 import { fallbackRect, observeWithFallback } from '../shared/virtual.ts';
 
@@ -54,6 +54,8 @@ export function NavTree(props: {
   const { nodes, lazyChildren, onOpen, onSelect, onVisible, renderBadge, selectedId } = props;
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [focused, setFocused] = useState<string>();
+  const treeId = useId();
+  const rowId = (node: NavNode) => `${treeId}-${node.id}`;
 
   const rows = useMemo(() => {
     const list: Row[] = [];
@@ -69,12 +71,19 @@ export function NavTree(props: {
     return list;
   }, [nodes, expanded, lazyChildren]);
 
+  /** The row the keys are on: the first one when it has gone, with the node above it closed. */
+  const at = Math.max(
+    rows.findIndex((row) => row.node.id === focused),
+    0,
+  );
   const scroller = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scroller.current,
     estimateSize: () => rowHeight,
     overscan: 8,
+    // Also the row the keys are on, wherever the list is: the tree names it.
+    rangeExtractor: (range) => [...new Set([...defaultRangeExtractor(range), at])].sort((a, b) => a - b),
     initialRect: fallbackRect,
     observeElementRect: observeWithFallback,
   });
@@ -115,17 +124,16 @@ export function NavTree(props: {
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
-    const index = rows.findIndex((row) => row.node.id === (focused ?? rows[0]?.node.id));
-    const row = rows[index];
+    const row = rows[at];
     if (row === undefined) {
       return;
     }
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      focus(Math.min(index + 1, rows.length - 1));
+      focus(Math.min(at + 1, rows.length - 1));
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
-      focus(Math.max(index - 1, 0));
+      focus(Math.max(at - 1, 0));
     } else if (event.key === 'Enter') {
       event.preventDefault();
       onSelect(row.node);
@@ -146,6 +154,8 @@ export function NavTree(props: {
     <div
       ref={scroller}
       role="tree"
+      // The focus stays with the tree, which says on which row one is.
+      aria-activedescendant={rows[at] === undefined ? undefined : rowId(rows[at].node)}
       aria-label={props.label}
       tabIndex={0}
       onKeyDown={onKeyDown}
@@ -155,6 +165,7 @@ export function NavTree(props: {
         {drawn.map(({ node, depth, place, beside, start }) => (
           <div
             key={node.id}
+            id={rowId(node)}
             role="treeitem"
             aria-level={depth + 1}
             aria-posinset={place}
