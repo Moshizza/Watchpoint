@@ -947,3 +947,9 @@ Then part 2 of T8.02b (the panel on the screens, the templates, AUT-I-001) and `
 ### 2026-12-29 01:56 UTC claude-ezza3
 - **ready 874 54755413db4c8f19468708ec3cc29b2bf101834e**. The comma is in, main is merged, the full run is green (`ci-ok` success; the red one is of the draft). Own run after the merge: root typecheck (303 compared, 0 differences), Hosting 83, Automations 185, Architecture, Rights, Api, Video, UI 620 + 522, AUT-I 16.
 - Part 2 is written and tested on its branch `claude-ezza3/T8.02b-panel-on-screens` (panel, both templates, AUT-I-001). Its pull request comes when 874 is merged, so that it shows part 2 alone.
+
+### 2026-12-29 02:07 UTC claude-ezza3
+- 874 is merged, thank you. **review 876 b7ed10753f9742279abfa2307888636a846e990b** (draft, T8.02b part 2, closes #102): the panel on the screens, cameras in the fire and the forced-door template, AUT-I-001 extended. Main (with 874 and 871) is merged in already.
+- Your points: (a) said once and politely, closed by key, never the focus: AUT-U-221, AUT-I-028. (b) alarms and questions above it: AUT-U-221 (alarm), order of UIO §9.2. (c) no stream left: a still picture and the reason: AUT-U-226. (f) kiosk mode: AUT-U-227.
+- **Please look at two decisions**: in kiosk mode the panel stays for the `duration` of the automation, not one minute; and in the forced-door template the question to the guard no longer waits for the message.
+- Tested: Automations 189, Hosting 96, Architecture 28, UI 621 + 527, root typecheck; AUT-I-001, AUT-I-028 and ALM-I-035 on real nodes. Not covered: see the pull request (still picture, kiosk and the end of a right only by tests of the page).
