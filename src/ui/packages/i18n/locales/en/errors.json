@@ -43,6 +43,8 @@
       "too_deep": "Locations cannot be nested more than {max} levels deep."
     },
     "reconcile": {
+      "link_kind_unknown": "The connector names a kind of link that Watchpoint does not know: {kind} ({count} links, the first of {nativeId}). They are left out.",
+      "too_many_refused": "The registry refused {count} items of the inventory, the first is {nativeId}. The rest was not taken over. The log of the node says why each one was refused.",
       "link_unresolved": "A link of device {nativeId} could not be resolved.",
       "type_major_change": "Device {nativeId} changed type from {from} to {to}; the change must be confirmed."
     },

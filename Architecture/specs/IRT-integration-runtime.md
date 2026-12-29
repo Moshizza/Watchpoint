@@ -487,7 +487,8 @@ connector never delays the others:
   automatic one is tried again by the watchdog 30 s later; an exception or a hang of `DescribeAsync` is a connector fault.
 - **A long import** (#872): the registry writes an inventory in parts (REG §8). A reconciliation belongs to the instance that
   it began with: when that stops, is replaced or loses its lease, it ends before the next part, and the next instance describes
-  again and goes on. One that failed or was ended is due again 30 s later, whoever asked for it. A person who asked for
+  again and goes on. One that failed or was ended is due again 30 s later, whoever asked for it; with
+  `registry.reconcile.too_many_refused` only after the usual interval, because the same report ends at the same place. A person who asked for
   it and leaves ends only their own wait. The device map follows each part, so events and commands of the devices that are in work
   during the import.
 - Measured (#872; 4 cores, PostgreSQL, NATS and the node on one machine; simulator with 20 doors that report all the time, a command
@@ -495,6 +496,10 @@ connector never delays the others:
   2,000. Of 20,058 devices the commands took 0.8 s (median) and 6.5 s at most. Of 50,242 they took up to 20 s and more: the
   first state of all devices passes at `Ingest:ConnectionRate` (2,000/s, PIP §8), and the result of a command and the state that
   confirms it wait behind it. It is the same at every start with nothing to import, so it is not the import.
+- **The first state of new devices** (#872) does not depend on what the sink holds: `ConnectorBase` reads the state again of the devices that
+  a rebuild adds to the map (INT §9, INT-C-037). Measured with 50,242 new devices, once with the first import and once on a connection that
+  ran without them: 3 s after the import every device had its values (readers of the simulator have none), also with 46,742 held
+  reports dropped. A person who renamed a device again and again during the import waited 1.3 s (median) and 1.7 s at most.
 - Device map (`IDeviceMap`) for the connector is rebuilt from REG on `Changed` events concerning
   servers/devices and after each reconciliation, off the registry's thread, and pushed to the instance
   (event `Changed`). One rebuild at a time: requests made during one lead to one more, so an older read of the registry

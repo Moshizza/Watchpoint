@@ -33,4 +33,7 @@ internal static partial class RegistryLog
 
     [LoggerMessage(EventId = 1511, Level = LogLevel.Warning, Message = "Reconcile warning {Code} for {NativeId}")]
     public static partial void ReconcileWarning(ILogger logger, string code, string nativeId);
+
+    [LoggerMessage(EventId = 1512, Level = LogLevel.Warning, Message = "Connection {ConnectionId}: {NativeId} ({Name}) is left out of the inventory, the registry refuses it: {Code} {Args}")]
+    public static partial void InventoryItemLeftOut(ILogger logger, Guid connectionId, string nativeId, string name, string code, string args);
 }

@@ -43,6 +43,8 @@
       "too_deep": "Les emplacements ne peuvent pas être imbriqués sur plus de {max} niveaux."
     },
     "reconcile": {
+      "link_kind_unknown": "Le connecteur nomme un type de lien inconnu de Watchpoint : {kind} ({count} liens, le premier de {nativeId}). Ils sont laissés de côté.",
+      "too_many_refused": "Le registre a refusé {count} éléments de l'inventaire, le premier est {nativeId}. Le reste n'a pas été repris. Le journal du nœud indique pourquoi chacun a été refusé.",
       "link_unresolved": "Un lien de l'équipement {nativeId} n'a pas pu être résolu.",
       "type_major_change": "L'équipement {nativeId} a changé de type, de {from} à {to} ; le changement doit être confirmé."
     },

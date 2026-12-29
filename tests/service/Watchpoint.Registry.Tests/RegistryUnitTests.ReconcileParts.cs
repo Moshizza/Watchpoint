@@ -236,8 +236,14 @@ public sealed partial class RegistryUnitTests
         /// <summary>The batches that were written.</summary>
         public List<RegistryChangeBatch> Batches { get; } = [];
 
+        /// <summary>The batches that were tried, also those that were refused.</summary>
+        public int Attempts { get; set; }
+
         /// <summary>The answer in place of the batch, if any.</summary>
         public Func<int, Error?>? Before { get; set; }
+
+        /// <summary>The answer in place of the batch that is looked at, if any.</summary>
+        public Func<RegistryChangeBatch, Error?>? Refusing { get; set; }
 
         public Func<int, Task>? BeforeAsync { get; set; }
 
@@ -248,7 +254,8 @@ public sealed partial class RegistryUnitTests
         public async Task<Result> ApplyAsync(RegistryChangeBatch batch, ChangeContext context, CancellationToken ct = default)
         {
             var number = Batches.Count + 1;
-            if (Before?.Invoke(number) is { } refused)
+            Attempts++;
+            if ((Before?.Invoke(number) ?? Refusing?.Invoke(batch)) is { } refused)
             {
                 return refused;
             }
