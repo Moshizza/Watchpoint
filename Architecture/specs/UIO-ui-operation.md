@@ -153,11 +153,12 @@ A locked session ends with `MaxSessionLength`, a sign-out or a revocation, and t
 ### 5.1 Navigator
 
 - Tabs **Locations** and **Servers** (+ **Favourites** list).
-- Location tree: from `GET /locations` (whole tree), lazily rendered (`VirtualTree`); each node
+- Location tree: from `GET /locations` (whole tree), only the rows on screen are drawn; each node
   shows the aggregated state of its subtree: worst state dot (order for a group: MOD §4.1) + counters of alarm/fault/warning
   (from `useAggregates` for visible nodes only).
 - Server tree: servers by connection, then device hierarchy (roots first, children lazy via
-  `GET /devices?parent=`).
+  `GET /devices?parent=`), all of them). Both trees draw only the rows on screen: with 20,000 devices under one server
+  it is open in less than a second and a key stroke takes a frame.
 - Selecting a node shows the device list of that node in the main area (`/explore/locations/:id`,
   `/explore/servers/:id`).
 - Below the trees, the section **Journals**: *Events* and *Commands*, each with its permission (§11, shell integration).

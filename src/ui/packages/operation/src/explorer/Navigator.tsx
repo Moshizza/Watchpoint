@@ -198,7 +198,7 @@ function FavouritesList(props: { onSelect(path: string): void }) {
   return (
     <>
       {entries.some((favourite) => favourite.outdated) ? <StaleNote /> : null}
-      <ul aria-label={t('navigator.favourites')} className="text-sm">
+      <ul aria-label={t('navigator.favourites')} className="min-h-0 flex-1 overflow-y-auto text-sm">
         {entries.map((favourite) => (
           <li key={favourite.id} {...dragsDevice(favourite.id)}>
             <button
@@ -280,7 +280,7 @@ export function Navigator() {
           </button>
         ))}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="flex min-h-0 flex-1 flex-col">
         {tab === 'locations' && (
           <LocationsTree selectedId={match?.[1] === 'locations' ? selectedId : undefined} onSelect={navigate} />
         )}

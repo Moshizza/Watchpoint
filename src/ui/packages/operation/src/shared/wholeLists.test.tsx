@@ -6,6 +6,7 @@ import { initI18n } from '@watchpoint/i18n';
 import type { Location } from '@watchpoint/model';
 import type { ReactNode } from 'react';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { NavTree, type NavNode } from '../explorer/NavTree.tsx';
 import { TransferDialog } from '../alarms/dialogs.tsx';
 import { usePeopleNames } from '../reports/hooks.ts';
 import { PlanSearch } from '../synoptics/PlanSearch.tsx';
@@ -69,5 +70,38 @@ describe('lists of the operation side that are needed as a whole', () => {
     expect(screen.getByText(/^There are more\./)).toBeDefined();
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'N1234' } });
     expect(screen.queryByText(/^There are more\./)).toBeNull();
+  });
+
+  it('UIO-U-178 a node with 20,000 devices draws the rows on screen only, and the keys go through all of them', () => {
+    const node = (id: string): NavNode => ({ id, label: `Device ${id}`, kind: 'device', hasChildren: false });
+    const devices = Array.from({ length: 20_000 }, (_, index) => node(String(index + 1)));
+    const nodes: NavNode[] = [{ ...node('s'), label: 'Server', hasChildren: true }];
+    let visible: readonly NavNode[] = [];
+    const chosen: string[] = [];
+    render(
+      <NavTree
+        label="Servers"
+        nodes={nodes}
+        lazyChildren={new Map([['s', { nodes: devices }]])}
+        onSelect={({ id }) => chosen.push(id)}
+        onVisible={(now) => {
+          visible = now;
+        }}
+      />,
+      { wrapper },
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Expand' }));
+    const rows = screen.getAllByRole('treeitem');
+    expect(rows.length).toBeLessThan(50);
+    expect(visible).toHaveLength(rows.length);
+    // Who does not see the page hears how many there are.
+    expect(rows[3]?.getAttribute('aria-posinset')).toBe('3');
+    expect(rows[3]?.getAttribute('aria-setsize')).toBe('20000');
+    const tree = screen.getByRole('tree');
+    for (let step = 0; step < 300; step += 1) {
+      fireEvent.keyDown(tree, { key: 'ArrowDown' });
+    }
+    fireEvent.keyDown(tree, { key: 'Enter' });
+    expect(chosen).toEqual(['300']);
   });
 });

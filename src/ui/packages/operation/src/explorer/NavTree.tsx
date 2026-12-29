@@ -1,7 +1,9 @@
+import { useVirtualizer } from '@tanstack/react-virtual';
 import { useT } from '@watchpoint/i18n';
 import { ChevronDown, ChevronRight } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { dragsDevice } from '../shared/dragDevice.ts';
-import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { fallbackRect, observeWithFallback } from '../shared/virtual.ts';
 
 export interface NavNode {
   id: string;
@@ -25,11 +27,16 @@ export interface LazyChildren {
 interface Row {
   node: NavNode;
   depth: number;
+  /** Its place among those beside it, from 1: not all of them are in the page. */
+  place: number;
+  beside: number;
 }
 
+const rowHeight = 28;
+
 /**
- * Lazily rendered tree: only expanded nodes are in the DOM, and `onVisible` reports the visible nodes
- * so the caller can subscribe to aggregates for exactly those (spec UIO §5.1).
+ * A tree that draws only the rows on screen, since a server may have thousands of devices, and scrolls by itself. `onVisible`
+ * reports them, so that the caller can subscribe to aggregates for exactly those (spec UIO §5.1).
  */
 export function NavTree(props: {
   label: string;
@@ -51,8 +58,8 @@ export function NavTree(props: {
   const rows = useMemo(() => {
     const list: Row[] = [];
     const walk = (items: NavNode[], depth: number) => {
-      for (const node of items) {
-        list.push({ node, depth });
+      for (const [index, node] of items.entries()) {
+        list.push({ node, depth, place: index + 1, beside: items.length });
         if (expanded.has(node.id)) {
           walk(node.children ?? lazyChildren?.get(node.id)?.nodes ?? [], depth + 1);
         }
@@ -62,13 +69,30 @@ export function NavTree(props: {
     return list;
   }, [nodes, expanded, lazyChildren]);
 
-  const visibleKey = rows.map((row) => row.node.id).join(',');
+  const scroller = useRef<HTMLDivElement>(null);
+  const virtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scroller.current,
+    estimateSize: () => rowHeight,
+    overscan: 8,
+    initialRect: fallbackRect,
+    observeElementRect: observeWithFallback,
+  });
+  const drawn = virtualizer.getVirtualItems().flatMap(({ index, start }) => {
+    const row = rows[index];
+    return row === undefined ? [] : [{ ...row, start }];
+  });
+
+  const visibleKey = drawn.map((row) => row.node.id).join(',');
   useEffect(() => {
-    onVisible?.(rows.map((row) => row.node));
+    onVisible?.(drawn.map((row) => row.node));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visibleKey]);
 
-  const open = rows.map((row) => row.node).filter((node) => node.children === undefined && expanded.has(node.id));
+  const open = useMemo(
+    () => rows.map((row) => row.node).filter((node) => node.children === undefined && expanded.has(node.id)),
+    [rows, expanded],
+  );
   const openKey = open.map((node) => node.id).join(',');
   useEffect(() => {
     onOpen?.(open);
@@ -85,6 +109,11 @@ export function NavTree(props: {
     });
   };
 
+  const focus = (index: number) => {
+    setFocused(rows[index]?.node.id);
+    virtualizer.scrollToIndex(index);
+  };
+
   const onKeyDown = (event: KeyboardEvent) => {
     const index = rows.findIndex((row) => row.node.id === (focused ?? rows[0]?.node.id));
     const row = rows[index];
@@ -93,10 +122,10 @@ export function NavTree(props: {
     }
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      setFocused(rows[Math.min(index + 1, rows.length - 1)]?.node.id);
+      focus(Math.min(index + 1, rows.length - 1));
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
-      setFocused(rows[Math.max(index - 1, 0)]?.node.id);
+      focus(Math.max(index - 1, 0));
     } else if (event.key === 'Enter') {
       event.preventDefault();
       onSelect(row.node);
@@ -114,54 +143,65 @@ export function NavTree(props: {
   };
 
   return (
-    <div role="tree" aria-label={props.label} tabIndex={0} onKeyDown={onKeyDown} className="text-sm outline-none">
-      {rows.map(({ node, depth }) => (
-        <div
-          key={node.id}
-          role="treeitem"
-          aria-level={depth + 1}
-          aria-selected={selectedId === node.id}
-          {...(node.hasChildren ? { 'aria-expanded': expanded.has(node.id) } : {})}
-          tabIndex={-1}
-          {...dragsDevice(node.device)}
-          className={`flex cursor-pointer items-center gap-1 rounded px-1 py-1 hover:bg-wp-surface-raised ${selectedId === node.id ? 'bg-wp-surface-raised font-medium' : ''} ${focused === node.id ? 'ring-1 ring-wp-border' : ''}`}
-          style={{ paddingInlineStart: `${depth * 1.1 + 0.25}rem` }}
-          onClick={() => {
-            setFocused(node.id);
-            onSelect(node);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === ' ') {
-              event.preventDefault();
+    <div
+      ref={scroller}
+      role="tree"
+      aria-label={props.label}
+      tabIndex={0}
+      onKeyDown={onKeyDown}
+      className="min-h-0 flex-1 overflow-y-auto text-sm outline-none"
+    >
+      <div role="presentation" className="relative" style={{ height: virtualizer.getTotalSize() }}>
+        {drawn.map(({ node, depth, place, beside, start }) => (
+          <div
+            key={node.id}
+            role="treeitem"
+            aria-level={depth + 1}
+            aria-posinset={place}
+            aria-setsize={beside}
+            aria-selected={selectedId === node.id}
+            {...(node.hasChildren ? { 'aria-expanded': expanded.has(node.id) } : {})}
+            tabIndex={-1}
+            {...dragsDevice(node.device)}
+            className={`absolute inset-x-0 flex cursor-pointer items-center gap-1 rounded px-1 py-1 hover:bg-wp-surface-raised ${selectedId === node.id ? 'bg-wp-surface-raised font-medium' : ''} ${focused === node.id ? 'ring-1 ring-wp-border' : ''}`}
+            style={{ height: rowHeight, top: start, paddingInlineStart: `${depth * 1.1 + 0.25}rem` }}
+            onClick={() => {
+              setFocused(node.id);
               onSelect(node);
-            }
-          }}
-        >
-          {node.hasChildren ? (
-            <button
-              type="button"
-              tabIndex={-1}
-              aria-label={expanded.has(node.id) ? t('tree.collapse') : t('tree.expand')}
-              className="flex h-4 w-4 items-center justify-center text-wp-text-muted"
-              onClick={(event) => {
-                event.stopPropagation();
-                toggle(node);
-              }}
-            >
-              {expanded.has(node.id) ? (
-                <ChevronDown size={14} />
-              ) : (
-                <ChevronRight size={14} className="rtl:rotate-180" />
-              )}
-            </button>
-          ) : (
-            <span className="h-4 w-4 shrink-0" />
-          )}
-          <span className="flex-1 truncate">{node.label}</span>
-          {expanded.has(node.id) ? lazyChildren?.get(node.id)?.note : null}
-          {renderBadge?.(node)}
-        </div>
-      ))}
+            }}
+            onKeyDown={(event) => {
+              if (event.key === ' ') {
+                event.preventDefault();
+                onSelect(node);
+              }
+            }}
+          >
+            {node.hasChildren ? (
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label={expanded.has(node.id) ? t('tree.collapse') : t('tree.expand')}
+                className="flex h-4 w-4 items-center justify-center text-wp-text-muted"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  toggle(node);
+                }}
+              >
+                {expanded.has(node.id) ? (
+                  <ChevronDown size={14} />
+                ) : (
+                  <ChevronRight size={14} className="rtl:rotate-180" />
+                )}
+              </button>
+            ) : (
+              <span className="h-4 w-4 shrink-0" />
+            )}
+            <span className="flex-1 truncate">{node.label}</span>
+            {expanded.has(node.id) ? lazyChildren?.get(node.id)?.note : null}
+            {renderBadge?.(node)}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

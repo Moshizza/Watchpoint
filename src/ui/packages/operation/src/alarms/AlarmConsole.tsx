@@ -1,7 +1,8 @@
-import { observeElementRect, useVirtualizer, type Virtualizer } from '@tanstack/react-virtual';
+import { useVirtualizer } from '@tanstack/react-virtual';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { usePreferences } from '../shared/preferences.ts';
 import { StaleNote } from '../shared/StaleNote.tsx';
+import { fallbackRect, observeWithFallback } from '../shared/virtual.ts';
 import { useLiveStale } from '../shell/useLiveStatus.ts';
 import { useAcknowledge } from './actions.ts';
 import { AlarmRow } from './AlarmRow.tsx';
@@ -24,14 +25,6 @@ import {
 import { useAlarmText } from './text.ts';
 
 const rowHeight = 36;
-/** The list keeps a usable height where layout is not measured (tests, hidden panels). */
-const fallbackRect = { width: 1024, height: 360 };
-
-const observeWithFallback = (
-  instance: Virtualizer<HTMLDivElement, Element>,
-  callback: (rect: { width: number; height: number }) => void,
-) => observeElementRect(instance, (rect) => callback(rect.height > 0 ? rect : fallbackRect));
-
 const sameQuick = (a: QuickFilter | undefined, b: QuickFilter) =>
   a !== undefined && a.kind === b.kind && (a.kind !== 'band' || (b.kind === 'band' && a.band === b.band));
 
