@@ -200,6 +200,39 @@ internal sealed class ClusterNodesCollector(IClusterHealthSource? source) : IHea
     }
 }
 
+/// <summary>
+/// Whether the event log takes the records of this node (HLT §5, HST §7.5). From memory and an item of its own: the others ask the log, which may not answer.
+/// </summary>
+internal sealed class EventLogWritingCollector(HealthNode self, IEventLogHealthSource? source) : IHealthCollector
+{
+    public string Name => "EventLogWriting";
+
+    public string Category => HealthCategories.EventLog;
+
+    public ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
+    {
+        if (source?.Writing is not { } s)
+        {
+            return ValueTask.FromResult<IReadOnlyList<HealthReading>>([]);
+        }
+
+        var (status, message) = s switch
+        {
+            { Stop: EventLogStop.DiskFull } => (HealthStatus.Error,
+                Texts.Says(s.Alone ? "eventLogDiskFull" : "eventLogDiskFullOne", ("since", s.Since), ("free", (s.FreeBytes ?? 0) >> 20), ("count", s.NotRecorded))),
+            { Stop: EventLogStop.CannotWrite } => (HealthStatus.Error, Texts.Says("eventLogCannotWrite", ("since", s.Since), ("words", s.Words), ("count", s.NotRecorded))),
+            { Stop: EventLogStop.NotTaken } => (HealthStatus.Error, Texts.Says("eventLogNotTaken", ("since", s.Since), ("streams", s.Words), ("count", s.NotRecorded))),
+            { Stop: EventLogStop.ForeignServer } => (HealthStatus.Error, Texts.Says("eventLogForeignServer", ("since", s.Since), ("streams", s.Words), ("count", s.NotRecorded))),
+            { NotRecorded: > 0 } => (HealthStatus.Warning,
+                Texts.Says("eventLogNotRecorded", ("count", s.NotRecorded), ("from", s.NotRecordedFrom), ("to", s.NotRecordedTo))),
+            { MarginMissing: true } => (HealthStatus.Warning, Texts.Says("eventLogNoMargin")),
+            _ => (HealthStatus.Ok, null),
+        };
+        return ValueTask.FromResult<IReadOnlyList<HealthReading>>(
+            [new($"log.disk.{self.Id:N}", Category, Texts.Item("eventLogWriting", ("node", self.Name)), [], status, message, "health.eventLog.writing", HealthScope.Node)]);
+    }
+}
+
 /// <summary>The event log of the node that founds a cluster (HLT §5): not ready for one, or the log of before still on the disk.</summary>
 internal sealed class FirstNodeCollector(HealthNode self, IClusterHealthSource? source) : IHealthCollector
 {

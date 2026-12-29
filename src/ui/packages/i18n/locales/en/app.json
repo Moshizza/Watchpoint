@@ -795,6 +795,9 @@
       },
       "replaced": {
         "title": "The event log was replaced"
+      },
+      "notRecorded": {
+        "title": "Reports of devices were not recorded"
       }
     },
     "automations": {
@@ -931,7 +934,9 @@
   },
   "shell": {
     "cluster": {
-      "drainedAlone": "This node is drained, and no other node does the work: nothing is supervised now. Let this node work again (undrain it), or bring another node back."
+      "drainedAlone": "This node is drained, and no other node does the work: nothing is supervised now. Let this node work again (undrain it), or bring another node back.",
+      "eventLogFull": "The disk of this node is full: the event log records nothing now. Free disk space; the node then goes on by itself.",
+      "eventLogNotWriting": "The event log takes no records now: what happens is shown, but not recorded. See the system health."
     },
     "product": "Watchpoint",
     "back": "Back",
@@ -5154,7 +5159,8 @@
       "notificationsAlarms": "Alarm records read for messages",
       "notificationsRosters": "Fallback of the on-call rosters",
       "notificationsQuotas": "Sending quotas",
-      "notificationsModem": "SMS modem"
+      "notificationsModem": "SMS modem",
+      "eventLogWriting": "Writing of the event log on {node}"
     },
     "messages": {
       "auditChainBroken": "The audit chain is broken: records may have been altered.",
@@ -5225,7 +5231,14 @@
       "notificationsQuotaExceeded": "More messages than the quota of the day were sent over {channels}, because critical messages may go beyond it.",
       "notificationsQuotaWaiting": "{count, plural, one {# message waits} other {# messages wait}} for room in a sending quota.",
       "notificationsModem": "The SMS modem {channel} cannot send: {status, select, unreachable {its port or address cannot be opened} silent {it does not answer} noSim {it has no SIM card} pinMissing {the SIM card asks for its PIN} pinRefused {the PIN was not accepted; it is not tried again until a new one is entered} blocked {the SIM card is blocked} noNetwork {it finds no mobile network} nodeAway {the server it is connected to is away} other {{status}}}. Critical messages use another channel of the person.",
-      "notificationsModemWeak": "The SMS modem {channel} has a weak signal ({signal} %)."
+      "notificationsModemWeak": "The SMS modem {channel} has a weak signal ({signal} %).",
+      "eventLogDiskFull": "This node writes nothing into the event log since {since}: the disk is full ({free, number} MB free). {count, plural, =0 {No report of a device was lost so far.} one {# report of a device was not recorded.} other {# reports of devices were not recorded.}} Free disk space; the node then goes on by itself.",
+      "eventLogDiskFullOne": "The event log server of this node writes nothing since {since}: its disk is full ({free, number} MB free). The other servers go on. {count, plural, =0 {No report of a device was lost so far.} one {# report of a device was not recorded.} other {# reports of devices were not recorded.}} Free disk space; the server then goes on by itself.",
+      "eventLogCannotWrite": "The event log server of this node writes nothing since {since}: {words}. {count, plural, =0 {No report of a device was lost so far.} one {# report of a device was not recorded.} other {# reports of devices were not recorded.}} Check the disk; the service must be restarted afterwards.",
+      "eventLogForeignServer": "The event log server answers, but takes no records since {since} ({streams}). {count, plural, =0 {No report of a device was lost so far.} one {# report of a device was not recorded.} other {# reports of devices were not recorded.}} After a full disk it writes again only when it is restarted: free disk space there and restart it. Watchpoint does not restart a server that is not its own.",
+      "eventLogNotRecorded": "{count, plural, one {# report of a device was} other {# reports of devices were}} not recorded between {from} and {to}. The journal gets an entry about it.",
+      "eventLogNoMargin": "The disk space kept for the event log on a full disk is used up or cannot be made: when the disk is full, nothing is recorded. Free disk space.",
+      "eventLogNotTaken": "The event log takes no records since {since} ({streams}), although the disk of this node is in order: too few of its servers run, or they do not answer. {count, plural, =0 {No report of a device was lost so far.} one {# report of a device was not recorded.} other {# reports of devices were not recorded.}} See the items of the event log and of the cluster."
     },
     "recommendations": {
       "pipeline": {

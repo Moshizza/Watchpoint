@@ -399,6 +399,10 @@ public sealed class PartitionWorkerTests
         state.Records.Select(r => r.Envelope.Id).ShouldContain(open.Id);
         state.Records.Select(r => r.Envelope.Id).ShouldNotContain(forced.Id);
 
+        // Counted for the journal (PIP-U-156), and the stream is known not to write.
+        harness.Metrics.Writes.Unrecorded!.Count.ShouldBe(2);
+        harness.Log.Metrics.Writes.Refused.Select(r => r.Stream).ShouldBe([harness.Log.LogStreamName]);
+
         // The log is back. "forced" was never stored, so it is a change (no false "unchanged"), with the right prev.
         harness.Log.Broker.PublishFault = null;
         (await harness.IngestAsync(harness.PositionOf(harness.Door, "open"))).Counts().ShouldBe((0, 1, 0, 0));
@@ -406,6 +410,7 @@ public sealed class PartitionWorkerTests
         var records = harness.Records();
         records.Select(r => harness.PropertyBody(r).Value.AsEnum()).ShouldBe(["closed", "open", "forced"]);
         harness.PropertyBody(records[2]).Prev.ShouldBe(WpValue.Enum("open"));
+        harness.Log.Metrics.Writes.Refused.ShouldBeEmpty();
         state.Records.Select(r => r.Sequence).ShouldBe(records.Select(r => r.Sequence));
     }
 

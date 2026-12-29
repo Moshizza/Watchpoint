@@ -458,9 +458,18 @@ space again**, until the server is restarted. Every acknowledged record is kept,
 - **Another write error** (a broken disk, a read-only file system): no restart, log 1177 with the words of the server. The sentence about the sequence with
   enough room can be both: three restarts, then none.
 - **A start on a full disk** gives the margin back first, so that the server can start.
+- **What is said** (`EventLogWritingWatch`): an event would go through the log that does not write, so everything comes from memory.
+  - The line on every screen of the node (`system` topic, `eventLogFull` / `eventLogNotWriting`, API §8) when its server cannot write and no other goes on,
+    or when a stream took nothing for `Log:AppendTimeout` (PIP §7.3). One full disk of several is said in health only: the others take the records.
+  - `log.disk.<node>` in health (HLT §5) is an error whenever the line is there, also when the node's own server is well and the log takes nothing (no
+    majority): why, since when, what is free, how many reports were not recorded. Its event `health.error` waits and is in the journal when the log
+    writes again, and alarm rules see it then.
+  - `eventLog.notRecorded { node, count, from, to }`, once for each outage and node, a minute after the last report that was refused: the reports of devices that the
+    log did not take. A source that delivers again (INT S4) may still bring them. Until then the number is in memory only: a node that stops before
+    writes it into its log file (1184).
 - **What an operator sees**: a restart takes about a second. The connections of the node to its server come back by themselves; what is written in that second
   waits (PIP §7.3) and is stored afterwards. Health may show the items of the event log as Unknown for one look.
-- A server of the customer (`Nats:Mode = External`) is never touched.
+- A server of the customer (`Nats:Mode = External`) is never touched: health says which streams take nothing, and that the server must be restarted.
 
 ## 8. Development stack (`deploy/dev/compose.yml`)
 
@@ -615,6 +624,9 @@ Every step is idempotent: applying the seed again creates nothing twice.
 | 1180 | Warning | The event log server is restarted so that it writes again ({Free} MB are free); if that does not help, not again for {Pause} (§7.5) |
 | 1181 | Information | The event log writes again after {Duration} (§7.5) |
 | 1182 | Warning | The disk of the event log could not be looked at (§7.5) |
+| 1183 | Warning | {Count} reports of devices could not be recorded between {From} and {To}; the journal has an entry about it (§7.5) |
+| 1184 | Warning | {Count} reports of devices could not be recorded between {From} and {To}, and the event log did not take the entry about it (§7.5) |
+| 1185 | Warning | It could not be said whether the event log writes (§7.5) |
 | 1141 | Warning | Development seed section {Section} skipped: no module of this node handles it |
 | 1142 | Information | Development seed not applied: {Section} already has data |
 | 1143 | Information | Development seed {Path} applied: {Sections} |

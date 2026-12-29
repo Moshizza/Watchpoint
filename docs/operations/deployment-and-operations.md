@@ -68,6 +68,11 @@ automatically.
 Watchpoint watches the disks of its nodes. A database server of its own needs a watch of its own disks: the history grows
 while an archive cannot be written.
 
+When the disk of the event log is full, nothing can be recorded. Watchpoint keeps 512 MB for that case (at most 5 % of the disk), in the file
+`disk-margin` in the folder `nats` of the data folder. A full disk uses them up by itself: every screen says so, and after you freed disk space the
+service writes again without a restart. Leave the file out of backups, and out of every clean-up: without it a full disk stops the event log at once.
+An event log server of your own is not restarted by Watchpoint: free disk space there, then restart it.
+
 Restore: `wpctl restore <file>` or the client's restore wizard; restoring into a new machine
 triggers a licence re-host request.
 

@@ -795,6 +795,9 @@
       },
       "replaced": {
         "title": "Le journal d'événements a été remplacé"
+      },
+      "notRecorded": {
+        "title": "Des messages d’équipements n’ont pas été enregistrés"
       }
     },
     "automations": {
@@ -931,7 +934,9 @@
   },
   "shell": {
     "cluster": {
-      "drainedAlone": "Ce nœud est vidé et aucun autre nœud ne fait le travail : rien n''est supervisé en ce moment. Remettez ce nœud au travail, ou rétablissez un autre nœud."
+      "drainedAlone": "Ce nœud est vidé et aucun autre nœud ne fait le travail : rien n''est supervisé en ce moment. Remettez ce nœud au travail, ou rétablissez un autre nœud.",
+      "eventLogFull": "Le disque de ce nœud est plein : le journal d’événements n’enregistre rien en ce moment. Libérez de l’espace disque ; le nœud reprend ensuite de lui-même.",
+      "eventLogNotWriting": "Le journal d’événements n’accepte aucun enregistrement en ce moment : ce qui se passe est affiché, mais pas enregistré. Voir l’état du système."
     },
     "product": "Watchpoint",
     "back": "Précédent",
@@ -5154,7 +5159,8 @@
       "notificationsAlarms": "Lecture des alarmes à notifier",
       "notificationsRosters": "Secours des plannings d’astreinte",
       "notificationsQuotas": "Quotas d’envoi",
-      "notificationsModem": "Modem SMS"
+      "notificationsModem": "Modem SMS",
+      "eventLogWriting": "Écriture du journal d’événements sur {node}"
     },
     "messages": {
       "auditChainBroken": "La chaîne d’audit est rompue : des enregistrements ont pu être modifiés.",
@@ -5225,7 +5231,14 @@
       "notificationsQuotaExceeded": "Le quota du jour a été dépassé sur {channels}, car les messages critiques peuvent le dépasser.",
       "notificationsQuotaWaiting": "{count, plural, one {# message attend} other {# messages attendent}} de la place dans un quota d’envoi.",
       "notificationsModem": "Le modem SMS {channel} ne peut pas envoyer : {status, select, unreachable {son port ou son adresse ne s’ouvre pas} silent {il ne répond pas} noSim {il n’a pas de carte SIM} pinMissing {la carte SIM demande son code PIN} pinRefused {le code PIN a été refusé ; il n’est plus essayé avant la saisie d’un nouveau} blocked {la carte SIM est bloquée} noNetwork {il ne trouve pas de réseau mobile} nodeAway {le serveur auquel il est relié est absent} other {{status}}}. Les messages critiques passent par un autre canal de la personne.",
-      "notificationsModemWeak": "Le modem SMS {channel} capte mal ({signal} %)."
+      "notificationsModemWeak": "Le modem SMS {channel} capte mal ({signal} %).",
+      "eventLogDiskFull": "Ce nœud n’écrit plus rien dans le journal d’événements depuis {since} : le disque est plein ({free, number} Mo libres). {count, plural, =0 {Aucun message d’équipement n’est perdu pour l’instant.} one {# message d’équipement n’a pas été enregistré.} other {# messages d’équipements n’ont pas été enregistrés.}} Libérez de l’espace disque ; le nœud reprend ensuite de lui-même.",
+      "eventLogDiskFullOne": "Le serveur de journal d’événements de ce nœud n’écrit plus rien depuis {since} : son disque est plein ({free, number} Mo libres). Les autres serveurs continuent. {count, plural, =0 {Aucun message d’équipement n’est perdu pour l’instant.} one {# message d’équipement n’a pas été enregistré.} other {# messages d’équipements n’ont pas été enregistrés.}} Libérez de l’espace disque ; le serveur reprend ensuite de lui-même.",
+      "eventLogCannotWrite": "Le serveur de journal d’événements de ce nœud n’écrit plus rien depuis {since} : {words}. {count, plural, =0 {Aucun message d’équipement n’est perdu pour l’instant.} one {# message d’équipement n’a pas été enregistré.} other {# messages d’équipements n’ont pas été enregistrés.}} Vérifiez le disque ; le service doit ensuite être redémarré.",
+      "eventLogForeignServer": "Le serveur de journal d’événements répond, mais n’accepte aucun enregistrement depuis {since} ({streams}). {count, plural, =0 {Aucun message d’équipement n’est perdu pour l’instant.} one {# message d’équipement n’a pas été enregistré.} other {# messages d’équipements n’ont pas été enregistrés.}} Après un disque plein, il n’écrit de nouveau qu’une fois redémarré : libérez de l’espace disque sur ce serveur et redémarrez-le. Watchpoint ne redémarre pas un serveur qui n’est pas le sien.",
+      "eventLogNotRecorded": "{count, plural, one {# message d’équipement n’a pas été enregistré} other {# messages d’équipements n’ont pas été enregistrés}} entre {from} et {to}. Le journal reçoit une entrée à ce sujet.",
+      "eventLogNoMargin": "L’espace disque réservé au journal d’événements en cas de disque plein est consommé ou ne peut pas être créé : si le disque est plein, rien n’est enregistré. Libérez de l’espace disque.",
+      "eventLogNotTaken": "Le journal d’événements n’accepte aucun enregistrement depuis {since} ({streams}), alors que le disque de ce nœud est en ordre : trop peu de ses serveurs fonctionnent, ou ils ne répondent pas. {count, plural, =0 {Aucun message d’équipement n’est perdu pour l’instant.} one {# message d’équipement n’a pas été enregistré.} other {# messages d’équipements n’ont pas été enregistrés.}} Voir les éléments du journal d’événements et du cluster."
     },
     "recommendations": {
       "pipeline": {

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Pipeline.Internal.Ingest;
+using Watchpoint.Pipeline.Internal.Log;
 
 namespace Watchpoint.Pipeline.Internal;
 
@@ -34,6 +35,7 @@ internal sealed class PipelineMetrics : IDisposable
     public PipelineMetrics(IMeterFactory? meterFactory = null, TimeProvider? time = null)
     {
         _time = time ?? TimeProvider.System;
+        Writes = new LogWriteStatus(_time);
         _meter = meterFactory?.Create(MeterName) ?? new Meter(MeterName);
         _records = _meter.CreateCounter<long>("watchpoint.pipeline.records", "{records}", "Records appended to the event log.");
         _appendDuration = _meter.CreateHistogram<double>("watchpoint.pipeline.append.duration", "ms", "Duration of an append call until all records are acknowledged.");
@@ -47,6 +49,9 @@ internal sealed class PipelineMetrics : IDisposable
         _meter.CreateObservableGauge("watchpoint.pipeline.partition.queue", () => _partitionQueues?.Invoke() ?? [], "{items}", "Observations waiting per partition.");
         _meter.CreateObservableGauge("watchpoint.pipeline.sideeffects.queue", () => _sideEffectQueues?.Invoke() ?? [], "{items}", "Side effects waiting per class.");
     }
+
+    /// <summary>What the log takes from this node.</summary>
+    public LogWriteStatus Writes { get; }
 
     /// <summary>The activity source used when records are processed by consumers.</summary>
     public static ActivitySource ActivitySource { get; } = new(MeterName);
@@ -73,6 +78,11 @@ internal sealed class PipelineMetrics : IDisposable
         if (outcome == IngestOutcome.Coalesced)
         {
             Interlocked.Increment(ref _coalescedCount);
+        }
+
+        if (code == PipelineErrors.LogUnavailableCode)
+        {
+            Writes.NotRecorded();
         }
 
         if (code is null)

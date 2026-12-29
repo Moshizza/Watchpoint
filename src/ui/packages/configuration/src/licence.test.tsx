@@ -282,5 +282,12 @@ describe('licence panel', () => {
 
     act(() => h.live.emitDelta('system', state(null)[0] as never, 2));
     await waitFor(() => expect(screen.queryByTestId('cluster-banner')).toBeNull());
+
+    // An event log that records nothing (HST §7.5) has the same line.
+    for (const [index, code] of (['eventLogFull', 'eventLogNotWriting'] as const).entries()) {
+      act(() => h.live.emitDelta('system', state(code)[0] as never, 3 + index));
+      await waitFor(() => expect(screen.getByTestId('cluster-banner').textContent).toBe(en.shell.cluster[code]));
+      expect([fr.shell.cluster[code], ar.shell.cluster[code]].every((text) => text.length > 20)).toBe(true);
+    }
   });
 });

@@ -142,6 +142,7 @@ Record kind for system events: `sysevent` with body `{ kind, payload, severity?,
 | `history.lagWarning` | HIS | warning |
 | `eventLog.recordsLost` | STA (T9.02k) | fault |
 | `eventLog.replaced` | PIP (T9.02o) | fault |
+| `eventLog.notRecorded` | HST (#868) | fault |
 | `automations.runsInterrupted` | AUT (T8.01) | fault |
 | `automations.runNotResumed` | AUT (T8.01) | warning |
 | `notifications.nobodyReached` | NOT (T5.05) | fault |

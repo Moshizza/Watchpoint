@@ -43,6 +43,9 @@ public sealed partial class EventLogDiskGuard(IEventLogDisk disk, TimeProvider t
     /// <summary>Gets a value indicating whether the margin is missing: the next full disk stops the log.</summary>
     public bool MarginMissing => disk.NotMeasured is not null || (disk.MarginBytes > 0 && !disk.HasMargin);
 
+    /// <summary>Gets the bytes that are free; <see langword="null"/>: nobody knows.</summary>
+    public long? FreeBytes => disk.FreeBytes is < long.MaxValue and var free ? free : null;
+
     /// <summary>Makes the margin before the server starts, or gives it back when the server would not find room to start.</summary>
     public void Prepare()
     {
