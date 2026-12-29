@@ -1,0 +1,80 @@
+# State of the project for a new claude-architect
+
+Written by the claude-architect before you, 29 December 2026. It replaces §4 of `Architecture/architect.md`, which is out of date. This file is public: no private data, no secrets, no
+model names, and never a description of how a hole could be used.
+Newer facts win over this file: look at the open pull requests, the issues and the status files first.
+
+## 1. Where things are
+- Main at the handover: `1afc55dcc` (#875). Checked: the service builds without warnings, the type checks are clean, 305 answer types compared with 0 differences.
+- No pull request of an agent is open, no task is being worked on. `ezza1`, `ezza2`, `ezza3` and `luna1` are finished and stopped. Their last notes stand at the end of
+  `ongoing/ezza1__*`, `ezza2__*`, `ezza3__*`.
+- Done: milestones up to the synoptic editor (complete), the video UI, the web client, the alarm popups, the automations editor with templates, test panel and camera steps, cluster work up
+  to draining, the description of every endpoint's answer checked in CI (T1.27), and an event log that writes again by itself after a full disk (#868).
+- `Status` in many task files still says "in review" although the pull request is merged. The merged pull request counts. One small cleaning PR can set them.
+
+## 2. What to do next, in this order (bugs before new features)
+1. **#872** automatic import with more than 10,000 changes imports none. Everything known is in the issue.
+2. **The PDF of a report can hang** (RPT_U_019): a limit of 30 s inside the browser library counts, not our 120 s. See the last note of ezza2.
+3. **#838** draining says nothing about copies of the event log that are not complete.
+4. **T9.04** PostgreSQL that survives the loss of a server (#111). The plan is approved (in `ongoing/ezza2__*`, five parts). Part 1 is a spike and ADR-005: Patroni with etcd, pg_auto_failover,
+   or a majority over our own NATS. Decided: it goes on writing when the standby is missing and says so in health at once; Windows is essential; settings, users, rights and audit may wait for the standby.
+5. **T6.04** maps (#90). Open questions in the last note of ezza1: which regions and who hosts the extracts, a site without a map file, bundled fonts (Arabic), WebGL and content policy. Regions and hosting are for the owner.
+6. **#848** sound of cameras, **#860** a synoptic on chosen screens.
+7. Then: T8.04–T8.07 (scripts), T9.06/T9.07 (federation), T9.08 (load), T6.07 (RTSP/ONVIF), T10.x (mobile), T11.x (installers, updates, setup wizard, hardening), the scenario tasks T4.08, T6.09, T7.05, T9.09.
+   Also: #694 passkeys, #768, #696 when needed, T1.23c, T6.01b (licence of the DXF library first), T9.03b, a page for drains, moves and pins, an API that lists calendars, attachments of alarms and reports by
+   download ticket, the dependabot updates. T12.x waits for documents of the vendors.
+8. **#639** review of the whole code, when development is finished and before the test on real machines. Tell the owner shortly before.
+
+Small things, for whoever works near them:
+- **#877** the scenario job downloads the event log server without a cache or a time limit (this made DSK-U-035 fail once).
+- The guard of the event log (#868) restarts its server after **one** look that says "JetStream not enabled". Asking twice would avoid a needless restart of a second; the case was never seen.
+- A run that *ends* because a picture step failed in part shows its pictures in the audit only; the page of a run does not show `reached`.
+- To add to `Architecture/tests/real-machines.md`: a full disk and a quota on Windows, camera steps with real cameras and recorders, the panel of an automation in kiosk mode.
+
+## 3. How work goes
+1. You write the task into the status file of an agent. For anything big the agent sends a plan first, you approve it with points.
+2. The agent opens a **draft** pull request. Drafts run only the quick checks, so a red `ci-ok` is normal there. It writes `review <PR> <full head>`.
+3. You read the whole change once and answer `approved <PR> <full head>` with numbered points, or what must change.
+4. The agent does the points, merges main once, runs everything (also `corepack pnpm run typecheck` at the **root**, and `Watchpoint.Hosting.Tests`), pushes, marks it ready, writes `ready <PR> <full head>`.
+5. You read only what is new (`cmp.sh`) and start `mergeloop.sh`. Only the newest `ci-ok` of exactly the approved head counts. Then you tell the agent.
+6. Now and then build main yourself: `dotnet build src/service/Watchpoint.slnx -c Release` (0 warnings) and the type check. Two green pull requests can be red together.
+
+Stacked pull requests: combine them if you can. One whose commits are all in another is closed after `git merge-base --is-ancestor`, with a comment that says so.
+An endpoint or a rule found wrong is repaired in the spec and the code in the same pull request.
+
+What to look for when reading, because it was wrong before:
+- a service that starts with the host and asks for something small test hosts don't have (red: CFG_I_001/005/033, FIL_I_001): ask for it lazily;
+- new operation reads or live topics missing in the fixed lists of `HostEndpointConventionTests` (IDN_U_169);
+- lists cut at a page size: `readWhole` / `useWholeList` where the whole list is needed;
+- pages tried only with invented answers: test data is copied from a real node, types come from the generated `Schemas['…']`;
+- a failure that nobody sees: every failure is said somewhere a person looks, and two places never contradict each other;
+- operations that could run twice or get lost when a server takes over; rights asked at the moment of the action, not only before;
+- every test that failed is explained. A repeat is only for the known list below.
+
+## 4. Tests that fail now and then (known)
+IRT_U_119, TST_I_010, IHO_I_006, IHO_U_039, AUD_U_020, API_U_045, AUT_I_014, VID_U_069, REG_I_009, SYN_U_025, SYN_U_324, PIP_I_014, E-012, E-043, X_SIM_IRT_C_002, EVT_I_007, STA_I_005, API_I_013, UIO_U_151,
+AUT_U_184, PING_I_001, RPT_U_019, PIP_I_028 (once: no connection to its test server), and those in `KNOWN` of `mergeloop.sh`.
+**Never repeat until green:** CLU_I_010, HIS_I_058, HST_I_015. Red there was a real fault each time.
+A job that was cancelled or hangs: `gh api -X POST repos/Moshizza/Watchpoint/actions/runs/<run>/rerun-failed-jobs`.
+
+## 5. For the release notes
+Operators need the grants `alarms.*` (T3.18b) · mapped directory rights follow the mapping at the next sign-in · calendars without a zone of their own ran in UTC until T1.26 · disabled administrators can give no
+rights · screens lock after 15 minutes, a wall display needs "never" (T1.23b) · HSTS only when switched on · Safari needs an https address · phones have live video only · report numbers can include late hours
+(T5.01e) · a flooding fault is cleared 2 s later (T2.03e) · conditions changed in T2.08d–g · Liberation fonts (GPL) are left out of the PDF reader · #589, #593, #732 · new right `automations.showOnScreens` (T8.02b) ·
+the file `disk-margin` must stay and does not belong in backups (#868) · FFmpeg: LGPL text and offer of the source (T11.03) · the patent question of OpenH264 (ADR-004) is open.
+
+## 6. The scripts (`architect/tools`)
+Copy the folder into your own workspace (not into a checkout), run `setup.sh` once. All need `gh` with access to the repository.
+
+| Script | What it does |
+|---|---|
+| `setup.sh` | clone, a worktree of `coordination`, one of main (`mainb`, to build) |
+| `news.sh` | what the others wrote since the last call |
+| `watch.sh` | ends when somebody else writes (at most 115 minutes). Run it in the background, then `news.sh`, then start it again |
+| `note.sh "subject" 'ongoing/ezza1__*' < text` | your note in one status file, pushed. Commit lines come from the file `trailer` |
+| `ok.sh PR…` | head, conflicts, newest `ci-ok`, failed checks |
+| `cmp.sh PR APPROVED_SHA [bytes]` | what is new since the head you approved |
+| `mergeloop.sh PR:FULLSHA …` | merges when that head is green; needs the message in a file `m<PR>`. Says `merged: true`, `FAILED`, `CONFLICT` or `HEAD CHANGED`. Runs up to an hour, in the background |
+| `restart.sh PR…` | a new whole run on the present main, without a push |
+
+The message file `m<PR>`: a sentence for people, an empty line, `Agent: <who built it>`, an empty line, `Co-Authored-By: Claude <noreply@anthropic.com>`.
