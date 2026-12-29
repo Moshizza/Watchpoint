@@ -1,3 +1,4 @@
+using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 
 namespace Watchpoint.Registry.Contracts;
@@ -116,6 +117,9 @@ public static class RegistryErrors
     /// <c>targetNotFound</c>, <c>duplicate</c>, <c>selfLink</c>.
     /// </summary>
     public static Error LinkInvalid(string reason) => Error.Create(ErrorKind.Validation, "registry.link.invalid", ("reason", reason));
+
+    /// <summary>The code of <see cref="BatchTooLarge"/> and <see cref="BatchRecordTooLarge"/>.</summary>
+    internal static ErrorCode BatchTooLargeCode { get; } = ErrorCode.FromTrusted("registry.batch.too_large");
 
     /// <summary><c>registry.batch.too_large</c> (REG §6): the batch exceeds the change-count limit <paramref name="max"/>; the record byte-size cause is <see cref="BatchRecordTooLarge"/>.</summary>
     public static Error BatchTooLarge(int max) => Error.Create(ErrorKind.Validation, "registry.batch.too_large", ("max", max));

@@ -1,9 +1,12 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
 using System.Text.Json;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using PuppeteerSharp.Transport;
 using Shouldly;
 using UglyToad.PdfPig;
 using Watchpoint.Kernel.Testing;
@@ -41,7 +44,7 @@ public sealed class PdfTests
     {
         var options = new PdfOptions { Browser = path };
         change?.Invoke(options);
-        return new PdfBrowser(Options.Create(options), TimeProvider.System, NullLogger<PdfBrowser>.Instance);
+        return new PdfBrowser(Options.Create(options), TimeProvider.System, new Said());
     }
 
     private static async Task<PdfDocument> PrintAsync(string html)
@@ -121,6 +124,130 @@ public sealed class PdfTests
         (await New(path, o => o.Timeout = TimeSpan.FromMilliseconds(1)).RenderAsync("<p>x</p>", output, R.Ct)).ShouldFailWith("reports.render.failed").Args["reason"].ShouldBe("time");
         output.Length.ShouldBe(0);
         await EndedAsync(path);
+    }
+
+    [Theory]
+    [InlineData("Target.createTarget")]
+    [InlineData("Page.getFrameTree")]
+    [InlineData("Page.setDocumentContent")]
+    [InlineData("document.fonts.ready")]
+    [InlineData("Page.printToPDF")]
+    [InlineData("IO.read")]
+    public async Task RPT_U_073_A_browser_that_hangs_is_ended_and_the_document_is_made_by_a_second_one(string command)
+    {
+        var path = Browser();
+        var hangs = new Hangs(command, times: 1);
+        using var output = new MemoryStream();
+        (await Hanging(path, hangs).RenderAsync("<p>Once</p>", output, R.Ct)).ShouldBeSuccess();
+        hangs.Starts.ShouldBe(2);
+        using var pdf = PdfDocument.Open(output.ToArray());
+        Letters(pdf.GetPages().ShouldHaveSingleItem()).ShouldBe("Once");
+        await NothingLeftAsync(path);
+    }
+
+    [Fact]
+    public async Task RPT_U_073_A_browser_that_stands_still_is_ended_too()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Windows has no signal that stops a process.");
+            return;
+        }
+
+        var path = Browser();
+        var hangs = new Hangs("document.fonts.ready", times: 1) { Stop = true };
+        using var output = new MemoryStream();
+        (await Hanging(path, hangs).RenderAsync("<p>Once</p>", output, R.Ct)).ShouldBeSuccess();
+        hangs.Starts.ShouldBe(2);
+        await NothingLeftAsync(path);
+    }
+
+    [Fact]
+    public async Task RPT_U_073_A_browser_that_says_nothing_at_its_start_is_ended_too()
+    {
+        using var script = new Script(Browser(), "[ $(wc -l < \"$0.starts\") = 1 ] && exec sleep 600");
+        var clock = new TestClock(R.Now);
+        var browser = new PdfBrowser(Options.Create(new PdfOptions { Browser = script.Path }), clock, new Said());
+        using var output = new MemoryStream();
+        var made = browser.RenderAsync("<p>Once</p>", output, R.Ct);
+
+        // The limit of the document and the one of the start.
+        await clock.WaitForTimersAsync(2, R.Ct);
+        await Eventually.UntilAsync(() => script.Starts == 1, TimeSpan.FromSeconds(10), "the first browser has noted its start", ct: R.Ct);
+        clock.Advance(TimeSpan.FromSeconds(30));
+        (await made).ShouldBeSuccess();
+        browser.Unavailable.ShouldBeNull();
+        script.Starts.ShouldBe(2);
+        await NothingLeftAsync(script.Real);
+    }
+
+    [Fact]
+    public async Task RPT_U_073_A_browser_that_is_only_slow_goes_on()
+    {
+        var path = Browser();
+        var slow = new Hangs("nothing", times: 0);
+        using var output = new MemoryStream();
+        var cells = string.Concat(Enumerable.Range(0, 6).Select(i => $"<td>Porte n° {i} بوابة</td>"));
+        (await Hanging(path, slow, o => o.MemoryLimitMb = 4096, quiet: 3).RenderAsync("<table>" + string.Concat(Enumerable.Repeat($"<tr>{cells}</tr>", 6_000)) + "</table>", output, R.Ct)).ShouldBeSuccess();
+        slow.Starts.ShouldBe(1);
+        await NothingLeftAsync(path);
+    }
+
+    [Fact]
+    public async Task RPT_U_074_When_the_second_browser_hangs_too_only_our_limit_ends_it_and_the_reason_is_known()
+    {
+        var path = Browser();
+        var hangs = new Hangs("document.fonts.ready", times: int.MaxValue);
+        using var output = new MemoryStream();
+        var clock = Stopwatch.StartNew();
+        (await Hanging(path, hangs, o => o.Timeout = TimeSpan.FromSeconds(8)).RenderAsync("<p>x</p>", output, R.Ct)).ShouldFailWith("reports.render.failed").Args["reason"].ShouldBe("browser");
+        clock.Elapsed.ShouldBeGreaterThan(TimeSpan.FromSeconds(7.5));
+        hangs.Starts.ShouldBe(2);
+        output.Length.ShouldBe(0);
+        await NothingLeftAsync(path);
+    }
+
+    [Fact]
+    public async Task RPT_U_074_The_second_browser_is_not_ended_for_being_quiet()
+    {
+        var path = Browser();
+        var hangs = new Hangs("document.fonts.ready", times: 1) { Late = true };
+        using var output = new MemoryStream();
+        (await Hanging(path, hangs).RenderAsync("<p>Once</p>", output, R.Ct)).ShouldBeSuccess();
+        (hangs.Starts, hangs.Noted).ShouldBe((2, 2));
+        await NothingLeftAsync(path);
+    }
+
+    [Fact]
+    public async Task RPT_U_074_Two_silent_starts_make_PDF_unavailable_and_one_does_not()
+    {
+        using var script = new Script(Browser(), "exec sleep 600");
+        var clock = new TestClock(R.Now);
+        var browser = new PdfBrowser(Options.Create(new PdfOptions { Browser = script.Path }), clock, new Said());
+        using var output = new MemoryStream();
+        var made = browser.RenderAsync("<p>x</p>", output, R.Ct);
+        await clock.WaitForTimersAsync(2, R.Ct);
+        await Eventually.UntilAsync(() => script.Starts == 1, TimeSpan.FromSeconds(10), "the first browser has noted its start", ct: R.Ct);
+        clock.Advance(TimeSpan.FromSeconds(30));
+        await Eventually.UntilAsync(() => script.Starts == 2, TimeSpan.FromSeconds(10), "the second browser has started", ct: R.Ct);
+        browser.Unavailable.ShouldBeNull();
+        await clock.WaitForTimersAsync(3, R.Ct);
+        clock.Advance(TimeSpan.FromSeconds(30));
+        (await made).ShouldFailWith("reports.pdf.unavailable").Args["reason"].ShouldBe("not_started");
+        browser.Unavailable.ShouldBe("not_started");
+    }
+
+    [Fact]
+    public async Task RPT_U_074_Who_cancels_does_not_wait_for_a_second_browser()
+    {
+        var path = Browser();
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(R.Ct);
+        var hangs = new Hangs("document.fonts.ready", times: int.MaxValue) { Lost = cancel.Cancel };
+        using var output = new MemoryStream();
+        await Should.ThrowAsync<OperationCanceledException>(() => Hanging(path, hangs).RenderAsync("<p>x</p>", output, cancel.Token));
+        hangs.Starts.ShouldBe(1);
+        output.Length.ShouldBe(0);
+        await NothingLeftAsync(path);
     }
 
     [Theory]
@@ -217,11 +344,51 @@ public sealed class PdfTests
         folder.Delete(true);
     }
 
+    [Fact]
+    public async Task RPT_U_075_A_browser_that_worked_and_then_does_not_start_is_tried_again()
+    {
+        using var script = new Script(Browser(), "[ -e \"$0.broken\" ] && exit 1");
+        var browser = New(script.Path);
+        var clock = new TestClock(R.Now);
+        using var check = new PdfCheck(browser, clock);
+        await check.StartAsync(R.Ct);
+        await clock.WaitForTimersAsync(1, R.Ct);
+        browser.Unavailable.ShouldBeNull();
+
+        // While it works nothing is tried.
+        clock.Advance(PdfCheck.Again);
+        await clock.WaitForTimersAsync(2, R.Ct);
+        script.Starts.ShouldBe(1);
+
+        await File.WriteAllTextAsync(script.Path + ".broken", "", R.Ct);
+        using var output = new MemoryStream();
+        (await browser.RenderAsync("<p>x</p>", output, R.Ct)).ShouldFailWith("reports.pdf.unavailable").Args["reason"].ShouldBe("not_started");
+        script.Starts.ShouldBe(2);
+        File.Delete(script.Path + ".broken");
+        clock.Advance(PdfCheck.Again);
+        await clock.WaitForTimersAsync(3, R.Ct);
+        browser.Unavailable.ShouldBeNull();
+        await check.StopAsync(R.Ct);
+    }
+
     [Theory]
     [InlineData("a\"b", "\"a\\000022b\"")]
     [InlineData("</style>", "\"\\00003c\\00002fstyle\\00003e\"")]
     [InlineData("é\\\n9", "\"\\0000e9\\00005c 9\"")]
     public void RPT_U_021_A_text_cannot_leave_its_place_in_the_style(string text, string css) => Paper.Text(text).ShouldBe(css);
+
+    private static PdfBrowser Hanging(string path, Hangs hangs, Action<PdfOptions>? change = null, double quiet = 1.5)
+    {
+        var options = new PdfOptions { Browser = path };
+        change?.Invoke(options);
+        return new PdfBrowser(Options.Create(options), TimeProvider.System, new Said(hangs.Note)) { Wire = hangs.Between, Quiet = TimeSpan.FromSeconds(quiet) };
+    }
+
+    private static async Task NothingLeftAsync(string path)
+    {
+        await EndedAsync(path);
+        Directory.GetDirectories(Path.GetTempPath(), "wp-pdf-*").ShouldBeEmpty();
+    }
 
     /// <summary>The letters of a page without spaces.</summary>
     private static string Letters(UglyToad.PdfPig.Content.Page page) => string.Concat(page.Letters.Select(l => l.Value).Where(v => v.Trim().Length > 0));
@@ -232,5 +399,126 @@ public sealed class PdfTests
         // Linux keeps 15 characters of a name.
         var name = OperatingSystem.IsWindows() ? Path.GetFileNameWithoutExtension(path) : Path.GetFileName(path)[..Math.Min(15, Path.GetFileName(path).Length)];
         return Eventually.UntilAsync(() => Process.GetProcessesByName(name).Length == 0, TimeSpan.FromSeconds(10), "the browser has ended");
+    }
+
+    /// <summary>What the browser logs stands beside a test that fails.</summary>
+    private sealed class Said(Action<EventId>? note = null) : ILogger<PdfBrowser>
+    {
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            TestContext.Current.TestOutputHelper?.WriteLine($"{formatter(state, exception)} {exception}");
+            note?.Invoke(eventId);
+        }
+    }
+
+    /// <summary>A script in the place of the browser: it notes its start, does something first and then becomes the browser. Not on Windows.</summary>
+    private sealed class Script : IDisposable
+    {
+        private readonly DirectoryInfo _folder;
+
+        public Script(string real, string first)
+        {
+            Assert.SkipWhen(OperatingSystem.IsWindows(), "The browser of this test is a script.");
+            _folder = Directory.CreateTempSubdirectory("wp-fake-");
+            (Real, Path) = (real, System.IO.Path.Combine(_folder.FullName, "browser"));
+            File.WriteAllText(Path, $"#!/bin/sh\necho x >> \"$0.starts\"\n{first}\nexec '{real}' \"$@\"\n");
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(Path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+        }
+
+        public string Real { get; }
+
+        public string Path { get; }
+
+        public int Starts => File.Exists(Path + ".starts") ? File.ReadAllLines(Path + ".starts").Length : 0;
+
+        public void Dispose() => _folder.Delete(true);
+    }
+
+    /// <summary>Loses one command on its way to the first browsers, so that they never answer it.</summary>
+    private sealed class Hangs(string command, int times)
+    {
+        private readonly TaskCompletionSource _second = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _starts;
+        private int _noted;
+
+        public int Starts => _starts;
+
+        /// <summary>Gets a value indicating whether the whole browser stands still from then on.</summary>
+        public bool Stop { get; init; }
+
+        /// <summary>Gets a value indicating whether the command reaches the next browser only when it has been called hung.</summary>
+        public bool Late { get; init; }
+
+        /// <summary>Gets how often a browser was called hung.</summary>
+        public int Noted => _noted;
+
+        /// <summary>Gets what to do when the command is lost.</summary>
+        public Action? Lost { get; init; }
+
+        public void Note(EventId id)
+        {
+            if (id.Id == 3276 && Interlocked.Increment(ref _noted) == 2)
+            {
+                _second.TrySetResult();
+            }
+        }
+
+        public IConnectionTransport Between(IConnectionTransport pipe, Process process) =>
+            Interlocked.Increment(ref _starts) > times ? Late ? new Losing(pipe, command, () => { }, _second.Task) : pipe : new Losing(pipe, command, () =>
+            {
+                if (Stop)
+                {
+                    using var kill = Process.Start("/bin/kill", ["-STOP", process.Id.ToString(CultureInfo.InvariantCulture)]);
+                    kill.WaitForExit();
+                }
+
+                Lost?.Invoke();
+            });
+    }
+
+    private sealed class Losing(IConnectionTransport pipe, string command, Action lost, Task? late = null) : IConnectionTransport
+    {
+        public event EventHandler<TransportClosedEventArgs>? Closed
+        {
+            add => pipe.Closed += value;
+            remove => pipe.Closed -= value;
+        }
+
+        public event EventHandler<MessageReceivedEventArgs>? MessageReceived
+        {
+            add => pipe.MessageReceived += value;
+            remove => pipe.MessageReceived -= value;
+        }
+
+        public bool IsClosed => pipe.IsClosed;
+
+        public Task SendAsync(byte[] message)
+        {
+            if (!Encoding.UTF8.GetString(message).Contains(command, StringComparison.Ordinal))
+            {
+                return pipe.SendAsync(message);
+            }
+
+            lost();
+            return late is null ? Task.CompletedTask : LaterAsync(message, late);
+        }
+
+        private async Task LaterAsync(byte[] message, Task when)
+        {
+            await when;
+            await pipe.SendAsync(message);
+        }
+
+        public void StopReading() => pipe.StopReading();
+
+        public void Dispose() => pipe.Dispose();
     }
 }

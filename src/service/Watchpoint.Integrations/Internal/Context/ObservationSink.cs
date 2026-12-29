@@ -793,7 +793,7 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
 
     /// <summary>
     /// Replays the held reports whose target the rebuilt map contains; the others wait for a later rebuild until their hold
-    /// ends. The first rebuild since connect replays everything: what still does not resolve is held anew, within the limits.
+    /// ends. The first rebuild since connect that has the whole inventory replays everything: what still does not resolve is held anew, within the limits.
     /// </summary>
     private void OnMapRebuilt()
     {
@@ -804,8 +804,8 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
                 return;
             }
 
-            var first = !_mapRebuilt;
-            _mapRebuilt = true;
+            var first = !_mapRebuilt && _map.Ready;
+            _mapRebuilt |= first;
             var map = _map.Snapshot;
             _knownUnknown.RemoveWhere(t => InMap(map, t));
             ForgetSourceTimes(map);

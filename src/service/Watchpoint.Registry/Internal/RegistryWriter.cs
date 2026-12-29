@@ -102,8 +102,8 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                 RegistryChange.UpsertDevice c => new EntityChange("device", c.Device.Id.Value, Upsert(before.Devices.ContainsKey(c.Device.Id))),
                 RegistryChange.PatchDevice c => new EntityChange("device", c.Id.Value, ChangeKind.Updated),
                 RegistryChange.DeleteDevice c => new EntityChange("device", c.Id.Value, ChangeKind.Deleted),
-                RegistryChange.UpsertLink c => new EntityChange("link", c.Link.From.Value, Upsert(before.Links.Any(l => l.Id == c.Link.Id))),
-                RegistryChange.DeleteLink c => new EntityChange("link", (before.Links.FirstOrDefault(l => l.Id == c.Id)?.From ?? default).Value, ChangeKind.Deleted),
+                RegistryChange.UpsertLink c => new EntityChange("link", c.Link.From.Value, Upsert(before.LinksById.ContainsKey(c.Link.Id))),
+                RegistryChange.DeleteLink c => new EntityChange("link", (before.LinksById.GetValueOrDefault(c.Id)?.From ?? default).Value, ChangeKind.Deleted),
                 RegistryChange.UpsertCustomField c => new EntityChange("customField", c.Definition.Id.Value, Upsert(before.CustomFields.ContainsKey(c.Definition.Id))),
                 RegistryChange.DeleteCustomField c => new EntityChange("customField", c.Id.Value, ChangeKind.Deleted),
                 _ => throw new InvalidOperationException($"Unknown registry change {change.GetType().Name}."),
@@ -681,6 +681,11 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                         return RegistryErrors.VersionConflict("server", srv2.Id.Value.ToString(), currentSrv.Version, usrv.ExpectedVersion);
                     servers[srv2.Id] = srv2 with { Version = currentSrv.Version + 1 };
                 }
+                else if (usrv.ExpectedVersion is > 0)
+                {
+                    // Deleted since: whoever names a version meant to change it, not to bring it back.
+                    return RegistryErrors.ServerNotFound(srv2.Id.Value.ToString());
+                }
                 else
                 {
                     servers[srv2.Id] = srv2 with { Version = 1 };
@@ -712,6 +717,10 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                     if (udev.ExpectedVersion.HasValue && currentDev.Version != udev.ExpectedVersion.Value)
                         return RegistryErrors.VersionConflict("device", dev2.Id.Value.ToString(), currentDev.Version, udev.ExpectedVersion);
                     devices[dev2.Id] = dev2 with { Geometry = DeviceGeometries.Normalize(dev2.Geometry), Version = currentDev.Version + 1, CreatedAt = currentDev.CreatedAt };
+                }
+                else if (udev.ExpectedVersion is > 0)
+                {
+                    return RegistryErrors.DeviceNotFound(dev2.Id.Value.ToString());
                 }
                 else
                 {
@@ -1426,12 +1435,16 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
             .Concat(batch.Changes.OfType<RegistryChange.PatchDevice>().Select(c => c.Id))
             .Concat(touchedDevices.Keys)
             .Distinct()
-            .Where(devices.ContainsKey);
+            .Where(devices.ContainsKey)
+            .ToList();
+
+        // Read together: one question per device is most of the time of a large batch.
+        var deviceKeys = deviceIdsToSave.Select(id => id.Value).ToList();
+        var storedDevices = await db.Devices.AsTracking().Where(r => deviceKeys.Contains(r.Id)).ToDictionaryAsync(r => r.Id, ct);
         foreach (var devId in deviceIdsToSave)
         {
             var dev = devices[devId];
-            var ed = await db.Devices.AsTracking().FirstOrDefaultAsync(r => r.Id == dev.Id.Value, ct);
-            if (ed == null)
+            if (!storedDevices.TryGetValue(dev.Id.Value, out var ed))
             {
                 db.Devices.Add(new DeviceRecord
                 {
@@ -1483,11 +1496,11 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         await db.SaveChangesAsync(ct);
 
         // 6. Device Links: explicit upserts.
-        foreach (var ulk in batch.Changes.OfType<RegistryChange.UpsertLink>())
+        var linkKeys = batch.Changes.OfType<RegistryChange.UpsertLink>().Select(c => c.Link.Id.Value).ToHashSet();
+        var storedLinks = linkKeys.Count == 0 ? [] : await db.DeviceLinks.AsTracking().Where(r => linkKeys.Contains(r.Id)).ToDictionaryAsync(r => r.Id, ct);
+        foreach (var link in links.Where(l => linkKeys.Contains(l.Id.Value)))
         {
-            var link = links.First(l => l.Id == ulk.Link.Id);
-            var elink = await db.DeviceLinks.AsTracking().FirstOrDefaultAsync(r => r.Id == link.Id.Value, ct);
-            if (elink == null)
+            if (!storedLinks.TryGetValue(link.Id.Value, out var elink))
             {
                 db.DeviceLinks.Add(new DeviceLinkRecord
                 {

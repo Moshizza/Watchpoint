@@ -183,12 +183,21 @@ never higher than a page. Tables repeat their head.
   Terms of Service, not under a licence that lets us give them on, and a browser needs its security updates sooner than our releases come. The
   tests download the version pinned in `deploy/versions.env`.
 - **The browser runs in its sandbox or not at all.** When it cannot start with it, there is no PDF (reason `sandbox`; `not_started` for
-  anything else), and the health of the node says so (HLT §5). The node tries it after its start and every 10 min while it does not work.
+  anything else), and the health of the node says so (HLT §5). The node tries it after its start and every 10 min while it does not work,
+  also when it worked before.
 - **A browser per document**, with an empty profile that is deleted afterwards and none of the service's environment variables.
 - The service talks to it over a pipe (`--remote-debugging-pipe`) that only the two processes hold, not over a port.
 - Scripts are off. Every request that is not `data:` is refused; names resolve to nothing and the proxy leads nowhere.
 - It is ended after 120 s (`Reports:Pdf:Timeout`) or above 1 GB of its processes' own memory (`MemoryLimitMb`): `reports.render.failed`, reason `time`,
-  `memory` or `browser`. The time limit of the run (§5) counts as well.
+  `memory` or `browser`. The time limit of the run (§5) counts as well. The limits of the browser library (30 s for a new page, for the fonts and
+  for the print) are off, so that a document that is only slow is not cut; one in it, for the frames of a new page, cannot be set.
+- **A browser that hangs is told from a slow one by its life, not by a clock**: for 10 s it does not answer, or it and its processes use less than
+  5 % of one processor although an answer is due. A browser that says nothing for 30 s at its start hangs too. It is ended with its
+  processes and its folder, and the document is made once more with a new browser and an empty profile, within the same 120 s. Never a third time, and not
+  when something was written, when the run was cancelled, or after the memory limit or another error. The second is not ended
+  by this rule but has the time that is left, since a very busy machine looks the same. When it does not end in time the reason is `browser`, not `time`: the document
+  is not too long. The log names the step (`start`, `page`, `document`, `print`), the sign and how long. A start that hung makes PDF unavailable only when the
+  second start hung or failed too.
 - Fonts: Noto Sans (Latin, Greek, Cyrillic) and Noto Sans Arabic (OFL) are in the document. Other scripts use the fonts of the server.
 
 ### 6.4 XLSX and CSV
@@ -353,6 +362,9 @@ Errors: `reports.template.invalid`, `reports.template.not_found`, `reports.datas
 | 3260 | Warning | The PDF browser does not start ({Reason}); there is no PDF. It said: {Words} |
 | 3261 | Warning | The PDF browser failed ({Reason}) |
 | 3262 | Warning | The PDF browser was ended ({Reason}) |
+| 3276 | Warning | The PDF browser hangs in the step {Step}: {Sign} for {Seconds} s |
+| 3277 | Warning | The folder {Folder} of the PDF browser could not be deleted |
+| 3278 | Warning | The PDF is tried once more with a new browser |
 | 3270 | Information | Scheduled report {Schedule} delivered to {Recipients} recipients |
 | 3271 | Warning | Schedule {Schedule} stopped: its owner {Owner} does not have the rights for it |
 | 3272 | Warning | Schedule {Schedule} made no report for {ScheduledAt}: {Reason} |

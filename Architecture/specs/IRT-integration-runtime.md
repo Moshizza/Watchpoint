@@ -485,6 +485,16 @@ connector never delays the others:
   map it. A snapshot that fails `InventorySnapshot.Validate` is not reconciled (`irt.inventory.invalid`, log 1831). Describes
   and reconciliations of a connection run one at a time; a reconcile failure is logged (1831), not a connector fault — an
   automatic one is tried again by the watchdog 30 s later; an exception or a hang of `DescribeAsync` is a connector fault.
+- **A long import** (#872): the registry writes an inventory in parts (REG §8). A reconciliation belongs to the instance that
+  it began with: when that stops, is replaced or loses its lease, it ends before the next part, and the next instance describes
+  again and goes on. One that failed or was ended is due again 30 s later, whoever asked for it. A person who asked for
+  it and leaves ends only their own wait. The device map follows each part, so events and commands of the devices that are in work
+  during the import.
+- Measured (#872; 4 cores, PostgreSQL, NATS and the node on one machine; simulator with 20 doors that report all the time, a command
+  to a door at a time): 20,058 devices in about 13 s, 50,242 devices and 10,000 links in about 34 s, about 1 s for a part of
+  2,000. Of 20,058 devices the commands took 0.8 s (median) and 6.5 s at most. Of 50,242 they took up to 20 s and more: the
+  first state of all devices passes at `Ingest:ConnectionRate` (2,000/s, PIP §8), and the result of a command and the state that
+  confirms it wait behind it. It is the same at every start with nothing to import, so it is not the import.
 - Device map (`IDeviceMap`) for the connector is rebuilt from REG on `Changed` events concerning
   servers/devices and after each reconciliation, off the registry's thread, and pushed to the instance
   (event `Changed`). One rebuild at a time: requests made during one lead to one more, so an older read of the registry
@@ -492,7 +502,8 @@ connector never delays the others:
 - **Reports before the import** (T1.16c, T1.16d): the sink holds a report whose device or server is not in the map and
   replays it, in report order, after the rebuild that contains its target; a newer report of a target never overtakes
   its held ones. It covers property, event and health reports.
-  - *Before the first rebuild since connect*, everything unresolved is held (the connector's refresh and catch-up race
+  - *Before the first rebuild after a whole reconciliation since connect* (a part of an import replays what it brings, but does not end
+    this time, #872), everything unresolved is held (the connector's refresh and catch-up race
     the first reconcile), up to the sink's capacity (2 × `SinkBuffer`); beyond it the oldest is dropped and counted
     **rejected**. The first rebuild replays all of it; what still does not resolve is held under the next rule.
   - *After it*, a connector may report a device it has just discovered before the inventory that creates it (C-MQTT

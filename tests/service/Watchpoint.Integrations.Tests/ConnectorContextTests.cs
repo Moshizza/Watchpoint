@@ -516,7 +516,7 @@ public sealed class ConnectorContextTests
         h.Registry.AddDevice(server, "d1");
         var map = new DeviceMap(h.Logger, id.Value);
         map.Update(DeviceMapSnapshot.Load(h.Registry, id));
-        map.MarkReady(); // a fully set-up map, not the pre-connect race window IRT_U_067…069 exercise.
+        map.MarkRebuilt(); // a fully set-up map, not the pre-connect race window IRT_U_067…069 exercise.
         counters = new ConnectionCounterSource();
         return new ObservationSink(id, h.Ingest, map, counters, _ => { }, h.Options.SinkBuffer, h.Options.UnknownDeviceHold, h.Clock, h.Logger);
     }
@@ -715,7 +715,7 @@ public sealed class ConnectorContextTests
         var server = h.Registry.AddServer(id, "root");
         h.Registry.AddDevice(server, "d1");
         map.Update(DeviceMapSnapshot.Load(h.Registry, id));
-        map.MarkReady();
+        map.MarkRebuilt();
         map.Ready.ShouldBeTrue();
 
         (await sink.FlushAsync(Ct)).ShouldBe(new SinkFlushResult(3, 0, 0), "every deferred report resolves once the map is rebuilt");
@@ -733,7 +733,7 @@ public sealed class ConnectorContextTests
         // The first rebuild happened (reconcile completed), but this device was never imported: genuinely unknown.
         h.Registry.AddServer(id, "root");
         map.Update(DeviceMapSnapshot.Load(h.Registry, id));
-        map.MarkReady();
+        map.MarkRebuilt();
 
         sink.ReportProperty(_d1, "doorPosition.position", WpValue.Enum("open"));
         sink.ReportServerHealth("other-root", Connectivity.Online);
@@ -771,7 +771,7 @@ public sealed class ConnectorContextTests
         }
 
         map.Update(DeviceMapSnapshot.Load(h.Registry, id));
-        map.MarkReady();
+        map.MarkRebuilt();
 
         // FlushAsync reports deltas since the last call: the 2 overflow drops (not reported yet) and the 4 accepted.
         (await sink.FlushAsync(Ct)).ShouldBe(new SinkFlushResult(4, 2, 0));
@@ -848,7 +848,7 @@ public sealed class ConnectorContextTests
         (await sink.FlushAsync(Ct)).ShouldBe(new SinkFlushResult(1, 0, 3));
         h.Ingest.All.ShouldHaveSingleItem().Device.ShouldBe(device.Id);
         map.Update(DeviceMapSnapshot.Empty);
-        map.MarkReady();
+        map.MarkRebuilt();
         sink.ReportEvent(_d1, "doorPosition.forced");
         (counters.Unknown, sink.Buffered).ShouldBe((3, 1));
     }
@@ -924,7 +924,7 @@ public sealed class ConnectorContextTests
         map.Changed += (_, _) => sink.ReportProperty(_d1, "analogValue.value", WpValue.Int(3));
         map.Update(DeviceMapSnapshot.Load(h.Registry, id));
         sink.ReportServerHealth("dynamic", Connectivity.Online);
-        map.MarkReady();
+        map.MarkRebuilt();
 
         (await sink.FlushAsync(Ct)).ShouldBe(new SinkFlushResult(5, 0, 0));
         h.Ingest.All.Where(o => o.Kind == ObservationKind.Property).Select(o => o.Value).ToArray()
@@ -1062,6 +1062,6 @@ public sealed class ConnectorContextTests
     private static void Rebuild(ConnectionHarness h, DeviceMap map, ConnectionId id)
     {
         map.Update(DeviceMapSnapshot.Load(h.Registry, id));
-        map.MarkReady();
+        map.MarkRebuilt();
     }
 }

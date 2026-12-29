@@ -493,6 +493,57 @@ public sealed class RegistryIntegrationTests(PostgresContainerFixture postgres, 
         node.Reader.Revision.ShouldBe(node.Reader.GetServer(server.Id).IsSuccess ? other.Reader.Revision : 0);
     }
 
+    [Fact]
+    public async Task REG_I_030_An_inventory_of_more_than_10000_devices_on_PostgreSQL_with_the_records_of_the_log()
+    {
+        await nats.StartAsync(Ct);
+        var db = await DatabaseAsync(nameof(REG_I_030_An_inventory_of_more_than_10000_devices_on_PostgreSQL_with_the_records_of_the_log));
+        var log = PipelineNode.OptionsFor(nats.CreateScope("reg-i-030"));
+        Action<IServiceCollection> pipeline = services =>
+        {
+            services.AddSingleton(new EventLogEndpoint(nats.Url, null));
+            services.AddPipeline(log);
+        };
+        var connection = ConnectionId.New();
+        var rootId = LocationId.New();
+        const int count = 11_000;
+        InventoryReport Report(string prefix, int devices) => new(
+            [new InventoryServer("srv-1", null, new TypeRef(TypeId.FromTrusted("generic.server"), SemVersion.Parse("1.0.0").Value), "Server", new Dictionary<string, WpValue>())],
+            [.. Enumerable.Range(0, devices).Select(i => new InventoryDevice($"d-{i}", "srv-1", i % 10 == 0 ? null : $"d-{i / 10 * 10}",
+                new TypeRef(TypeId.FromTrusted(i % 10 == 0 ? "ac.door" : "ac.reader"), SemVersion.Parse("1.0.0").Value), $"{prefix} {i}", new Dictionary<string, WpValue>(), new HashSet<CapabilityId>(),
+                i % 10 == 1 ? [new InventoryLink("controls", $"d-{i - 1}", null)] : []))],
+            IsComplete: true);
+
+        await using (var node = await NodeAsync(db, pipeline))
+        {
+            var root = new Location(rootId, null, new LocalizedName("Root", new Dictionary<string, string>()), LocationKind.Site, "", 0, null, null, null, 0, 0);
+            (await node.Writer.ApplyAsync(new RegistryChangeBatch([new RegistryChange.UpsertLocation(root)]), _context, Ct)).IsSuccess.ShouldBeTrue();
+            var before = node.Reader.Revision;
+
+            var imported = await node.Reconciler.ReconcileAsync(connection, Report("Door", count), new ReconcileOptions(AutoImportNew: true, rootId), Ct);
+
+            imported.IsSuccess.ShouldBeTrue(imported.IsSuccess ? null : imported.Error.Code.Value);
+            imported.Value.Imported.ShouldBe(count + 1);
+            (node.Reader.Revision - before).ShouldBeInRange(6, 20, "written in parts, each with its record");
+
+            // Every device gets a new name, and the last 500 are gone.
+            var changed = await node.Reconciler.ReconcileAsync(connection, Report("Gate", count - 500), new ReconcileOptions(AutoImportNew: true, rootId), Ct);
+            changed.Value.Updated.ShouldBe(count - 500);
+            changed.Value.Orphaned.ShouldBe(500);
+        }
+
+        // A node that starts reads the same.
+        await using var next = await NodeAsync(db, pipeline);
+        var devices = next.Reader.QueryDevices(new DeviceQuery(), new PageRequest(int.MaxValue)).Items;
+        devices.Count.ShouldBe(count);
+        devices.Count(d => d.Orphaned).ShouldBe(500);
+        devices.ShouldAllBe(d => d.Version == 2);
+        devices.Count(d => d.VendorName.StartsWith("Gate ", StringComparison.Ordinal)).ShouldBe(count - 500);
+        (await ScalarAsync<long>(db.ConnectionString, "SELECT count(*) FROM wp_registry.device_links")).ShouldBe(count / 10);
+        var again = await next.Reconciler.ReconcileAsync(connection, Report("Gate", count - 500), new ReconcileOptions(AutoImportNew: true, rootId), Ct);
+        again.Value.Unchanged.ShouldBe(count + 1);
+    }
+
     private async Task<PostgresDatabase> DatabaseAsync(string name)
     {
         var db = await postgres.CreateDatabaseAsync(nameof(RegistryIntegrationTests) + "." + name, Ct);
