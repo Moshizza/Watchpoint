@@ -1,5 +1,6 @@
 using Shouldly;
 using Watchpoint.Integration.Abstractions.Model;
+using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Internal.Context;
 using Watchpoint.Integrations.Tests.Support;
 using Watchpoint.Kernel.Ids;
@@ -104,7 +105,7 @@ public sealed class FirstStatesSinkTests
                     reported[device].Add(("event", n));
                     s.Sink.ReportEvent(s.Key(device), Forced, new Dictionary<string, WpValue> { ["n"] = WpValue.String(n) });
                     break;
-                case 1:
+                case 1 when random.Next(20) == 0:
                     s.Sink.OnCommand(s.Key(device));
                     break;
                 case 2 when step % 7 == 0:
@@ -127,6 +128,11 @@ public sealed class FirstStatesSinkTests
             {
                 ingest.ReleaseOne();
                 h.Clock.Advance(TimeSpan.FromMilliseconds(random.Next(40)));
+                if (random.Next(3) == 0)
+                {
+                    // The sender has its turn, however busy the machine is.
+                    await h.AdvanceUntilAsync(() => ingest.UnderWay > 0 || s.Sink.Buffered == 0, TimeSpan.FromMilliseconds(20), "a batch is under way");
+                }
             }
 
             if (step == 2_000)
@@ -153,7 +159,7 @@ public sealed class FirstStatesSinkTests
 
         ingest.Broken.ShouldBeEmpty("two batches under way never have the same device");
         ingest.Taken.Select(o => o.Id).ShouldBeUnique();
-        ingest.Taken.ShouldContain(o => o.FirstState);
+        ingest.Taken.Count(o => o.FirstState).ShouldBeGreaterThan(100, "the load has enough of them");
         for (var i = 0; i < 60; i++)
         {
             var id = s.Id(i);
@@ -295,6 +301,44 @@ public sealed class FirstStatesSinkTests
         s.Sink.ReportProperty(s.Key(0), Position, WpValue.Enum("closed"));
         await h.AdvanceUntilAsync(() => s.Counters.Accepted == 4 && s.Sink.Buffered == 0, _step, "quick this time");
         h.Logs.WithEventId(1911).Count().ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task IRT_U_168_A_device_with_a_command_does_not_wait_and_each_connect_brings_first_states_anew()
+    {
+        await using var h = new ConnectionHarness();
+        var pipeline = new TaskCompletionSource();
+        h.Ingest.HoldBatch = b => b.Any(o => o.FirstState) ? pipeline.Task : null;
+        h.Host.Configure = c => c.OnExecute = (command, _) =>
+        {
+            c.Context.Sink.ReportProperty(command.Target.Key, Position, WpValue.Enum("open"));
+            return ValueTask.FromResult(ConnectorCommandResult.Succeeded());
+        };
+        var id = await h.CreateAsync();
+        var server = h.Registry.AddServer(id, "root");
+        var doors = Enumerable.Range(0, 700).Select(i => h.Registry.AddDevice(server, "d" + i)).ToList();
+        await h.Manager.ActivateAsync(Ct);
+        await h.WaitForAsync(id, ConnectionState.Connected);
+        var connector = h.Host.Created.ShouldHaveSingleItem();
+        foreach (var door in doors)
+        {
+            connector.Context.Sink.ReportProperty(new DeviceKey("root", door.NativeId), Position, WpValue.Enum("closed"));
+        }
+
+        await h.AdvanceUntilAsync(() => h.Ingest.All.Count(o => o.FirstState) == 500, _step, "a batch of first states is under way");
+        var result = await h.Manager.ExecuteAsync(id, ConnectionRuntimeTests.Command("d699", h.Clock.GetUtcNow().AddSeconds(5)), Ct);
+        await h.AdvanceUntilAsync(() => h.Ingest.All.Any(o => o.Value == WpValue.Enum("open")), _step, "the state that confirms the command");
+
+        result.Outcome.ShouldBe(CommandOutcome.Succeeded);
+        h.Ingest.All.Where(o => o.Device == doors[699].Id).Select(o => (o.Value.AsEnum(), o.FirstState)).ShouldBe([("closed", false), ("open", false)]);
+        pipeline.SetResult();
+        await h.AdvanceUntilAsync(() => h.Ingest.All.Count(o => o.Property is not null) == 701, _step, "all are there");
+
+        connector.Context.Health.Report(ConnectorStatus.Disconnected);
+        connector.Context.Health.Report(ConnectorStatus.Connected);
+        connector.Context.Sink.ReportProperty(new DeviceKey("root", "d0"), Position, WpValue.Enum("closed"));
+        await h.AdvanceUntilAsync(() => h.Ingest.All.Count(o => o.Device == doors[0].Id) == 2, _step, "again");
+        h.Ingest.All.Last(o => o.Device == doors[0].Id).FirstState.ShouldBeTrue();
     }
 
     private static (string, string) Shape(Observation o) => o.Kind switch
