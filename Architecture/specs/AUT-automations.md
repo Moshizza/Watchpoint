@@ -454,7 +454,13 @@ they are when the step runs). A device without one fails the step (`aut.step.no_
   - A later one of the same automation takes the place of its own. It goes when `duration` is over or the right ends.
   - A text without a camera is fine when the device has none; neither text nor camera is `aut.step.no_camera`.
   - Announced by the topic `popups` (API §8.5): `kind` `automation`, `id` the automation, `occasion` `{run}/{number of the step}`, with which the page reads
-    `GET /automation-screens/{run}/{number}`. The panel on the screens comes with the second part of T8.02b; until then nothing is shown.
+    `GET /automation-screens/{run}/{number}`.
+  - **The panel** (`automations/ScreenPanels.tsx`, in the place of UIO §9.2, below questions and alarms): the name of the automation and the time, the text, the cameras live with a link to
+    each, how many others there are, *Close*. It takes no focus, is read aloud once and politely, and changes nothing in the layouts of the person. The three newest; an older one comes back
+    when one is closed. It goes by the clock of the node when its time is over. What was shown before the page was loaded does not come up.
+  - Its live pictures count for the streams of the person (`Video:MaxStreamsPerUser`). When there is none left, one picture of now is taken (VID §10, for this person, in the audit) and stands
+    there with the reason until there is a stream again; a camera that gives no pictures has the reason alone.
+  - In kiosk mode it stays for its `duration`, not for the minute of an alarm card: it ends by itself in any case.
 - **Dry run**: which cameras, which of them the identity may not use, and how many are signed in now. No picture is taken.
 
 ## 8. Dry run (T8.01)
@@ -527,7 +533,6 @@ it would do.
 
 Still to come:
 
-- The panel on the screens (§7.9), and showing cameras and a snapshot in the fire and the forced-door template: second part of T8.02b.
 - The identity picker with a summary of the rights of the script user.
 
 ### 9.1 Templates (T8.02, part 6)
@@ -538,12 +543,15 @@ From there it is an automation like any other. It runs with the rights of the sc
 
 - **Questions** (`asks`): a place, devices with one of some capabilities, people, who may answer, a time of day, a duration, a number, yes or no. The pickers offer what the caller may see.
   A question without a `default` has to be answered: an empty answer never becomes a target that means everything.
+- **A question that hangs on another one** (`when`) is asked, and has to be answered, only when the other one was answered and not with no.
 - **Gaps** in the document: a text that is only `${name}` is the answer as it is, within a longer text its characters; `{ "$text": … }` is a text in the language of whoever makes the
   automation. `{ "$kinds": { of, conditions } }` is the condition for the capability the chosen devices have; when they have several, each condition stands behind `has(device.…)`. A
-  condition that names a capability none of them has would be refused (EXP §4).
+  condition that names a capability none of them has would be refused (EXP §4). An object with `$if` is there only when that question was answered, and not with no.
 - **Fire**: contacts are binary inputs or zones. It opens all doors of the place at once and asks nobody; the message goes out beside the commands, and a door that fails stops neither the
   others nor the message, but raises an alarm with the counts. Whether it is a safety automation (§7.5) is **asked** and never assumed. The template says that it does not replace the wired
   release by the fire panel, that a contact whose connection is lost is not a fire (that needs an alarm rule), and that a contact closed already when it is switched on does not start it.
+- **Cameras** (§7.9): fire can show up to 4 chosen cameras to chosen people, for 15 min; door forced can take a picture with the cameras linked to the door. Both are beside the rest and
+  hold up nothing: not the doors, not the message, not the question. In door forced the message, the question and the picture therefore go out at the same time.
 - **Fire and lockdown at the same doors**: the last command counts. No automation holds a door against another one, and `safety` does not either. Both templates say so.
 - **What the alarms count**: every device that did not say "done" in time, also one that never answered. A command that was refused as a whole, or whose outcome nobody knows, reached
   nothing the run can count: its `failed` and `total` are 0. The templates therefore raise the alarm at `failed > 0 || succeeded == 0`; `failed > 0` alone would keep silent.

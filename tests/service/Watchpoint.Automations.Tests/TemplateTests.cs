@@ -235,6 +235,27 @@ public sealed partial class TemplateTests : IDisposable
         _s.Effects.Done.OfType<AlarmToRaise>().Select(a => string.Join('/', Number().Matches(a.Text).Select(m => m.Value))).ShouldBe(counts is null ? [] : [counts]);
     }
 
+    [Theory]
+    [InlineData("works")]
+    [InlineData("refuses")]
+    [InlineData("hangs")]
+    public async Task AUT_U_228_A_forced_door_is_told_and_nobody_going_there_raises_the_alarm_whatever_the_camera_does(string camera)
+    {
+        _h.Registry.Cameras[_h.DoorA1] = [_h.Registry.Add("video.camera", _h.BuildingA)];
+        _s.Effects.Refuses = what => camera == "refuses" && what is PictureToTake ? Error.Conflict("video.camera.offline") : null;
+        _s.Effects.Hangs = camera == "hangs";
+        var id = await _h.PublishAsync(Fill(Find("door-forced"), change: a => a["picture"] = true));
+        await using var engine = await EngineNode.CreateAsync(_s);
+        engine.TakeLease();
+        _s.Request(id);
+        await _s.UntilAsync(() => _s.Effects.Done.OfType<MessageToSend>().Any(), "the message does not wait for the camera");
+        await _s.UntilAsync(() => _s.Ended().Count == 1, "nobody answers in time", TimeSpan.FromSeconds(5));
+
+        _s.Ended().ShouldBe(["Succeeded"]);
+        _s.Effects.Done.OfType<AlarmToRaise>().ShouldHaveSingleItem().Device.ShouldBe(_h.DoorA1);
+        _s.Effects.Done.OfType<PictureToTake>().Count().ShouldBe(camera == "refuses" ? 0 : 1);
+    }
+
     private static IEnumerable<JsonObject> Nodes(JsonNode? node) => node switch
     {
         JsonObject o => [.. o.ContainsKey("type") ? [o] : Array.Empty<JsonObject>(), .. o.SelectMany(m => Nodes(m.Value))],

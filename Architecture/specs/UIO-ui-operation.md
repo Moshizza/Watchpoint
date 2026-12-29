@@ -355,7 +355,8 @@ below every dialog. It takes no focus and lets clicks through where it has no ca
 - **Read aloud** once for each alarm: the highest band at once (`role="alert"`), the others politely (`role="status"`); several together as the first and the number of the others.
 - **Questions.** The oldest question that waits, with the number of the others, as a link to the page where they are answered. It cannot be closed; it goes when they are answered or
   over, and on that page.
-- **Kiosk mode** (DSK §12): an alarm card goes by itself after one minute, because nobody may be there to close it. The shell says so with `getInfo().kiosk` → `OperationPlatform.kiosk`.
+- **What automations show** (`automations/ScreenPanels.tsx`): AUT §7.9.
+- **Kiosk mode** (DSK §12): an alarm card goes by itself after one minute, because nobody may be there to close it; what an automation shows goes when its time is over. The shell says so with `getInfo().kiosk` → `OperationPlatform.kiosk`.
 
 ## 10. Commands in the UI (part 2, T2.15)
 
