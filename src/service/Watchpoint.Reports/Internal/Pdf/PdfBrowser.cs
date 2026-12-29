@@ -53,6 +53,9 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
     public string Path { get; } = options.Value.Browser is { Length: > 0 } own ? own
         : System.IO.Path.Combine(AppContext.BaseDirectory, "chromium", OperatingSystem.IsWindows() ? "chrome-headless-shell.exe" : "chrome-headless-shell");
 
+    /// <summary>Gets what stands between the library and the browser, for the tests: they lose a message there, so that the browser hangs.</summary>
+    internal Func<IConnectionTransport, Process, IConnectionTransport>? Wire { get; init; }
+
     /// <summary>Gets why there is no PDF, or <see langword="null"/>: the result of the last start.</summary>
     public string? Unavailable => File.Exists(Path) ? _unavailable : NotInstalled;
 
@@ -285,7 +288,7 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
         {
             // The pipe reads before the first question is written: a browser that is already gone closes it.
             pipe.Start();
-            connected = Puppeteer.ConnectAsync(new ConnectOptions { BrowserWSEndpoint = "ws://pipe", DefaultViewport = null, TransportFactory = (_, _, _) => Task.FromResult<IConnectionTransport>(pipe) });
+            connected = Puppeteer.ConnectAsync(new ConnectOptions { BrowserWSEndpoint = "ws://pipe", DefaultViewport = null, TransportFactory = (_, _, _) => Task.FromResult(Wire?.Invoke(pipe, process) ?? pipe) });
             if (await Task.WhenAny(connected, ended).WaitAsync(limit.Token).ConfigureAwait(false) == connected)
             {
                 return await connected.ConfigureAwait(false);

@@ -1,9 +1,12 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using PuppeteerSharp.Transport;
 using Shouldly;
 using UglyToad.PdfPig;
 using Watchpoint.Kernel.Testing;
@@ -124,6 +127,69 @@ public sealed class PdfTests
     }
 
     [Theory]
+    [InlineData("Target.createTarget")]
+    [InlineData("Page.getFrameTree")]
+    [InlineData("Page.setDocumentContent")]
+    [InlineData("document.fonts.ready")]
+    [InlineData("Page.printToPDF")]
+    [InlineData("IO.read")]
+    public async Task RPT_U_073_A_browser_that_hangs_is_ended_and_the_document_is_made_by_a_second_one(string command)
+    {
+        var path = Browser();
+        var hangs = new Hangs(command, times: 1);
+        using var output = new MemoryStream();
+        (await Hanging(path, hangs).RenderAsync("<p>Once</p>", output, R.Ct)).ShouldBeSuccess();
+        hangs.Starts.ShouldBe(2);
+        using var pdf = PdfDocument.Open(output.ToArray());
+        Letters(pdf.GetPages().ShouldHaveSingleItem()).ShouldBe("Once");
+        await NothingLeftAsync(path);
+    }
+
+    [Fact]
+    public async Task RPT_U_073_A_browser_that_stands_still_is_ended_too()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Windows has no signal that stops a process.");
+            return;
+        }
+
+        var path = Browser();
+        var hangs = new Hangs("document.fonts.ready", times: 1) { Stop = true };
+        using var output = new MemoryStream();
+        (await Hanging(path, hangs).RenderAsync("<p>Once</p>", output, R.Ct)).ShouldBeSuccess();
+        hangs.Starts.ShouldBe(2);
+        await NothingLeftAsync(path);
+    }
+
+    [Fact]
+    public async Task RPT_U_074_When_the_second_browser_hangs_too_only_our_limit_ends_it_and_the_reason_is_known()
+    {
+        var path = Browser();
+        var hangs = new Hangs("document.fonts.ready", times: int.MaxValue);
+        using var output = new MemoryStream();
+        var clock = Stopwatch.StartNew();
+        (await Hanging(path, hangs, o => o.Timeout = TimeSpan.FromSeconds(12)).RenderAsync("<p>x</p>", output, R.Ct)).ShouldFailWith("reports.render.failed").Args["reason"].ShouldBe("time");
+        clock.Elapsed.ShouldBeGreaterThan(TimeSpan.FromSeconds(11.5));
+        hangs.Starts.ShouldBe(2);
+        output.Length.ShouldBe(0);
+        await NothingLeftAsync(path);
+    }
+
+    [Fact]
+    public async Task RPT_U_074_Who_cancels_does_not_wait_for_a_second_browser()
+    {
+        var path = Browser();
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(R.Ct);
+        var hangs = new Hangs("document.fonts.ready", times: int.MaxValue) { Lost = cancel.Cancel };
+        using var output = new MemoryStream();
+        await Should.ThrowAsync<OperationCanceledException>(() => Hanging(path, hangs).RenderAsync("<p>x</p>", output, cancel.Token));
+        hangs.Starts.ShouldBe(1);
+        output.Length.ShouldBe(0);
+        await NothingLeftAsync(path);
+    }
+
+    [Theory]
     [InlineData("fr", PaperSize.A4, PageOrientation.Portrait, 595, 842)]
     [InlineData("ar", PaperSize.Letter, PageOrientation.Landscape, 792, 612)]
     public async Task RPT_U_021_Pages_have_their_size_head_foot_and_fonts(string culture, PaperSize size, PageOrientation orientation, double width, double height)
@@ -223,6 +289,19 @@ public sealed class PdfTests
     [InlineData("é\\\n9", "\"\\0000e9\\00005c 9\"")]
     public void RPT_U_021_A_text_cannot_leave_its_place_in_the_style(string text, string css) => Paper.Text(text).ShouldBe(css);
 
+    private static PdfBrowser Hanging(string path, Hangs hangs, Action<PdfOptions>? change = null)
+    {
+        var options = new PdfOptions { Browser = path };
+        change?.Invoke(options);
+        return new PdfBrowser(Options.Create(options), TimeProvider.System, NullLogger<PdfBrowser>.Instance) { Wire = hangs.Between };
+    }
+
+    private static async Task NothingLeftAsync(string path)
+    {
+        await EndedAsync(path);
+        Directory.GetDirectories(Path.GetTempPath(), "wp-pdf-*").ShouldBeEmpty();
+    }
+
     /// <summary>The letters of a page without spaces.</summary>
     private static string Letters(UglyToad.PdfPig.Content.Page page) => string.Concat(page.Letters.Select(l => l.Value).Where(v => v.Trim().Length > 0));
 
@@ -232,5 +311,63 @@ public sealed class PdfTests
         // Linux keeps 15 characters of a name.
         var name = OperatingSystem.IsWindows() ? Path.GetFileNameWithoutExtension(path) : Path.GetFileName(path)[..Math.Min(15, Path.GetFileName(path).Length)];
         return Eventually.UntilAsync(() => Process.GetProcessesByName(name).Length == 0, TimeSpan.FromSeconds(10), "the browser has ended");
+    }
+
+    /// <summary>Loses one command on its way to the first browsers, so that they never answer it.</summary>
+    private sealed class Hangs(string command, int times)
+    {
+        private int _starts;
+
+        public int Starts => _starts;
+
+        /// <summary>Gets a value indicating whether the whole browser stands still from then on.</summary>
+        public bool Stop { get; init; }
+
+        /// <summary>Gets what to do when the command is lost.</summary>
+        public Action? Lost { get; init; }
+
+        public IConnectionTransport Between(IConnectionTransport pipe, Process process) =>
+            Interlocked.Increment(ref _starts) > times ? pipe : new Losing(pipe, command, () =>
+            {
+                if (Stop)
+                {
+                    using var kill = Process.Start("/bin/kill", ["-STOP", process.Id.ToString(CultureInfo.InvariantCulture)]);
+                    kill.WaitForExit();
+                }
+
+                Lost?.Invoke();
+            });
+    }
+
+    private sealed class Losing(IConnectionTransport pipe, string command, Action lost) : IConnectionTransport
+    {
+        public event EventHandler<TransportClosedEventArgs>? Closed
+        {
+            add => pipe.Closed += value;
+            remove => pipe.Closed -= value;
+        }
+
+        public event EventHandler<MessageReceivedEventArgs>? MessageReceived
+        {
+            add => pipe.MessageReceived += value;
+            remove => pipe.MessageReceived -= value;
+        }
+
+        public bool IsClosed => pipe.IsClosed;
+
+        public Task SendAsync(byte[] message)
+        {
+            if (!Encoding.UTF8.GetString(message).Contains(command, StringComparison.Ordinal))
+            {
+                return pipe.SendAsync(message);
+            }
+
+            lost();
+            return Task.CompletedTask;
+        }
+
+        public void StopReading() => pipe.StopReading();
+
+        public void Dispose() => pipe.Dispose();
     }
 }
