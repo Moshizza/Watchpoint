@@ -971,7 +971,8 @@
     "placeholder": "Search devices and locations (Ctrl+K)",
     "devices": "Device",
     "locations": "Location",
-    "empty": "No results"
+    "empty": "No results",
+    "more": "There are more. Write more of the name to find the others."
   },
   "userMenu": {
     "label": "User menu",
@@ -2209,6 +2210,26 @@
         "buildingHint": "A zone for each place directly under the location; a click opens the plan of that place.",
         "zones": "{count, plural, =0 {There is no place under it that you may see.} one {# zone} other {# zones}}",
         "missing": "Still missing: {names}."
+      },
+      "simulation": {
+        "title": "Simulation",
+        "band": "SIMULATION: these states are invented. Nothing here is real.",
+        "scenario": "Scenario",
+        "scenarios": {
+          "normal": "All normal",
+          "alarm": "All in alarm",
+          "offline": "All offline",
+          "fire": "Fire: all fire devices in alarm"
+        },
+        "state": "State",
+        "asScenario": "As in the scenario",
+        "noValue": "No value",
+        "noNumber": "This is not a number.",
+        "noInteger": "This is not a whole number.",
+        "noType": "The type of this device cannot be read: only its state can be set.",
+        "select": "Select elements to set their states and values.",
+        "unknown": "{count, plural, one {# device of this plan is not known to you now and stays unknown.} other {# devices of this plan are not known to you now and stay unknown.}}",
+        "more": "{count, plural, one {and # more device} other {and # more devices}}"
       }
     },
     "locks": {
@@ -2419,7 +2440,8 @@
         "key": "Key",
         "family": "Family",
         "usageTitle": "Used by",
-        "usage": "{more, select, more {more than {count, number} devices} other {{count, plural, =0 {no devices} one {# device} other {# devices}}}}"
+        "usage": "{more, select, more {more than {count, number} devices} other {{count, plural, =0 {no devices} one {# device} other {# devices}}}}",
+        "tooMany": "{count, number} devices have this tag, and at most {limit, number} can be changed at once. Nothing was changed: take the tag from some of them first."
       },
       "importExport": {
         "open": "Import / export",
@@ -5002,7 +5024,8 @@
           "failed": "Test: step {number}, failed{times, plural, one {} other {, # times}}",
           "unfinished": "Test: step {number}, not finished{times, plural, one {} other {, # times}}"
         },
-        "eventsUnread": "The events of the past cannot be read: {reason}"
+        "eventsUnread": "The events of the past cannot be read: {reason}",
+        "latest": "The {count, number} latest events."
       },
       "templates": {
         "open": "From a template",
@@ -5369,7 +5392,8 @@
         "cancel": "Cancel",
         "save": "Save"
       },
-      "historyFailed": "History could not be read."
+      "historyFailed": "History could not be read.",
+      "olderEvents": "Only the latest events were looked through. Older ones are in the event journal."
     },
     "units": {
       "percent": "%",

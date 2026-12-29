@@ -820,6 +820,31 @@ describe('tags', () => {
     expect(h.stored[1]?.content).toMatchObject({ tags: ['t-cam'] });
     expect(h.stored[2]?.baseVersion).toBe(4);
   });
+
+  it('UIF-U-221 a tag of more devices than can be changed at once is not merged in part', async () => {
+    const own = devicesData.find((d) => d.id === 'd2') ?? devicesData[0];
+    const many = Array.from({ length: 5001 }, (_, i) => ({ ...own, id: `many-${String(i)}`, tags: ['t-out'] }));
+    const h = await renderRegistry({
+      initialEntries: ['/config/tags'],
+      draft: draftOf(),
+      routes: {
+        'GET /api/v1/devices': ({ url }) => {
+          const from = Number(url.searchParams.get('cursor') ?? 0);
+          const to = from + Number(url.searchParams.get('limit') ?? 100);
+          return { items: many.slice(from, to), nextCursor: to < many.length ? String(to) : null };
+        },
+      },
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Merge tags' }));
+    const dialog = await screen.findByTestId('merge-tags');
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Merge this tag' }), 't-out');
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'into this tag' }), 't-cam');
+    await user.click(within(dialog).getByRole('button', { name: 'Merge tags' }));
+    // The tag would be deleted at the end, also from the device that was left out.
+    expect(plain((await within(dialog).findByRole('alert')).textContent)).toContain('5,001 devices have this tag');
+    expect(h.stored).toEqual([]);
+  });
 });
 
 describe('links', () => {

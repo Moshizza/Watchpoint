@@ -1,3 +1,4 @@
+import { MoreFound } from '@watchpoint/operation';
 import { X } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
@@ -167,6 +168,7 @@ export function DevicePick(props: {
             </li>
           ))}
       </ul>
+      <MoreFound more={found.data?.nextCursor != null} />
     </div>
   );
 }

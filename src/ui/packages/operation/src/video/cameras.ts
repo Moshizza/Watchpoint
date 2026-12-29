@@ -1,9 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query';
-import type { ApiClient } from '@watchpoint/api-client';
+import { readWhole, type ApiClient } from '@watchpoint/api-client';
 import { useApiClient } from '@watchpoint/api-client/react';
 import { useCallback } from 'react';
 import type { DeviceRow } from '../shared/names.ts';
-import type { DeviceLink, Page } from '../shared/queries.ts';
+import type { DeviceLink } from '../shared/queries.ts';
 import type { TypeDefinition } from '../shared/typeInfo.ts';
 
 /**
@@ -29,8 +29,8 @@ export function useCamerasOf(): (device: string) => Promise<string[]> {
       if (await isCamera(device)) {
         return [device];
       }
-      const links = await read<Page<DeviceLink>>(`/api/v1/devices/${device}/links`);
-      const ends = links.items
+      const links = await readWhole<DeviceLink>(api, `/api/v1/devices/${device}/links`);
+      const ends = links
         .filter((link) => link.kind.toLowerCase() === 'cameraviews')
         .map((link) => (link.from === device ? link.to : link.from));
       // One the person does not see is left out.

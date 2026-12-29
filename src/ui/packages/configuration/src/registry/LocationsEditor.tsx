@@ -234,7 +234,7 @@ export function LocationsPage() {
     }
     setError(undefined);
     try {
-      const own = (await registry.allDevices({ location: location.id }, 100_000)).filter(
+      const own = (await registry.allDevices({ location: location.id })).filter(
         (device) => device.locationId === location.id,
       );
       const changes: BulkChange[] = [

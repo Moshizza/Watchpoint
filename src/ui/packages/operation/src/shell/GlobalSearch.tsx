@@ -1,6 +1,7 @@
 import { useCulture, useT } from '@watchpoint/i18n';
 import { displayName } from '@watchpoint/model';
 import { Search } from 'lucide-react';
+import { MoreFound } from '../shared/MoreFound.tsx';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { inputClass } from '../auth/styles.ts';
 import { dragsDevice } from '../shared/dragDevice.ts';
@@ -15,6 +16,9 @@ interface Result {
   path: string;
   device?: string;
 }
+
+/** The most devices, and the most places, offered at once. */
+const mostOfAKind = 8;
 
 /** Global search (Ctrl+K): devices (REG text search) and locations, grouped, keyboard navigable (spec UIO §4.2). */
 export function GlobalSearch() {
@@ -43,10 +47,10 @@ export function GlobalSearch() {
     };
   }, []);
 
-  const results = useMemo<Result[]>(() => {
+  const { results, more } = useMemo<{ results: Result[]; more: boolean }>(() => {
     const needle = text.trim().toLocaleLowerCase(culture);
     if (needle.length < 2) {
-      return [];
+      return { results: [], more: false };
     }
     const deviceResults = (devices.data?.items ?? []).map<Result>((device) => ({
       key: `device-${device.id}`,
@@ -55,17 +59,19 @@ export function GlobalSearch() {
       path: `/devices/${device.id}`,
       device: device.id,
     }));
-    const locationResults = (locations.data?.items ?? [])
+    const places = (locations.data?.items ?? [])
       .map((location) => ({ location, label: displayName(location, culture) }))
-      .filter(({ label }) => label.toLocaleLowerCase(culture).includes(needle))
-      .slice(0, 8)
-      .map<Result>(({ location, label }) => ({
-        key: `location-${location.id}`,
-        group: 'locations',
-        label,
-        path: `/explore/locations/${location.id}`,
-      }));
-    return [...deviceResults, ...locationResults];
+      .filter(({ label }) => label.toLocaleLowerCase(culture).includes(needle));
+    const locationResults = places.slice(0, mostOfAKind).map<Result>(({ location, label }) => ({
+      key: `location-${location.id}`,
+      group: 'locations',
+      label,
+      path: `/explore/locations/${location.id}`,
+    }));
+    return {
+      results: [...deviceResults, ...locationResults],
+      more: devices.data?.nextCursor != null || places.length > mostOfAKind,
+    };
   }, [text, culture, devices.data, locations.data]);
 
   const choose = (result: Result | undefined) => {
@@ -132,31 +138,32 @@ export function GlobalSearch() {
       >
         {open && text.trim().length >= 2 && (
           <div
-            id="global-search-results"
-            role="listbox"
             className={`${dragged ? 'invisible' : ''} absolute z-10 mt-1 max-h-96 w-full overflow-y-auto rounded-md border border-wp-border bg-wp-surface shadow-lg`}
           >
-            {results.length === 0 && !devices.isFetching && (
-              <div className="px-3 py-2 text-sm text-wp-text-muted">{t('search.empty')}</div>
-            )}
-            {results.map((result, index) => (
-              // The keyboard is with the input: arrows and Enter.
-              // eslint-disable-next-line jsx-a11y/click-events-have-key-events
-              <div
-                key={result.key}
-                role="option"
-                tabIndex={-1}
-                aria-selected={index === active}
-                className={`cursor-pointer px-3 py-1.5 text-sm ${index === active ? 'bg-wp-surface-raised' : ''}`}
-                {...dragsDevice(result.device)}
-                onClick={() => {
-                  choose(result);
-                }}
-              >
-                <span className="me-2 text-xs uppercase text-wp-text-muted">{groupLabel[result.group]}</span>
-                {result.label}
-              </div>
-            ))}
+            <div id="global-search-results" role="listbox">
+              {results.length === 0 && !devices.isFetching && (
+                <div className="px-3 py-2 text-sm text-wp-text-muted">{t('search.empty')}</div>
+              )}
+              {results.map((result, index) => (
+                // The keyboard is with the input: arrows and Enter.
+                // eslint-disable-next-line jsx-a11y/click-events-have-key-events
+                <div
+                  key={result.key}
+                  role="option"
+                  tabIndex={-1}
+                  aria-selected={index === active}
+                  className={`cursor-pointer px-3 py-1.5 text-sm ${index === active ? 'bg-wp-surface-raised' : ''}`}
+                  {...dragsDevice(result.device)}
+                  onClick={() => {
+                    choose(result);
+                  }}
+                >
+                  <span className="me-2 text-xs uppercase text-wp-text-muted">{groupLabel[result.group]}</span>
+                  {result.label}
+                </div>
+              ))}
+            </div>
+            <MoreFound more={more} />
           </div>
         )}
       </div>

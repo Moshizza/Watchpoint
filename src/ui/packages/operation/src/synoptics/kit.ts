@@ -22,7 +22,7 @@ export { iconNames, icons, isIcon } from './icons.ts';
 export { createItemNodes } from './itemNodes.ts';
 export { holds } from './appearance.ts';
 export { createEvaluator } from './expressions.ts';
-export { knownOf, looksOf, type LiveLook } from './looks.ts';
+export { knownOf, looksOf, type LiveData, type LiveLook } from './looks.ts';
 export { migrate } from './migrations.ts';
 export { createPictureNodes } from './pictureNodes.ts';
 export { createPictures, filePath, pictureSize, type Pictures } from './pictures.ts';

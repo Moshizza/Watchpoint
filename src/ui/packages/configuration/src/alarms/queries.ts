@@ -98,7 +98,7 @@ export function useUserGroups() {
     queryKey: alarmKeys.groups,
     queryFn: async () => {
       try {
-        return (await alarms.userGroups()).items;
+        return await alarms.userGroups();
       } catch {
         return [];
       }
@@ -111,7 +111,7 @@ export function useTypeSummaries() {
   const alarms = useAlarmApi();
   return useQuery({
     queryKey: alarmKeys.types,
-    queryFn: async () => (await alarms.types()).items,
+    queryFn: () => alarms.types(),
     staleTime: Infinity,
   });
 }
