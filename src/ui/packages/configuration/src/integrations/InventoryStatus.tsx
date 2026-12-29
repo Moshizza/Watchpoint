@@ -62,6 +62,9 @@ export function InventoryStatus(props: { connection: ConnectionRecord }) {
               </li>
             ))}
           </ul>
+          {leftOut.first.some((item) => item.reason.key === 'errors.common.validation.failed') ? (
+            <p>{t('config.integrations.inventory.values')}</p>
+          ) : null}
           {leftOut.refused > leftOut.first.length ? (
             <p>{t('config.integrations.inventory.more', { count: leftOut.refused - leftOut.first.length })}</p>
           ) : null}

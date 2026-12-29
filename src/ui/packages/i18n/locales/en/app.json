@@ -3892,7 +3892,8 @@
         "leftOut": "{count, plural, one {The registry refused # item of the inventory. It is left out:} other {The registry refused # items of the inventory. They are left out:}}",
         "item": "{name} ({nativeId}): {reason}",
         "more": "{count, plural, one {# more is named in the log of the node.} other {# more are named in the log of the node.}}",
-        "dependent": "{count, plural, one {# item that belongs to them is left out too.} other {# items that belong to them are left out too.}}"
+        "dependent": "{count, plural, one {# item that belongs to them is left out too.} other {# items that belong to them are left out too.}}",
+        "values": "Which values are not valid is in the log of the node."
       },
       "counters": {
         "observationsAccepted": "Updates accepted",

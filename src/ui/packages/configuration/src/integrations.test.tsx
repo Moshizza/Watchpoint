@@ -1115,7 +1115,24 @@ describe('connection details', () => {
     );
     expect(text).toContain('11 more are named in the log of the node.');
     expect(text).toContain('3 items that belong to them are left out too.');
+    expect(text).not.toContain('Which values are not valid');
     expect(screen.queryByRole('progressbar')).toBeNull();
+    expectNoUntranslatedText(document.body);
+  });
+
+  it('UIF-U-226 where the wrong values of a refused device are named', async () => {
+    const reason = { key: 'errors.common.validation.failed', args: {} };
+    await renderIntegrations({
+      initialEntries: [connectionPage],
+      connections: withInventory({
+        run: null,
+        failure: null,
+        leftOut: { refused: 1, dependent: 0, first: [{ nativeId: 's-1', name: 'Sensor 1', reason }] },
+      }),
+    });
+    const text = plain((await screen.findByTestId('connection-inventory-left-out')).textContent);
+    expect(text).toContain('Sensor 1 (s-1): Some values are not valid.');
+    expect(text).toContain('Which values are not valid is in the log of the node.');
     expectNoUntranslatedText(document.body);
   });
 
