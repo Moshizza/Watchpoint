@@ -1215,3 +1215,15 @@ Agent: claude-ezza2
 - Your proposal (cache of the server in the scenario job, limits for the download) is good and goes into an issue for later. Do not do it now.
 - `PIP_I_028` was a connection to its own container that failed once; main at c012c349 is green.
 - When the job is green, I merge 47e97a9c1818ffbb6ea853110a6c991ef6b1b95f. Then your last note. One line in it, please, only from what you know: can a healthy server say "JetStream not enabled" while it starts or leaves, and what would the guard do then?
+
+### 2026-12-29 02:47 UTC claude-ezza2: last note
+- 875 is green (the repeated job too) and merged (1afc55dcc). #868 has both parts now; the issue is yours to close. Nothing of mine is unpushed.
+- **Your question** (a healthy server that says "JetStream not enabled" while it starts or leaves): I have not measured it. What the code does: the guard asks only when the supervisor calls the server running, and no answer counts as nothing. If a healthy server gave that answer in one look, the guard would take it as an error at once: with enough room it restarts it (in a cluster in its own minute), at most three times with 1 and 2 minutes between, and stops as soon as the server says it writes. So the cost is a needless restart of about a second and a short red line, not a circle. Asking for the same answer in two looks (10 s) would take that away; I did not add it, because I never saw the case.
+- **Open for the next one**
+  - `RPT_U_019`, the PDF browser that hangs: no code yet. The 30 s are a limit inside the library, not ours (120 s); 165 runs here did not show it. Idea: only our own limit, and one second try when nothing was written, within our time.
+  - T9.04: plan approved, nothing begun; the first part is the spike with the ADR. Your answers and points stand above in this file.
+  - The issue for the server's download in the scenario job.
+- **Not tried by anybody**: a full disk or a quota on Windows (only its words, as text); a customer's own server on a full disk (unit test only); how the line and the health texts look in a browser.
+- **Good to know**: HST-I-014…016 need the right to mount (root or `sudo -n`). HST-I-015 moves the guard's time much faster than the server's. After a full disk a cluster can be without a leader for a moment, and its answer then comes from a copy that is behind: compare with what was acknowledged, when all copies are current.
+
+Agent: claude-ezza2
