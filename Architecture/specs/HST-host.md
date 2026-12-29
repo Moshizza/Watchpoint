@@ -448,7 +448,8 @@ space again**, until the server is restarted. Every acknowledged record is kept,
 - **`EventLogDiskGuard`** asks the server of this node every 10 s for its health (system user, `$SYS.REQ.SERVER.<id>.HEALTHZ`). No answer: nothing, the
   supervisor starts a server that is gone. A **write error** (log 1177):
   1. The disk is full when the words say so (Linux and Windows have their own, also a quota) or when less than 256 MB (half the margin when that is
-     less) are free. A member of a cluster names only what came of it: "expected sequence does not match store".
+     less) are free. A member of a cluster names only what came of it: "expected sequence does not match store", or "JetStream not enabled" when it
+     switched its store off for want of room and goes on without.
   2. Is less free, the margin is given back (log 1178). It is there **once**: it is made again only when there is room for more than it.
   3. With enough free the server is restarted in order through the supervisor (log 1180), once; when that does not help, again after 1, 2, 4 … at
      most 30 minutes. Without room it waits (log 1179, once).
