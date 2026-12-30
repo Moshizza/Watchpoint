@@ -96,7 +96,7 @@ public interface IClusterMembership
   cluster member (routes to peers, `jetstream: { store_dir }`, cluster name = site id); the
   **witness** (`tools/wpwitness`: a packaged `nats-server` + tiny health agent, Windows service /
   systemd / container) is a third JetStream member with `--js` but no Watchpoint role. Streams
-  and KV buckets replicated R3 (two nodes + witness, or ≥ 3 nodes).
+  and KV buckets replicated R3 (two nodes + witness, or ≥ 3 nodes). **With two nodes and no witness only the first has the event log** (§4.5).
 - **Join** (§4.1): an admin creates a join token on an existing node; the new node's setup (`wpctl cluster join <address>`) obtains
   its certificates, the secrets of the cluster, NATS routes, and DB connection settings; then appears `Joining` → `Active` after its first successful heartbeat and
   licence check (LIC `NodeNotLicensed` → `Standby`, §4.6).
@@ -142,7 +142,7 @@ A node that joins gets every secret of the site, so this exchange trusts neither
 - **Once**: the token is used up (compare-and-set) just before the answer is made; the same request again gets nothing. Unknown, used, expired and wrong are
   one answer after the same work. The audit record `cluster.nodeJoined` is written before the answer.
 - **A refusal costs nothing** once the token is proved: a version that does not work with this one (§10), an id or name that is a member, fields or CSRs that cannot be used, two nodes without a
-  witness that nobody accepted (`withoutWitness`, with the token or the request: while one is stopped, the system works only in part or not at all, §10), no quorum. It is told, logged and audited. An
+  witness that nobody accepted (`withoutWitness`, with the token or the request: only the first has the event log, and while it is away both stop, §4.5), no quorum. It is told, logged and audited. An
   unproved request is only logged.
 - **The database** must have an address every node reaches: with `localhost` no token is made (`cluster.join.database_local`).
 - Logs, audit details, addresses and `ToString` never hold the token, its secret or its hash.
@@ -170,7 +170,8 @@ the CA also signs the certificates of remote integration hosts, and one of these
 `DELETE /api/v1/cluster/nodes/{id}` removes a node that is `Left` or `Unreachable` (else `cluster.node.not_drained`):
 
 1. Would enough servers answer without it? With `n` servers in the majority of the event log, `(n − 1) / 2 + 1` others must answer now, else
-   `cluster.node.no_majority_without` and nothing changes.
+   `cluster.node.no_majority_without` and nothing changes. And have the others all of the event log? When its server has the only complete copy of a stream or
+   durable consumer, or nobody has one now, it is `cluster.node.only_copy`; without a count that holds (§4.4) `cluster.no_quorum`, ask again.
 2. The bucket names it as removed; every node cuts it off.
 3. It leaves the majority (`$JS.API.SERVER.REMOVE`). A dead server counts until then: three servers with one killed stay three, then two (measured). When this
    does not work, the answer says `outOfMajority: false`; the same request can be sent again.
@@ -212,10 +213,15 @@ once when a single node becomes the first one of a cluster. No command: `Cluster
   JetStream answers (about a second). `peers.json` alone decides that the server is a member: without `Cluster:Enabled` it stays one, a single server would
   not find the streams.
 
+**When the first node is lost for good** (#886). "First" is only who has the event log now: from three servers on every one has a copy, and any node can be removed. With two
+nodes and no witness the first cannot be removed (`cluster.node.no_majority_without`): the second has no copy. It is as when a single node is lost: install a new first node and
+restore the backup with the settings and secrets of the site (DEP §9), and let the second join it anew. The database keeps what was written to
+it; the new event log is empty, the node recognises that (STA §8.4), and what had not reached the database is gone. The backup does not hold the event log, with one node or with two.
+
 ### 4.4 Copies (T9.01c)
 
 `Log:Replicas` and `Cluster:Replicas` say how many copies there should be. Where the cluster grows by itself (bundled server, not `Nats:Routes` by hand) a
-stream or bucket has as many as there are servers for: 1 with one or two servers, 3 with three, 5 with five, up to the setting; without `Log:Replicas` up to 3.
+stream or bucket has as many as there are servers with a part of the event log (§4.5) for: 1 with one or two servers, 3 with three, 5 with five, up to the setting; without `Log:Replicas` up to 3.
 
 - One node (lease `event-log-copies`) looks every 30 s and raises what has fewer, the small ones first, until every one has them; a refusal is said once (1171).
   A question to the event log is asked again when nobody answers it or it is unavailable for now: a cluster without a leader for a moment drops it (CLU-I-032).
@@ -251,7 +257,20 @@ started. It does not talk to the service, which must not run.
 
 - **Cut off or not reached** (exit code 75): `--continue`, without a token. While `join.pending` exists the host does not start (log 1108, exit code 78): half
   of a join would begin a site of its own with the secrets of the cluster. Before the folder is complete there is nothing to continue: a new token.
-- **Two servers without a witness**: `--without-witness`; without it the cluster says so and the token stays good.
+- **Two nodes without a witness**: `--without-witness`; without it the cluster says so and the token stays good. Known nodes and servers are counted, so the third node is not asked.
+- **The second node has no part of the event log** (#886). With two servers each would stop the other: their leader needs both to create anything. So the server of a node that joins
+  begins without a store and only passes on what the services ask the first. While the second is away, planned or not, the first does all the work, commands too, and starts alone;
+  while the first is away, both stop and nothing can be done twice: there is one log and one place for the leases.
+  - **What decides is on the disk**: `<nats>/without-log`, written by `wpctl` before `peers.json`. Without this file, or with a store, a server has its part at every start;
+    it is never counted anew.
+  - **With the third server** every server gets its part (`IClusterPeers.TakeLogAsync`, looked at every 10 s by each node with the file): the known nodes and the servers with a part
+    that answer (so a witness counts, in whatever order they join) are three or more, those with a part have a leader and each knows of all of them. One after the
+    other, by name: two new ones at once could elect a leader without the one that has the log. So while only one has a part, every known node must answer: a silent one may be
+    the one that is just restarted with its part. A node that is gone for good must be removed first (§4.2). The file goes, and the server is restarted once (log 1189; 1190 when it
+    does not work, tried again). Restarted and not reloaded: a server that switches its store on while it runs does not know its own name afterwards, and as soon as it leads, nobody can
+    say who leads or which copies are complete (measured, nats-server 2.15.2). Then the copies follow (§4.4).
+  - **When the third goes away in between**, two servers have a part and need each other, until one is back: `cluster.witness` says so. It goes on by
+    itself. No server gives its part back. The same holds when one of three nodes is removed.
 - **Not ready** (`cluster.join.log_alone`): no token and no join while the event log of the asked node is not the one of a cluster (§4.3), or its routes are
   written by hand (no `peers.json`).
 - The first heartbeat makes the node a member. Work moves to it by the placement (§9).
@@ -539,25 +558,16 @@ public interface IPlacementSource                                               
 - **May it be stopped now** (#838): a drain says nothing about the event log, which stays on the server of the drained node. Each member of `GET /api/v1/cluster`
   therefore carries `stop` (`safe`, `reason`), from the count of §4.4. It is a **warning**: the drain and its answer stay as they are, and nothing is refused.
   Safe means that without this node's server every stream and durable consumer keeps a majority of its copies, and the servers keep theirs.
-  - **A script waits for the state `drained` and `stop.safe`; with two event log servers it must not wait for `safe`, which never comes**: it reads the reason.
+  - **A script waits for the state `drained` and `stop.safe`; when that is `oneServer` or `twoServers…` it never comes**: it reads the reason.
   - Reasons: `unknown` (no count that holds, a server nobody knows, routes written by hand), `oneServer`, `noMajority` (another server does not answer),
     `copiesIncomplete` (wait), and with two servers, by where the copies are, `twoServersStops` or `twoServersDegraded`. With `Nats:Mode` External the log is
     not on the nodes, and every node is safe.
-  - **Two servers, when one is stopped.** Measured on the servers alone (nats-server 2.15.2): without the server that has what the other lacks (as a rule the first
-    node's, which had the log before) that part of the event log stops for both. Without the other one, the first goes on writing and reading what it has, but
-    creates no consumer and manages nothing (no majority); when it restarts meanwhile, its event log does not work until the other one is back.
-    Measured on two whole nodes (no witness, the simulator, one machine):
-    - **The second stopped, drained before**, two results, and why they differ is not known (#886). In two runs (one drain, stopped 20 s later, first command
-      after 30 s) commands were carried out, 8 of 8 over several minutes. In other runs (drained, let work again, drained again, stopped as soon as it said
-      `drained`) every command was refused for as long as it was watched (75 s; `503 pipeline.operation.not_confirmed`), and the first node's writes to the event
-      log timed out, although it held the connection, every partition and every singleton. In the first two runs too the engine of the
-      automations stops and starts again every 45 s or so (no rule was run), the worker of the system alarms and the live event feed fail and try again, and in one
-      run 1 of 64 partitions took nothing for 144 s, until the node was back; what waited was taken then.
-    - **The second stopped while it had the work** (not drained): nothing is recorded and commands are refused (`503 pipeline.operation.not_taken`) until it is
-      back (watched for 110 s). The first still says `active` with a majority (#886).
-    - **The first restarted while the second is down**: it does not start.
-    - **The first stopped, drained before**: the second is `isolated`, without a majority, and refuses commands.
-    - The cause, **concluded and not measured by itself**: without both servers no consumer can be created, so whatever has to start anew cannot.
+  - **Two nodes** (§4.5): the second is safe, the first is not (`oneServer`): only it has the event log. The second takes over the work when the first is drained, but it
+    cannot work without the first one's event log.
+  - **Two servers that both have a part, when one is stopped** (a cluster of three that lost one, §4.5): without the server that has what the other lacks that part of the event log
+    stops for both. Without the other one, the first goes on writing and reading what it has, but there is no leader, and nobody creates a consumer: commands may be refused even after a drain (measured on whole
+    nodes: every command to a partition that changed hands less than 10 min before), nothing is recorded when the node was stopped with work on it, and the first does not start again until the other is back.
+    A drain then does not help, and waiting neither.
   - While a node is `Draining` or `Drained` and not safe, health says so with its name and the reason (`cluster.stop.<node>`, HLT §5). The pages: #879.
 - **Rolling upgrade**: nodes of the same or of two neighbouring minor versions work side by side, for as long as it takes; health says so and names the nodes with
   their versions (`cluster.versions`, a warning). DEP drives: drain → upgrade → undrain per node, one minor version at a time.
@@ -628,7 +638,7 @@ module the endpoints that change something answer `cluster.disabled`. T9.03 adds
 
 Errors: `cluster.disabled`, `cluster.no_quorum`, `cluster.join.token_invalid`, `cluster.join.rate_limited`, `cluster.join.no_witness`,
 `cluster.join.node_exists`, `cluster.join.database_local`, `cluster.join.log_alone`, `cluster.join.not_licensed`, `cluster.node.not_found`,
-`cluster.node.not_drained`, `cluster.node.not_active`, `cluster.node.no_other_active`, `cluster.connection.not_found`, `cluster.node.no_majority_without`, `cluster.lease.held`, `cluster.lease.lost`, `cluster.fence.stale_token`, `cluster.site.mismatch`,
+`cluster.node.not_drained`, `cluster.node.not_active`, `cluster.node.no_other_active`, `cluster.connection.not_found`, `cluster.node.no_majority_without`, `cluster.node.only_copy`, `cluster.lease.held`, `cluster.lease.lost`, `cluster.fence.stale_token`, `cluster.site.mismatch`,
 `cluster.version.incompatible`, `cluster.move.constraint_violation`.
 
 | EventId | Level | Message |

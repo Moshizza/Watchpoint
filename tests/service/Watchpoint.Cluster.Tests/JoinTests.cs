@@ -347,6 +347,21 @@ public sealed class JoinTests : IDisposable
         () => _members, _ => ValueTask.FromResult(_servers), Peers, _certificates, _secrets, _audit, _clock, Logger);
 
     [Fact]
+    public async Task CLU_U_126_The_third_node_is_not_asked_whether_two_are_accepted_although_one_server_has_the_event_log()
+    {
+        _servers = 1;
+        foreach (var name in new[] { "node-1", "node-2" })
+        {
+            (await Peers.AddAsync(new ClusterPeer(Guid.CreateVersion7(), name, new string('a', 64), name), Ct)).ShouldBeSuccess();
+        }
+
+        var token = await TokenAsync();
+        using var node = new NewNode("node-3");
+        var payload = node.Payload();
+        (await Join().JoinAsync(token.Id, payload, JoinCrypto.Prove(token, payload), _address, Ct)).ShouldBeSuccess();
+    }
+
+    [Fact]
     public async Task CLU_U_106_No_token_while_the_event_log_of_this_node_is_not_the_one_of_a_cluster()
     {
         _peers = new PeerDirectory(_nodes, new AloneLink(), new ClusterNodeIdentity(NodeId.From(Guid.CreateVersion7()), "node-1", new HashSet<NodeRole>(), Version, [], "linux", _siteId),

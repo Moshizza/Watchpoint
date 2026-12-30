@@ -48,6 +48,7 @@ public sealed partial class EventLogCopiesService(
     private TaskCompletionSource _changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly int? _logCopies = configuration.GetValue<int?>("Log:Replicas");
     private string? _lastFailure;
+    private bool _holdsLog;
 
     /// <inheritdoc />
     public async ValueTask<int?> CountAsync(CancellationToken ct) =>
@@ -189,6 +190,8 @@ public sealed partial class EventLogCopiesService(
             var found = false;
             try
             {
+                // Before it is counted: what is counted then has it.
+                await TakeLogAsync(stoppingToken).ConfigureAwait(false);
                 found = await ReadAsync(stoppingToken).ConfigureAwait(false) is not null;
                 last = null;
             }
@@ -218,6 +221,30 @@ public sealed partial class EventLogCopiesService(
             {
                 // It is time, or the host stops.
             }
+        }
+    }
+
+    /// <summary>The server of this node gets its part of the event log as soon as there are three (CLU §4.5).</summary>
+    private async Task TakeLogAsync(CancellationToken ct)
+    {
+        if (_holdsLog)
+        {
+            return;
+        }
+
+        var before = factory.HoldsLog;
+        try
+        {
+            _holdsLog = await peers.TakeLogAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is NatsException or TimeoutException or InvalidOperationException or IOException)
+        {
+            LogNotTaken(logger, ex.Message);
+        }
+
+        if (_holdsLog && !before)
+        {
+            LogTaken(logger, factory.ServerName);
         }
     }
 
@@ -277,6 +304,12 @@ public sealed partial class EventLogCopiesService(
 
     [LoggerMessage(EventId = 1186, Level = LogLevel.Warning, Message = "The copies of the event log cannot be counted: {Reason}")]
     private static partial void LogNotCounted(ILogger logger, string reason);
+
+    [LoggerMessage(EventId = 1189, Level = LogLevel.Information, Message = "There are three event log servers: this node's, {Server}, gets its part of the event log")]
+    private static partial void LogTaken(ILogger logger, string server);
+
+    [LoggerMessage(EventId = 1190, Level = LogLevel.Warning, Message = "The event log server of this node did not take its part of the event log, tried again: {Reason}")]
+    private static partial void LogNotTaken(ILogger logger, string reason);
 
     [LoggerMessage(EventId = 1171, Level = LogLevel.Warning, Message = "The event log has fewer copies than there are servers for; tried again every 30 s: {Reason}")]
     private static partial void LogNotRaised(ILogger logger, string reason);

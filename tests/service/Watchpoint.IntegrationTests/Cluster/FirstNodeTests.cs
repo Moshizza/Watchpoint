@@ -147,6 +147,121 @@ public sealed class FirstNodeTests : IAsyncDisposable
         kept.Copies.Latest!.Copies.ShouldContain(x => x.Name == "LONE" && x.Complete.Count == 0, "it is listed, with no complete copy");
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task CLU_I_038_The_event_log_gets_three_copies_with_the_third_server_and_loses_nothing(bool secondIsWitness, bool thirdIsWitness)
+    {
+        var a = await CreateAsync(0);
+        await a.StartAsync(cluster: true);
+        await a.Js.CreateStreamAsync(new StreamConfig("LOG", ["log.>"]) { AllowDirect = true }, Ct);
+        using var over = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var writing = WriteAsync(a, over.Token);
+
+        // As after a join: a node has the note, a witness has its part from the beginning.
+        var (b, c) = (await CreateAsync(1, a), await CreateAsync(2, a));
+        await JoinAsync(b, secondIsWitness, a);
+        if (!secondIsWitness)
+        {
+            (await b.Peers.TakeLogAsync(Ct)).ShouldBeFalse("with two servers each would stop the other");
+            (b.Factory.HoldsLog, await b.Peers.CountServersAsync(Ct), await a.Peers.CountServersAsync(Ct)).ShouldBe((false, 1, 1));
+            (await StopsAsync(b, a, b)).ShouldBe([NodeStop.OneServer, null]);
+
+            // The third goes as soon as the second has its part: the two go on, and it gets its own when it is back.
+            await JoinAsync(c, thirdIsWitness, a, b);
+            await Eventually.UntilAsync(() => TakeAsync(b), TimeSpan.FromSeconds(60), "the second has its part", ct: Ct);
+            await c.StopAsync();
+            await Eventually.UntilAsync(async () => await b.Peers.CountServersAsync(Ct) >= 2, TimeSpan.FromSeconds(30), "the second is in the majority", ct: Ct);
+            await c.StartAsync(cluster: true);
+        }
+        else
+        {
+            await Eventually.UntilAsync(async () => await a.Peers.CountServersAsync(Ct) == 2, TimeSpan.FromSeconds(30), "the witness counts", ct: Ct);
+            await JoinAsync(c, thirdIsWitness, a, b);
+        }
+
+        await Eventually.UntilAsync(async () => await TakeAsync(b) && await TakeAsync(c) && await a.Peers.CountServersAsync(Ct) == 3, TimeSpan.FromSeconds(60), "three servers", ct: Ct);
+        await Eventually.UntilAsync(async () => await a.Copies.RaiseAsync(Ct) && (await a.Copies.ReadAsync(Ct))?.Fewest == 3, TimeSpan.FromSeconds(60), "three copies", ct: Ct);
+
+        // What it once has it has at every start, also when nobody else is asked; and each server knows its own name, also when it leads.
+        foreach (var node in new[] { b, c })
+        {
+            await node.StopAsync();
+            await node.StartAsync(cluster: true);
+            node.Factory.HoldsLog.ShouldBeTrue();
+            await UntilAsync(a, [a, b, c], [null, null, null], "all copies complete");
+        }
+
+        await over.CancelAsync();
+        var written = await writing;
+        await a.StopAsync();
+        await Eventually.UntilAsync(async () => (await b.Copies.ReadAsync(Ct))?.Copies is { Count: > 0 } copies && copies.All(x => x.Complete.Order().SequenceEqual(new[] { b.Peer.Server, c.Peer.Server }.Order())),
+            TimeSpan.FromSeconds(60), "the others go on without the first, and both are named", ct: Ct);
+        var recorded = new List<string>();
+        for (var number = 1UL; number <= (ulong)(await b.InfoAsync("LOG")).State.LastSeq; number++)
+        {
+            recorded.Add((await (await b.Js.GetStreamAsync("LOG", cancellationToken: Ct)).GetDirectAsync<string>(new StreamMsgGetRequest { Seq = number }, cancellationToken: Ct)).Data!);
+        }
+
+        written.Count.ShouldBeGreaterThan(20);
+        written.ShouldBeSubsetOf(recorded);
+        recorded.ShouldBeUnique();
+    }
+
+    private static async Task JoinAsync(Node node, bool witness, params Node[] others)
+    {
+        var all = others.Append(node).Select(n => n.Peer).ToList();
+        foreach (var other in others)
+        {
+            await other.Peers.ApplyAsync(all, Ct);
+        }
+
+        if (!witness)
+        {
+            Directory.CreateDirectory(node.Factory.StorePath);
+            await File.WriteAllTextAsync(node.Factory.WithoutLogPath, string.Empty, Ct);
+        }
+
+        node.Factory.WritePeers(all);
+        await node.StartAsync(cluster: true);
+    }
+
+    /// <summary>As every node does it every 10 s.</summary>
+    private static async Task<bool> TakeAsync(Node node)
+    {
+        try
+        {
+            return await node.Peers.TakeLogAsync(Ct);
+        }
+        catch (Exception ex) when (ex is NatsException or TimeoutException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Writes without a pause.</summary>
+    /// <returns>What was acknowledged.</returns>
+    private static async Task<List<string>> WriteAsync(Node node, CancellationToken over)
+    {
+        var written = new List<string>();
+        for (var i = 0; !over.IsCancellationRequested; i++)
+        {
+            try
+            {
+                (await node.Js.PublishAsync("log.x", "record " + i, cancellationToken: Ct)).EnsureSuccess();
+                written.Add("record " + i);
+                await Task.Delay(TimeSpan.FromMilliseconds(20), TimeProvider.System, Ct);
+            }
+            catch (Exception ex) when (ex is NatsException)
+            {
+                // Not acknowledged: nobody was told that it is recorded.
+            }
+        }
+
+        return written;
+    }
+
     private static async Task<string?[]> StopsAsync(Node asked, params Node[] nodes)
     {
         var copies = await asked.Copies.ReadAsync(Ct);
@@ -420,7 +535,7 @@ public sealed class FirstNodeTests : IAsyncDisposable
             Factory = new NatsProcessSpecFactory(settings, paths, _ => Free, certificates, enabled);
             _supervisor = new Supervisor(new SupervisorOptions { RunDirectory = Path.Combine(paths.Data, "run") }, NullLoggerFactory.Instance);
             First = new FirstNodeConversion(Factory, settings, _supervisor, Systemd, TimeProvider.System, new LoggerFactory([logs]).CreateLogger<FirstNodeConversion>());
-            Peers = new NatsPeers(Factory, settings);
+            Peers = new NatsPeers(Factory, settings, _supervisor);
             Copies = new EventLogCopiesService(Factory, settings, Peers, enabled, new ConfigurationBuilder().Build(), new AlwaysHeldLeaseGate(), TimeProvider.System,
                 NullLogger<EventLogCopiesService>.Instance);
             settings.Nats.DiskMarginMb = 0;

@@ -82,6 +82,15 @@ public sealed class NodeStopTests
         NodeStop.Of(new LogCopies(0, [], new Dictionary<Guid, string>(), []), _a).ShouldBe(_safe);
     }
 
+    [Fact]
+    public void CLU_U_127_Of_two_nodes_the_one_without_the_event_log_may_be_stopped()
+    {
+        // The other node's server answers too, but has no part of the log.
+        var two = Copies(1, ["a"], new LogCopy("LOG", 1, ["a"]), new LogCopy("LOG history", 1, ["a"]));
+        NodeStop.Of(two, _b).ShouldBe(_safe);
+        NodeStop.Of(two, _a).ShouldBe(Not(NodeStop.OneServer));
+    }
+
     private static NodeStop Not(string reason) => new(false, reason);
 
     private static LogCopies Copies(int servers, string[] answering, params LogCopy[] copies) => new(servers, answering, _servers, copies);

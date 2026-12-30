@@ -31,10 +31,19 @@ public interface IClusterPeers
     /// <returns>The number, or <see langword="null"/> when it cannot be found out.</returns>
     Task<int?> CountServersAsync(CancellationToken ct);
 
-    /// <summary>Asks which servers answer now.</summary>
+    /// <summary>Asks which of the servers that have a part of the event log answer now.</summary>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>Their names, or <see langword="null"/> when that cannot be found out.</returns>
     Task<IReadOnlySet<string>?> ServersAnsweringAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Gives the server of this node its part of the event log, once three servers are there (spec CLU §4.5): with two, each would stop the other. They take
+    /// turns, because two that are new at the same moment could agree on a leader without the one that has the log.
+    /// </summary>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>Whether it has its part; ask again when not.</returns>
+    /// <exception cref="InvalidOperationException">The server was not restarted with it; ask again.</exception>
+    Task<bool> TakeLogAsync(CancellationToken ct) => Task.FromResult(true);
 
     /// <summary>Takes a server that is gone out of the majority: until then it counts as one that does not answer.</summary>
     /// <param name="server">The server name.</param>

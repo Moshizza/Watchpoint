@@ -177,6 +177,7 @@ public sealed class JoinCommandTests : IDisposable
         File.ReadAllText(Path.Combine(_data, "certs", "file")).ShouldBe("certs");
         JsonSerializer.Deserialize<List<ClusterPeer>>(File.ReadAllText(Path.Combine(_data, "nats", "peers.json")), JsonSerializerOptions.Web).ShouldBe(Plan().Peers);
         JsonNode.Parse(File.ReadAllText(Config))!["Site"]!["Id"]!.GetValue<string>().ShouldBe(Plan().SiteId.ToString());
+        File.Exists(Path.Combine(_data, "nats", "without-log")).ShouldBeTrue("its server begins without a part of the event log (CLU §4.5)");
     }
 
     [Fact]
@@ -210,7 +211,7 @@ public sealed class JoinCommandTests : IDisposable
             File.WriteAllText(Path.Combine(pending.Folder, "secrets", "master.key"), "x");
             pending.Finish(Plan());
 
-            foreach (var path in new[] { "secrets", "secrets/master.key", "nats", "nats/peers.json" })
+            foreach (var path in new[] { "secrets", "secrets/master.key", "nats", "nats/peers.json", "nats/without-log" })
             {
                 Run("stat", "-c", "%u:%g", Path.Combine(_data, path)).ShouldBe("1234:1235", path);
             }

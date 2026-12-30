@@ -54,6 +54,9 @@ public static class ClusterErrors
     /// <summary>Without the node too few event log servers would answer for a majority.</summary>
     public const string NoMajorityWithoutCode = "cluster.node.no_majority_without";
 
+    /// <summary>The server of the node has the only complete copy of a part of the event log.</summary>
+    public const string OnlyCopyCode = "cluster.node.only_copy";
+
     /// <summary>The node does not exist.</summary>
     public const string NodeNotFoundCode = "cluster.node.not_found";
 
@@ -157,6 +160,11 @@ public static class ClusterErrors
     /// <returns>The error.</returns>
     public static Error NoMajorityWithout(string name, int answering, int needed) =>
         Error.Conflict(NoMajorityWithoutCode, ("name", name), ("answering", answering), ("needed", needed));
+
+    /// <summary>Creates <c>cluster.node.only_copy</c>.</summary>
+    /// <param name="name">The node.</param>
+    /// <returns>The error.</returns>
+    public static Error OnlyCopy(string name) => Error.Conflict(OnlyCopyCode, ("name", name));
 
     /// <summary>Creates <c>cluster.lease.held</c>.</summary>
     /// <param name="key">The lease.</param>

@@ -189,6 +189,13 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_114_One_node_alone_has_the_event_log()
+    {
+        var only = (await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(1, []) { OnlyLog = "node-1" }))))["cluster.witness"];
+        (only.Status, only.Message!.Key, only.Message.Args["node"]).ShouldBe((HealthStatus.Warning, "health.messages.clusterOnlyLog", "node-1"));
+    }
+
+    [Fact]
     public async Task HLT_U_113_Whether_the_event_log_takes_the_records_of_this_node()
     {
         var self = new HealthNode(Guid.CreateVersion7(), "a", []);
