@@ -59,7 +59,7 @@ public sealed class DiscoveredDeviceTests
         $$"""{"type":"{{type}}","serverId":"{{server ?? _server.Value}}","connectionId":"{{_connection.Value}}","nativeId":"{{native}}","locationId":"{{_hall.Value}}"{{more}}}""";
 
     [Fact]
-    public async Task CFG_U_178_The_entries_of_an_import_are_gone_through_once_for_all_its_devices()
+    public async Task CFG_U_179_The_entries_of_an_import_are_gone_through_once_for_all_its_devices()
     {
         var entries = Enumerable.Range(0, 20).Select(i =>
         {

@@ -164,6 +164,7 @@ public interface IRegistryReader
     Page<Device> QueryDevices(DeviceQuery query, PageRequest page);
     Page<Server> QueryServers(ServerQuery query, PageRequest page);
     IReadOnlyList<Tag> GetTags();
+    Result<Tag> GetTag(TagId id);
     IReadOnlyList<TagFamily> GetTagFamilies();
     IReadOnlyList<CustomFieldDefinition> GetCustomFields(CustomFieldTarget target);
     DeviceEnrichment GetEnrichment(DeviceId id);               // used by PIP (cached, see §7.2)

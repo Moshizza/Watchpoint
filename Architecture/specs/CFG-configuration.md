@@ -332,6 +332,9 @@ public sealed record FixSuggestion(string Code, IReadOnlyDictionary<string, obje
   this object type and object scope (RGT, e.g. can edit devices of Building A only), references to
   objects deleted in the draft or missing → `config.reference.missing`, deleted objects still
   referenced by live objects not in the draft → `config.reference.in_use` (lists what refers to it, see below).
+- The time of a check grows with the number of changes, not with changes times objects (#904): what refers to what is read once for all the deletions of a draft, and what an
+  import needs once for all its devices. Measured with 100,000 devices and 30,000 locations, 10,000 changes: devices deleted 3.1 s (before 150 s), locations deleted 3.1 s (163 s), discovered devices
+  imported 1.0 s (106 s).
 - An object that cannot go because others use it, live references or its module's knowledge (`ObjectsInUse`, T3.02f): the problem has the args `count` (all)
   and `references` (`[{ kind, id, name }]`, at most 100). A draft has several readers, so it keeps the permission each object needs, and the API
   answers each reader with the objects they may see and `more`, how many are missing from the list; never which.

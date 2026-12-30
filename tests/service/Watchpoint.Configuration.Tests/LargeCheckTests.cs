@@ -23,7 +23,7 @@ public sealed class LargeCheckTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task CFG_U_176_The_references_of_the_site_are_gone_through_once_for_all_deletions()
+    public async Task CFG_U_177_The_references_of_the_site_are_gone_through_once_for_all_deletions()
     {
         // 40 objects: each of 1 to 39 refers to the one before it, twice.
         var type = new Chain(40);
@@ -40,7 +40,7 @@ public sealed class LargeCheckTests
     }
 
     [Fact]
-    public void CFG_U_177_The_documents_of_the_tags_do_not_read_all_tags_for_each_one()
+    public void CFG_U_178_The_documents_of_the_tags_do_not_read_all_tags_for_each_one()
     {
         var registry = new DoorRegistry { Tags = [.. Enumerable.Range(0, 30).Select(i => new Tag(TagId.New(), TagFamilyId.New(), $"t{i}", LocalizedName.Of("T"), null, 1))] };
 
