@@ -202,7 +202,10 @@ internal sealed class InventoryReconciler(
         var chosen = new InventoryReport([], [.. records.Values.Select(r => new InventoryDevice(r.NativeId, r.ServerNativeId, r.ParentNativeId,
             new TypeRef(TypeId.FromTrusted(r.TypeId), SemVersion.Parse(r.TypeVersion).Value), r.VendorName,
             JsonSerializer.Deserialize<Dictionary<string, WpValue>>(r.VendorAttributes) ?? [], new HashSet<CapabilityId>(), []))], IsComplete: false);
-        var byHand = new ImportByHand(request, ctx with { Origin = ImportOrigin + connection.Value }, async changes =>
+        Error? Refuse(RegistryChangeBatch changes) => ctx.Actor is { } person && authorizer?.MayApply(person, changes) == false
+            ? CommonErrors.Forbidden(PermissionCode.FromTrusted(RegistryEndpoints.EditPermission))
+            : null;
+        var byHand = new ImportByHand(request, ctx with { Origin = ImportOrigin + connection.Value }, Refuse, async changes =>
         {
             // The devices are there: record who brought them before anything else can fail.
             if (publish is not null && ctx.Actor is { } importer)
@@ -218,9 +221,9 @@ internal sealed class InventoryReconciler(
         if (ctx.Actor is { } actor)
         {
             var batch = pass.Preview();
-            if (authorizer?.MayApply(actor, batch) == false)
+            if (Refuse(batch) is { } forbidden)
             {
-                return CommonErrors.Forbidden(PermissionCode.FromTrusted(RegistryEndpoints.EditPermission));
+                return forbidden;
             }
 
             if (publish is not null && await publish.RefuseBatchAsync(batch, actor, ct) is { } refused)

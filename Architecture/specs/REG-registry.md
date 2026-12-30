@@ -453,7 +453,8 @@ parent, and status `new | ignored | imported`. `ImportAsync` takes selected nati
 optional name/location/tag overrides and creates devices (children follow their parent
 unless excluded). It is written in the parts of step 4, with the same rules for what is refused (#885), and origin `import:<connId>`:
 
-- Rights and approval are asked for the whole selection before the first part: who may not import all of it imports nothing.
+- Rights and approval are asked for the whole selection before the first part: who may not import all of it imports nothing. The rights are asked
+  again for each part: a device goes where its parent is by then. Where the person may not write there, the import ends with `common.forbidden`.
 - After each part its items are `imported` and it is recorded for who asked, so `GET …/discovered/counts` says how far an import is, on every node.
 - The answer has how many are in, how many were refused with the first 10 reasons, and how many were left out with them.
 - When it ends early (another node writes, the database, the page is closed) what is written stays; the same request goes on from there. A device that is

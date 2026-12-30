@@ -278,6 +278,8 @@ public sealed partial class RegistryUnitTests
 
         public Action<int>? After { get; set; }
 
+        public Func<int, Task>? AfterAsync { get; set; }
+
         public event EventHandler<RegistryChangedEventArgs>? Changed { add => inner.Changed += value; remove => inner.Changed -= value; }
 
         public async Task<Result> ApplyAsync(RegistryChangeBatch batch, ChangeContext context, CancellationToken ct = default)
@@ -295,6 +297,7 @@ public sealed partial class RegistryUnitTests
             {
                 Batches.Add(batch);
                 After?.Invoke(number);
+                await (AfterAsync?.Invoke(number) ?? Task.CompletedTask);
             }
 
             return result;

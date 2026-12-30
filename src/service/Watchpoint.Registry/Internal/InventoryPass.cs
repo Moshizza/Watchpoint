@@ -21,8 +21,9 @@ internal sealed record InventoryCounts(int Unchanged, int Updated, int Orphaned,
 /// <summary>What is different when a person imports devices of their choice: they say who, where and with which names, and what is there already stays as it is.</summary>
 /// <param name="Request">What they chose.</param>
 /// <param name="Context">Who asks.</param>
+/// <param name="Refuse">Whether the person may not write this part: it goes where its parents are now, not where they were at the start.</param>
 /// <param name="Written">Called with each part that is written.</param>
-internal sealed record ImportByHand(ImportRequest Request, ChangeContext Context, Func<IReadOnlyList<RegistryChange>, Task> Written);
+internal sealed record ImportByHand(ImportRequest Request, ChangeContext Context, Func<RegistryChangeBatch, Error?> Refuse, Func<IReadOnlyList<RegistryChange>, Task> Written);
 
 /// <summary>
 /// One pass over an inventory report (spec REG §8): servers, devices with the parents before their children, devices that are gone, then links, written
@@ -114,7 +115,13 @@ internal sealed class InventoryPass(IRegistryReader reader, IRegistryWriter writ
 
             if (part.Changes.Count > 0)
             {
-                var written = await writer.ApplyAsync(new RegistryChangeBatch(part.Changes), context, ct).ConfigureAwait(false);
+                var batch = new RegistryChangeBatch(part.Changes);
+                if (byHand?.Refuse(batch) is { } refused)
+                {
+                    return refused;
+                }
+
+                var written = await writer.ApplyAsync(batch, context, ct).ConfigureAwait(false);
                 if (!written.IsSuccess)
                 {
                     if (written.Error.Code == RegistryErrors.BatchTooLargeCode && part.Changes.Count > 1)

@@ -471,8 +471,9 @@ A publish that does not touch it is not started again for a device added meanwhi
 **Audit (T3.02g).** `ConfigAuditTrail` writes AUD's `config.published`, right after the commit and before anything else of step 6, so neither a failing module or
 WP_CFG nor a caller who left loses it; and `config.approvalRequested`, `config.approved` and `config.rejected` (a failure is logged, 1309). The actor of
 `config.published` is who asked for the publish, the version's author; details: `draftId`, `version`, `summary`, `objectCount`, `requestedBy`/`requestedAt` and
-`approvedBy`/`approvedAt` when it was approved or scheduled (`ApprovalInfo` keeps the approver until the scheduled time). Objects are type and id, at most
-1,000; the correlation id is the draft's; the reason is the comment, or the reason of the rejection. Documents, and so secrets, are never in a record.
+`approvedBy`/`approvedAt` when it was approved or scheduled (`ApprovalInfo` keeps the approver until the scheduled time). Objects are type and id, all of
+them: a step with more than 1,000 is written as several records of at most 1,000 with the same action, reason and correlation id, whose details say `part` and `parts` (#885);
+the correlation id is the draft's; the reason is the comment, or the reason of the rejection. Documents, and so secrets, are never in a record.
 The publish of a rollback draft (`Draft.Rollback`) also writes `config.rolledBack` (`undoneVersion` or `restoredVersion`). `config.lockBroken` (`heldBy`), `config.imported` (into a
 draft; not a dry run) and `config.exported` have the objects and, for files, `format` (`bundle`, `csv`, `xlsx`) and the number per type; the import of a bundle with files also `filesStored` and `filesReused`. An export writes its record before the data
 leaves: when that fails, there is no export.
@@ -875,7 +876,7 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | CFG-U-101 | U | A conflict while applying rolls back and opens the draft again; the appliers see the whole change set (T3.02f) |
 | CFG-U-103 | U | The audit says who asked for a publish and who approved or rejected it, also when it is published later or comes from a quick edit |
 | CFG-U-104 | U | A committed publish is audited although the caller left and WP_CFG is down |
-| CFG-U-105 | U | Audit records: actor, objects (at most 1,000 and their number), version, requester, approver; never a document |
+| CFG-U-105 | U | Audit records: actor, objects (at most 1,000 in a record, all of them in several) and their number, version, requester, approver; never a document |
 | CFG-I-001 | I | Publish across REG + ALM + IRT in one transaction with real PostgreSQL |
 | CFG-I-002 | I | Crash between commit and CompleteApply → restart loads committed state |
 | CFG-I-003 | I | Concurrent publishes serialised |

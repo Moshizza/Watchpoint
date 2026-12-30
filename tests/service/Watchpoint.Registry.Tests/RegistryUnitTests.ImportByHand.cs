@@ -122,6 +122,35 @@ public sealed partial class RegistryUnitTests
     }
 
     [Fact]
+    public async Task REG_U_115_A_parent_that_moves_during_an_import_takes_no_device_where_the_person_may_not_write()
+    {
+        var connection = ConnectionId.New();
+        var room = await RoomAsync();
+        var writer = new WatchedWriter(_writer);
+        var reconciler = new InventoryReconciler(_reader, writer, _types, _factory, _clock, LoggerFactory.Create(_ => { }).CreateLogger<InventoryReconciler>(), new OnlyAt(room)) { PartSize = 10 };
+        InventoryDevice[] devices = [PartDevice("parent"), .. Enumerable.Range(0, 24).Select(i => PartDevice($"d-{i:00}", "parent"))];
+        await DiscoverAsync(reconciler, connection, devices);
+        writer.Batches.Clear();
+        var request = new ImportRequest([.. devices.Select(d => d.NativeId)], new Dictionary<string, ImportOverrides> { ["parent"] = new(LocationId: room) });
+
+        // Somebody else moves the parent once the first part is in.
+        async Task MoveAsync(LocationId to) => (await _writer.ApplyAsync(new RegistryChangeBatch(
+            [new RegistryChange.UpsertDevice(DevicesByNativeId()["parent"] with { LocationId = to })]), _context, Ct)).IsSuccess.ShouldBeTrue();
+        var user = _context with { Actor = UserId.New() };
+        writer.AfterAsync = number => number == 1 ? MoveAsync(Root.Id) : Task.CompletedTask;
+
+        (await reconciler.ImportAsync(connection, request, user, null, Ct)).Error.Code.Value.ShouldBe("common.forbidden");
+
+        DevicesByNativeId().Values.Where(d => d.NativeId != "parent").ShouldAllBe(d => d.LocationId == room);
+        DevicesByNativeId().Count.ShouldBe(10, "what was written before stays");
+        (await reconciler.CountDiscoveredAsync(connection, Ct)).ShouldBe(new Dictionary<DiscoveredStatus, int> { [DiscoveredStatus.Imported] = 10, [DiscoveredStatus.New] = 15 }, ignoreOrder: true);
+
+        await MoveAsync(room);
+        writer.AfterAsync = null;
+        (await reconciler.ImportAsync(connection, request, user, null, Ct)).Value.ShouldBe(new ImportOutcome(15, null));
+    }
+
+    [Fact]
     public async Task REG_U_114_An_item_taken_off_the_list_during_an_import_holds_up_no_other()
     {
         var connection = ConnectionId.New();
