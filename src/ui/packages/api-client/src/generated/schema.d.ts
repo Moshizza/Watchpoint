@@ -5900,6 +5900,8 @@ export interface components {
             leases: components["schemas"]["LeaseSummaryDto"];
             removed: components["schemas"]["RemovedNodeDto"][];
             pins: components["schemas"]["PinStatus"][];
+            /** Format: date-time */
+            noLogLeaderSince: null | string;
         };
         CodeBody: {
             name: null | string;

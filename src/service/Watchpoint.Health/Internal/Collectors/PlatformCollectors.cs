@@ -271,6 +271,19 @@ internal sealed class FirstNodeCollector(HealthNode self, IClusterHealthSource? 
     }
 }
 
+/// <summary>Whether the event log servers have a leader (HLT §5, CLU §4). From memory and an item of its own: the others ask the log, which may not answer.</summary>
+internal sealed class LogLeaderCollector(HealthNode self, IClusterHealthSource? source) : IHealthCollector
+{
+    public string Name => "LogLeader";
+
+    public string Category => HealthCategories.EventLog;
+
+    public ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct) => ValueTask.FromResult<IReadOnlyList<HealthReading>>(
+        source?.LogLeader is not { } leader ? []
+        : [new($"log.leader.{self.Id:N}", Category, Texts.Item("eventLogLeader", ("node", self.Name)), [], leader.MissingSince is null ? HealthStatus.Ok : HealthStatus.Error,
+            leader.MissingSince is { } since ? Texts.Says("eventLogNoLeader", ("since", since)) : null, "health.eventLog.leader", HealthScope.Node)]);
+}
+
 /// <summary>A node that somebody drained (HLT §5): it says so, and it is an error when no other node does the work.</summary>
 internal sealed class DrainedNodeCollector(HealthNode self, IClusterHealthSource? source) : IHealthCollector
 {

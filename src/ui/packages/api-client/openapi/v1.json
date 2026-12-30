@@ -25428,7 +25428,8 @@
           "members",
           "leases",
           "removed",
-          "pins"
+          "pins",
+          "noLogLeaderSince"
         ],
         "type": "object",
         "properties": {
@@ -25471,6 +25472,13 @@
             "items": {
               "$ref": "#/components/schemas/PinStatus"
             }
+          },
+          "noLogLeaderSince": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },

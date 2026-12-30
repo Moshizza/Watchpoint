@@ -41,7 +41,7 @@ public sealed class HealthModule : IWatchpointModule
         services.AddSingleton<IClockOffsetSource>(sp => new ClockSource(sp.GetService<IClusterClocks>()));
         services.AddSingleton<IClusterHealthSource>(sp => new ClusterSource(
             sp.GetService<IClusterNodesStatus>(), sp.GetService<IEventLogCopies>(), sp.GetService<IFirstNodeStatus>(),
-            sp.GetService<IPlacementStatus>(), sp.GetService<IClusterMembership>(), sp.GetService<IConnectionManager>()));
+            sp.GetService<IPlacementStatus>(), sp.GetService<IClusterMembership>(), sp.GetService<IConnectionManager>(), sp.GetService<IEventLogLeader>()));
         services.AddSingleton<ICalendarHealthSource>(sp => new CalendarSource(sp.GetService<ICalendarFaults>()));
         services.AddSingleton<INotificationHealthSource>(sp => new NotificationSource(sp.GetService<INotificationStatistics>(), sp.GetService<Watchpoint.Notifications.Contracts.Rosters.IRosterStatus>(), sp.GetService<INotificationQuotaStatus>(), sp.GetService<IModemStatus>()));
         services.AddSingleton<IAlarmNotifierHealthSource>(sp => new AlarmNotifierSource(() => sp.GetService<Watchpoint.Alarms.Contracts.IAlarmNotifierStatus>()));
@@ -266,9 +266,11 @@ public sealed class HealthModule : IWatchpointModule
     /// <summary>The servers, the removed nodes and the pins of the cluster.</summary>
     internal sealed class ClusterSource(
         IClusterNodesStatus? cluster, IEventLogCopies? copies = null, IFirstNodeStatus? firstNode = null, IPlacementStatus? placement = null,
-        IClusterMembership? membership = null, IConnectionManager? connections = null) : IClusterHealthSource
+        IClusterMembership? membership = null, IConnectionManager? connections = null, IEventLogLeader? leader = null) : IClusterHealthSource
     {
         public bool IsDrained => placement?.IsDrained == true;
+
+        public LogLeaderSample? LogLeader => leader is null ? null : new LogLeaderSample(leader.MissingSince);
 
         public bool IsDrainedAlone => placement?.IsDrainedAlone == true;
 
