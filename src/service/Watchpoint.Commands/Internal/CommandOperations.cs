@@ -81,8 +81,10 @@ internal sealed record CommandOperationOutcome(IReadOnlyList<CommandOperationRes
 /// <param name="Recorded">Whether records were written now.</param>
 /// <param name="Holder">The command that has the client key already.</param>
 /// <param name="HolderContent">The hash of what that one asked for.</param>
+/// <param name="Known">The command as the owner knows it, when a request was recorded before: the node that asks may not have read it.</param>
 internal sealed record CommandOperationResult(
-    OperationError? Error = null, CommandState State = CommandState.Requested, bool Recorded = false, CommandId? Holder = null, string? HolderContent = null);
+    OperationError? Error = null, CommandState State = CommandState.Requested, bool Recorded = false, CommandId? Holder = null, string? HolderContent = null,
+    Command? Known = null);
 
 /// <summary>Runs the operations on commands on the worker of their partition (spec CMD §6.2, PIP §8.3): it checks the state, not the rights.</summary>
 internal sealed class CommandOperationHandler(CommandProcessor processor, CommandDirectory directory, CommandRecordCodec codec) : IPartitionOperationHandler
@@ -114,7 +116,7 @@ internal sealed class CommandOperationHandler(CommandProcessor processor, Comman
     {
         if (Recorded(operation, command.Id) || processor.Find(emitter.Partition, command.Id) is not null)
         {
-            return new CommandOperationResult(State: StateOf(emitter, command.Id));
+            return new CommandOperationResult(State: StateOf(emitter, command.Id), Known: command.GroupId is null ? directory.Find(command.Id, emitter.Now) : null);
         }
 
         // A node that comes back late asks for a child that was asked for in its place (CMD §10).
@@ -127,7 +129,7 @@ internal sealed class CommandOperationHandler(CommandProcessor processor, Comman
         if (command.ClientCommandId is { } key
             && directory.Reserve(command.Issuer.Identity, key, command.Id, command.RequestedAt, command.ClientContent) is { } holder)
         {
-            return new CommandOperationResult(State: StateOf(emitter, holder.Id), Holder: holder.Id, HolderContent: holder.Content);
+            return new CommandOperationResult(State: StateOf(emitter, holder.Id), Holder: holder.Id, HolderContent: holder.Content, Known: directory.Find(holder.Id, emitter.Now));
         }
 
         // command.requested and the first state record in one batch (CMD §6).

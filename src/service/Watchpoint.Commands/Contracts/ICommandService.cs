@@ -44,7 +44,7 @@ public interface ICommandService
     /// <returns>Success, or the errors of <see cref="ApproveAsync"/>.</returns>
     Task<Result> RejectAsync(CommandId id, UserId approver, string reason, CancellationToken ct, Guid? operation = null);
 
-    /// <summary>Gets an active command, or a finished one for 24 h.</summary>
+    /// <summary>Gets an active command, or a finished one for 24 h (after a restart of the node only from the history, spec CMD §5).</summary>
     /// <param name="id">The command.</param>
     /// <returns>The command, or <c>commands.command.not_found</c>.</returns>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "Name fixed by spec CMD §5.")]
