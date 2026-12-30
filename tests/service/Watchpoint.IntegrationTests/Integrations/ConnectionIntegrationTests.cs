@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using Shouldly;
 using Watchpoint.Model.Documents;
 using Watchpoint.Host.Modules;
@@ -77,6 +78,93 @@ public sealed class ConnectionIntegrationTests(PostgresContainerFixture postgres
         // Changes need a desktop token with the configuration permission (IRT §10, API §5.2–§5.3).
         using var anonymous = new HttpClient { BaseAddress = node.BaseAddress };
         (await anonymous.PostAsync($"api/v1/connections/{id.Value:D}/stop", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task IRT_I_023_A_connection_is_deleted_with_its_devices_or_not_at_all()
+    {
+        await using var node = await ConnectionNode.StartAsync(postgres, "i023", Ct);
+        await Diagnosed(node, async () =>
+        {
+            using var http = node.Http();
+            var id = await CreateSimulatorAsync(node, http);
+            var servers = await Eventually.UntilAsync(() => node.Registry.GetServersOfConnection(id) is { Count: > 0 } s ? s : null, _wait, "servers imported", ct: Ct);
+            await Eventually.UntilAsync(() => node.Connections.GetStatus(id).Inventory is null && Devices(node, servers) > 0, _wait, "devices imported", ct: Ct);
+            var devices = Devices(node, servers);
+
+            // The last write of the deletion fails, after those of the registry.
+            await ExecuteAsync(node, "CREATE FUNCTION public.refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused by the test'; END $$");
+            await ExecuteAsync(node, "CREATE TRIGGER refuse BEFORE DELETE ON wp_integrations.connections FOR EACH ROW EXECUTE FUNCTION public.refuse()");
+            (await http.DeleteAsync($"api/v1/connections/{id.Value:D}?deleteDevices=true", Ct)).StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
+
+            Devices(node, servers).ShouldBe(devices);
+            (await CountAsync(node, "SELECT count(*) FROM wp_registry.devices")).ShouldBe(devices);
+            await Eventually.UntilAsync(() => node.Connections.GetStatus(id).State == ConnectionState.Connected, _wait, "it runs again", ct: Ct);
+
+            // The same deletion again; a registry that went back to what it was takes other writes.
+            await ExecuteAsync(node, "DROP TRIGGER refuse ON wp_integrations.connections");
+            (await http.DeleteAsync($"api/v1/connections/{id.Value:D}?deleteDevices=true", Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+            Devices(node, servers).ShouldBe(0);
+            (await CountAsync(node, "SELECT (SELECT count(*) FROM wp_registry.devices) + (SELECT count(*) FROM wp_registry.servers) + (SELECT count(*) FROM wp_registry.device_links)"
+                + " + (SELECT count(*) FROM wp_integrations.connections)")).ShouldBe(0);
+            node.Registry.Revision.ShouldBe(await CountAsync(node, "SELECT value FROM wp_registry.revision"));
+        });
+    }
+
+    [Fact]
+    public async Task IRT_I_024_Every_reference_between_tables_has_an_index()
+    {
+        await using var node = await ConnectionNode.StartAsync(postgres, "i024", Ct);
+        await using var connection = new NpgsqlConnection(node.Database.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand("""
+            SELECT c.conrelid::regclass || ' ' || c.conname FROM pg_constraint c
+            WHERE c.contype = 'f' AND c.connamespace::regnamespace::text IN ('wp_registry', 'wp_integrations')
+              AND NOT EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = c.conrelid AND i.indpred IS NULL AND i.indkey[0] = c.conkey[1])
+            """, connection);
+        await using var reader = await command.ExecuteReaderAsync(Ct);
+        var missing = new List<string>();
+        while (await reader.ReadAsync(Ct))
+        {
+            missing.Add(reader.GetString(0));
+        }
+
+        missing.ShouldBeEmpty("a delete reads the whole table once for each row it deletes");
+    }
+
+    private static async Task<ConnectionId> CreateSimulatorAsync(ConnectionNode node, HttpClient http)
+    {
+        var created = await http.PostAsJsonAsync("api/v1/connections", new
+        {
+            name = "Simulator",
+            packageId = SimulatorPackage.Id,
+            serverType = "sim.server",
+            settings = new { profile = "office", doors = 4, areas = 1, zonesPerArea = 2, seed = 7 },
+            locationId = node.Root.Value,
+            autoImport = true,
+            startNow = true,
+        }, Ct);
+        created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync(Ct));
+        return ConnectionId.From(Guid.Parse(JsonNode.Parse(await created.Content.ReadAsStringAsync(Ct))!["id"]!.GetValue<string>()));
+    }
+
+    private static int Devices(ConnectionNode node, IReadOnlyList<Server> servers) =>
+        node.Registry.QueryDevices(new DeviceQuery([.. servers.Select(s => s.Id)]), new PageRequest(PageRequest.MaxLimit)).Items.Count;
+
+    private static async Task ExecuteAsync(ConnectionNode node, string sql)
+    {
+        await using var connection = new NpgsqlConnection(node.Database.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(sql, connection);
+        await command.ExecuteNonQueryAsync(Ct);
+    }
+
+    private static async Task<long> CountAsync(ConnectionNode node, string sql)
+    {
+        await using var connection = new NpgsqlConnection(node.Database.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(sql, connection);
+        return (long)(await command.ExecuteScalarAsync(Ct))!;
     }
 
     [Fact]

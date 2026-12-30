@@ -518,8 +518,22 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             return WhenStopped();
         }).ConfigureAwait(false);
         await stopped.ConfigureAwait(false);
+
+        // The stop does not wait for a part of an import that is being written (REG §8), but what it creates has to go too.
+        await _inventoryGate.WaitAsync().ConfigureAwait(false);
+        _inventoryGate.Release();
         await _records.DrainAsync().ConfigureAwait(false);
     }
+
+    /// <summary>The connection was not deleted after all: it is <paramref name="connection"/> again and runs as before.</summary>
+    public Task KeepAsync(Connection connection) => Invoke(() =>
+    {
+        _deleting = false;
+        _connection = connection;
+        _blocked = false;
+        _stopReason = null;
+        Converge();
+    });
 
     /// <summary>The ingest's flooding signal for this connection (fast, thread-safe).</summary>
     public void OnFlooding(bool flooding, int pending) => Post("flooding", () =>

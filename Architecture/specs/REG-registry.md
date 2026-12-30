@@ -521,15 +521,18 @@ published by PIP (§5.5); a log outage or a node stop cannot lose it.
 | `tag_families` | id, name jsonb, exclusive bool, row_version, … | PK id |
 | `tags` | id, key text, name jsonb, family_id uuid null, color text null, row_version, … | PK id; unique key; FK family_id |
 | `servers` | id, type_id text, type_version text, connection_id uuid, parent_id uuid null, native_id text null, name jsonb null, vendor_name text, location_id uuid, attributes jsonb, enabled bool, row_version, … | PK id; unique (connection_id, native_id); FK parent_id, location_id |
-| `devices` | id, type_id, type_version, server_id uuid, parent_id uuid null, native_id text, name jsonb null, vendor_name text, location_id uuid, attributes jsonb, custom_fields jsonb (by definition id), unsupported_caps text[], geometry jsonb null (a GeoJSON point of older versions is read as latitude and longitude), enabled bool, maintenance bool, orphaned bool, row_version, created_at, updated_at | PK id; unique (server_id, native_id); FK server_id, parent_id, location_id; index location_id; index type_id |
+| `devices` | id, type_id, type_version, server_id uuid, parent_id uuid null, native_id text, name jsonb null, vendor_name text, location_id uuid, attributes jsonb, custom_fields jsonb (by definition id), unsupported_caps text[], geometry jsonb null (a GeoJSON point of older versions is read as latitude and longitude), enabled bool, maintenance bool, orphaned bool, row_version, created_at, updated_at | PK id; unique (server_id, native_id); FK server_id, parent_id, location_id; index parent_id (#883); index location_id |
 | `object_tags` | object_kind text, object_id uuid, tag_id uuid | PK (object_kind, object_id, tag_id); index tag_id |
-| `device_links` | id, kind text, from_id uuid, to_id uuid, row_version, … | PK id; unique (kind, from_id, to_id); FK from_id, to_id ON DELETE CASCADE |
+| `device_links` | id, kind text, from_id uuid, to_id uuid, row_version, … | PK id; unique (kind, from_id, to_id); FK from_id, to_id ON DELETE CASCADE; index from_id (#883), index to_id |
 | `custom_fields` | id, target text, key text, label jsonb, kind text, required bool, options jsonb null, default_value jsonb null (unused since T3.12b, dropped one release later), row_version, … | PK id; unique (target, key) |
 | `discovered_items` | connection_id uuid, native_id text, kind text (`device`), server_native_id text, parent_native_id text null, type_id, type_version, vendor_name, vendor_attributes jsonb, status text, first_seen, last_seen | PK (connection_id, native_id) |
 | `revision` | id int (always 1), value bigint | PK id; `value` is a concurrency token; one row inserted by the migration (value 0; created on first use where the migration did not run) |
 | `outbox` | revision bigint, created_at timestamptz, actor uuid null, origin text, change_set uuid null, comment text null, changes jsonb (`[{ "entity", "id", "kind" }]`, the `changes` of the log record), touched jsonb null (everything the batch wrote, for the other nodes, §7.1; T9.02n), sent_at timestamptz null | PK revision; index sent_at. Written in the batch transaction (§6 step 3); `sent_at` set by the pipeline's publisher after the log acknowledged the record (PIP §5.5); sent rows deleted after 24 h (PIP §5.5), unsent rows never |
 
 `connection_id` is a plain uuid (owned by IRT, no cross-schema FK).
+
+Every foreign key has an index that begins with its column (IRT-I-024). Without one, PostgreSQL reads the whole table once for each row that is
+deleted in the table it points to: 50,000 devices did not end within the time limit of the database (#883).
 
 ## 11. API (owned by REG, framework in API spec)
 

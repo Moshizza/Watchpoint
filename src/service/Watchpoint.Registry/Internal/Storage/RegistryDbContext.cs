@@ -100,6 +100,7 @@ internal class RegistryDbContext(DbContextOptions options, StorageContextInfo in
             }
             b.HasIndex(e => new { e.ServerId, e.NativeId }).IsUnique();
             b.HasIndex(e => e.LocationId);
+            b.HasIndex(e => e.ParentId);
 
             // The self-reference the migration declares (fk_devices_devices_parent_id): with it EF inserts a parent device
             // before its children within a batch (an inventory import); without it EF orders the inserts by key. NoAction:
@@ -112,6 +113,7 @@ internal class RegistryDbContext(DbContextOptions options, StorageContextInfo in
             b.ToTable("device_links");
             b.HasKey(e => e.Id);
             b.HasIndex(e => new { e.Kind, e.FromId, e.ToId }).IsUnique();
+            b.HasIndex(e => e.FromId);
             b.HasIndex(e => e.ToId);
         });
 

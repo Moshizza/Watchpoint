@@ -713,8 +713,10 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                 foreach (var dev in serverDevices)
                 {
                     devices.Remove(dev.Id);
-                    links.RemoveAll(l => l.From == dev.Id || l.To == dev.Id);
                 }
+
+                // Once for all of them: a server can have 50,000 devices.
+                links.RemoveAll(l => !devices.ContainsKey(l.From) || !devices.ContainsKey(l.To));
 
                 servers.Remove(dsrv.Id);
                 break;
