@@ -102,6 +102,11 @@ const listeners = new Set<() => void>();
 /** Counts the `types` bundles that arrived after the first drawing, so that texts already on screen are drawn again. */
 let typesVersion = 0;
 const typesRetries = new Map<string, ReturnType<typeof setTimeout>>();
+/**
+ * A request for the `types` bundle is given up after this long (by the app, which sends it): the app starts without these texts,
+ * and they come with a later try.
+ */
+export const textsLimitMs = 10_000;
 const FIRST_RETRY_MS = 2_000;
 const LONGEST_RETRY_MS = 60_000;
 /** A node may get a package after the bundle was read; a missing package text asks again, not more often than this. */
