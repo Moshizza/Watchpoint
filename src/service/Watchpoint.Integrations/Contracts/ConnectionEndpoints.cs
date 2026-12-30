@@ -5,11 +5,13 @@ using System.Xml;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Integration.Abstractions.Features;
 using Watchpoint.Integrations.Internal.Context;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Model.Documents;
@@ -62,7 +64,9 @@ public static class ConnectionEndpoints
         edit.MapPatch("{id:guid}", UpdateAsync).Versioned().Produces<ConnectionDto>().WithName("Connections_UpdateConnection").WithSummary("Update a connection (If-Match)");
         edit.MapDelete("{id:guid}", async (Guid id, bool? deleteDevices, IConnectionManager manager, CancellationToken ct) =>
             Done(await manager.DeleteAsync(ConnectionId.From(id), deleteDevices ?? false, Context(), ct).ConfigureAwait(false), StatusCodes.Status204NoContent))
-            .Produces(StatusCodes.Status204NoContent).WithName("Connections_DeleteConnection").WithSummary("Delete a connection");
+            .Produces(StatusCodes.Status204NoContent).WithName("Connections_DeleteConnection").WithSummary("Delete a connection, with its servers and devices when it has any");
+        group.MapGroup(string.Empty).RequirePermission(EditPermission).MapGet("{id:guid}/deletion", GetDeletionAsync)
+            .Produces<ConnectionDeletionDto>().WithName("Connections_GetConnectionDeletion").WithSummary("What goes with the connection, and what uses it");
         operate.MapPost("{id:guid}/start", async (Guid id, IConnectionManager manager, CancellationToken ct) =>
             Status(manager, id, await manager.StartAsync(ConnectionId.From(id), ct).ConfigureAwait(false))).Produces<ConnectionDto>().WithName("Connections_StartConnection");
         operate.MapPost("{id:guid}/stop", async (Guid id, IConnectionManager manager, CancellationToken ct) =>
@@ -251,6 +255,21 @@ public static class ConnectionEndpoints
 
         var connection = manager.Get(id).Value;
         return EndpointResults.Json(StatusCodes.Status201Created, ConnectionDto.Of(connection, manager.GetStatus(id)), $"/api/v1/connections/{id.Value:D}");
+    }
+
+    private static async Task<IResult> GetDeletionAsync(Guid id, HttpContext http, IConnectionManager manager, IRegistryReader registry,
+        [FromServices] IConnectionUses? uses = null, CancellationToken ct = default)
+    {
+        var connection = ConnectionId.From(id);
+        if (!manager.Get(connection).TryGetValue(out _, out var error))
+        {
+            return EndpointResults.Problem(error);
+        }
+
+        var servers = registry.GetServersOfConnection(connection).Select(s => s.Id).ToList();
+        var devices = servers.Count == 0 ? [] : registry.QueryDevices(new DeviceQuery(Servers: servers), new PageRequest(int.MaxValue)).Items.Select(d => d.Id).ToList();
+        var found = uses is null ? new ConnectionUses(0, []) : await uses.FindAsync(servers, devices, http.CurrentUser().UserId, ct).ConfigureAwait(false);
+        return ApiResults.Ok(new ConnectionDeletionDto(servers.Count, devices.Count, new ConnectionUsesDto(found.Count, found.Shown, found.Count - found.Shown.Count)));
     }
 
     private static async Task<IResult> UpdateAsync(Guid id, HttpRequest request, IConnectionManager manager, CancellationToken ct)

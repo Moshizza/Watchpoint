@@ -195,6 +195,24 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         }
     }
 
+    public async Task<Result<ConnectionContents>> CountOfConnectionAsync(ConnectionId id, DbConnection connection, DbTransaction transaction, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        // Without the gate of this node: the publish that asks may hold it with a batch prepared in the same transaction.
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        db.Database.SetDbConnection(connection, contextOwnsConnection: false);
+        await db.Database.UseTransactionAsync(transaction, ct);
+        if (!(await LockRevisionAsync(db, ct)).TryGetValue(out _, out var busy))
+        {
+            return busy;
+        }
+
+        var servers = db.Servers.AsNoTracking().Where(s => s.ConnectionId == id.Value).Select(s => s.Id);
+        return new ConnectionContents(await servers.CountAsync(ct), await db.Devices.AsNoTracking().CountAsync(d => servers.Contains(d.ServerId), ct));
+    }
+
     /// <summary>
     /// Brings this node to the revision of the database (REG §7.1): what other nodes wrote is read, put in force and told to the listeners. Costs one
     /// small query when nothing changed. Does nothing before the start-up load.

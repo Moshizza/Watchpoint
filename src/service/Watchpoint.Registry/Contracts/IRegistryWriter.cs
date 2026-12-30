@@ -1,3 +1,4 @@
+using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 
 namespace Watchpoint.Registry.Contracts;
@@ -42,7 +43,24 @@ public interface IRegistryTransactionalWriter
     /// <returns>The prepared batch, or the reason it is refused (nothing written).</returns>
     Task<Result<IPreparedRegistryBatch>> PrepareAsync(RegistryChangeBatch batch, ChangeContext context, System.Data.Common.DbConnection connection,
         System.Data.Common.DbTransaction transaction, CancellationToken ct);
+
+    /// <summary>
+    /// Counts what belongs to a connection as <paramref name="transaction"/> sees it, with the changes prepared in it and those of other nodes (REG §6).
+    /// Nobody writes the registry from here to the end of the transaction, so the answer stays true until then.
+    /// </summary>
+    /// <param name="id">The connection.</param>
+    /// <param name="connection">The open connection of the configuration database.</param>
+    /// <param name="transaction">The caller's transaction on it.</param>
+    /// <param name="ct">Cancels the operation.</param>
+    /// <returns>The counts, or <c>registry.write.busy</c>.</returns>
+    Task<Result<ConnectionContents>> CountOfConnectionAsync(ConnectionId id, System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction,
+        CancellationToken ct);
 }
+
+/// <summary>What the registry holds for a connection.</summary>
+/// <param name="Servers">Its servers.</param>
+/// <param name="Devices">The devices of these servers.</param>
+public sealed record ConnectionContents(int Servers, int Devices);
 
 /// <summary>A registry batch written in a caller's transaction, not visible yet.</summary>
 public interface IPreparedRegistryBatch

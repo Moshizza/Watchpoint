@@ -798,6 +798,20 @@ internal sealed class FakeRegistry : IRegistryReader, IRegistryWriter, IRegistry
         return Task.FromResult(Result.Success<IPreparedRegistryBatch>(new PreparedBatch(this, staged, batch)));
     }
 
+    /// <summary>Called when the servers of a connection are counted in the caller's transaction, before that (e.g. another writer).</summary>
+    public Action? OnCount { get; set; }
+
+    public Task<Result<ConnectionContents>> CountOfConnectionAsync(ConnectionId id, System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction,
+        CancellationToken ct)
+    {
+        OnCount?.Invoke();
+        var servers = GetServersOfConnection(id).Select(s => s.Id).ToList();
+        lock (_lock)
+        {
+            return Task.FromResult<Result<ConnectionContents>>(new ConnectionContents(servers.Count, _devices.Count(d => servers.Contains(d.ServerId))));
+        }
+    }
+
     private sealed class PreparedBatch(FakeRegistry owner, FakeRegistry staged, RegistryChangeBatch batch) : IPreparedRegistryBatch
     {
         public IRegistryReader Staged => staged;

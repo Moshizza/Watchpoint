@@ -22,14 +22,20 @@ internal sealed record MessageDto(string Key, IReadOnlyDictionary<string, string
 }
 
 /// <summary>A connection with its status. <c>secrets</c>: the secrets that are set, each as <c>set</c>: never a value, never a secret id. <c>describeInterval</c>: an ISO 8601 duration.</summary>
-internal sealed record ConnectionDto(Guid Id, LocalizedName Name, string PackageId, string PackageVersion, string? UpdateAvailable, bool Upgrading, string ServerType, JsonElement Settings,
+internal sealed record ConnectionDto(Guid Id, LocalizedName Name, string PackageId, string PackageVersion, string? UpdateAvailable, bool Upgrading, bool Deleting, string ServerType, JsonElement Settings,
     IReadOnlyDictionary<string, string> Secrets, Guid LocationId, HostMode HostMode, Guid? HostId, bool Enabled, bool AutoImport, string DescribeInterval,
     DateTimeOffset? ProtocolTraceUntil, long Version, ConnectionStatusDto Status)
 {
     public static ConnectionDto Of(Connection c, ConnectionStatus status) => new(c.Id.Value, c.Name, c.PackageId.Value, c.PackageVersion.ToString(), status.UpdateAvailable?.ToString(),
-        status.Upgrading, c.ServerType, c.Settings, c.Secrets.Keys.Order(StringComparer.Ordinal).ToDictionary(k => k, _ => "set", StringComparer.Ordinal), c.LocationId.Value, c.HostMode,
+        status.Upgrading, status.Deleting, c.ServerType, c.Settings, c.Secrets.Keys.Order(StringComparer.Ordinal).ToDictionary(k => k, _ => "set", StringComparer.Ordinal), c.LocationId.Value, c.HostMode,
         c.HostId?.Value, c.Enabled, c.AutoImport, XmlConvert.ToString(c.DescribeInterval), c.ProtocolTraceUntil, c.Version, ConnectionStatusDto.Of(status));
 }
+
+/// <summary>What a deletion of the connection takes with it, and what names something of that.</summary>
+internal sealed record ConnectionDeletionDto(int Servers, int Devices, ConnectionUsesDto Uses);
+
+/// <summary>What names the servers and devices: all in number, those the caller may see by name, and how many more there are.</summary>
+internal sealed record ConnectionUsesDto(int Count, IReadOnlyList<ConnectionUse> References, int More);
 
 /// <summary>The status of a connection.</summary>
 internal sealed record ConnectionStatusDto(ConnectionState State, MessageDto? Reason, DateTimeOffset Since, int RestartCount, DateTimeOffset? LastConnectedAt, ConnectionCounters Counters,
