@@ -28,6 +28,9 @@ internal interface IPublishStore
     /// <summary>The version a draft became, or <see langword="null"/>.</summary>
     Task<VersionRecord?> OfDraftAsync(DraftId draft, CancellationToken ct);
 
+    /// <summary>Whether a draft became a version.</summary>
+    Task<bool> HasVersionAsync(DraftId draft, CancellationToken ct);
+
     Task<VersionRecord?> GetAsync(long version, CancellationToken ct);
 
     /// <summary>Versions matching <paramref name="query"/>, newest first.</summary>
