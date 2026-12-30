@@ -59,7 +59,7 @@ export function ConfirmDialog({
             }
           }}
           className={cn(
-            'fixed top-1/2 start-1/2 -translate-x-1/2 -translate-y-1/2 z-50',
+            'fixed top-1/2 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 -translate-y-1/2 z-50',
             'w-full max-w-md p-6 rounded-lg bg-wp-surface border border-wp-border shadow-xl',
             'flex flex-col gap-4 text-wp-text focus:outline-hidden',
           )}

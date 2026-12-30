@@ -115,6 +115,16 @@ export interface ConnectionRecord {
   /** The newest active package version the connection could move to (IRT §11). */
   updateAvailable?: string | null;
   upgrading?: boolean;
+  /** It is being deleted, with its servers and devices (IRT §7.1). */
+  deleting?: boolean;
+}
+
+/** What a deletion of the connection takes with it, and what names something of that (`GET …/deletion`). */
+export interface ConnectionDeletion {
+  servers: number;
+  devices: number;
+  /** All in number; those the caller may see by name, and how many more there are. */
+  uses: { count: number; references: { kind: string; id: string; name: string }[]; more: number };
 }
 
 export type UpgradePhase = 'requested' | 'switching' | 'canary' | 'rollingBack' | 'upgraded' | 'rolledBack' | 'refused';
@@ -338,6 +348,8 @@ export function integrationsApi(api: ApiClient) {
     createConnection: (connection: NewConnection) => post<ConnectionRecord>('/api/v1/connections', connection),
     patchConnection: (id: string, patch: ConnectionPatch, version: number) =>
       api.send<ConnectionRecord>('PATCH', connectionPath(id), { body: patch, headers: ifMatch(version) }),
+    connectionDeletion: (id: string) => get<ConnectionDeletion>(`${connectionPath(id)}/deletion`),
+    deleteConnection: (id: string) => api.send<unknown>('DELETE', `${connectionPath(id)}?deleteDevices=true`),
     testConnection: (request: TestRequest) => post<TestResult>('/api/v1/connections/test', request),
     operate: (id: string, action: 'start' | 'stop' | 'restart') =>
       post<ConnectionRecord>(`${connectionPath(id)}/${action}`),

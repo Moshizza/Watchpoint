@@ -1,9 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCulture, useT } from '@watchpoint/i18n';
-import { TabLink } from '@watchpoint/operation';
+import { TabLink, useTabs } from '@watchpoint/operation';
 import { ConfirmDialog } from '@watchpoint/ui';
 import { lazy, Suspense, useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { useParams } from 'react-router';
 import { useNameText } from '../registry/queries.ts';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
 import { buttonClass } from '../shared/Dialog.tsx';
@@ -74,7 +74,7 @@ function Versions(props: { record: PackageRecord; all: readonly PackageRecord[] 
   const [disabling, setDisabling] = useState<PackageRecord | undefined>(undefined);
   const [removing, setRemoving] = useState<PackageRecord | undefined>(undefined);
   const [error, setError] = useState<unknown>(undefined);
-  const navigate = useNavigate();
+  const { navigate } = useTabs();
   const versions = props.all
     .filter((other) => other.id === props.record.id)
     .sort((a, b) => compareVersions(b.version, a.version));
@@ -95,7 +95,7 @@ function Versions(props: { record: PackageRecord; all: readonly PackageRecord[] 
     try {
       await integrations.removePackage(record.id, record.version);
       if (record.version === props.record.version) {
-        await navigate('/config/integrations/packages');
+        navigate('/config/integrations/packages');
       }
     } catch (failure) {
       setError(failure);

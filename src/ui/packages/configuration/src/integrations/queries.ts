@@ -18,6 +18,7 @@ export const integrationKeys = {
     ['integrations', 'schema', id, version, serverType] as const,
   connections: ['integrations', 'connections'] as const,
   connection: (id: string) => ['integrations', 'connections', id] as const,
+  deletion: (id: string) => ['integrations', 'deletion', id] as const,
   events: (id: string, hours: number) => ['integrations', 'connections', id, 'events', hours] as const,
   diagnostics: (id: string) => ['integrations', 'diagnostics', id] as const,
   discovered: (id: string) => ['integrations', 'discovered', id] as const,

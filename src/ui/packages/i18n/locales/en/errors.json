@@ -132,6 +132,7 @@
       "confirmation_required": "{action} changes a device: confirm it first.",
       "isolation_required": "This package must run in an isolated process ({package}).",
       "location_unknown": "The location {locationId} does not exist.",
+      "not_empty": "This connection still has {devices, plural, =0 {servers} one {# device} other {# devices}}. Delete it together with its devices, on its page.",
       "not_found": "Connection {connection} was not found.",
       "not_running": "Connection {connection} is not running ({state}).",
       "not_supported": "The connector does not support this ({feature}).",
@@ -227,7 +228,9 @@
       "conflict": "Other changes were published since you started; resolve the conflicts first.",
       "in_progress": "Another publish is in progress; try again in a moment.",
       "not_supported": "Objects of type {type} cannot be published yet.",
-      "interrupted": "The publish was interrupted because the service stopped. Nothing was changed: publish again.",
+      "interrupted": "The publish was interrupted: the service stopped or the database went away. Nothing was changed: publish again.",
+      "database_lost": "The connection to the database was lost during the publish. Nothing was changed: publish again when the draft is open.",
+      "unconfirmed": "The connection to the database was lost at the very end of the publish. As soon as the database answers again, the draft is either published or open again.",
       "failed": "The publish failed and nothing was changed ({reason})."
     },
     "approval": {

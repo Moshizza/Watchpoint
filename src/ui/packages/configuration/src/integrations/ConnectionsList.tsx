@@ -47,7 +47,9 @@ export function ConnectionsPage() {
               enableSorting: false,
               header: t('config.integrations.upgrades.choose'),
               cell: ({ row }: { row: { original: ConnectionRecord } }) =>
-                row.original.updateAvailable == null || row.original.upgrading === true ? null : (
+                row.original.updateAvailable == null ||
+                row.original.upgrading === true ||
+                row.original.deleting === true ? null : (
                   <input
                     type="checkbox"
                     aria-label={t('config.integrations.upgrades.chooseOne', { name: nameText(row.original.name) })}
@@ -93,19 +95,26 @@ export function ConnectionsPage() {
         accessorFn: (connection) =>
           t(`config.integrations.states.${statusOf(connection, live.get(connection.id)).state}`),
         header: t('config.integrations.status.state'),
-        cell: ({ row }) => (
-          <ConnectionStateMark
-            state={statusOf(row.original, live.get(row.original.id)).state}
-            testId={`state-${row.original.id}`}
-          />
-        ),
+        cell: ({ row }) =>
+          row.original.deleting === true ? (
+            <Mark tone="info" testId={`deleting-${row.original.id}`}>
+              {t('config.integrations.delete.mark')}
+            </Mark>
+          ) : (
+            <ConnectionStateMark
+              state={statusOf(row.original, live.get(row.original.id)).state}
+              testId={`state-${row.original.id}`}
+            />
+          ),
       },
       {
         id: 'reason',
         enableSorting: false,
         header: t('config.integrations.status.reason'),
         cell: ({ row }) =>
-          texts.message(statusOf(row.original, live.get(row.original.id)).reason, row.original.packageId),
+          row.original.deleting === true
+            ? ''
+            : texts.message(statusOf(row.original, live.get(row.original.id)).reason, row.original.packageId),
       },
       {
         id: 'location',

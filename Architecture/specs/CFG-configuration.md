@@ -115,7 +115,8 @@ public sealed record ConfigApplyContext(UserId Actor, ChangeSetId ChangeSet, lon
 `registry.changed` outbox record included, in the publish transaction; `Complete` swaps the snapshot after the commit,
 `Abort` after a rollback; other registry writes wait meanwhile). The documents hold what an operator configures: devices
 and servers are created by their integration, so configuration updates (name, location, tags, enabled, maintenance) and
-deletes them (`type`, `serverId`/`connectionId`, `parentId` are owned by the integration and must not change); sites are
+deletes them (`type`, `serverId`/`connectionId`, `parentId` are owned by the integration and must not change; a connection goes only with all its
+servers, else `irt.connection.not_empty` with their number, IRT §7.1, #894); sites are
 updated; locations, tag families, tags, custom fields and links are created, updated and deleted. Location kinds and link
 kinds use the registry's values (camelCase). The other modules' appliers come with T3.02b (IRT), T3.02b2 (SCH, HIS, RGT groups), T3.02e (IDN) and T3.02c
 (ALM).
@@ -276,7 +277,7 @@ public sealed record DraftEntry(Guid EntryId, ConfigObjectRef Ref, EntryOperatio
 public sealed record Draft(DraftId Id, LocalizedName Name, UserId Owner, IReadOnlyList<UserId> Collaborators,
     DraftStatus Status, IReadOnlyList<DraftEntry> Entries, IReadOnlyList<Problem> Problems,
     DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, DateTimeOffset? PublishAt, ApprovalInfo? Approval, long Version);
-public enum DraftStatus { Open, AwaitingApproval, Scheduled, Publishing, Published, Discarded, Failed }
+public enum DraftStatus { Open, AwaitingApproval, Scheduled, Publishing, Published, Discarded, Failed /* only before #899, §7.1 */ }
 
 public sealed record Problem(ProblemSeverity Severity /* Error | Warning */, string Code, IReadOnlyDictionary<string, object?> Args,
     ConfigObjectRef? Object, string? Path /* JSON pointer in the document */, IReadOnlyList<FixSuggestion> Fixes);
@@ -389,7 +390,7 @@ desktop are refused (`api.client_kind.not_allowed`). Per-node sequence, no resum
 Live topic `drafts` (registered through API `ILiveTopic`): filter `{ "ids": [...] }` (drafts the
 user owns or collaborates on, or awaiting the user's approval); snapshot = draft summary
 `{ id, name, status, entryCount, errors, warnings, version }`; deltas on entry changes,
-validation completion, status changes (publishing, published with version, failed).
+validation completion, status changes (publishing, published with version, open again after a publish that failed).
 
 ### 6.2 Reading live configuration
 
@@ -442,7 +443,7 @@ devices is asked for by a person and follows the same rule; where devices need a
 6. After commit: `CompleteApplyAsync` per module (in-memory swaps), append `config.published`
    to `WP_CFG` `{ version, draftId, changes: [{ type, id, operation, newVersion }], changeCount }`, audit record,
    system event `configuration.published`, draft status `Published`.
-7. Failure in step 4–5 → rollback transaction, draft `Failed` with error, nothing applied.
+7. Failure in step 4–5 → rollback transaction, nothing applied, draft `Open` again with every change and the reason (see *A publish that fails*).
 
 **Step-up** (T8.01): an object type can ask that who publishes an entry confirms it (`RequiresStepUpAsync`), because what it does later happens without
 anybody: an automation that sends critical commands (AUT §5). `POST …/publish` then needs `stepUpToken`, a proof of the caller's session
@@ -454,8 +455,8 @@ A draft already `Publishing` → `config.publish.in_progress`; the change set mu
 version (`common.version.conflict`). Steps 2–3 put the draft back to `Open` (with the new problems). A module that refuses in step 4 with a
 **conflict** (something changed since step 2, T3.02f) does the same: the modules that prepared are aborted, the transaction is rolled back, the draft
 is `Open` with its problems as they are now, and the caller gets the module's error. A module refusing otherwise in
-step 4 (its error code) or an exception → the modules that prepared are aborted (`AbortApplyAsync`), the transaction is
-rolled back, the draft is `Failed` with one problem `config.publish.failed` (arg `reason`), log 1303. In step 6 a failing
+step 4 or an exception → the modules that prepared are aborted (`AbortApplyAsync`), the transaction is
+rolled back and the draft is open again (see *A publish that fails*), log 1303. In step 6 a failing
 `CompleteApplyAsync` is logged (1304) and followed by `ReloadAsync` of the affected objects (1305 if that fails too); the
 `config.published` record and the audit (`IConfigAudit`) never undo a committed version (1306). The system event `configuration.published` comes with AUD. The
 publish lock key is a constant of `wp_config` (`pg_advisory_lock`; the lock of the transaction before #555). `config.published` also carries `nodeId`.
@@ -478,7 +479,33 @@ The publish of a rollback draft (`Draft.Rollback`) also writes `config.rolledBac
 draft; not a dry run) and `config.exported` have the objects and, for files, `format` (`bundle`, `csv`, `xlsx`) and the number per type; the import of a bundle with files also `filesStored` and `filesReused`. An export writes its record before the data
 leaves: when that fails, there is no export.
 
-Metrics: `watchpoint.config.publishes` by `outcome` (`published`, `invalid`, `conflict`, `rejected`, `failed`).
+Metrics: `watchpoint.config.publishes` by `outcome` (`published`, `invalid`, `conflict`, `rejected`, `failed`, `unconfirmed`).
+
+**A publish that fails (#899).** No publish makes a draft `Failed`. When nothing was written, the draft is `Open` with every change, without a time and without an
+approval: an approval counts for the publish it was given for. The caller gets the reason and the draft keeps it as a warning, in place of the reason of an earlier try:
+
+- a module refused → the module's own error (for example `registry.write.busy`);
+- the database went away → `503 config.publish.database_lost`;
+- the caller left → `config.publish.interrupted`; anything else → `config.publish.failed` (arg `reason`).
+
+The hidden draft of a quick edit is `AwaitingApproval` again when it had been approved, else `Discarded` with its secrets. If the draft cannot be opened yet because the database is still away
+(1340), it stays `Publishing` and the recovery below opens it.
+
+A draft that waits for an approval stays `AwaitingApproval` until its publish has taken it (`Publishing`). So when the database goes away or the node stops before that, it is not left open and
+unseen: its approvers still find it and approve it again; the reason is then only in the answer and the log (1344). Two who approve in the same moment are both in the audit trail; it is published once.
+
+The commit is never cancelled. When its **answer is lost** (1338), nobody guesses: the publish takes the publish lock anew on a new connection, which it only gets when the lost
+connection has let go of it, so the commit is over by then, and looks for the version of the draft. There → published, and the publish goes on with step 6. Not there → nothing was written, as
+above. No answer within 10 s (1339) → `503 config.publish.unconfirmed`: the draft stays `Publishing`, neither offered again nor called published, until the recovery finds the version or
+opens the draft. A version that is written is a success, also when the draft cannot be marked as published yet (1341): the recovery makes up for it. The node that published then only ends the
+draft; when another node is faster, it cannot know what was done, and the audit and `config.published` records exist twice, as after a node that stopped.
+
+A **scheduled** publish that fails is told to the person who scheduled it (`IConfigNotices`, notification `config.publish_failed`, NOT §4), once each time; it is not told while the outcome is
+unknown, or when the recovery tries it again. Its time is over only when the publish is decided: when there is no database at that time, the draft stays `Scheduled` and is
+tried again every minute until there is one (SCH, `FireOnce`); the same while the outcome is unknown. If the message cannot be sent (1343), or the site has no Notifications, the draft alone says it.
+
+Drafts that are `Failed` from **before** #899 are settled by the recovery too: a version exists → `Published`; else open again with the old problem as a warning and without the old time (1342).
+A quick edit of a type that needs an approval waits for it again; any other quick edit is `Discarded`.
 
 **Interrupted publishes (T3.02g, #555).** A draft is `Publishing` only while its node holds the publish lock; whoever gets the lock and finds one knows that nobody works on
 it. Every node looks at its start (phase `Runtime`) and then every minute (`PublishRecovery`), without waiting for the lock:
@@ -739,7 +766,7 @@ Errors: `config.draft.not_found`, `config.draft.not_open`, `config.draft.too_lar
 `config.lock.held_by`, `config.lock.not_supported`, `config.import.invalid_bundle`,
 `config.import.unmapped_reference`, `config.import.file_missing`, `config.import.file_changed`, `config.import.file_refused`, `config.import.file_gone`,
 `config.export.file_unavailable`, `config.bundle.too_large` (T6.01c), `config.version.not_found`, `config.licence.quota_exceeded`, `config.secret.invalid`,
-`config.publish.not_supported`, `config.publish.failed`, `config.publish.interrupted` (T3.02g), `config.approval.rejected` (T3.02), `config.lock.not_found`,
+`config.publish.not_supported`, `config.publish.failed`, `config.publish.interrupted` (T3.02g), `config.publish.database_lost`, `config.publish.unconfirmed` (#899), `config.approval.rejected` (T3.02), `config.lock.not_found`,
 `config.import.invalid_table`, `config.secret.required` (T3.03), the fix codes
 `config.fix.remove_field`, `config.fix.set_default`, `config.fix.set_nearest`, and `api.client_kind.not_allowed` (§6.1, API §5.3:
 `ConfigurationClientRule`). Problems also use the `common.value.*` codes of the schema checks. Every code has a text `errors.<code>`
@@ -766,6 +793,13 @@ in en, fr and ar (CFG-U-018).
 | 1335 | Information | Publish of draft {DraftId}, attempt {Attempt}: the same modules were written elsewhere since the check |
 | 1336 | Warning | Could not find out whether another node caused the refusal of a publish |
 | 1337 | Error | Could not settle the interrupted publish of draft {DraftId}; tried again in a minute |
+| 1338 | Warning | The answer to the commit of draft {DraftId} was lost; asking the database whether it is published |
+| 1339 | Error | Whether draft {DraftId} is published could not be found out; tried again every minute |
+| 1340 | Error | Draft {DraftId} was not published and could not be opened again; tried again every minute |
+| 1341 | Error | Draft {DraftId} is published as version {Version}, but its status could not be stored; tried again every minute |
+| 1342 | Information | Draft {DraftId}, whose publish failed before the update, is {Status} again |
+| 1343 | Error | User {UserId} could not be told that the scheduled publish of draft {DraftId} failed |
+| 1344 | Warning | Draft {DraftId} was approved and not published: {Code}. That could not be stored; the draft waits for its approval as before |
 
 On `CompleteApply` failure the module is asked to reload the affected objects from the database
 (self-healing), and a system event is raised.
