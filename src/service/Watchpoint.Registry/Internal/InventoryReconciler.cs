@@ -3,13 +3,13 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Kernel.Ids;
-using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Model.Documents;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Registry.Internal.Storage;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Registry.Internal;
 
@@ -27,6 +27,9 @@ internal sealed class InventoryReconciler(
     /// up the other writes for long.
     /// </summary>
     internal const int DefaultPartSize = RegistryTouched.Max;
+
+    /// <summary>The start of the origin of an import by hand; the connection follows.</summary>
+    internal const string ImportOrigin = "import:";
 
     /// <summary>What was refused with the last report of a connection, and why.</summary>
     private readonly ConcurrentDictionary<ConnectionId, HashSet<(string NativeId, string Code)>> _told = [];
@@ -168,7 +171,15 @@ internal sealed class InventoryReconciler(
         return [.. records.Select(DiscoveredDevices.ToItem)];
     }
 
-    public async Task<Result> ImportAsync(
+    public async Task<IReadOnlyDictionary<DiscoveredStatus, int>> CountDiscoveredAsync(ConnectionId connection, CancellationToken ct = default)
+    {
+        await using var db = await dbContextFactory.CreateDbContextAsync(ct);
+        var counts = await db.DiscoveredItems.AsNoTracking().Where(d => d.ConnectionId == connection.Value).GroupBy(d => d.Status)
+            .Select(g => new { Status = g.Key, Count = g.Count() }).ToListAsync(ct);
+        return counts.ToDictionary(c => Enum.Parse<DiscoveredStatus>(c.Status, ignoreCase: true), c => c.Count);
+    }
+
+    public async Task<Result<ImportOutcome>> ImportAsync(
         ConnectionId connection,
         ImportRequest request,
         ChangeContext ctx,
@@ -176,137 +187,43 @@ internal sealed class InventoryReconciler(
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(ctx);
 
         await using var db = await dbContextFactory.CreateDbContextAsync(ct);
         var records = await db.DiscoveredItems.AsTracking()
             .Where(d => d.ConnectionId == connection.Value && request.NativeIds.Contains(d.NativeId))
-            .ToListAsync(ct);
-
+            .ToDictionaryAsync(d => d.NativeId, StringComparer.Ordinal, ct);
         if (records.Count == 0)
         {
-            return Result.Success();
+            return new ImportOutcome(0, null);
         }
-
-        var servers = reader.QueryServers(new ServerQuery(ConnectionId: connection), new PageRequest(1000)).Items;
-        var serverByNativeId = servers.ToDictionary(s => s.NativeId, StringComparer.Ordinal);
 
         var now = clock.GetUtcNow();
-        var changes = new List<RegistryChange>();
-        var idMap = new Dictionary<string, DeviceId>(StringComparer.Ordinal);
-
-        // Pre-create IDs for all importing devices
-        foreach (var r in records)
+        var chosen = new InventoryReport([], [.. records.Values.Select(r => new InventoryDevice(r.NativeId, r.ServerNativeId, r.ParentNativeId,
+            new TypeRef(TypeId.FromTrusted(r.TypeId), SemVersion.Parse(r.TypeVersion).Value), r.VendorName,
+            JsonSerializer.Deserialize<Dictionary<string, WpValue>>(r.VendorAttributes) ?? [], new HashSet<CapabilityId>(), []))], IsComplete: false);
+        Error? Refuse(RegistryChangeBatch changes) => ctx.Actor is { } person && authorizer?.MayApply(person, changes) == false
+            ? CommonErrors.Forbidden(PermissionCode.FromTrusted(RegistryEndpoints.EditPermission))
+            : null;
+        var byHand = new ImportByHand(request, ctx with { Origin = ImportOrigin + connection.Value }, Refuse, async changes =>
         {
-            idMap[r.NativeId] = DeviceId.New();
-        }
-
-        // Sort records so parents are processed before children (topological ordering)
-        var recordByNativeId = records.ToDictionary(r => r.NativeId, StringComparer.Ordinal);
-        var orderedRecords = new List<DiscoveredItemRecord>();
-        var visited = new HashSet<string>(StringComparer.Ordinal);
-
-        void Visit(DiscoveredItemRecord item)
-        {
-            if (!visited.Add(item.NativeId)) return;
-            if (item.ParentNativeId != null && recordByNativeId.TryGetValue(item.ParentNativeId, out var pItem))
+            // The devices are there: record who brought them before anything else can fail.
+            if (publish is not null && ctx.Actor is { } importer)
             {
-                Visit(pItem);
-            }
-            orderedRecords.Add(item);
-        }
-
-        foreach (var r in records)
-        {
-            Visit(r);
-        }
-
-        foreach (var r in orderedRecords)
-        {
-            if (!serverByNativeId.TryGetValue(r.ServerNativeId, out var server))
-            {
-                continue;
+                await publish.BatchAppliedAsync(new RegistryChangeBatch(changes), importer, ctx.Comment);
             }
 
-            var devId = idMap[r.NativeId];
-            var typeRef = new TypeRef(TypeId.FromTrusted(r.TypeId), SemVersion.Parse(r.TypeVersion).Value);
-            var attrs = JsonSerializer.Deserialize<Dictionary<string, WpValue>>(r.VendorAttributes) ?? new();
+            await ImportedAsync(db, changes.OfType<RegistryChange.UpsertDevice>().Select(c => records[c.Device.NativeId]), now);
+        });
+        var pass = new InventoryPass(reader, writer, typeCatalog, connection, chosen, new ReconcileOptions(AutoImportNew: true, default), new HashSet<string>(), now, PartSize, byHand);
 
-            ImportOverrides? overrides = null;
-            request.Overrides?.TryGetValue(r.NativeId, out overrides);
-
-            DeviceId? parentId = null;
-            if (r.ParentNativeId != null)
-            {
-                if (idMap.TryGetValue(r.ParentNativeId, out var pid))
-                {
-                    parentId = pid;
-                }
-                else
-                {
-                    var existingParent = reader.FindDeviceByNativeId(server.Id, r.ParentNativeId);
-                    if (existingParent.TryGetValue(out var ep, out _))
-                    {
-                        parentId = ep.Id;
-                    }
-                }
-            }
-
-            // Location: overrides > parent's location > request.DefaultLocation > server's location
-            LocationId locationId;
-            if (overrides?.LocationId != null)
-            {
-                locationId = overrides.LocationId.Value;
-            }
-            else if (parentId != null)
-            {
-                var parentDev = reader.GetDevice(parentId.Value);
-                if (parentDev.TryGetValue(out var pd, out _))
-                {
-                    locationId = pd.LocationId;
-                }
-                else
-                {
-                    var createdParent = changes.OfType<RegistryChange.UpsertDevice>().FirstOrDefault(u => u.Device.Id == parentId.Value);
-                    locationId = createdParent != null ? createdParent.Device.LocationId : (request.DefaultLocation ?? server.LocationId);
-                }
-            }
-            else
-            {
-                locationId = request.DefaultLocation ?? server.LocationId;
-            }
-
-            var device = new Device(
-                devId,
-                typeRef,
-                server.Id,
-                parentId,
-                r.NativeId,
-                overrides?.DisplayName,
-                r.VendorName,
-                locationId,
-                overrides?.Tags ?? [],
-                attrs,
-                new Dictionary<CustomFieldId, WpValue>(),
-                new HashSet<CapabilityId>(),
-                null,
-                Enabled: true,
-                Maintenance: false,
-                Orphaned: false,
-                now,
-                Version: 0);
-
-            changes.Add(new RegistryChange.UpsertDevice(device));
-            r.Status = "imported";
-            r.LastSeen = now;
-        }
-
-        // Only now is it known where each device goes.
-        var batch = new RegistryChangeBatch(changes);
+        // All of it before the first part: nobody finds out half way that they may not.
         if (ctx.Actor is { } actor)
         {
-            if (authorizer?.MayApply(actor, batch) == false)
+            var batch = pass.Preview();
+            if (Refuse(batch) is { } forbidden)
             {
-                return CommonErrors.Forbidden(PermissionCode.FromTrusted(RegistryEndpoints.EditPermission));
+                return forbidden;
             }
 
             if (publish is not null && await publish.RefuseBatchAsync(batch, actor, ct) is { } refused)
@@ -315,28 +232,40 @@ internal sealed class InventoryReconciler(
             }
         }
 
-        var applyResult = await writer.ApplyAsync(batch, ctx, ct);
-        if (!applyResult.IsSuccess)
+        var written = await pass.RunAsync(ct);
+        foreach (var refusal in pass.Refusals)
         {
-            return applyResult.Error;
+            RegistryLog.InventoryItemLeftOut(logger, connection.Value, refusal.NativeId, refusal.Name, refusal.Reason.Code.Value, Details(refusal.Reason));
         }
 
-        // The devices are there: record who brought them before anything else can fail.
-        if (publish is not null && ctx.Actor is { } importer && changes.Count > 0)
+        return written.IsSuccess ? new ImportOutcome(pass.Counts.Imported, pass.LeftOut) : written.Error;
+    }
+
+    /// <summary>Marks the items as imported, whoever waits for it: the devices are there.</summary>
+    private static async Task ImportedAsync(RegistryDbContext db, IEnumerable<DiscoveredItemRecord> items, DateTimeOffset now)
+    {
+        foreach (var item in items)
         {
-            await publish.BatchAppliedAsync(batch, importer, ctx.Comment);
+            item.Status = "imported";
+            item.LastSeen = now;
         }
 
-        try
+        while (true)
         {
-            await db.SaveChangesAsync(ct);
+            try
+            {
+                await db.SaveChangesAsync(CancellationToken.None);
+                return;
+            }
+            catch (StorageException ex) when (ex.InnerException is DbUpdateConcurrencyException { Entries.Count: > 0 } conflict)
+            {
+                // A reconciliation took these off the list meanwhile; the others are still on it.
+                foreach (var gone in conflict.Entries)
+                {
+                    gone.State = EntityState.Detached;
+                }
+            }
         }
-        catch (DbUpdateConcurrencyException)
-        {
-            // A reconciliation took an item off the list meanwhile. The devices are there, and the next one sets the status of the others.
-        }
-
-        return Result.Success();
     }
 
     public async Task<Result> SetIgnoredAsync(

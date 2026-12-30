@@ -16,7 +16,7 @@ namespace Watchpoint.Registry.Internal;
 internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWriter, IDisposable
 {
     /// <summary>Maximum number of changes per batch (REG §6); the record byte size is checked against <see cref="IRegistryRecordLimit"/>.</summary>
-    internal const int MaxBatchChanges = 10_000;
+    internal const int MaxBatchChanges = RegistryChangeBatch.MaxChanges;
 
     /// <summary>How long a write waits for the write of another node.</summary>
     internal static readonly TimeSpan LockWait = TimeSpan.FromSeconds(10);
@@ -284,10 +284,11 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
 
     private Task EnsureLoadedAsync(CancellationToken ct) => _store?.LoadAsync(ct) ?? Task.CompletedTask;
 
-    /// <summary>Not for an inventory: it looks for what is refused by trying, and tells it once itself (REG §8).</summary>
+    /// <summary>Not for an inventory or an import from it: they look for what is refused by trying, and tell it once themselves (REG §8).</summary>
     private void LogRefusal(ChangeContext context, string rule, string detail)
     {
-        if (context.Actor is not null || !context.Origin.StartsWith("integration:", StringComparison.Ordinal))
+        if (!context.Origin.StartsWith(InventoryReconciler.ImportOrigin, StringComparison.Ordinal)
+            && (context.Actor is not null || !context.Origin.StartsWith("integration:", StringComparison.Ordinal)))
         {
             RegistryLog.InvariantViolation(_logger, rule, detail);
         }

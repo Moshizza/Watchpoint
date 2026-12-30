@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@watchpoint/api-client';
 import { useCulture, useT } from '@watchpoint/i18n';
 import { DataGrid, type DataGridColumn } from '@watchpoint/ui';
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState, type ComponentProps } from 'react';
 import { Link } from 'react-router';
 import { draftRoute } from '../drafts/DraftBar.tsx';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
@@ -14,6 +14,7 @@ import { buttonClass, primaryButtonClass } from '../shared/Dialog.tsx';
 import { useCodeText } from '../shared/problems.ts';
 import { usePermission } from '../shared/usePermission.ts';
 import { proposedLocation, reviewItems, subtree, type ReviewItem } from './discovery.ts';
+import { LeftOut } from './InventoryStatus.tsx';
 import type { ImportOverride, Inventory, Reconciliation } from './integrationsApi.ts';
 import { Mark } from './parts.tsx';
 import { integrationKeys, useIntegrationsApi } from './queries.ts';
@@ -25,6 +26,8 @@ export interface ImportSummary {
   imported: number;
   /** Names of the devices the server did not import. */
   left: string[];
+  /** What the registry refused, and why. */
+  leftOut: ComponentProps<typeof LeftOut>['leftOut'] | null;
 }
 
 /** Most devices one request puts into a draft (CFG §6.1). */
@@ -96,6 +99,9 @@ export function DiscoveryReview(props: {
   const [picked, setPicked] = useState<readonly string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(undefined);
+  /** The import under way: how many devices, and how many were imported before it (unknown when that could not be read). */
+  const [importing, setImporting] = useState<{ total: number; before: number | undefined } | undefined>(undefined);
+  const progressId = useId();
   const [summary, setSummary] = useState<ImportSummary | undefined>(undefined);
   const [drafted, setDrafted] = useState<DraftSummaryText | undefined>(undefined);
   const [refusedForApproval, setRefusedForApproval] = useState(false);
@@ -105,6 +111,19 @@ export function DiscoveryReview(props: {
   const settings = useQuery({ queryKey: ['config', 'settings'], queryFn: () => drafts.api.settings() });
   // The settings say it beforehand; a refused import says it too, when they changed since.
   const needsApproval = refusedForApproval || settings.data?.approvalRequiredFor.includes('registry.device') === true;
+
+  // Each part of an import is on the list as soon as it is written (REG §8).
+  const counts = useQuery({
+    queryKey: integrationKeys.discoveredCounts(connectionId),
+    queryFn: () => integrations.discoveredCounts(connectionId),
+    enabled: importing?.before !== undefined,
+    refetchInterval: 1_000,
+    gcTime: 0,
+  });
+  const done =
+    importing?.before === undefined || counts.data === undefined
+      ? undefined
+      : Math.min(importing.total, Math.max(0, counts.data.imported - importing.before));
 
   // No rows before the list answers: from the inventory alone, every device would show as registered.
   const items = useMemo(
@@ -262,35 +281,51 @@ export function DiscoveryReview(props: {
       setBusy(false);
     }
   };
+  /** The list as the server has it now, and the summary of what was asked for. */
+  const readBack = async (asked: readonly string[], leftOut: ImportSummary['leftOut']) => {
+    const after = new Map((await integrations.discovered(connectionId)).map((record) => [record.nativeId, record]));
+    const left = asked.filter((id) => {
+      const record = after.get(id);
+      return record !== undefined && record.status !== 'imported';
+    });
+    queryClient.setQueryData(integrationKeys.discovered(connectionId), [...after.values()]);
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['registry', 'devices'] }),
+      queryClient.invalidateQueries({ queryKey: registryKeys.servers }),
+      queryClient.invalidateQueries({ queryKey: integrationKeys.servers(connectionId) }),
+    ]);
+    return {
+      requested: asked.length,
+      imported: asked.length - left.length,
+      left: left.map((id) => devices.get(id)?.name ?? id),
+      leftOut,
+    };
+  };
   const run = async () => {
     setBusy(true);
     setError(undefined);
+    setSummary(undefined);
     setDrafted(undefined);
+    const asked = chosen;
     try {
-      await integrations.importDiscovered(connectionId, request());
-      const after = new Map((await integrations.discovered(connectionId)).map((record) => [record.nativeId, record]));
-      const left = chosen.filter((id) => {
-        const record = after.get(id);
-        return record !== undefined && record.status !== 'imported';
-      });
-      const done: ImportSummary = {
-        requested: chosen.length,
-        imported: chosen.length - left.length,
-        left: left.map((id) => devices.get(id)?.name ?? id),
-      };
+      // Without it the import goes on, only nobody sees how far it is.
+      const before = await integrations.discoveredCounts(connectionId).catch(() => undefined);
+      setImporting({ total: asked.length, before: before?.imported });
+      const result = await integrations.importDiscovered(connectionId, request());
+      const done = await readBack(asked, result.leftOut);
       setSummary(done);
       setSelected(new Set());
-      queryClient.setQueryData(integrationKeys.discovered(connectionId), [...after.values()]);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['registry', 'devices'] }),
-        queryClient.invalidateQueries({ queryKey: registryKeys.servers }),
-        queryClient.invalidateQueries({ queryKey: integrationKeys.servers(connectionId) }),
-      ]);
       props.onImported?.(done);
     } catch (failure) {
       setError(failure);
       setRefusedForApproval(failure instanceof ApiError && failure.code === 'config.approval.required');
+      // What was written before it stays, and is no longer selected: the same click goes on from there.
+      const partly = await readBack(asked, null).catch(() => undefined);
+      if (partly !== undefined && partly.imported > 0) {
+        setSummary({ ...partly, left: [] });
+      }
     } finally {
+      setImporting(undefined);
       setBusy(false);
     }
   };
@@ -386,13 +421,29 @@ export function DiscoveryReview(props: {
           </button>
         </div>
       </fieldset>
+      {importing === undefined ? null : (
+        <div className="flex flex-col gap-1 text-sm" data-testid="import-progress">
+          <span id={progressId}>
+            {t('config.integrations.review.importing', { done: done ?? 0, total: importing.total })}
+          </span>
+          <progress
+            aria-labelledby={progressId}
+            className="w-full"
+            max={importing.total}
+            {...(done === undefined ? {} : { value: done })}
+          />
+        </div>
+      )}
       {error === undefined ? null : <PageError error={error} />}
       {summary === undefined ? null : (
         <div role="status" className="text-sm" data-testid="import-summary">
           <p className="font-medium">
             {t('config.integrations.review.imported', { count: summary.imported, requested: summary.requested })}
           </p>
-          {summary.left.length === 0 ? null : (
+          {error === undefined ? null : <p>{t('config.integrations.review.goOn')}</p>}
+          {summary.leftOut != null ? (
+            <LeftOut leftOut={summary.leftOut} packageId={undefined} testId="import-left-out" />
+          ) : summary.left.length === 0 ? null : (
             <p className="text-wp-state-alarm-fg">
               {t('config.integrations.review.notImported', {
                 names: summary.left.slice(0, 20).join(', '),

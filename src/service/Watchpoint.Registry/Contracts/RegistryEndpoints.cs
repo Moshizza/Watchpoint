@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -69,7 +70,10 @@ public static class RegistryEndpoints
 
         var connections = api.MapGroup("/connections/{id:guid}/discovered").WithTags("Discovered");
         connections.MapGet("/", ListDiscoveredAsync).RequirePermission("config.integrations.view").Produces<PageDto<DiscoveredDto>>().WithName("Discovered_ListDiscovered");
-        connections.MapPost("/import", ImportAsync).RequirePermission(EditPermission).ConfigurationEndpoint().Produces(StatusCodes.Status204NoContent).WithName("Discovered_ImportDiscovered");
+        connections.MapPost("/import", ImportAsync).RequirePermission(EditPermission).ConfigurationEndpoint().Produces<ImportedDto>().WithName("Discovered_ImportDiscovered")
+            .WithSummary("Import discovered devices, in parts: what the registry refuses is left out and told");
+        connections.MapGet("/counts", CountDiscoveredAsync).RequirePermission("config.integrations.view").Produces<DiscoveredCountsDto>().WithName("Discovered_CountDiscovered")
+            .WithSummary("How many discovered devices are new, ignored and imported: how far an import is");
         connections.MapPost("/ignore", IgnoreAsync).RequirePermission(EditPermission).ConfigurationEndpoint().Produces(StatusCodes.Status204NoContent).WithName("Discovered_IgnoreDiscovered");
 
         api.MapPost("/registry/batch", ApplyBatchAsync).WithTags("Registry").RequirePermission(EditPermission).ConfigurationEndpoint().Idempotent()
@@ -454,6 +458,28 @@ public static class RegistryEndpoints
 
     internal sealed record IgnoreBody(IReadOnlyList<string>? NativeIds, bool? Ignored);
 
+    /// <summary>What an import brought in, and what the registry refused.</summary>
+    internal sealed record ImportedDto(int Imported, ImportLeftOutDto? LeftOut);
+
+    /// <summary>How many devices were refused, how many were left out because they are under one of those, and the first refused ones.</summary>
+    internal sealed record ImportLeftOutDto(int Refused, int Dependent, IReadOnlyList<ImportRefusalDto> First);
+
+    /// <summary>A device that the registry refused, and why.</summary>
+    internal sealed record ImportRefusalDto(string NativeId, string Name, ImportReasonDto Reason);
+
+    /// <summary>The key of a text and its arguments.</summary>
+    internal sealed record ImportReasonDto(string Key, IReadOnlyDictionary<string, string?> Args);
+
+    /// <summary>How many discovered devices have each status.</summary>
+    internal sealed record DiscoveredCountsDto(int New, int Ignored, int Imported);
+
+    private static async Task<IResult> CountDiscoveredAsync(Guid id, HttpContext http, [FromServices] IInventoryReconciler reconciler)
+    {
+        var counts = await reconciler.CountDiscoveredAsync(ConnectionId.From(id), http.RequestAborted).ConfigureAwait(false);
+        return ApiResults.Ok(new DiscoveredCountsDto(counts.GetValueOrDefault(DiscoveredStatus.New), counts.GetValueOrDefault(DiscoveredStatus.Ignored),
+            counts.GetValueOrDefault(DiscoveredStatus.Imported)));
+    }
+
     private static async Task<IResult> ImportAsync(Guid id, ImportBody body, HttpContext http, [FromServices] IInventoryReconciler reconciler,
         [FromServices] IRegistryQuickEditRouter? router = null)
     {
@@ -467,7 +493,10 @@ public static class RegistryEndpoints
         var request = new ImportRequest(ids, overrides, body.DefaultLocation is { } d ? LocationId.From(d) : null);
         var imported = await reconciler.ImportAsync(ConnectionId.From(id), request, new ChangeContext(http.CurrentUser().UserId, "api", null, null), router, http.RequestAborted)
             .ConfigureAwait(false);
-        return HttpResults.From(imported);
+        return HttpResults.From(imported, i => ApiResults.Ok(new ImportedDto(i.Imported, i.LeftOut is { } l
+            ? new ImportLeftOutDto(l.Refused, l.Dependent, [.. l.First.Select(r => new ImportRefusalDto(r.NativeId, r.Name, new ImportReasonDto(r.Reason.MessageKey,
+                r.Reason.Args.ToDictionary(a => a.Key, a => Convert.ToString(a.Value, CultureInfo.InvariantCulture), StringComparer.Ordinal))))])
+            : null)));
     }
 
     private static async Task<IResult> IgnoreAsync(Guid id, IgnoreBody body, HttpContext http, [FromServices] IInventoryReconciler reconciler, [FromServices] IRegistryReader registry,

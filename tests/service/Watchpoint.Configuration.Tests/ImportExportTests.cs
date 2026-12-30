@@ -94,6 +94,25 @@ public sealed class ImportExportTests
     }
 
     [Fact]
+    public async Task CFG_U_159_A_file_with_more_changes_than_a_draft_holds_is_refused_when_it_is_checked()
+    {
+        var h = new ConfigHarness(new ConfigurationSettings { MaxDraftEntries = 3 });
+        byte[] Table(int rows) => Encoding.UTF8.GetBytes("id,/key,/name/default\n" + string.Concat(Enumerable.Range(0, rows).Select(i => $",tag-{i},Tag {i}\n")));
+        ConfigBundle Bundle(int objects) => new(h.Time.GetUtcNow(), new BundleSite(Id(1), "Site"), [.. Enumerable.Range(0, objects)
+            .Select(i => new BundleObject(Location, Id(100 + i), 1, Doc(LocationJson($"L{i}"))))]);
+        (await h.ImportExport.ImportTableAsync(Tag, TableFormat.Csv, Table(3), dryRun: true, Alice, _ct)).ShouldBeSuccess().Creates.ShouldBe(3);
+        (await h.ImportExport.ImportAsync(Bundle(3), new ImportRequest(ImportMode.SameSite, DryRun: true), Alice, _ct)).ShouldBeSuccess().Creates.ShouldBe(3);
+
+        foreach (var dryRun in new[] { true, false })
+        {
+            (await h.ImportExport.ImportTableAsync(Tag, TableFormat.Csv, Table(4), dryRun, Alice, _ct)).ShouldFailWith("config.draft.too_large").Args["max"].ShouldBe(3);
+            (await h.ImportExport.ImportAsync(Bundle(4), new ImportRequest(ImportMode.SameSite, dryRun), Alice, _ct)).ShouldFailWith("config.draft.too_large").Args["max"].ShouldBe(3);
+        }
+
+        (await h.Drafts.ListAsync(Alice, mine: true, _ct)).ShouldBeEmpty("no draft is left behind");
+    }
+
+    [Fact]
     public async Task CFG_U_055_A_bundle_exports_everything_under_a_location_with_its_dependencies()
     {
         var h = Fixture();

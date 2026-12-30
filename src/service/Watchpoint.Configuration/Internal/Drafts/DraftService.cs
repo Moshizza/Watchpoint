@@ -23,6 +23,11 @@ internal sealed class DraftService(
     ILockService? locks = null,
     IConfigurationRevisions? revisions = null) : IDraftService
 {
+    /// <summary>Refuses more changes than a draft holds: asked by an import before it does the rest of its work.</summary>
+    /// <param name="count">How many changes there are.</param>
+    /// <returns><c>config.draft.too_large</c>, or <see langword="null"/>.</returns>
+    public Error? TooMany(int count) => count > settings.MaxDraftEntries ? ConfigurationErrors.TooLarge(settings.MaxDraftEntries) : null;
+
     public async Task<Result<Draft>> CreateAsync(LocalizedName name, UserId owner, CancellationToken ct) =>
         await CreateCoreAsync(name, owner, hidden: false, ct).ConfigureAwait(false);
 
@@ -438,6 +443,12 @@ internal sealed class DraftService(
         }
 
         problems.AddRange(await validator.ValidateWholeAsync(view, ct).ConfigureAwait(false));
+
+        // Stored when a draft could hold more: it is told, and stays open until it is small enough to be published.
+        if (TooMany(entries.Count) is { } tooLarge)
+        {
+            problems.Add(new Problem(ProblemSeverity.Error, tooLarge.Code.Value, tooLarge.Args, null, null, []));
+        }
         return DraftValidator.Sort(problems);
     }
 

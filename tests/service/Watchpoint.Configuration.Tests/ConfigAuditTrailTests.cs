@@ -44,7 +44,8 @@ public sealed class ConfigAuditTrailTests
 
         await trail.PublishedAsync(version, approval, null, entries, Ct);
 
-        var record = sink.Records.Single();
+        // One record has the first of them, a second one the rest.
+        var record = sink.Records[0];
         (record.Action.Value, record.Outcome, record.Severity, record.Actor.Id, record.Reason).ShouldBe(("config.published", AuditOutcome.Success, AuditSeverity.Sensitive, alice.Value, "new wing"));
         (record.CorrelationId, record.OccurredAt).ShouldBe((version.Draft.Value, version.PublishedAt));
         record.Objects.Count.ShouldBe(ConfigAuditTrail.MaxObjects);
@@ -56,6 +57,8 @@ public sealed class ConfigAuditTrailTests
         details.GetProperty("approvedBy").GetGuid().ShouldBe(bob.Value);
         details.GetProperty("summary").GetProperty("registry.location:update").GetInt32().ShouldBe(entries.Count);
         details.GetRawText().ShouldNotContain(Hidden);
+        sink.Records.Count.ShouldBe(2);
+        sink.Records.RemoveAt(1);
 
         var draft = new Draft(version.Draft, Watchpoint.Kernel.Text.LocalizedName.Of(Hidden), alice, [], DraftStatus.AwaitingApproval,
             [new DraftEntry(Guid.NewGuid(), Location(1), EntryOperation.Create, null, document.RootElement, _at)], [], _at, _at, null, new ApprovalInfo(alice, _at), 1);
@@ -69,6 +72,42 @@ public sealed class ConfigAuditTrailTests
         steps.ShouldAllBe(s => s.Actor.Id == bob.Value && s.Reason == "why" && s.CorrelationId == draft.Id.Value && s.Objects.Count == 1);
         steps.ShouldAllBe(s => s.Details!.Value.GetProperty("requestedBy").GetGuid() == alice.Value && !s.Details!.Value.GetRawText().Contains(Hidden));
         sink.Records.ShouldAllBe(s => AuditAction.IsValid(s.Action.Value));
+    }
+
+    [Theory]
+    [InlineData(1_000, 1)]
+    [InlineData(10_000, 10)]
+    public async Task CFG_U_163_The_trail_names_every_object_however_many_there_are(int count, int parts)
+    {
+        var sink = new Sink();
+        var trail = new ConfigAuditTrail(sink);
+        UserId alice = UserId.New();
+        var version = new ConfigVersion(7, _at, alice, "all of them", DraftId.New(), new Dictionary<string, int>());
+        List<ConfigObjectRef> objects = [.. Enumerable.Range(1, count).Select(n => Location(n))];
+
+        await trail.PublishedAsync(version, null, new DraftRollback(3, Restore: false),
+            [.. objects.Select(o => new AppliedEntry(o, EntryOperation.Delete, 0, null, null) { ValuesDeleted = 1 })], Ct);
+        await trail.ImportedAsync(version.Draft, alice, "csv", objects, null, Ct);
+        await trail.ExportedAsync(alice, "csv", objects, Ct);
+        await trail.ChangedDirectlyAsync(alice, objects, "works", Ct);
+
+        // The count of each deleted custom field is in the record that names it: all in one would be more than the trail keeps (64 kB).
+        var published = sink.Records.Where(r => r.Action.Value == "config.published").ToList();
+        published.SelectMany(r => r.Details!.Value.GetProperty("customFieldValuesDeleted").EnumerateObject().Select(p => p.Name)).ShouldBe(objects.Select(o => o.Id.ToString("D")));
+        sink.Records.ShouldAllBe(r => r.Details!.Value.GetRawText().Length < 64 * 1024);
+
+        var actions = sink.Records.GroupBy(r => r.Action.Value).ToList();
+        actions.Select(a => a.Key).ShouldBe(["config.published", "config.rolledBack", "config.imported", "config.exported", "config.changedDirectly"]);
+        foreach (var records in actions)
+        {
+            records.Count().ShouldBe(parts);
+            records.ShouldAllBe(r => r.Objects.Count <= ConfigAuditTrail.MaxObjects);
+            records.SelectMany(r => r.Objects).Select(o => o.Id!.Value).ShouldBe(objects.Select(o => o.Id));
+            records.Select(r => (r.Actor.Id, r.Reason, r.CorrelationId)).Distinct().Count().ShouldBe(1);
+            records.ShouldAllBe(r => r.Details!.Value.GetProperty("objectCount").GetInt32() == count);
+            records.Where(r => parts > 1).Select(r => (r.Details!.Value.GetProperty("part").GetInt32(), r.Details!.Value.GetProperty("parts").GetInt32()))
+                .ShouldBe(Enumerable.Range(1, parts).Where(_ => parts > 1).Select(p => (p, parts)));
+        }
     }
 
     [Fact]

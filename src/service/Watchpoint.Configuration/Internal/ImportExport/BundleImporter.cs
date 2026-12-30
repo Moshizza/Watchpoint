@@ -118,6 +118,11 @@ internal sealed class BundleImporter(DraftService drafts, IConfigObjectTypeRegis
                 items.Add(new ImportItem(source, target, ImportAction.Update, conflict));
                 entries.Add(new EntryRequest(target, EntryOperation.Update, current.Version, document));
             }
+
+            if (drafts.TooMany(entries.Count) is { } tooLarge)
+            {
+                return tooLarge;
+            }
         }
 
         DraftId? draftId = null;
