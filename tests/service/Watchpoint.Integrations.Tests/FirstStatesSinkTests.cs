@@ -130,8 +130,9 @@ public sealed class FirstStatesSinkTests
                 h.Clock.Advance(TimeSpan.FromMilliseconds(random.Next(40)));
                 if (random.Next(3) == 0)
                 {
-                    // The sender has its turn, however busy the machine is.
-                    await h.AdvanceUntilAsync(() => ingest.UnderWay > 0 || s.Sink.Buffered == 0, TimeSpan.FromMilliseconds(20), "a batch is under way");
+                    // The sender has its turn, however busy the machine is. What is held until the import is not for it to send.
+                    var held = step <= 2_000 ? s.Sink.HeldTotal : 0;
+                    await h.AdvanceUntilAsync(() => ingest.UnderWay > 0 || s.Sink.Buffered == held, TimeSpan.FromMilliseconds(20), "a batch is under way");
                 }
             }
 
