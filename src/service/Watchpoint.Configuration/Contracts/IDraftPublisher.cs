@@ -188,6 +188,17 @@ public interface IConfigAudit
     ValueTask ChangedDirectlyAsync(UserId actor, IReadOnlyList<ConfigObjectRef> objects, string? comment, CancellationToken ct);
 }
 
+/// <summary>Messages to people about their publishes; the host sends them as notifications.</summary>
+public interface IConfigNotices
+{
+    /// <summary>A scheduled publish did not take place: nothing was changed, and the draft is open again and says why.</summary>
+    /// <param name="draft">The draft, as it was when its time came.</param>
+    /// <param name="who">Who scheduled the publish.</param>
+    /// <param name="ct">Cancels the message.</param>
+    /// <returns>A task.</returns>
+    ValueTask ScheduledPublishFailedAsync(Draft draft, UserId who, CancellationToken ct);
+}
+
 /// <summary>Announces a publish: <c>config.published</c> on <c>WP_CFG</c> (the pipeline's writer in the host).</summary>
 public interface IConfigPublishedSink
 {

@@ -160,6 +160,14 @@
       ],
       "sms": "{{#licence.ending}}The licence ends on {{licence.until | date}}{{/licence.ending}}{{#licence.trialEnding}}The trial ends on {{licence.until | date}}{{/licence.trialEnding}}{{#licence.grace}}Problem with the licence{{/licence.grace}}{{#licence.restricted}}The site is restricted: licence{{/licence.restricted}}"
     },
+    "config.publish_failed": {
+      "subject": "Not published: {{draft.name}}",
+      "lines": [
+        "The scheduled publish of the draft {{draft.name}} did not take place. Nothing was changed.",
+        "The draft is open again with all its changes and says why. Publish it again, or choose a new time, in the desktop client: Configuration → Drafts."
+      ],
+      "sms": "Not published: {{draft.name}}"
+    },
     "system.event": {
       "subject": "[{{event.severity}}] {{event.title}}",
       "lines": [

@@ -160,6 +160,14 @@
       ],
       "sms": "{{#licence.ending}}La licence se termine le {{licence.until | date}}{{/licence.ending}}{{#licence.trialEnding}}L’essai se termine le {{licence.until | date}}{{/licence.trialEnding}}{{#licence.grace}}Problème de licence{{/licence.grace}}{{#licence.restricted}}Le site est restreint : licence{{/licence.restricted}}"
     },
+    "config.publish_failed": {
+      "subject": "Non publié : {{draft.name}}",
+      "lines": [
+        "La publication planifiée du brouillon {{draft.name}} n’a pas eu lieu. Rien n’a été modifié.",
+        "Le brouillon est de nouveau ouvert avec toutes ses modifications et en donne la raison. Publiez-le à nouveau ou choisissez une autre heure dans l’application de bureau : Configuration → Brouillons."
+      ],
+      "sms": "Non publié : {{draft.name}}"
+    },
     "system.event": {
       "subject": "[{{event.severity}}] {{event.title}}",
       "lines": [

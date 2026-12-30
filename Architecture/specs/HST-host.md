@@ -463,7 +463,9 @@ space again**, until the server is restarted. Every acknowledged record is kept,
   - The line on every screen of the node (`system` topic, `eventLogFull` / `eventLogNotWriting`, API §8) when its server cannot write and no other goes on,
     or when a stream took nothing for `Log:AppendTimeout` (PIP §7.3). One full disk of several is said in health only: the others take the records.
   - `log.disk.<node>` in health (HLT §5) is an error whenever the line is there, also when the node's own server is well and the log takes nothing (no
-    majority): why, since when, what is free, how many reports were not recorded. Its event `health.error` waits and is in the journal when the log
+    majority): why, since when, what is free, how many reports were not recorded. A stream can refuse before the guard has looked, or not have been asked again since the
+    server writes on the room of the margin: then too the line and health name the full disk, not a log that "takes nothing although the disk is in order" (#906). With the margin made again,
+    or for a stream that refuses only since then, it is not the disk. Its event `health.error` waits and is in the journal when the log
     writes again, and alarm rules see it then.
   - `eventLog.notRecorded { node, count, from, to }`, once for each outage and node, a minute after the last report that was refused: the reports of devices that the
     log did not take. A source that delivers again (INT S4) may still bring them. Until then the number is in memory only: a node that stops before
