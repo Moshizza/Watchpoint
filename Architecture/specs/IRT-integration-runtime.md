@@ -396,7 +396,7 @@ without the Hosting module — refused with `irt.host.unavailable`; no `hostMode
 - When the answer to the commit is lost, the stored row says whether it was deleted. The secrets are deleted after the commit.
 - Other writes of the registry wait while it writes: 4.4 s for 50,000 devices, on another node at most 10 s (REG §6 step 0). A publish that
   holds the registry and waits for the same connection gives up after 30 s with `registry.write.busy`; its draft is open again.
-- Measured on a real node, 50,092 devices with 10,000 links: 13 s, of which 8 s are the stop of a connector that had just started.
+- Measured on a real node, 50,092 devices with 10,000 links: 4.4 s to 5 s in the database, and before that the stop of the connector (at most 15 s, §7.2).
 - Without `deleteDevices` the servers and devices stay in the registry, and so they do when a connection is deleted by publishing a draft.
 
 ### 7.2 State machine (`ConnectionRuntime`)
