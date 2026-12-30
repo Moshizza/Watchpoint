@@ -390,6 +390,10 @@ Sign-in algorithm (a web client the node does not let in, WEB §7, is refused af
     again by the same `ClientInstanceId`, → 409 `identity.refresh.superseded`, also when its
     successor was used by then: it gives no token and revokes nothing, and the client comes again
     with the new cookie. From another client instance it is a reuse.
+  - The page can read an old `__Host-wp_csrf` for a moment after another tab renewed (WebKit tells a tab late of the new value, also
+    behind the lock of WEB §4, and without the lock two tabs cross): the request then goes with the new token and the old value, and
+    is refused with `identity.csrf.invalid`, which changes nothing. The client reads the cookie again and comes back every 250 ms,
+    five times at most in all; only then, or when the cookie is gone, the refusal counts (#906). The node checks as before.
 
 ```csharp
 public sealed record Session(SessionId Id, UserId UserId, ClientKind ClientKind, string ClientInstanceId,
