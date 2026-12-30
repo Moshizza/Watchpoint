@@ -329,6 +329,10 @@ The returned `IPreparedRegistryBatch` exposes the staged registry (`Staged`, for
 `Abort()` after a rollback forgets the batch. The writer's gate is held from the prepare until one of them, so other
 writes wait for the publish.
 
+**Deletion of a connection (IRT §7.1, #894).** Two more calls work in the caller's transaction. `CountOfConnectionAsync` locks the revision row (step 0) and
+counts the servers and devices of a connection as the transaction sees them, so nobody adds one until it ends; it does not take the writer's gate, which the
+publish that asks may hold. `DeleteDiscoveredAsync` deletes the connection's rows of `discovered_items`, locked by native id as an import by a draft does.
+
 ## 7. Internal design
 
 ### 7.1 Snapshot
@@ -545,7 +549,7 @@ published by PIP (§5.5); a log outage or a node stop cannot lose it.
 | `revision` | id int (always 1), value bigint | PK id; `value` is a concurrency token; one row inserted by the migration (value 0; created on first use where the migration did not run) |
 | `outbox` | revision bigint, created_at timestamptz, actor uuid null, origin text, change_set uuid null, comment text null, changes jsonb (`[{ "entity", "id", "kind" }]`, the `changes` of the log record), touched jsonb null (everything the batch wrote, for the other nodes, §7.1; T9.02n), sent_at timestamptz null | PK revision; index sent_at. Written in the batch transaction (§6 step 3); `sent_at` set by the pipeline's publisher after the log acknowledged the record (PIP §5.5); sent rows deleted after 24 h (PIP §5.5), unsent rows never |
 
-`connection_id` is a plain uuid (owned by IRT, no cross-schema FK).
+`connection_id` is a plain uuid (owned by IRT, no cross-schema FK). The rows of `discovered_items` go with their connection, in the same transaction (§6, #894).
 
 Every foreign key has an index that begins with its column (IRT-I-024). Without one, PostgreSQL reads the whole table once for each row that is
 deleted in the table it points to: 50,000 devices did not end within the time limit of the database (#883).

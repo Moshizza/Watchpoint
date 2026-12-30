@@ -527,6 +527,12 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
         const int maxAttempts = 3;
         for (var attempt = 1; ; attempt++)
         {
+            async Task<Result> DeleteContentsAsync(System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction, CancellationToken ct)
+            {
+                await _registryWriter.DeleteDiscoveredAsync(id, connection, transaction, ct).ConfigureAwait(false);
+                return await (deleteDevices ? DeleteServersAsync(connection, transaction, ct) : RefuseWithServersAsync(id, connection, transaction, ct)).ConfigureAwait(false);
+            }
+
             IPreparedRegistryBatch? prepared = null;
             var changed = false;
             async Task<Result> DeleteServersAsync(System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction, CancellationToken ct)
@@ -550,7 +556,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
             Result result;
             try
             {
-                result = await _repository.DeleteAsync(id, deleteDevices ? DeleteServersAsync : (c, t, ct) => RefuseWithServersAsync(id, c, t, ct), CancellationToken.None).ConfigureAwait(false);
+                result = await _repository.DeleteAsync(id, DeleteContentsAsync, CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception)
             {
@@ -1046,6 +1052,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
                         return empty.Error;
                     }
 
+                    await _registryWriter.DeleteDiscoveredAsync(id, connection, transaction, ct).ConfigureAwait(false);
                     if (!await transactional.DeleteAsync(id, del.ExpectedVersion, connection, transaction, ct).ConfigureAwait(false))
                     {
                         return CommonErrors.VersionConflict(del.ExpectedVersion.ToString(System.Globalization.CultureInfo.InvariantCulture), current.Version.ToString(System.Globalization.CultureInfo.InvariantCulture));

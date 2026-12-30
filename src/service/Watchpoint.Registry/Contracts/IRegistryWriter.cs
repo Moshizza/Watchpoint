@@ -55,6 +55,17 @@ public interface IRegistryTransactionalWriter
     /// <returns>The counts, or <c>registry.write.busy</c>.</returns>
     Task<Result<ConnectionContents>> CountOfConnectionAsync(ConnectionId id, System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction,
         CancellationToken ct);
+
+    /// <summary>
+    /// Deletes the discovered devices of a connection that is deleted in <paramref name="transaction"/> (REG §8): nobody could import or see them any more.
+    /// Called before the registry is locked, as whoever imports them takes them first too.
+    /// </summary>
+    /// <param name="id">The connection.</param>
+    /// <param name="connection">The open connection of the configuration database.</param>
+    /// <param name="transaction">The caller's transaction on it.</param>
+    /// <param name="ct">Cancels the operation.</param>
+    /// <returns>A task.</returns>
+    Task DeleteDiscoveredAsync(ConnectionId id, System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction, CancellationToken ct);
 }
 
 /// <summary>What the registry holds for a connection.</summary>

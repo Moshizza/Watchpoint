@@ -358,6 +358,63 @@ public sealed class ConfigurationIntegrationTests(PostgresContainerFixture postg
     }
 
     [Fact]
+    public async Task CFG_I_040_A_draft_deletes_a_connection_only_with_its_servers_and_devices()
+    {
+        await using var node = await StartAsync("i040", alarms: true);
+        var id = (await node.Connections.CreateAsync(Simulator(node) with { AutoImport = true, StartNow = true }, new ChangeContext(null, "test"), Ct)).Value;
+        await Eventually.UntilAsync(() => node.Connections.GetStatus(id) is { State: ConnectionState.Connected, Inventory: null } && node.Registry.GetServersOfConnection(id).Count > 0, _wait,
+            "devices imported", ct: Ct);
+        var servers = node.Registry.GetServersOfConnection(id).Select(s => s.Id).ToList();
+        var devices = node.Registry.QueryDevices(new DeviceQuery(Servers: servers), new PageRequest(PageRequest.MaxLimit)).Items;
+        devices.ShouldNotBeEmpty();
+        (await node.ScalarAsync<long>("SELECT count(*) FROM wp_registry.discovered_items", Ct)).ShouldBeGreaterThan(0);
+
+        // The rule names one of the devices: the page of the connection says so before.
+        var rule = ForcedRule("it.cfg.uses") with { Scope = new RuleScope { Devices = [devices.First(d => d.Type.Id.Value == "ac.door").Id] } };
+        var draft = await NewDraftAsync(node);
+        draft = await SetAsync(node, draft, AlarmDocuments.RuleType, rule.Id.Value, EntryOperation.Create, AlarmDocuments.Of(rule).Content.GetRawText());
+        await PublishAsync(node, draft);
+        var uses = await node.Services.GetRequiredService<IConnectionUses>().FindAsync(servers, [.. devices.Select(d => d.Id)], _alice, Ct);
+        uses.Count.ShouldBe(1);
+        uses.Shown.ShouldHaveSingleItem().ShouldBe(new ConnectionUse(AlarmDocuments.RuleType, rule.Id.Value, "it.cfg.uses"));
+
+        // The connection alone: the draft says how many devices it has, and is not published.
+        var version = node.Connections.Get(id).Value.Version;
+        draft = await DeleteAsync(await NewDraftAsync(node), IntegrationsDocuments.ConnectionType, id.Value, version);
+        var problem = draft.Problems.Single(p => p.Code == IntegrationErrors.ConnectionNotEmpty);
+        problem.Severity.ShouldBe(ProblemSeverity.Error);
+        problem.Args["servers"].ShouldBe(servers.Count);
+        problem.Args["devices"].ShouldBe(devices.Count);
+        (await node.Services.GetRequiredService<IDraftPublisher>().PublishDraftAsync(draft.Id, draft.Owner, draft.Version, null, null, Ct)).IsSuccess.ShouldBeFalse();
+        node.Connections.Get(id).IsSuccess.ShouldBeTrue();
+
+        // With them, and without the rule: one version takes it all away.
+        draft = await DeleteAsync(draft, AlarmDocuments.RuleType, rule.Id.Value, 1);
+        foreach (var device in devices)
+        {
+            draft = await DeleteAsync(draft, "registry.device", device.Id.Value, node.Registry.GetDevice(device.Id).Value.Version);
+        }
+
+        foreach (var server in servers)
+        {
+            draft = await DeleteAsync(draft, "registry.server", server.Value, node.Registry.GetServer(server).Value.Version);
+        }
+
+        draft.Problems.Where(p => p.Severity == ProblemSeverity.Error).ShouldBeEmpty(string.Join("; ", draft.Problems.Select(p => p.Code + " " + p.Object)));
+        await PublishAsync(node, draft);
+        node.Connections.Get(id).IsSuccess.ShouldBeFalse();
+        (await node.ScalarAsync<long>("SELECT (SELECT count(*) FROM wp_registry.devices) + (SELECT count(*) FROM wp_registry.servers) + (SELECT count(*) FROM wp_registry.discovered_items)"
+            + " + (SELECT count(*) FROM wp_integrations.connections)", Ct)).ShouldBe(0);
+
+        async Task<Draft> DeleteAsync(Draft into, string type, Guid of, long version)
+        {
+            var set = await Drafts(node).SetEntryAsync(into.Id, into.Owner, into.Version, new EntryRequest(new ConfigObjectRef(type, of), EntryOperation.Delete, version, null), Ct);
+            set.IsSuccess.ShouldBeTrue(set.IsSuccess ? null : set.Error.Code.Value);
+            return set.Value.Draft;
+        }
+    }
+
+    [Fact]
     public async Task CFG_I_001_A_refusal_of_the_connection_rolls_back_the_alarm_rule()
     {
         await using var node = await StartAsync("i001almrb", alarms: true);

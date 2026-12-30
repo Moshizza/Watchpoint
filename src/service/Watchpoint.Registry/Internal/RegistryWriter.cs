@@ -219,6 +219,21 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         return new ConnectionContents(await servers.CountAsync(ct), await db.Devices.AsNoTracking().CountAsync(d => servers.Contains(d.ServerId), ct));
     }
 
+    public async Task DeleteDiscoveredAsync(ConnectionId id, DbConnection connection, DbTransaction transaction, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(transaction);
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        db.Database.SetDbConnection(connection, contextOwnsConnection: false);
+        await db.Database.UseTransactionAsync(transaction, ct);
+
+        // Locked in the order of DiscoveredDevices.TakeAsync: two transactions never wait for each other.
+        await db.Database.ExecuteSqlAsync($"""
+            WITH locked AS (SELECT native_id FROM wp_registry.discovered_items WHERE connection_id = {id.Value} ORDER BY native_id FOR UPDATE)
+            DELETE FROM wp_registry.discovered_items d USING locked WHERE d.connection_id = {id.Value} AND d.native_id = locked.native_id
+            """, ct);
+    }
+
     /// <summary>
     /// Brings this node to the revision of the database (REG §7.1): what other nodes wrote is read, put in force and told to the listeners. Costs one
     /// small query when nothing changed. Does nothing before the start-up load.
