@@ -52,7 +52,7 @@ test('probe', async () => {
     const names = new Map<Page, string>();
     const watch = (p: Page, name: string) => {
       names.set(p, name);
-      p.on('console', (m) => log(name, `${m.type()} ${m.text().replace(/^#P (\d+)/, (_, x: string) => `@${Number(x) - t0}`)}`));
+      p.on('console', (m) => m.text().includes('#P') && log(name, `${m.type()} ${m.text().slice(0, 200).replace(/^#P (\d+)/, (_, x: string) => `@${Number(x) - t0}`)}`));
       p.on('pageerror', (e) => log(name, `pageerror ${String(e)}`));
       p.on('requestfailed', (r) => log(name, `failed ${r.url()} ${r.failure()?.errorText}`));
       p.on('framenavigated', (f) => log(name, `nav ${f.url()}`));

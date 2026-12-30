@@ -66,7 +66,7 @@ jobs:
         env:
           E2E_BROWSER: ${{ matrix.browser }}
           ROUNDS: 90
-        run: pnpm --filter @watchpoint/e2e run e2e --project web probe-906
+        run: pnpm --filter @watchpoint/e2e run e2e --project=web probe-906
 
       - name: Upload report
         if: failure()
