@@ -124,6 +124,9 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
     /// <summary>How long after a command to a device was given to the connector its reports are not first states.</summary>
     public static readonly TimeSpan CommandWindow = TimeSpan.FromMinutes(1);
 
+    /// <summary>From how many devices on those whose <see cref="CommandWindow"/> is over are looked for and forgotten.</summary>
+    private const int MinCommandedToClean = 1_000;
+
     /// <summary>First states that take longer than this are logged.</summary>
     public static readonly TimeSpan LongFirstStates = TimeSpan.FromSeconds(10);
 
@@ -168,6 +171,7 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
     // The devices with reports on their way, and those a command was given for, with the time.
     private readonly Dictionary<Guid, Pending> _pending = [];
     private readonly Dictionary<Guid, long> _commanded = [];
+    private int _cleanCommandedAt = MinCommandedToClean;
     private long _firstStatesSince;
     private long _firstStatesSent;
 
@@ -1135,7 +1139,7 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
         // All out first: only those being sent are waited for.
         var waiting = pending.FirstStates.FindAll(e => e.Node is not null);
         pending.FirstStates.RemoveAll(e => e.Node is not null);
-        _firstStates -= waiting.Count;
+        FirstStatesGone(waiting.Count);
         var wake = false;
         foreach (var entry in waiting)
         {
@@ -1146,6 +1150,13 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
         }
 
         return wake;
+    }
+
+    /// <summary>First states were taken, or are none any more: with the last one a flush that asked for them is over. Called with the lock held.</summary>
+    private void FirstStatesGone(int count)
+    {
+        _firstStates -= count;
+        _flushFirstStates &= _firstStates > 0;
     }
 
     /// <summary>Queues a report that is not a first state, behind the first states of its device that are being sent. Called with the lock held.</summary>
@@ -1171,15 +1182,12 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
 
     private bool IsCommanded(Guid device) => _commanded.TryGetValue(device, out var at) && _time.GetElapsedTime(at) < CommandWindow;
 
-    /// <summary>A command for a device was given to the connector, or has its answer: what the device reports now is not a first state.</summary>
-    /// <param name="device">The device.</param>
-    public void OnCommand(DeviceKey device)
+    /// <summary>Commands for devices were given to the connector, or have their answers: what the devices report now is not a first state.</summary>
+    /// <param name="devices">The devices of the commands sent together.</param>
+    public void OnCommand(params IReadOnlyCollection<DeviceKey> devices)
     {
-        if (!_map.Snapshot.Ids.TryGetValue(device, out var id))
-        {
-            return;
-        }
-
+        var ids = _map.Snapshot.Ids;
+        var wake = false;
         lock (_lock)
         {
             if (_closed)
@@ -1187,22 +1195,33 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
                 return;
             }
 
-            if (_commanded.Count >= 1_000 && !_commanded.ContainsKey(id.Value))
+            foreach (var device in devices)
             {
+                if (!ids.TryGetValue(device, out var id))
+                {
+                    continue;
+                }
+
+                _commanded[id.Value] = _time.GetTimestamp();
+                wake |= _pending.TryGetValue(id.Value, out var pending) && Promote(LaneOf(id.Value), pending);
+            }
+
+            if (_commanded.Count >= _cleanCommandedAt)
+            {
+                // Only when they are twice as many as the last cleaning left: with many commands at once it would find nothing each time.
                 foreach (var old in _commanded.Keys.Where(k => !IsCommanded(k)).ToList())
                 {
                     _commanded.Remove(old);
                 }
-            }
 
-            _commanded[id.Value] = _time.GetTimestamp();
-            if (!_pending.TryGetValue(id.Value, out var pending) || !Promote(LaneOf(id.Value), pending))
-            {
-                return;
+                _cleanCommandedAt = Math.Max(MinCommandedToClean, 2 * _commanded.Count);
             }
         }
 
-        _wake.Writer.TryWrite(true);
+        if (wake)
+        {
+            _wake.Writer.TryWrite(true);
+        }
     }
 
     /// <summary>The connector says how its connection is: with each new one the states of the devices come anew.</summary>
@@ -1557,7 +1576,6 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
             flushed = Taken(lane, track);
             if (ReferenceEquals(track, lane.FirstStates) && _firstStates == 0)
             {
-                _flushFirstStates = false;
                 (count, took) = (_firstStatesSent, _time.GetElapsedTime(_firstStatesSince));
             }
 
@@ -1592,7 +1610,7 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
             var pending = _pending[entry.Target];
             if (entry.IsFirstState)
             {
-                _firstStates--;
+                FirstStatesGone(1);
                 _firstStatesSent++;
                 pending.FirstStates.Remove(entry);
                 if (pending.Behind.Count > 0 && pending.FirstStates.Count == 0)

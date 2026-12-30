@@ -686,10 +686,11 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
         var started = _time.GetTimestamp();
         var deadline = commands.Min(c => c.Deadline);
-        resolved.ForEach(c => instance.Services!.Sink.OnCommand(c.Target.Key));
+        List<DeviceKey> devices = [.. resolved.Select(c => c.Target.Key)];
+        instance.Services!.Sink.OnCommand(devices);
         var outcome = await GuardedAsync(instance, commands.Select(c => c.CommandId).ToList(), deadline,
             token => batch.ExecuteBatchAsync(resolved, token).AsTask(), ct).ConfigureAwait(false);
-        resolved.ForEach(c => instance.Services!.Sink.OnCommand(c.Target.Key));
+        instance.Services!.Sink.OnCommand(devices);
         IReadOnlyList<ConnectorCommandResult> all = outcome.Results ?? [.. commands.Select(_ => outcome.Failure!)];
         foreach (var result in all)
         {

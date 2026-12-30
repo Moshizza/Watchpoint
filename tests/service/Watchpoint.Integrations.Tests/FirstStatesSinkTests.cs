@@ -342,6 +342,60 @@ public sealed class FirstStatesSinkTests
         h.Ingest.All.Last(o => o.Device == doors[0].Id).FirstState.ShouldBeTrue();
     }
 
+    [Fact]
+    public async Task IRT_U_179_Commands_to_very_many_devices_do_not_look_at_all_of_them_again_and_again()
+    {
+        await using var h = new ConnectionHarness();
+        var clock = new CountingClock();
+        await using var s = new Setup(h, 20_000, clustered: false, clock: clock);
+        DeviceKey[] all = [.. Enumerable.Range(0, 20_000).Select(s.Key)];
+        var before = clock.Asked;
+        foreach (var device in all[..10_000])
+        {
+            s.Sink.OnCommand(device);
+        }
+
+        (clock.Asked - before).ShouldBeLessThan(50_000, "a few looks at the time for each device");
+
+        // All in one batch, as a command to a whole site is given.
+        before = clock.Asked;
+        s.Sink.OnCommand(all[10_000..]);
+        (clock.Asked - before).ShouldBeLessThan(50_000);
+    }
+
+    [Fact]
+    public async Task IRT_U_180_A_flush_that_was_asked_for_does_not_hurry_later_first_states()
+    {
+        await using var h = new ConnectionHarness();
+        await using var s = new Setup(h, 10, clustered: false);
+        using var sender = new ManualResetEventSlim();
+        h.Ingest.HoldBatch = b =>
+        {
+            sender.Wait(TestTimeouts.Container, Ct);
+            return null;
+        };
+        s.Sink.OnConnection(ConnectorStatus.Connected);
+        s.Sink.ReportEvent(s.Key(0), Forced);
+        await h.AdvanceUntilAsync(() => h.Ingest.Calls == 1, _step, "the sender is busy");
+
+        // A flush asks for the first state, and an event takes it with it before the sender comes to it.
+        s.Sink.ReportProperty(s.Key(1), Position, WpValue.Enum("closed"));
+        var flush = s.Sink.FlushAsync([s.Key(1)], Ct).AsTask();
+        s.Sink.ReportEvent(s.Key(1), Forced);
+        sender.Set();
+        await h.AdvanceUntilAsync(() => flush.IsCompleted && s.Sink.Buffered == 0, _step, "all are there");
+        await flush;
+        h.Ingest.All.ShouldNotContain(o => o.FirstState);
+
+        // The next ones are collected for a moment again.
+        var calls = h.Ingest.Calls;
+        s.Sink.ReportProperty(s.Key(2), Position, WpValue.Enum("closed"));
+        await Task.Delay(TimeSpan.FromMilliseconds(200), TimeProvider.System, Ct);
+        h.Ingest.Calls.ShouldBe(calls, "the clock stands still");
+        await h.AdvanceUntilAsync(() => h.Ingest.Calls > calls, _step, "it is sent");
+        h.Ingest.All[^1].FirstState.ShouldBeTrue();
+    }
+
     private static (string, string) Shape(Observation o) => o.Kind switch
     {
         ObservationKind.Event => ("event", o.Payload!["n"].AsString()),
@@ -366,6 +420,20 @@ public sealed class FirstStatesSinkTests
         return changes;
     }
 
+    /// <summary>The time of the machine, and how often it was asked for.</summary>
+    private sealed class CountingClock : TimeProvider
+    {
+        private long _asked;
+
+        public long Asked => Interlocked.Read(ref _asked);
+
+        public override long GetTimestamp()
+        {
+            Interlocked.Increment(ref _asked);
+            return base.GetTimestamp();
+        }
+    }
+
     /// <summary>A sink with devices d0, d1… of which the first ones are in the map.</summary>
     private sealed class Setup : IAsyncDisposable
     {
@@ -375,11 +443,12 @@ public sealed class FirstStatesSinkTests
         private readonly MappedServer _server;
         private readonly DeviceMap _map;
         private readonly bool _clustered;
+        private readonly TimeProvider _clock;
         private readonly List<ObservationSink> _sinks = [];
 
-        public Setup(ConnectionHarness h, int devices, bool clustered, int? known = null)
+        public Setup(ConnectionHarness h, int devices, bool clustered, int? known = null, TimeProvider? clock = null)
         {
-            (_h, _clustered) = (h, clustered);
+            (_h, _clustered, _clock) = (h, clustered, clock ?? h.Clock);
             var server = h.Registry.AddServer(_connection, "root");
             _devices = [.. Enumerable.Range(0, devices).Select(i => h.Registry.AddDevice(server, "d" + i))];
             _server = DeviceMapSnapshot.Load(h.Registry, _connection).Servers["root"];
@@ -429,7 +498,7 @@ public sealed class FirstStatesSinkTests
 
         private ObservationSink Build(IObservationIngest ingest)
         {
-            _sinks.Add(new ObservationSink(_connection, ingest, _map, Counters, _ => { }, _h.Options.SinkBuffer, _h.Options.UnknownDeviceHold, _h.Clock, _h.Logger,
+            _sinks.Add(new ObservationSink(_connection, ingest, _map, Counters, _ => { }, _h.Options.SinkBuffer, _h.Options.UnknownDeviceHold, _clock, _h.Logger,
                 clustered: _clustered));
             return _sinks[^1];
         }
