@@ -125,17 +125,15 @@ public sealed class ScenarioAndEventLogTests
         var json = JsonSerializer.SerializeToElement(new { mode = "embedded", doors = 1 });
         var context = new TestConnectorContext(json, time);
 
-        var connector = new SimulatorConnector();
-        await connector.InitializeAsync(context, CancellationToken.None);
-        // No StartAsync: the background connect loop runs its own catch-up, which would race with
-        // the explicit CatchUpAsync below and report ev2/ev3 twice. Catch-up needs only InitializeAsync.
-
-        var site = connector.EmbeddedSite!;
+        // Emitted before the connector listens: what it hears itself, the catch-up leaves out (SIM-U-052).
+        var site = new SimulatedSite(new SimulatorSettings(Doors: 1));
         ulong seq1 = site.EmitEvent("door-0001", "ev1", new Dictionary<string, object?>(), time.GetUtcNow());
         ulong seq2 = site.EmitEvent("door-0001", "ev2", new Dictionary<string, object?>(), time.GetUtcNow());
         ulong seq3 = site.EmitEvent("door-0001", "ev3", new Dictionary<string, object?>(), time.GetUtcNow());
 
-        context.Sink.Events.Clear();
+        // No StartAsync: the background connect loop runs its own catch-up.
+        var connector = new SimulatorConnector(site);
+        await connector.InitializeAsync(context, CancellationToken.None);
         await context.Store.SetAsync("cursor", BitConverter.GetBytes(seq1), CancellationToken.None);
 
         await connector.CatchUpAsync(CancellationToken.None);
