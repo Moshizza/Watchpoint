@@ -24,6 +24,9 @@ internal sealed class ConnectionQuota
     private readonly ILogger _logger;
     private readonly CancellationToken _stop;
     private readonly CoalescingBuffer _buffer = new();
+
+    // How many observations of a device or server wait here, until they are routed.
+    private readonly Dictionary<Guid, int> _waiting = [];
     private double _tokens;
     private long _refilled;
     private bool _draining;
@@ -78,6 +81,15 @@ internal sealed class ConnectionQuota
         }
     }
 
+    /// <summary>Whether an observation of the device or server waits for the quota or is being routed after it.</summary>
+    public bool HasWaiting(Guid target)
+    {
+        lock (_gate)
+        {
+            return _waiting.ContainsKey(target);
+        }
+    }
+
     /// <summary>
     /// Takes a token for an observation. Returns <see langword="true"/> when the caller routes it itself; otherwise the
     /// observation waits in the buffer and <paramref name="replaced"/> is the property observation it replaced, if any.
@@ -114,6 +126,10 @@ internal sealed class ConnectionQuota
             if (replaced is not null)
             {
                 _coalesced++;
+            }
+            else
+            {
+                _waiting[item.Target] = _waiting.GetValueOrDefault(item.Target) + 1;
             }
 
             EvaluateFlooding();
@@ -178,6 +194,11 @@ internal sealed class ConnectionQuota
                     await _route(item, _stop).ConfigureAwait(false);
                 }
 
+                lock (_gate)
+                {
+                    chunk.ForEach(i => Routed(i.Target));
+                }
+
                 chunk.Clear();
             }
         }
@@ -240,6 +261,14 @@ internal sealed class ConnectionQuota
                     EndOverQuota();
                 }
             }
+        }
+    }
+
+    private void Routed(Guid target)
+    {
+        if (--_waiting[target] == 0)
+        {
+            _waiting.Remove(target);
         }
     }
 

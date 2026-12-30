@@ -18,12 +18,13 @@ public interface IHeldReportSink
     void ReportAs(Guid id, Action report);
 
     /// <summary>
-    /// Whether reports of the target are still on their way to the event log. After a flush that means, in a cluster, that their
-    /// partition waits for its next owner (PIP §8.1): these are named apart as well.
+    /// Whether reports of the target are still on their way to the event log. After a flush these are first states, which a flush
+    /// does not wait for (IRT §8.3), and in a cluster those whose partition waits for its next owner (PIP §8.1): they are named
+    /// apart as well.
     /// </summary>
     /// <param name="serverNativeId">The server.</param>
     /// <param name="deviceNativeId">The device, or <see langword="null"/> for reports about the server itself.</param>
-    /// <returns><see langword="false"/> on a single node, where a flush waits for all.</returns>
+    /// <returns><see langword="true"/> when at least one is.</returns>
     bool IsOnItsWay(string serverNativeId, string? deviceNativeId);
 
     /// <summary>
