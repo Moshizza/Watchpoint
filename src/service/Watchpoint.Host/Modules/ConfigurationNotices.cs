@@ -10,8 +10,9 @@ using Watchpoint.Notifications.Contracts;
 namespace Watchpoint.Host.Modules;
 
 /// <summary>Tells who scheduled a publish that it did not take place (spec CFG §8), as a notification.</summary>
-/// <remarks>Notifications have object types of their own to publish, so they are asked for when there is something to say.</remarks>
-internal sealed class ConfigurationNotices(IServiceProvider services, IUserDirectory users) : IConfigNotices
+/// <remarks>Notifications have object types of their own to publish, so they are asked for when there is something to say;
+/// a node without them, or without users, says it on the draft alone.</remarks>
+internal sealed class ConfigurationNotices(IServiceProvider services) : IConfigNotices
 {
     public async ValueTask ScheduledPublishFailedAsync(Draft draft, UserId who, CancellationToken ct)
     {
@@ -21,7 +22,7 @@ internal sealed class ConfigurationNotices(IServiceProvider services, IUserDirec
             return;
         }
 
-        var language = users.Get(who).TryGetValue(out var user, out _) ? user.Language : null;
+        var language = services.GetService<IUserDirectory>()?.Get(who).TryGetValue(out var user, out _) == true ? user.Language : null;
         var sent = await notifications.SendAsync(Request(draft, who, language), ct).ConfigureAwait(false);
         if (!sent.IsSuccess)
         {
