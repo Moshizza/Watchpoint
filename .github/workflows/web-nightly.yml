@@ -32,7 +32,7 @@ jobs:
       fail-fast: false
       matrix:
         browser: [webkit]
-        part: [1, 2, 3]
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -65,7 +65,8 @@ jobs:
       - name: Scenarios
         env:
           E2E_BROWSER: ${{ matrix.browser }}
-          ROUNDS: 90
+          ROUNDS: 8
+          NODES: 3
         run: pnpm --filter @watchpoint/e2e run e2e --project=web probe-906
 
       - name: Upload report

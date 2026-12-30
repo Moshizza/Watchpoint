@@ -4,10 +4,13 @@ import { launchWebBrowser, operatorLogin, operatorPassword, grantOperator, ApiDr
 void [grantOperator, ApiDriver, adminLogin, adminPassword];
 
 test('probe', async () => {
-  test.setTimeout(20 * 60_000);
+  test.setTimeout(22 * 60_000);
+  const nodes = Number(process.env['NODES'] ?? 1);
+  let bad = 0;
+  let n = 0;
+  for (let k = 0; k < nodes && bad < 6; k++) {
   const node = await startNode({ seed: 'm2-site.json' });
   const browser = await launchWebBrowser();
-  let bad = 0;
   const rounds = Number(process.env['ROUNDS'] ?? 40);
   for (let round = 0; round < rounds; round++) {
     const context = await browser.newContext({ locale: 'en-US', ignoreHTTPSErrors: true });
@@ -69,6 +72,9 @@ test('probe', async () => {
     await page.goto(node.webUrl);
     await signInOnWeb(page, operatorLogin, operatorPassword);
     await page.locator('[data-status="connected"]').waitFor();
+    for (let again = 0; again < 15 && bad < 6; again++) {
+    lines.length = 0;
+    const from = Date.now();
     const tabs = await Promise.all([1, 2, 3].map(() => context.newPage()));
     tabs.forEach((t, i) => watch(t, `T${i}`));
     log('=', 'all load');
@@ -83,16 +89,21 @@ test('probe', async () => {
         log(names.get(t)!, `NO MENU at ${t.url()} body=${JSON.stringify((await t.evaluate(() => document.body.innerText).catch((e) => String(e))).slice(0, 400))} root=${await t.evaluate(() => document.getElementById('root')?.childElementCount ?? -1).catch(() => -2)}`);
       }
     }
-    const took = Date.now() - t0;
-    console.log(`ROUND ${round} ${failed ? 'BAD' : 'ok'} ${took}`);
-    if (failed || round === 0) {
-      console.log(lines.map((l) => `  R${round} ${l}`).join('\n'));
+    const took = Date.now() - from;
+    n++;
+    console.log(`ROUND ${n} ${failed ? 'BAD' : 'ok'} ${took}`);
+    if (failed || n === 1) {
+      console.log(lines.map((l) => `  R${n} ${l}`).join('\n'));
     }
-    if (failed && ++bad >= 6) break;
+    if (failed) bad++;
+    await Promise.all(tabs.map((t) => t.close()));
+    if (failed) break;
+    }
     await context.close();
   }
   console.log(`BAD ${bad}`);
   console.log((await node.unexpectedErrors()).join('\n'));
   await browser.close();
   await node.dispose();
+  }
 });
