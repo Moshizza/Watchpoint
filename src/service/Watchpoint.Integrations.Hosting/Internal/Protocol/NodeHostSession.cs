@@ -55,7 +55,7 @@ internal sealed class NodeHostSession
         _time = time;
         _logger = logger;
         _lastStatus = time.GetTimestamp();
-        _settled = new SettledReports(settled => Send(new NodeToHost { Settled = settled }), send => _ = Task.Run(send, CancellationToken.None));
+        _settled = new SettledReports(settled => Send(new NodeToHost { Settled = settled }), send => _ = SendSoonAsync(send));
     }
 
     public string HostId { get; }
@@ -448,6 +448,13 @@ internal sealed class NodeHostSession
                 }
             }
         }
+    }
+
+    /// <summary>After a moment: the reports of a batch are settled one device after the other.</summary>
+    private async Task SendSoonAsync(Action send)
+    {
+        await Task.Delay(SettledReports.Collect, _time).ConfigureAwait(false);
+        send();
     }
 
     /// <summary>Tells the host once held items of a batch are settled; never when their connection stopped first (they are lost here).</summary>

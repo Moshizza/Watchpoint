@@ -9,9 +9,12 @@ namespace Watchpoint.Integrations.Hosting.Internal.Protocol;
 /// which it sent nothing (#884).
 /// </summary>
 /// <param name="send">Sends a message to the host.</param>
-/// <param name="run">Runs the sending on another thread.</param>
+/// <param name="run">Runs the sending a moment later (<see cref="Collect"/>), on another thread.</param>
 internal sealed class SettledReports(Action<ObservationSettled> send, Action<Action> run)
 {
+    /// <summary>How long is collected before a message is sent.</summary>
+    public static readonly TimeSpan Collect = TimeSpan.FromMilliseconds(20);
+
     private readonly ConcurrentQueue<(ulong Batch, IReadOnlyList<uint> Items)> _settled = new();
     private int _sending;
 
