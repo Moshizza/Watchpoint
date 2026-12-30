@@ -184,6 +184,7 @@ outside Development.
 - Pool statistics are not exposed by Npgsql's API: pool usage comes from Npgsql's own meter
   (`Npgsql`, `db.client.connections.usage`), exported with the node's metrics.
 - Minimum server version: 16. Lower → `storage.provider.unsupported_version`.
+- EF Core 10.0.16 or newer: several parts of a node can be the first to use a context at the same moment, and older versions could fail then (#891).
 - EF Core: `UseNpgsql(dataSource, o => o.MigrationsHistoryTable("__ef_migrations", schema))`,
   `UseSnakeCaseNamingConvention()` (EFCore.NamingConventions, Apache-2), no lazy loading,
   `QueryTrackingBehavior.NoTracking` by default. An entity that is loaded and then edited in place
