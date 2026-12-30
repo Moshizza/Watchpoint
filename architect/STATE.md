@@ -14,8 +14,8 @@ Newer facts win over this file: look at the open pull requests, the issues and t
 
 - **Since 29 December, 18:00 UTC:** the owner wants at most three chats at a time on the architect's own account, one task per chat; a chat is closed after its last merge and a new one is started for the next
   task. They are called `claude-moshi1`, `claude-moshi2`, `claude-moshi3` (the names are used again), report with `send_message` and keep no status file. The ezza chats wait for their limit; the owner says when.
-  Running: moshi1 #885 (#898, approved, waits for its last run), moshi2 #884 (first states get a queue of their own), moshi3 #899 then #901 (publish). Merged: #878, #872, #838, #883 (#892), #886 (#895, #896).
-  Next: #894 with #893 (deleting connections), #890 (after #884), #900 with #891 and the unstable tests, #888, then the list below. Left open by #886 on purpose: a cluster of three that lost one for good keeps two servers that need each other (CLU §4.5); whole nodes with a witness, four nodes and a new first node after a loss were never tried.
+  Running: moshi1 #893 then #894 (deleting connections), moshi2 #884 (#897, approved, last points), moshi3 #899 then #901 (publish). Merged: #878, #872, #838, #883 (#892), #885 (#898), #886 (#895, #896).
+  Next: #890 (after #884), #900 with #891 and the unstable tests, #888, then the list below. Left open by #886 on purpose: a cluster of three that lost one for good keeps two servers that need each other (CLU §4.5); whole nodes with a witness, four nodes and a new first node after a loss were never tried.
 - Three chats use up the 5-hour limit of the account in about two hours. After its reset the chats do not go on by themselves: send each a message.
 
 - Decided on 29 December: the test on real machines comes only at the end, no early trial (owner). A fresh chat that did not build it reviews each big block when it is finished (architect); #639 stays.
@@ -71,7 +71,7 @@ A job that was cancelled or hangs: `gh api -X POST repos/Moshizza/Watchpoint/act
 Operators need the grants `alarms.*` (T3.18b) · mapped directory rights follow the mapping at the next sign-in · calendars without a zone of their own ran in UTC until T1.26 · disabled administrators can give no
 rights · screens lock after 15 minutes, a wall display needs "never" (T1.23b) · HSTS only when switched on · Safari needs an https address · phones have live video only · report numbers can include late hours
 (T5.01e) · a flooding fault is cleared 2 s later (T2.03e) · conditions changed in T2.08d–g · Liberation fonts (GPL) are left out of the PDF reader · #589, #593, #732 · new right `automations.showOnScreens` (T8.02b) ·
-the file `disk-margin` must stay and does not belong in backups (#868) · FFmpeg: LGPL text and offer of the source (T11.03) · the patent question of OpenH264 (ADR-004) is open.
+the file `disk-margin` must stay and does not belong in backups (#868) · FFmpeg: LGPL text and offer of the source (T11.03) · a draft holds 10,000 changes at most (#885) · with two servers only the first has the event log (#886) · `FlushAsync(ct)` of a connector does not wait for first states (#884) · the patent question of OpenH264 (ADR-004) is open.
 
 New agents: `architect/NEW-AGENT.md` has the tools, their peculiarities and the text to start a chat with.
 

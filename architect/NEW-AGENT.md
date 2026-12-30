@@ -21,6 +21,11 @@ Which model and effort, and how many chats, is agreed with the owner and never w
 | `gh` | REST only (`gh api`), GraphQL is not there. Mark ready: `gh api -X POST repos/Moshizza/Watchpoint/pulls/<PR>/ccr/ready_for_review` |
 | Reports of a red job | the archives cannot be downloaded here; read the log: `gh api repos/Moshizza/Watchpoint/actions/jobs/<job>/logs` |
 | Full disk tests (HST-I-014…016) | need the right to mount (root) |
+| Pages without Electron | the same bundle at `/app/desktop/` in Chromium, with `shellBridge` of `tests/ui/contract/support.ts` |
+| A new GET | goes in two lists: `_rules` in RegistryScopeTests (reads of the registry) and `pathValues` in `tests/ui/contract/api.contract.ts` (only the whole CI run looks at it) |
+| Large systems | the simulator takes 20,000 inputs at most: add outputs and areas. A session that asks the API more than 50 times a second gets 429 |
+| Push | `git push -u origin <branch>`, and look that it arrived. Mark a pull request ready only when the run of the push is visible, else the draft run cancels the full one |
+| xunit | `-class` and `-namespace` together are AND; a run that matches nothing prints "Total: 0" without an error |
 
 Built-in skills that can help: `/code-review` and `/security-review` on the own change before `review`, `/run` to look at a page. No subagents: they cost too much.
 
