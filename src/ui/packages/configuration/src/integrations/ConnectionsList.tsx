@@ -95,19 +95,26 @@ export function ConnectionsPage() {
         accessorFn: (connection) =>
           t(`config.integrations.states.${statusOf(connection, live.get(connection.id)).state}`),
         header: t('config.integrations.status.state'),
-        cell: ({ row }) => (
-          <ConnectionStateMark
-            state={statusOf(row.original, live.get(row.original.id)).state}
-            testId={`state-${row.original.id}`}
-          />
-        ),
+        cell: ({ row }) =>
+          row.original.deleting === true ? (
+            <Mark tone="info" testId={`deleting-${row.original.id}`}>
+              {t('config.integrations.delete.mark')}
+            </Mark>
+          ) : (
+            <ConnectionStateMark
+              state={statusOf(row.original, live.get(row.original.id)).state}
+              testId={`state-${row.original.id}`}
+            />
+          ),
       },
       {
         id: 'reason',
         enableSorting: false,
         header: t('config.integrations.status.reason'),
         cell: ({ row }) =>
-          texts.message(statusOf(row.original, live.get(row.original.id)).reason, row.original.packageId),
+          row.original.deleting === true
+            ? ''
+            : texts.message(statusOf(row.original, live.get(row.original.id)).reason, row.original.packageId),
       },
       {
         id: 'location',
@@ -124,11 +131,7 @@ export function ConnectionsPage() {
               name: texts.packageName(row.original.packageId),
               version: row.original.packageVersion,
             })}
-            {row.original.deleting === true ? (
-              <Mark tone="info" testId={`deleting-${row.original.id}`}>
-                {t('config.integrations.delete.mark')}
-              </Mark>
-            ) : row.original.upgrading === true ? (
+            {row.original.upgrading === true ? (
               <Mark tone="info" testId={`upgrading-${row.original.id}`}>
                 {t('config.integrations.upgrades.upgrading')}
               </Mark>

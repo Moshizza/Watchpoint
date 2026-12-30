@@ -75,3 +75,35 @@ test('X-UIF-CFG-C-001 a draft is created, a device edited in it, compared and pu
   expect(failures).toEqual([]);
   await page.close();
 });
+
+test('X-UIF-IRT-C-001 a connection is deleted on its page with its devices, in Arabic and with little room', async () => {
+  const admin = await ApiDriver.signIn(adminLogin, adminPassword);
+  const { id } = await admin.connection('Simulator');
+  await expect.poll(async () => (await admin.devices()).length, { timeout: 30_000 }).toBeGreaterThan(0);
+
+  const page = await openDesktopUi(browser, node.url);
+  page.setDefaultTimeout(10_000);
+  await page.getByRole('radio', { name: 'Configuration' }).click();
+  await page.getByTestId('config-navigator').getByRole('link', { name: 'Integrations', exact: true }).click();
+  await page.getByRole('link', { name: 'Simulator' }).first().click();
+  await page.getByRole('button', { name: 'User menu' }).click();
+  await page.getByRole('menu').getByRole('combobox').first().selectOption('ar');
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  await page.locator('button[aria-haspopup=menu][aria-expanded=true]').click();
+
+  await page.getByRole('button', { name: 'حذف', exact: true }).click();
+  const dialog = page.getByTestId('confirm-dialog');
+  await expect(dialog.getByTestId('deletion-devices')).toContainText(/\d+/);
+  await page.setViewportSize({ width: 700, height: 800 });
+  const box = await dialog.boundingBox();
+  expect(Math.abs((box?.x ?? 0) + (box?.width ?? 0) / 2 - 350), 'the dialog is in the middle').toBeLessThan(2);
+
+  await dialog.getByRole('checkbox').check();
+  await dialog.getByTestId('dialog-confirm').click();
+  // It leads back to the list, and nothing is left.
+  await expect(page.getByRole('heading', { name: 'الاتصالات' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('link', { name: 'Simulator' })).toHaveCount(0);
+  expect((await admin.connections()).map((connection) => connection.id)).not.toContain(id);
+  expect(await admin.devices()).toEqual([]);
+  await page.close();
+});

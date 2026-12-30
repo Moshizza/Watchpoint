@@ -134,6 +134,16 @@ describe('deleting a connection', () => {
     }
   });
 
+  it('UIF-U-234 the list marks a connection that is being deleted', async () => {
+    await renderIntegrations({
+      initialEntries: ['/config/integrations'],
+      connections: [{ ...connection(), deleting: true }],
+    });
+    const mark = await screen.findByTestId('deleting-c1');
+    expect(mark.textContent).toBe('being deleted');
+    expect(screen.queryByTestId('state-c1')).toBeNull();
+  });
+
   it('UIF-U-233 who may not edit integrations sees no delete button', async () => {
     await open({ permissions: integrationPermissions.filter((p) => p !== 'config.integrations.edit') });
     await screen.findByRole('button', { name: 'Restart' });
