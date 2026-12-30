@@ -309,13 +309,19 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
                 await UntilReadAsync(connected, ct).ConfigureAwait(false);
                 await _trace.DisconnectAsync(connected, ct.IsCancellationRequested ? bounded.Token : ct).ConfigureAwait(false);
             }
-            catch (MQTTnet.Exceptions.MqttCommunicationException)
+            catch (Exception ex) when (LinkIsGone(ex))
             {
                 // The broker dropped the socket between the IsConnected check and the DISCONNECT packet (broken
                 // pipe): the session is already gone, which is what stopping wants (INT-C-007).
             }
         }
     }
+
+    /// <summary>
+    /// The link broke, or the library closes it: it does so when the answer to a subscription comes that the stop has cancelled.
+    /// </summary>
+    private static bool LinkIsGone(Exception ex) =>
+        ex is MQTTnet.Exceptions.MqttCommunicationException or MQTTnet.Exceptions.MqttProtocolViolationException;
 
     /// <summary>
     /// Waits a moment until the broker has read the acknowledgements: it reads a link in order, so its answer to a ping comes after
@@ -329,7 +335,7 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
         {
             await client.PingAsync(patience.Token).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is OperationCanceledException or MQTTnet.Exceptions.MqttCommunicationException)
+        catch (Exception ex) when (ex is OperationCanceledException || LinkIsGone(ex))
         {
             // No answer: the stop goes on, and the broker may send the messages again.
         }

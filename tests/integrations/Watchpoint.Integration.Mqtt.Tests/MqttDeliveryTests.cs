@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using MQTTnet;
+using MQTTnet.Packets;
 using MQTTnet.Protocol;
 using MQTTnet.Server;
 using Shouldly;
@@ -105,6 +106,41 @@ public sealed class MqttDeliveryTests
             await Eventually.UntilAsync(() => context.Sink.Events.Count == 2, because: "the second came", ct: Ct);
             await next.StopAsync(Ct);
             context.Sink.Events.Select(e => e.Device.NativeId).ShouldBe(["s1", "s2"]);
+        }
+
+        await server.StopAsync();
+    }
+
+    [Fact]
+    public async Task MQTT_U_042_A_stop_while_the_subscription_is_not_answered_yet_ends_quietly()
+    {
+        var port = TestPorts.Free();
+        using var server = Server(port);
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        server.InterceptingOutboundPacketAsync += e =>
+        {
+            if (e.Packet is not MqttSubAckPacket)
+            {
+                return Task.CompletedTask;
+            }
+
+            asked.TrySetResult();
+            return answer.Task;
+        };
+        await server.StartAsync();
+        var (connector, context) = await ConnectorAsync(port);
+        using (context)
+        await using (connector)
+        {
+            await connector.StartAsync(Ct);
+            await asked.Task.WaitAsync(Ct);
+
+            // Nobody waits for the answer any more when it comes, and the stop asks the broker something else.
+            var stopping = connector.StopAsync(Ct).AsTask();
+            await Task.Delay(TimeSpan.FromMilliseconds(100), TimeProvider.System, Ct);
+            answer.SetResult();
+            await stopping;
         }
 
         await server.StopAsync();
