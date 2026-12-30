@@ -1689,7 +1689,7 @@ export interface paths {
         get: operations["Connections_GetConnection"];
         put?: never;
         post?: never;
-        /** Delete a connection */
+        /** Delete a connection, with its servers and devices when it has any */
         delete: operations["Connections_DeleteConnection"];
         options?: never;
         head?: never;
@@ -1877,6 +1877,23 @@ export interface paths {
         put?: never;
         /** Run a diagnostic action of the running connector */
         post: operations["Connections_RunDiagnosticAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connections/{id}/deletion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What goes with the connection, and what uses it */
+        get: operations["Connections_GetConnectionDeletion"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6111,6 +6128,13 @@ export interface components {
             /** Format: int64 */
             sourceTimesBack: number;
         };
+        ConnectionDeletionDto: {
+            /** Format: int32 */
+            servers: number;
+            /** Format: int32 */
+            devices: number;
+            uses: components["schemas"]["ConnectionUsesDto"];
+        };
         ConnectionDto: {
             /** Format: uuid */
             id: string;
@@ -6119,6 +6143,7 @@ export interface components {
             packageVersion: string;
             updateAvailable: null | string;
             upgrading: boolean;
+            deleting: boolean;
             serverType: string;
             settings: components["schemas"]["JsonElement"];
             secrets: {
@@ -6183,6 +6208,19 @@ export interface components {
             instanceAbandoned: boolean;
             /** Format: date-time */
             eventsMissingSince: null | string;
+        };
+        ConnectionUse: {
+            kind: string;
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        ConnectionUsesDto: {
+            /** Format: int32 */
+            count: number;
+            references: components["schemas"]["ConnectionUse"][];
+            /** Format: int32 */
+            more: number;
         };
         /**
          * @description Connectivity of a device or server (shared by MOD, PIP, STA and the integration contract).
@@ -18982,6 +19020,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DiagnosticAnswerDto"];
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    Connections_GetConnectionDeletion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionDeletionDto"];
                 };
             };
             /** @description Problem details (RFC 9457) */

@@ -16,6 +16,7 @@ using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Testing;
 using Watchpoint.IntegrationTests.Integrations;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Values;
@@ -355,6 +356,69 @@ public sealed class ConfigurationIntegrationTests(PostgresContainerFixture postg
         (await node.ScalarAsync<long>("SELECT count(*) FROM wp_alarms.procedures WHERE id = @id", Ct, ("id", procedure))).ShouldBe(1);
         (await node.ScalarAsync<string>("SELECT document::text FROM wp_alarms.settings WHERE key = 'priorityBands.version'", Ct)).ShouldBe("1");
         (await node.ScalarAsync<long>("SELECT count(*) FROM wp_config.version_entries WHERE version = 1", Ct)).ShouldBe(5);
+    }
+
+    [Fact]
+    public async Task CFG_I_040_A_draft_deletes_a_connection_only_with_its_servers_and_devices()
+    {
+        await using var node = await StartAsync("i040", alarms: true);
+        var id = (await node.Connections.CreateAsync(Simulator(node) with { AutoImport = true, StartNow = true }, new ChangeContext(null, "test"), Ct)).Value;
+        await Eventually.UntilAsync(() => node.Connections.GetStatus(id) is { State: ConnectionState.Connected, Inventory: null } && node.Registry.GetServersOfConnection(id).Count > 0, _wait,
+            "devices imported", ct: Ct);
+        var servers = node.Registry.GetServersOfConnection(id).Select(s => s.Id).ToList();
+        var devices = node.Registry.QueryDevices(new DeviceQuery(Servers: servers), new PageRequest(PageRequest.MaxLimit)).Items;
+        devices.ShouldNotBeEmpty();
+        (await node.ScalarAsync<string>("INSERT INTO wp_registry.discovered_items (connection_id, native_id, kind, server_native_id, type_id, type_version, vendor_name, vendor_attributes, status, first_seen, last_seen)"
+            + " VALUES (@id, 'new', 'device', 'srv', 'ac.door', '1.0.0', 'New door', '{}', 'new', now(), now()) RETURNING native_id", Ct, ("id", id.Value))).ShouldBe("new");
+
+        // The rule names one of the devices: the page of the connection says so before.
+        var rule = ForcedRule("it.cfg.uses") with { Scope = new RuleScope { Devices = [devices.First(d => d.Type.Id.Value == "ac.door").Id] } };
+        var draft = await NewDraftAsync(node);
+        draft = await SetAsync(node, draft, AlarmDocuments.RuleType, rule.Id.Value, EntryOperation.Create, AlarmDocuments.Of(rule).Content.GetRawText());
+        await PublishAsync(node, draft);
+        var uses = await node.Services.GetRequiredService<IConnectionUses>().FindAsync(servers, [.. devices.Select(d => d.Id)], _alice, Ct);
+        uses.Count.ShouldBe(1);
+        uses.Shown.ShouldHaveSingleItem().ShouldBe(new ConnectionUse(AlarmDocuments.RuleType, rule.Id.Value, "it.cfg.uses"));
+
+        // The connection alone: the draft says how many devices it has, and is not published.
+        var version = node.Connections.Get(id).Value.Version;
+        draft = await DeleteAsync(await NewDraftAsync(node), IntegrationsDocuments.ConnectionType, id.Value, version);
+        var problem = draft.Problems.Single(p => p.Code == IntegrationErrors.ConnectionNotEmpty);
+        problem.Severity.ShouldBe(ProblemSeverity.Error);
+        problem.Args["servers"].ShouldBe(servers.Count);
+        problem.Args["devices"].ShouldBe(devices.Count);
+        (await node.Services.GetRequiredService<IDraftPublisher>().PublishDraftAsync(draft.Id, draft.Owner, draft.Version, null, null, Ct)).IsSuccess.ShouldBeFalse();
+        node.Connections.Get(id).IsSuccess.ShouldBeTrue();
+
+        // With them, and without the rule: one version takes it all away.
+        draft = await DeleteAsync(draft, AlarmDocuments.RuleType, rule.Id.Value, 1);
+        foreach (var link in devices.SelectMany(d => node.Registry.GetLinks(d.Id)).DistinctBy(l => l.Id))
+        {
+            draft = await DeleteAsync(draft, "registry.link", link.Id.Value, link.Version);
+        }
+
+        foreach (var device in devices)
+        {
+            draft = await DeleteAsync(draft, "registry.device", device.Id.Value, node.Registry.GetDevice(device.Id).Value.Version);
+        }
+
+        foreach (var server in servers)
+        {
+            draft = await DeleteAsync(draft, "registry.server", server.Value, node.Registry.GetServer(server).Value.Version);
+        }
+
+        draft.Problems.Where(p => p.Severity == ProblemSeverity.Error).ShouldBeEmpty(string.Join("; ", draft.Problems.Select(p => p.Code + " " + p.Object)));
+        await PublishAsync(node, draft);
+        node.Connections.Get(id).IsSuccess.ShouldBeFalse();
+        (await node.ScalarAsync<long>("SELECT (SELECT count(*) FROM wp_registry.devices) + (SELECT count(*) FROM wp_registry.servers) + (SELECT count(*) FROM wp_registry.discovered_items)"
+            + " + (SELECT count(*) FROM wp_integrations.connections)", Ct)).ShouldBe(0);
+
+        async Task<Draft> DeleteAsync(Draft into, string type, Guid of, long version)
+        {
+            var set = await Drafts(node).SetEntryAsync(into.Id, into.Owner, into.Version, new EntryRequest(new ConfigObjectRef(type, of), EntryOperation.Delete, version, null), Ct);
+            set.IsSuccess.ShouldBeTrue(set.IsSuccess ? null : set.Error.Code.Value);
+            return set.Value.Draft;
+        }
     }
 
     [Fact]

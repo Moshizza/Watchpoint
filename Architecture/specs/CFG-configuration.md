@@ -115,7 +115,8 @@ public sealed record ConfigApplyContext(UserId Actor, ChangeSetId ChangeSet, lon
 `registry.changed` outbox record included, in the publish transaction; `Complete` swaps the snapshot after the commit,
 `Abort` after a rollback; other registry writes wait meanwhile). The documents hold what an operator configures: devices
 and servers are created by their integration, so configuration updates (name, location, tags, enabled, maintenance) and
-deletes them (`type`, `serverId`/`connectionId`, `parentId` are owned by the integration and must not change); sites are
+deletes them (`type`, `serverId`/`connectionId`, `parentId` are owned by the integration and must not change; a connection goes only with all its
+servers, else `irt.connection.not_empty` with their number, IRT §7.1, #894); sites are
 updated; locations, tag families, tags, custom fields and links are created, updated and deleted. Location kinds and link
 kinds use the registry's values (camelCase). The other modules' appliers come with T3.02b (IRT), T3.02b2 (SCH, HIS, RGT groups), T3.02e (IDN) and T3.02c
 (ALM).
