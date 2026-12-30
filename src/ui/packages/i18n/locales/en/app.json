@@ -5221,6 +5221,7 @@
       "clusterRemoved": "{node} was removed on {at}. It still knows the secrets of this site: the master key, the key of the site CA and the database passwords. If somebody else may have it, change them; the help says how. Then acknowledge this with a reason.",
       "configurationBehind": "{parts, plural, one {# part} other {# parts}} of the configuration could not be compared with the other nodes for more than a minute: this node may go on with an older state. The log names what is missing.",
       "connectionFlooding": "The connection is flooding the pipeline.",
+      "connectionReportsLost": "{count, plural, one {# report} other {# reports}} of the connection got lost since the node started, because they came faster than the node takes them. The last one: {last}.",
       "connectionSilent": "The connection has sent nothing for a long time.",
       "connectionState": "The connection is {state, select, connected {connected} degraded {degraded} reconnecting {reconnecting} faulted {faulted} other {stopped}} since {since}.",
       "databaseUnreachable": "The database cannot be reached.",

@@ -325,6 +325,28 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_116_A_connection_that_lost_reports_is_a_warning_for_an_hour()
+    {
+        var lately = Guid.NewGuid();
+        var before = Guid.NewGuid();
+        var down = Guid.NewGuid();
+        var items = await RunAsync(new IntegrationsCollector(new FakeIntegrations(
+            [
+                new ConnectionSample(lately, "Doors", IntegrationState.Connected, At(-36000), null, false, false, 12, At(-3599)),
+                new ConnectionSample(before, "Lifts", IntegrationState.Connected, At(-36000), null, false, false, 12, At(-3600)),
+                new ConnectionSample(down, "Fire", IntegrationState.Faulted, At(-60), "timeout", false, false, 12, At(-60)),
+            ],
+            [])));
+
+        items[$"connection.{lately:N}"].Status.ShouldBe(HealthStatus.Warning);
+        items[$"connection.{lately:N}"].Message!.Key.ShouldBe("health.messages.connectionReportsLost");
+        items[$"connection.{lately:N}"].Message!.Args["count"].ShouldBe(12L);
+        items[$"connection.{before:N}"].Status.ShouldBe(HealthStatus.Ok);
+        items[$"connection.{down:N}"].Status.ShouldBe(HealthStatus.Error);
+        items[$"connection.{down:N}"].Message!.Key.ShouldBe("health.messages.connectionState", "a connection that is down says that first");
+    }
+
+    [Fact]
     public async Task HLT_U_007_Video()
     {
         var up = Guid.NewGuid();

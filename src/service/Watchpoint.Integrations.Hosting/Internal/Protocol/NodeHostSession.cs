@@ -380,6 +380,11 @@ internal sealed class NodeHostSession
             _lastIngestedBatch = batch.Batch;
             List<RemoteConnector> touched = [];
             Dictionary<(RemoteConnector Instance, string Server, string? Device), List<uint>>? held = null;
+            foreach (var (instance, lost) in batch.Dropped)
+            {
+                Find(instance)?.OnReportsLost((long)lost);
+            }
+
             for (var i = 0; i < batch.Items.Count; i++)
             {
                 var item = batch.Items[i];

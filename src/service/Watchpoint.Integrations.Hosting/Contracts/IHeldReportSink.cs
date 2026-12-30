@@ -17,6 +17,11 @@ public interface IHeldReportSink
     /// <param name="report">Calls one <c>Report*</c> method of this sink.</param>
     void ReportAs(Guid id, Action report);
 
+    /// <summary>Counts reports the connector made that its host lost before they reached the node (IHO §5.3): they are rejected
+    /// for the connection, and its health and the log say so.</summary>
+    /// <param name="count">How many.</param>
+    void CountLost(long count);
+
     /// <summary>
     /// Whether reports of the target are still on their way to the event log. After a flush these are first states, which a flush
     /// does not wait for (IRT §8.3), and in a cluster those whose partition waits for its next owner (PIP §8.1): they are named
