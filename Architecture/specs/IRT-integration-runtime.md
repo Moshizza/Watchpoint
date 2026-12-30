@@ -699,6 +699,10 @@ there after 0.14 s (longest 1.2 s). The longest answer in process is longer than
 A second connection of the same node does not suffer from it: in process its commands took 86 / 530 ms (before 15 / 696), its events 106 / 468 ms (before 103 / 330);
 isolated, where both share a host, 0.3 / 1.4 s (before 13.9 / 27.4). The same holds beside a connection of 50,000 devices that is restarted every 5 s.
 
+The queue of the isolated host (IHO §5.3, #890) does not change these times: three runs each, all states in after 1.6–2.0 s before and 1.6–1.9 s after it (connection restarted),
+3.3–4.5 s and 2.9–4.0 s (node restarted). With 100,200 devices (inputs, outputs and analogs at 20,000 each) a restart of the connection brought 101,269 reports to the log before, and about 40,000 first states were
+missing without a word; now it is all 141,173, in 12.6 s.
+
 What stays:
 
 - **A door that was forced while the connection was down**, and that the source reports only as a property without an event, cannot be told from a
