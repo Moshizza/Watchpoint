@@ -52,7 +52,8 @@ src/ui/apps/web/
 
 **Tabs.** The tabs of a browser share the cookie, so they are one client: the same `clientInstanceId` (`localStorage`), and one
 refresh at a time (`navigator.locks`). The browser gives the lock back when a tab dies; without the API, or after 5 s, a tab
-refreshes all the same and the node sorts it out (IDN §6.3). When another person signed in in another tab, the page loads again.
+refreshes all the same and the node sorts it out (IDN §6.3). A tab that starts renews the session once, and says that it is connecting
+when that takes longer than 300 ms, also while it waits for another tab (#906). When another person signed in in another tab, the page loads again.
 They also have one idle lock (UIO §4.2.1), in `localStorage`.
 
 **External providers** (IDN §9): a button for each on the sign-in page; the sign-in comes back to `/app/web/auth/callback`.
