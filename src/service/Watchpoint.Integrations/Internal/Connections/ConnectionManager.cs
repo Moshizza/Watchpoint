@@ -514,11 +514,8 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
             {
                 var servers = _registry.GetServersOfConnection(id).OrderByDescending(s => s.ParentId is null ? 0 : 1)
                     .Select(s => new RegistryChange.DeleteServer(s.Id, DeleteDevices: true)).ToList();
-                if (servers.Count == 0)
-                {
-                    return Result.Success();
-                }
 
+                // Also without servers: it locks the registry, so a first part that another node is writing is seen, and a later one is refused (REG §6).
                 if (!(await _registryWriter.PrepareAsync(new RegistryChangeBatch([.. servers]), ctx, connection, transaction, ct).ConfigureAwait(false))
                     .TryGetValue(out prepared, out var refused))
                 {

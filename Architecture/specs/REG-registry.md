@@ -257,6 +257,11 @@ public sealed record RegistryOutboxRecord(long Revision, DateTimeOffset CreatedA
 1. Validate the whole batch against the **current snapshot plus earlier changes of the same
    batch** (so a batch can create a location and a device in it). Collect all errors
    (Validation error with field errors whose paths are `/changes/<index>/…`).
+   - 1a. **The connection of a new server or device must be stored** (#893). `IRegistryConnectionCheck` (below; the integration runtime implements it)
+     is asked in the transaction, after step 0. A deletion of a connection takes the revision too, so it is either committed and seen here, or it comes
+     later and takes what is written here with it. No other lock is needed. If the connection is gone: `registry.connection.not_found`, nothing is written.
+     What exists already can still be changed. Asked for the origins that create servers and devices: `integration:`, `import:`, `publish:` and `api`
+     (`POST /registry/batch`). Whoever else begins to create them is added to the list in `RegistryWriter` and here.
 2. Optimistic concurrency: `ExpectedVersion` (when given) must equal the current version,
    else `common.version.conflict` (args `entity`, `id`, `expected`, `actual`). A server or device written with an expected
    version above 0 that is deleted meanwhile is not brought back: `registry.server.not_found`, `registry.device.not_found` (#872).
@@ -303,6 +308,14 @@ public interface IRegistryRecordLimit
 {
     int MaxBytes { get; }                          // Log:MaxMessageSize
     int Measure(RegistryOutboxRecord record);      // exact size of the message the publisher would append
+}
+```
+
+```csharp
+// Implemented by IRT, which owns the connections; REG never references IRT. Without it nothing is asked.
+public interface IRegistryConnectionCheck
+{
+    Task<ConnectionId?> FindMissingAsync(IReadOnlyCollection<ConnectionId> ids, DbConnection connection, DbTransaction transaction, CancellationToken ct);
 }
 ```
 
@@ -445,6 +458,8 @@ Algorithm (per connection):
      because what is in already is no change. Missing devices come after all reported ones, so a report that ended before does not
      mark any.
    - Cancelled between two parts, it ends in the same way (IRT §7.4).
+   - A part for a connection that another node deleted meanwhile (§6 step 1a) ends the report with `registry.connection.not_found` and one line in the log
+     (1513). It is not tried again, and the list of discovered items is not written. An import by hand ends in the same way (#893).
    - The discovered items are written after the last part, also when one was refused: what is not in yet is `new` there.
 5. Partial reports (`IsComplete=false`, e.g. incremental notifications) never orphan anything.
 
@@ -471,6 +486,7 @@ them in a transaction of their own (CFG §4): `FindAsync`, and `TakeAsync`, whic
 | `registry.write.busy` | Conflict | — | §6 step 0: another node writes a large change; the same request can be sent again |
 | `registry.site.not_initialised` | Unavailable | — | R1 (reserved; not reachable through `IRegistryWriter`/`IRegistryReader`, which always expose the default site per R1's note — kept for a future caller that must distinguish an uninitialised installation) |
 | `registry.location.not_found` / `server.not_found` / `device.not_found` / `tag.not_found` / `link.not_found` / `custom_field.not_found` / `tag_family.not_found` | NotFound | `id` | |
+| `registry.connection.not_found` | NotFound | `id` | §6 step 1a: the connection was deleted meanwhile |
 | `registry.location.cycle` | Validation | | R2 |
 | `registry.location.too_deep` | Validation | `max` | R2 |
 | `registry.location.duplicate_name` | Validation | `name` | R2 |
@@ -619,6 +635,7 @@ JSON shape of a device (API):
 | 1510 | Information | Reconciled connection {ConnectionId}: {Updated} updated, {Orphaned} orphaned, {Restored} restored, {New} new, {Imported} imported |
 | 1511 | Warning | Reconcile warning {Code} for {NativeId} |
 | 1512 | Warning | Connection {ConnectionId}: {NativeId} ({Name}) is left out of the inventory, the registry refuses it: {Code} {Args}; with the wrong fields and their reasons |
+| 1513 (#893) | Information | The import of connection {ConnectionId} ends: the connection was deleted meanwhile |
 
 Metrics (`Watchpoint.Registry`): `watchpoint.registry.devices` (gauge, tags `category`,
 `state` = enabled/disabled/orphaned), `watchpoint.registry.apply.duration` (ms),

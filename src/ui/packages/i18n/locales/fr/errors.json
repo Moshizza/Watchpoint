@@ -22,6 +22,9 @@
       "not_empty": "Ce serveur a encore {devices} équipements.",
       "parent_invalid": "Ce serveur parent n'est pas autorisé ({reason})."
     },
+    "connection": {
+      "not_found": "La connexion {id} a été supprimée entre-temps. Rien de plus n'en est importé."
+    },
     "batch": {
       "too_large": "Trop de modifications à la fois ({max} au plus)."
     },
