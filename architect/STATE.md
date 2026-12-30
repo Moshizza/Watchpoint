@@ -14,8 +14,8 @@ Newer facts win over this file: look at the open pull requests, the issues and t
 
 - **Since 29 December, 18:00 UTC:** the owner wants at most three chats at a time on the architect's own account, one task per chat; a chat is closed after its last merge and a new one is started for the next
   task. They are called `claude-moshi1`, `claude-moshi2`, `claude-moshi3` (the names are used again), report with `send_message` and keep no status file. The ezza chats wait for their limit; the owner says when.
-  Running: moshi1 #872 (part 1 merged, #882), moshi2 #884, moshi3 #838 (#880). Merged: #878 (#881).
-  Next: #886 (two event log servers), #883, #885, then the list below.
+  Running: moshi1 #883 then #885, moshi2 #884 (plan approved: first states get a queue of their own, no rate), moshi3 #886 (sends a plan first). Merged: #878 (#881), #872 (#882, #889, #887), #838 (#880).
+  Next: #890 (after #884), #891 (seen once on main, `IRT_I_016`: goes with the unstable tests), then the list below.
 - Three chats use up the 5-hour limit of the account in about two hours. After its reset the chats do not go on by themselves: send each a message.
 
 - Decided on 29 December: the test on real machines comes only at the end, no early trial (owner). A fresh chat that did not build it reviews each big block when it is finished (architect); #639 stays.
@@ -23,9 +23,9 @@ Newer facts win over this file: look at the open pull requests, the issues and t
   `CLAUDE.md`, `Status` of finished tasks); #877; #879 (the page to drain a node, needs #838).
 
 ## 2. What to do next, in this order (bugs before new features)
-1. **#872** automatic import with more than 10,000 changes imports none. Everything known is in the issue.
+1. ~~#872~~ done.
 2. **#878** the PDF of a report can hang (RPT_U_019): a limit of 30 s inside the browser library counts, not our 120 s. See the last note of ezza2.
-3. **#838** draining says nothing about copies of the event log that are not complete.
+3. ~~#838~~ done.
 4. **T9.04** PostgreSQL that survives the loss of a server (#111). The plan is approved (in `ongoing/ezza2__*`, five parts). Part 1 is a spike and ADR-005: Patroni with etcd, pg_auto_failover,
    or a majority over our own NATS. Decided: it goes on writing when the standby is missing and says so in health at once; Windows is essential; settings, users, rights and audit may wait for the standby.
 5. **T6.04** maps (#90). Open questions in the last note of ezza1: which regions and who hosts the extracts, a site without a map file, bundled fonts (Arabic), WebGL and content policy. Regions and hosting are for the owner.
