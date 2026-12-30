@@ -27,7 +27,7 @@ export interface ImportSummary {
   /** Names of the devices the server did not import. */
   left: string[];
   /** What the registry refused, and why. */
-  leftOut?: ComponentProps<typeof LeftOut>['leftOut'] | null;
+  leftOut: ComponentProps<typeof LeftOut>['leftOut'] | null;
 }
 
 /** Most devices one request puts into a draft (CFG §6.1). */
