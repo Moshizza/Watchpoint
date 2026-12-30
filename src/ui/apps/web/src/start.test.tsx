@@ -1,5 +1,6 @@
 import { act, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { textsLimitMs } from '@watchpoint/i18n';
 import { startWebClient } from './bootstrap.tsx';
 
 const json = (body: unknown, status = 200) =>
@@ -52,4 +53,30 @@ it('WEB-U-030 a page that waits for its session says so, and renews it once', as
   await act(() => vi.advanceTimersByTimeAsync(1_000));
   expect(screen.getByRole('button', { name: 'User menu' })).toBeDefined();
   expect(renewals).toBe(1);
+});
+
+it('WEB-U-031 a node that takes the request for the texts and never answers does not keep the page waiting', async () => {
+  history.replaceState(null, '', '/app/web/explore');
+  const limit = new AbortController();
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal);
+  vi.stubGlobal('fetch', (input: Request | string) => {
+    const request = input instanceof Request ? input : new Request(input);
+    const { pathname } = new URL(request.url);
+    if (!pathname.startsWith('/api/v1/i18n/')) {
+      return Promise.resolve(json(pathname.endsWith('/providers') ? [] : { siteName: 'S', items: [] }));
+    }
+    return new Promise<Response>((_resolve, reject) => {
+      request.signal.addEventListener('abort', () => reject(new DOMException('limit', 'TimeoutError')));
+    });
+  });
+  const root = document.body.appendChild(document.createElement('div'));
+
+  const started = startWebClient(root, window);
+  expect((await screen.findByRole('status')).textContent).toBe('Connecting');
+  await act(async () => {
+    limit.abort();
+    await started;
+  });
+  expect(await screen.findByLabelText('Password')).toBeDefined();
+  expect(timeout).toHaveBeenCalledWith(textsLimitMs);
 });

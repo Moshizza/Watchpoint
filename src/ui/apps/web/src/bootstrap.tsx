@@ -1,5 +1,5 @@
 import { createApiWithAuth, type AuthProvider } from '@watchpoint/api-client';
-import { initI18n } from '@watchpoint/i18n';
+import { initI18n, textsLimitMs } from '@watchpoint/i18n';
 import { createSessionLive } from '@watchpoint/live';
 import {
   Connecting,
@@ -96,7 +96,10 @@ export async function startWebClient(root: HTMLElement, browser: Window & typeof
     culture,
     // A refused or failed request must throw: an empty bundle would be kept for good.
     fetchTypesBundle: async (c) => {
-      const { data } = await api.GET('/api/v1/i18n/types/{culture}', { params: { path: { culture: c } } });
+      const { data } = await api.GET('/api/v1/i18n/types/{culture}', {
+        params: { path: { culture: c } },
+        signal: AbortSignal.timeout(textsLimitMs),
+      });
       if (data === undefined) {
         throw new Error(`No types bundle for ${c}`);
       }
