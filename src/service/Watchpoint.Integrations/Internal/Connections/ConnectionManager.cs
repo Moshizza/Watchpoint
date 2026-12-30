@@ -48,7 +48,8 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
     private readonly IConnectionHost _host;
     private readonly ISecretVault _vault;
     private readonly IRegistryReader _registry;
-    private readonly IRegistryWriter _registryWriter;
+    private readonly IRegistryTransactionalWriter _registryWriter;
+    private readonly IRegistryCatchUp? _registryCatchUp;
     private readonly IConnectionAdmission _admission;
     private readonly ConnectorContextFactory _contexts;
     private readonly ConnectionRuntimeServices _services;
@@ -79,10 +80,11 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
     private int _disposed;
 
     public ConnectionManager(IConnectionRepository repository, IConnectionStoreRepository storeRepository, IPackageCatalog packages, IConnectionHost host,
-        ISecretVault vault, IRegistryReader registry, IRegistryWriter registryWriter, IConnectionAdmission admission, ConnectorContextFactory contexts,
+        ISecretVault vault, IRegistryReader registry, IRegistryTransactionalWriter registryWriter, IConnectionAdmission admission, ConnectorContextFactory contexts,
         InventoryCoordinator inventory, ConnectionStateRecorder recorder, ConnectionsOptions options, TimeProvider time, ILogger<ConnectionManager> logger,
         Func<double>? random = null, IWorkOwnership? ownership = null, IAuditSink? audit = null, IUpgradePolicy? policy = null,
-        IConnectionUpgradeRepository? upgrades = null, IUpgradeBatchRepository? batches = null, PtzOptions? ptz = null)
+        IConnectionUpgradeRepository? upgrades = null, IUpgradeBatchRepository? batches = null, PtzOptions? ptz = null,
+        IRegistryCatchUp? registryCatchUp = null)
     {
         _ptz = new PtzLocks(time, (ptz ?? PtzOptions.Default).HoldTime, (connection, camera, error) => IntegrationLog.CameraNotStopped(logger, connection.Value, camera.NativeId, error));
         _upgrades = upgrades ?? repository as IConnectionUpgradeRepository;
@@ -97,6 +99,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
         _vault = vault;
         _registry = registry;
         _registryWriter = registryWriter;
+        _registryCatchUp = registryCatchUp;
         _admission = admission;
         _contexts = contexts;
         _options = options;
@@ -128,6 +131,9 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
             _ownership.OnHandover((work, ct) => !work.IsPartition && _givenUp.TryGetValue(work.Connection, out var stopped) ? stopped.WaitAsync(ct) : Task.CompletedTask);
         }
     }
+
+    /// <summary>How long a publish waits for a change of a connection: longer than a connector takes to stop (15 s).</summary>
+    internal static readonly TimeSpan PublishWait = TimeSpan.FromSeconds(30);
 
     public event EventHandler<ConnectionStatusChangedEventArgs>? StatusChanged;
 
@@ -449,25 +455,35 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
                 return busy;
             }
 
-            // The records go with the connection: what they still have to delete is deleted first.
-            await DeletePendingSecretsAsync(ct).ConfigureAwait(false);
-            await runtime.DeleteAsync().ConfigureAwait(false);
-            var connection = runtime.Connection;
-            if (deleteDevices)
+            // What cannot be done is found before the connection stops: a server another node created, a database that does not answer.
+            if (deleteDevices && _registryCatchUp is not null)
             {
-                var servers = _registry.GetServersOfConnection(id).OrderByDescending(s => s.ParentId is null ? 0 : 1).ToList();
-                if (servers.Count > 0)
-                {
-                    var deleted = await _registryWriter.ApplyAsync(new RegistryChangeBatch([.. servers.Select(s => new RegistryChange.DeleteServer(s.Id, DeleteDevices: true))]), ctx, ct)
-                        .ConfigureAwait(false);
-                    if (!deleted.IsSuccess)
-                    {
-                        return deleted;
-                    }
-                }
+                await _registryCatchUp.CatchUpAsync(ct).ConfigureAwait(false);
             }
 
-            await _repository.DeleteAsync(id, ct).ConfigureAwait(false);
+            // The records go with the connection: what they still have to delete is deleted first.
+            await DeletePendingSecretsAsync(ct).ConfigureAwait(false);
+
+            // From here on it ends, one way or the other, also when the caller is gone: a large connection takes seconds.
+            var connection = runtime.Connection;
+            await runtime.DeleteAsync().ConfigureAwait(false);
+            Result deleted;
+            try
+            {
+                deleted = await DeleteStoredAsync(id, deleteDevices, ctx).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                await KeepAsync(runtime, connection, ex.GetType().Name).ConfigureAwait(false);
+                throw;
+            }
+
+            if (!deleted.IsSuccess)
+            {
+                await KeepAsync(runtime, connection, deleted.Error.Code.Value).ConfigureAwait(false);
+                return deleted;
+            }
+
             await DeleteSecretsAsync(id, connection.Secrets.Values).ConfigureAwait(false);
             _runtimes.TryRemove(id, out _);
             DeclareConnections();
@@ -475,6 +491,87 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
             LogChanged(id, connection, "deleted", ctx);
             return Result.Success();
         }, ct).ConfigureAwait(false);
+    }
+
+    private async Task KeepAsync(ConnectionRuntime runtime, Connection connection, string reason)
+    {
+        IntegrationLog.ConnectionNotDeleted(_logger, connection.Id.Value, reason);
+        await runtime.KeepAsync(connection).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The stored part of a deletion (spec IRT §7.1): the connection and, when asked, its servers with their devices, in one transaction. Never devices
+    /// without their connection, nor the reverse. Tried again when another node changed the servers meanwhile.
+    /// </summary>
+    private async Task<Result> DeleteStoredAsync(ConnectionId id, bool deleteDevices, ChangeContext ctx)
+    {
+        const int maxAttempts = 3;
+        for (var attempt = 1; ; attempt++)
+        {
+            IPreparedRegistryBatch? prepared = null;
+            var changed = false;
+            async Task<Result> DeleteServersAsync(System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction, CancellationToken ct)
+            {
+                var servers = _registry.GetServersOfConnection(id).OrderByDescending(s => s.ParentId is null ? 0 : 1)
+                    .Select(s => new RegistryChange.DeleteServer(s.Id, DeleteDevices: true)).ToList();
+                if (servers.Count == 0)
+                {
+                    return Result.Success();
+                }
+
+                if (!(await _registryWriter.PrepareAsync(new RegistryChangeBatch([.. servers]), ctx, connection, transaction, ct).ConfigureAwait(false))
+                    .TryGetValue(out prepared, out var refused))
+                {
+                    changed = refused.Code.Value == "registry.server.not_found";
+                    return refused;
+                }
+
+                // Nobody else writes the registry from here to the end of the transaction.
+                changed = prepared.Staged.GetServersOfConnection(id).Count > 0;
+                return changed ? RegistryErrors.WriteBusy() : Result.Success();
+            }
+
+            Result result;
+            try
+            {
+                result = await _repository.DeleteAsync(id, deleteDevices ? DeleteServersAsync : null, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // The answer to the commit can get lost: what is stored says what happened.
+                if (!await IsGoneAsync(id).ConfigureAwait(false))
+                {
+                    prepared?.Abort();
+                    throw;
+                }
+
+                result = Result.Success();
+            }
+
+            if (result.IsSuccess)
+            {
+                prepared?.Complete();
+                return result;
+            }
+
+            prepared?.Abort();
+            if (!changed || attempt == maxAttempts)
+            {
+                return result;
+            }
+        }
+    }
+
+    private async Task<bool> IsGoneAsync(ConnectionId id)
+    {
+        try
+        {
+            return await _repository.GetAsync(id, CancellationToken.None).ConfigureAwait(false) is null;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return false; // The first failure counts.
+        }
     }
 
     public Task<Result> StartAsync(ConnectionId id, CancellationToken ct)
@@ -859,7 +956,11 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
             foreach (var id in ids)
             {
                 var gate = _locks.GetOrAdd(id, _ => new SemaphoreSlim(1, 1));
-                await gate.WaitAsync(ct).ConfigureAwait(false);
+                if (!await WaitForChangeAsync(gate, ct).ConfigureAwait(false))
+                {
+                    return RegistryErrors.WriteBusy();
+                }
+
                 held.Add(gate);
                 if (_ownership.IsClustered)
                 {
@@ -919,6 +1020,25 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
             {
                 gate.Release();
             }
+        }
+    }
+
+    /// <summary>
+    /// Waits for a change of the connection, but not for ever: a publish holds the registry here, and a deletion that has the connection waits for the
+    /// registry. The draft is then open again and the deletion goes on.
+    /// </summary>
+    private async Task<bool> WaitForChangeAsync(SemaphoreSlim gate, CancellationToken ct)
+    {
+        using var limit = new CancellationTokenSource(PublishWait, _time);
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
+        try
+        {
+            await gate.WaitAsync(either.Token).ConfigureAwait(false);
+            return true;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return false;
         }
     }
 

@@ -250,4 +250,7 @@ internal static partial class IntegrationLog
 
     [LoggerMessage(EventId = 1910, Level = LogLevel.Error, Message = "{Action} of camera {Camera} of connection {ConnectionId} by {Actor} is not in the audit trail: {Error}")]
     public static partial void CameraNotAudited(ILogger logger, string action, Guid connectionId, string camera, Guid actor, string error);
+
+    [LoggerMessage(EventId = 1912, Level = LogLevel.Warning, Message = "Connection {ConnectionId} was not deleted ({Reason}); it is as before with its servers and devices, and can be deleted again")]
+    public static partial void ConnectionNotDeleted(ILogger logger, Guid connectionId, string reason);
 }

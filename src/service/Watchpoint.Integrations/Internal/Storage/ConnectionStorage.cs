@@ -4,8 +4,10 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Storage;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Model.Documents;
 using Watchpoint.Storage.Contracts;
@@ -174,7 +176,12 @@ internal interface IConnectionRepository
     /// <summary>Replaces the row when its version is <paramref name="expectedVersion"/>; returns the stored connection (version + 1), or <see langword="null"/> on a version conflict.</summary>
     Task<Connection?> UpdateAsync(Connection connection, long expectedVersion, CancellationToken ct);
 
-    Task DeleteAsync(ConnectionId id, CancellationToken ct);
+    /// <summary>
+    /// Deletes the row and its store in one transaction with what <paramref name="first"/> writes on it: both or neither. An error of
+    /// <paramref name="first"/> rolls back and is returned.
+    /// </summary>
+    Task<Result> DeleteAsync(ConnectionId id, Func<System.Data.Common.DbConnection, System.Data.Common.DbTransaction, CancellationToken, Task<Result>>? first,
+        CancellationToken ct);
 
     Task AppendEventAsync(ConnectionEvent connectionEvent, CancellationToken ct);
 
@@ -415,11 +422,24 @@ internal sealed partial class EfConnectionRepository(IDbContextFactory<Integrati
         return ConnectionColumns.ToConnection(record);
     }
 
-    public async Task DeleteAsync(ConnectionId id, CancellationToken ct)
+    public async Task<Result> DeleteAsync(ConnectionId id, Func<System.Data.Common.DbConnection, System.Data.Common.DbTransaction, CancellationToken, Task<Result>>? first,
+        CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        await db.Connections.Where(c => c.Id == id.Value).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        if (first is not null)
+        {
+            var done = await first(db.Database.GetDbConnection(), transaction.GetDbTransaction(), ct).ConfigureAwait(false);
+            if (!done.IsSuccess)
+            {
+                return done;
+            }
+        }
+
         await db.ConnectionStore.Where(c => c.ConnectionId == id.Value).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        await db.Connections.Where(c => c.Id == id.Value).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        return Result.Success();
     }
 
     public async Task AppendEventAsync(ConnectionEvent connectionEvent, CancellationToken ct)
@@ -595,8 +615,15 @@ internal sealed partial class InMemoryConnectionRepository : IConnectionReposito
         }
     }
 
-    public Task DeleteAsync(ConnectionId id, CancellationToken ct)
+    public async Task<Result> DeleteAsync(ConnectionId id, Func<System.Data.Common.DbConnection, System.Data.Common.DbTransaction, CancellationToken, Task<Result>>? first,
+        CancellationToken ct)
     {
+        // There is no database: nobody looks at the connection and the transaction.
+        if (first is not null && await first(null!, null!, ct).ConfigureAwait(false) is { IsSuccess: false } refused)
+        {
+            return refused;
+        }
+
         lock (_lock)
         {
             _connections.Remove(id);
@@ -606,7 +633,7 @@ internal sealed partial class InMemoryConnectionRepository : IConnectionReposito
             }
         }
 
-        return Task.CompletedTask;
+        return Result.Success();
     }
 
     public Task AppendEventAsync(ConnectionEvent connectionEvent, CancellationToken ct)

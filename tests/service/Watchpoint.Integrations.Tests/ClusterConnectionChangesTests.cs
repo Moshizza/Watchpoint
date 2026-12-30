@@ -4,6 +4,7 @@ using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Internal.Storage;
 using Watchpoint.Integrations.Tests.Support;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Testing.Async;
@@ -304,7 +305,8 @@ public sealed class ClusterConnectionChangesTests : IAsyncLifetime
 
         public Task<Connection?> UpdateAsync(Connection connection, long expectedVersion, CancellationToken ct) => inner.UpdateAsync(connection, expectedVersion, ct);
 
-        public Task DeleteAsync(ConnectionId id, CancellationToken ct) => inner.DeleteAsync(id, ct);
+        public Task<Result> DeleteAsync(ConnectionId id, Func<System.Data.Common.DbConnection, System.Data.Common.DbTransaction, CancellationToken, Task<Result>>? first,
+            CancellationToken ct) => inner.DeleteAsync(id, first, ct);
 
         public Task AppendEventAsync(ConnectionEvent connectionEvent, CancellationToken ct) => inner.AppendEventAsync(connectionEvent, ct);
 
