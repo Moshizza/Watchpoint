@@ -15,6 +15,7 @@ using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integration.Mqtt.Commands;
 using Watchpoint.Integration.Mqtt.Mapping;
 using Watchpoint.Integration.Sdk;
+using Watchpoint.Integration.Sdk.Resilience;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Values;
 
@@ -35,6 +36,7 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
     private DateTimeOffset _queueFullLogged = DateTimeOffset.MinValue;
     private DateTimeOffset _tooLargeLogged = DateTimeOffset.MinValue;
     private IncomingQueue _incoming = null!;
+    private volatile bool _leaving;
     private MqttTrace _trace = null!;
     private SecretMask _traceMask = new();
 
@@ -85,6 +87,9 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
 
         _inventory = new DynamicInventory(context, _settings.MaxDevices);
         _session = new MqttSession();
+
+        // Once for all links: added at each connect, it would report every message once more after each reconnect.
+        _session.Client.ApplicationMessageReceivedAsync += ReceiveAsync;
         _trace = new MqttTrace(Logger, () => _traceMask);
         _incoming = new IncomingQueue(ProcessApplicationMessageAsync, _settings.MaxQueuedMessages, IncomingQueue.DefaultMaxBytes, OnQueueFull,
             ex => MqttLog.MqttMessageFailed(Logger, ex));
@@ -205,10 +210,9 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
 
         // What still waits from an earlier link is sent again by the broker (QoS 1/2) or is lost with that link.
         _incoming.Clear();
-        _session!.Client.ApplicationMessageReceivedAsync += ReceiveAsync;
 
         OnConnecting();
-        var result = await _trace.ConnectAsync(_session.Client, options, _settings, ct).ConfigureAwait(false);
+        var result = await _trace.ConnectAsync(_session!.Client, options, _settings, ct).ConfigureAwait(false);
         OnConnected(result.IsSessionPresent);
         if (result.ResultCode != MqttClientConnectResultCode.Success)
         {
@@ -278,9 +282,10 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
 
     protected override async ValueTask DisconnectAsync(CancellationToken ct)
     {
-        if (_session?.Client is { } client)
+        // The handler stays: without one, the library acknowledges what still comes, and nobody reports it.
+        _leaving = true;
+        if (_session is not null)
         {
-            client.ApplicationMessageReceivedAsync -= ReceiveAsync;
             try
             {
                 await _incoming.ClearAsync().WaitAsync(ct).ConfigureAwait(false);
@@ -301,6 +306,7 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
             using var bounded = new CancellationTokenSource(TimeSpan.FromSeconds(2));
             try
             {
+                await UntilReadAsync(connected, ct).ConfigureAwait(false);
                 await _trace.DisconnectAsync(connected, ct.IsCancellationRequested ? bounded.Token : ct).ConfigureAwait(false);
             }
             catch (MQTTnet.Exceptions.MqttCommunicationException)
@@ -312,11 +318,35 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
     }
 
     /// <summary>
+    /// Waits a moment until the broker has read the acknowledgements: it reads a link in order, so its answer to a ping comes after
+    /// them. Else the next instance can be connected before, and gets the messages again.
+    /// </summary>
+    private static async Task UntilReadAsync(IMqttClient client, CancellationToken ct)
+    {
+        using var patience = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        patience.CancelAfter(UnfinishedReports.Patience);
+        try
+        {
+            await client.PingAsync(patience.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or MQTTnet.Exceptions.MqttCommunicationException)
+        {
+            // No answer: the stop goes on, and the broker may send the messages again.
+        }
+    }
+
+    /// <summary>
     /// Takes a message from the client library and returns at once: the library's own queue has no bound, so the wait is here.
     /// </summary>
     internal async Task ReceiveAsync(MqttApplicationMessageReceivedEventArgs e)
     {
         e.AutoAcknowledge = false;
+        if (_leaving)
+        {
+            // Not acknowledged: the broker keeps it for the next instance (QoS 1/2).
+            return;
+        }
+
         _trace.Message("RECEIVED", e.ApplicationMessage);
         if (e.ApplicationMessage.PayloadSegment.Count <= _settings.MaxPacketBytes)
         {
