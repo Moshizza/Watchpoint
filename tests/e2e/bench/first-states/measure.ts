@@ -56,8 +56,8 @@ try {
   const smallId = (await named('Small')).id;
   const devices = (await api.devices());
   const allDoors = devices.filter((d) => /^door-\d+$/.test(d.nativeId ?? ''));
-  const smallServer = (await api.get<{ items: { id: string; connectionId: string }[] }>('/api/v1/servers')).items.find((s) => s.connectionId === smallId)?.id;
-  const doorsOf = (small: boolean) => allDoors.filter((d) => ((d as unknown as { serverId: string }).serverId === smallServer) === small);
+  const smallServers = new Set((await api.get<{ items: { id: string; connectionId: string }[] }>('/api/v1/servers')).items.filter((s) => s.connectionId === smallId).map((s) => s.id));
+  const doorsOf = (small: boolean) => allDoors.filter((d) => smallServers.has((d as unknown as { serverId: string }).serverId) === small);
   log('devices', devices.length, 'doors', doorsOf(false).length, 'and', doorsOf(true).length);
   for (const phase of phasesArg.split(',')) {
     const begin = Date.now();
@@ -73,7 +73,7 @@ try {
     const shift = (Date.now() / 1000) | 0; let running = true, peak = 0; const storm = phase === 'storm' ? (async () => { for (let i = 0; i < 8; i++) { await api.connectionAction((await big()).id, 'restart'); await sleep(5000); } })() : Promise.resolve();
     const all = storm.then(() => settled()).then((r) => { running = false; return r; });
     const cmds: { at: number; ok: number; ver: number }[] = [], evs: { at: number; ms: number }[] = [];
-    let fails = 0;
+    let fails = 0, lost = 0;
     const slow: string[] = [];
     const oneCommand = async (i: number) => {
       const d = doors[((i + shift) * 7919 + 13) % doors.length]!; const s = Date.now(); let ok = 0;
@@ -102,7 +102,7 @@ try {
           const st = await api.get<{ lastEvents?: Record<string, { time: string }> }>(`/api/v1/devices/${d.id}/state`);
           const e = st.lastEvents?.['doorPosition.forced'];
           if (e && Date.parse(e.time) >= s - 1500) { evs.push({ at: s - connected, ms: Date.now() - s }); return; }
-          if (Date.now() - s > 90_000) { log('event never', JSON.stringify(st).slice(0, 400)); return; }
+          if (Date.now() - s > 40_000) { lost++; log('event never: sent', s - connected, 'ms after connected', new Date(s).toISOString(), d.nativeId, d.id); return; }
           await sleep(Math.min(250, 40 + (Date.now() - s) / 10));
         }
       } catch (e) { log('event error', String(e).slice(0, 200)); }
@@ -112,7 +112,7 @@ try {
     const mem = (async () => { while (running) { peak = Math.max(peak, rss()); await sleep(1000); } })();
     const r = await all; await Promise.all([commander, eventer, mem]);
     const during = (x: { at: number }) => x.at < r.at - connected;
-    log(phase, 'all states', ((r.at - connected) / 1000).toFixed(1), 's; observations', r.count - base, '; peak rss GB', peak.toFixed(2), '; failed commands', fails);
+    log(phase, 'all states', ((r.at - connected) / 1000).toFixed(1), 's; observations', r.count - base, '; peak rss GB', peak.toFixed(2), '; failed commands', fails, '; lost events', lost);
     log(phase, 'command result   ms', stat(cmds.filter(during).map((c) => c.ok)));
     log(phase, 'command verified ms', stat(cmds.filter(during).map((c) => c.ver)));
     log(phase, 'fresh event      ms', stat(evs.filter(during).map((c) => c.ms)));
