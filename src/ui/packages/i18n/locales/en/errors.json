@@ -718,7 +718,7 @@
     "join": {
       "token_invalid": "The join token is unknown, already used or expired.",
       "rate_limited": "Too many requests to join; try again in {retryAfterSeconds} s.",
-      "no_witness": "The cluster would have two nodes and no witness: while one of them is stopped, the system works only in part or not at all. Accept that explicitly, or add a third node or a witness.",
+      "no_witness": "The cluster would have two nodes and no witness. The second node takes over the work when the first one fails or is stopped, but only the first keeps the event log: while the first is away, both stop. A third node or a witness removes that. Accept it explicitly, or add one of them first.",
       "node_exists": "A node named {name} is already in the cluster.",
       "database_local": "The database {database} is set to this machine (localhost), which another node cannot reach. Set an address every node reaches first.",
       "log_alone": "The event log of this node is not ready for a cluster yet, so no other node can join. The page System health says why and what to do.",
@@ -732,7 +732,8 @@
       "not_drained": "Node {node} still works. Stop it first, then remove it.",
       "not_active": "Node {node} is not active (state: {state}), so this cannot be done with it now.",
       "no_other_active": "Node {node} cannot be drained: no other active node has the role {role}, so its work would stop.",
-      "no_majority_without": "{name} cannot be removed now: without it only {answering} event log servers answer, and {needed} are needed for a majority. Bring the others back first."
+      "no_majority_without": "{name} cannot be removed now: without it only {answering} event log servers answer, and {needed} are needed for a majority. Bring the others back first.",
+      "only_copy": "{name} cannot be removed: its event log server has the only complete copy of a part of the event log, which would be lost. Start {name} again and wait until the copies are complete. If it is lost for good, the event log has to be set up anew, as after the loss of a single node."
     },
     "connection": {
       "not_found": "Connection {connection} was not found."

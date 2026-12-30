@@ -60,7 +60,7 @@ internal static class CtlApp
         wpctl cluster join --continue [options]                 finish a join that was cut off or could not reach something
 
           --token-file <file>    read the join token from a file (default: it is asked for, or read from the input)
-          --without-witness      accept two nodes without a third or a witness: with one stopped, the system hardly works
+          --without-witness      accept two nodes without a third or a witness: if the first one fails, both stop
           --address <name|ip>    another name or address of this node, for its certificates; can be repeated
           --config <file>        the settings of this node (default: watchpoint.json in the data folder)
 

@@ -183,8 +183,8 @@ internal sealed class ClusterNodesCollector(IClusterHealthSource? source) : IHea
 
         return
         [
-            new("cluster.witness", Category, Texts.Item("clusterWitness"), [], s.Servers == 2 ? HealthStatus.Warning : HealthStatus.Ok,
-                s.Servers == 2 ? Texts.Says("clusterNoWitness") : null, "health.cluster.witness"),
+            new("cluster.witness", Category, Texts.Item("clusterWitness"), [], s.Servers == 2 || s.OnlyLog is not null ? HealthStatus.Warning : HealthStatus.Ok,
+                s.Servers == 2 ? Texts.Says("clusterNoWitness") : s.OnlyLog is { } node ? Texts.Says("clusterOnlyLog", ("node", node)) : null, "health.cluster.witness"),
             new("cluster.copies", Category, Texts.Item("clusterCopies"), [],
                 s.Copies switch { null => HealthStatus.Unknown, <= 1 => HealthStatus.Warning, _ => HealthStatus.Ok }, s.Copies switch { <= 0 => Texts.Says("clusterNoCopy"), 1 => Texts.Says("clusterOneCopy"), _ => null }, "health.cluster.copies"),
             new("cluster.versions", Category, Texts.Item("clusterVersions"), [], s.MixedVersions.Count > 0 ? HealthStatus.Warning : HealthStatus.Ok,

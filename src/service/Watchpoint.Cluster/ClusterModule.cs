@@ -134,7 +134,8 @@ public static class ClusterModule
         services.AddSingleton<IClusterNodesStatus>(sp => sp.GetRequiredService<PeerDirectory>());
         services.AddSingleton(sp => new NodeRemoval(
             sp.GetRequiredService<PeerDirectory>(), sp.GetService<IClusterPeers>(), sp.GetRequiredService<MembershipService>(),
-            sp.GetRequiredService<ClusterBuckets>().Members, sp.GetRequiredService<IAuditSink>(), Logger<NodeRemoval>(sp), sp.GetRequiredService<PlacementOrders>()));
+            sp.GetRequiredService<ClusterBuckets>().Members, sp.GetRequiredService<IAuditSink>(), Logger<NodeRemoval>(sp), sp.GetRequiredService<PlacementOrders>(),
+            sp.GetService<IEventLogCopies>()));
         services.AddSingleton(sp => new PlacementControl(
             sp.GetRequiredService<PlacementOrders>(), sp.GetRequiredService<PlacementMoves>(), sp.GetRequiredService<LeasePlacement>(), sp.GetRequiredService<OwnershipService>(),
             sp.GetRequiredService<ILeaseManager>(), sp.GetRequiredService<MembershipService>(), sp.GetRequiredService<IAuditSink>(), Time(sp), Logger<PlacementControl>(sp)));

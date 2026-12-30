@@ -13,7 +13,7 @@ namespace Watchpoint.Cluster.Internal.Membership;
 /// Takes a node that has left, or does not answer, out of the cluster (spec CLU §4.2): the others let its server in no more, it counts no more for the
 /// majority, and it is no member any more. What it learned when it joined it still knows.
 /// </summary>
-internal sealed class NodeRemoval(PeerDirectory peers, IClusterPeers? link, MembershipService membership, IClusterKv members, IAuditSink audit, ILogger logger, PlacementOrders? orders = null)
+internal sealed class NodeRemoval(PeerDirectory peers, IClusterPeers? link, MembershipService membership, IClusterKv members, IAuditSink audit, ILogger logger, PlacementOrders? orders = null, IEventLogCopies? copies = null)
 {
     /// <summary>Removes a node.</summary>
     /// <param name="node">The node.</param>
@@ -21,7 +21,7 @@ internal sealed class NodeRemoval(PeerDirectory peers, IClusterPeers? link, Memb
     /// <param name="ct">The cancellation token.</param>
     /// <returns>
     /// Whether it is out of the majority of the event log too, <c>cluster.node.not_found</c>, <c>cluster.node.not_drained</c> while it works,
-    /// <c>cluster.node.no_majority_without</c>, or <c>cluster.no_quorum</c>. It can be asked again.
+    /// <c>cluster.node.no_majority_without</c>, <c>cluster.node.only_copy</c>, or <c>cluster.no_quorum</c>. It can be asked again.
     /// </returns>
     public async Task<Result<bool>> RemoveAsync(NodeId node, Guid actor, CancellationToken ct)
     {
@@ -82,7 +82,7 @@ internal sealed class NodeRemoval(PeerDirectory peers, IClusterPeers? link, Memb
     }
 
     /// <summary>
-    /// Before anything changes: do enough of the others answer? A server that has left may still count and answer, and then taking it out can leave too few.
+    /// Before anything changes: do enough of the others answer, and have they all of the event log? A server that has left may still count and answer, and then taking it out can leave too few.
     /// </summary>
     private async Task<Error?> MajorityWithoutAsync(string name, string server, CancellationToken ct)
     {
@@ -99,7 +99,15 @@ internal sealed class NodeRemoval(PeerDirectory peers, IClusterPeers? link, Memb
         var remaining = Math.Max(1, servers - 1);
         var needed = (remaining / 2) + 1;
         var others = answering.Count(s => s != server);
-        return others < needed ? ClusterErrors.NoMajorityWithout(name, others, needed) : null;
+        if (others < needed)
+        {
+            return ClusterErrors.NoMajorityWithout(name, others, needed);
+        }
+
+        // What no other server has complete would be lost with it. Nobody can say so without a count: it is counted again within seconds.
+        return copies is null ? null
+            : copies.Latest is not { } now ? ClusterErrors.NoQuorum()
+            : now.Copies.Any(c => c.Complete.All(s => s == server)) ? ClusterErrors.OnlyCopy(name) : null;
     }
 
     /// <summary>Somebody knows that a removed node still has the secrets of the site.</summary>

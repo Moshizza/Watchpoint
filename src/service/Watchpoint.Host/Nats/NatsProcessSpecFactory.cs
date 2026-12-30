@@ -77,6 +77,15 @@ public sealed partial class NatsProcessSpecFactory
     /// <summary>Gets the path of the list of the known nodes (CLU §4.2): with it, the server lets in only these.</summary>
     public string PeersPath => Path.Combine(StorePath, "peers.json");
 
+    /// <summary>
+    /// Gets the path of the note that this node's server has no part of the event log yet (CLU §4.5). <c>wpctl cluster join</c> writes it; it goes once, when
+    /// there are three servers. On the disk, and without it a server has its part: no count of today can make a server start without what it has.
+    /// </summary>
+    public string WithoutLogPath => Path.Combine(StorePath, "without-log");
+
+    /// <summary>Gets a value indicating whether this node's server has a part of the event log. One without it only passes on what the services ask the others.</summary>
+    public bool HoldsLog => !ChecksPeers || !File.Exists(WithoutLogPath) || Directory.Exists(JetStreamPath);
+
     /// <summary>Gets the name of the server in the cluster.</summary>
     public string ServerName => string.IsNullOrEmpty(_settings.Nats.ServerName) ? _settings.Node.Id.ToString() : _settings.Nats.ServerName;
 
@@ -246,6 +255,16 @@ public sealed partial class NatsProcessSpecFactory
         }
     }
 
+    /// <summary>From now on this node's server has its part of the event log, also at every later start; the running server has to be restarted.</summary>
+    internal void TakeLog()
+    {
+        lock (_peersGate)
+        {
+            File.Delete(WithoutLogPath);
+            WriteOwnerOnly(ConfigPath, BuildConfig(Token()));
+        }
+    }
+
     /// <summary>The configuration and the list of the known nodes as they are, for <see cref="RestoreConfiguration"/>.</summary>
     /// <returns>The files' content.</returns>
     internal (string? Config, string? Peers) ReadConfiguration() =>
@@ -299,7 +318,7 @@ public sealed partial class NatsProcessSpecFactory
 
         // The first node of a cluster knows no other server; without a route the server would start as a single one and not find its streams.
         var routes = _settings.Nats.Routes.Count > 0 || !member ? _settings.Nats.Routes : [LocalRoute(_settings.Nats.ClusterPort)];
-        return Build(token, new NatsServerPlan(ServerName, _settings.Nats.Port, JetStreamPath, maxFileStore)
+        return Build(token, new NatsServerPlan(ServerName, _settings.Nats.Port, HoldsLog ? JetStreamPath : null, maxFileStore)
         {
             ClusterListen = routes.Count > 0 ? string.Create(CultureInfo.InvariantCulture, $"0.0.0.0:{_settings.Nats.ClusterPort}") : null,
             Routes = routes,
@@ -350,6 +369,9 @@ public sealed partial class NatsProcessSpecFactory
             config.Append(CultureInfo.InvariantCulture, $"  name: \"{_settings.Site.Id}\"\n");
             config.Append(CultureInfo.InvariantCulture, $"  listen: \"{listen}\"\n");
             config.Append(CultureInfo.InvariantCulture, $"  routes: [{routes}]\n");
+
+            // The services use only the server of their node. Told of the others, they went there while it restarts, with a password that is not theirs, and gave up.
+            config.Append("  no_advertise: true\n");
             if (plan.Keys is { } keys)
             {
                 AppendRouteTls(config, keys);

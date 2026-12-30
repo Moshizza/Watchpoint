@@ -91,6 +91,8 @@ internal sealed class PendingJoin(string data, string natsStore, string configPa
             GiveToOwnerOf(data, natsStore);
         }
 
+        // Before the list that makes it a member: its server begins without a part of the event log and gets it with the third one (CLU §4.5).
+        Replace(Path.Combine(natsStore, "without-log"), string.Empty, natsStore);
         var peers = Path.Combine(natsStore, "peers.json");
         Replace(peers, JsonSerializer.Serialize(plan.Peers, JsonSerializerOptions.Web), File.Exists(peers) ? peers : natsStore);
         var exists = File.Exists(configPath);

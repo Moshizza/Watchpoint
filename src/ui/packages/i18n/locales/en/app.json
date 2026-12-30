@@ -5183,6 +5183,7 @@
       "backupNever": "No successful backup yet.",
       "clockPeer": "Offset of {offset} s against {peer}.",
       "clusterNoWitness": "The cluster has two event log servers and no witness: while one of them is stopped, the system works only in part or not at all. Add a third node or a witness.",
+      "clusterOnlyLog": "Only {node} keeps the event log: the other node takes over the work, but while {node} is away, both stop. Add a third node or a witness.",
       "clusterVersions": "The nodes run different versions: {nodes}. They work together, but finish the update soon.",
       "clusterNoCopy": "No server that answers has a complete copy of a part of the event log now. If a server is stopped, start it.",
       "clusterOneCopy": "There is one copy of the event log: if this server fails, the event log stops. With three servers it is copied to all of them by itself.",

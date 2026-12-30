@@ -405,13 +405,14 @@ server_name: "<Nats:ServerName, default NodeId>"
 jetstream { store_dir: "<Nats:StorePath>/store", max_memory_store: 256MB, max_file_store: <bytes: 20% of free disk, min 10GB> }
 authorization { users: [ { user: "watchpoint", password: "<token>" } ] }
 max_payload: 4MB
-cluster { name: "<Site:Id>", listen: "0.0.0.0:<Nats:ClusterPort>", routes: [<Nats:Routes>] }   # only when Nats:Routes is not empty (CLU §4)
+cluster { name: "<Site:Id>", listen: "0.0.0.0:<Nats:ClusterPort>", routes: [<Nats:Routes>], no_advertise: true }   # only when Nats:Routes is not empty (CLU §4)
 ```
 
 - Cluster member (T9.01): with `Nats:Routes` the server joins the other members' JetStream cluster; clients stay on
   loopback (each node's services use their local server). Validation: `Nats:ClusterPort` 1–65535 and different from
   `Nats:Port`, routes are `nats-route://host:port`, `Nats:ServerName` without spaces or quotes. Routes written by hand have
-  no TLS and belong on a trusted network.
+  no TLS and belong on a trusted network. `no_advertise`: the servers do not tell their clients of each other. The services of a node have the password of its own
+  server only; told of the others, they went there while it restarted, were refused and did not come back (measured with three nodes on one machine, #886).
 - **Known nodes** (T9.01b, CLU §4.2): with `<nats>/peers.json` besides the routes, the configuration also has a system user
   (`<nats>/system-token`; only this node uses it, to have the configuration read again), and `cluster { tls }`
   with `route.crt`, `route.key` and `route-ca.crt` next to it, `verify: true` and the keys of the nodes in `pinned_certs`. All these files are owner-only.
@@ -627,6 +628,8 @@ Every step is idempotent: applying the seed again creates nothing twice.
 | 1183 | Warning | {Count} reports of devices could not be recorded between {From} and {To}; the journal has an entry about it (§7.5) |
 | 1184 | Warning | {Count} reports of devices could not be recorded between {From} and {To}, and the event log did not take the entry about it (§7.5) |
 | 1185 | Warning | It could not be said whether the event log writes (§7.5) |
+| 1189 | Information | There are three event log servers: this node's, {Server}, gets its part of the event log (CLU §4.5) |
+| 1190 | Warning | The event log server of this node did not take its part of the event log, tried again: {Reason} (CLU §4.5) |
 | 1141 | Warning | Development seed section {Section} skipped: no module of this node handles it |
 | 1142 | Information | Development seed not applied: {Section} already has data |
 | 1143 | Information | Development seed {Path} applied: {Sections} |
