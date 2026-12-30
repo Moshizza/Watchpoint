@@ -27,7 +27,7 @@ public sealed class FirstStatesSinkTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task IRT_U_160_An_event_does_not_wait_behind_the_first_states_of_other_devices(bool clustered)
+    public async Task IRT_U_170_An_event_does_not_wait_behind_the_first_states_of_other_devices(bool clustered)
     {
         await using var h = new ConnectionHarness();
         await using var s = new Setup(h, 2_000, clustered);
@@ -50,7 +50,7 @@ public sealed class FirstStatesSinkTests
     }
 
     [Fact]
-    public async Task IRT_U_161_A_newer_report_takes_the_waiting_first_states_of_its_device_with_it()
+    public async Task IRT_U_171_A_newer_report_takes_the_waiting_first_states_of_its_device_with_it()
     {
         await using var h = new ConnectionHarness();
         await using var s = new Setup(h, 600, clustered: false);
@@ -86,7 +86,7 @@ public sealed class FirstStatesSinkTests
     [InlineData(true, 4)]
     [InlineData(true, 5)]
     [InlineData(true, 6)]
-    public async Task IRT_U_162_The_reports_of_a_device_keep_their_order_and_none_is_lost_or_doubled(bool clustered, int seed)
+    public async Task IRT_U_172_The_reports_of_a_device_keep_their_order_and_none_is_lost_or_doubled(bool clustered, int seed)
     {
         await using var h = new ConnectionHarness();
         await using var s = new Setup(h, 60, clustered, known: 40);
@@ -169,7 +169,7 @@ public sealed class FirstStatesSinkTests
     }
 
     [Fact]
-    public async Task IRT_U_163_What_is_not_certain_to_be_a_first_state_is_none()
+    public async Task IRT_U_173_What_is_not_certain_to_be_a_first_state_is_none()
     {
         await using var h = new ConnectionHarness();
         await using var s = new Setup(h, 10, clustered: false);
@@ -199,7 +199,7 @@ public sealed class FirstStatesSinkTests
     }
 
     [Fact]
-    public async Task IRT_U_164_What_was_reported_is_forgotten_with_the_connection_and_the_device()
+    public async Task IRT_U_174_What_was_reported_is_forgotten_with_the_connection_and_the_device()
     {
         await using var h = new ConnectionHarness();
         await using var s = new Setup(h, 10, clustered: false);
@@ -222,7 +222,7 @@ public sealed class FirstStatesSinkTests
     }
 
     [Fact]
-    public async Task IRT_U_165_A_flush_waits_for_the_first_states_of_the_devices_it_asks_for_only()
+    public async Task IRT_U_175_A_flush_waits_for_the_first_states_of_the_devices_it_asks_for_only()
     {
         await using var h = new ConnectionHarness();
         var s = new Setup(h, 10, clustered: false);
@@ -258,7 +258,7 @@ public sealed class FirstStatesSinkTests
     }
 
     [Fact]
-    public async Task IRT_U_166_The_partitions_share_the_batch_and_one_without_an_owner_does_not_stop_the_others()
+    public async Task IRT_U_176_The_partitions_share_the_batch_and_one_without_an_owner_does_not_stop_the_others()
     {
         await using var h = new ConnectionHarness();
         await using var s = new Setup(h, 5_000, clustered: true);
@@ -279,7 +279,7 @@ public sealed class FirstStatesSinkTests
     }
 
     [Fact]
-    public async Task IRT_U_167_First_states_that_take_long_are_logged_once()
+    public async Task IRT_U_177_First_states_that_take_long_are_logged_once()
     {
         await using var h = new ConnectionHarness();
         await using var s = new Setup(h, 3, clustered: false);
@@ -305,7 +305,7 @@ public sealed class FirstStatesSinkTests
     }
 
     [Fact]
-    public async Task IRT_U_168_A_device_with_a_command_does_not_wait_and_each_connect_brings_first_states_anew()
+    public async Task IRT_U_178_A_device_with_a_command_does_not_wait_and_each_connect_brings_first_states_anew()
     {
         await using var h = new ConnectionHarness();
         var pipeline = new TaskCompletionSource();
