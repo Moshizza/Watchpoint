@@ -18,7 +18,6 @@ internal sealed class StagedTree(
     private ILookup<LocationId, ServerId>? _serversIn;
     private ILookup<LocationId, DeviceId>? _devicesIn;
     private ILookup<DeviceId, DeviceId>? _devicesUnder;
-    private HashSet<LocationId>? _parents;
     private bool _devicesGone;
 
     /// <summary>Called before each change of the batch.</summary>
@@ -33,11 +32,6 @@ internal sealed class StagedTree(
         {
             (_locationsIn, _serversIn, _devicesIn, _devicesUnder) = (null, null, null, null);
         }
-
-        if (((change as RegistryChange.UpsertLocation)?.Location.ParentId ?? (change as RegistryChange.DeleteLocation)?.ReassignTo) is { } parent)
-        {
-            _parents?.Add(parent);
-        }
     }
 
     /// <summary>The links of the deleted devices go with them. Called after the last change.</summary>
@@ -51,10 +45,6 @@ internal sealed class StagedTree(
     }
 
     public void Remove(DeviceId device) => _devicesGone |= devices.Remove(device);
-
-    /// <summary>Whether a location can have others in it; never false when it has.</summary>
-    public bool MayHaveLocationsIn(LocationId location) =>
-        (_parents ??= locations.Values.Where(l => l.ParentId is not null).Select(l => l.ParentId!.Value).ToHashSet()).Contains(location);
 
     public List<Location> LocationsIn(LocationId location) =>
         StillThere(_locationsIn ??= locations.Values.Where(l => l.ParentId is not null).ToLookup(l => l.ParentId!.Value, l => l.Id), location, locations);

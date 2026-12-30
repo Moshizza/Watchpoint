@@ -139,16 +139,21 @@ internal sealed class RegistryReader : IRegistryReader
 
         if (query.LocationsSubtree is { Count: > 0 } roots)
         {
-            // Subtree membership by materialised path (REG §7.3); an unknown root matches its own id only.
-            var prefixes = roots
-                .Select(r => snapshot.Locations.GetValueOrDefault(r))
-                .Where(l => l != null)
-                .Select(l => l!.Path)
-                .ToList();
-            filters.Add(d =>
-                roots.Contains(d.LocationId)
-                || (snapshot.Locations.TryGetValue(d.LocationId, out var loc)
-                    && prefixes.Any(p => loc.Path.StartsWith(p + "/", StringComparison.Ordinal))));
+            // By the parents, not by the text of the path: "House/2" is not in "House". An unknown root matches its own id only.
+            var within = new HashSet<LocationId>();
+            var open = new Stack<LocationId>(roots);
+            while (open.TryPop(out var at))
+            {
+                if (within.Add(at))
+                {
+                    foreach (var child in snapshot.LocationsByParent.GetValueOrDefault(at) ?? [])
+                    {
+                        open.Push(child.Id);
+                    }
+                }
+            }
+
+            filters.Add(d => within.Contains(d.LocationId));
         }
 
         if (query.Types is { Count: > 0 } types)
