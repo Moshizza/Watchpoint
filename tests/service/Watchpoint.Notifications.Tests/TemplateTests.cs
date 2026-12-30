@@ -114,6 +114,24 @@ public sealed class TemplateTests : IDisposable
     }
 
     [Fact]
+    public void NOT_U_125_A_scheduled_publish_that_failed_names_the_draft_in_every_language()
+    {
+        const string Model = """{"draft":{"name":"Night plan"}}""";
+        foreach (var culture in new[] { "en", "fr", "ar" })
+        {
+            var mail = Render(_h.Defaults.Find("default.config.publish_failed", ChannelKind.Email, culture)!, Model, culture);
+            var sms = Render(_h.Defaults.Find("default.config.publish_failed", ChannelKind.Sms, culture)!, Model, culture);
+            foreach (var text in new[] { mail.Subject!, mail.Body, sms.Body })
+            {
+                text.ShouldContain("Night plan");
+                text.ShouldNotContain("{{");
+            }
+        }
+
+        NotificationKind.PublishFailed.Value.ShouldBe("config.publish_failed");
+    }
+
+    [Fact]
     public void NOT_U_013_Sms_segments_gsm7_and_ucs2()
     {
         SmsSegments.Of("Door forced").ShouldBe(new SmsSegments("gsm7", 11, 1));

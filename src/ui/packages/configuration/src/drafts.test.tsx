@@ -536,6 +536,30 @@ describe('drafts', () => {
     }
   });
 
+  it.each([
+    ['config.publish.unconfirmed', false, 'the draft is either published or open again'],
+    ['config.publish.database_lost', true, ''],
+  ] as const)(
+    'UIF-U-229 a publish without an answer of the database (%s) is called failed only when it is',
+    async (code, failed, words) => {
+      const user = userEvent.setup();
+      await renderConfig({
+        initialEntries: ['/config'],
+        draft: draftOf({ entries: [entry('l1')] }),
+        routes: { 'POST /api/v1/drafts/{id}/publish': () => problem(503, code) },
+      });
+      await user.click(within(await bar()).getByRole('button', { name: 'Publish…' }));
+      const dialog = await screen.findByTestId('publish-dialog');
+      await waitFor(() =>
+        expect(within(dialog).getByRole('button', { name: 'Publish' })).toHaveProperty('disabled', false),
+      );
+      await user.click(within(dialog).getByRole('button', { name: 'Publish' }));
+      const result = await within(dialog).findByTestId('publish-result');
+      expect(result.textContent.includes('Publishing failed.')).toBe(failed);
+      expect(result.textContent).toContain(words);
+    },
+  );
+
   it('UIF-U-122 what uses an object that cannot go is listed, with how many more there are', async () => {
     const user = userEvent.setup();
     const args = {

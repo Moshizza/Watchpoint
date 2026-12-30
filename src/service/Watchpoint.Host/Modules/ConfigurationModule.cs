@@ -39,6 +39,7 @@ public sealed class ConfigurationModule : IWatchpointModule
             services.AddSingleton<ITriggerOwner, ConfigurationTriggerOwner>();
         }
 
+        services.AddSingleton<IConfigNotices, ConfigurationNotices>();
         services.AddConfigurationPublishing();
         services.AddConfigurationApi();
         services.AddStartupTask<ConfigurationTypesStartupTask>();

@@ -95,6 +95,58 @@ public sealed class EventLogWritingWatchTests : IDisposable
     }
 
     [Fact]
+    public async Task HST_U_076_A_stream_that_refuses_before_the_guard_has_looked_names_the_full_disk()
+    {
+        using var guard = new EventLogDiskGuard(_disk, _time, NullLogger<EventLogDiskGuard>.Instance);
+        using var watch = Watch(guard);
+        await guard.LookAsync(Ct);
+
+        // The guard looks every ten seconds; a stream refuses before that.
+        (_disk.HasMargin, _disk.Free, _disk.Error) = (false, 5 << 20, Full);
+        _writes.Refused = [new StreamRefusal("WP_LOG", _time.GetUtcNow())];
+        watch.Show();
+        var sample = watch.Sample;
+        (sample.Stop, sample.Since, sample.FreeBytes).ShouldBe((EventLogStop.DiskFull, _time.GetUtcNow(), 5 << 20));
+
+        await guard.LookAsync(Ct);
+        watch.Show();
+        watch.Sample.Stop.ShouldBe(EventLogStop.DiskFull);
+        _screens.Alerts.ShouldBe(["eventLogFull"], "the same cause from the first moment");
+    }
+
+    [Fact]
+    public async Task HST_U_077_After_a_restart_on_the_room_of_the_margin_the_disk_is_still_the_cause()
+    {
+        using var guard = new EventLogDiskGuard(_disk, _time, NullLogger<EventLogDiskGuard>.Instance);
+        using var watch = Watch(guard);
+        var began = _time.GetUtcNow();
+        _writes.Refused = [new StreamRefusal("WP_LOG", began)];
+        (_disk.Free, _disk.Error) = (0, Full);
+        _disk.OnRestart = () => _disk.Error = null;
+        await guard.LookAsync(Ct);
+        _time.Advance(TimeSpan.FromSeconds(10));
+        await guard.LookAsync(Ct);
+        guard.Problem.ShouldBeNull("the server writes again, on the room of the margin");
+
+        // The stream was not asked since: nobody made room.
+        watch.Show();
+        (watch.Sample.Stop, watch.Sample.Since).ShouldBe((EventLogStop.DiskFull, began));
+        _screens.Alerts.ShouldBe(["eventLogFull"]);
+
+        // One that refuses only since the server writes again has another reason.
+        _writes.Refused = [new StreamRefusal("WP_LOG", _time.GetUtcNow().AddSeconds(1))];
+        watch.Sample.Stop.ShouldBe(EventLogStop.NotTaken);
+
+        // Room again, and the stream still refuses: it is not the disk.
+        _writes.Refused = [new StreamRefusal("WP_LOG", began)];
+        _disk.Free = 100_000L << 20;
+        await guard.LookAsync(Ct);
+        watch.Show();
+        watch.Sample.Stop.ShouldBe(EventLogStop.NotTaken);
+        _screens.Alerts.ShouldBe(["eventLogFull", "eventLogNotWriting"]);
+    }
+
+    [Fact]
     public void HST_U_073_A_server_of_the_customer_that_takes_nothing_and_a_drained_node()
     {
         var place = new Place { IsDrainedAlone = true };

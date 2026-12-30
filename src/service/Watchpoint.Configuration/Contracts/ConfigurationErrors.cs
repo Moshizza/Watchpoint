@@ -86,8 +86,14 @@ public static class ConfigurationErrors
     /// <summary>The draft has an entry of a type whose module cannot apply published changes yet (args <c>type</c>, <c>module</c>).</summary>
     public const string PublishNotSupported = "config.publish.not_supported";
 
-    /// <summary>The publish failed and was rolled back; nothing was applied (args <c>reason</c>).</summary>
+    /// <summary>The publish failed and was rolled back; nothing was applied, and the draft is open again (args <c>reason</c>).</summary>
     public const string PublishFailed = "config.publish.failed";
+
+    /// <summary><c>config.publish.database_lost</c>: the database went away during the publish. Nothing was applied; the draft is open again, at the latest when the database is back.</summary>
+    public const string PublishDatabaseLost = "config.publish.database_lost";
+
+    /// <summary><c>config.publish.unconfirmed</c>: the database went away at the commit, and whether the version is written is found out when it is back.</summary>
+    public const string PublishUnconfirmed = "config.publish.unconfirmed";
 
     /// <summary>A warning on a draft whose approval was refused (args <c>reason</c>, <c>by</c>); the draft is open again.</summary>
     public const string ApprovalRejected = "config.approval.rejected";
@@ -118,7 +124,7 @@ public static class ConfigurationErrors
     [
         DraftNotFound, DraftNotOpen, DraftTooLarge, EntryInvalid, EntryOutdated, ReferenceMissing, ReferenceInUse, PublishInvalid, PublishConflict,
         PublishInProgress, ApprovalRequired, ApprovalSelfForbidden, LockHeldBy, LockNotSupported, ImportInvalidBundle, ImportUnmappedReference,
-        ImportFileMissing, ImportFileChanged, ImportFileRefused, ImportFileGone, ExportFileUnavailable, BundleTooLarge, VersionNotFound, LicenceQuotaExceeded, SecretInvalid, FixRemoveField, FixSetDefault, FixSetNearest, PublishNotSupported, PublishFailed, PublishInterrupted, ApprovalRejected,
+        ImportFileMissing, ImportFileChanged, ImportFileRefused, ImportFileGone, ExportFileUnavailable, BundleTooLarge, VersionNotFound, LicenceQuotaExceeded, SecretInvalid, FixRemoveField, FixSetDefault, FixSetNearest, PublishNotSupported, PublishFailed, PublishDatabaseLost, PublishUnconfirmed, PublishInterrupted, ApprovalRejected,
         LockNotFound, ImportInvalidTable, SecretRequired, "api.client_kind.not_allowed",
     ];
 
