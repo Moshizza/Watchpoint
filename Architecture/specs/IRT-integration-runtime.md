@@ -394,6 +394,9 @@ without the Hosting module — refused with `irt.host.unavailable`; no `hostMode
 - It goes on when the person who asked leaves: a large connection takes seconds.
 - A server that another node created meanwhile goes too: what is staged is looked at before the commit, and the deletion is made again (at most 3 times).
 - When the answer to the commit is lost, the stored row says whether it was deleted. The secrets are deleted after the commit.
+- When that question is not answered either (the database is away), the request fails and the connection runs on, although it may be deleted. The node
+  asks again every `RefreshInterval` (2 s) until the database answers. If the row is gone, the node reads the registry again, stops the connection and
+  deletes its secrets; if it is there, nothing changes. If the node stops before that, it starts with what is stored; the secrets then stay in the vault.
 - Other writes of the registry wait while it writes: 4.4 s for 50,000 devices, on another node at most 10 s (REG §6 step 0). A publish that
   holds the registry and waits for the same connection gives up after 30 s with `registry.write.busy`; its draft is open again.
 - Measured on a real node, 50,092 devices with 10,000 links: 4.4 s to 5 s in the database, and before that the stop of the connector (at most 15 s, §7.2).

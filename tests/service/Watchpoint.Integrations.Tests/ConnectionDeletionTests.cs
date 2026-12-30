@@ -132,6 +132,35 @@ public sealed class ConnectionDeletionTests
         h.Registry.Held.ShouldBe(0);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task IRT_U_169_A_deletion_nobody_can_ask_about_is_settled_when_the_database_answers(bool written)
+    {
+        var repository = new InMemoryConnectionRepository();
+        var database = new TestDatabase(repository) { LosesAnswers = true, Writes = written, Away = true };
+        await using var h = new ConnectionHarness { Repository = repository, Database = database };
+        var id = await h.StartedAsync();
+
+        await Should.ThrowAsync<IOException>(() => h.Manager.DeleteAsync(id, deleteDevices: true, ConnectionHarness.Ctx, Ct));
+        await h.WaitForAsync(id, ConnectionState.Connected, occurrence: 2);
+        h.Manager.Get(id).IsSuccess.ShouldBeTrue("nobody knows yet");
+        var asked = database.Asked;
+        await h.AdvanceUntilAsync(() => database.Asked >= asked + 2, TimeSpan.FromSeconds(2), "it is asked again while the database is away");
+
+        database.Away = false;
+        var caughtUp = h.Registry.CaughtUp;
+        asked = database.Asked;
+        await h.AdvanceUntilAsync(() => database.Asked > asked && h.Manager.Get(id).IsSuccess != written && h.Vault.Count == (written ? 0 : 1), TimeSpan.FromSeconds(2),
+            "the row says what became of it");
+
+        (h.Registry.CaughtUp > caughtUp).ShouldBe(written, "the devices went with it, and are read again only then");
+        asked = database.Asked;
+        h.Clock.Advance(TimeSpan.FromSeconds(10));
+        await h.SettledAsync();
+        database.Asked.ShouldBe(asked, "it is settled");
+    }
+
     [Fact]
     public async Task IRT_U_165_A_publish_that_holds_the_registry_gives_way_to_a_deletion()
     {
@@ -166,6 +195,14 @@ public sealed class ConnectionDeletionTests
     {
         public bool LosesAnswers { get; init; }
 
+        /// <summary>Whether the deletion whose answer is lost was written.</summary>
+        public bool Writes { get; init; } = true;
+
+        /// <summary>Whether a question for one connection is answered.</summary>
+        public bool Away { get; set; }
+
+        public int Asked { get; private set; }
+
         public Task<Connection?> UpdateAsync(Connection connection, long expectedVersion, DbConnection db, DbTransaction transaction, CancellationToken ct) =>
             throw new NotSupportedException();
 
@@ -175,7 +212,11 @@ public sealed class ConnectionDeletionTests
 
         public Task<IReadOnlyDictionary<ConnectionId, long>> ListVersionsAsync(CancellationToken ct) => inner.ListVersionsAsync(ct);
 
-        public Task<Connection?> GetAsync(ConnectionId id, CancellationToken ct) => inner.GetAsync(id, ct);
+        public Task<Connection?> GetAsync(ConnectionId id, CancellationToken ct)
+        {
+            Asked++;
+            return Away ? throw new IOException("The database is away.") : inner.GetAsync(id, ct);
+        }
 
         public Task InsertAsync(Connection connection, CancellationToken ct) => inner.InsertAsync(connection, ct);
 
@@ -183,7 +224,7 @@ public sealed class ConnectionDeletionTests
 
         public async Task<Result> DeleteAsync(ConnectionId id, Func<DbConnection, DbTransaction, CancellationToken, Task<Result>>? first, CancellationToken ct)
         {
-            var deleted = await inner.DeleteAsync(id, first, ct);
+            var deleted = Writes ? await inner.DeleteAsync(id, first, ct) : Result.Success();
             return LosesAnswers ? throw new IOException("The connection was reset.") : deleted;
         }
 

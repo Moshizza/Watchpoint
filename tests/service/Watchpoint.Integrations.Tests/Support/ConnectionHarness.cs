@@ -275,7 +275,8 @@ internal sealed class ConnectionHarness : IAsyncDisposable
         var recorder = new ConnectionStateRecorder(Database ?? Repository, Ingest, Registry, Clock, _loggers.CreateLogger<ConnectionStateRecorder>(), EventLog, EventLog);
         var manager = new ConnectionManager(Database ?? Repository, Repository, Packages, Host, Vault, Registry, Registry, Admission ?? new AllowAllConnectionAdmission(), Contexts,
             new InventoryCoordinator(Registry, Types, _loggers.CreateLogger<InventoryCoordinator>()), recorder, Options, Clock,
-            _loggers.CreateLogger<ConnectionManager>(), () => Random(), Ownership, Audit, Policy, Repository, Repository);
+            _loggers.CreateLogger<ConnectionManager>(), () => Random(), Ownership, Audit, Policy, Repository, Repository,
+            registryCatchUp: Registry);
         manager.StatusChanged += (_, e) =>
         {
             List<TaskCompletionSource<KernelConnectionStatus>> done = [];
@@ -667,8 +668,19 @@ internal sealed class FakeIngest : IObservationIngest
 }
 
 /// <summary>A registry with one root location, servers and devices set by the test, and a recording reconciler.</summary>
-internal sealed class FakeRegistry : IRegistryReader, IRegistryWriter, IRegistryTransactionalWriter, IInventoryReconciler
+internal sealed class FakeRegistry : IRegistryReader, IRegistryWriter, IRegistryTransactionalWriter, IInventoryReconciler, IRegistryCatchUp
 {
+    /// <summary>How often it was brought to the state of the database.</summary>
+    public int CaughtUp { get; private set; }
+
+    public bool HasOtherNodes => false;
+
+    public Task CatchUpAsync(CancellationToken ct)
+    {
+        CaughtUp++;
+        return Task.CompletedTask;
+    }
+
     private readonly Lock _lock = new();
     private readonly List<Server> _servers = [];
     private readonly List<Device> _devices = [];

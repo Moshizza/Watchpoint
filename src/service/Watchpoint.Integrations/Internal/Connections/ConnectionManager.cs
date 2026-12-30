@@ -570,8 +570,46 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            return false; // The first failure counts.
+            // The first failure counts, and the connection runs on. Whether it still exists is asked until the database answers.
+            var secrets = _runtimes.TryGetValue(id, out var runtime) ? runtime.Connection.Secrets.Values.ToList() : [];
+            Observe(SettleDeletionAsync(id, secrets, _shutdown.Token), id, "settle a deletion");
+            return false;
         }
+    }
+
+    /// <summary>
+    /// Ends a deletion of which nobody knows whether it was written: when the row is gone, the rest goes too. A single node has no other timer that
+    /// would find out.
+    /// </summary>
+    private async Task SettleDeletionAsync(ConnectionId id, List<SecretId> secrets, CancellationToken ct)
+    {
+        while (true)
+        {
+            await Task.Delay(_options.RefreshInterval, _time, ct).ConfigureAwait(false);
+            try
+            {
+                using var timeout = new CancellationTokenSource(_options.RefreshTimeout, _time);
+                using var reading = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token);
+                if (await _repository.GetAsync(id, reading.Token).ConfigureAwait(false) is not null)
+                {
+                    return;
+                }
+
+                if (_registryCatchUp is not null)
+                {
+                    await _registryCatchUp.CatchUpAsync(reading.Token).ConfigureAwait(false);
+                }
+
+                await SyncAsync(id, reading.Token).ConfigureAwait(false);
+                break;
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException && !ct.IsCancellationRequested)
+            {
+                // The database is still away.
+            }
+        }
+
+        await DeleteSecretsAsync(id, secrets).ConfigureAwait(false);
     }
 
     public Task<Result> StartAsync(ConnectionId id, CancellationToken ct)
