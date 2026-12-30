@@ -3,7 +3,6 @@ using System.Text.Json;
 using Shouldly;
 using Watchpoint.Configuration.Adapters;
 using Watchpoint.Configuration.Contracts;
-using Watchpoint.Integrations.Contracts;
 using Watchpoint.Kernel.Ids;
 using Xunit;
 using static Watchpoint.Configuration.Tests.ConfigHarness;
@@ -56,7 +55,7 @@ public sealed class ConnectionUsesTests
         public async IAsyncEnumerable<ConfigDocument> ListAsync(ConfigListQuery query, [EnumeratorCancellation] CancellationToken ct)
         {
             await Task.CompletedTask;
-            yield return new ConfigDocument(new ConfigObjectRef(type, Guid.NewGuid()), 1, Doc($$"""{"name":{"default":"{{type}}"}}"""));
+            yield return new ConfigDocument(new ConfigObjectRef(type, Guid.NewGuid()), 1, Doc($$"""{ "name": { "default": "{{type}}" } }"""));
         }
 
         public ValueTask<IReadOnlyList<Problem>> ValidateAsync(DraftEntry entry, IDraftView draft, CancellationToken ct) => ValueTask.FromResult<IReadOnlyList<Problem>>([]);

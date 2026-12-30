@@ -414,7 +414,7 @@ without the Hosting module — refused with `irt.host.unavailable`; no `hostMode
   soft reference, through the port `IConnectionUses` that CFG implements. All are counted, at most 100 are named, and only those the reader may see.
   Servers, devices and links of the registry do not count: they go too. Rights given on single devices are not references, and are not named.
 - Devices that lost their connection before this rule are removed with `POST /registry/batch` and `{ "op": "deleteServer", "id": …, "deleteDevices": true }`
-  for each server (REG §9; `config.registry.edit`), servers below another one first. No page offers it: nothing is installed that could have some.
+  for each server (REG §11; `config.registry.edit`), servers below another one first. No page offers it: nothing is installed that could have some.
 
 ### 7.2 State machine (`ConnectionRuntime`)
 

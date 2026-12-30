@@ -257,7 +257,7 @@ public static class ConnectionEndpoints
         return EndpointResults.Json(StatusCodes.Status201Created, ConnectionDto.Of(connection, manager.GetStatus(id)), $"/api/v1/connections/{id.Value:D}");
     }
 
-    private static async Task<IResult> GetDeletionAsync(Guid id, HttpContext http, IConnectionManager manager, IRegistryReader registry,
+    private static async Task<IResult> GetDeletionAsync(Guid id, HttpContext http, IConnectionManager manager, [FromServices] IRegistryReader registry,
         [FromServices] IConnectionUses? uses = null, CancellationToken ct = default)
     {
         var connection = ConnectionId.From(id);
