@@ -99,6 +99,29 @@ public sealed class ConnectionDeletionTests
     }
 
     [Fact]
+    public async Task IRT_U_182_A_connection_without_servers_is_deleted_with_the_first_ones_another_node_is_writing()
+    {
+        await using var h = new ConnectionHarness();
+        var id = await h.StartedAsync();
+        var asked = 0;
+        h.Registry.OnPrepare = _ =>
+        {
+            if (asked++ == 0)
+            {
+                h.Registry.AddDevice(h.Registry.AddServer(id, "root"), "d1"); // written before the deletion gets the registry
+            }
+
+            return null;
+        };
+
+        (await h.Manager.DeleteAsync(id, deleteDevices: true, ConnectionHarness.Ctx, Ct)).IsSuccess.ShouldBeTrue();
+
+        asked.ShouldBe(2);
+        h.Registry.GetServersOfConnection(id).ShouldBeEmpty();
+        h.Registry.Held.ShouldBe(0);
+    }
+
+    [Fact]
     public async Task IRT_U_163_A_deletion_ends_when_the_person_who_asked_leaves()
     {
         await using var h = new ConnectionHarness();

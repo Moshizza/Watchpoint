@@ -5,7 +5,6 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Shouldly;
-using Watchpoint.Model.Documents;
 using Watchpoint.Host.Modules;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Contracts;
@@ -15,6 +14,8 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Values;
+using Watchpoint.Model.Contracts;
+using Watchpoint.Model.Documents;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.State.Contracts;
@@ -112,6 +113,41 @@ public sealed class ConnectionIntegrationTests(PostgresContainerFixture postgres
     }
 
     [Fact]
+    public async Task IRT_I_026_A_part_of_an_import_that_waits_for_the_deletion_of_its_connection_writes_nothing()
+    {
+        await using var node = await ConnectionNode.StartAsync(postgres, "i026", Ct);
+        await Diagnosed(node, async () =>
+        {
+            using var http = node.Http();
+            var id = await CreateSimulatorAsync(node, http, startNow: false);
+            var revision = node.Registry.Revision;
+
+            // Another node deletes the connection: it has the registry, and this node does not know of it.
+            await using var other = new NpgsqlConnection(node.Database.ConnectionString);
+            await other.OpenAsync(Ct);
+            await using var deletion = await other.BeginTransactionAsync(Ct);
+            async Task OtherAsync(string sql)
+            {
+                await using var command = new NpgsqlCommand(sql, other, deletion);
+                await command.ExecuteNonQueryAsync(Ct);
+            }
+
+            await OtherAsync("SELECT value FROM wp_registry.revision FOR UPDATE");
+            var type = new TypeRef(TypeId.FromTrusted("generic.server"), SemVersion.Parse("1.0.0").Value);
+            var import = node.Services.GetRequiredService<IInventoryReconciler>().ReconcileAsync(id,
+                new InventoryReport([new InventoryServer("srv", null, type, "Server", new Dictionary<string, WpValue>())], [], IsComplete: true), new ReconcileOptions(true, node.Root), Ct);
+            await Eventually.UntilAsync(async () => await CountAsync(node, "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") > 0, _wait,
+                "the import waits for the registry", ct: Ct);
+            await OtherAsync($"DELETE FROM wp_integrations.connections WHERE id = '{id.Value}'");
+            await deletion.CommitAsync(Ct);
+
+            (await import).Error.Code.Value.ShouldBe("registry.connection.not_found");
+            node.Registry.Revision.ShouldBe(revision);
+            (await CountAsync(node, "SELECT (SELECT count(*) FROM wp_registry.servers) + (SELECT count(*) FROM wp_registry.discovered_items)")).ShouldBe(0);
+        });
+    }
+
+    [Fact]
     public async Task IRT_I_024_Every_reference_between_tables_has_an_index()
     {
         await using var node = await ConnectionNode.StartAsync(postgres, "i024", Ct);
@@ -132,7 +168,7 @@ public sealed class ConnectionIntegrationTests(PostgresContainerFixture postgres
         missing.ShouldBeEmpty("a delete reads the whole table once for each row it deletes");
     }
 
-    private static async Task<ConnectionId> CreateSimulatorAsync(ConnectionNode node, HttpClient http)
+    private static async Task<ConnectionId> CreateSimulatorAsync(ConnectionNode node, HttpClient http, bool startNow = true)
     {
         var created = await http.PostAsJsonAsync("api/v1/connections", new
         {
@@ -142,7 +178,7 @@ public sealed class ConnectionIntegrationTests(PostgresContainerFixture postgres
             settings = new { profile = "office", doors = 4, areas = 1, zonesPerArea = 2, seed = 7 },
             locationId = node.Root.Value,
             autoImport = true,
-            startNow = true,
+            startNow,
         }, Ct);
         created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync(Ct));
         return ConnectionId.From(Guid.Parse(JsonNode.Parse(await created.Content.ReadAsStringAsync(Ct))!["id"]!.GetValue<string>()));

@@ -135,6 +135,13 @@ public static class RegistryErrors
     public static Error VersionConflict(string entityType, string id, long currentVersion, long? expectedVersion) =>
         Error.Conflict("common.version.conflict", ("entityType", entityType), ("id", id), ("currentVersion", currentVersion), ("expectedVersion", expectedVersion ?? 0L));
 
+    /// <summary>The code of <see cref="ConnectionNotFound"/>.</summary>
+    public const string ConnectionNotFoundCode = "registry.connection.not_found";
+
+    /// <summary>A batch creates servers or devices for a connection that is not stored any more (REG §6 step 1a): nothing of it is written.</summary>
+    /// <param name="id">The connection.</param>
+    public static Error ConnectionNotFound(ConnectionId id) => Error.NotFound(ConnectionNotFoundCode, ("id", id.Value.ToString("D")));
+
     /// <summary>Reconcile warning code for major type changes.</summary>
     public const string ReconcileTypeMajorChange = "registry.reconcile.type_major_change";
 

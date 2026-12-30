@@ -36,4 +36,7 @@ internal static partial class RegistryLog
 
     [LoggerMessage(EventId = 1512, Level = LogLevel.Warning, Message = "Connection {ConnectionId}: {NativeId} ({Name}) is left out of the inventory, the registry refuses it: {Code} {Args}")]
     public static partial void InventoryItemLeftOut(ILogger logger, Guid connectionId, string nativeId, string name, string code, string args);
+
+    [LoggerMessage(EventId = 1513, Level = LogLevel.Information, Message = "The import of connection {ConnectionId} ends: the connection was deleted meanwhile")]
+    public static partial void ImportOfDeletedConnection(ILogger logger, Guid connectionId);
 }

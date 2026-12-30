@@ -80,6 +80,12 @@ internal sealed class InventoryCoordinator(IInventoryReconciler reconciler, ITyp
             .ConfigureAwait(false);
         if (!reconciled.TryGetValue(out var result, out error))
         {
+            // The registry said that the connection is gone: this node is about to stop it.
+            if (error.Code.Value == RegistryErrors.ConnectionNotFoundCode)
+            {
+                return error;
+            }
+
             IntegrationLog.ReconcileFailed(logger, connection.Id.Value, error.Code.Value);
             return error;
         }

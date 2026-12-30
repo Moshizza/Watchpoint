@@ -2,6 +2,7 @@ using System.Data;
 using System.Data.Common;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -23,6 +24,15 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
 
     private static readonly string _lockWaitSetting = $"{(int)LockWait.TotalMilliseconds}ms";
     private const string LockNotAvailable = "55P03";
+
+    /// <summary>The origin of what the registry's own endpoints write.</summary>
+    internal const string ApiOrigin = "api";
+
+    /// <summary>
+    /// The origins that create servers and devices: an inventory, an import by hand, a publish and the batch of the API. Whoever else begins to create
+    /// them has to be added here and in REG §6 step 1a, or a device can be written for a connection that is gone.
+    /// </summary>
+    private static readonly string[] _creators = ["integration:", InventoryReconciler.ImportOrigin, "publish:", ApiOrigin];
     private static readonly ChangeContext _otherNode = new(null, "node");
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly IDbContextFactory<RegistryDbContext> _dbFactory;
@@ -37,6 +47,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
     private readonly RegistryChangeFeed? _feed;
     private readonly IRegistryRecordLimit? _recordLimit;
     private readonly RegistrySnapshotStore? _store;
+    private readonly IRegistryConnectionCheck? _connections;
 
     public RegistryWriter(
         IDbContextFactory<RegistryDbContext> dbFactory,
@@ -50,7 +61,8 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         DeviceEnrichmentCache? enrichmentCache = null,
         RegistryChangeFeed? feed = null,
         IRegistryRecordLimit? recordLimit = null,
-        RegistrySnapshotStore? store = null)
+        RegistrySnapshotStore? store = null,
+        IRegistryConnectionCheck? connections = null)
     {
         _dbFactory = dbFactory;
         _typeCatalog = typeCatalog;
@@ -64,6 +76,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         _feed = feed;
         _recordLimit = recordLimit;
         _store = store;
+        _connections = connections;
     }
 
     /// <summary>The revision in force on this node.</summary>
@@ -314,6 +327,11 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         {
             // Committed by others: in force whatever becomes of this batch.
             currentSnapshot = await ReadOthersAsync(db, currentSnapshot, revisionRow.Value, ct);
+        }
+
+        if (await FindMissingConnectionAsync(db, batch, context, currentSnapshot, ct) is { } missing)
+        {
+            return RegistryErrors.ConnectionNotFound(missing);
         }
 
         // 1. Stage in-memory copy of current snapshot to apply mutations
@@ -1181,6 +1199,34 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         }
 
         return Result.Success();
+    }
+
+    /// <summary>
+    /// The connection of a new server or device that is not stored any more (REG §6 step 1a). Asked while the revision is locked: a deletion of a
+    /// connection locks it too, so either it is committed and seen here, or it comes later and takes what is written here with it.
+    /// </summary>
+    private async Task<ConnectionId?> FindMissingConnectionAsync(RegistryDbContext db, RegistryChangeBatch batch, ChangeContext context, RegistrySnapshot current, CancellationToken ct)
+    {
+        if (_connections is null || !_creators.Any(c => context.Origin.StartsWith(c, StringComparison.Ordinal)))
+        {
+            return null;
+        }
+
+        var servers = batch.Changes.OfType<RegistryChange.UpsertServer>().Where(c => !current.Servers.ContainsKey(c.Server.Id)).GroupBy(c => c.Server.Id)
+            .ToDictionary(c => c.Key, c => c.First().Server.ConnectionId);
+        HashSet<ConnectionId> creating = [.. servers.Values];
+        foreach (var device in batch.Changes.OfType<RegistryChange.UpsertDevice>().Select(c => c.Device).Where(d => !current.Devices.ContainsKey(d.Id)))
+        {
+            // A server that does not exist is refused with the other rules.
+            if (current.Servers.TryGetValue(device.ServerId, out var server))
+            {
+                creating.Add(server.ConnectionId);
+            }
+        }
+
+        return creating.Count == 0
+            ? null
+            : await _connections.FindMissingAsync(creating, db.Database.GetDbConnection(), db.Database.CurrentTransaction!.GetDbTransaction(), ct);
     }
 
     /// <summary>

@@ -10,6 +10,7 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Model.Documents;
+using Watchpoint.Registry.Contracts;
 using Watchpoint.Storage.Contracts;
 using KernelMessage = Watchpoint.Kernel.Text.Message;
 
@@ -334,6 +335,22 @@ internal interface IConnectionTransactionalRepository
 
     /// <summary>Deletes the row (and its store) when its version is <paramref name="expectedVersion"/>; <see langword="false"/> on a version conflict. Not committed.</summary>
     Task<bool> DeleteAsync(ConnectionId id, long expectedVersion, System.Data.Common.DbConnection db, System.Data.Common.DbTransaction transaction, CancellationToken ct);
+}
+
+/// <summary>Tells the registry whether connections are stored, in the registry's own transaction (REG §6 step 1a).</summary>
+internal sealed class StoredConnectionCheck(IDbContextFactory<IntegrationsDbContext> factory) : IRegistryConnectionCheck
+{
+    public async Task<ConnectionId?> FindMissingAsync(IReadOnlyCollection<ConnectionId> ids, System.Data.Common.DbConnection connection,
+        System.Data.Common.DbTransaction transaction, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        await using var context = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        context.Database.SetDbConnection(connection, contextOwnsConnection: false);
+        await context.Database.UseTransactionAsync(transaction, ct).ConfigureAwait(false);
+        var wanted = ids.Select(i => i.Value).ToArray();
+        var stored = await context.Connections.AsNoTracking().Where(c => wanted.Contains(c.Id)).Select(c => c.Id).ToListAsync(ct).ConfigureAwait(false);
+        return ids.Where(i => !stored.Contains(i.Value)).Select(i => (ConnectionId?)i).FirstOrDefault();
+    }
 }
 
 internal sealed partial class EfConnectionRepository(IDbContextFactory<IntegrationsDbContext> factory) : IConnectionRepository, IConnectionTransactionalRepository

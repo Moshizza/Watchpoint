@@ -1,8 +1,11 @@
+using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Text;
+using Watchpoint.Kernel.Values;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Registry.Internal;
 using Watchpoint.Testing.Logging;
@@ -69,6 +72,72 @@ public sealed partial class RegistryUnitTests
         left.First.Select(r => (r.NativeId, r.Name, r.Reason.Code.Value)).ShouldBe([("d-123", "Odd one", "registry.type.invalid_role")]);
         logs.WithEventId(1512).Count().ShouldBe(1);
         (await reconciler.GetDiscoveredAsync(connection, DiscoveredStatus.New, Ct)).Select(d => d.NativeId).ShouldBe(["d-123", "child"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task REG_U_116_An_import_of_a_connection_that_is_gone_ends_with_one_line_and_leaves_nothing()
+    {
+        var connection = ConnectionId.New();
+        using var logs = new LogCollector();
+        using var loggers = LoggerFactory.Create(b => b.AddProvider(logs));
+        var check = new ConnectionCheck();
+        using var checking = new RegistryWriter(_factory, _types, _values, _outbox, _clock, loggers.CreateLogger<RegistryWriter>(), s => _snapshot = s, () => _snapshot, _enrichmentCache, _feed, connections: check);
+        var reconciler = new InventoryReconciler(_reader, checking, _types, _factory, _clock, loggers.CreateLogger<InventoryReconciler>());
+        InventoryDevice[] devices = [.. Enumerable.Range(0, 10).Select(i => PartDevice($"d-{i}"))];
+        await DiscoverAsync(reconciler, connection, devices);
+        check.Asked.ShouldBe([connection], "the server is new");
+        var (revision, before) = (_reader.Revision, logs.Entries.Count);
+
+        // By hand, and with a report whose server is new again.
+        check.Gone = true;
+        (await reconciler.ImportAsync(connection, new ImportRequest([.. devices.Select(d => d.NativeId)]), _context, null, Ct)).Error.Code.Value.ShouldBe("registry.connection.not_found");
+        var other = ConnectionId.New();
+        var report = new InventoryReport([new InventoryServer("srv", null, _partServer, "Server", new Dictionary<string, WpValue>())], devices, IsComplete: true);
+        (await reconciler.ReconcileAsync(other, report, new ReconcileOptions(AutoImportNew: true, Root.Id), Ct)).Error.Code.Value.ShouldBe("registry.connection.not_found");
+
+        check.Asked.ShouldBe([connection, connection, other], "no part is tried again or in halves");
+        _reader.Revision.ShouldBe(revision);
+        DevicesByNativeId().ShouldBeEmpty();
+        (await reconciler.GetDiscoveredAsync(other, null, Ct)).ShouldBeEmpty();
+        logs.Entries.Skip(before).Select(e => e.EventId).ShouldBe([1513, 1513]);
+
+        // What is there already can still be changed: only what is new needs its connection.
+        var server = _reader.GetServersOfConnection(connection).ShouldHaveSingleItem();
+        (await checking.ApplyAsync(new RegistryChangeBatch([new RegistryChange.UpsertServer(server with { Maintenance = true }, server.Version)]), _context, Ct)).IsSuccess.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("api")]
+    [InlineData("publish:0197")]
+    [InlineData("import:0197")]
+    [InlineData("integration:0197")]
+    public async Task REG_U_117_Whoever_creates_a_server_or_a_device_needs_a_stored_connection(string origin)
+    {
+        var check = new ConnectionCheck();
+        using var checking = new RegistryWriter(_factory, _types, _values, _outbox, _clock, NullLogger<RegistryWriter>.Instance, s => _snapshot = s, () => _snapshot, _enrichmentCache, _feed, connections: check);
+        var connection = ConnectionId.New();
+        await DiscoverAsync(new InventoryReconciler(_reader, checking, _types, _factory, _clock, NullLogger<InventoryReconciler>.Instance), connection, [PartDevice("d-1")]);
+        var server = _reader.GetServersOfConnection(connection).ShouldHaveSingleItem();
+        check.Gone = true;
+
+        var created = await checking.ApplyAsync(new RegistryChangeBatch([new RegistryChange.UpsertServer(server with { Id = ServerId.New(), NativeId = "second", Version = 0 })]),
+            new ChangeContext(null, origin), Ct);
+
+        created.Error.Code.Value.ShouldBe("registry.connection.not_found");
+        _reader.GetServersOfConnection(connection).Count.ShouldBe(1);
+    }
+
+    private sealed class ConnectionCheck : IRegistryConnectionCheck
+    {
+        public bool Gone { get; set; }
+
+        public List<ConnectionId> Asked { get; } = [];
+
+        public Task<ConnectionId?> FindMissingAsync(IReadOnlyCollection<ConnectionId> ids, DbConnection connection, DbTransaction transaction, CancellationToken ct)
+        {
+            Asked.AddRange(ids);
+            return Task.FromResult<ConnectionId?>(Gone ? ids.First() : null);
+        }
     }
 
     [Fact]
