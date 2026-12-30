@@ -22,15 +22,13 @@ internal sealed class ServerAvailabilityCascade(IRegistryReader registry, IParti
             return;
         }
 
-        var servers = DescendantServers(root);
+        // All at once: each page would sort all devices of the servers again, on the worker of the server's partition. With 50,000
+        // devices that took over two seconds, and everything the connection reported meanwhile waited.
         var byPartition = new Dictionary<int, List<Guid>>();
-        foreach (var serverId in servers)
+        foreach (var device in registry.QueryDevices(new DeviceQuery(Servers: DescendantServers(root)), new Kernel.Paging.PageRequest(int.MaxValue)).Items)
         {
-            foreach (var deviceId in DevicesOf(serverId))
-            {
-                var partition = Partitioning.Of(deviceId);
-                (byPartition.TryGetValue(partition, out var list) ? list : byPartition[partition] = []).Add(deviceId);
-            }
+            var partition = Partitioning.Of(device.Id);
+            (byPartition.TryGetValue(partition, out var list) ? list : byPartition[partition] = []).Add(device.Id.Value);
         }
 
         var now = time.GetUtcNow();
@@ -102,21 +100,5 @@ internal sealed class ServerAvailabilityCascade(IRegistryReader registry, IParti
         }
 
         return result;
-    }
-
-    private IEnumerable<Guid> DevicesOf(ServerId server)
-    {
-        string? cursor = null;
-        do
-        {
-            var page = registry.QueryDevices(new DeviceQuery(Servers: [server]), new Kernel.Paging.PageRequest(Kernel.Paging.PageRequest.MaxLimit, cursor));
-            foreach (var device in page.Items)
-            {
-                yield return device.Id.Value;
-            }
-
-            cursor = page.NextCursor;
-        }
-        while (cursor is not null);
     }
 }

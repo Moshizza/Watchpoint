@@ -29,6 +29,9 @@ internal sealed class FakeRegistryReader : IRegistryReader
     /// <summary>How many devices the queries looked at so far.</summary>
     public int DevicesRead { get; private set; }
 
+    /// <summary>Gets how often devices were asked for: the registry sorts all that match each time.</summary>
+    public int DeviceQueries { get; private set; }
+
     public Site Site { get; }
 
     public event EventHandler<RegistryChangedEventArgs>? Changed;
@@ -80,6 +83,7 @@ internal sealed class FakeRegistryReader : IRegistryReader
     {
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(page);
+        DeviceQueries++;
         return Paginate(
             query.Ids is { Count: > 0 } named ? [.. named.Select(i => i.Value).Where(_devices.ContainsKey)] : _deviceIds,
             id =>
