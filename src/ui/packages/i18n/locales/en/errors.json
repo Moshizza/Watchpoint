@@ -8,7 +8,7 @@
       "in_draft": "{nativeId} is in this draft already."
     },
     "write": {
-      "busy": "Another node is writing a large change to the registry. The last change was not saved: please try again in a moment."
+      "busy": "Another node is saving a large change, which takes about 10 seconds. The last change was not saved: please try again after that."
     },
     "device": {
       "not_found": "Device {id} was not found.",

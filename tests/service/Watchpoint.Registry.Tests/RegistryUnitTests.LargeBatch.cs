@@ -81,6 +81,12 @@ public sealed partial class RegistryUnitTests
             .Error.Code.Value.ShouldBe("registry.location.not_empty", "the parent is still in it");
         _reader.GetLink(link.Id).IsSuccess.ShouldBeTrue("nothing of a refused batch stays");
 
+        // Moved away by the batch itself: nothing is under the parent or in the room any more. Moved there: it is in the way.
+        var hall = Place("Hall", Root.Id);
+        (await ApplyAsync(new RegistryChange.DeleteDevice(other.Id, false), new RegistryChange.UpsertLocation(hall), new RegistryChange.UpsertDevice(_reader.GetDevice(child.Id).Value with { ParentId = null, LocationId = hall.Id }),
+            new RegistryChange.DeleteDevice(parent.Id, false), new RegistryChange.DeleteLocation(room.Id, null, null), new RegistryChange.DeleteLocation(hall.Id, null, null)))
+            .Error.Args["objects"].ShouldBe(1, "only the hall is not empty: the child is there now");
+
         // The link of a deleted device is gone for the next change already.
         (await ApplyAsync(new RegistryChange.DeleteDevice(child.Id, false), new RegistryChange.DeleteLink(link.Id))).Error.Code.Value.ShouldBe("registry.link.not_found");
 

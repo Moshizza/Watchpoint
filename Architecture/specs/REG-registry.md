@@ -253,7 +253,7 @@ public sealed record RegistryOutboxRecord(long Revision, DateTimeOffset CreatedA
    one after the other. When it is not the revision of this node's snapshot, another node wrote: its changes are read in the same
    transaction and put in force (§7.1) before anything is checked, so nothing is decided or written on top of old data. A node that
    waits longer than 10 s for the row gets `registry.write.busy`; nothing is written and the same request can be sent again
-   (measured: a batch of 5,000 new devices holds it for 4.4 s, 10,000 for 5.4 s).
+   (how long a publish holds it: below).
 1. Validate the whole batch against the **current snapshot plus earlier changes of the same
    batch** (so a batch can create a location and a device in it). Collect all errors
    (Validation error with field errors whose paths are `/changes/<index>/…`).
@@ -315,6 +315,24 @@ The returned `IPreparedRegistryBatch` exposes the staged registry (`Staged`, for
 `Complete()` after the commit swaps the snapshot, invalidates the enrichment, signals the outbox and raises `Changed`;
 `Abort()` after a rollback forgets the batch. The writer's gate is held from the prepare until one of them, so other
 writes wait for the publish.
+
+**How long the others wait (#901).** Every check stays inside the hold, on the registry as it is then. What grew with the size of the site for each change was taken out: the rows a batch changes are
+read together, one question for each kind (the ids go as one array, at most 10,000, so there is no limit of parameters to respect), and the base version of each row is still compared; new locations are
+saved together for each level of the tree, parents first; what a deletion asks (children, devices, links) and who has locations below is looked up once for the batch (`StagedTree`) and
+again after any change that can alter the answer, so a change always sees those before it. Measured with 100,000 devices and 10,000 changes in one publish, one node with its database on the same machine,
+while somebody else writes all the time:
+
+| 10,000 | Held before | Held now | Longest wait of another write now |
+|---|---|---|---|
+| devices created | 16.3 s | 6.9 s | 7.5 s |
+| devices renamed | 16.3 s | 6.6 s | 7.0 s |
+| devices deleted | 34.9 s | 2.0 s | 2.5 s |
+| locations created | 279 s | 4.5 s | 4.8 s |
+| locations renamed, 30,000 in the site | more than 200 s | 5.6 s | 6.3 s |
+| locations deleted | not measured | 4.2 s | 4.6 s |
+
+A write on the same node waits and then goes on. On another node it waits up to 10 s (step 0), and the answer says why and for how long; nothing of it is written, and it can be sent again. On a slower
+machine a publish of this size can hold longer than that. The checks before the hold (CFG §7.1 step 2) do not make anybody wait.
 
 ## 7. Internal design
 
