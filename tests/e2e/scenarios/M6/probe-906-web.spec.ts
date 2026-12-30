@@ -8,6 +8,7 @@ test('probe', async () => {
   const nodes = Number(process.env['NODES'] ?? 1);
   let bad = 0;
   let n = 0;
+  let late = 0;
   for (let k = 0; k < nodes && bad < 6; k++) {
   const node = await startNode({ seed: 'm2-site.json' });
   const browser = await launchWebBrowser();
@@ -62,6 +63,7 @@ test('probe', async () => {
       p.on('crash', () => log(name, 'CRASH'));
       p.on('response', async (r) => {
         if (r.url().includes('/auth/refresh')) {
+          if (r.status() === 403) late++;
           const set = (await r.headersArray().catch(() => [])).filter((h) => h.name.toLowerCase() === 'set-cookie').map((h) => (/wp_csrf=(.{0,5})/.exec(h.value) ?? [])[1] ?? '').join('');
           log(name, `net ${r.status()} set=${set}`);
         }
@@ -101,7 +103,7 @@ test('probe', async () => {
     }
     await context.close();
   }
-  console.log(`BAD ${bad}`);
+  console.log(`BAD ${bad} of ${n}, renewals with an old value ${late}`);
   console.log((await node.unexpectedErrors()).join('\n'));
   await browser.close();
   await node.dispose();
