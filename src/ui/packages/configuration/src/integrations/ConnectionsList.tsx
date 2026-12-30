@@ -47,7 +47,9 @@ export function ConnectionsPage() {
               enableSorting: false,
               header: t('config.integrations.upgrades.choose'),
               cell: ({ row }: { row: { original: ConnectionRecord } }) =>
-                row.original.updateAvailable == null || row.original.upgrading === true ? null : (
+                row.original.updateAvailable == null ||
+                row.original.upgrading === true ||
+                row.original.deleting === true ? null : (
                   <input
                     type="checkbox"
                     aria-label={t('config.integrations.upgrades.chooseOne', { name: nameText(row.original.name) })}
@@ -122,7 +124,11 @@ export function ConnectionsPage() {
               name: texts.packageName(row.original.packageId),
               version: row.original.packageVersion,
             })}
-            {row.original.upgrading === true ? (
+            {row.original.deleting === true ? (
+              <Mark tone="info" testId={`deleting-${row.original.id}`}>
+                {t('config.integrations.delete.mark')}
+              </Mark>
+            ) : row.original.upgrading === true ? (
               <Mark tone="info" testId={`upgrading-${row.original.id}`}>
                 {t('config.integrations.upgrades.upgrading')}
               </Mark>
