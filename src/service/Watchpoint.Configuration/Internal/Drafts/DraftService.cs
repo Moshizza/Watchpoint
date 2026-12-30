@@ -255,15 +255,18 @@ internal sealed class DraftService(
         return false;
     }
 
-    /// <summary>Builds the change set of a draft <paramref name="reader"/> may see, validated for <paramref name="actor"/>, who publishes it.</summary>
-    public async Task<Result<ChangeSet>> BuildChangeSetAsync(DraftId id, UserId reader, UserId actor, CancellationToken ct, bool scheduled = false)
+    /// <summary>
+    /// Builds the change set of a draft <paramref name="reader"/> may see, validated for <paramref name="actor"/>, who publishes it. <paramref name="from"/> is
+    /// what the draft is until the publish takes it: open, scheduled, or waiting for the approval it has just got.
+    /// </summary>
+    public async Task<Result<ChangeSet>> BuildChangeSetAsync(DraftId id, UserId reader, UserId actor, CancellationToken ct, DraftStatus from = DraftStatus.Open)
     {
         if (!(await VisibleAsync(id, reader, ct).ConfigureAwait(false)).TryGetValue(out var draft, out var error))
         {
             return error;
         }
 
-        if (draft.Status != (scheduled ? DraftStatus.Scheduled : DraftStatus.Open))
+        if (draft.Status != from)
         {
             return ConfigurationErrors.NotOpen(id.Value, draft.Status.ToString());
         }
@@ -286,7 +289,7 @@ internal sealed class DraftService(
         int Rank(DraftEntry e) => order.GetValueOrDefault(e.Ref.Type, int.MaxValue);
         var upserts = draft.Entries.Where(e => e.Operation != EntryOperation.Delete).OrderBy(Rank).ThenBy(e => e.Ref.Id);
         var deletes = draft.Entries.Where(e => e.Operation == EntryOperation.Delete).OrderByDescending(Rank).ThenBy(e => e.Ref.Id);
-        return new ChangeSet(ChangeSetId.New(), id, draft.Version, [.. upserts, .. deletes]) { Scheduled = scheduled };
+        return new ChangeSet(ChangeSetId.New(), id, draft.Version, [.. upserts, .. deletes]) { Scheduled = from == DraftStatus.Scheduled };
     }
 
     /// <summary>What is wrong here may be right by what another node wrote a moment ago: this node reads it before it refuses (spec CFG §7.1).</summary>

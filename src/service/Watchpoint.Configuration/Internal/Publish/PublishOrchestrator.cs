@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Data;
 using System.Data.Common;
 using System.Diagnostics.Metrics;
@@ -41,6 +42,9 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
     private readonly Meter _meter;
     private readonly Counter<long> _publishes;
     private readonly Histogram<double> _duration;
+
+    /// <summary>Published by this node, with everything but the end of the draft (1341).</summary>
+    private readonly ConcurrentDictionary<DraftId, bool> _unfinished = new();
 
     public PublishOrchestrator(IDraftRepository drafts, DraftService draftService, IConfigObjectTypeRegistry types, IEnumerable<IConfigApplier> appliers,
         IPublishStore store, TimeProvider time, ILogger<PublishOrchestrator> logger, IConfigPublishedSink? sink = null, IConfigAudit? audit = null,
@@ -284,6 +288,7 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
             catch (Exception ex)
             {
                 // Published all the same: the recovery makes up for the end of the draft.
+                _unfinished[draft.Id] = true;
                 ConfigurationLog.NotFinished(_logger, ex, draft.Id.Value, row.Version);
             }
 
@@ -327,6 +332,14 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
     /// </summary>
     internal async Task ResumeAsync(Draft publishing, VersionRecord record, CancellationToken ct)
     {
+        if (_unfinished.ContainsKey(publishing.Id))
+        {
+            // This node did everything else itself: no second audit record.
+            await FinishAsync(publishing, record.Version.Version).ConfigureAwait(false);
+            _unfinished.TryRemove(publishing.Id, out _);
+            return;
+        }
+
         await AuditAsync(record.Version, publishing.Approval, publishing.Rollback, record.Entries).ConfigureAwait(false);
         var modules = record.Entries.GroupBy(e => _types.Find(e.Ref.Type)?.Module ?? string.Empty, StringComparer.Ordinal).ToList();
 
@@ -379,7 +392,9 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
             return Error.Create(ErrorKind.Conflict, ConfigurationErrors.PublishInProgress, ("draftId", draft.Id.Value));
         }
 
-        if (draft.Status != (changeSet.Scheduled ? DraftStatus.Scheduled : DraftStatus.Open))
+        // An approved draft waits for its approval until the publish takes it here.
+        var from = changeSet.Scheduled ? DraftStatus.Scheduled : changeSet.Approval?.ApprovedBy is not null ? DraftStatus.AwaitingApproval : DraftStatus.Open;
+        if (draft.Status != from)
         {
             return ConfigurationErrors.NotOpen(draft.Id.Value, draft.Status.ToString());
         }

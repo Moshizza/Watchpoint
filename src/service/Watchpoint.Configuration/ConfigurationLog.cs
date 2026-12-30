@@ -71,6 +71,9 @@ internal static partial class ConfigurationLog
     [LoggerMessage(EventId = 1343, Level = LogLevel.Error, Message = "User {UserId} could not be told that the scheduled publish of draft {DraftId} failed")]
     public static partial void NotTold(ILogger logger, Exception exception, Guid userId, Guid draftId);
 
+    [LoggerMessage(EventId = 1344, Level = LogLevel.Warning, Message = "Draft {DraftId} was approved and not published: {Code}. That could not be stored; the draft waits for its approval as before")]
+    public static partial void StillWaiting(ILogger logger, Exception exception, Guid draftId, string code);
+
     [LoggerMessage(EventId = 1334, Level = LogLevel.Warning, Message = "Publish of draft {DraftId} not started: the configuration of {Module} changed on another node and could not be read")]
     public static partial void NotCurrent(ILogger logger, Exception exception, Guid draftId, string module);
 

@@ -143,6 +143,7 @@ public sealed class FailedPublishTests : IDisposable
         await _h.Recovery.RunAsync(Ct);
         (await _h.ReloadAsync(draft)).Status.ShouldBe(DraftStatus.Published);
         _h.Store.Versions.Count.ShouldBe(1);
+        (_h.Audit.Records.Count, _h.Sink.Records.Count).ShouldBe((1, 1), "this node knows that it did both");
     }
 
     [Fact]
@@ -248,6 +249,69 @@ public sealed class FailedPublishTests : IDisposable
             (await h.Config.Repository.TryReplaceAsync(next, draft.Version, null, Ct)).ShouldBeTrue();
             return next;
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CFG_U_173_A_draft_waits_for_its_approval_until_the_publish_has_taken_it(bool quickEdit)
+    {
+        using var h = new PublishHarness(new ConfigurationSettings { ApprovalRequiredFor = [LocationType] });
+        var draft = (await h.Config.Drafts.CreateCoreAsync(Json.Name("Hall"), Alice, quickEdit, Ct)).Value;
+        draft = await h.Config.SetAsync(draft, LocationType, 1, EntryOperation.Create, LocationJson("Hall"), null);
+        (await h.Publisher.PublishDraftAsync(draft.Id, Alice, draft.Version, "please", null, Ct)).ShouldBeSuccess().Status.ShouldBe(DraftStatus.AwaitingApproval);
+
+        // The database goes away for everything when the publish asks for its lock; the same is left when the node stops there.
+        h.Store.OnBegin = () => (h.Store.Away, h.Config.Database.Gone) = (true, true);
+        (await h.Publisher.ApproveAsync(draft.Id, Bob, Ct)).ShouldFailWith(ConfigurationErrors.PublishDatabaseLost);
+
+        (h.Store.OnBegin, h.Store.Away, h.Config.Database.Gone) = (null, false, false);
+        var waiting = await h.ReloadAsync(draft);
+        (waiting.Status, waiting.Approval!.RequestedBy, waiting.Approval.ApprovedBy, waiting.Approval.Comment).ShouldBe((DraftStatus.AwaitingApproval, Alice, null, "please"));
+        h.Logs.WithEventId(1344).ShouldHaveSingleItem();
+        await h.Recovery.RunAsync(Ct);
+        h.Store.Versions.ShouldBeEmpty("nobody approved it again");
+        (await h.Publisher.ApproveAsync(draft.Id, Bob, Ct)).ShouldBeSuccess().Status.ShouldBe(DraftStatus.Published);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CFG_U_174_A_scheduled_publish_without_a_database_at_its_time_comes_again(bool alsoForReading)
+    {
+        var draft = await DraftAsync(1);
+        var key = "draft:" + draft.Id.Value.ToString("D");
+        (await _h.Publisher.PublishDraftAsync(draft.Id, Alice, draft.Version, null, _h.Time.GetUtcNow().AddHours(2), Ct)).ShouldBeSuccess();
+        _h.Store.OnBegin = () => (_h.Store.Away, _h.Config.Database.Gone) = (true, alsoForReading);
+
+        await Should.ThrowAsync<Exception>(() => _h.Scheduler.FireAsync(key));
+        _h.Config.Database.Gone = false;
+        (await _h.ReloadAsync(draft)).Status.ShouldBe(DraftStatus.Scheduled);
+        _h.Notices.Told.ShouldBeEmpty("nothing is decided yet");
+
+        (_h.Store.OnBegin, _h.Store.Away) = (null, false);
+        await _h.Scheduler.FireAsync(key);
+        (await _h.ReloadAsync(draft)).Status.ShouldBe(DraftStatus.Published);
+    }
+
+    [Fact]
+    public async Task CFG_U_175_The_time_of_a_scheduled_publish_is_not_over_while_its_end_is_unknown()
+    {
+        var draft = await DraftAsync(1);
+        var key = "draft:" + draft.Id.Value.ToString("D");
+        (await _h.Publisher.PublishDraftAsync(draft.Id, Alice, draft.Version, null, _h.Time.GetUtcNow().AddHours(2), Ct)).ShouldBeSuccess();
+        (_h.Store.LoseAnswer, _h.Store.OnLost) = (false, () => _h.Store.Away = true);
+
+        await Should.ThrowAsync<InvalidOperationException>(() => _h.Scheduler.FireAsync(key));
+        (await _h.ReloadAsync(draft)).Status.ShouldBe(DraftStatus.Publishing);
+
+        // The recovery tries it again; if this node stopped before that, the trigger would, which comes again all the same.
+        _h.Store.Away = false;
+        await _h.Recovery.RunAsync(Ct);
+        await _h.Scheduler.FireAsync(key);
+        (await _h.ReloadAsync(draft)).Status.ShouldBe(DraftStatus.Published);
+        _h.Store.Versions.Count.ShouldBe(1);
+        _h.Notices.Told.ShouldBeEmpty();
     }
 
     private async Task<Draft> OpenAgainAsync(Draft draft, string reason)

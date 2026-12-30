@@ -490,13 +490,18 @@ approval: an approval counts for the publish it was given for. The caller gets t
 The hidden draft of a quick edit is `AwaitingApproval` again when it had been approved, else `Discarded` with its secrets. If the draft cannot be opened yet because the database is still away
 (1340), it stays `Publishing` and the recovery below opens it.
 
+A draft that waits for an approval stays `AwaitingApproval` until its publish has taken it (`Publishing`). So when the database goes away or the node stops before that, it is not left open and
+unseen: its approvers still find it and approve it again; the reason is then only in the answer and the log (1344). Two who approve in the same moment are both in the audit trail; it is published once.
+
 The commit is never cancelled. When its **answer is lost** (1338), nobody guesses: the publish takes the publish lock anew on a new connection, which it only gets when the lost
 connection has let go of it, so the commit is over by then, and looks for the version of the draft. There → published, and the publish goes on with step 6. Not there → nothing was written, as
 above. No answer within 10 s (1339) → `503 config.publish.unconfirmed`: the draft stays `Publishing`, neither offered again nor called published, until the recovery finds the version or
-opens the draft. A version that is written is a success, also when the draft cannot be marked as published yet (1341, made up for by the recovery).
+opens the draft. A version that is written is a success, also when the draft cannot be marked as published yet (1341): the recovery makes up for it. The node that published then only ends the
+draft; when another node is faster, it cannot know what was done, and the audit and `config.published` records exist twice, as after a node that stopped.
 
 A **scheduled** publish that fails is told to the person who scheduled it (`IConfigNotices`, notification `config.publish_failed`, NOT §4), once each time; it is not told while the outcome is
-unknown, or when the recovery tries it again. If the message cannot be sent (1343), or the site has no Notifications, the draft alone says it.
+unknown, or when the recovery tries it again. Its time is over only when the publish is decided: when there is no database at that time, the draft stays `Scheduled` and is
+tried again every minute until there is one (SCH, `FireOnce`); the same while the outcome is unknown. If the message cannot be sent (1343), or the site has no Notifications, the draft alone says it.
 
 Drafts that are `Failed` from **before** #899 are settled by the recovery too: a version exists → `Published`; else open again with the old problem as a warning and without the old time (1342).
 A quick edit of a type that needs an approval waits for it again; any other quick edit is `Discarded`.
@@ -793,6 +798,7 @@ in en, fr and ar (CFG-U-018).
 | 1341 | Error | Draft {DraftId} is published as version {Version}, but its status could not be stored; tried again every minute |
 | 1342 | Information | Draft {DraftId}, whose publish failed before the update, is {Status} again |
 | 1343 | Error | User {UserId} could not be told that the scheduled publish of draft {DraftId} failed |
+| 1344 | Warning | Draft {DraftId} was approved and not published: {Code}. That could not be stored; the draft waits for its approval as before |
 
 On `CompleteApply` failure the module is asked to reload the affected objects from the database
 (self-healing), and a system event is raised.

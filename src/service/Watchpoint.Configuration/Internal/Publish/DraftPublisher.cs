@@ -96,21 +96,35 @@ internal sealed class DraftPublisher(
             return withdrawn;
         }
 
-        if (!(await drafts.SetStatusAsync(draft, DraftStatus.Open, draft.PublishAt, null, null, ct).ConfigureAwait(false)).TryGetValue(out var open, out var error))
-        {
-            return error;
-        }
-
+        // The draft waits for its approval until the publish takes it: whatever goes wrong before that, its approvers still find it.
         var approved = request with { ApprovedBy = approver, ApprovedAt = time.GetUtcNow() };
         await audit.RecordAsync(logger, ConfigAuditStep.Approved, draft with { Approval = approved }, approver, null).ConfigureAwait(false);
-        var outcome = await PublishOrScheduleAsync(open, request.RequestedBy, request.Comment, draft.PublishAt, approved, ct).ConfigureAwait(false);
-        if (!outcome.IsSuccess && await repository.GetAsync(id, CancellationToken.None).ConfigureAwait(false) is { Status: DraftStatus.Open } refused && refused.Version == open.Version)
+        var outcome = await PublishOrScheduleAsync(draft, request.RequestedBy, request.Comment, draft.PublishAt, approved, ct).ConfigureAwait(false);
+        if (!outcome.IsSuccess)
         {
-            // Refused before the publish touched the draft: its owner learns why, and a quick edit, which nobody would find open, waits for its approval again.
-            await drafts.ReopenUnpublishedAsync(refused with { Approval = approved }, WithReason(refused.Problems, outcome.Error), CancellationToken.None).ConfigureAwait(false);
+            await ReopenRefusedAsync(draft, approved, outcome.Error).ConfigureAwait(false);
         }
 
         return outcome;
+    }
+
+    /// <summary>
+    /// Refused before the publish touched the draft: its owner learns why, and a quick edit, which nobody would find open, waits for its approval on. When
+    /// that cannot be stored the draft waits for its approval as before, and whoever approved it has the reason.
+    /// </summary>
+    private async Task ReopenRefusedAsync(Draft waiting, ApprovalInfo approved, Error reason)
+    {
+        try
+        {
+            if (await repository.GetAsync(waiting.Id, CancellationToken.None).ConfigureAwait(false) is { Status: DraftStatus.AwaitingApproval } refused && refused.Version == waiting.Version)
+            {
+                await drafts.ReopenUnpublishedAsync(refused with { Approval = approved }, WithReason(refused.Problems, reason), CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            ConfigurationLog.StillWaiting(logger, ex, waiting.Id.Value, reason.Code.Value);
+        }
     }
 
     public async Task<Result> RejectAsync(DraftId id, UserId approver, string reason, CancellationToken ct)
@@ -242,20 +256,26 @@ internal sealed class DraftPublisher(
 
         // The draft stays Scheduled until its node holds the publish lock, so a node that stops before that loses nothing.
         if (refused is null
-            && (await PublishNowAsync(draft, publisherId, draft.Approval?.Comment, draft.Approval, CancellationToken.None, scheduled: true).ConfigureAwait(false)).TryGetValue(out _, out refused))
+            && (await PublishNowAsync(draft, publisherId, draft.Approval?.Comment, draft.Approval, CancellationToken.None).ConfigureAwait(false)).TryGetValue(out _, out refused))
         {
             return;
         }
 
         var after = await repository.GetAsync(id, CancellationToken.None).ConfigureAwait(false);
+        if (after is { Status: DraftStatus.Publishing } || (after is { Status: DraftStatus.Scheduled } && refused!.Code.Value == ConfigurationErrors.PublishDatabaseLost))
+        {
+            // Nothing is decided: the recovery finds out what became of it, or the database was not there at its time. The trigger comes again until it is.
+            throw new InvalidOperationException($"Not decided yet ({refused!.Code.Value}): asked again later.");
+        }
+
         if (after is { Status: DraftStatus.Scheduled })
         {
             // Refused before anything began: open again, and its author sees why.
             await drafts.SetStatusAsync(after, DraftStatus.Open, after.PublishAt, null, WithReason(after.Problems, refused!), CancellationToken.None).ConfigureAwait(false);
         }
-        else if (after is { Status: DraftStatus.Published or DraftStatus.Publishing })
+        else if (after is { Status: DraftStatus.Published })
         {
-            return; // another node was faster, or the recovery finds out what became of it and tries it again
+            return; // another node was faster
         }
 
         ConfigurationLog.ScheduledFailed(logger, id.Value, refused!.Code.Value);
@@ -305,9 +325,9 @@ internal sealed class DraftPublisher(
     }
 
     private async Task<Result<PublishOutcome>> PublishNowAsync(
-        Draft draft, UserId actor, string? comment, ApprovalInfo? approved, CancellationToken ct, bool scheduled = false)
+        Draft draft, UserId actor, string? comment, ApprovalInfo? approved, CancellationToken ct)
     {
-        if (!(await drafts.BuildChangeSetAsync(draft.Id, draft.Owner, actor, ct, scheduled).ConfigureAwait(false)).TryGetValue(out var changeSet, out var invalid))
+        if (!(await drafts.BuildChangeSetAsync(draft.Id, draft.Owner, actor, ct, draft.Status).ConfigureAwait(false)).TryGetValue(out var changeSet, out var invalid))
         {
             return invalid;
         }

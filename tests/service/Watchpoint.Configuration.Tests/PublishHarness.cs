@@ -315,6 +315,9 @@ internal sealed class FakePublishStore : IPublishStore, IDisposable
     /// <summary>No new connection.</summary>
     public bool Away { get; set; }
 
+    /// <summary>Called when a publish asks for the lock.</summary>
+    public Action? OnBegin { get; set; }
+
     /// <summary>The connection of the publish that holds the lock.</summary>
     public FakeDbConnection? Current { get; private set; }
 
@@ -341,6 +344,7 @@ internal sealed class FakePublishStore : IPublishStore, IDisposable
 
     public async Task<IPublishTransaction> BeginAsync(CancellationToken ct)
     {
+        OnBegin?.Invoke();
         if (Away)
         {
             throw new DatabaseAwayException();
@@ -570,9 +574,17 @@ internal sealed class FakeScheduler : IConfigScheduler
 
     public async Task FireAsync(string key)
     {
-        var (_, callback) = Pending[key];
+        var armed = Pending[key];
         Pending.Remove(key);
-        await callback(CancellationToken.None);
+        try
+        {
+            await armed.Callback(CancellationToken.None);
+        }
+        catch
+        {
+            Pending.TryAdd(key, armed); // it comes again a minute later (SCH, FireOnce)
+            throw;
+        }
     }
 
     private sealed class Handle(Action dispose) : IDisposable
