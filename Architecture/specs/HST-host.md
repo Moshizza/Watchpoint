@@ -628,6 +628,8 @@ Every step is idempotent: applying the seed again creates nothing twice.
 | 1183 | Warning | {Count} reports of devices could not be recorded between {From} and {To}; the journal has an entry about it (§7.5) |
 | 1184 | Warning | {Count} reports of devices could not be recorded between {From} and {To}, and the event log did not take the entry about it (§7.5) |
 | 1185 | Warning | It could not be said whether the event log writes (§7.5) |
+| 1187 | Error | The event log servers have no leader since {Since}, with the reason: what runs goes on, work that has to start anew does not (CLU §4) |
+| 1188 | Information | The event log servers have a leader again (CLU §4) |
 | 1189 | Information | There are three event log servers: this node's, {Server}, gets its part of the event log (CLU §4.5) |
 | 1190 | Warning | The event log server of this node did not take its part of the event log, tried again: {Reason} (CLU §4.5) |
 | 1141 | Warning | Development seed section {Section} skipped: no module of this node handles it |

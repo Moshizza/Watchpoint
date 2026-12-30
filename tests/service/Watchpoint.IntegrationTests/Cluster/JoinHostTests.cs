@@ -181,6 +181,16 @@ public sealed class JoinHostTests(PostgresContainerFixture postgres)
             await Eventually.UntilAsync(async () => await SizeAsync(b) == 2, TimeSpan.FromSeconds(60), "the second has its part", ct: Ct);
             await third.DisposeAsync();
             await OpensAsync(atSecond, "door-0002");
+
+            // CLU-I-040. Two that need each other, and one is away: the first says that it has no leader, but is not isolated, and all is well as soon as the other is back.
+            await second.DisposeAsync();
+            var item = "log.leader." + one.ToString("N");
+            await Eventually.UntilAsync(async () => await LeaderAsync(atFirst) is (false, "active", { }), TimeSpan.FromSeconds(90), "it says so", ct: Ct);
+            await Eventually.UntilAsync(async () => await HealthMessageAsync(atFirst, item) == "health.messages.eventLogNoLeader", TimeSpan.FromSeconds(60), "health too", ct: Ct);
+            second = HostProcess.StartAsIs(b);
+            await ReadyAsync(second);
+            await Eventually.UntilAsync(async () => await LeaderAsync(atFirst) is (true, "active", null) && await HealthMessageAsync(atFirst, item) is null, TimeSpan.FromSeconds(60), "there is one again", ct: Ct);
+            await OpensAsync(atSecond, "door-0002");
             third = HostProcess.StartAsIs(c);
             await ReadyAsync(third);
             await Eventually.UntilAsync(async () => await StopReasonsAsync(atSecond) is { Count: 3 } reasons && reasons.Values.All(r => r is null), TimeSpan.FromSeconds(120), "every node may be stopped", ct: Ct);
@@ -337,6 +347,12 @@ public sealed class JoinHostTests(PostgresContainerFixture postgres)
     private static async Task<List<string>> PartitionOwnersAsync(HttpClient client) =>
         [.. JsonNode.Parse(await client.GetStringAsync("api/v1/cluster/leases?prefix=partition.", Ct))!["items"]!.AsArray().Select(l => l!["key"] + " " + l["owner"]).Order(StringComparer.Ordinal)];
 
+    private static async Task<(bool HasQuorum, string? State, string? NoLeaderSince)> LeaderAsync(HttpClient client)
+    {
+        var cluster = JsonNode.Parse(await client.GetStringAsync("api/v1/cluster", Ct))!;
+        return (cluster["hasQuorum"]!.GetValue<bool>(), cluster["state"]?.GetValue<string>(), cluster["noLogLeaderSince"]?.ToJsonString());
+    }
+
     private static Task<List<string>> StatesAsync(HttpClient client) => MembersAsync(client, m => m["state"]!.GetValue<string>());
 
     private static async Task<List<T>> MembersAsync<T>(HttpClient client, Func<JsonNode, T> read) =>
@@ -346,7 +362,7 @@ public sealed class JoinHostTests(PostgresContainerFixture postgres)
         (await MembersAsync(client, m => (Id: m["id"]!.GetValue<Guid>(), Reason: m["stop"]!["reason"]?.GetValue<string>()))).ToDictionary(m => m.Id, m => m.Reason);
 
     private static async Task<string?> HealthMessageAsync(HttpClient client, string item) =>
-        JsonNode.Parse(await client.GetStringAsync("api/v1/health", Ct))!["items"]!.AsArray().SingleOrDefault(i => i!["id"]!.GetValue<string>() == item)?["message"]!["key"]!.GetValue<string>();
+        JsonNode.Parse(await client.GetStringAsync("api/v1/health", Ct))!["items"]!.AsArray().SingleOrDefault(i => i!["id"]!.GetValue<string>() == item)?["message"]?["key"]!.GetValue<string>();
 
     private static Task DoorsImportedAsync(HttpClient client) =>
         Eventually.UntilAsync(

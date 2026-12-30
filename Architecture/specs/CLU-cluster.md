@@ -81,7 +81,7 @@ public interface IClusterMembership
 {
     NodeId Self { get; }
     IReadOnlyList<NodeInfo> Members { get; }
-    bool HasQuorum { get; }                                    // NATS cluster meta-leader reachable and KV writes succeed
+    bool HasQuorum { get; }                                    // KV writes succeed; the leader of the event log servers is watched apart (below)
     event Action<MembershipChange>? Changed;
     event Action<bool>? QuorumChanged;
 }
@@ -112,6 +112,13 @@ public interface IClusterMembership
   (503) through `IApiWriteGate` (API §4); every response then carries `Wp-Read-Only: cluster.no_quorum`, which
   clients show as the banner. Reads and sign-in stay up, also the reads of the operation side that are sent with POST
   (`.OperationRead()`, API §5.1). A node that cannot reach the database has its own rule (IDN §6.2).
+- **Leader of the event log servers** (#886, `IEventLogLeader`): the servers elect one that decides about streams and consumers. Without it what runs goes on (a
+  stream with one copy is written and read, so the quorum monitor sees nothing), but nobody can create a consumer, and whatever has to read the log anew fails: a
+  partition whose worker has started within 10 min reads back what is recorded before its first operation, so commands are refused
+  (`pipeline.operation.not_confirmed`, `…not_taken`), and the event feed and the automations do not start. Each node asks for the leader every second. **No answer for 10 s is an
+  error**: `hasQuorum` of `GET /api/v1/cluster` is false and `noLogLeaderSince` says since when, health has `log.leader.<node>` (HLT §5), log 1187. The node is **not
+  isolated**: what works goes on. An election takes 4.5–8.7 s (10 kills of the leader of three nodes) and is not reported. When half of the servers are killed, the old leader itself notices only after 10–20 s
+  that it leads nobody, so the error shows about 30 s after the kill (measured).
 - **Start of a node** (T9.02e, CLU-U-085…088): a node that had no acknowledged write yet has no quorum after
   `QuorumLossTimeout` either (same health, same refusals, state still `Joining`), but it lost nothing: it logs 3507 once
   instead of 3502, and its first quorum is not logged as regained (3503).
@@ -258,7 +265,7 @@ started. It does not talk to the service, which must not run.
 - **Cut off or not reached** (exit code 75): `--continue`, without a token. While `join.pending` exists the host does not start (log 1108, exit code 78): half
   of a join would begin a site of its own with the secrets of the cluster. Before the folder is complete there is nothing to continue: a new token.
 - **Two nodes without a witness**: `--without-witness`; without it the cluster says so and the token stays good. Known nodes and servers are counted, so the third node is not asked.
-- **The second node has no part of the event log** (#886). With two servers each would stop the other: their leader needs both to create anything. So the server of a node that joins
+- **The second node has no part of the event log** (#886). With two servers each would stop the other: the leader (§4) needs both. So the server of a node that joins
   begins without a store and only passes on what the services ask the first. While the second is away, planned or not, the first does all the work, commands too, and starts alone;
   while the first is away, both stop and nothing can be done twice: there is one log and one place for the leases.
   - **What decides is on the disk**: `<nats>/without-log`, written by `wpctl` before `peers.json`. Without this file, or with a store, a server has its part at every start;
@@ -268,7 +275,7 @@ started. It does not talk to the service, which must not run.
     other, by name: two new ones at once could elect a leader without the one that has the log. The file goes, and the server is restarted once (log 1189; 1190 when it
     does not work, tried again). Restarted and not reloaded: a server that switches its store on while it runs does not know its own name afterwards, and as soon as it leads, nobody can
     say who leads or which copies are complete (measured, nats-server 2.15.2). Then the copies follow (§4.4).
-  - **When the third goes away in between**, two servers have a part and need each other, until one is back: `cluster.witness` says so. It goes on by
+  - **When the third goes away in between**, two servers have a part and need each other, until one is back: this is said (§4), and by `cluster.witness`. It goes on by
     itself. No server gives its part back. The same holds when one of three nodes is removed.
 - **Not ready** (`cluster.join.log_alone`): no token and no join while the event log of the asked node is not the one of a cluster (§4.3), or its routes are
   written by hand (no `peers.json`).
@@ -564,7 +571,7 @@ public interface IPlacementSource                                               
   - **Two nodes** (§4.5): the second is safe, the first is not (`oneServer`): only it has the event log. The second takes over the work when the first is drained, but it
     cannot work without the first one's event log.
   - **Two servers that both have a part, when one is stopped** (a cluster of three that lost one, §4.5): without the server that has what the other lacks that part of the event log
-    stops for both. Without the other one, the first goes on writing and reading what it has, but there is no leader, and nobody creates a consumer: commands may be refused even after a drain (measured on whole
+    stops for both. Without the other one, the first goes on writing and reading what it has, but there is no leader (§4): commands may be refused even after a drain (measured on whole
     nodes: every command to a partition that changed hands less than 10 min before), nothing is recorded when the node was stopped with work on it, and the first does not start again until the other is back.
     A drain then does not help, and waiting neither.
   - While a node is `Draining` or `Drained` and not safe, health says so with its name and the reason (`cluster.stop.<node>`, HLT §5). The pages: #879.
@@ -602,7 +609,7 @@ public interface IPlacementSource                                               
 
 | Method and path | Permission | Description |
 |---|---|---|
-| `GET /api/v1/cluster` | `admin.health.view` | Members, roles, states, quorum, leases summary; per member whether it may be stopped (§10) |
+| `GET /api/v1/cluster` | `admin.health.view` | Members, roles, states, quorum, `noLogLeaderSince` (§4), leases summary; per member whether it may be stopped (§10) |
 | `GET /api/v1/cluster/leases?prefix=` | `admin.health.view` | Lease owners and tokens |
 | `POST /api/v1/cluster/join-tokens` `{ stepUpToken, withoutWitness }` | `config.system.cluster` | Join token, shown once (§4.1) |
 | `POST /api/v1/cluster/join` `{ tokenId, payload, proof }` | anonymous, by the proof | A node joins (§4.1) |
