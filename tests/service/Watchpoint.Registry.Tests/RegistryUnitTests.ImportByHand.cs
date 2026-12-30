@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Text;
@@ -103,6 +104,27 @@ public sealed partial class RegistryUnitTests
         // What is there already can still be changed: only what is new needs its connection.
         var server = _reader.GetServersOfConnection(connection).ShouldHaveSingleItem();
         (await checking.ApplyAsync(new RegistryChangeBatch([new RegistryChange.UpsertServer(server with { Maintenance = true }, server.Version)]), _context, Ct)).IsSuccess.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("api")]
+    [InlineData("publish:0197")]
+    [InlineData("import:0197")]
+    [InlineData("integration:0197")]
+    public async Task REG_U_117_Whoever_creates_a_server_or_a_device_needs_a_stored_connection(string origin)
+    {
+        var check = new ConnectionCheck();
+        using var checking = new RegistryWriter(_factory, _types, _values, _outbox, _clock, NullLogger<RegistryWriter>.Instance, s => _snapshot = s, () => _snapshot, _enrichmentCache, _feed, connections: check);
+        var connection = ConnectionId.New();
+        await DiscoverAsync(new InventoryReconciler(_reader, checking, _types, _factory, _clock, NullLogger<InventoryReconciler>.Instance), connection, [PartDevice("d-1")]);
+        var server = _reader.GetServersOfConnection(connection).ShouldHaveSingleItem();
+        check.Gone = true;
+
+        var created = await checking.ApplyAsync(new RegistryChangeBatch([new RegistryChange.UpsertServer(server with { Id = ServerId.New(), NativeId = "second", Version = 0 })]),
+            new ChangeContext(null, origin), Ct);
+
+        created.Error.Code.Value.ShouldBe("registry.connection.not_found");
+        _reader.GetServersOfConnection(connection).Count.ShouldBe(1);
     }
 
     private sealed class ConnectionCheck : IRegistryConnectionCheck

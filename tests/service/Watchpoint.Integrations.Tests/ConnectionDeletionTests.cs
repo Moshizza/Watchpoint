@@ -99,7 +99,7 @@ public sealed class ConnectionDeletionTests
     }
 
     [Fact]
-    public async Task IRT_U_179_A_connection_without_servers_is_deleted_with_the_first_ones_another_node_is_writing()
+    public async Task IRT_U_182_A_connection_without_servers_is_deleted_with_the_first_ones_another_node_is_writing()
     {
         await using var h = new ConnectionHarness();
         var id = await h.StartedAsync();

@@ -216,7 +216,7 @@ public static class RegistryEndpoints
         }
 
         var applied = await writer.ApplyAsync(batch,
-            new ChangeContext(user.UserId, "api", null, null), http.RequestAborted).ConfigureAwait(false);
+            new ChangeContext(user.UserId, RegistryWriter.ApiOrigin, null, null), http.RequestAborted).ConfigureAwait(false);
         if (!applied.IsSuccess)
         {
             return HttpResults.Problem(applied.Error);
@@ -252,7 +252,7 @@ public static class RegistryEndpoints
         }
 
         var comment = body.RootElement.TryGetProperty("comment", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString() : null;
-        var applied = await writer.ApplyAsync(changes, new ChangeContext(actor, "api", null, comment), http.RequestAborted).ConfigureAwait(false);
+        var applied = await writer.ApplyAsync(changes, new ChangeContext(actor, RegistryWriter.ApiOrigin, null, comment), http.RequestAborted).ConfigureAwait(false);
         if (applied.IsSuccess && router is not null)
         {
             await router.BatchAppliedAsync(changes, actor, comment).ConfigureAwait(false);
