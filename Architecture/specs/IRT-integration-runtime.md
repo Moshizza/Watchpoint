@@ -603,7 +603,7 @@ command with `Conflict` and `errors.video.ptz.locked`.
 |---|---|
 | Settings | Validated JSON with defaults (`ParameterSchema.ApplyDefaults`); `GetSettings<T>` uses the package's source-generated type info |
 | Secrets | `ISecretVault.ReadAsync(secretId, owner=("Integrations", connId), purpose="connector")`; returns `ConnectorSecret` |
-| Sink | Bounded buffer (`Connections:SinkBuffer`, default 50,000 items); background flusher every 50 ms (age of the oldest item) or 500 items calls `IObservationIngest.IngestAsync`, one batch at a time, in a cluster one for each partition (below); maps `DeviceKey` → ids via device map (not in the map → held for a rebuild that contains it, §7.4; not imported in time → counted unknown, dropped, log 1840 at most once a minute; an invalid path → rejected, log 1842); `FlushAsync` awaits completion of all items enqueued before the call and returns the counts since the previous flush — it does not wait for held reports, which a later flush counts; `FlushAsync(devices, ct)` waits for those of the given devices (§7.4); when the buffer is full `Report*` still accepts (spills into an overflow as large as the buffer — 2× buffer in all — after which property reports are coalesced latest-per-(target, path), keeping their place, and events and health are kept) and `FlushAsync` waits — mirrors PIP §8 so connectors never block on `Report*`. An ingest exception (only cancellation is expected, PIP §6) is logged (1841) and the batch retried after 1 s with the same ids. At stop the sink closes (L6), drains for at most 5 s, then drops the rest (1843) |
+| Sink | Bounded buffer (`Connections:SinkBuffer`, default 50,000 items); background flusher every 50 ms (age of the oldest item) or 500 items calls `IObservationIngest.IngestAsync`, one batch at a time, in a cluster one for each partition (below); maps `DeviceKey` → ids via device map (not in the map → held for a rebuild that contains it, §7.4; not imported in time → counted unknown, dropped, log 1840 at most once a minute; an invalid path → rejected, log 1842); `FlushAsync` awaits completion of all items enqueued before the call and returns the counts since the previous flush — it does not wait for held reports nor for first states (§8.3), which a later flush counts; `FlushAsync(devices, ct)` waits for those of the given devices (§7.4, §8.3); when the buffer is full `Report*` still accepts (spills into an overflow as large as the buffer — 2× buffer in all — after which property reports are coalesced latest-per-(target, path), keeping their place, and events and health are kept) and `FlushAsync` waits — mirrors PIP §8 so connectors never block on `Report*`. An ingest exception (only cancellation is expected, PIP §6) is logged (1841) and the batch retried after 1 s with the same ids. At stop the sink closes (L6), drains for at most 5 s, then drops the rest (1843) |
 | Device map | Immutable dictionary swapped on changes; `All` excludes disabled and orphaned devices |
 | Store | `connection_store` table with an in-memory write-through cache (one per connection, kept across instances); writes of a connection are serialised and the cache changes only after the row is committed; limits: key ≤ 256 characters, value ≤ 64 KB, keys + values ≤ 1 MB — a write beyond throws `InvalidOperationException` carrying `irt.store.limit` (arg `limit`: `key`, `value`, `total`). `IConditionalStore.ReplaceAsync` (remote hosts, IHO §10) reads the entry from the database and replaces it in one statement only while it is one the writer knows |
 | Scheduler | `PollingLoop` from the SDK; registrations disposed at stop; paused when status not Connected unless `RunWhenDisconnected` |
@@ -622,7 +622,7 @@ devices only:
 - A partition that has not taken its batch for 1 s is held back: `FlushAsync(ct)` does not wait for it, as for the held reports of §7.4.
   `FlushAsync(devices, ct)` waits for the partitions of these devices, so no cursor passes and no message is acknowledged before its
   reports are in the log. A device that is not in the map can be in any partition: then it waits for all.
-- When `SinkBuffer` items wait, a flush waits for everything again: that is the back-pressure (INT S2).
+- When `SinkBuffer` items wait, a flush waits for everything again but first states: that is the back-pressure (INT S2).
 
 ### 8.1 Protocol trace (T1.16e)
 
@@ -648,6 +648,48 @@ The sink compares the source time of each property value with that of the value 
 one is counted (`ConnectionCounters.SourceTimesBack`, in the diagnostics of the connection) and logged with the
 property and both times (1899), at most once an hour per connection. The value is kept (INT §6.1). A count
 that grows means a connector that reports out of order, or a source whose clock jumps. Values without a source time are not compared.
+
+### 8.3 First states (#884)
+
+After a start, a lost connection or a takeover a connector reports every property of every device once: about 70,000 reports for 50,000
+devices. The sink keeps them apart, so that nothing else waits behind them. No connector does anything for it.
+
+- **What a first state is**: the first report of a property or of the health of a device since the connection became `Connected` or `Degraded`, or
+  the same value again while that one waits (it takes its place). **Whatever is not certain is fresh**: every event, a changed value, everything about a
+  server, a report that names a command, every report of a device with a fresh one on its way, and every report of a device within 1 minute of a command to it.
+- **Order**: that of each device is kept, that between devices is not. A fresh report takes the waiting first states of its device with it, before
+  itself. If one of them is being sent, it waits for that batch only.
+- **Pace**: first states have a batch of their own under way, at most 500 per connection; in a cluster the partitions share it (each gets at least 50, those without
+  an owner do not count). There is no rate: there is one for each property, so they cannot flood, and they do not count for the quota (PIP §8) nor for
+  `SinkBuffer`.
+- **Flush**: `FlushAsync(ct)` does not wait for them, or the receive loop of a connector would stand still until all are in. `FlushAsync(devices, ct)` waits
+  for those of its devices, so nothing is acknowledged to a source before it is in the log (INT S4). A stop drains them like the rest.
+- **What was reported** is remembered as (device, property), and forgotten when the connection is lost and when the device leaves the map.
+- First states that take more than 10 s are logged once when they are in (1911, Information). They are never `flooding`.
+
+Measured on a real node (4 cores, simulator, 50,440 devices, about 70,900 reports, a command and a forced door every 1 s before and every 0.1 s after; median / longest).
+Script: `tests/e2e/bench/first-states`.
+
+| | Command answered, before → after | Forced door in the state, before → after | All states in | Peak memory of the node |
+|---|---|---|---|---|
+| In process, connection restarted | 49 / 58 ms → 60 / 536 ms | 14.6 / 28.6 s → 0.10 / 0.39 s | 28.8 → 1.7 s | 1.45 → 1.54 GB |
+| In process, node restarted | 52 / 66 ms → 80 / 1,249 ms | 14.3 / 28.2 s → 0.13 / 1.1 s | 28.1 → 3.6 s | 1.16 → 1.12 GB |
+| Isolated, connection restarted | 14.1 / 27.1 s → 0.36 / 1.3 s | 14.1 / 27.0 s → 0.27 / 1.3 s | 27.3 → 2.1 s | 1.39 → 1.34 GB |
+| Isolated, node restarted | 14.0 / 27.9 s → 1.8 / 3.6 s | 13.9 / 27.9 s → 1.5 / 3.4 s | 28.2 → 4.0 s | 1.17 → 1.14 GB |
+
+In process a command was answered at once before as well, but 18 of 29 ended as unverified, because the state that confirms it came after more than 10 s; now it is
+there after 0.14 s (longest 1.2 s). The longest answer in process is longer than before: the node does the work of 28 s in 2 to 4 s.
+A second connection of the same node does not suffer from it: in process its commands took 86 / 530 ms (before 15 / 696), its events 106 / 468 ms (before 103 / 330);
+isolated, where both share a host, 0.3 / 1.4 s (before 13.9 / 27.4). The same holds beside a connection of 50,000 devices that is restarted every 5 s.
+
+What stays:
+
+- **A door that was forced while the connection was down**, and that the source reports only as a property without an event, cannot be told from a
+  first state. It is late by the time the first states take: up to the values of the column "All states in". A comparison with the known state would tell some of
+  them, but after an outage many values differ.
+- **An isolated host has one queue** for all it reports: a command or an event in the first moments waits until the host has handed over what was before it (about 1 s, in the
+  table). From a remote host 70,000 reports took about 3 s in a measurement of its buffer alone, because it sends 20,000 per second at most (IHO §10); no whole remote node was measured.
+- **When a node is lost**, the partitions it owned take nothing until they have their next owner (up to about 20 s, PIP §8.1): first states and fresh reports of those devices alike.
 
 ## 9. Settings
 
@@ -910,6 +952,7 @@ Live stream topic `connections` (API §8): status changes.
 | 1908 (T6.05) | Information | Camera {Camera} of connection {ConnectionId} is moved by {Actor} (priority {Priority}) |
 | 1909 (T6.05) | Warning | Camera {Camera} of connection {ConnectionId} did not take the stop of a move nobody continued; the limit of the move holds in the connector: {Error} |
 | 1910 (T6.05) | Error | {Action} of camera {Camera} of connection {ConnectionId} by {Actor} is not in the audit trail: {Error} |
+| 1911 (#884) | Information | Connection {ConnectionId}: the first states of its devices are taken ({Count} in {Seconds} s) |
 | 1900 (T9.02s) | Warning | The packages of the other nodes could not be read; this node keeps what it has |
 | 1901 (T9.02s) | Warning | Package {PackageId} {Version} could not be fetched; trying again |
 | 1902 (T9.02s) | Information | Package {PackageId} {Version} fetched from the store |
