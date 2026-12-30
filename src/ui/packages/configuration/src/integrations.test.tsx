@@ -225,6 +225,20 @@ describe('packages', () => {
     expect(sent(h, 'DELETE', `/api/v1/packages/${acme}/versions/1.10.0`)).toHaveLength(1);
   });
 
+  it('UIF-U-235 the page of a package that was removed leads back to the packages', async () => {
+    const h = await renderIntegrations({
+      initialEntries: [`${packagesPage}/${acme}/1.10.0`],
+      routes: { 'DELETE /api/v1/packages/{id}/versions/{version}': () => ({}) },
+    });
+    const user = userEvent.setup();
+    await user.click(await button('Remove version 1.10.0'));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => {
+      expect(sent(h, 'DELETE', `/api/v1/packages/${acme}/versions/1.10.0`)).toHaveLength(1);
+    });
+    expect(await button('Install a package')).toBeTruthy();
+  });
+
   it('UIF-U-033 install dialog upload progress and verification result before enable', async () => {
     const record = pkg(acme, '2.0.0', { signedByDevelopmentKey: true });
     const uploads = stubUpload(201, record);

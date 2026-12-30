@@ -22,6 +22,9 @@
       "not_empty": "Ce serveur a encore {devices} équipements.",
       "parent_invalid": "Ce serveur parent n'est pas autorisé ({reason})."
     },
+    "connection": {
+      "not_found": "La connexion {id} a été supprimée entre-temps. Rien de plus n'en est importé."
+    },
     "batch": {
       "too_large": "Trop de modifications à la fois ({max} au plus)."
     },
@@ -129,6 +132,7 @@
       "confirmation_required": "{action} modifie un équipement : confirmez d'abord.",
       "isolation_required": "Ce paquet doit s'exécuter dans un processus isolé ({package}).",
       "location_unknown": "L'emplacement {locationId} n'existe pas.",
+      "not_empty": "Cette connexion a encore {devices, plural, =0 {des serveurs} one {# équipement} other {# équipements}}. Supprimez-la avec ses équipements, depuis sa page.",
       "not_found": "La connexion {connection} est introuvable.",
       "not_running": "La connexion {connection} n'est pas active ({state}).",
       "not_supported": "Le connecteur ne prend pas cela en charge ({feature}).",

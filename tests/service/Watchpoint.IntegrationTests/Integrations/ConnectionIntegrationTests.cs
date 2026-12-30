@@ -5,7 +5,6 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Shouldly;
-using Watchpoint.Model.Documents;
 using Watchpoint.Host.Modules;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Contracts;
@@ -15,6 +14,8 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Values;
+using Watchpoint.Model.Contracts;
+using Watchpoint.Model.Documents;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.State.Contracts;
@@ -92,6 +93,10 @@ public sealed class ConnectionIntegrationTests(PostgresContainerFixture postgres
             await Eventually.UntilAsync(() => node.Connections.GetStatus(id).Inventory is null && Devices(node, servers) > 0, _wait, "devices imported", ct: Ct);
             var devices = Devices(node, servers);
 
+            // One discovered device of this connection, and one of another.
+            await ExecuteAsync(node, "INSERT INTO wp_registry.discovered_items (connection_id, native_id, kind, server_native_id, type_id, type_version, vendor_name, vendor_attributes, status, first_seen, last_seen)"
+                + $" SELECT c, 'new', 'device', 'srv', 'ac.door', '1.0.0', 'New door', '{{}}', 'new', now(), now() FROM unnest(ARRAY['{id.Value}', '{Guid.CreateVersion7()}']::uuid[]) c");
+
             // The last write of the deletion fails, after those of the registry.
             await ExecuteAsync(node, "CREATE FUNCTION public.refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused by the test'; END $$");
             await ExecuteAsync(node, "CREATE TRIGGER refuse BEFORE DELETE ON wp_integrations.connections FOR EACH ROW EXECUTE FUNCTION public.refuse()");
@@ -99,6 +104,7 @@ public sealed class ConnectionIntegrationTests(PostgresContainerFixture postgres
 
             Devices(node, servers).ShouldBe(devices);
             (await CountAsync(node, "SELECT count(*) FROM wp_registry.devices")).ShouldBe(devices);
+            (await CountAsync(node, "SELECT count(*) FROM wp_registry.discovered_items")).ShouldBe(2);
             await Eventually.UntilAsync(() => node.Connections.GetStatus(id).State == ConnectionState.Connected, _wait, "it runs again", ct: Ct);
 
             // The same deletion again; a registry that went back to what it was takes other writes.
@@ -107,7 +113,149 @@ public sealed class ConnectionIntegrationTests(PostgresContainerFixture postgres
             Devices(node, servers).ShouldBe(0);
             (await CountAsync(node, "SELECT (SELECT count(*) FROM wp_registry.devices) + (SELECT count(*) FROM wp_registry.servers) + (SELECT count(*) FROM wp_registry.device_links)"
                 + " + (SELECT count(*) FROM wp_integrations.connections)")).ShouldBe(0);
+            (await CountAsync(node, $"SELECT count(*) FROM wp_registry.discovered_items WHERE connection_id = '{id.Value}'")).ShouldBe(0);
+            (await CountAsync(node, "SELECT count(*) FROM wp_registry.discovered_items")).ShouldBe(1, "that of the other connection stays");
             node.Registry.Revision.ShouldBe(await CountAsync(node, "SELECT value FROM wp_registry.revision"));
+        });
+    }
+
+    [Fact]
+    public async Task IRT_I_027_A_connection_that_has_devices_says_what_goes_and_old_devices_without_one_can_be_removed()
+    {
+        await using var node = await ConnectionNode.StartAsync(postgres, "i027", Ct);
+        await Diagnosed(node, async () =>
+        {
+            using var http = node.Http();
+            var id = await CreateSimulatorAsync(node, http);
+            var servers = await Eventually.UntilAsync(() => node.Registry.GetServersOfConnection(id) is { Count: > 0 } s ? s : null, _wait, "servers imported", ct: Ct);
+            await Eventually.UntilAsync(() => node.Connections.GetStatus(id).Inventory is null && Devices(node, servers) > 0, _wait, "devices imported", ct: Ct);
+            var devices = Devices(node, servers);
+
+            var goes = JsonNode.Parse(await http.GetStringAsync($"api/v1/connections/{id.Value:D}/deletion", Ct))!;
+            goes["servers"]!.GetValue<int>().ShouldBe(servers.Count);
+            goes["devices"]!.GetValue<int>().ShouldBe(devices);
+            goes["uses"]!["count"]!.GetValue<int>().ShouldBe(0);
+            (await http.GetAsync($"api/v1/connections/{Guid.CreateVersion7():D}/deletion", Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+            using var refused = await http.DeleteAsync($"api/v1/connections/{id.Value:D}", Ct);
+            refused.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            var problem = JsonNode.Parse(await refused.Content.ReadAsStringAsync(Ct))!;
+            problem["code"]!.GetValue<string>().ShouldBe(IntegrationErrors.ConnectionNotEmpty);
+            problem["args"]!["devices"]!.GetValue<int>().ShouldBe(devices);
+            node.Connections.GetStatus(id).State.ShouldBe(ConnectionState.Connected);
+
+            // From before this rule: the connection went, its devices stayed. The API of the registry takes them away.
+            (await node.Connections.StopAsync(id, Ct)).IsSuccess.ShouldBeTrue();
+            await ExecuteAsync(node, $"DELETE FROM wp_integrations.connections WHERE id = '{id.Value}'");
+            foreach (var server in servers.OrderByDescending(s => s.ParentId is null ? 0 : 1))
+            {
+                using var removed = await http.PostAsJsonAsync("api/v1/registry/batch", new { changes = new[] { new { op = "deleteServer", id = server.Id.Value, deleteDevices = true } } }, Ct);
+                removed.StatusCode.ShouldBe(HttpStatusCode.OK, await removed.Content.ReadAsStringAsync(Ct));
+            }
+
+            (await CountAsync(node, "SELECT (SELECT count(*) FROM wp_registry.devices) + (SELECT count(*) FROM wp_registry.servers)")).ShouldBe(0);
+        });
+    }
+
+    [Fact]
+    public async Task IRT_I_028_A_deletion_and_a_publish_of_another_node_that_wait_for_each_other_end_with_a_conflict_and_nothing_half_done()
+    {
+        await using var node = await ConnectionNode.StartAsync(postgres, "i028", Ct);
+        await Diagnosed(node, async () =>
+        {
+            using var http = node.Http();
+            var id = await CreateSimulatorAsync(node, http);
+            var servers = await Eventually.UntilAsync(() => node.Registry.GetServersOfConnection(id) is { Count: > 0 } s ? s : null, _wait, "servers imported", ct: Ct);
+            await Eventually.UntilAsync(() => node.Connections.GetStatus(id).Inventory is null && Devices(node, servers) > 0, _wait, "devices imported", ct: Ct);
+            var devices = Devices(node, servers);
+            await ExecuteAsync(node, "INSERT INTO wp_registry.discovered_items (connection_id, native_id, kind, server_native_id, type_id, type_version, vendor_name, vendor_attributes, status, first_seen, last_seen)"
+                + $" VALUES ('{id.Value}', 'new', 'device', 'srv', 'ac.door', '1.0.0', 'New door', '{{}}', 'new', now(), now())");
+            const string lockRegistry = "SELECT value FROM wp_registry.revision FOR UPDATE";
+            var lockRows = $"SELECT native_id FROM wp_registry.discovered_items WHERE connection_id = '{id.Value}' FOR UPDATE";
+            Task WaitingAsync(string because) => Eventually.UntilAsync(async () =>
+                await CountAsync(node, "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") > 0, _wait, because, ct: Ct);
+
+            // The page here: it has the discovered devices, and the publish of the other node has the registry.
+            await using (var other = await OtherAsync())
+            {
+                await RunAsync(other, lockRegistry);
+                var deleting = http.DeleteAsync($"api/v1/connections/{id.Value:D}?deleteDevices=true", Ct);
+                await WaitingAsync("the deletion waits for the registry");
+                await RunAsync(other, lockRows); // goes on as soon as the deletion has given up
+
+                using var refused = await deleting;
+                refused.StatusCode.ShouldBe(HttpStatusCode.Conflict, await refused.Content.ReadAsStringAsync(Ct));
+                JsonNode.Parse(await refused.Content.ReadAsStringAsync(Ct))!["code"]!.GetValue<string>().ShouldBe(RegistryErrors.WriteBusy().Code.Value);
+            }
+
+            Devices(node, servers).ShouldBe(devices);
+            (await CountAsync(node, "SELECT (SELECT count(*) FROM wp_registry.discovered_items) + (SELECT count(*) FROM wp_integrations.connections)")).ShouldBe(2);
+            await Eventually.UntilAsync(() => node.Connections.GetStatus(id).State == ConnectionState.Connected, _wait, "it runs again", ct: Ct);
+
+            // The publish here: it has the registry, and the deletion of the other node has the discovered devices.
+            var writer = node.Services.GetRequiredService<IRegistryTransactionalWriter>();
+            await using (var other = await OtherAsync())
+            await using (var publish = await OtherAsync())
+            {
+                await RunAsync(other, lockRows);
+                (await writer.CountOfConnectionAsync(id, publish.Connection!, publish, Ct)).Value.Devices.ShouldBe(devices);
+                var waiting = RunAsync(other, lockRegistry);
+                await WaitingAsync("the other deletion waits for the registry");
+                (await writer.DeleteDiscoveredAsync(id, publish.Connection!, publish, Ct)).Error.Code.ShouldBe(RegistryErrors.WriteBusy().Code);
+                await publish.RollbackAsync(Ct);
+                await waiting;
+            }
+
+            (await http.DeleteAsync($"api/v1/connections/{id.Value:D}?deleteDevices=true", Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        });
+
+        // Another node, which never is the one that the database ends.
+        async Task<NpgsqlTransaction> OtherAsync()
+        {
+            var connection = new NpgsqlConnection(node.Database.ConnectionString);
+            await connection.OpenAsync(Ct);
+            return await connection.BeginTransactionAsync(Ct);
+        }
+
+        static async Task RunAsync(NpgsqlTransaction transaction, string sql)
+        {
+            await using var command = new NpgsqlCommand("SET LOCAL deadlock_timeout = '1min'; " + sql, transaction.Connection, transaction);
+            await command.ExecuteNonQueryAsync(Ct);
+        }
+    }
+
+    [Fact]
+    public async Task IRT_I_026_A_part_of_an_import_that_waits_for_the_deletion_of_its_connection_writes_nothing()
+    {
+        await using var node = await ConnectionNode.StartAsync(postgres, "i026", Ct);
+        await Diagnosed(node, async () =>
+        {
+            using var http = node.Http();
+            var id = await CreateSimulatorAsync(node, http, startNow: false);
+            var revision = node.Registry.Revision;
+
+            // Another node deletes the connection: it has the registry, and this node does not know of it.
+            await using var other = new NpgsqlConnection(node.Database.ConnectionString);
+            await other.OpenAsync(Ct);
+            await using var deletion = await other.BeginTransactionAsync(Ct);
+            async Task OtherAsync(string sql)
+            {
+                await using var command = new NpgsqlCommand(sql, other, deletion);
+                await command.ExecuteNonQueryAsync(Ct);
+            }
+
+            await OtherAsync("SELECT value FROM wp_registry.revision FOR UPDATE");
+            var type = new TypeRef(TypeId.FromTrusted("generic.server"), SemVersion.Parse("1.0.0").Value);
+            var import = node.Services.GetRequiredService<IInventoryReconciler>().ReconcileAsync(id,
+                new InventoryReport([new InventoryServer("srv", null, type, "Server", new Dictionary<string, WpValue>())], [], IsComplete: true), new ReconcileOptions(true, node.Root), Ct);
+            await Eventually.UntilAsync(async () => await CountAsync(node, "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") > 0, _wait,
+                "the import waits for the registry", ct: Ct);
+            await OtherAsync($"DELETE FROM wp_integrations.connections WHERE id = '{id.Value}'");
+            await deletion.CommitAsync(Ct);
+
+            (await import).Error.Code.Value.ShouldBe("registry.connection.not_found");
+            node.Registry.Revision.ShouldBe(revision);
+            (await CountAsync(node, "SELECT (SELECT count(*) FROM wp_registry.servers) + (SELECT count(*) FROM wp_registry.discovered_items)")).ShouldBe(0);
         });
     }
 
@@ -132,7 +280,7 @@ public sealed class ConnectionIntegrationTests(PostgresContainerFixture postgres
         missing.ShouldBeEmpty("a delete reads the whole table once for each row it deletes");
     }
 
-    private static async Task<ConnectionId> CreateSimulatorAsync(ConnectionNode node, HttpClient http)
+    private static async Task<ConnectionId> CreateSimulatorAsync(ConnectionNode node, HttpClient http, bool startNow = true)
     {
         var created = await http.PostAsJsonAsync("api/v1/connections", new
         {
@@ -142,7 +290,7 @@ public sealed class ConnectionIntegrationTests(PostgresContainerFixture postgres
             settings = new { profile = "office", doors = 4, areas = 1, zonesPerArea = 2, seed = 7 },
             locationId = node.Root.Value,
             autoImport = true,
-            startNow = true,
+            startNow,
         }, Ct);
         created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync(Ct));
         return ConnectionId.From(Guid.Parse(JsonNode.Parse(await created.Content.ReadAsStringAsync(Ct))!["id"]!.GetValue<string>()));

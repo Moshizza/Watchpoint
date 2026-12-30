@@ -22,6 +22,9 @@
       "not_empty": "لا يزال لهذا الخادم {devices} أجهزة.",
       "parent_invalid": "هذا الخادم الأصل غير مسموح به ({reason})."
     },
+    "connection": {
+      "not_found": "تم حذف الاتصال {id} في هذه الأثناء. لن يتم استيراد أي شيء آخر منه."
+    },
     "batch": {
       "too_large": "تغييرات كثيرة جدًا دفعة واحدة ({max} كحد أقصى)."
     },
@@ -129,6 +132,7 @@
       "confirmation_required": "يغيّر {action} جهازًا: أكّد أولاً.",
       "isolation_required": "يجب تشغيل هذه الحزمة في عملية معزولة ({package}).",
       "location_unknown": "الموقع {locationId} غير موجود.",
+      "not_empty": "لا يزال لهذا الاتصال {devices, plural, =0 {خوادم} one {جهاز واحد} two {جهازان} few {# أجهزة} many {# جهازًا} other {# جهاز}}. احذفه مع أجهزته من صفحته.",
       "not_found": "تعذر العثور على الاتصال {connection}.",
       "not_running": "الاتصال {connection} غير نشط ({state}).",
       "not_supported": "لا يدعم الموصل ذلك ({feature}).",

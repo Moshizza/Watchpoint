@@ -89,7 +89,7 @@ internal sealed class DraftView(IConfigObjectTypeRegistry types, IReadOnlyList<D
     }
 
     /// <summary>The name a document gives its object, else its key, else its id.</summary>
-    private static string NameOf(ConfigDocument document)
+    internal static string NameOf(ConfigDocument document)
     {
         foreach (var field in new[] { "name", "displayName", "key" })
         {

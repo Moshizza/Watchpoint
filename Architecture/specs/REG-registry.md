@@ -257,6 +257,11 @@ public sealed record RegistryOutboxRecord(long Revision, DateTimeOffset CreatedA
 1. Validate the whole batch against the **current snapshot plus earlier changes of the same
    batch** (so a batch can create a location and a device in it). Collect all errors
    (Validation error with field errors whose paths are `/changes/<index>/…`).
+   - 1a. **The connection of a new server or device must be stored** (#893). `IRegistryConnectionCheck` (below; the integration runtime implements it)
+     is asked in the transaction, after step 0. A deletion of a connection takes the revision too, so it is either committed and seen here, or it comes
+     later and takes what is written here with it. No other lock is needed. If the connection is gone: `registry.connection.not_found`, nothing is written.
+     What exists already can still be changed. Asked for the origins that create servers and devices: `integration:`, `import:`, `publish:` and `api`
+     (`POST /registry/batch`). Whoever else begins to create them is added to the list in `RegistryWriter` and here.
 2. Optimistic concurrency: `ExpectedVersion` (when given) must equal the current version,
    else `common.version.conflict` (args `entity`, `id`, `expected`, `actual`). A server or device written with an expected
    version above 0 that is deleted meanwhile is not brought back: `registry.server.not_found`, `registry.device.not_found` (#872).
@@ -306,6 +311,14 @@ public interface IRegistryRecordLimit
 }
 ```
 
+```csharp
+// Implemented by IRT, which owns the connections; REG never references IRT. Without it nothing is asked.
+public interface IRegistryConnectionCheck
+{
+    Task<ConnectionId?> FindMissingAsync(IReadOnlyCollection<ConnectionId> ids, DbConnection connection, DbTransaction transaction, CancellationToken ct);
+}
+```
+
 Writes are serialised by a single async lock per node (writes are rare; correctness first), and between nodes by the revision row (step 0).
 
 **Publish transaction (CFG §7.1, T3.02).** The writer also implements `IRegistryTransactionalWriter.PrepareAsync(batch,
@@ -333,6 +346,12 @@ while somebody else writes all the time:
 
 A write on the same node waits and then goes on. On another node it waits up to 10 s (step 0), and the answer says why and for how long; nothing of it is written, and it can be sent again. On a slower
 machine a publish of this size can hold longer than that. The checks before the hold (CFG §7.1 step 2) do not make anybody wait.
+
+**Deletion of a connection (IRT §7.1, #894).** Two more calls work in the caller's transaction. `CountOfConnectionAsync` locks the revision row (step 0) and
+counts the servers and devices of a connection as the transaction sees them, so nobody adds one until it ends; it does not take the writer's gate, which the
+publish that asks may hold. `DeleteDiscoveredAsync` deletes the connection's rows of `discovered_items`, locked by native id as an import by a draft does.
+The page's deletion takes these rows before the revision, a publish after it. When both delete the same connection at once on two nodes, the database ends one of
+them (`40P01`); like a lock that is held too long, that is `registry.write.busy`, with nothing written: the connection runs on, or the draft is open again.
 
 ## 7. Internal design
 
@@ -463,6 +482,8 @@ Algorithm (per connection):
      because what is in already is no change. Missing devices come after all reported ones, so a report that ended before does not
      mark any.
    - Cancelled between two parts, it ends in the same way (IRT §7.4).
+   - A part for a connection that another node deleted meanwhile (§6 step 1a) ends the report with `registry.connection.not_found` and one line in the log
+     (1513). It is not tried again, and the list of discovered items is not written. An import by hand ends in the same way (#893).
    - The discovered items are written after the last part, also when one was refused: what is not in yet is `new` there.
 5. Partial reports (`IsComplete=false`, e.g. incremental notifications) never orphan anything.
 
@@ -489,6 +510,7 @@ them in a transaction of their own (CFG §4): `FindAsync`, and `TakeAsync`, whic
 | `registry.write.busy` | Conflict | — | §6 step 0: another node writes a large change; the same request can be sent again |
 | `registry.site.not_initialised` | Unavailable | — | R1 (reserved; not reachable through `IRegistryWriter`/`IRegistryReader`, which always expose the default site per R1's note — kept for a future caller that must distinguish an uninitialised installation) |
 | `registry.location.not_found` / `server.not_found` / `device.not_found` / `tag.not_found` / `link.not_found` / `custom_field.not_found` / `tag_family.not_found` | NotFound | `id` | |
+| `registry.connection.not_found` | NotFound | `id` | §6 step 1a: the connection was deleted meanwhile |
 | `registry.location.cycle` | Validation | | R2 |
 | `registry.location.too_deep` | Validation | `max` | R2 |
 | `registry.location.duplicate_name` | Validation | `name` | R2 |
@@ -547,7 +569,7 @@ published by PIP (§5.5); a log outage or a node stop cannot lose it.
 | `revision` | id int (always 1), value bigint | PK id; `value` is a concurrency token; one row inserted by the migration (value 0; created on first use where the migration did not run) |
 | `outbox` | revision bigint, created_at timestamptz, actor uuid null, origin text, change_set uuid null, comment text null, changes jsonb (`[{ "entity", "id", "kind" }]`, the `changes` of the log record), touched jsonb null (everything the batch wrote, for the other nodes, §7.1; T9.02n), sent_at timestamptz null | PK revision; index sent_at. Written in the batch transaction (§6 step 3); `sent_at` set by the pipeline's publisher after the log acknowledged the record (PIP §5.5); sent rows deleted after 24 h (PIP §5.5), unsent rows never |
 
-`connection_id` is a plain uuid (owned by IRT, no cross-schema FK).
+`connection_id` is a plain uuid (owned by IRT, no cross-schema FK). The rows of `discovered_items` go with their connection, in the same transaction (§6, #894).
 
 Every foreign key has an index that begins with its column (IRT-I-024). Without one, PostgreSQL reads the whole table once for each row that is
 deleted in the table it points to: 50,000 devices did not end within the time limit of the database (#883).
@@ -637,6 +659,7 @@ JSON shape of a device (API):
 | 1510 | Information | Reconciled connection {ConnectionId}: {Updated} updated, {Orphaned} orphaned, {Restored} restored, {New} new, {Imported} imported |
 | 1511 | Warning | Reconcile warning {Code} for {NativeId} |
 | 1512 | Warning | Connection {ConnectionId}: {NativeId} ({Name}) is left out of the inventory, the registry refuses it: {Code} {Args}; with the wrong fields and their reasons |
+| 1513 (#893) | Information | The import of connection {ConnectionId} ends: the connection was deleted meanwhile |
 
 Metrics (`Watchpoint.Registry`): `watchpoint.registry.devices` (gauge, tags `category`,
 `state` = enabled/disabled/orphaned), `watchpoint.registry.apply.duration` (ms),

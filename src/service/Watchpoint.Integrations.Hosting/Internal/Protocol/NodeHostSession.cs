@@ -40,6 +40,7 @@ internal sealed class NodeHostSession
     private long _lastStatus;
     private ulong _seq;
     private ulong _lastIngestedBatch;
+    private readonly SettledReports _settled;
     private uint _protocol;
     private volatile bool _attached;
     private volatile bool _closing;
@@ -54,6 +55,7 @@ internal sealed class NodeHostSession
         _time = time;
         _logger = logger;
         _lastStatus = time.GetTimestamp();
+        _settled = new SettledReports(settled => Send(new NodeToHost { Settled = settled }), send => _ = SendSoonAsync(send));
     }
 
     public string HostId { get; }
@@ -404,7 +406,7 @@ internal sealed class NodeHostSession
                 ack.Counts.Add(new SinkCounts { InstanceId = instance.InstanceId, Accepted = counts.Accepted, Rejected = counts.Rejected, UnknownDevices = counts.UnknownDevices });
             }
 
-            // In a cluster a flush does not wait for a partition that has no owner now: its items are named apart too.
+            // A flush does not wait for first states, nor in a cluster for a partition that has no owner now: their items are named apart too.
             for (var i = 0; i < batch.Items.Count; i++)
             {
                 var item = batch.Items[i];
@@ -448,6 +450,13 @@ internal sealed class NodeHostSession
         }
     }
 
+    /// <summary>After a moment: the reports of a batch are settled one device after the other.</summary>
+    private async Task SendSoonAsync(Action send)
+    {
+        await Task.Delay(SettledReports.Collect, _time).ConfigureAwait(false);
+        send();
+    }
+
     /// <summary>Tells the host once held items of a batch are settled; never when their connection stopped first (they are lost here).</summary>
     private async Task SettleAsync(ulong batch, RemoteConnector instance, string server, string? device, List<uint> items)
     {
@@ -460,7 +469,7 @@ internal sealed class NodeHostSession
             return;
         }
 
-        Send(new NodeToHost { Settled = new ObservationSettled { Batch = batch, Items = { items } } });
+        _settled.Add(batch, items);
     }
 
     /// <summary>

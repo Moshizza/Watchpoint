@@ -44,12 +44,12 @@ public interface IConnectionManager
     /// <returns>Success, the validation errors, or <c>common.version.conflict</c>.</returns>
     Task<Result> UpdateAsync(ConnectionId id, ConnectionUpdate update, long expectedVersion, ChangeContext ctx, CancellationToken ct);
 
-    /// <summary>Stops and deletes a connection with its secrets, optionally with its servers and devices.</summary>
+    /// <summary>Stops and deletes a connection with its secrets, its servers and its devices.</summary>
     /// <param name="id">The connection.</param>
-    /// <param name="deleteDevices">Whether its servers and devices are deleted from the registry.</param>
+    /// <param name="deleteDevices">Whether its servers and devices may go; without that a connection that has any is not deleted.</param>
     /// <param name="ctx">Who and why.</param>
     /// <param name="ct">Cancels the operation.</param>
-    /// <returns>Success or <c>irt.connection.not_found</c>.</returns>
+    /// <returns>Success, <c>irt.connection.not_found</c> or <c>irt.connection.not_empty</c>.</returns>
     Task<Result> DeleteAsync(ConnectionId id, bool deleteDevices, ChangeContext ctx, CancellationToken ct);
 
     /// <summary>Enables a connection and starts it (it also clears a fault without automatic restart).</summary>

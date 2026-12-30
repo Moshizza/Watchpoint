@@ -22,6 +22,9 @@
       "not_empty": "This server still has {devices} devices.",
       "parent_invalid": "This parent server is not allowed ({reason})."
     },
+    "connection": {
+      "not_found": "Connection {id} was deleted meanwhile. Nothing more is imported from it."
+    },
     "batch": {
       "too_large": "Too many changes at once (at most {max})."
     },
@@ -129,6 +132,7 @@
       "confirmation_required": "{action} changes a device: confirm it first.",
       "isolation_required": "This package must run in an isolated process ({package}).",
       "location_unknown": "The location {locationId} does not exist.",
+      "not_empty": "This connection still has {devices, plural, =0 {servers} one {# device} other {# devices}}. Delete it together with its devices, on its page.",
       "not_found": "Connection {connection} was not found.",
       "not_running": "Connection {connection} is not running ({state}).",
       "not_supported": "The connector does not support this ({feature}).",
