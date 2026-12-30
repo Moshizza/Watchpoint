@@ -219,6 +219,9 @@ internal sealed class RegistryReader : IRegistryReader
     public IReadOnlyList<Tag> GetTags() =>
         Snapshot.Tags.Values.OrderBy(t => t.Key, StringComparer.OrdinalIgnoreCase).ToList();
 
+    public Result<Tag> GetTag(TagId id) =>
+        Snapshot.Tags.TryGetValue(id, out var tag) ? tag : RegistryErrors.TagNotFound(id.Value.ToString());
+
     public IReadOnlyList<TagFamily> GetTagFamilies() =>
         Snapshot.TagFamilies.Values.OrderBy(f => f.Key, StringComparer.OrdinalIgnoreCase).ToList();
 
