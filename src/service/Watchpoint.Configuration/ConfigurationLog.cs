@@ -53,6 +53,24 @@ internal static partial class ConfigurationLog
     [LoggerMessage(EventId = 1337, Level = LogLevel.Error, Message = "Could not settle the interrupted publish of draft {DraftId}; tried again in a minute")]
     public static partial void RecoveryOfDraftFailed(ILogger logger, Exception exception, Guid draftId);
 
+    [LoggerMessage(EventId = 1338, Level = LogLevel.Warning, Message = "The answer to the commit of draft {DraftId} was lost; asking the database whether it is published")]
+    public static partial void CommitUnanswered(ILogger logger, Exception exception, Guid draftId);
+
+    [LoggerMessage(EventId = 1339, Level = LogLevel.Error, Message = "Whether draft {DraftId} is published could not be found out; tried again every minute")]
+    public static partial void CommitUnknown(ILogger logger, Exception exception, Guid draftId);
+
+    [LoggerMessage(EventId = 1340, Level = LogLevel.Error, Message = "Draft {DraftId} was not published and could not be opened again; tried again every minute")]
+    public static partial void NotReopened(ILogger logger, Exception exception, Guid draftId);
+
+    [LoggerMessage(EventId = 1341, Level = LogLevel.Error, Message = "Draft {DraftId} is published as version {Version}, but its status could not be stored; tried again every minute")]
+    public static partial void NotFinished(ILogger logger, Exception exception, Guid draftId, long version);
+
+    [LoggerMessage(EventId = 1342, Level = LogLevel.Information, Message = "Draft {DraftId}, whose publish failed before the update, is {Status} again")]
+    public static partial void FailedReopened(ILogger logger, Guid draftId, Contracts.DraftStatus status);
+
+    [LoggerMessage(EventId = 1343, Level = LogLevel.Error, Message = "User {UserId} could not be told that the scheduled publish of draft {DraftId} failed")]
+    public static partial void NotTold(ILogger logger, Exception exception, Guid userId, Guid draftId);
+
     [LoggerMessage(EventId = 1334, Level = LogLevel.Warning, Message = "Publish of draft {DraftId} not started: the configuration of {Module} changed on another node and could not be read")]
     public static partial void NotCurrent(ILogger logger, Exception exception, Guid draftId, string module);
 

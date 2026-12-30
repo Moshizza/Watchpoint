@@ -224,7 +224,9 @@
       "conflict": "D'autres modifications ont été publiées depuis votre début ; résolvez d'abord les conflits.",
       "in_progress": "Une autre publication est en cours ; réessayez dans un instant.",
       "not_supported": "Les objets de type {type} ne peuvent pas encore être publiés.",
-      "interrupted": "La publication a été interrompue par l'arrêt du service. Rien n'a été modifié : publiez à nouveau.",
+      "interrupted": "La publication a été interrompue : le service s'est arrêté ou la base de données a disparu. Rien n'a été modifié : publiez à nouveau.",
+      "database_lost": "La connexion à la base de données a été perdue pendant la publication. Rien n'a été modifié : publiez à nouveau lorsque le brouillon est ouvert.",
+      "unconfirmed": "La connexion à la base de données a été perdue à la toute fin de la publication. Dès que la base de données répond à nouveau, le brouillon est soit publié, soit de nouveau ouvert.",
       "failed": "La publication a échoué et rien n'a été modifié ({reason})."
     },
     "approval": {

@@ -35,7 +35,7 @@ internal sealed class ConfigHarness
         }
 
         Repository = new InMemoryDraftRepository(new DraftFiles(Types, Files, Files));
-        Stored = new NotifyingDraftRepository(Repository, Feed);
+        Stored = new NotifyingDraftRepository(Database = new DraftDatabase(Repository), Feed);
         var secrets = new DraftSecrets(Vault);
         Validator = new DraftValidator(Types, Licence);
         Locks = new SoftLockService(LockStore, Types, Authorizer, Settings, Time, Notifier, null, Audit);
@@ -70,6 +70,9 @@ internal sealed class ConfigHarness
     public FakeLicence Licence { get; } = new();
 
     public InMemoryDraftRepository Repository { get; }
+
+    /// <summary>What is between the services and <see cref="Repository"/>: it can go away.</summary>
+    public DraftDatabase Database { get; }
 
     /// <summary>The repository the services use: <see cref="Repository"/>, announcing every change on <see cref="Feed"/> (the <c>drafts</c> live topic).</summary>
     public NotifyingDraftRepository Stored { get; }

@@ -39,13 +39,13 @@ internal sealed class PublishHarness : IDisposable
             _loggers.CreateLogger<PublishOrchestrator>(), Sink, Audit, revisions: Revisions)
         { Node = Node };
         Publisher = NewPublisher(Scheduler);
-        Recovery = new PublishRecovery(Config.Stored, Config.Drafts, Store, Orchestrator, Publisher, Time, _loggers.CreateLogger<PublishRecovery>());
+        Recovery = new PublishRecovery(Config.Stored, Config.Drafts, Store, Orchestrator, Publisher, Config.Approval, Time, _loggers.CreateLogger<PublishRecovery>());
         Versions = new VersionService(Store, Config.Drafts, _loggers.CreateLogger<VersionService>());
     }
 
     /// <summary>A publisher over the same data with nothing in memory: after a restart, or on another node.</summary>
     public DraftPublisher NewPublisher(IConfigScheduler scheduler) => new(Config.Drafts, Config.Stored, Orchestrator, Config.Types, Config.Authorizer, Config.Approval,
-        Store, Time, _loggers.CreateLogger<DraftPublisher>(), scheduler, Audit, new FakeStepUp());
+        Store, Time, _loggers.CreateLogger<DraftPublisher>(), scheduler, Audit, new FakeStepUp(), Notices);
 
     public static Guid Node { get; } = Guid.Parse("0f000000-0000-0000-0000-000000000001");
 
@@ -69,6 +69,8 @@ internal sealed class PublishHarness : IDisposable
     public FakeAudit Audit { get; } = new();
 
     public FakeScheduler Scheduler { get; } = new();
+
+    public FakeNotices Notices { get; } = new();
 
     public PublishOrchestrator Orchestrator { get; }
 
@@ -304,6 +306,18 @@ internal sealed class FakePublishStore : IPublishStore, IDisposable
 
     public int Commits { get; private set; }
 
+    /// <summary>The answer to the commits is lost: after the version was written, or before.</summary>
+    public bool? LoseAnswer { get; set; }
+
+    /// <summary>What happens when the answer is lost, before the publish knows.</summary>
+    public Action? OnLost { get; set; }
+
+    /// <summary>No new connection.</summary>
+    public bool Away { get; set; }
+
+    /// <summary>The connection of the publish that holds the lock.</summary>
+    public FakeDbConnection? Current { get; private set; }
+
     public void Dispose() => _lock.Dispose();
 
     public int Rollbacks { get; private set; }
@@ -327,6 +341,11 @@ internal sealed class FakePublishStore : IPublishStore, IDisposable
 
     public async Task<IPublishTransaction> BeginAsync(CancellationToken ct)
     {
+        if (Away)
+        {
+            throw new DatabaseAwayException();
+        }
+
         await _lock.WaitAsync(ct);
         MaxConcurrent = Math.Max(MaxConcurrent, Interlocked.Increment(ref _inside));
         return new FakeTransaction(this);
@@ -342,6 +361,8 @@ internal sealed class FakePublishStore : IPublishStore, IDisposable
         Interlocked.Increment(ref _inside);
         return new FakeTransaction(this);
     }
+
+    public Task<bool> HasVersionAsync(DraftId draft, CancellationToken ct) => Task.FromResult(Versions.Any(v => v.Version.Draft == draft));
 
     /// <summary>Drafts whose version cannot be read.</summary>
     public HashSet<DraftId> Unreadable { get; } = [];
@@ -377,7 +398,7 @@ internal sealed class FakePublishStore : IPublishStore, IDisposable
         private bool _done;
         private bool _released;
 
-        public DbConnection Connection { get; } = new FakeDbConnection();
+        public DbConnection Connection { get; } = store.Current = new FakeDbConnection();
 
         public DbTransaction Transaction { get; } = new FakeDbTransaction();
 
@@ -391,6 +412,22 @@ internal sealed class FakePublishStore : IPublishStore, IDisposable
 
         public Task CommitAsync(CancellationToken ct)
         {
+            if (store.LoseAnswer is { } written)
+            {
+                store.LoseAnswer = null;
+                ((FakeDbConnection)Connection).Lost = true;
+                if (written)
+                {
+                    lock (store._versions)
+                    {
+                        store._versions.Add(_pending!);
+                    }
+                }
+
+                store.OnLost?.Invoke();
+                throw new DatabaseAwayException();
+            }
+
             lock (store._versions)
             {
                 store._versions.Add(_pending!);
@@ -506,6 +543,20 @@ internal sealed class FakeStepUp : IPublishStepUp
     public Result Validate(PublishProof proof) => proof.StepUpToken == "fresh" ? Result.Success() : IdentityErrors.StepUpInvalid();
 }
 
+/// <summary>Who was told that a scheduled publish failed.</summary>
+internal sealed class FakeNotices : IConfigNotices
+{
+    public List<(DraftId Draft, UserId Who)> Told { get; } = [];
+
+    public bool Fail { get; set; }
+
+    public ValueTask ScheduledPublishFailedAsync(Draft draft, UserId who, CancellationToken ct)
+    {
+        Told.Add((draft.Id, who));
+        return Fail ? throw new InvalidOperationException("no notifications") : ValueTask.CompletedTask;
+    }
+}
+
 /// <summary>Schedules kept until the test fires them.</summary>
 internal sealed class FakeScheduler : IConfigScheduler
 {
@@ -542,7 +593,9 @@ internal sealed class FakeDbConnection : DbConnection
 
     public override string ServerVersion => "0";
 
-    public override ConnectionState State => ConnectionState.Open;
+    public bool Lost { get; set; }
+
+    public override ConnectionState State => Lost ? ConnectionState.Closed : ConnectionState.Open;
 
     public override void ChangeDatabase(string databaseName) => throw new NotSupportedException();
 

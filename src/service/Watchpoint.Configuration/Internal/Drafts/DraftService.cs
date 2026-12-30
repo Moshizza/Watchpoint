@@ -544,6 +544,44 @@ internal sealed class DraftService(
         return await repository.TryReplaceAsync(next, draft.Version, null, ct).ConfigureAwait(false) ? next : await ConflictAsync(draft.Id, draft.Version, ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// A draft whose publish wrote nothing is open again (spec CFG §7.1): with every change, with <paramref name="problems"/>, and without its approval. The
+    /// hidden draft of a quick edit, which nobody would find open, waits for its approval again when it had one, and is discarded otherwise: its author
+    /// got an error and has the change in the editor still.
+    /// </summary>
+    /// <returns>The draft as it is now, or <see langword="null"/> when somebody else changed it.</returns>
+    public async Task<Draft?> ReopenUnpublishedAsync(Draft unpublished, IReadOnlyList<Problem> problems, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(unpublished);
+        var next = !await repository.IsHiddenAsync(unpublished.Id, ct).ConfigureAwait(false)
+            ? unpublished with { Status = DraftStatus.Open, Approval = null }
+            : unpublished.Approval is { ApprovedBy: not null } approved
+                ? unpublished with { Status = DraftStatus.AwaitingApproval, Approval = approved with { ApprovedBy = null, ApprovedAt = null } }
+                : unpublished with { Status = DraftStatus.Discarded, Approval = null };
+        next = next with { Problems = problems, UpdatedAt = time.GetUtcNow(), Version = unpublished.Version + 1 };
+        if (!await repository.TryReplaceAsync(next, unpublished.Version, null, ct).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        if (next.Status == DraftStatus.Discarded)
+        {
+            await DeleteSecretsAsync(next.Id, ct).ConfigureAwait(false);
+        }
+
+        return next;
+    }
+
+    /// <summary>
+    /// The problems of a draft that is open again because of <paramref name="reason"/>: a warning, because nothing in it is wrong, so it does not keep anybody
+    /// from publishing it again. It takes the place of the reason of the time before.
+    /// </summary>
+    public static IReadOnlyList<Problem> NotPublished(IReadOnlyList<Problem> problems, Error reason) =>
+    [
+        .. problems.Where(p => p.Object is not null || p.Severity == ProblemSeverity.Error),
+        new(ProblemSeverity.Warning, reason.Code.Value, reason.Args.Where(a => a.Key != "draftId").ToDictionary(a => a.Key, a => a.Value, StringComparer.Ordinal), null, null, []),
+    ];
+
     /// <summary>Deletes the vault secrets of a published draft (spec CFG §6.3): the modules have taken their values.</summary>
     public async Task DeleteSecretsAsync(DraftId id, CancellationToken ct) =>
         await secrets.DeleteAsync(id, await repository.GetSecretsAsync(id, ct).ConfigureAwait(false), ct).ConfigureAwait(false);

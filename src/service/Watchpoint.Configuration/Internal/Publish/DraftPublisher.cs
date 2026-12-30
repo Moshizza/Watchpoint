@@ -26,7 +26,8 @@ internal sealed class DraftPublisher(
     ILogger<DraftPublisher> logger,
     IConfigScheduler? scheduler = null,
     IConfigAudit? audit = null,
-    IPublishStepUp? stepUp = null) : IDraftPublisher, IDisposable
+    IPublishStepUp? stepUp = null,
+    IConfigNotices? notices = null) : IDraftPublisher, IDisposable
 {
     /// <summary>The permission to approve or reject a draft (spec RGT §4.1); <c>config.publish</c> does not include it.</summary>
     public static readonly PermissionCode ApprovePermission = PermissionCode.FromTrusted("config.approve");
@@ -102,7 +103,14 @@ internal sealed class DraftPublisher(
 
         var approved = request with { ApprovedBy = approver, ApprovedAt = time.GetUtcNow() };
         await audit.RecordAsync(logger, ConfigAuditStep.Approved, draft with { Approval = approved }, approver, null).ConfigureAwait(false);
-        return await PublishOrScheduleAsync(open, request.RequestedBy, request.Comment, draft.PublishAt, approved, ct).ConfigureAwait(false);
+        var outcome = await PublishOrScheduleAsync(open, request.RequestedBy, request.Comment, draft.PublishAt, approved, ct).ConfigureAwait(false);
+        if (!outcome.IsSuccess && await repository.GetAsync(id, CancellationToken.None).ConfigureAwait(false) is { Status: DraftStatus.Open } refused && refused.Version == open.Version)
+        {
+            // Refused before the publish touched the draft: its owner learns why, and a quick edit, which nobody would find open, waits for its approval again.
+            await drafts.ReopenUnpublishedAsync(refused with { Approval = approved }, WithReason(refused.Problems, outcome.Error), CancellationToken.None).ConfigureAwait(false);
+        }
+
+        return outcome;
     }
 
     public async Task<Result> RejectAsync(DraftId id, UserId approver, string reason, CancellationToken ct)
@@ -243,17 +251,36 @@ internal sealed class DraftPublisher(
         if (after is { Status: DraftStatus.Scheduled })
         {
             // Refused before anything began: open again, and its author sees why.
-            IReadOnlyList<Problem> problems = after.Problems.Any(p => p.Severity == ProblemSeverity.Error) ? after.Problems
-                : [.. after.Problems, new Problem(ProblemSeverity.Warning, refused!.Code.Value, refused.Args.ToDictionary(a => a.Key, a => a.Value, StringComparer.Ordinal), null, null, [])];
-            await drafts.SetStatusAsync(after, DraftStatus.Open, after.PublishAt, null, problems, CancellationToken.None).ConfigureAwait(false);
+            await drafts.SetStatusAsync(after, DraftStatus.Open, after.PublishAt, null, WithReason(after.Problems, refused!), CancellationToken.None).ConfigureAwait(false);
         }
         else if (after is { Status: DraftStatus.Published or DraftStatus.Publishing })
         {
-            return; // another node was faster
+            return; // another node was faster, or the recovery finds out what became of it and tries it again
         }
 
         ConfigurationLog.ScheduledFailed(logger, id.Value, refused!.Code.Value);
+        await TellAsync(draft, publisherId).ConfigureAwait(false);
     }
+
+    /// <summary>Tells who scheduled the publish, who is not there to see it fail. The draft says why.</summary>
+    private async Task TellAsync(Draft draft, UserId who)
+    {
+        try
+        {
+            if (notices is not null)
+            {
+                await notices.ScheduledPublishFailedAsync(draft, who, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            ConfigurationLog.NotTold(logger, ex, who.Value, draft.Id.Value);
+        }
+    }
+
+    /// <summary>The problems of a draft that was not published, with the reason unless its own errors are the reason.</summary>
+    private static IReadOnlyList<Problem> WithReason(IReadOnlyList<Problem> problems, Error reason) =>
+        problems.Any(p => p.Severity == ProblemSeverity.Error) ? problems : DraftService.NotPublished(problems, reason);
 
     private async Task<Result<PublishOutcome>> PublishOrScheduleAsync(
         Draft draft, UserId actor, string? comment, DateTimeOffset? publishAt, ApprovalInfo? approved, CancellationToken ct)
