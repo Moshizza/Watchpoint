@@ -136,6 +136,13 @@ const refreshMarginMs = 60_000;
 /** Another tab renewed the shared cookie at the same moment: the new one is there after its answer. */
 const otherTabMs = 250;
 const superseded = 'identity.refresh.superseded';
+/**
+ * The value of the readable cookie did not fit the cookie that went with the request: another tab renewed the session in
+ * between, or this one was told late of the new value. The node changed nothing (spec IDN §6.3).
+ */
+const mismatched = 'identity.csrf.invalid';
+/** How often a refresh asks at all when another tab is in its way. */
+const otherTabTries = 5;
 /** The node answers `superseded` for 10 s; a start asks again every 2 s, and a little longer than that. */
 export const resumeEveryMs = 2_000;
 export const resumeTries = 6;
@@ -247,14 +254,21 @@ export function createAuthProvider(
         anonymous: true,
         signal,
       })) as TokensBody;
-    try {
-      return await send();
-    } catch (error) {
-      if (!(error instanceof ApiError) || error.code !== superseded) {
-        throw error;
+    for (let tries = 1; ; tries++) {
+      try {
+        return await send();
+      } catch (error) {
+        const code = error instanceof ApiError ? error.code : undefined;
+        // Superseded twice in a row is told: a start asks again more slowly (`resume`).
+        const again = code === superseded ? tries < 2 : code === mismatched && tries < otherTabTries;
+        if (!again) {
+          throw error;
+        }
+        await new Promise((resolve) => setTimeout(resolve, otherTabMs));
+        if (code === mismatched && store.csrfToken?.() === undefined) {
+          throw error; // Signed out in another tab.
+        }
       }
-      await new Promise((resolve) => setTimeout(resolve, otherTabMs));
-      return send();
     }
   };
 

@@ -134,7 +134,7 @@ public interface ICommandService
     Task<Result> CancelAsync(CommandId id, CommandIssuer actor, CancellationToken ct);
     Task<Result> ApproveAsync(CommandId id, UserId approver, SessionId session, CancellationToken ct);
     Task<Result> RejectAsync(CommandId id, UserId approver, string reason, CancellationToken ct);
-    Result<Command> Get(CommandId id);                                   // active (in memory) or recent (24 h cache); else commands.command.not_found
+    Result<Command> Get(CommandId id);                                   // active (in memory) or recent (24 h cache); else commands.command.not_found (after a restart: ended more than about a minute before → history only)
     Result<Page<Command>> List(CommandListQuery query, PageRequest page);  // active + recent (24 h), newest first (T2.04, §11)
     IReadOnlyList<AvailableCommand> GetAvailable(DeviceId device, CommandIssuer who);
 }
@@ -432,6 +432,16 @@ recovery: the live topics `commands` and `approvals`, `Get` and the lists cover 
 - **Showing only.** Nothing is dispatched, expired or verified, and no record is written. Metrics and transition logs come from the node that
   runs the partition, once.
 - **Groups** are known to every node (§10, *Every node knows the groups*).
+- **An accepted command is found** on the node that accepted it (#912). When the event log servers elect a leader, the owner goes on writing while other
+  nodes read nothing for some seconds (measured: up to 5 s), longer than the answer waits (§6.2). Until this node has read the records, `Get`, the lists,
+  cancel and approve use what the owner answered; the first record read takes its place. The answer to a repeated request brings the command with it.
+  For the children of a group this is not done: their ids are shown only once they were read.
+- **A partition comes to this node.** A command that is not in the stored commands stays readable until the replay is complete. What did not come back then
+  ended elsewhere: with an end this node knows it stays readable for 24 h, else it goes, since its end is only in the history. The same for a command that
+  was accepted here and never read.
+- **A 404 is no proof that nothing was sent.** Another node than the one that accepted a command answers `commands.command.not_found` until it has read it.
+  Whoever asks for the command again uses the same `clientCommandId`: within 24 h the owner of the partition gives the first command back and sends nothing.
+  The keys are in memory: after a restart the owner knows those of the commands that were open or ended less than about a minute before.
 - **Memory.** Finished commands leave the working set as on the owner (`OnFollowedTick`). That they were there is remembered for the time of
   the read cache, for the snapshot after a takeover that keeps the memory (STA §8.3).
 - Requests, cancels and approvals go to the node that runs the partition (§6.2); sending is in §7.2.
@@ -539,7 +549,7 @@ recovery: the live topics `commands` and `approvals`, `Get` and the lists cover 
 | Method and path | Permission | Description |
 |---|---|---|
 | `POST /api/v1/commands` | per command (authorizer) | Body `{ target: { deviceId } \| { deviceIds: [] } \| { selector: {…} }, command: "openable.open", arguments: {…}, reason?, stepUpToken?, clientCommandId, priority?, notBefore?, timeout? }` → `202 { id, isGroup, state, targetCount }` or 4xx with the rejection error (a `Rejected` command still gets an id in the response body for traceability) |
-| `GET /api/v1/commands/{id}` | issuer, approvers, `commands.viewAll` | Command with full lifecycle |
+| `GET /api/v1/commands/{id}` | issuer, approvers, `commands.viewAll` | Command with full lifecycle; a 404 is no proof that nothing was sent (§8.1) |
 | `GET /api/v1/commands?mine=true&device=&state=&from=&to=&group=&limit=&cursor=` | own; others need `commands.viewAll` | Recent (24 h cache) — older from `GET /api/v1/history/commands` (HIS §7.1), same readers |
 | `POST /api/v1/commands/{id}/cancel` | issuer or `commands.cancelAny` | |
 | `POST /api/v1/commands/{id}/approve` | `commands.approve` + scope, approver ≠ requester | |
@@ -612,7 +622,7 @@ meanwhile follows it and needs no fresh snapshot afterwards (T1.25g).
 `commands.approval.not_pending`, `commands.outcome_unknown`, `commands.connection.down`, `commands.connection.upgrading`, `commands.connector.failed`,
 `commands.group.nothing_to_retry`, `commands.group.key_reused` (409), `commands.key_reused` (409),
 `commands.command.not_found` (no active command and
-none finished in the last 24 h), plus connector failure messages. Failure message key (not an error):
+none finished in the last 24 h, as far as this node knows: §5, §8.1), plus connector failure messages. Failure message key (not an error):
 `errors.commands.approval.rejected` (arg `reason`). Codes of other modules returned as they are:
 `common.forbidden`, `common.validation.failed`, `model.command.not_found`, `model.type.not_found`,
 `model.document.invalid` (with `model.value.*` field errors), `identity.stepup.required`, `identity.stepup.invalid`.

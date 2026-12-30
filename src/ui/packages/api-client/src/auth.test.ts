@@ -142,6 +142,80 @@ describe('auth provider', () => {
     }
   });
 
+  describe('UIC-U-088 another tab renewed between the look at the readable cookie and the request', () => {
+    const mismatch = () => new ApiError({ status: 403, code: 'identity.csrf.invalid' });
+
+    /** The page reads `csrf-1`; the node accepts nothing but `csrf-2`, which the page can read from `freshAfterMs` on. */
+    function twoTabs(freshAfterMs: number) {
+      const web = setup('web', {});
+      let cookie = 'csrf-1';
+      web.store.csrfToken = () => cookie;
+      web.api.request.mockImplementation(((
+        _method: string,
+        _path: string,
+        init: { headers: Record<string, string> },
+      ) => {
+        setTimeout(() => {
+          cookie = 'csrf-2';
+        }, freshAfterMs);
+        return init.headers['X-Watchpoint-Csrf'] === 'csrf-2'
+          ? Promise.resolve({ ...tokens(2), refreshToken: null })
+          : Promise.reject(mismatch());
+      }) as never);
+      return web;
+    }
+
+    it.each([0, 200, 600])(
+      'UIC-U-088 comes again with the new value, there after %i ms, and stays signed in',
+      async (ms) => {
+        vi.useFakeTimers();
+        try {
+          const web = twoTabs(ms);
+          const asked = web.auth.refresh();
+          await vi.advanceTimersByTimeAsync(3_000);
+          expect(await asked).toBe(true);
+          expect(web.auth.session?.sessionId).toBe('session-1');
+        } finally {
+          vi.useRealTimers();
+        }
+      },
+    );
+
+    it('UIC-U-088 a refusal of the value the browser still has is final, and asked a few times only', async () => {
+      vi.useFakeTimers();
+      try {
+        const web = setup('web', { '/api/v1/auth/refresh': mismatch() });
+        web.store.csrfToken = () => 'csrf-1';
+        const asked = web.auth.refresh();
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(await asked).toBe(false);
+        expect(web.auth.refreshError).toMatchObject({ code: 'identity.csrf.invalid' });
+        expect(web.calls.length).toBeLessThanOrEqual(5);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('UIC-U-088 another tab signed out meanwhile: nothing more is asked', async () => {
+      vi.useFakeTimers();
+      try {
+        const web = setup('web', {});
+        let cookie: string | undefined = 'csrf-1';
+        web.store.csrfToken = () => cookie;
+        web.api.request.mockImplementation(() => {
+          cookie = undefined;
+          return Promise.reject(mismatch());
+        });
+        const asked = web.auth.refresh();
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(await asked).toBe(false);
+        expect(web.api.request).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
   describe('UIC-U-079 only an answer that says no ends the session', () => {
     it.each([
       ['no answer', new NetworkError('away')],

@@ -242,14 +242,16 @@ internal sealed class PostgresPublishStore(IStoreConnectionFactory connections, 
                 await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
 
-            for (var i = 0; i < record.Entries.Count; i++)
+            // All in one statement: the modules hold what they wrote until the commit, and 10,000 statements take 3 s (#901).
+            var e = record.Entries;
+            await using (var command = Command(connection, _transaction, // nosemgrep: csharp.lang.security.sqli.csharp-sqli.csharp-sqli
+                $"INSERT INTO {entries} (version, position, type, object_id, operation, new_version, before, after) " +
+                "SELECT @version, t.position - 1, t.type, t.id, t.operation, t.new_version, CAST(t.before AS jsonb), CAST(t.after AS jsonb) " +
+                "FROM unnest(@types, @ids, @operations, @newVersions, @before, @after) WITH ORDINALITY AS t(type, id, operation, new_version, before, after, position)",
+                ("version", v.Version), ("types", e.Select(x => x.Ref.Type).ToArray()), ("ids", e.Select(x => x.Ref.Id).ToArray()),
+                ("operations", e.Select(x => x.Operation.ToString()).ToArray()), ("newVersions", e.Select(x => x.NewVersion).ToArray()),
+                ("before", e.Select(x => ConfigJson.Document(x.Before)).ToArray()), ("after", e.Select(x => ConfigJson.Document(x.After)).ToArray())))
             {
-                var e = record.Entries[i];
-                await using var command = Command(connection, _transaction, // nosemgrep: csharp.lang.security.sqli.csharp-sqli.csharp-sqli
-                    $"INSERT INTO {entries} (version, position, type, object_id, operation, new_version, before, after) " +
-                    "VALUES (@version, @position, @type, @id, @operation, @newVersion, CAST(@before AS jsonb), CAST(@after AS jsonb))",
-                    ("version", v.Version), ("position", i), ("type", e.Ref.Type), ("id", e.Ref.Id), ("operation", e.Operation.ToString()),
-                    ("newVersion", e.NewVersion), ("before", ConfigJson.Document(e.Before)), ("after", ConfigJson.Document(e.After)));
                 await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
         }

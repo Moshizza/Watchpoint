@@ -42,7 +42,8 @@ public static class CommandsEndpoints
         var g = endpoints.MapGroup("/api/v1/commands").WithTags("Commands");
         g.MapPost("/", RequestAsync).RequireAuthentication().Produces<AcceptedDto>(StatusCodes.Status202Accepted).WithName("Commands_Request").WithSummary("Request a command (one device, several devices or a selector)");
         g.MapGet("/", List).RequireAuthentication().WithPaging().OperationRead().Produces<PageDto<CommandDto>>().WithName("Commands_List").WithSummary("Recent commands (24 h)");
-        g.MapGet("/{id:guid}", GetAsync).RequireAuthentication().OperationRead().Produces<CommandDto>().WithName("Commands_Get").WithSummary("One command with its lifecycle");
+        g.MapGet("/{id:guid}", GetAsync).RequireAuthentication().OperationRead().Produces<CommandDto>().WithName("Commands_Get").WithSummary("One command with its lifecycle")
+            .WithDescription("404 is no proof that nothing was sent: another node may have accepted the command and this one has not read it yet, or it finished before this node started (then it is in the history). To ask again, send the same clientCommandId.");
         g.MapPost("/{id:guid}/cancel", CancelAsync).RequireAuthentication().Repeatable().Produces(StatusCodes.Status204NoContent).WithName("Commands_Cancel").WithSummary("Cancel a queued or awaiting command");
         g.MapPost("/{id:guid}/approve", ApproveAsync).RequireAuthentication().Repeatable().Produces(StatusCodes.Status204NoContent).WithName("Commands_Approve").WithSummary("Approve a command awaiting approval");
         g.MapPost("/{id:guid}/reject", RejectAsync).RequireAuthentication().Repeatable().Produces(StatusCodes.Status204NoContent).WithName("Commands_Reject").WithSummary("Refuse a command awaiting approval");

@@ -5,6 +5,7 @@ export * from './app/OperationApp.tsx';
 export * from './app/context.tsx';
 export * from './app/extensions.ts';
 export * from './app/routes.tsx';
+export { Connecting, connectingAfterMs } from './auth/Connecting.tsx';
 export * from './alarms/extension.tsx';
 export { ProcedureRunner, type ProcedureRunnerProps } from './alarms/ProcedureRunner.tsx';
 export type { Procedure, ProcedureAnswers, ProcedureStep } from './alarms/procedure.ts';
