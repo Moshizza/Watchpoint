@@ -394,9 +394,11 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
 
         // 2. Validate optimistic concurrency and apply to staged dictionaries
         var fieldErrors = new List<FieldError>();
+        var tree = new StagedTree(locations, servers, devices, links);
         for (var index = 0; index < batch.Changes.Count; index++)
         {
             var change = batch.Changes[index];
+            tree.Before(change);
             var stepResult = ApplyChangeStaged(
                 change,
                 ref site,
@@ -411,6 +413,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                 touchedServers,
                 touchedDevices,
                 touchedLocations,
+                tree,
                 fieldErrors,
                 index);
 
@@ -423,6 +426,8 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
 
             ValidateAttributes(change, index, devices, fieldErrors);
         }
+
+        tree.Finish();
 
         // R8: attributes valid for the device type (MOD), custom fields for their definitions, the geometry in its bounds:
         // every faulty change of the batch reported at its own path.
@@ -571,24 +576,30 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
             _enrichmentCache.Remove(DeviceId.From(change.Id));
         }
 
-        var touchedPaths = touchedLocations
-            .Select(id => newSnapshot.Locations.GetValueOrDefault(id)?.Path)
-            .Where(p => p != null)
-            .Select(p => p!)
-            .ToList();
-
-        if (touchedPaths.Count == 0)
+        // The locations at or below a touched one, once: comparing each device with each touched location takes 20 s for 10,000 of 100,000.
+        var touched = touchedLocations.ToHashSet();
+        if (touched.Count == 0)
         {
             return;
         }
 
-        foreach (var device in newSnapshot.Devices.Values)
+        bool IsWithin(Location location)
         {
-            var loc = newSnapshot.Locations.GetValueOrDefault(device.LocationId);
-            if (loc != null && touchedPaths.Any(p => loc.Path == p || loc.Path.StartsWith(p + "/", StringComparison.Ordinal)))
+            for (Location? at = location; at is not null; at = at.ParentId is { } parent ? newSnapshot.Locations.GetValueOrDefault(parent) : null)
             {
-                _enrichmentCache.Remove(device.Id);
+                if (touched.Contains(at.Id))
+                {
+                    return true;
+                }
             }
+
+            return false;
+        }
+
+        var within = newSnapshot.Locations.Values.Where(IsWithin).Select(l => l.Id).ToHashSet();
+        foreach (var device in newSnapshot.Devices.Values.Where(d => within.Contains(d.LocationId)))
+        {
+            _enrichmentCache.Remove(device.Id);
         }
     }
 
@@ -606,6 +617,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         Dictionary<ServerId, Server> touchedServers,
         Dictionary<DeviceId, Device> touchedDevices,
         HashSet<LocationId> touchedLocations,
+        StagedTree tree,
         List<FieldError> fieldErrors,
         int index)
     {
@@ -636,7 +648,10 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                     if (currentLoc.Path != newPath)
                     {
                         touchedLocationPaths[loc.Id] = (currentLoc.Path, newPath);
-                        CascadePathUpdates(loc.Id, currentLoc.Path, newPath, locations, touchedLocationPaths);
+                        if (tree.MayHaveLocationsIn(loc.Id))
+                        {
+                            CascadePathUpdates(loc.Id, currentLoc.Path, newPath, locations, touchedLocationPaths);
+                        }
                     }
 
                     locations[loc.Id] = loc with { Path = newPath, Depth = newDepth, Version = currentLoc.Version + 1 };
@@ -657,9 +672,9 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                 if (existingLoc.ParentId == null)
                     return RegistryErrors.LocationRootImmutable();
 
-                var childLocations = locations.Values.Where(l => l.ParentId == dl.Id).ToList();
-                var childServers = servers.Values.Where(s => s.LocationId == dl.Id).ToList();
-                var childDevices = devices.Values.Where(d => d.LocationId == dl.Id).ToList();
+                var childLocations = tree.LocationsIn(dl.Id);
+                var childServers = tree.ServersIn(dl.Id);
+                var childDevices = tree.DevicesIn(dl.Id);
                 var objectCount = childServers.Count + childDevices.Count;
 
                 if (childLocations.Count > 0 || objectCount > 0)
@@ -853,20 +868,19 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                 if (!devices.TryGetValue(ddev.Id, out var existingDev))
                     return RegistryErrors.DeviceNotFound(ddev.Id.Value.ToString());
 
-                var childDevs = devices.Values.Where(d => d.ParentId == ddev.Id).ToList();
+                var childDevs = tree.DevicesUnder(ddev.Id);
                 if (childDevs.Count > 0 && !ddev.DeleteChildren)
                     return RegistryErrors.DeviceHasChildren(childDevs.Count);
 
                 var subtree = new List<Device> { existingDev };
                 if (ddev.DeleteChildren)
                 {
-                    CollectSubtree(ddev.Id, devices, subtree);
+                    CollectSubtree(ddev.Id, tree, subtree);
                 }
 
                 foreach (var dev in subtree)
                 {
-                    devices.Remove(dev.Id);
-                    links.RemoveAll(l => l.From == dev.Id || l.To == dev.Id);
+                    tree.Remove(dev.Id);
                 }
                 break;
 
@@ -944,12 +958,12 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         return Result.Success();
     }
 
-    private static void CollectSubtree(DeviceId parentId, Dictionary<DeviceId, Device> devices, List<Device> into)
+    private static void CollectSubtree(DeviceId parentId, StagedTree tree, List<Device> into)
     {
-        foreach (var child in devices.Values.Where(d => d.ParentId == parentId).ToList())
+        foreach (var child in tree.DevicesUnder(parentId))
         {
             into.Add(child);
-            CollectSubtree(child.Id, devices, into);
+            CollectSubtree(child.Id, tree, into);
         }
     }
 
@@ -976,16 +990,13 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         Dictionary<LocationId, Location> locations,
         Dictionary<LocationId, (string OldPath, string NewPath)> touchedLocationPaths)
     {
-        foreach (var (id, loc) in locations.ToList())
+        var under = oldPath + "/";
+        foreach (var (id, loc) in locations.Where(l => l.Key != movedId && l.Value.Path.StartsWith(under, StringComparison.Ordinal)).ToList())
         {
-            if (id == movedId) continue;
-            if (loc.Path.StartsWith(oldPath + "/", StringComparison.Ordinal))
-            {
-                var descendantNewPath = LocationPaths.RewriteDescendantPath(loc.Path, oldPath, newPath);
-                touchedLocationPaths[id] = (loc.Path, descendantNewPath);
-                var segs = descendantNewPath.TrimStart('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
-                locations[id] = loc with { Path = descendantNewPath, Depth = segs.Length - 1, Version = loc.Version + 1 };
-            }
+            var descendantNewPath = LocationPaths.RewriteDescendantPath(loc.Path, oldPath, newPath);
+            touchedLocationPaths[id] = (loc.Path, descendantNewPath);
+            var segs = descendantNewPath.TrimStart('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+            locations[id] = loc with { Path = descendantNewPath, Depth = segs.Length - 1, Version = loc.Version + 1 };
         }
     }
 
@@ -1366,56 +1377,65 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
 
         // 2. Locations: explicit upserts, plus every location whose path changed (moves, renames, reassignment cascades) or whose value went with its definition
         var upsertedLocationIds = batch.Changes.OfType<RegistryChange.UpsertLocation>().Select(c => c.Location.Id);
-        var locationIdsToSave = upsertedLocationIds.Concat(touchedLocationPaths.Keys).Concat(touchedLocations).Distinct().Where(locations.ContainsKey).OrderBy(id => locations[id].Depth);
-        foreach (var locId in locationIdsToSave)
+        var locationIdsToSave = upsertedLocationIds.Concat(touchedLocationPaths.Keys).Concat(touchedLocations).Distinct().Where(locations.ContainsKey).ToList();
+
+        // Read together, here and below: one question per object is most of the time of a large batch.
+        var locationKeys = locationIdsToSave.Select(id => id.Value).ToList();
+        var storedLocations = locationKeys.Count == 0 ? [] : await db.Locations.AsTracking().Where(r => locationKeys.Contains(r.Id)).ToDictionaryAsync(r => r.Id, ct);
+
+        // One level of the tree after the other: the database wants a location before those in it.
+        foreach (var level in locationIdsToSave.Select(id => locations[id]).GroupBy(l => l.Depth).OrderBy(g => g.Key))
         {
-            var loc = locations[locId];
-            var el = await db.Locations.AsTracking().FirstOrDefaultAsync(r => r.Id == loc.Id.Value, ct);
-            if (el == null)
+            foreach (var loc in level)
             {
-                db.Locations.Add(new LocationRecord
+                if (!storedLocations.TryGetValue(loc.Id.Value, out var el))
                 {
-                    Id = loc.Id.Value,
-                    ParentId = loc.ParentId?.Value,
-                    NameDefault = loc.Name.Default,
-                    NameTranslations = JsonSerializer.Serialize(loc.Name.Translations),
-                    Kind = loc.Kind.ToString(),
-                    Path = loc.Path,
-                    Depth = loc.Depth,
-                    Tz = loc.Tz,
-                    Address = loc.Address,
-                    GeoLat = loc.Coordinates?.Latitude,
-                    GeoLon = loc.Coordinates?.Longitude,
-                    Notes = loc.Notes,
-                    CustomFields = JsonSerializer.Serialize(loc.CustomFields),
-                    SortOrder = loc.SortOrder,
-                    RowVersion = loc.Version,
-                    CreatedAt = now,
-                    UpdatedAt = now
-                });
-            }
-            else
-            {
-                el.ParentId = loc.ParentId?.Value;
-                el.NameDefault = loc.Name.Default;
-                el.NameTranslations = JsonSerializer.Serialize(loc.Name.Translations);
-                el.Kind = loc.Kind.ToString();
-                el.Path = loc.Path;
-                el.Depth = loc.Depth;
-                el.Tz = loc.Tz;
-                el.Address = loc.Address;
-                el.GeoLat = loc.Coordinates?.Latitude;
-                el.GeoLon = loc.Coordinates?.Longitude;
-                el.Notes = loc.Notes;
-                el.CustomFields = JsonSerializer.Serialize(loc.CustomFields);
-                el.SortOrder = loc.SortOrder;
-                el.RowVersion = loc.Version;
-                el.UpdatedAt = now;
-                db.Locations.Update(el);
+                    db.Locations.Add(new LocationRecord
+                    {
+                        Id = loc.Id.Value,
+                        ParentId = loc.ParentId?.Value,
+                        NameDefault = loc.Name.Default,
+                        NameTranslations = JsonSerializer.Serialize(loc.Name.Translations),
+                        Kind = loc.Kind.ToString(),
+                        Path = loc.Path,
+                        Depth = loc.Depth,
+                        Tz = loc.Tz,
+                        Address = loc.Address,
+                        GeoLat = loc.Coordinates?.Latitude,
+                        GeoLon = loc.Coordinates?.Longitude,
+                        Notes = loc.Notes,
+                        CustomFields = JsonSerializer.Serialize(loc.CustomFields),
+                        SortOrder = loc.SortOrder,
+                        RowVersion = loc.Version,
+                        CreatedAt = now,
+                        UpdatedAt = now
+                    });
+                }
+                else
+                {
+                    el.ParentId = loc.ParentId?.Value;
+                    el.NameDefault = loc.Name.Default;
+                    el.NameTranslations = JsonSerializer.Serialize(loc.Name.Translations);
+                    el.Kind = loc.Kind.ToString();
+                    el.Path = loc.Path;
+                    el.Depth = loc.Depth;
+                    el.Tz = loc.Tz;
+                    el.Address = loc.Address;
+                    el.GeoLat = loc.Coordinates?.Latitude;
+                    el.GeoLon = loc.Coordinates?.Longitude;
+                    el.Notes = loc.Notes;
+                    el.CustomFields = JsonSerializer.Serialize(loc.CustomFields);
+                    el.SortOrder = loc.SortOrder;
+                    el.RowVersion = loc.Version;
+                    el.UpdatedAt = now;
+                    db.Locations.Update(el);
+                }
             }
 
             await db.SaveChangesAsync(ct);
         }
+
+        await db.SaveChangesAsync(ct);
 
         // 3. Tag Families & Tags
         foreach (var utf in batch.Changes.OfType<RegistryChange.UpsertTagFamily>())
@@ -1451,11 +1471,12 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         }
         await db.SaveChangesAsync(ct);
 
-        foreach (var ut in batch.Changes.OfType<RegistryChange.UpsertTag>())
+        var tagKeys = batch.Changes.OfType<RegistryChange.UpsertTag>().Select(c => c.Tag.Id).Distinct().Where(tags.ContainsKey).Select(id => id.Value).ToList();
+        var storedTags = tagKeys.Count == 0 ? [] : await db.Tags.AsTracking().Where(r => tagKeys.Contains(r.Id)).ToDictionaryAsync(r => r.Id, ct);
+        foreach (var tagKey in tagKeys)
         {
-            var tag = tags[ut.Tag.Id];
-            var et = await db.Tags.AsTracking().FirstOrDefaultAsync(r => r.Id == tag.Id.Value, ct);
-            if (et == null)
+            var tag = tags[TagId.From(tagKey)];
+            if (!storedTags.TryGetValue(tagKey, out var et))
             {
                 db.Tags.Add(new TagRecord
                 {
@@ -1485,12 +1506,13 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         await db.SaveChangesAsync(ct);
 
         // 4. Servers: explicit upserts plus servers reassigned to another location by a location delete.
-        var serverIdsToSave = batch.Changes.OfType<RegistryChange.UpsertServer>().Select(c => c.Server.Id).Concat(touchedServers.Keys).Distinct();
+        var serverIdsToSave = batch.Changes.OfType<RegistryChange.UpsertServer>().Select(c => c.Server.Id).Concat(touchedServers.Keys).Distinct().Where(servers.ContainsKey).ToList();
+        var serverKeys = serverIdsToSave.Select(id => id.Value).ToList();
+        var storedServers = serverKeys.Count == 0 ? [] : await db.Servers.AsTracking().Where(r => serverKeys.Contains(r.Id)).ToDictionaryAsync(r => r.Id, ct);
         foreach (var srvId in serverIdsToSave)
         {
             var srv = servers[srvId];
-            var es = await db.Servers.AsTracking().FirstOrDefaultAsync(r => r.Id == srv.Id.Value, ct);
-            if (es == null)
+            if (!storedServers.TryGetValue(srv.Id.Value, out var es))
             {
                 db.Servers.Add(new ServerRecord
                 {
@@ -1542,7 +1564,6 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
             .Where(devices.ContainsKey)
             .ToList();
 
-        // Read together: one question per device is most of the time of a large batch.
         var deviceKeys = deviceIdsToSave.Select(id => id.Value).ToList();
         var storedDevices = await db.Devices.AsTracking().Where(r => deviceKeys.Contains(r.Id)).ToDictionaryAsync(r => r.Id, ct);
         foreach (var devId in deviceIdsToSave)
