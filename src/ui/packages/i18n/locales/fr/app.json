@@ -3862,7 +3862,7 @@
         "setLocation": "Définir l'emplacement",
         "setTags": "Définir les étiquettes",
         "import": "{count, plural, =0 {Importer} one {Importer # équipement} other {Importer # équipements}}",
-        "imported": "{count} équipements importés sur {requested}.",
+        "imported": "{count, number} équipements importés sur {requested, number}.",
         "importing": "Importation : {done, number} équipements sur {total, number}",
         "goOn": "Ce qui est importé reste. Relancez l’importation pour continuer avec les autres.",
         "notImported": "{count, plural, one {Non importé : {names}} other {# non importés : {names}}}",
