@@ -286,6 +286,7 @@ public enum ConnectionState { Configured, Disabled, Starting, Connected, Degrade
 public sealed record ConnectionStatus(ConnectionId Id, ConnectionState State, Message? Reason,
     DateTimeOffset Since, int RestartCount, DateTimeOffset? LastConnectedAt, ConnectionCounters Counters)
 { public SemVersion? UpdateAvailable { get; init; }  public bool Upgrading { get; init; }   // §11
+  public bool Deleting { get; init; }   // §7.1
   public ConnectionInventory? Inventory { get; init; } }   // §7.4
 public sealed record ConnectionInventory(InventoryRun? Run, InventoryFailure? Failure)
 { public InventoryLeftOut? LeftOut { get; init; } }   // REG §8
@@ -393,6 +394,9 @@ without the Hosting module — refused with `irt.host.unavailable`; no `hostMode
   node is back). The same deletion can be sent again.
 - It goes on when the person who asked leaves: a large connection takes seconds.
 - A server that another node created meanwhile goes too: what is staged is looked at before the commit, and the deletion is made again (at most 3 times).
+- The node that runs the connection learns of a deletion on another node up to 2 s later (§7.6). What it still imports is refused by the registry
+  (REG §6 step 1a, #893), and its import ends. For this the deletion locks the registry also when the connection has no servers yet.
+  Tried with two whole nodes: before, a deletion during the first part left a server with 1,999 devices.
 - When the answer to the commit is lost, the stored row says whether it was deleted. The secrets are deleted after the commit.
 - When that question is not answered either (the database is away), the request fails and the connection runs on, although it may be deleted. The node
   asks again every `RefreshInterval` (2 s) until the database answers. If the row is gone, the node reads the registry again, stops the connection and
@@ -400,7 +404,17 @@ without the Hosting module — refused with `irt.host.unavailable`; no `hostMode
 - Other writes of the registry wait while it writes: 4.4 s for 50,000 devices, on another node at most 10 s (REG §6 step 0). A publish that
   holds the registry and waits for the same connection gives up after 30 s with `registry.write.busy`; its draft is open again.
 - Measured on a real node, 50,092 devices with 10,000 links: 4.4 s to 5 s in the database, and before that the stop of the connector (at most 15 s, §7.2).
-- Without `deleteDevices` the servers and devices stay in the registry, and so they do when a connection is deleted by publishing a draft.
+- **Never devices without their connection** (#894). Without `deleteDevices` a connection that has servers is refused with `irt.connection.not_empty`
+  (`servers`, `devices`): before the connector stops with what this node knows, and again in the transaction, where a server of another node counts too.
+  A draft is refused the same way: when it is checked (CFG §5), and by `IConnectionTransactionalWriter.PrepareAsync` for the servers the publish leaves.
+  It deletes a connection only together with its servers, their devices and the links of these (each an entry of the draft).
+- Its discovered devices (`discovered_items`, REG §8) go in the same transaction, whichever way it is deleted.
+- While it runs, the connection answers with `deleting: true`, on the node that deletes it. Another node of a cluster does not know it until the connection is gone.
+- `GET /connections/{id}/deletion` says before how many servers and devices go and what names them: every object of the configuration with a hard or a
+  soft reference, through the port `IConnectionUses` that CFG implements. All are counted, at most 100 are named, and only those the reader may see.
+  Servers, devices and links of the registry do not count: they go too. Rights given on single devices are not references, and are not named.
+- Devices that lost their connection before this rule are removed with `POST /registry/batch` and `{ "op": "deleteServer", "id": …, "deleteDevices": true }`
+  for each server (REG §11; `config.registry.edit`), servers below another one first. No page offers it: nothing is installed that could have some.
 
 ### 7.2 State machine (`ConnectionRuntime`)
 
@@ -754,7 +768,8 @@ at 2 s (`IntegrationsOptions.Debounce`), and the product version compared with
 | `GET /api/v1/connections/{id}` | same | Connection + status (secrets shown as `{ "fieldId": "set" }`) |
 | `POST /api/v1/connections` | `config.integrations.edit` | Create (`NewConnection`) |
 | `PATCH /api/v1/connections/{id}` | same | Update (settings, secrets replacement, name, location, enabled, autoImport, hostMode, `hostId` of a remote host — IHO §9) with `If-Match` |
-| `DELETE /api/v1/connections/{id}?deleteDevices=true` | same | With its servers and devices or not at all (§7.1) |
+| `DELETE /api/v1/connections/{id}?deleteDevices=true` | same | With its servers and devices or not at all (§7.1); without `deleteDevices` 409 `irt.connection.not_empty` while it has servers |
+| `GET /api/v1/connections/{id}/deletion` | same | What a deletion takes with it: `{ servers, devices, uses: { count, references: [{ kind, id, name }], more } }` (§7.1) |
 | `POST /api/v1/connections/{id}/start` / `stop` / `restart` | `config.integrations.operate` | |
 | `POST /api/v1/connections/{id}/upgrade/check` | `config.integrations.edit` | What an upgrade would do, without changing anything (§11) |
 | `POST /api/v1/connections/{id}/upgrade` | `config.integrations.edit` and `config.publish` | Start an upgrade (§11) → `202` |
@@ -891,6 +906,7 @@ Live stream topic `connections` (API §8): status changes.
 | `irt.package.file_name_invalid` | Validation | Upload file name is not `<name>.wpkg` |
 | `irt.package.shared_assembly_shadowed` | (warning) | §5 |
 | `irt.connection.not_found` | NotFound | (T1.16) |
+| `irt.connection.not_empty` | Conflict | (#894) `servers`, `devices`: deleted without its servers and devices (§7.1) |
 | `irt.connection.isolation_required` | Validation | (T1.16) §7.1 |
 | `irt.host.unavailable` | Unprocessable | (T1.16) Host mode served by no host of the node (remote until T4.02; isolated without the Hosting module) |
 | `irt.host.crash_loop` | (connection state reason) | (T4.01b) The connection's isolated host is in crash loop: the connection is `Faulted` until its instance reports `Connected` again (IHO §6.2) |

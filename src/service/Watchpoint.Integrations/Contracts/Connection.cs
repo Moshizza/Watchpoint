@@ -89,6 +89,9 @@ public sealed record ConnectionStatus(ConnectionId Id, ConnectionState State, Me
     /// <summary>Gets a value indicating whether a package upgrade of the connection is under way (IRT §11): a pause is not a fault.</summary>
     public bool Upgrading { get; init; }
 
+    /// <summary>Gets a value indicating whether the connection is being deleted (IRT §7.1): it takes seconds with many devices.</summary>
+    public bool Deleting { get; init; }
+
     /// <summary>Gets the inventory work under way, the last failure and what was left out (IRT §7.4); <see langword="null"/> when nothing runs and the last one succeeded with nothing refused.</summary>
     public ConnectionInventory? Inventory { get; init; }
 

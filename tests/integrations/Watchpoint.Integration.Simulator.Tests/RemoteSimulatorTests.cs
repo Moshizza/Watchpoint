@@ -586,7 +586,7 @@ public sealed class RemoteSimulatorTests
         }
     }
 
-    private static async Task UntilAsync(Func<bool> condition, string because, CancellationToken ct)
+    internal static async Task UntilAsync(Func<bool> condition, string because, CancellationToken ct)
     {
         for (var started = _clock.GetTimestamp(); !condition(); await Task.Delay(TimeSpan.FromMilliseconds(20), _clock, ct))
         {

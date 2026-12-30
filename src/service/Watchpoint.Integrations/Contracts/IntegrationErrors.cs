@@ -39,6 +39,9 @@ public static class IntegrationErrors
     public const string PackageRemoved = "irt.package.removed";
     public const string PackageFileNameInvalid = "irt.package.file_name_invalid";
     public const string ConnectionNotFound = "irt.connection.not_found";
+
+    /// <summary>The connection is not deleted without its servers and devices (args <c>servers</c>, <c>devices</c>).</summary>
+    public const string ConnectionNotEmpty = "irt.connection.not_empty";
     public const string ConnectionIsolationRequired = "irt.connection.isolation_required";
     public const string HostUnavailable = "irt.host.unavailable";
     public const string ConnectionNotRunning = "irt.connection.not_running";
@@ -122,6 +125,13 @@ public static class IntegrationErrors
     /// <returns>The error.</returns>
     public static Error ConnectionNotFoundError(ConnectionId id) =>
         Error.NotFound(ConnectionNotFound, ("connection", id.Value.ToString("D")));
+
+    /// <summary>The connection still has servers: it goes with them or not at all (§7.1).</summary>
+    /// <param name="servers">How many servers it has.</param>
+    /// <param name="devices">How many devices they have.</param>
+    /// <returns>The error.</returns>
+    public static Error NotEmpty(int servers, int devices) =>
+        Error.Create(ErrorKind.Conflict, ConnectionNotEmpty, ("servers", servers), ("devices", devices));
 
     /// <summary>The operation needs a running connection.</summary>
     /// <param name="id">The connection.</param>

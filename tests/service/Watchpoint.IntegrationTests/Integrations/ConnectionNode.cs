@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -14,10 +15,12 @@ using Watchpoint.Host.Modules;
 using Watchpoint.Hosting;
 using Watchpoint.Hosting.Supervision;
 using Watchpoint.Integrations.Contracts;
+using Watchpoint.Integrations.Internal.Storage;
 using Watchpoint.Integrations.Testing;
 using Watchpoint.IntegrationTests.Testing;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Text;
+using Watchpoint.Model.Documents;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Secrets.Contracts;
@@ -63,6 +66,11 @@ internal sealed class ConnectionNode : IAsyncDisposable
     public IServiceProvider Services => _app!.Services;
 
     public IConnectionManager Connections => Services.GetRequiredService<IConnectionManager>();
+
+    /// <summary>Stores a connection that nothing runs: servers and devices are imported only for one that exists (REG §6 step 1a).</summary>
+    public Task StoreConnectionAsync(ConnectionId id, CancellationToken ct) =>
+        Services.GetRequiredService<IConnectionRepository>().InsertAsync(new Connection(id, LocalizedName.Of("Stored"), PackageId.FromTrusted("vendor.none"), new SemVersion(1, 0, 0), "vendor.none.server",
+            JsonDocument.Parse("{}").RootElement, new Dictionary<string, SecretId>(), Root, HostMode.InProcess, null, Enabled: false, AutoImport: false, TimeSpan.FromHours(1), null, 1), ct);
 
     public IRegistryReader Registry => Services.GetRequiredService<IRegistryReader>();
 

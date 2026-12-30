@@ -195,6 +195,7 @@ public sealed class RightsCopyIntegrationTests(PostgresContainerFixture postgres
         var server = registry.GetServer(registry.GetDevice(site.DoorA).Value.ServerId).Value;
         TypeRef door = new(TypeId.FromTrusted("ac.door"), SemVersion.Parse("1.0.0").Value);
         InventoryDevice Found(string id) => new(id, server.NativeId, null, door, id, new Dictionary<string, WpValue>(), new HashSet<CapabilityId>(), []);
+        await node.StoreConnectionAsync(server.ConnectionId, Ct);
         (await node.Services.GetRequiredService<IInventoryReconciler>().ReconcileAsync(server.ConnectionId,
             new InventoryReport([], [Found("new-1"), Found("new-2")], IsComplete: false), new ReconcileOptions(false, site.BuildingB), Ct)).IsSuccess.ShouldBeTrue();
         using var http = new HttpClient { BaseAddress = node.BaseAddress }.WithToken(TestApi.UserToken(manager, administrator: false));
@@ -293,6 +294,7 @@ public sealed class RightsCopyIntegrationTests(PostgresContainerFixture postgres
         // The import of a discovered device is asked for by a person too.
         var server = registry.GetServer(registry.GetDevice(site.DoorA).Value.ServerId).Value;
         TypeRef door = new(TypeId.FromTrusted("ac.door"), SemVersion.Parse("1.0.0").Value);
+        await node.StoreConnectionAsync(server.ConnectionId, Ct);
         (await node.Services.GetRequiredService<IInventoryReconciler>().ReconcileAsync(server.ConnectionId, new InventoryReport([], [new InventoryDevice("new-1", server.NativeId, null, door, "new-1",
             new Dictionary<string, WpValue>(), new HashSet<CapabilityId>(), [])], IsComplete: false), new ReconcileOptions(false, site.BuildingA), Ct)).IsSuccess.ShouldBeTrue();
         string[] found = ["new-1"];
@@ -320,6 +322,7 @@ public sealed class RightsCopyIntegrationTests(PostgresContainerFixture postgres
         var server = registry.GetServer(registry.GetDevice(site.DoorA).Value.ServerId).Value;
         string[] asked = ["new-1", "new-2", "invented"];
         TypeRef door = new(TypeId.FromTrusted("ac.door"), SemVersion.Parse("1.0.0").Value);
+        await node.StoreConnectionAsync(server.ConnectionId, Ct);
         (await node.Services.GetRequiredService<IInventoryReconciler>().ReconcileAsync(server.ConnectionId, new InventoryReport([], [.. asked.Take(2).Select(n => new InventoryDevice(n, server.NativeId,
             null, door, n, new Dictionary<string, WpValue>(), new HashSet<CapabilityId>(), []))], IsComplete: false), new ReconcileOptions(false, site.BuildingA), Ct)).IsSuccess.ShouldBeTrue();
 

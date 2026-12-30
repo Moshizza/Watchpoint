@@ -12,6 +12,12 @@ public sealed class EmbeddedTransport : IAsyncDisposable
     private readonly SimulatedSite _site;
     private IDisposable? _tickSubscription;
     private volatile ServerIndex _serverOf = new(null, []);
+    /// <summary>
+    /// The events reported before the catch-up, which reads them again from the log of the site; null once it has. Used where the
+    /// site emits nothing meanwhile.
+    /// </summary>
+    private HashSet<ulong>? _beforeCatchUp = [];
+
     /// <summary>Gets or sets where the protocol trace goes.</summary>
     internal SimTrace? Trace { get; set; }
 
@@ -49,6 +55,35 @@ public sealed class EmbeddedTransport : IAsyncDisposable
         var deviceKey = FindDeviceKey(record.Device);
         var payloadDict = SimMapping.ToWpValueDict(record.Payload);
         _context.Sink.ReportEvent(deviceKey, record.Event, payloadDict, record.At);
+        _beforeCatchUp?.Add(record.Seq);
+    }
+
+    /// <summary>
+    /// Reports the events of the site that <paramref name="isNew"/> names, each once: those that came since the connector listens are
+    /// reported already, and none can come in between.
+    /// </summary>
+    /// <param name="afterSeq">The events after this one.</param>
+    /// <param name="isNew">Whether an event was not applied by an earlier instance.</param>
+    /// <returns>The events this instance has reported.</returns>
+    public List<(ulong Seq, DeviceKey Device)> CatchUp(ulong afterSeq, Func<ulong, bool> isNew)
+    {
+        List<(ulong, DeviceKey)> reported = [];
+        _site.ReadEventsAfter(afterSeq, events =>
+        {
+            foreach (var ev in events.Where(e => isNew(e.Seq)))
+            {
+                var key = FindDeviceKey(ev.Device);
+                if (_beforeCatchUp?.Contains(ev.Seq) != true)
+                {
+                    _context.Sink.ReportEvent(key, ev.Event, SimMapping.ToWpValueDict(ev.Payload), ev.At);
+                }
+
+                reported.Add((ev.Seq, key));
+            }
+
+            _beforeCatchUp = null;
+        });
+        return reported;
     }
 
     private void OnChangeEmitted(SimChangeRecord record)

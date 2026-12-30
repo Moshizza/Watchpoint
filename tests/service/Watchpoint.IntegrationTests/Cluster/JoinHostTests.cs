@@ -20,6 +20,7 @@ using Watchpoint.Integrations.Testing;
 using Watchpoint.IntegrationTests.Host;
 using Watchpoint.Secrets.Contracts;
 using Watchpoint.Secrets.Internal;
+using Watchpoint.Testing;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
 using Watchpoint.Testing.Net;
@@ -181,16 +182,18 @@ public sealed class JoinHostTests(PostgresContainerFixture postgres)
             await ReadyAsync(second);
             using var atSecond = await SignInAsync(second);
             third = await JoinedAsync(c, "node-c");
-            await Eventually.UntilAsync(async () => await SizeAsync(b) == 2, TimeSpan.FromSeconds(60), "the second has its part", ct: Ct);
+            await HasItsPartAsync(b);
             await third.DisposeAsync();
             third = null;
             await OpensAsync(atSecond, "door-0002");
 
             // CLU-I-040. Two that need each other, and one is away: the first says that it has no leader, but is not isolated, and all is well as soon as the other is back.
+            // Had the third been counted before it was killed, the first is one of three, and then it may be isolated (CLU §4).
+            var ofThree = await SizeAsync(b) == 3;
             await second.DisposeAsync();
             second = null;
             var item = "log.leader." + one.ToString("N");
-            await Eventually.UntilAsync(async () => await LeaderAsync(atFirst) is (false, "active", { }), TimeSpan.FromSeconds(90), "it says so", _seldom, Ct);
+            await Eventually.UntilAsync(async () => await LeaderAsync(atFirst) is (false, var state, { }) && (state == "active" || (ofThree && state == "isolated")), TimeSpan.FromSeconds(90), "it says so", _seldom, Ct);
             await Eventually.UntilAsync(async () => await HealthMessageAsync(atFirst, item) == "health.messages.eventLogNoLeader", TimeSpan.FromSeconds(60), "health too", _seldom, Ct);
             second = HostProcess.StartAsIs(b);
             await ReadyAsync(second);
@@ -218,6 +221,83 @@ public sealed class JoinHostTests(PostgresContainerFixture postgres)
             {
                 Directory.Delete(node, recursive: true);
             }
+        }
+    }
+
+    [Fact]
+    public async Task CLU_I_041_A_connection_deleted_on_the_node_that_does_not_run_it_leaves_nothing()
+    {
+        await using var db = await postgres.CreateDatabaseAsync(nameof(JoinHostTests), Ct);
+        var (a, b) = (HostProcess.NewDataDirectory("i041a"), HostProcess.NewDataDirectory("i041b"));
+        using var packageKey = new TestKey("dev-cluster");
+        try
+        {
+            await PrepareAsync(packageKey, a, b);
+            await using var first = await StartFirstAsync(a, db.ConnectionString);
+            await ReadyAsync(first);
+            using var atFirst = await SignInAsync(first);
+            await DoorsImportedAsync(atFirst);
+            await WriteSettingsAsync(b, "node-b");
+            var joined = await JoinAsync(b, await TokenAsync(atFirst), $"https://127.0.0.1:{first.MainPort}", "--without-witness");
+            joined.Code.ShouldBe(0, joined.Text);
+            await using var second = HostProcess.StartAsIs(b);
+            await ReadyAsync(second);
+            using var atSecond = await SignInAsync(second);
+            await Eventually.UntilAsync(async () => await StatesAsync(atFirst) is ["active", "active"], TimeSpan.FromSeconds(60), "both are active", ct: Ct);
+            var one = (await MembersAsync(atFirst, m => (Name: m["name"]!.GetValue<string>(), Id: m["id"]!.GetValue<Guid>()))).Single(n => n.Name != "node-b").Id;
+            (await atFirst.PostAsync($"api/v1/cluster/nodes/{one}/drain", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+            await Eventually.UntilAsync(async () => (await MembersAsync(atFirst, m => (Id: m["id"]!.GetValue<Guid>(), State: m["state"]!.GetValue<string>()))).Contains((one, "drained")),
+                TimeSpan.FromSeconds(60), "the second runs the connections", ct: Ct);
+
+            // One that is imported long ago, one in the middle of its import, and one whose first part is being written: what the other node writes a moment
+            // later must not count.
+            var seeded = JsonNode.Parse(await atFirst.GetStringAsync("api/v1/connections", Ct))!["items"]!.AsArray().Single()!;
+            await DeletedAsync(seeded["id"]!.GetValue<Guid>());
+            var middle = await CreatedAsync("Middle");
+            await Eventually.UntilAsync(async () => await CountAsync("devices") > 0, TimeSpan.FromSeconds(60), "a part of the import is in", ct: Ct);
+            await DeletedAsync(middle);
+            var beginning = await CreatedAsync("Beginning");
+            await Eventually.UntilAsync(() => second.Output.Contains($"Connection {beginning} (Beginning) state Starting → Connected", StringComparison.Ordinal), TimeSpan.FromSeconds(60), "the import begins", ct: Ct);
+            await DeletedAsync(beginning);
+
+            async Task<Guid> CreatedAsync(string name)
+            {
+                using var created = await atFirst.PostAsJsonAsync("api/v1/connections", new
+                {
+                    name,
+                    packageId = SimulatorPackage.Id,
+                    serverType = "sim.server",
+                    settings = new { profile = "custom", doors = 0, areas = 0, zonesPerArea = 0, inputs = 6_000, outputs = 0, analogs = 0, seed = 7 },
+                    locationId = seeded["locationId"]!.GetValue<Guid>(),
+                    autoImport = true,
+                    startNow = true,
+                }, Ct);
+                var body = await created.Content.ReadAsStringAsync(Ct);
+                created.StatusCode.ShouldBe(HttpStatusCode.Created, body);
+                return JsonNode.Parse(body)!["id"]!.GetValue<Guid>();
+            }
+
+            async Task DeletedAsync(Guid id)
+            {
+                using var deleted = await atFirst.DeleteAsync($"api/v1/connections/{id}?deleteDevices=true", Ct);
+                deleted.StatusCode.ShouldBe(HttpStatusCode.NoContent, await deleted.Content.ReadAsStringAsync(Ct));
+                await Eventually.UntilAsync(() => second.Output.Contains($"Connection {id} deleted on another node", StringComparison.Ordinal), TimeSpan.FromSeconds(30), "the other node stops it", ct: Ct);
+                (await atSecond.GetAsync($"api/v1/connections/{id}", Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+                (await CountAsync("servers"), await CountAsync("devices")).ShouldBe((0, 0), second.Output);
+            }
+
+            async Task<long> CountAsync(string table)
+            {
+                await using var sql = new NpgsqlConnection(db.ConnectionString);
+                await sql.OpenAsync(Ct);
+                await using var command = new NpgsqlCommand($"SELECT count(*) FROM wp_registry.{table}", sql);
+                return (long)(await command.ExecuteScalarAsync(Ct))!;
+            }
+        }
+        finally
+        {
+            Directory.Delete(a, recursive: true);
+            Directory.Delete(b, recursive: true);
         }
     }
 
@@ -409,6 +489,30 @@ public sealed class JoinHostTests(PostgresContainerFixture postgres)
             }
 
             records.Add(message.ToJsonString());
+        }
+    }
+
+    /// <summary>Waits until the server of a node has its part of the event log, beside that of another server.</summary>
+    private static async Task HasItsPartAsync(string data)
+    {
+        // The third is counted as well a few seconds after the second, so exactly two are easily missed.
+        List<int> seen = [];
+        try
+        {
+            await Eventually.UntilAsync(async () =>
+            {
+                var size = await SizeAsync(data);
+                if (seen.Count == 0 || seen[^1] != size)
+                {
+                    seen.Add(size);
+                }
+
+                return size >= 2;
+            }, TimeSpan.FromSeconds(60), "the second has its part", ct: Ct);
+        }
+        catch (TestAssertionException ex)
+        {
+            throw new TestAssertionException($"{ex.Message} Servers in the cluster of the event log, one after the other (0: no answer): {string.Join(", ", seen)}.", ex);
         }
     }
 
