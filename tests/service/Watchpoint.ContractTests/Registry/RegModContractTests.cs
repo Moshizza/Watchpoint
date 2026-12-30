@@ -1,9 +1,13 @@
+using System.Text.Json;
 using Shouldly;
 using Watchpoint.ContractTests.Integrations;
+using Watchpoint.Integrations.Contracts;
+using Watchpoint.Integrations.Internal.Storage;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
+using Watchpoint.Model.Documents;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
@@ -80,6 +84,8 @@ public sealed class RegModContractTests(PostgresContainerFixture postgres)
         await MeterPackage.InstallAsync(node, MeterPackage.Package("1.1.0", "1.1.0"));
         await WaitTypeAsync(node, MeterPackage.SensorType, "1.1.0");
         var connection = ConnectionId.New();
+        await node.Get<IConnectionRepository>().InsertAsync(new Connection(connection, LocalizedName.Of("Stored"), PackageId.FromTrusted("vendor.none"), new SemVersion(1, 0, 0), "vendor.none.server",
+            JsonDocument.Parse("{}").RootElement, new Dictionary<string, SecretId>(), registry.Root(), HostMode.InProcess, null, Enabled: false, AutoImport: false, TimeSpan.FromHours(1), null, 1), Ct);
         var options = new ReconcileOptions(AutoImportNew: true, registry.Root());
 
         InventoryReport Report(string sensorVersion, IReadOnlyDictionary<string, WpValue>? vendorAttributes = null) => new(

@@ -393,6 +393,9 @@ without the Hosting module — refused with `irt.host.unavailable`; no `hostMode
   node is back). The same deletion can be sent again.
 - It goes on when the person who asked leaves: a large connection takes seconds.
 - A server that another node created meanwhile goes too: what is staged is looked at before the commit, and the deletion is made again (at most 3 times).
+- The node that runs the connection learns of a deletion on another node up to 2 s later (§7.6). What it still imports is refused by the registry
+  (REG §6 step 1a, #893), and its import ends. For this the deletion locks the registry also when the connection has no servers yet.
+  Tried with two whole nodes: before, a deletion during the first part left a server with 1,999 devices.
 - When the answer to the commit is lost, the stored row says whether it was deleted. The secrets are deleted after the commit.
 - When that question is not answered either (the database is away), the request fails and the connection runs on, although it may be deleted. The node
   asks again every `RefreshInterval` (2 s) until the database answers. If the row is gone, the node reads the registry again, stops the connection and
