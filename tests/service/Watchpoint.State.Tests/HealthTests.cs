@@ -10,6 +10,20 @@ namespace Watchpoint.State.Tests;
 public sealed class HealthTests
 {
     [Fact]
+    public void STA_U_104_The_devices_of_a_server_are_read_at_once()
+    {
+        var fixture = new StateFixture();
+        var (server, devices) = SeedServerWithDevices(fixture, count: 2_500);
+        fixture.Apply(fixture.Records.Health(null, server.Id, Connectivity.Online));
+        var before = fixture.Registry.DeviceQueries;
+
+        fixture.Apply(fixture.Records.Health(null, server.Id, Connectivity.Offline));
+
+        (fixture.Registry.DeviceQueries - before).ShouldBe(1, "each page sorts all devices again, on the worker of a partition");
+        devices.ForEach(d => fixture.Store.Get(d.Id.Value).Value.ServerUnavailable.ShouldBeTrue());
+    }
+
+    [Fact]
     public void STA_U_006_Health_record_replaces_health_and_sets_since()
     {
         var fixture = new StateFixture();

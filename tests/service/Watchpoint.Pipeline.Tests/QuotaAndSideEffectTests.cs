@@ -139,6 +139,55 @@ public sealed class QuotaAndSideEffectTests
     }
 
     [Fact]
+    public async Task PIP_U_158_First_states_do_not_count_for_the_quota()
+    {
+        await using var harness = new IngestHarness(o =>
+        {
+            o.ConnectionRate = 1;
+            o.ConnectionBurst = 5;
+            o.FloodingHigh = 20;
+        });
+        await harness.StartAsync();
+        var doors = Enumerable.Range(2, 400).Select(n => harness.AddDoor(n)).ToList();
+
+        // The clock does not move: nothing that waits for the quota would get through.
+        var states = await harness.IngestAsync([.. doors.Select(d => harness.PositionOf(d, "closed") with { FirstState = true })]);
+        var events = await harness.IngestAsync([.. Enumerable.Range(0, 5).Select(_ => harness.Event(harness.Door))]);
+
+        (states.Accepted, events.Accepted).ShouldBe((400, 5), "the first states left the tokens to the events");
+        harness.Logs.WithEventId(1630).ShouldBeEmpty();
+        harness.Flooding.Signals.ShouldBeEmpty();
+
+        // A connection that floods is still said to, first states or not.
+        var flood = harness.IngestAsync([.. Enumerable.Range(0, 30).Select(_ => harness.Event(harness.Door))]);
+        await IngestHarness.UntilAsync(() => harness.Flooding.Signals.Count == 1, "the flood is not reported");
+        (await harness.IngestAsync(harness.PositionOf(doors[0], "open") with { FirstState = true })).Accepted.ShouldBe(1, "they pass beside the flood");
+        flood.IsCompleted.ShouldBeFalse();
+        (await harness.PumpAsync(flood, TimeSpan.FromSeconds(1))).Accepted.ShouldBe(30);
+    }
+
+    [Fact]
+    public async Task PIP_U_159_A_first_state_does_not_overtake_what_waits_of_its_device()
+    {
+        await using var harness = new IngestHarness(o =>
+        {
+            o.ConnectionRate = 1;
+            o.ConnectionBurst = 1;
+        });
+        await harness.StartAsync();
+
+        // An earlier instance of the connection left two events; the next one begins with its first states.
+        var before = harness.IngestAsync(harness.Event(harness.Door), harness.Event(harness.Door), harness.Event(harness.Door));
+        await IngestHarness.UntilAsync(() => harness.Ingest.QuotaOf(harness.Connection)?.PendingEvents == 2, "the events wait");
+        var state = harness.PositionOf(harness.Door, "closed") with { FirstState = true };
+        var after = harness.IngestAsync(state);
+        await harness.PumpAsync(Task.WhenAll(before, after), TimeSpan.FromMilliseconds(100));
+
+        harness.Records().Select(r => r.Envelope.Id).Last().ShouldBe(state.Id);
+        await IngestHarness.UntilAsync(() => !harness.Ingest.QuotaOf(harness.Connection)!.HasWaiting(harness.Door.Value), "nothing is left behind");
+    }
+
+    [Fact]
     public async Task PIP_U_044_Side_effect_classes_isolated()
     {
         using var logs = new LogCollector();

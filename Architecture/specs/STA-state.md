@@ -129,7 +129,7 @@ public sealed record StateChange(Guid EntityId, long Sequence, IReadOnlyList<Pro
 |---|---|
 | `property` | Replace `PropertyState` (value, quality, times, sequence, causedBy from `corr.command`). The last to arrive wins, whatever its source time (INT §6.1) |
 | `event` | Update `LastEvents[path]` |
-| `health` | Replace `Health`; `Since` set when connectivity changes; for **servers**: recompute `ServerUnavailable` of all devices of that server (and child servers) — work posted to each affected device's partition through `IPartitionDispatcher` |
+| `health` | Replace `Health`; `Since` set when connectivity changes; for **servers**: recompute `ServerUnavailable` of all devices of that server (and child servers) — work posted to each affected device's partition through `IPartitionDispatcher`. The devices of the servers are read with one query: page by page, each page sorts all of them again, and 50,000 devices held the partition of the server for 2 to 3 s (#884) |
 | touch (`OnTouched`) | Update `LastSeen`; if quality was `Stale` because of `staleAfter`, restore stored quality |
 
   After applying a batch, recompute the summary (MOD `IStateSummaryEvaluator`) for each entity
