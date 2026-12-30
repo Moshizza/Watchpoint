@@ -184,6 +184,11 @@ internal sealed class TabularImporter(DraftService drafts, IConfigObjectTypeRegi
                 updates++;
                 entries.Add(new EntryRequest(reference, EntryOperation.Update, live.Version, element));
             }
+
+            if (drafts.TooMany(entries.Count) is { } tooLarge)
+            {
+                return tooLarge;
+            }
         }
 
         // Validation of the rows that could be read, as the draft will see them; problems go back to their rows.

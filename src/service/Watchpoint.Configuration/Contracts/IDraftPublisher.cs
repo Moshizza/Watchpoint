@@ -33,9 +33,14 @@ public sealed record PublishedChange(string Type, Guid Id, EntryOperation Operat
 /// <summary>Body of <c>config.published</c> on <c>WP_CFG</c> (spec CFG §7.1 step 6, §7.2).</summary>
 /// <param name="Version">The configuration version.</param>
 /// <param name="DraftId">The published draft.</param>
-/// <param name="Changes">The changed objects.</param>
+/// <param name="Changes">The changed objects, at most <see cref="MaxChanges"/>.</param>
 /// <param name="NodeId">The publishing node (other nodes reload, M9).</param>
-public sealed record ConfigPublishedBody(long Version, DraftId DraftId, IReadOnlyList<PublishedChange> Changes, Guid? NodeId);
+/// <param name="ChangeCount">How many objects changed, also those that are not listed.</param>
+public sealed record ConfigPublishedBody(long Version, DraftId DraftId, IReadOnlyList<PublishedChange> Changes, Guid? NodeId, int ChangeCount)
+{
+    /// <summary>The most objects listed: the record must fit the log (1 MB).</summary>
+    public const int MaxChanges = 5_000;
+}
 
 /// <summary>The result of rebasing a draft entry on the live document (spec CFG §8).</summary>
 /// <param name="Merged">The merged document (conflicting paths keep the draft's value).</param>

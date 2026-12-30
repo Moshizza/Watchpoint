@@ -209,7 +209,7 @@
     "draft": {
       "not_found": "Le brouillon {draftId} est introuvable.",
       "not_open": "Le brouillon {draftId} est {status} et ne peut plus être modifié.",
-      "too_large": "Un brouillon contient au plus {max} modifications."
+      "too_large": "Un brouillon contient au plus {max, number} modifications. Publiez-le et continuez dans un nouveau brouillon, ou divisez le fichier en plusieurs."
     },
     "entry": {
       "invalid": "Cette modification n'est pas valide ({reason}).",

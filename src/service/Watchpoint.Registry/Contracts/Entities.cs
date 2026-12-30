@@ -469,7 +469,11 @@ public abstract record RegistryChange
 /// Atomic batch of mutations.
 /// </summary>
 /// <param name="Changes">The list of mutations to apply atomically.</param>
-public sealed record RegistryChangeBatch(IReadOnlyList<RegistryChange> Changes);
+public sealed record RegistryChangeBatch(IReadOnlyList<RegistryChange> Changes)
+{
+    /// <summary>The most changes a batch may have (REG §6); a draft holds no more than that (CFG §5).</summary>
+    public const int MaxChanges = 10_000;
+}
 
 /// <summary>
 /// Context metadata for a change batch execution (REG §6).

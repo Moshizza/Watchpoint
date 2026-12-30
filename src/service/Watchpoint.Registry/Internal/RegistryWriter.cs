@@ -16,7 +16,7 @@ namespace Watchpoint.Registry.Internal;
 internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWriter, IDisposable
 {
     /// <summary>Maximum number of changes per batch (REG §6); the record byte size is checked against <see cref="IRegistryRecordLimit"/>.</summary>
-    internal const int MaxBatchChanges = 10_000;
+    internal const int MaxBatchChanges = RegistryChangeBatch.MaxChanges;
 
     /// <summary>How long a write waits for the write of another node.</summary>
     internal static readonly TimeSpan LockWait = TimeSpan.FromSeconds(10);

@@ -182,7 +182,7 @@ public interface IImportExportService
     /// <param name="request">How.</param>
     /// <param name="actor">The user (edit permission of every type imported).</param>
     /// <param name="ct">The cancellation token.</param>
-    /// <returns>The report; <c>config.import.invalid_bundle</c>, <c>config.draft.too_large</c> or <c>common.forbidden</c>.</returns>
+    /// <returns>The report; <c>config.import.invalid_bundle</c>, <c>config.draft.too_large</c> (also for a dry run) or <c>common.forbidden</c>.</returns>
     Task<Result<ImportReport>> ImportAsync(ConfigBundle bundle, ImportRequest request, UserId actor, CancellationToken ct);
 
     /// <summary>Exports the objects of a tabular type: localised headers, then a row of field keys, then one row per object.</summary>
