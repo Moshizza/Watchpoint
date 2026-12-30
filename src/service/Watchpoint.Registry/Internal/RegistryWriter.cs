@@ -284,10 +284,11 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
 
     private Task EnsureLoadedAsync(CancellationToken ct) => _store?.LoadAsync(ct) ?? Task.CompletedTask;
 
-    /// <summary>Not for an inventory: it looks for what is refused by trying, and tells it once itself (REG §8).</summary>
+    /// <summary>Not for an inventory or an import from it: they look for what is refused by trying, and tell it once themselves (REG §8).</summary>
     private void LogRefusal(ChangeContext context, string rule, string detail)
     {
-        if (context.Actor is not null || !context.Origin.StartsWith("integration:", StringComparison.Ordinal))
+        if (!context.Origin.StartsWith(InventoryReconciler.ImportOrigin, StringComparison.Ordinal)
+            && (context.Actor is not null || !context.Origin.StartsWith("integration:", StringComparison.Ordinal)))
         {
             RegistryLog.InvariantViolation(_logger, rule, detail);
         }

@@ -21,6 +21,7 @@ export const integrationKeys = {
   events: (id: string, hours: number) => ['integrations', 'connections', id, 'events', hours] as const,
   diagnostics: (id: string) => ['integrations', 'diagnostics', id] as const,
   discovered: (id: string) => ['integrations', 'discovered', id] as const,
+  discoveredCounts: (id: string) => ['integrations', 'discoveredCounts', id] as const,
   servers: (id: string) => ['integrations', 'servers', id] as const,
   job: (id: string) => ['integrations', 'job', id] as const,
   hosts: ['integrations', 'hosts'] as const,

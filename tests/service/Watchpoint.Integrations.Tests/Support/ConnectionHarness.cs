@@ -787,7 +787,9 @@ internal sealed class FakeRegistry : IRegistryReader, IRegistryWriter, IInventor
     public Task<IReadOnlyList<DiscoveredItem>> GetDiscoveredAsync(ConnectionId connection, DiscoveredStatus? status = null, CancellationToken ct = default) =>
         throw new NotSupportedException();
 
-    public Task<Result> ImportAsync(ConnectionId connection, ImportRequest request, ChangeContext ctx, IRegistryQuickEditRouter? publish, CancellationToken ct = default) => throw new NotSupportedException();
+    public Task<IReadOnlyDictionary<DiscoveredStatus, int>> CountDiscoveredAsync(ConnectionId connection, CancellationToken ct = default) => throw new NotSupportedException();
+
+    public Task<Result<ImportOutcome>> ImportAsync(ConnectionId connection, ImportRequest request, ChangeContext ctx, IRegistryQuickEditRouter? publish, CancellationToken ct = default) => throw new NotSupportedException();
 
     public Task<Result> SetIgnoredAsync(ConnectionId connection, IReadOnlyList<string> nativeIds, bool ignored, CancellationToken ct = default) =>
         throw new NotSupportedException();

@@ -273,8 +273,13 @@ export async function renderIntegrations(options: IntegrationOptions = {}) {
     'POST /api/v1/connections/{id}/discovered/import': ({ body }) => {
       const ids = (body as { nativeIds: string[] }).nativeIds;
       discovered = discovered.map((d) => (ids.includes(d.nativeId) ? { ...d, status: 'imported' } : d));
-      return new Response(null, { status: 204 });
+      return { imported: ids.length, leftOut: null };
     },
+    'GET /api/v1/connections/{id}/discovered/counts': () => ({
+      new: discovered.filter((d) => d.status === 'new').length,
+      ignored: 0,
+      imported: discovered.filter((d) => d.status === 'imported').length,
+    }),
     'GET /api/v1/hosts': () => page([]),
     ...options.routes,
   };

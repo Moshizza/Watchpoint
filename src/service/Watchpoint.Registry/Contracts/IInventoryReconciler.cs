@@ -196,6 +196,11 @@ public sealed record ImportRequest(
     IReadOnlyDictionary<string, ImportOverrides>? Overrides = null,
     LocationId? DefaultLocation = null);
 
+/// <summary>What an import by hand did (spec REG §8).</summary>
+/// <param name="Imported">How many devices it brought in.</param>
+/// <param name="LeftOut">What the registry refused and what hangs on it; <see langword="null"/> when nothing was refused.</param>
+public sealed record ImportOutcome(int Imported, InventoryLeftOut? LeftOut);
+
 /// <summary>
 /// Contract for reconciling connector inventory with the registry.
 /// </summary>
@@ -227,16 +232,24 @@ public interface IInventoryReconciler
         DiscoveredStatus? status = null,
         CancellationToken ct = default);
 
+    /// <summary>Counts the discovered items of a connection: how far an import is.</summary>
+    /// <param name="connection">The connection identifier.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>How many items have each status; one that none has is not there.</returns>
+    Task<IReadOnlyDictionary<DiscoveredStatus, int>> CountDiscoveredAsync(ConnectionId connection, CancellationToken ct = default);
+
     /// <summary>
-    /// Imports selected discovered items into active registry configuration.
+    /// Imports selected discovered items into active registry configuration, in the parts of a reconciliation (spec REG §8): who asks must be allowed all of
+    /// it, else nothing is written; what the registry refuses is left out with what hangs on it; what is written stays when a later part fails or
+    /// <paramref name="ct"/> is cancelled, and the same request goes on from there.
     /// </summary>
     /// <param name="connection">The connection identifier.</param>
     /// <param name="request">The import request with selected IDs and optional overrides.</param>
     /// <param name="ctx">Change context metadata.</param>
     /// <param name="publish">Set when a person asks for the import, which then is a publish, as a batch is (<see cref="IRegistryQuickEditRouter.RefuseBatchAsync"/>), and recorded.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>Result of applying the import batch.</returns>
-    Task<Result> ImportAsync(
+    /// <returns>What is in and what was left out, or why it ended.</returns>
+    Task<Result<ImportOutcome>> ImportAsync(
         ConnectionId connection,
         ImportRequest request,
         ChangeContext ctx,

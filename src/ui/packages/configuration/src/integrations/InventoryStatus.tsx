@@ -3,9 +3,46 @@ import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
 import { useEffect, useId, useRef } from 'react';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
 import { registryKeys } from '../registry/queries.ts';
-import type { ConnectionRecord } from './integrationsApi.ts';
+import type { ConnectionRecord, Message } from './integrationsApi.ts';
 import { integrationKeys } from './queries.ts';
 import { useIntegrationTexts } from './texts.ts';
+
+/** What the registry refused of an inventory: how many, the first ones with their reasons, and how many hang on them. */
+export function LeftOut(props: {
+  leftOut: { refused: number; dependent: number; first: { nativeId: string; name: string; reason: Message }[] };
+  packageId: string | undefined;
+  testId: string;
+}) {
+  const t = useT('app');
+  const texts = useIntegrationTexts();
+  const { leftOut } = props;
+  return (
+    <div data-testid={props.testId} className="flex flex-col gap-1">
+      <p>{t('config.integrations.inventory.leftOut', { count: leftOut.refused })}</p>
+      <ul className="list-disc ps-5">
+        {leftOut.first.map((item, index) => (
+          // One device can have two links that are refused.
+          <li key={index}>
+            {t('config.integrations.inventory.item', {
+              name: item.name,
+              nativeId: item.nativeId,
+              reason: texts.message(item.reason, props.packageId),
+            })}
+          </li>
+        ))}
+      </ul>
+      {leftOut.first.some((item) => item.reason.key === 'errors.common.validation.failed') ? (
+        <p>{t('config.integrations.inventory.values')}</p>
+      ) : null}
+      {leftOut.refused > leftOut.first.length ? (
+        <p>{t('config.integrations.inventory.more', { count: leftOut.refused - leftOut.first.length })}</p>
+      ) : null}
+      {leftOut.dependent > 0 ? (
+        <p>{t('config.integrations.inventory.dependent', { count: leftOut.dependent })}</p>
+      ) : null}
+    </div>
+  );
+}
 
 /** How far the inventory of a connection is taken over, why the last one was not, and what was refused (UIF §7.3); nothing when all is in. */
 export function InventoryStatus(props: { connection: ConnectionRecord }) {
@@ -48,30 +85,7 @@ export function InventoryStatus(props: { connection: ConnectionRecord }) {
         </p>
       )}
       {leftOut === null ? null : (
-        <div data-testid="connection-inventory-left-out" className="flex flex-col gap-1">
-          <p>{t('config.integrations.inventory.leftOut', { count: leftOut.refused })}</p>
-          <ul className="list-disc ps-5">
-            {leftOut.first.map((item, index) => (
-              // One device can have two links that are refused.
-              <li key={index}>
-                {t('config.integrations.inventory.item', {
-                  name: item.name,
-                  nativeId: item.nativeId,
-                  reason: texts.message(item.reason, packageId),
-                })}
-              </li>
-            ))}
-          </ul>
-          {leftOut.first.some((item) => item.reason.key === 'errors.common.validation.failed') ? (
-            <p>{t('config.integrations.inventory.values')}</p>
-          ) : null}
-          {leftOut.refused > leftOut.first.length ? (
-            <p>{t('config.integrations.inventory.more', { count: leftOut.refused - leftOut.first.length })}</p>
-          ) : null}
-          {leftOut.dependent > 0 ? (
-            <p>{t('config.integrations.inventory.dependent', { count: leftOut.dependent })}</p>
-          ) : null}
-        </div>
+        <LeftOut leftOut={leftOut} packageId={packageId} testId="connection-inventory-left-out" />
       )}
       {run === null ? null : (
         <div className="flex flex-col gap-1">

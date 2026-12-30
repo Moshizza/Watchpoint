@@ -34,6 +34,8 @@ public partial class RegistryUnitTests
 
         public List<UserId> Recorded { get; } = [];
 
+        public List<RegistryChangeBatch> Batches { get; } = [];
+
         public Task<RegistryQuickEditResult> PatchDeviceAsync(DeviceId id, DevicePatch patch, long? expectedVersion, UserId actor, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<Error?> RefuseBatchAsync(RegistryChangeBatch batch, UserId actor, CancellationToken ct) => Task.FromResult(Refusal);
@@ -41,6 +43,7 @@ public partial class RegistryUnitTests
         public Task BatchAppliedAsync(RegistryChangeBatch batch, UserId actor, string? comment)
         {
             Recorded.Add(actor);
+            Batches.Add(batch);
             return Task.CompletedTask;
         }
     }

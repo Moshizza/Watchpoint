@@ -3863,6 +3863,8 @@
         "setTags": "تعيين الوسوم",
         "import": "{count, plural, =0 {استيراد} one {استيراد جهاز واحد} two {استيراد جهازين} few {استيراد # أجهزة} other {استيراد # جهازًا}}",
         "imported": "استُورد {count} من {requested} من الأجهزة.",
+        "importing": "جارٍ الاستيراد: {done, number} من {total, number} جهاز",
+        "goOn": "ما تم استيراده يبقى. أعد الاستيراد لمتابعة الباقي.",
         "notImported": "{count, plural, one {لم يُستورد: {names}} other {لم يُستورد #: {names}}}",
         "needsRegistry": "يتطلب الاستيراد صلاحية تعديل الأجهزة.",
         "needsApproval": "تحتاج الأجهزة هنا إلى موافقة: استوردها ضمن مسودة.",
