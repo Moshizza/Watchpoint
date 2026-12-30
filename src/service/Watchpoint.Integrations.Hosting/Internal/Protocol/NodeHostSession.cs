@@ -40,6 +40,7 @@ internal sealed class NodeHostSession
     private long _lastStatus;
     private ulong _seq;
     private ulong _lastIngestedBatch;
+    private readonly SettledReports _settled;
     private uint _protocol;
     private volatile bool _attached;
     private volatile bool _closing;
@@ -54,6 +55,7 @@ internal sealed class NodeHostSession
         _time = time;
         _logger = logger;
         _lastStatus = time.GetTimestamp();
+        _settled = new SettledReports(settled => Send(new NodeToHost { Settled = settled }), send => _ = Task.Run(send, CancellationToken.None));
     }
 
     public string HostId { get; }
@@ -460,7 +462,7 @@ internal sealed class NodeHostSession
             return;
         }
 
-        Send(new NodeToHost { Settled = new ObservationSettled { Batch = batch, Items = { items } } });
+        _settled.Add(batch, items);
     }
 
     /// <summary>
