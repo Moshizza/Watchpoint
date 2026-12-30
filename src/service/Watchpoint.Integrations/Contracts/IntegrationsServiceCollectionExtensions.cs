@@ -69,6 +69,7 @@ public static class IntegrationsServiceCollectionExtensions
         services.AddSingleton(sp => new UdpDispatcher(sp.GetRequiredService<ILoggerFactory>().CreateLogger<UdpDispatcher>()));
         services.AddSingleton(sp => new ConnectorMeter(sp.GetService<System.Diagnostics.Metrics.IMeterFactory>()));
         services.TryAddSingleton<IConnectionRepository, EfConnectionRepository>();
+        services.TryAddSingleton<Registry.Contracts.IRegistryConnectionCheck, StoredConnectionCheck>();
         services.TryAddSingleton<IConnectionStoreRepository, EfConnectionStoreRepository>();
         services.TryAddSingleton<IConnectionAdmission, AllowAllConnectionAdmission>();
         services.AddSingleton<InProcessHost>();

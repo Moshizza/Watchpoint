@@ -124,6 +124,11 @@ internal sealed class InventoryPass(IRegistryReader reader, IRegistryWriter writ
                 var written = await writer.ApplyAsync(batch, context, ct).ConfigureAwait(false);
                 if (!written.IsSuccess)
                 {
+                    if (written.Error.Code.Value == RegistryErrors.ConnectionNotFoundCode)
+                    {
+                        return written.Error;
+                    }
+
                     if (written.Error.Code == RegistryErrors.BatchTooLargeCode && part.Changes.Count > 1)
                     {
                         // The record is too large for the log: how large it gets is known only to who writes it.

@@ -652,6 +652,7 @@ public sealed class ConfigurationIntegrationTests(PostgresContainerFixture postg
         await using var node = await StartAsync("i027", settings: new Dictionary<string, string?> { ["Configuration:ApprovalRequiredFor:0"] = "registry.device" });
         var (serverId, _) = await SeedAsync(node);
         var server = node.Registry.GetServer(serverId).Value;
+        await node.StoreConnectionAsync(server.ConnectionId, Ct);
         var reconciler = node.Services.GetRequiredService<IInventoryReconciler>();
         TypeRef door = new(TypeId.FromTrusted("ac.door"), SemVersion.Parse("1.0.0").Value), reader = new(TypeId.FromTrusted("ac.reader"), SemVersion.Parse("1.0.0").Value);
         async Task ReportAsync(params string[] natives) => (await reconciler.ReconcileAsync(server.ConnectionId, new InventoryReport([],

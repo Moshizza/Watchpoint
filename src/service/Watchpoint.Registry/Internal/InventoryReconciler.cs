@@ -56,6 +56,11 @@ internal sealed class InventoryReconciler(
             RegistryLog.ReconcileWarning(logger, warning.Code, warning.NativeId);
         }
 
+        if (IsDeleted(connection, written))
+        {
+            return written.Error;
+        }
+
         // Also after a failure: what is not in yet can then be imported by hand.
         var discovered = await UpdateDiscoveredAsync(connection, report, now, ct);
         if (!written.IsSuccess)
@@ -66,6 +71,19 @@ internal sealed class InventoryReconciler(
         var counts = pass.Counts;
         RegistryLog.ConnectionReconciled(logger, connection.Value, counts.Updated, counts.Orphaned, counts.Restored, discovered, counts.Imported);
         return new ReconciliationResult(counts.Unchanged, counts.Updated, counts.Orphaned, counts.Restored, discovered, counts.Imported, pass.Warnings) { LeftOut = pass.LeftOut };
+    }
+
+    /// <summary>Whether another node deleted the connection meanwhile (REG §8): that is the end of an import, not a failure.</summary>
+    private bool IsDeleted(ConnectionId connection, Result written)
+    {
+        if (written.IsSuccess || written.Error.Code.Value != RegistryErrors.ConnectionNotFoundCode)
+        {
+            return false;
+        }
+
+        _told.TryRemove(connection, out _);
+        RegistryLog.ImportOfDeletedConnection(logger, connection.Value);
+        return true;
     }
 
     private async Task<HashSet<string>> IgnoredAsync(ConnectionId connection, CancellationToken ct)
@@ -238,6 +256,7 @@ internal sealed class InventoryReconciler(
             RegistryLog.InventoryItemLeftOut(logger, connection.Value, refusal.NativeId, refusal.Name, refusal.Reason.Code.Value, Details(refusal.Reason));
         }
 
+        IsDeleted(connection, written);
         return written.IsSuccess ? new ImportOutcome(pass.Counts.Imported, pass.LeftOut) : written.Error;
     }
 
