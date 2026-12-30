@@ -1014,8 +1014,8 @@ public sealed partial class ModuleConfigIntegrationTests(PostgresContainerFixtur
 
         var result = await TryPublishAsync(node, draft);
 
-        result.Error.Code.Value.ShouldBe(ConfigurationErrors.PublishFailed);
-        result.Error.Args["reason"].ShouldBe(ConfigurationErrors.EntryInvalid);
+        result.Error.Code.Value.ShouldBe(ConfigurationErrors.EntryInvalid);
+        (await node.Services.GetRequiredService<IDraftService>().GetAsync(draft.Id, owner, Ct)).Value.Status.ShouldBe(DraftStatus.Open);
         (await node.ScalarAsync<long>("SELECT count(*) FROM wp_config.versions", Ct)).ShouldBe(versions);
     }
 

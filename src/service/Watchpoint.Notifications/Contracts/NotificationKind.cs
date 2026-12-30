@@ -49,6 +49,9 @@ public readonly record struct NotificationKind(string Value)
     /// <summary>The licence ends, or has a problem that restricts the site.</summary>
     public static NotificationKind LicenceDue { get; } = new("licence.due");
 
+    /// <summary>A scheduled publish of the configuration did not take place: for who scheduled it.</summary>
+    public static NotificationKind PublishFailed { get; } = new("config.publish_failed");
+
     /// <summary>A system event (health, quota, modem…).</summary>
     public static NotificationKind SystemEvent { get; } = new("system.event");
 
@@ -62,7 +65,7 @@ public readonly record struct NotificationKind(string Value)
     public static IReadOnlyList<NotificationKind> All { get; } =
     [
         AlarmRaised, AlarmEscalated, AlarmAcknowledged, AlarmResolved, AlarmClosed, AlarmReminder, AlarmSummary, MaintenanceStarted, MaintenanceReminder, MaintenanceEnded, ReportReady, ReportFailed, ReportStopped,
-        LicenceAnswered, LicenceDue, SystemEvent, Custom, ContactVerification,
+        LicenceAnswered, LicenceDue, PublishFailed, SystemEvent, Custom, ContactVerification,
     ];
 
     /// <summary>Gets a value indicating whether the kind is about an alarm (visibility check and alarm timeline apply).</summary>
@@ -73,11 +76,11 @@ public readonly record struct NotificationKind(string Value)
         || Value.StartsWith("licence.", StringComparison.Ordinal)
         || Value == "contact.verification");
 
-    /// <summary>Gets a value indicating whether it is for its recipients alone, so that subscriptions do not apply (<c>report.*</c>, <c>licence.*</c>, verification codes).</summary>
-    public bool RecipientsOnly => Value is not null && (Value.StartsWith("report.", StringComparison.Ordinal) || Value.StartsWith("licence.", StringComparison.Ordinal) || Value == "contact.verification");
+    /// <summary>Gets a value indicating whether it is for its recipients alone, so that subscriptions do not apply (<c>report.*</c>, <c>licence.*</c>, <c>config.*</c>, verification codes).</summary>
+    public bool RecipientsOnly => Value is not null && (Value.StartsWith("report.", StringComparison.Ordinal) || Value.StartsWith("config.", StringComparison.Ordinal) || Value.StartsWith("licence.", StringComparison.Ordinal) || Value == "contact.verification");
 
-    /// <summary>Gets a value indicating whether quiet hours delay rather than drop it by default (<c>report.*</c>, <c>licence.*</c>).</summary>
-    public bool DelayedByDefault => Value is not null && (Value.StartsWith("report.", StringComparison.Ordinal) || Value.StartsWith("licence.", StringComparison.Ordinal));
+    /// <summary>Gets a value indicating whether quiet hours delay rather than drop it by default (<c>report.*</c>, <c>licence.*</c>, <c>config.*</c>).</summary>
+    public bool DelayedByDefault => Value is not null && (Value.StartsWith("report.", StringComparison.Ordinal) || Value.StartsWith("config.", StringComparison.Ordinal) || Value.StartsWith("licence.", StringComparison.Ordinal));
 
     /// <summary>Gets a value indicating whether the name is well-formed (lowercase letters, digits and dots, 1–64 characters).</summary>
     public bool IsValid => !string.IsNullOrEmpty(Value) && Value.Length <= 64 && Value.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '.' or '_')

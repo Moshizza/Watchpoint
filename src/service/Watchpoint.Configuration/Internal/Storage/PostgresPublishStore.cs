@@ -32,6 +32,12 @@ internal sealed class PostgresPublishStore(IStoreConnectionFactory connections, 
             : null;
     }
 
+    public async Task<bool> HasVersionAsync(DraftId draft, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        return await db.Versions.AnyAsync(v => v.DraftId == draft.Value, ct).ConfigureAwait(false);
+    }
+
     public async Task<VersionRecord?> GetAsync(long version, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);

@@ -129,7 +129,8 @@ public static class ConfigurationModule
             sp.GetRequiredService<DraftService>(), sp.GetRequiredService<IDraftRepository>(), sp.GetRequiredService<IPublishService>(),
             sp.GetRequiredService<IConfigObjectTypeRegistry>(), sp.GetRequiredService<IConfigurationAuthorizer>(), sp.GetRequiredService<IApprovalPolicy>(),
             sp.GetRequiredService<IPublishStore>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<DraftPublisher>>(),
-            sp.GetService<IConfigScheduler>(), sp.GetService<IConfigAudit>(), sp.GetService<IAuthenticationService>() is { } sessions ? new Adapters.IdentityPublishStepUp(sessions) : null));
+            sp.GetService<IConfigScheduler>(), sp.GetService<IConfigAudit>(), sp.GetService<IAuthenticationService>() is { } sessions ? new Adapters.IdentityPublishStepUp(sessions) : null,
+            sp.GetService<IConfigNotices>()));
         services.TryAddSingleton<IDraftPublisher>(sp => sp.GetRequiredService<DraftPublisher>());
         services.TryAddSingleton<PublishRecovery>();
         services.TryAddSingleton<PublishRecoveryService>();

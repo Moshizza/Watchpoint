@@ -160,6 +160,14 @@
       ],
       "sms": "{{#licence.ending}}ينتهي الترخيص في {{licence.until | date}}{{/licence.ending}}{{#licence.trialEnding}}تنتهي الفترة التجريبية في {{licence.until | date}}{{/licence.trialEnding}}{{#licence.grace}}مشكلة في الترخيص{{/licence.grace}}{{#licence.restricted}}الموقع مقيَّد: الترخيص{{/licence.restricted}}"
     },
+    "config.publish_failed": {
+      "subject": "لم يُنشر: {{draft.name}}",
+      "lines": [
+        "لم يتم النشر المجدول للمسودة {{draft.name}}. لم يتغيّر شيء.",
+        "المسودة مفتوحة من جديد بكل تغييراتها وتوضّح السبب. انشرها مرة أخرى أو اختر وقتًا جديدًا في تطبيق سطح المكتب: التهيئة ← المسودات."
+      ],
+      "sms": "لم يُنشر: {{draft.name}}"
+    },
     "system.event": {
       "subject": "[{{event.severity}}] {{event.title}}",
       "lines": [
