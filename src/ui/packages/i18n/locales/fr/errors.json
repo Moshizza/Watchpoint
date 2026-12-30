@@ -8,7 +8,7 @@
       "in_draft": "{nativeId} est déjà dans ce brouillon."
     },
     "write": {
-      "busy": "Un autre nœud enregistre une modification importante, ce qui prend environ 10 secondes. La dernière modification n'a pas été enregistrée : réessayez ensuite."
+      "busy": "Un autre nœud enregistre une modification importante du registre, ce qui prend environ 10 secondes. La dernière modification n'a pas été enregistrée : réessayez ensuite."
     },
     "device": {
       "not_found": "L'appareil {id} est introuvable.",
