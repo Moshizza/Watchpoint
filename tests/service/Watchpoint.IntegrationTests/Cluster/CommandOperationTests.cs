@@ -259,6 +259,7 @@ public sealed class CommandOperationTests
         private readonly ClusterTestNode _cluster;
         private readonly CommandDispatch? _dispatch;
         private readonly GroupFollower _groups;
+        private bool _disposed;
 
         private Node(ClusterTestNode cluster, bool dispatch)
         {
@@ -296,9 +297,11 @@ public sealed class CommandOperationTests
         public bool HasConnection => _cluster.Ownership.OwnsConnection(Harness.Connection);
 
         public static async Task<Node> StartAsync(
-            string url, IReadOnlyDictionary<string, string?> settings, PipelineOptions pipeline, bool provision, bool dispatch = false, Func<ILogBroker, ILogBroker>? broker = null)
+            string url, IReadOnlyDictionary<string, string?> settings, PipelineOptions pipeline, bool provision, bool dispatch = false, Func<ILogBroker, ILogBroker>? broker = null,
+            Action<IServiceProvider>? restore = null)
         {
             var node = new Node(await ClusterTestNode.StartAsync(url, settings, pipeline, Ct, provision, Register, broker), dispatch);
+            restore?.Invoke(node._cluster.Services);
             await node._cluster.Services.GetRequiredService<IPipelineLifecycle>().StartAsync(Ct);
             await node._groups.StartAsync(Ct);
             return node;
@@ -348,6 +351,12 @@ public sealed class CommandOperationTests
 
         public async ValueTask DisposeAsync()
         {
+            if (_disposed)
+            {
+                return; // a test stopped it
+            }
+
+            _disposed = true;
             if (_dispatch is not null)
             {
                 await _dispatch.DisposeAsync();
@@ -366,6 +375,7 @@ public sealed class CommandOperationTests
             services.AddSingleton<CommandWaiters>();
             services.AddSingleton(_ => new CommandMetrics());
             services.AddSingleton<CommandProcessor>();
+            services.AddSingleton<PendingCommandSnapshot>();
             services.AddSingleton<ICommandSysRecords, LogSysRecords>();
             services.AddSingleton<GroupCommandCoordinator>();
             services.AddSingleton<GroupFollower>();
