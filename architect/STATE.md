@@ -14,10 +14,10 @@ Newer facts win over this file: look at the open pull requests, the issues and t
 
 - **Since 29 December, 18:00 UTC:** the owner wants at most three chats at a time on the architect's own account, one task per chat; a chat is closed after its last merge and a new one is started for the next
   task. They are called `claude-moshi1`, `claude-moshi2`, `claude-moshi3` (the names are used again), report with `send_message` and keep no status file. The ezza chats wait for their limit; the owner says when.
-  Running (30 December, 16:00 UTC): moshi1 (new chat) #906 point 2, then #891. moshi2 #912 (an accepted command is "not found"; perhaps a real fault), and #900 (#903) and #890 (#907), both approved, which wait for the
-  repair of HST_I_016. moshi3 #899 (#902, together with #910, the repair of HST_I_016), then #901 (#909) and #904 (#911), all approved. #910 itself was red by CLU_I_039 and was neither repeated nor merged: see #912.
-  Merged: #878, #872, #838, #883 (#892), #885 (#898), #886 (#895, #896), #884 (#897), #893 (#905), #894 (#908).
-  Next: the unstable tests (section 4), the documents, #888, then the list below. Left open by #886 on purpose: a cluster of three that lost one for good keeps two servers that need each other (CLU §4.5); whole nodes with a witness, four nodes and a new first node after a loss were never tried.
+  Running (30 December, 22:05 UTC): moshi1 #891 (#915, approved, waits for its turn). moshi2 (new chat) #916. moshi3 #904 (#911, approved, its whole run is on).
+  Merged: #878, #872, #838, #883 (#892), #885 (#898), #886 (#895, #896), #884 (#897), #893 (#905), #894 (#908), #899 (#902 with #910), #900 (#903), #901 (#909), #912 (#913), #906 (#914), #890 (#907).
+  Whole runs go one after the other: a pull request must contain the newest main, so an agent takes main in only when it is its turn.
+  Next: #918 (health never warns about flooding or silence), #917 (HST_I_015), the unstable tests (section 4), #877, the documents, #888, then the list below. Left open by #886 on purpose: a cluster of three that lost one for good keeps two servers that need each other (CLU §4.5); whole nodes with a witness, four nodes and a new first node after a loss were never tried.
 - Three chats use up the 5-hour limit of the account in about two hours. After its reset the chats do not go on by themselves: send each a message.
 
 - Decided on 29 December: the test on real machines comes only at the end, no early trial (owner). A fresh chat that did not build it reviews each big block when it is finished (architect); #639 stays.
@@ -38,6 +38,9 @@ Newer facts win over this file: look at the open pull requests, the issues and t
 8. **#639** review of the whole code, when development is finished and before the test on real machines. Tell the owner shortly before.
 
 Small things, for whoever works near them:
+- Left open by #912: another node than the accepting one says 404 until it has read a command (CMD §8.1); the takeover part has unit tests only.
+- When an event log server is killed, the other nodes read nothing for 3 to 5 s while the owner goes on writing (6 of 6). A wait "until this node shows it" that is shorter fails then; only commands were looked at.
+- The log of a CI job does not hold the lines of the nodes when a test fails on an HTTP status. With them CLU_I_039 would have been found faster (for #877).
 - Left open by #894: only two statements turn a deadlock of the database (`40P01`) into `registry.write.busy`, others give a 500; `deleting` is known only on the node that deletes; `/deletion` was not measured with 50,000 devices.
 - **#877** the scenario job downloads the event log server without a cache or a time limit (this made DSK-U-035 fail once).
 - The guard of the event log (#868) restarts its server after **one** look that says "JetStream not enabled". Asking twice would avoid a needless restart of a second; the case was never seen.
@@ -67,7 +70,8 @@ What to look for when reading, because it was wrong before:
 ## 4. Tests that fail now and then (known)
 IRT_U_119, TST_I_010, IHO_I_006, IHO_U_039, AUD_U_020, API_U_045, AUT_I_014, VID_U_069, REG_I_009, SYN_U_025, SYN_U_324, PIP_I_014, E-012, E-043, X_SIM_IRT_C_002, EVT_I_007, STA_I_005, API_I_013, UIO_U_151,
 AUT_U_184, PING_I_001, RPT_U_019, RPT_U_073 (read the log first: events 3276, 3278, 3277, 3261 say where the PDF browser stood), PIP_I_028 (once: no connection to its test server), and those in `KNOWN` of `mergeloop.sh`.
-**Never repeat until green:** CLU_I_010, CLU_I_039 (#912), HIS_I_058, HST_I_015, HST_I_016 (#906). Red there was a real fault each time.
+**Never repeat until green:** CLU_I_010, CLU_I_039, HIS_I_058, HST_I_015 (#917, cause not found), HST_I_016. Red there was a real fault each time.
+IRT_I_016 leaves the list with #915. IHO_I_006 was red in 9 of 10 runs on one agent's machine and green later and in CI: a good one to begin with.
 A job that was cancelled or hangs: `gh api -X POST repos/Moshizza/Watchpoint/actions/runs/<run>/rerun-failed-jobs`.
 
 ## 5. For the release notes
