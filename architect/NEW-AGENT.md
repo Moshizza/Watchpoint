@@ -25,6 +25,12 @@ Which model and effort, and how many chats, is agreed with the owner and never w
 | A new GET | goes in two lists: `_rules` in RegistryScopeTests (reads of the registry) and `pathValues` in `tests/ui/contract/api.contract.ts` (only the whole CI run looks at it) |
 | Large systems | the simulator takes 20,000 inputs at most: add outputs and areas. A session that asks the API more than 50 times a second gets 429 |
 | Push | `git push -u origin <branch>`, and look that it arrived. Mark a pull request ready only when the run of the push is visible, else the draft run cancels the full one |
+| One test, fast | start the program: `tests/service/<project>/bin/Release/net10.0/<project> -method '*IRT_I_028*'`. At most two integration suites at once, more gives false failures. All service contract tests: 14 minutes |
+| Look at a page | a temporary `tests/ui/contract/look.contract.ts` with `startNode` and `openDesktopUi` (build desktop-ui first, delete the file after); `page.route` changes answers |
+| Pages in the shell | `useNavigate` of react-router does nothing visible: `useTabs()` of `@watchpoint/operation`. `-translate-x-1/2` needs `rtl:translate-x-1/2` beside it |
+| Deadlock in a test | the transaction that must survive gets `SET LOCAL deadlock_timeout = '1min'` |
+| Discovered devices | what is imported automatically never becomes a row of `discovered_items`: insert it by SQL. A draft that deletes devices needs their links as entries too |
+| Stacked branches | after the squash of the first, main conflicts with the second: if `git diff <head of the first> origin/main` is empty, keep your side |
 | xunit | `-class` and `-namespace` together are AND; a run that matches nothing prints "Total: 0" without an error |
 
 Built-in skills that can help: `/code-review` and `/security-review` on the own change before `review`, `/run` to look at a page. No subagents: they cost too much.
