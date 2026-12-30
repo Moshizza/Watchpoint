@@ -1024,6 +1024,8 @@ again.
   finds nothing counts only when that is proven (§5.4), otherwise it is asked again. `IsRecorded` tells the
   handler that it is done. A worker never runs the same operation twice, also
   when its record was refused: what the handler changed in memory is still there.
+- **Not yet** (#916). A handler that does not know enough so far answers nothing (`null`) and changes nothing. That counts as not taken: in a cluster it is asked again
+  within the 5 s, then the caller gets `pipeline.operation.not_taken`. A single node says it at once. Used by the commands (CMD §8.2).
 
 ### 8.4 Questions to one node (T6.05)
 
