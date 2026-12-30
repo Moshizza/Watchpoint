@@ -350,6 +350,12 @@ generic mapping into a reusable device definition without writing code.
   multi-instance, secret redaction, cancellation, no unbounded loops.
 - **Release checklist**: manifest review, device type review, translations (en, fr, ar),
   symbols, default alarm rules, user documentation, signing.
+- **Before you acknowledge a source or store a cursor**, call `FlushAsync(devices, ct)` with the devices you reported, and go on
+  only when it has completed: then their reports are in the event log. `FlushAsync(ct)` without devices is not enough. It does not wait for
+  reports of devices that are not imported yet, for a partition that has no owner for the moment, nor for the first
+  state of each property after a connect: with 50,000 devices these take seconds, and commands and
+  events go before them. `FlushAsync(ct)` is for the end of a polling round, so that a connector does not report faster than Watchpoint takes it.
+  Await the one with devices apart from the receive loop: a device that is not imported can take up to 30 s.
 - **Cursors across versions** (the author's duty, because a connection can be upgraded and rolled back): write every
   persisted cursor with a format version and read what older versions wrote. A connector that finds a cursor it cannot read
   **does not read everything again**: it starts from now, saves its own cursor and reports

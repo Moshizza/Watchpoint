@@ -37,7 +37,8 @@ public sealed class IrtPipContractTests(PostgresContainerFixture postgres)
             context.Sink.ReportProperty(ProbePackage.Door(i), Position, WpValue.Enum(i % 2 == 0 ? "open" : "heldOpen"));
         }
 
-        var flushed = await context.Sink.FlushAsync(Ct);
+        // First states: only a flush that names their devices waits for them (IRT §8.3).
+        var flushed = await context.Sink.FlushAsync([.. Enumerable.Range(0, 50).Select(ProbePackage.Door)], Ct);
         flushed.Accepted.ShouldBe(50);
         flushed.Rejected.ShouldBe(0);
 
@@ -45,6 +46,18 @@ public sealed class IrtPipContractTests(PostgresContainerFixture postgres)
         var devices = DevicesOf(node, connection);
         var records = (await node.ReadLogAsync(Ct)).Where(r => r.Envelope.Kind == RecordKinds.Property).ToList();
         records.Select(r => r.Envelope.Dev!.Value).ToHashSet().SetEquals(devices.Values).ShouldBeTrue("one record per reported door in WP_LOG");
+
+        // Changes: every flush waits for them.
+        for (var i = 0; i < 50; i++)
+        {
+            context.Sink.ReportProperty(ProbePackage.Door(i), Position, WpValue.Enum("closed"));
+        }
+
+        flushed = await context.Sink.FlushAsync(Ct);
+        flushed.Accepted.ShouldBe(50);
+        flushed.Rejected.ShouldBe(0);
+        var after = (await node.ReadLogAsync(Ct)).Where(r => r.Envelope.Kind == RecordKinds.Property).Skip(records.Count).ToList();
+        after.Select(r => r.Envelope.Dev!.Value).ToHashSet().SetEquals(devices.Values).ShouldBeTrue("one more record per door");
     }
 
     [Fact]
@@ -57,7 +70,7 @@ public sealed class IrtPipContractTests(PostgresContainerFixture postgres)
         context.Sink.ReportProperty(ProbePackage.Door(0), Position, WpValue.Enum("open"));
         context.Sink.ReportProperty(new(ProbePackage.ServerNativeId, "not-imported"), Position, WpValue.Enum("open"));
         context.Sink.ReportEvent(new(ProbePackage.ServerNativeId, "not-imported"), Forced);
-        var flushed = await context.Sink.FlushAsync(Ct);
+        var flushed = await context.Sink.FlushAsync([ProbePackage.Door(0)], Ct);
 
         flushed.Accepted.ShouldBe(1);
         flushed.Rejected.ShouldBe(0);

@@ -89,6 +89,13 @@ internal sealed class IngestService : IObservationIngest, IDisposable
                     continue;
                 }
 
+                // It never overtakes what an earlier instance of the connection left waiting for the same device.
+                if (observation.FirstState && QuotaOf(item.Connection)?.HasWaiting(item.Target) != true)
+                {
+                    await _route(item, ct).ConfigureAwait(false);
+                    continue;
+                }
+
                 if (quota is null || quotaOf != item.Connection)
                 {
                     quotaOf = item.Connection;

@@ -59,12 +59,13 @@ public interface IObservationSink
 
     /// <summary>
     /// Completes when everything reported before the call is durable (in the event log) or rejected, except the reports still
-    /// held because their device or server is not imported yet: the flush does not wait for them.
+    /// held because their device or server is not imported yet, and the first states of devices since the connection was made
+    /// (IRT §8.3): the flush does not wait for them.
     /// </summary>
     /// <remarks>
-    /// A held report is counted in a later flush, as accepted or as unknown. A connector that acknowledges its source or
+    /// Such a report is counted in a later flush, as accepted or as unknown. A connector that acknowledges its source or
     /// stores a cursor uses <see cref="FlushAsync(IReadOnlyCollection{DeviceKey}, CancellationToken)"/> instead: it also
-    /// waits for the held reports.
+    /// waits for the held reports and the first states of these devices.
     /// </remarks>
     /// <param name="ct">Cancellation.</param>
     /// <returns>Counts of what was flushed.</returns>
@@ -72,7 +73,7 @@ public interface IObservationSink
 
     /// <summary>
     /// Like <see cref="FlushAsync(CancellationToken)"/>, and also waits until no report of <paramref name="devices"/> made
-    /// before the call is held any more: each one is durable, rejected, or dropped as unknown. Only then may a connector
+    /// before the call is held or waits as a first state any more: each one is durable, rejected, or dropped as unknown. Only then may a connector
     /// acknowledge those reports to its source.
     /// </summary>
     /// <remarks>

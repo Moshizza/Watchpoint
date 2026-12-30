@@ -929,8 +929,11 @@ would drop the first values, and since the last value cache has them, their repe
 
 Details (T1.10):
 
+- **First states** (`Observation.FirstState`, set by the sink: IRT §8.3, #884) take no token, do not wait in the buffer and are never flooding: there is one for
+  each property since the connect, and the sink has 500 under way at most. Only while something of the same device waits in the buffer does its first state go behind
+  it, so the order of a device is kept.
 - One token per valid observation. While something of a connection waits in the buffer, everything
-  of that connection goes through the buffer, so the order of the connection is kept.
+  of that connection but first states goes through the buffer, so the order of the connection is kept.
 - The buffer is one queue in arrival order. A property observation that replaces a waiting one
   **keeps the place of the one it replaces** (a property that changes all the time is not starved);
   the replaced observation completes as `Coalesced` in the call that sent it. A buffered observation
