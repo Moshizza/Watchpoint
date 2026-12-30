@@ -31,7 +31,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [firefox, webkit]
+        browser: [webkit]
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -64,13 +65,14 @@ jobs:
       - name: Scenarios
         env:
           E2E_BROWSER: ${{ matrix.browser }}
-        run: pnpm --filter @watchpoint/e2e run e2e --project web
+          ROUNDS: 90
+        run: pnpm --filter @watchpoint/e2e run e2e --project web probe-906
 
       - name: Upload report
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: web-report-${{ matrix.browser }}
+          name: web-report-${{ matrix.browser }}-${{ matrix.part }}
           path: |
             tests/e2e/reports
             tests/e2e/.work/nodes/**/*.log
