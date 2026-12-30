@@ -92,7 +92,8 @@ public static class CommandErrors
     /// <returns>The error.</returns>
     public static Error ApprovalNotPending(CommandState state) => Error.Conflict("commands.approval.not_pending", ("state", state.ToString()));
 
-    /// <summary><c>commands.command.not_found</c>: no active command and none finished in the last 24 h.</summary>
+    /// <summary><c>commands.command.not_found</c>: no active command and none finished in the last 24 h, as far as this node knows. After a
+    /// restart it does not know those that finished more than about a minute before: they are in the history (spec CMD §5).</summary>
     /// <param name="id">The command.</param>
     /// <returns>The error.</returns>
     public static Error CommandNotFound(CommandId id) => Error.NotFound("commands.command.not_found", ("commandId", id.Value));

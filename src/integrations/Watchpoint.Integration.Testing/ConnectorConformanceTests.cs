@@ -727,6 +727,7 @@ public abstract class ConnectorConformanceTests<TConnector> where TConnector : I
         context.Sink.FlushDelay = context.Store.WriteTime = TimeSpan.Zero;
         await RunUntilAsync(kept.Other);
         context.Sink.Events.Count(e => e.Device.NativeId == kept.Device).ShouldBe(1, "the first instance reported it, and then stopped");
+        context.Sink.Events.Count(e => e.Device.NativeId == kept.Other).ShouldBe(1, "the second instance reported its own once");
 
         // An instance that stops as soon as it has reported an event of the device.
         async Task RunUntilAsync(string device)
@@ -740,9 +741,10 @@ public abstract class ConnectorConformanceTests<TConnector> where TConnector : I
                 await sim.InjectEventAsync(device, "accessEvents.granted");
             }
 
+            var earlier = context.Health.History.Count;
             await connector.InitializeAsync(context, CancellationToken.None);
             await connector.StartAsync(CancellationToken.None);
-            await WaitForHealthAsync(context, h => h.Status == ConnectionStatus.Connected, "the connector must connect");
+            await WaitForConnectedAsync(context, earlier);
             if (!before)
             {
                 await sim.InjectEventAsync(device, "accessEvents.granted");
@@ -1235,7 +1237,7 @@ public abstract class ConnectorConformanceTests<TConnector> where TConnector : I
     private bool connectorIsNot<TFeature>() => !typeof(TFeature).IsAssignableFrom(ConnectorType);
 
     /// <summary>
-    /// Waits (real clock, 20 ms polls, 5 s at most) until <paramref name="condition"/> holds for the context's health:
+    /// Waits (real clock, 20 ms polls, 5 s at most) until <paramref name="condition"/> holds once for the context's health:
     /// connectors connect in the background after <c>StartAsync</c>, so a single yield is not enough to observe it.
     /// </summary>
     /// <param name="context">Context whose health is observed.</param>
@@ -1247,11 +1249,18 @@ public abstract class ConnectorConformanceTests<TConnector> where TConnector : I
         ArgumentNullException.ThrowIfNull(condition);
         var clock = TimeProvider.System;
         var started = clock.GetTimestamp();
-        while (!condition(context.Health) && clock.GetElapsedTime(started) < TimeSpan.FromSeconds(5))
+        bool holds;
+        while (!(holds = condition(context.Health)) && clock.GetElapsedTime(started) < TimeSpan.FromSeconds(5))
         {
             await Task.Delay(TimeSpan.FromMilliseconds(20), clock, TestContext.Current.CancellationToken);
         }
 
-        condition(context.Health).ShouldBeTrue(because);
+        holds.ShouldBeTrue(because);
     }
+
+    /// <summary>Waits until the instance just started is connected; an earlier one of the same context has left its health behind.</summary>
+    /// <param name="context">Context of the instances.</param>
+    /// <param name="earlierReports">The health reports there were before this instance started.</param>
+    protected static Task WaitForConnectedAsync(TestConnectorContext context, int earlierReports) =>
+        WaitForHealthAsync(context, h => h.History.Skip(earlierReports).LastOrDefault()?.Status == ConnectionStatus.Connected, "the connector must connect");
 }

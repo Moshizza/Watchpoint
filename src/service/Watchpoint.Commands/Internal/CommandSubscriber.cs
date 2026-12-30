@@ -50,7 +50,22 @@ internal sealed class CommandSubscriber(CommandProcessor processor, IServiceProv
     public long? GetRecoveryCheckpoint(int partition) => processor.Store(partition).Sequence;
 
     /// <summary>CMD §8: requeue or settle what the recovered pending store holds.</summary>
-    public void OnRecoveryCompleted(int partition, long lastSequence) => _dispatch.Value?.Recovered(partition);
+    public void OnRecoveryCompleted(int partition, long lastSequence)
+    {
+        processor.Settle(partition);
+        processor.Directory.DropUnread(partition);
+        _dispatch.Value?.Recovered(partition);
+    }
+
+    /// <summary>Also after a recovery that failed: the partition is followed again. What was accepted and not read stays: this node may only begin to read.</summary>
+    public void OnFollowing(IReadOnlyCollection<int> partitions)
+    {
+        ArgumentNullException.ThrowIfNull(partitions);
+        foreach (var partition in partitions)
+        {
+            processor.Settle(partition);
+        }
+    }
 
     public void OnTick(PartitionContext context)
     {
