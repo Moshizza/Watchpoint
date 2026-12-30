@@ -688,8 +688,11 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
         var started = _time.GetTimestamp();
         var deadline = commands.Min(c => c.Deadline);
+        List<DeviceKey> devices = [.. resolved.Select(c => c.Target.Key)];
+        instance.Services!.Sink.OnCommand(devices);
         var outcome = await GuardedAsync(instance, commands.Select(c => c.CommandId).ToList(), deadline,
             token => batch.ExecuteBatchAsync(resolved, token).AsTask(), ct).ConfigureAwait(false);
+        instance.Services!.Sink.OnCommand(devices);
         IReadOnlyList<ConnectorCommandResult> all = outcome.Results ?? [.. commands.Select(_ => outcome.Failure!)];
         foreach (var result in all)
         {
@@ -1841,9 +1844,11 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             return ConnectorCommandResult.Failed(FailureCategory.InvalidState, ConnectorMessage.Of("deviceNotImported"));
         }
 
+        services.Sink.OnCommand(command.Target.Key);
         var outcome = await GuardedAsync(instance, [command.CommandId], command.Deadline,
             async token => (IReadOnlyList<ConnectorCommandResult>)[await executor.ExecuteAsync(command with { Target = handle }, token).ConfigureAwait(false)], ct)
             .ConfigureAwait(false);
+        services.Sink.OnCommand(command.Target.Key);
         return outcome.Results?[0] ?? outcome.Failure!;
     }
 

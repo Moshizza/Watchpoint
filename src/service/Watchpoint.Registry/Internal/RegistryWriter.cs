@@ -25,8 +25,14 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
     private static readonly string _lockWaitSetting = $"{(int)LockWait.TotalMilliseconds}ms";
     private const string LockNotAvailable = "55P03";
 
-    /// <summary>The origins that create servers and devices: an inventory, an import by hand and a publish. Nobody else does.</summary>
-    private static readonly string[] _creators = ["integration:", InventoryReconciler.ImportOrigin, "publish:"];
+    /// <summary>The origin of what the registry's own endpoints write.</summary>
+    internal const string ApiOrigin = "api";
+
+    /// <summary>
+    /// The origins that create servers and devices: an inventory, an import by hand, a publish and the batch of the API. Whoever else begins to create
+    /// them has to be added here and in REG §6 step 1a, or a device can be written for a connection that is gone.
+    /// </summary>
+    private static readonly string[] _creators = ["integration:", InventoryReconciler.ImportOrigin, "publish:", ApiOrigin];
     private static readonly ChangeContext _otherNode = new(null, "node");
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly IDbContextFactory<RegistryDbContext> _dbFactory;
@@ -1214,10 +1220,6 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
     }
 
     /// <summary>
-    /// Takes the revision row until the transaction ends: the writes of all nodes come one after the other (REG §6 step 0). A node that holds it for
-    /// longer than <see cref="LockWait"/> (a large import) makes this write a conflict instead of a page that hangs.
-    /// </summary>
-    /// <summary>
     /// The connection of a new server or device that is not stored any more (REG §6 step 1a). Asked while the revision is locked: a deletion of a
     /// connection locks it too, so either it is committed and seen here, or it comes later and takes what is written here with it.
     /// </summary>
@@ -1245,6 +1247,10 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
             : await _connections.FindMissingAsync(creating, db.Database.GetDbConnection(), db.Database.CurrentTransaction!.GetDbTransaction(), ct);
     }
 
+    /// <summary>
+    /// Takes the revision row until the transaction ends: the writes of all nodes come one after the other (REG §6 step 0). A node that holds it for
+    /// longer than <see cref="LockWait"/> (a large import) makes this write a conflict instead of a page that hangs.
+    /// </summary>
     private static async Task<Result<RevisionRecord>> LockRevisionAsync(RegistryDbContext db, CancellationToken ct)
     {
         RevisionRecord? row;

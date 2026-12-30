@@ -260,7 +260,8 @@ public sealed record RegistryOutboxRecord(long Revision, DateTimeOffset CreatedA
    - 1a. **The connection of a new server or device must be stored** (#893). `IRegistryConnectionCheck` (below; the integration runtime implements it)
      is asked in the transaction, after step 0. A deletion of a connection takes the revision too, so it is either committed and seen here, or it comes
      later and takes what is written here with it. No other lock is needed. If the connection is gone: `registry.connection.not_found`, nothing is written.
-     What exists already can still be changed. Asked for the origins that create servers and devices: `integration:`, `import:` and `publish:`.
+     What exists already can still be changed. Asked for the origins that create servers and devices: `integration:`, `import:`, `publish:` and `api`
+     (`POST /registry/batch`). Whoever else begins to create them is added to the list in `RegistryWriter` and here.
 2. Optimistic concurrency: `ExpectedVersion` (when given) must equal the current version,
    else `common.version.conflict` (args `entity`, `id`, `expected`, `actual`). A server or device written with an expected
    version above 0 that is deleted meanwhile is not brought back: `registry.server.not_found`, `registry.device.not_found` (#872).
