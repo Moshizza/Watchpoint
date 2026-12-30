@@ -118,7 +118,7 @@ public interface IClusterMembership
   (`pipeline.operation.not_confirmed`, `…not_taken`), and the event feed and the automations do not start. Each node asks for the leader every second. **No answer for 15 s is an
   error**: `hasQuorum` of `GET /api/v1/cluster` is false and `noLogLeaderSince` says since when, health has `log.leader.<node>` (HLT §5), log 1187. The node is **not
   isolated**: what works goes on. An election takes 4.5–8.7 s (10 kills of the leader of three nodes) and is not reported. When half of the servers are killed, the old leader itself notices only after 10–20 s
-  that it leads nobody, so the error shows about 30 s after the kill (measured).
+  that it leads nobody, so the error shows about 32 s after the kill in the API and 36 s in health (measured).
 - **Start of a node** (T9.02e, CLU-U-085…088): a node that had no acknowledged write yet has no quorum after
   `QuorumLossTimeout` either (same health, same refusals, state still `Joining`), but it lost nothing: it logs 3507 once
   instead of 3502, and its first quorum is not logged as regained (3503).

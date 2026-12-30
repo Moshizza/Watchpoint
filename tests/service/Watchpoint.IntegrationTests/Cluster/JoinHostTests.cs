@@ -33,6 +33,9 @@ namespace Watchpoint.IntegrationTests.Cluster;
 [Collection(SerialHostProcesses.Name)]
 public sealed class JoinHostTests(PostgresContainerFixture postgres)
 {
+    /// <summary>For what takes longer: the API answers 429 to a session that asks every 20 ms for half a minute.</summary>
+    private static readonly TimeSpan _seldom = TimeSpan.FromMilliseconds(500);
+
     private const string Password = "Dev-Watchpoint-1!";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -187,15 +190,15 @@ public sealed class JoinHostTests(PostgresContainerFixture postgres)
             await second.DisposeAsync();
             second = null;
             var item = "log.leader." + one.ToString("N");
-            await Eventually.UntilAsync(async () => await LeaderAsync(atFirst) is (false, "active", { }), TimeSpan.FromSeconds(90), "it says so", ct: Ct);
-            await Eventually.UntilAsync(async () => await HealthMessageAsync(atFirst, item) == "health.messages.eventLogNoLeader", TimeSpan.FromSeconds(60), "health too", ct: Ct);
+            await Eventually.UntilAsync(async () => await LeaderAsync(atFirst) is (false, "active", { }), TimeSpan.FromSeconds(90), "it says so", _seldom, Ct);
+            await Eventually.UntilAsync(async () => await HealthMessageAsync(atFirst, item) == "health.messages.eventLogNoLeader", TimeSpan.FromSeconds(60), "health too", _seldom, Ct);
             second = HostProcess.StartAsIs(b);
             await ReadyAsync(second);
-            await Eventually.UntilAsync(async () => await LeaderAsync(atFirst) is (true, "active", null) && await HealthMessageAsync(atFirst, item) is null, TimeSpan.FromSeconds(60), "there is one again", ct: Ct);
+            await Eventually.UntilAsync(async () => await LeaderAsync(atFirst) is (true, "active", null) && await HealthMessageAsync(atFirst, item) is null, TimeSpan.FromSeconds(60), "there is one again", _seldom, Ct);
             await OpensAsync(atSecond, "door-0002");
             third = HostProcess.StartAsIs(c);
             await ReadyAsync(third);
-            await Eventually.UntilAsync(async () => await StopReasonsAsync(atSecond) is { Count: 3 } reasons && reasons.Values.All(r => r is null), TimeSpan.FromSeconds(120), "every node may be stopped", ct: Ct);
+            await Eventually.UntilAsync(async () => await StopReasonsAsync(atSecond) is { Count: 3 } reasons && reasons.Values.All(r => r is null), TimeSpan.FromSeconds(120), "every node may be stopped", _seldom, Ct);
 
             // Now the first may be killed too, and what it had recorded is there.
             var recorded = await LogAsync(a);
