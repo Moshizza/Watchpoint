@@ -169,6 +169,8 @@ public sealed class CollectorTests
         var one = (await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(1, [], Copies: 1)))))["cluster.copies"];
         (await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(3, [])))))["cluster.versions"].Status.ShouldBe(HealthStatus.Ok);
         (one.Status, one.Message!.Key, one.Category).ShouldBe((HealthStatus.Warning, "health.messages.clusterOneCopy", HealthCategories.Security));
+        var none = (await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(3, [], 0)))))["cluster.copies"];
+        (none.Status, none.Message!.Key).ShouldBe((HealthStatus.Warning, "health.messages.clusterNoCopy"), "nobody has it all now, and one copy would not be true");
         (await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(3, [], 3)))))["cluster.copies"].Status.ShouldBe(HealthStatus.Ok);
 
         // The event log does not answer: nobody knows, and it is no good news.
@@ -245,6 +247,22 @@ public sealed class CollectorTests
             var item = (await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(3, [], 3, [new StandbyNodeSample(node, "b", until)])))))[$"cluster.standby.{node:N}"];
             (item.Status, item.Message!.Key).ShouldBe((status, "health.messages." + message));
         }
+    }
+
+    [Theory]
+    [InlineData("unknown", "clusterStopUnknown")]
+    [InlineData("oneServer", "clusterStopOneServer")]
+    [InlineData("twoServersStops", "clusterStopTwoServersStops")]
+    [InlineData("twoServersDegraded", "clusterStopTwoServersDegraded")]
+    [InlineData("noMajority", "clusterStopNoMajority")]
+    [InlineData("copiesIncomplete", "clusterStopCopiesIncomplete")]
+    public async Task CLU_U_120_A_drained_node_that_must_not_be_stopped_yet_is_a_warning_that_says_why(string reason, string message)
+    {
+        var node = Guid.CreateVersion7();
+        var items = await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(3, []) { NotToStop = [new NotToStopSample(node, "b", reason)] })));
+        var item = items[$"cluster.stop.{node:N}"];
+        (item.Status, item.Message!.Key, item.Message.Args["node"]).ShouldBe((HealthStatus.Warning, "health.messages." + message, "b"));
+        (await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(3, []))))).Keys.ShouldNotContain(k => k.StartsWith("cluster.stop.", StringComparison.Ordinal));
     }
 
     private sealed class FakeCluster(ClusterSample? sample) : IClusterHealthSource

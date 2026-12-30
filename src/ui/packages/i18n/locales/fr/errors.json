@@ -43,6 +43,8 @@
       "too_deep": "Les emplacements ne peuvent pas être imbriqués sur plus de {max} niveaux."
     },
     "reconcile": {
+      "link_kind_unknown": "Le connecteur nomme un type de lien inconnu de Watchpoint : {kind} ({count} liens, le premier de {nativeId}). Ils sont laissés de côté.",
+      "too_many_refused": "Le registre a refusé {count} éléments de l'inventaire, le premier est {nativeId}. Le reste n'a pas été repris. Le journal du nœud indique pourquoi chacun a été refusé.",
       "link_unresolved": "Un lien de l'équipement {nativeId} n'a pas pu être résolu.",
       "type_major_change": "L'équipement {nativeId} a changé de type, de {from} à {to} ; le changement doit être confirmé."
     },
@@ -716,7 +718,7 @@
     "join": {
       "token_invalid": "Le jeton d'adhésion est inconnu, déjà utilisé ou expiré.",
       "rate_limited": "Trop de demandes d'adhésion ; réessayez dans {retryAfterSeconds} s.",
-      "no_witness": "Le cluster aurait deux nœuds et aucun témoin : si l'un s'arrête, les deux s'arrêtent. Acceptez-le explicitement, ou ajoutez un troisième nœud ou un témoin.",
+      "no_witness": "Le cluster aurait deux nœuds et aucun témoin : tant que l’un d’eux est arrêté, le système ne fonctionne qu’en partie, ou pas du tout. Acceptez-le explicitement, ou ajoutez un troisième nœud ou un témoin.",
       "node_exists": "Un nœud nommé {name} fait déjà partie du cluster.",
       "database_local": "La base de données {database} est réglée sur cette machine (localhost), qu'un autre nœud ne peut pas atteindre. Indiquez d'abord une adresse accessible à tous les nœuds.",
       "log_alone": "Le journal d'événements de ce nœud n'est pas encore prêt pour un cluster ; aucun autre nœud ne peut donc le rejoindre. La page État du système indique pourquoi et que faire.",

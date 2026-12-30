@@ -994,6 +994,148 @@ describe('connection details', () => {
     });
   });
 
+  /** Answers of a node that imports 20,058 devices (#872). */
+  const inventories = {
+    reading: { run: { since: '2026-12-29T18:49:47.397Z', progress: null }, failure: null, leftOut: null },
+    devices: {
+      run: {
+        since: '2026-12-29T18:49:47.397Z',
+        progress: { devices: 11998, devicesTotal: 20058, links: 0, linksTotal: 10 },
+      },
+      failure: null,
+      leftOut: null,
+    },
+    failed: {
+      run: null,
+      failure: { at: '2026-12-29T18:50:37.953Z', reason: { key: 'errors.registry.write.busy', args: {} } },
+      leftOut: null,
+    },
+    again: {
+      run: { since: '2026-12-29T18:51:16.575Z', progress: null },
+      failure: { at: '2026-12-29T18:50:37.953Z', reason: { key: 'errors.registry.write.busy', args: {} } },
+      leftOut: null,
+    },
+    leftOut: {
+      run: null,
+      failure: null,
+      leftOut: {
+        refused: 21,
+        dependent: 3,
+        first: [
+          ['door-0001', 'Door 0001'],
+          ['door-0002', 'Door 0002'],
+          ['door-0003', 'Door 0003'],
+          ['area-001', 'Area 001'],
+          ['zone-001-01', 'Zone 001-01'],
+          ['zone-001-02', 'Zone 001-02'],
+          ['zone-001-03', 'Zone 001-03'],
+          ['area-002', 'Area 002'],
+          ['zone-002-01', 'Zone 002-01'],
+          ['zone-002-02', 'Zone 002-02'],
+        ].map(([nativeId = '', name = '']) => ({
+          nativeId,
+          name,
+          reason: {
+            key: 'errors.registry.location.not_found',
+            args: { id: '8c85b28f-7e93-459a-80c9-954fa4bb12e0' },
+          },
+        })),
+      },
+    },
+  };
+  const withInventory = (inventory: ConnectionRecord['status']['inventory']) => [
+    connection({ status: { ...connection().status, inventory } }),
+  ];
+
+  it('UIF-U-223 how far an import is, then its devices', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const h = await renderIntegrations({ initialEntries: [connectionPage] });
+      await screen.findByTestId('connection-status');
+      expect(screen.queryByTestId('connection-inventory')).toBeNull();
+      h.unmount();
+
+      const page = await renderIntegrations({
+        initialEntries: [connectionPage],
+        connections: withInventory(inventories.reading),
+      });
+      const shown = await screen.findByTestId('connection-inventory');
+      expect(shown.textContent).toContain('Reading the inventory');
+      expect(within(shown).getByRole('progressbar').hasAttribute('value')).toBe(false);
+      const servers = () => sent(page, 'GET', '/api/v1/servers').length;
+      const before = servers();
+
+      // Read again soon while it runs, not at the pace of the counters.
+      page.setConnections(withInventory(inventories.devices));
+      await act(() => vi.advanceTimersByTimeAsync(2_000));
+      expect(plain(shown.textContent)).toContain('11,998 of 20,058 devices');
+      const bar = within(shown).getByRole('progressbar');
+      expect([bar.getAttribute('value'), bar.getAttribute('max')]).toEqual(['11998', '20068']);
+      expect(servers()).toBe(before);
+      expectNoUntranslatedText(document.body);
+
+      page.setConnections(withInventory(null));
+      await act(() => vi.advanceTimersByTimeAsync(2_000));
+      expect(screen.queryByTestId('connection-inventory')).toBeNull();
+      expect(servers()).toBe(before + 1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('UIF-U-224 why an import failed, also while it is tried again', async () => {
+    for (const inventory of [inventories.failed, inventories.again]) {
+      const h = await renderIntegrations({
+        initialEntries: [connectionPage],
+        connections: withInventory(inventory),
+      });
+      const alert = await within(await screen.findByTestId('connection-inventory')).findByRole('alert');
+      expect(alert.textContent).toContain('Another node is writing a large change to the registry');
+      expect(alert.textContent).toContain('What is in stays');
+      expect(within(screen.getByTestId('connection-inventory')).queryAllByRole('progressbar')).toHaveLength(
+        inventory.run === null ? 0 : 1,
+      );
+      expectNoUntranslatedText(document.body);
+      h.unmount();
+    }
+  });
+
+  it('UIF-U-225 what the registry refused, with the reasons', async () => {
+    await renderIntegrations({
+      initialEntries: [connectionPage],
+      connections: withInventory(inventories.leftOut),
+    });
+    const shown = await screen.findByTestId('connection-inventory-left-out');
+    const text = plain(shown.textContent);
+    expect(text).toContain('The registry refused 21 items of the inventory. They are left out:');
+    const items = within(shown).getAllByRole('listitem');
+    expect(items).toHaveLength(10);
+    expect(plain(items[3]?.textContent)).toBe(
+      'Area 001 (area-001): Location 8c85b28f-7e93-459a-80c9-954fa4bb12e0 was not found.',
+    );
+    expect(text).toContain('11 more are named in the log of the node.');
+    expect(text).toContain('3 items that belong to them are left out too.');
+    expect(text).not.toContain('Which values are not valid');
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expectNoUntranslatedText(document.body);
+  });
+
+  it('UIF-U-226 where the wrong values of a refused device are named', async () => {
+    const reason = { key: 'errors.common.validation.failed', args: {} };
+    await renderIntegrations({
+      initialEntries: [connectionPage],
+      connections: withInventory({
+        run: null,
+        failure: null,
+        leftOut: { refused: 1, dependent: 0, first: [{ nativeId: 's-1', name: 'Sensor 1', reason }] },
+      }),
+    });
+    const text = plain((await screen.findByTestId('connection-inventory-left-out')).textContent);
+    expect(text).toContain('Sensor 1 (s-1): Some values are not valid.');
+    expect(text).toContain('Which values are not valid is in the log of the node.');
+    expectNoUntranslatedText(document.body);
+  });
+
   it('UIF-U-044 devices of the connection open the devices grid filtered by server', async () => {
     const h = await renderIntegrations({ initialEntries: [connectionPage] });
     const user = userEvent.setup();

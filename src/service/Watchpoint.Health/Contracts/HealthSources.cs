@@ -199,7 +199,16 @@ public sealed record ClusterSample(int? Servers, IReadOnlyList<RemovedNodeSample
 
     /// <summary>Gets the nodes with their versions while these differ; empty when all have the same.</summary>
     public IReadOnlyList<string> MixedVersions { get; init; } = [];
+
+    /// <summary>Gets the nodes that are drained or being drained and must not be stopped yet.</summary>
+    public IReadOnlyList<NotToStopSample> NotToStop { get; init; } = [];
 }
+
+/// <summary>A node that is drained or being drained and must not be stopped yet (spec CLU §10).</summary>
+/// <param name="Id">The node.</param>
+/// <param name="Name">Its name.</param>
+/// <param name="Reason">Why, as the API gives it.</param>
+public sealed record NotToStopSample(Guid Id, string Name, string Reason);
 
 /// <summary>A node on standby (spec CLU §4.6).</summary>
 /// <param name="Id">The node id.</param>

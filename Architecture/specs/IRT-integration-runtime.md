@@ -285,7 +285,12 @@ public enum ConnectionState { Configured, Disabled, Starting, Connected, Degrade
 // settingsChanged, packageDisabled, packageUnavailable, hungCommand, deleted, shutdown).
 public sealed record ConnectionStatus(ConnectionId Id, ConnectionState State, Message? Reason,
     DateTimeOffset Since, int RestartCount, DateTimeOffset? LastConnectedAt, ConnectionCounters Counters)
-{ public SemVersion? UpdateAvailable { get; init; }  public bool Upgrading { get; init; } }   // §11
+{ public SemVersion? UpdateAvailable { get; init; }  public bool Upgrading { get; init; }   // §11
+  public ConnectionInventory? Inventory { get; init; } }   // §7.4
+public sealed record ConnectionInventory(InventoryRun? Run, InventoryFailure? Failure)
+{ public InventoryLeftOut? LeftOut { get; init; } }   // REG §8
+public sealed record InventoryRun(DateTimeOffset Since, InventoryProgress? Progress);   // REG §8
+public sealed record InventoryFailure(DateTimeOffset At, Message Reason);
 public sealed record ConnectionCounters(long ObservationsAccepted, long ObservationsRejected,
     long UnknownDevices, long CommandsSucceeded, long CommandsFailed, double CommandLatencyP95Ms, long SourceTimesBack);
 
@@ -487,14 +492,27 @@ connector never delays the others:
   automatic one is tried again by the watchdog 30 s later; an exception or a hang of `DescribeAsync` is a connector fault.
 - **A long import** (#872): the registry writes an inventory in parts (REG §8). A reconciliation belongs to the instance that
   it began with: when that stops, is replaced or loses its lease, it ends before the next part, and the next instance describes
-  again and goes on. One that failed or was ended is due again 30 s later, whoever asked for it. A person who asked for
+  again and goes on. One that failed or was ended is due again 30 s later, whoever asked for it; with
+  `registry.reconcile.too_many_refused` only after the usual interval, because the same report ends at the same place. A person who asked for
   it and leaves ends only their own wait. The device map follows each part, so events and commands of the devices that are in work
   during the import.
+- **What a person sees of it** (#872): `ConnectionStatus.Inventory`, in the REST status as `inventory`: `run` (since when, and how
+  many of the reported devices and links are done; no numbers while the connector still describes) and `failure` (when, and the
+  error as a message `errors.<code>`). A failure stays until a reconciliation succeeds, also while the next one runs.
+  `leftOut` says how many items the registry refused, how many hang on them, and the first 10 with their reasons; it stays until a
+  reconciliation succeeds with nothing refused.
+  `null` when nothing runs and the last one succeeded with nothing refused. One that ends with its instance did not fail, and a `DescribeAsync` that fails is told by the
+  state of the connection. As the counters, it is that of the node that answers and not on the live topic: a node that does not
+  run the connection says `null`.
 - Measured (#872; 4 cores, PostgreSQL, NATS and the node on one machine; simulator with 20 doors that report all the time, a command
   to a door at a time): 20,058 devices in about 13 s, 50,242 devices and 10,000 links in about 34 s, about 1 s for a part of
   2,000. Of 20,058 devices the commands took 0.8 s (median) and 6.5 s at most. Of 50,242 they took up to 20 s and more: the
   first state of all devices passes at `Ingest:ConnectionRate` (2,000/s, PIP §8), and the result of a command and the state that
   confirms it wait behind it. It is the same at every start with nothing to import, so it is not the import.
+- **The first state of new devices** (#872) does not depend on what the sink holds: `ConnectorBase` reads the state again of the devices that
+  a rebuild adds to the map (INT §9, INT-C-037). Measured with 50,242 new devices, once with the first import and once on a connection that
+  ran without them: 3 s after the import every device had its values (readers of the simulator have none), also with 46,742 held
+  reports dropped. A person who renamed a device again and again during the import waited 1.3 s (median) and 1.7 s at most.
 - Device map (`IDeviceMap`) for the connector is rebuilt from REG on `Changed` events concerning
   servers/devices and after each reconciliation, off the registry's thread, and pushed to the instance
   (event `Changed`). One rebuild at a time: requests made during one lead to one more, so an older read of the registry

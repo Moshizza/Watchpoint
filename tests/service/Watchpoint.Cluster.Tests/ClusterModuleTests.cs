@@ -88,6 +88,37 @@ public sealed class ClusterModuleTests(NatsFixture nats)
         (await bucket.GetAsync(LeaseKey.Partition(0).Value, Ct))!.Deleted.ShouldBeTrue("released, not left to expire");
     }
 
+    [Fact]
+    public async Task CLU_U_118_Each_member_says_whether_it_may_be_stopped_from_what_was_last_read_of_the_copies()
+    {
+        var url = await nats.UrlAsync(Ct);
+        var configuration = Configuration(
+            ("Cluster:Enabled", "true"), ("Cluster:Replicas", "1"), ("Cluster:BucketPrefix", "t" + Guid.NewGuid().ToString("N")[..8] + "_"),
+            ("Cluster:HeartbeatInterval", "00:00:00.200"), ("Cluster:UnreachableAfter", "00:00:01"), ("Cluster:QuorumLossTimeout", "00:00:05"));
+        var copies = new FakeCopies();
+        await using var sp = Build(configuration, url, s => s.AddSingleton<IEventLogCopies>(copies));
+        var cluster = sp.GetRequiredService<IClusterLifecycle>();
+        await cluster.StartAsync(Ct);
+        var membership = sp.GetRequiredService<IClusterMembership>();
+        await Eventually.UntilAsync(() => membership.Members.Count == 1, because: "it sees itself", timeout: TimeSpan.FromSeconds(20), ct: Ct);
+
+        (await StopAsync(sp)).ShouldBe("""{"safe":false,"reason":"unknown"}""", "nothing was counted yet");
+        var self = membership.Self.Value;
+        copies.Latest = new LogCopies(3, ["a", "b", "c"], new Dictionary<Guid, string> { [self] = "a" }, [new LogCopy("LOG", 3, ["a"])]);
+        (await StopAsync(sp)).ShouldBe("""{"safe":false,"reason":"copiesIncomplete"}""");
+        copies.Latest = copies.Latest with { Copies = [new LogCopy("LOG", 3, ["a", "b", "c"])] };
+        (await StopAsync(sp)).ShouldBe("""{"safe":true,"reason":null}""");
+        await cluster.StopAsync(Ct);
+    }
+
+    private static async Task<string> StopAsync(IServiceProvider services) =>
+        (await InvokeAsync(services, ClusterEndpoints.GetCluster)).GetProperty("members").EnumerateArray().Single().GetProperty("stop").GetRawText();
+
+    private sealed class FakeCopies : IEventLogCopies
+    {
+        public LogCopies? Latest { get; set; }
+    }
+
     private static async Task<JsonElement> InvokeAsync(IServiceProvider services, Func<HttpContext, IResult> handler)
     {
         var context = new DefaultHttpContext { RequestServices = services };
@@ -102,9 +133,10 @@ public sealed class ClusterModuleTests(NatsFixture nats)
     private static IConfiguration Configuration(params (string Key, string Value)[] values) =>
         new ConfigurationBuilder().AddInMemoryCollection(values.Select(v => new KeyValuePair<string, string?>(v.Key, v.Value))).Build();
 
-    private static ServiceProvider Build(IConfiguration configuration, string url)
+    private static ServiceProvider Build(IConfiguration configuration, string url, Action<IServiceCollection>? add = null)
     {
         var services = new ServiceCollection();
+        add?.Invoke(services);
         services.AddLogging();
         services.AddSingleton(new EventLogEndpoint(url, null));
         services.AddWatchpointPipeline(configuration);

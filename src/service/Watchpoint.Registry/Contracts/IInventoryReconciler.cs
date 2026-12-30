@@ -84,7 +84,22 @@ public sealed record InventoryLink(
 /// <param name="DefaultLocation">Default location to place auto-imported devices or servers.</param>
 public sealed record ReconcileOptions(
     bool AutoImportNew,
-    LocationId DefaultLocation);
+    LocationId DefaultLocation)
+{
+    /// <summary>Gets who is told how far it is: at the start and after each part that is written (REG §8).</summary>
+    public IProgress<InventoryProgress>? Progress { get; init; }
+}
+
+/// <summary>How far a report is gone through; what is in already counts as done.</summary>
+/// <param name="Devices">The reported devices that are done.</param>
+/// <param name="DevicesTotal">The reported devices.</param>
+/// <param name="Links">The reported links that are done; they come after the devices.</param>
+/// <param name="LinksTotal">The reported links.</param>
+public sealed record InventoryProgress(int Devices, int DevicesTotal, int Links, int LinksTotal)
+{
+    /// <summary>Gets what was left out so far; <see langword="null"/> when nothing was.</summary>
+    public InventoryLeftOut? LeftOut { get; init; }
+}
 
 /// <summary>
 /// Warning produced during inventory reconciliation.
@@ -114,7 +129,23 @@ public sealed record ReconciliationResult(
     int Restored,
     int NewDiscovered,
     int Imported,
-    IReadOnlyList<ReconcileWarning> Warnings);
+    IReadOnlyList<ReconcileWarning> Warnings)
+{
+    /// <summary>Gets what the registry refused and what hangs on it; <see langword="null"/> when nothing was refused.</summary>
+    public InventoryLeftOut? LeftOut { get; init; }
+}
+
+/// <summary>What an inventory reconciliation left out because the registry refused it (spec REG §8).</summary>
+/// <param name="Refused">How many servers, devices and links were refused.</param>
+/// <param name="Dependent">How many servers and devices were left out because what they are on or under is not there.</param>
+/// <param name="First">The first refused ones with the reasons.</param>
+public sealed record InventoryLeftOut(int Refused, int Dependent, IReadOnlyList<InventoryRefusal> First);
+
+/// <summary>One item of an inventory that the registry refused.</summary>
+/// <param name="NativeId">Native identifier; of a link, that of the device that reports it.</param>
+/// <param name="Name">The name in the other system.</param>
+/// <param name="Reason">Why the registry refused it.</param>
+public sealed record InventoryRefusal(string NativeId, string Name, Error Reason);
 
 /// <summary>
 /// Item stored in the discovered items staging table.

@@ -43,6 +43,8 @@
       "too_deep": "Locations cannot be nested more than {max} levels deep."
     },
     "reconcile": {
+      "link_kind_unknown": "The connector names a kind of link that Watchpoint does not know: {kind} ({count} links, the first of {nativeId}). They are left out.",
+      "too_many_refused": "The registry refused {count} items of the inventory, the first is {nativeId}. The rest was not taken over. The log of the node says why each one was refused.",
       "link_unresolved": "A link of device {nativeId} could not be resolved.",
       "type_major_change": "Device {nativeId} changed type from {from} to {to}; the change must be confirmed."
     },
@@ -716,7 +718,7 @@
     "join": {
       "token_invalid": "The join token is unknown, already used or expired.",
       "rate_limited": "Too many requests to join; try again in {retryAfterSeconds} s.",
-      "no_witness": "The cluster would have two nodes and no witness: one that stops, stops both. Accept that explicitly, or add a third node or a witness.",
+      "no_witness": "The cluster would have two nodes and no witness: while one of them is stopped, the system works only in part or not at all. Accept that explicitly, or add a third node or a witness.",
       "node_exists": "A node named {name} is already in the cluster.",
       "database_local": "The database {database} is set to this machine (localhost), which another node cannot reach. Set an address every node reaches first.",
       "log_alone": "The event log of this node is not ready for a cluster yet, so no other node can join. The page System health says why and what to do.",

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
@@ -20,15 +21,40 @@ internal sealed record InventoryCounts(int Unchanged, int Updated, int Orphaned,
 /// <summary>
 /// One pass over an inventory report (spec REG §8): servers, devices with the parents before their children, devices that are gone, then links, written
 /// in parts that the registry and the event log take. Each part is made from the registry as it is at that moment, so what others wrote since the part
-/// before is kept; what is written stays when a later part fails.
+/// before is kept; what is written stays when a later part fails. An item that the registry refuses for what it is, is looked for by halves and left out
+/// with what hangs on it.
 /// </summary>
 internal sealed class InventoryPass(IRegistryReader reader, IRegistryWriter writer, ITypeCatalog types, ConnectionId connection, InventoryReport report, ReconcileOptions options,
-    DateTimeOffset now, int partSize)
+    IReadOnlySet<string> ignored, DateTimeOffset now, int partSize)
 {
     /// <summary>How often a part is made again because somebody else wrote meanwhile, before the pass gives up; the next report goes on.</summary>
     private const int MaxTries = 5;
 
+    /// <summary>How many items the registry may refuse for what they are before the pass ends.</summary>
+    internal const int MaxRefused = 100;
+
+    /// <summary>How many refusals are given with their reasons.</summary>
+    private const int MaxReasons = 10;
+
+    /// <summary>The server of the key of a server.</summary>
+    private const string OfServer = "";
+
     private readonly Dictionary<TypeRef, HashSet<string>> _vendorKeys = [];
+
+    /// <summary>The servers and devices that are not in the registry because they, or what they are on or under, were refused.</summary>
+    private readonly HashSet<(string Server, string Native)> _leftOut = [];
+
+    /// <summary>The devices that somebody ignored, and those under them.</summary>
+    private readonly HashSet<(string Server, string Native)> _ignored = [];
+
+    private static readonly Step _nothing = new(_ => { }, string.Empty, string.Empty);
+
+    private readonly List<InventoryRefusal> _refusals = [];
+
+    private int _dependent;
+
+    /// <summary>How many links there are to write.</summary>
+    private int _links;
 
     /// <summary>Gets what is written.</summary>
     public InventoryCounts Counts { get; private set; } = InventoryCounts.Zero;
@@ -36,7 +62,13 @@ internal sealed class InventoryPass(IRegistryReader reader, IRegistryWriter writ
     /// <summary>Gets the warnings of what is written.</summary>
     public List<ReconcileWarning> Warnings { get; } = [];
 
-    /// <summary>Writes the report; stops at the first part that the registry refuses, and between two parts when <paramref name="ct"/> is cancelled.</summary>
+    /// <summary>Gets what the registry refused, all of it.</summary>
+    public IReadOnlyList<InventoryRefusal> Refusals => _refusals;
+
+    /// <summary>Gets what is left out.</summary>
+    public InventoryLeftOut? LeftOut => _refusals.Count == 0 ? null : new InventoryLeftOut(_refusals.Count, _dependent, [.. _refusals.Take(MaxReasons)]);
+
+    /// <summary>Writes the report; stops when a part cannot be written for a reason that is not one of its items, and between two parts when <paramref name="ct"/> is cancelled.</summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The refusal, if any.</returns>
     public async Task<Result> RunAsync(CancellationToken ct)
@@ -44,14 +76,21 @@ internal sealed class InventoryPass(IRegistryReader reader, IRegistryWriter writ
         var context = new ChangeContext(Actor: null, Origin: $"integration:{connection.Value}");
         var steps = Steps();
         var (at, size, tries) = (0, partSize, 0);
+
+        // How many steps a part goes over at most, and where the last refused one ended: something before that is refused.
+        var (window, refusedTo) = (steps.Count, 0);
+        Tell(at, steps.Count);
         while (at < steps.Count)
         {
             ct.ThrowIfCancellationRequested();
             var part = new Part(reader, connection);
-            var next = at;
-            while (next < steps.Count && part.Changes.Count < size)
+            var (next, last) = (at, at);
+            while (next < steps.Count && next - at < window && part.Changes.Count < size)
             {
-                steps[next++](part);
+                var before = part.Changes.Count;
+                steps[next].Do(part);
+                last = part.Changes.Count > before ? next : last;
+                next++;
             }
 
             if (part.Changes.Count > 0)
@@ -71,34 +110,120 @@ internal sealed class InventoryPass(IRegistryReader reader, IRegistryWriter writ
                         continue;
                     }
 
-                    return written.Error;
+                    if (!IsOfAnItem(written.Error))
+                    {
+                        return written.Error;
+                    }
+
+                    if (part.Changes.Count > 1)
+                    {
+                        (refusedTo, window) = (next, Math.Max(1, (next - at) / 2));
+                        continue;
+                    }
+
+                    var tooMany = Refuse(steps[last], written.Error);
+                    Tell(at, steps.Count);
+                    if (tooMany is not null)
+                    {
+                        return tooMany;
+                    }
+
+                    // Refused ones are often neighbours: the next one alone, then in parts that grow.
+                    steps[last] = _nothing;
+                    (refusedTo, window) = (0, last + 2 - at);
+                    if (written.Error.Code == RegistryErrors.BatchTooLargeCode)
+                    {
+                        size = partSize; // It was made small for this one.
+                    }
+
+                    continue;
                 }
             }
 
             (at, tries) = (next, 0);
+            window = at < refusedTo ? Math.Max(1, (refusedTo - at) / 2) : (int)Math.Min(steps.Count, 2L * window);
             Counts = Counts.Plus(part.Counts);
             Warnings.AddRange(part.Warnings);
+            _ignored.UnionWith(part.Ignored);
+            _leftOut.UnionWith(part.LeftOut);
+            _dependent += part.LeftOut.Count;
+            Tell(at, steps.Count);
         }
 
         return Result.Success();
     }
 
-    /// <summary>What there is to do, in the order in which it is written. A step adds at most one change.</summary>
-    private List<Action<Part>> Steps()
+    /// <summary>Says how far it is: the servers are the first steps, the devices follow them, the links are the last.</summary>
+    private void Tell(int done, int steps)
     {
-        var steps = new List<Action<Part>>(report.Servers.Count + report.Devices.Count);
-        steps.AddRange(ParentsFirst(report.Servers, s => (string.Empty, s.NativeId), s => s.ParentNativeId is { } parent ? (string.Empty, parent) : null)
-            .Select(Action<Part> (s) => part => Server(part, s)));
-        steps.AddRange(ParentsFirst(report.Devices, d => (d.ServerNativeId, d.NativeId), d => d.ParentNativeId is { } parent ? (d.ServerNativeId, parent) : null)
-            .Select(Action<Part> (d) => part => Device(part, d)));
-        if (report.IsComplete)
+        if (options.Progress is { } progress)
         {
-            steps.AddRange(Missing().Select(Action<Part> (id) => part => Gone(part, id)));
+            progress.Report(new InventoryProgress(Math.Clamp(done - report.Servers.Count, 0, report.Devices.Count), report.Devices.Count, Math.Max(0, done - (steps - _links)), _links)
+            {
+                LeftOut = LeftOut,
+            });
+        }
+    }
+
+    /// <summary>Whether the registry refuses what an item is; else it is the database, another node or a race.</summary>
+    private static bool IsOfAnItem(Error error) => error.Kind is ErrorKind.Validation or ErrorKind.Unprocessable or ErrorKind.NotFound;
+
+    /// <summary>Notes what the registry refused.</summary>
+    /// <returns>The end of the pass when it is too much.</returns>
+    private Error? Refuse(Step step, Error reason)
+    {
+        _refusals.Add(new InventoryRefusal(step.NativeId, step.Name, reason));
+        if (step.Key is { } key)
+        {
+            _leftOut.Add(key);
         }
 
-        steps.AddRange(report.Devices.SelectMany(d => d.Links.Select(Action<Part> (l) => part => Link(part, d, l))));
+        return _refusals.Count < MaxRefused ? null : RegistryErrors.ReconcileTooManyRefused(_refusals.Count, _refusals[0].NativeId);
+    }
+
+    /// <summary>What there is to do, in the order in which it is written. A step adds at most one change.</summary>
+    private List<Step> Steps()
+    {
+        var steps = new List<Step>(report.Servers.Count + report.Devices.Count);
+        steps.AddRange(ParentsFirst(report.Servers, s => (OfServer, s.NativeId), s => s.ParentNativeId is { } parent ? (OfServer, parent) : null)
+            .Select(s => new Step(part => Server(part, s), s.NativeId, s.VendorName, (OfServer, s.NativeId))));
+        steps.AddRange(ParentsFirst(report.Devices, d => (d.ServerNativeId, d.NativeId), d => d.ParentNativeId is { } parent ? (d.ServerNativeId, parent) : null)
+            .Select(d => new Step(part => Device(part, d), d.NativeId, d.VendorName, (d.ServerNativeId, d.NativeId))));
+        if (report.IsComplete)
+        {
+            steps.AddRange(Missing().Select(d => new Step(part => Gone(part, d.Id), d.NativeId, d.VendorName)));
+        }
+
+        var unknown = new Dictionary<string, (string NativeId, int Count)>(StringComparer.Ordinal);
+        foreach (var device in report.Devices)
+        {
+            foreach (var link in device.Links)
+            {
+                if (KindOf(link.Kind) is { } kind)
+                {
+                    _links++;
+                    steps.Add(new Step(part => Link(part, device, link, kind), device.NativeId, device.VendorName));
+                }
+                else
+                {
+                    var (first, count) = unknown.GetValueOrDefault(link.Kind, (device.NativeId, 0));
+                    unknown[link.Kind] = (first, count + 1);
+                }
+            }
+        }
+
+        Warnings.AddRange(unknown.Select(u => new ReconcileWarning(RegistryErrors.ReconcileLinkKindUnknown, u.Value.NativeId, new Dictionary<string, string>
+        {
+            ["kind"] = u.Key,
+            ["count"] = u.Value.Count.ToString(CultureInfo.InvariantCulture),
+            ["nativeId"] = u.Value.NativeId,
+        })));
         return steps;
     }
+
+    /// <summary>The kind by its name; a number is none.</summary>
+    private static LinkKind? KindOf(string text) =>
+        Enum.GetNames<LinkKind>().Contains(text, StringComparer.OrdinalIgnoreCase) ? Enum.Parse<LinkKind>(text, ignoreCase: true) : null;
 
     /// <summary>The items, each after its parent when that is among them. A circle is cut at the item met first. Without recursion: the depth is up to the other system.</summary>
     private static List<T> ParentsFirst<T>(IReadOnlyList<T> items, Func<T, (string Server, string Native)> key, Func<T, (string Server, string Native)?> parentOf)
@@ -130,7 +255,7 @@ internal sealed class InventoryPass(IRegistryReader reader, IRegistryWriter writ
     }
 
     /// <summary>The registered devices of the connection that the report does not have.</summary>
-    private List<DeviceId> Missing()
+    private List<Device> Missing()
     {
         var servers = reader.GetServersOfConnection(connection).ToDictionary(s => s.Id, s => s.NativeId);
         if (servers.Count == 0)
@@ -140,7 +265,7 @@ internal sealed class InventoryPass(IRegistryReader reader, IRegistryWriter writ
 
         var reported = report.Devices.Select(d => (d.ServerNativeId, d.NativeId)).ToHashSet();
         return [.. reader.QueryDevices(new DeviceQuery(Servers: [.. servers.Keys]), new PageRequest(int.MaxValue)).Items
-            .Where(d => !reported.Contains((servers[d.ServerId], d.NativeId))).Select(d => d.Id)];
+            .Where(d => !reported.Contains((servers[d.ServerId], d.NativeId)))];
     }
 
     private void Server(Part part, InventoryServer reported)
@@ -148,6 +273,12 @@ internal sealed class InventoryPass(IRegistryReader reader, IRegistryWriter writ
         var parent = reported.ParentNativeId is { } native && part.Servers.TryGetValue(native, out var above) ? above.Id : (ServerId?)null;
         if (!part.Servers.TryGetValue(reported.NativeId, out var existing))
         {
+            if (parent is null && reported.ParentNativeId is { } missing && IsLeftOut(part, OfServer, missing))
+            {
+                part.LeftOut.Add((OfServer, reported.NativeId));
+                return;
+            }
+
             var server = new Server(ServerId.New(), reported.Type, connection, parent, reported.NativeId, DisplayName: null, reported.VendorName, options.DefaultLocation, Tags: [],
                 reported.VendorAttributes, Enabled: true, Maintenance: false, Version: 0);
             part.Servers[server.NativeId] = server;
@@ -176,6 +307,11 @@ internal sealed class InventoryPass(IRegistryReader reader, IRegistryWriter writ
     {
         if (!part.Servers.TryGetValue(reported.ServerNativeId, out var server))
         {
+            if (IsLeftOut(part, OfServer, reported.ServerNativeId))
+            {
+                part.LeftOut.Add((reported.ServerNativeId, reported.NativeId));
+            }
+
             return; // Server unknown yet.
         }
 
@@ -190,7 +326,29 @@ internal sealed class InventoryPass(IRegistryReader reader, IRegistryWriter writ
             return; // It goes to the discovered items.
         }
 
+        if (ignored.Contains(reported.NativeId))
+        {
+            part.Ignored.Add((server.NativeId, reported.NativeId));
+            return;
+        }
+
         var parent = reported.ParentNativeId is { } native ? part.Find(server.Id, native) : null;
+        if (parent is null && reported.ParentNativeId is { } missing)
+        {
+            // The parent of a device is never set later: without it the device would stay on top for good.
+            if (IsLeftOut(part, server.NativeId, missing))
+            {
+                part.LeftOut.Add((server.NativeId, reported.NativeId));
+                return;
+            }
+
+            if (_ignored.Contains((server.NativeId, missing)) || part.Ignored.Contains((server.NativeId, missing)))
+            {
+                part.Ignored.Add((server.NativeId, reported.NativeId));
+                return;
+            }
+        }
+
         part.Import(new Device(DeviceId.New(), reported.Type, server.Id, parent?.Id, reported.NativeId, DisplayName: null, reported.VendorName, parent?.LocationId ?? options.DefaultLocation,
             Tags: [], reported.VendorAttributes, CustomFields: new Dictionary<CustomFieldId, WpValue>(), reported.UnsupportedOptionalCapabilities, Geometry: null, Enabled: true,
             Maintenance: false, Orphaned: false, CreatedAt: now, Version: 0));
@@ -260,7 +418,7 @@ internal sealed class InventoryPass(IRegistryReader reader, IRegistryWriter writ
         part.Orphaned++;
     }
 
-    private void Link(Part part, InventoryDevice reported, InventoryLink link)
+    private void Link(Part part, InventoryDevice reported, InventoryLink link, LinkKind kind)
     {
         if (!part.Servers.TryGetValue(reported.ServerNativeId, out var server) || part.Find(server.Id, reported.NativeId) is not { } from)
         {
@@ -269,6 +427,11 @@ internal sealed class InventoryPass(IRegistryReader reader, IRegistryWriter writ
 
         if (Peer(part, server.Id, link) is not { } to)
         {
+            if (IsLeftOut(part, link.ToServerNativeId ?? server.NativeId, link.ToNativeId))
+            {
+                return; // Told with the device.
+            }
+
             part.Warnings.Add(new ReconcileWarning(RegistryErrors.ReconcileLinkUnresolved, reported.NativeId, new Dictionary<string, string>
             {
                 ["nativeId"] = reported.NativeId,
@@ -277,7 +440,6 @@ internal sealed class InventoryPass(IRegistryReader reader, IRegistryWriter writ
             return;
         }
 
-        var kind = Enum.Parse<LinkKind>(link.Kind, ignoreCase: true);
         if (part.Links.Add((kind, from.Id, to.Id)) && !reader.GetLinks(from.Id, kind, LinkDirection.Outgoing).Any(l => l.To == to.Id))
         {
             part.Changes.Add(new RegistryChange.UpsertLink(new DeviceLink(LinkId.New(), kind, from.Id, to.Id, Version: 0)));
@@ -321,6 +483,15 @@ internal sealed class InventoryPass(IRegistryReader reader, IRegistryWriter writ
     private static bool Same(IReadOnlyDictionary<string, WpValue> a, IReadOnlyDictionary<string, WpValue> b) =>
         a.Count == b.Count && a.All(e => b.TryGetValue(e.Key, out var other) && e.Value.Equals(other));
 
+    private bool IsLeftOut(Part part, string server, string nativeId) => _leftOut.Contains((server, nativeId)) || part.LeftOut.Contains((server, nativeId));
+
+    /// <summary>One thing to do, with whose it is.</summary>
+    /// <param name="Do">Adds the change, if any, to a part.</param>
+    /// <param name="NativeId">The native id for a person.</param>
+    /// <param name="Name">The name in the other system.</param>
+    /// <param name="Key">The server or device that is not there without it; <see langword="null"/> for what is there already and for links.</param>
+    private sealed record Step(Action<Part> Do, string NativeId, string Name, (string Server, string Native)? Key = null);
+
     /// <summary>The changes that are written together, and what the registry will have with them.</summary>
     private sealed class Part
     {
@@ -347,6 +518,12 @@ internal sealed class InventoryPass(IRegistryReader reader, IRegistryWriter writ
 
         /// <summary>Gets the links looked at in this part: a report may name one twice.</summary>
         public HashSet<(LinkKind Kind, DeviceId From, DeviceId To)> Links { get; } = [];
+
+        /// <summary>Gets the servers and devices left out in this part because what they are on or under is.</summary>
+        public HashSet<(string Server, string Native)> LeftOut { get; } = [];
+
+        /// <summary>Gets the devices not imported in this part because somebody ignored them or what they are under.</summary>
+        public HashSet<(string Server, string Native)> Ignored { get; } = [];
 
         public int Unchanged { get; set; }
 

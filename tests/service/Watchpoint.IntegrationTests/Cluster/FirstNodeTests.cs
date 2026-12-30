@@ -86,7 +86,7 @@ public sealed class FirstNodeTests : IAsyncDisposable
         Directory.Exists(Path.Combine(a.Factory.StorePath, "store-single")).ShouldBeFalse();
         _logs.WithEventId(1164).ShouldHaveSingleItem();
         _logs.WithEventId(1168).ShouldHaveSingleItem();
-        (await a.Copies.FewestCopiesAsync(Ct)).ShouldBe(1);
+        (await a.Copies.ReadAsync(Ct)).ShouldNotBeNull().Fewest.ShouldBe(1);
 
         // Two more servers: with two nothing changes, with three every stream and bucket gets three copies.
         var (b, c) = (await CreateAsync(1, a), await CreateAsync(2, a));
@@ -99,7 +99,7 @@ public sealed class FirstNodeTests : IAsyncDisposable
         (await a.Copies.RaiseAsync(Ct)).ShouldBeTrue();
         (await a.InfoAsync("LOG")).Config.NumReplicas.ShouldBe(1);
         await c.StartAsync(cluster: true);
-        await Eventually.UntilAsync(async () => await a.Copies.RaiseAsync(Ct) && await a.Copies.FewestCopiesAsync(Ct) == 3, TimeSpan.FromSeconds(60), "three copies", ct: Ct);
+        await Eventually.UntilAsync(async () => await a.Copies.RaiseAsync(Ct) && (await a.Copies.ReadAsync(Ct))?.Fewest == 3, TimeSpan.FromSeconds(60), "three copies", ct: Ct);
 
         // The first one is gone: nothing is lost, and nobody lowers the copies.
         await a.StopAsync();
@@ -109,6 +109,53 @@ public sealed class FirstNodeTests : IAsyncDisposable
         (await b.Copies.RaiseAsync(Ct)).ShouldBeTrue();
         (await b.InfoAsync("LOG")).Config.NumReplicas.ShouldBe(3);
     }
+
+    [Fact]
+    public async Task CLU_I_037_Whether_a_node_may_be_stopped_follows_the_copies_on_real_servers()
+    {
+        var a = await CreateAsync(0);
+        await a.StartAsync(cluster: false);
+        await FillAsync(a);
+        await a.StopAsync();
+        await a.StartAsync(cluster: true);
+        a.Copies.Latest.ShouldBeNull("nothing was counted yet");
+        (await StopsAsync(a, a)).ShouldBe([NodeStop.OneServer]);
+
+        var (b, c) = (await CreateAsync(1, a), await CreateAsync(2, a));
+        ClusterPeer[] all = [a.Peer, b.Peer, c.Peer];
+        await a.Peers.ApplyAsync(all, Ct);
+        b.Factory.WritePeers(all);
+        c.Factory.WritePeers(all);
+        await b.StartAsync(cluster: true);
+        await Eventually.UntilAsync(async () => await a.Peers.CountServersAsync(Ct) == 2, TimeSpan.FromSeconds(30), "two count", ct: Ct);
+        await UntilAsync(a, [a, b], [NodeStop.TwoServersStops, NodeStop.TwoServersDegraded], "two servers");
+
+        // The third is there, the log still has its one copy on the first: the new one takes nothing with it.
+        await c.StartAsync(cluster: true);
+        await UntilAsync(a, [a, c], [NodeStop.CopiesIncomplete, null], "three servers, copies not raised");
+
+        await Eventually.UntilAsync(async () => await a.Copies.RaiseAsync(Ct) && (await a.Copies.ReadAsync(Ct))?.Fewest == 3, TimeSpan.FromSeconds(60), "three copies", ct: Ct);
+        await UntilAsync(a, [a, b, c], [null, null, null], "all copies complete");
+        a.Copies.Latest!.Copies.ShouldContain(x => x.Name == "LOG history" && x.Complete.Count == 3, "the position of a durable consumer counts too");
+
+        // One is down: a second one must not go, also while a stream that has its only copy there is out of reach.
+        await a.Js.CreateStreamAsync(new StreamConfig("LONE", ["lone.>"]), Ct);
+        var lone = (await a.InfoAsync("LONE")).Cluster!.Leader;
+        var (down, kept) = lone == c.Peer.Server ? (c, a) : lone == b.Peer.Server ? (b, a) : (a, b);
+        await down.StopAsync();
+        await UntilAsync(kept, [kept], [NodeStop.NoMajority], "one server down");
+        kept.Copies.Latest!.Copies.ShouldContain(x => x.Name == "LONE" && x.Complete.Count == 0, "it is listed, with no complete copy");
+    }
+
+    private static async Task<string?[]> StopsAsync(Node asked, params Node[] nodes)
+    {
+        var copies = await asked.Copies.ReadAsync(Ct);
+        asked.Copies.Latest.ShouldBe(copies, "what was read is kept");
+        return [.. nodes.Select(n => NodeStop.Of(copies, n.Peer.Id).Reason)];
+    }
+
+    private static Task UntilAsync(Node asked, Node[] nodes, string?[] reasons, string what) =>
+        Eventually.UntilAsync(async () => (await StopsAsync(asked, nodes)).SequenceEqual(reasons), TimeSpan.FromSeconds(60), what, ct: Ct);
 
     [Theory]
     [InlineData(1)]

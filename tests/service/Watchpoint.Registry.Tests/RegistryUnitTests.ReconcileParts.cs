@@ -227,6 +227,35 @@ public sealed partial class RegistryUnitTests
 
     private static InventoryReport PartReport(IReadOnlyList<InventoryDevice> devices) => new([PartServerItem("srv-1")], devices, IsComplete: true);
 
+    [Fact]
+    public async Task REG_U_102_Who_asks_is_told_how_far_it_is_after_each_part()
+    {
+        var connection = ConnectionId.New();
+        var writer = new WatchedWriter(_writer);
+        var reconciler = PartsReconciler(writer, partSize: 10);
+        var told = new Told();
+        var report = PartReport([.. Enumerable.Range(0, 25).Select(i => PartDevice($"d-{i}") with { Links = i < 12 ? [new InventoryLink("controls", $"d-{i + 1}")] : [] })]);
+
+        // The third part, with the last devices and the first links, is refused.
+        writer.Before = number => number == 3 ? RegistryErrors.WriteBusy() : null;
+        var options = new ReconcileOptions(true, Root.Id) { Progress = told };
+        (await reconciler.ReconcileAsync(connection, report, options, Ct)).IsSuccess.ShouldBeFalse();
+        told.Items.ShouldBe([new(0, 25, 0, 12), new(9, 25, 0, 12), new(19, 25, 0, 12)]);
+
+        // What is in counts as done.
+        told.Items.Clear();
+        writer.Before = null;
+        (await reconciler.ReconcileAsync(connection, report, options, Ct)).IsSuccess.ShouldBeTrue();
+        told.Items.ShouldBe([new(0, 25, 0, 12), new(25, 25, 4, 12), new(25, 25, 12, 12)]);
+    }
+
+    private sealed class Told : IProgress<InventoryProgress>
+    {
+        public List<InventoryProgress> Items { get; } = [];
+
+        public void Report(InventoryProgress value) => Items.Add(value);
+    }
+
     private static InventoryDevice PartDevice(string nativeId, string? parent = null) =>
         new(nativeId, "srv-1", parent, _partDoor, nativeId, new Dictionary<string, WpValue>(), new HashSet<CapabilityId>(), []);
 
@@ -236,8 +265,14 @@ public sealed partial class RegistryUnitTests
         /// <summary>The batches that were written.</summary>
         public List<RegistryChangeBatch> Batches { get; } = [];
 
+        /// <summary>The batches that were tried, also those that were refused.</summary>
+        public int Attempts { get; set; }
+
         /// <summary>The answer in place of the batch, if any.</summary>
         public Func<int, Error?>? Before { get; set; }
+
+        /// <summary>The answer in place of the batch that is looked at, if any.</summary>
+        public Func<RegistryChangeBatch, Error?>? Refusing { get; set; }
 
         public Func<int, Task>? BeforeAsync { get; set; }
 
@@ -248,7 +283,8 @@ public sealed partial class RegistryUnitTests
         public async Task<Result> ApplyAsync(RegistryChangeBatch batch, ChangeContext context, CancellationToken ct = default)
         {
             var number = Batches.Count + 1;
-            if (Before?.Invoke(number) is { } refused)
+            Attempts++;
+            if ((Before?.Invoke(number) ?? Refusing?.Invoke(batch)) is { } refused)
             {
                 return refused;
             }

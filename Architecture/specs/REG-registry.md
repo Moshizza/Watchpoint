@@ -389,9 +389,21 @@ public sealed record InventoryDevice(string NativeId, string ServerNativeId, str
     IReadOnlyList<InventoryLink> Links /* by native ids */);
 public sealed record InventoryLink(LinkKind Kind, string ToNativeId, string? ToServerNativeId);
 
-public sealed record ReconcileOptions(bool AutoImportNew, LocationId DefaultLocation);
+public sealed record ReconcileOptions(bool AutoImportNew, LocationId DefaultLocation)
+{
+    public IProgress<InventoryProgress>? Progress { get; init; }   // told at the start and after each part (#872)
+}
+public sealed record InventoryProgress(int Devices, int DevicesTotal, int Links, int LinksTotal)   // what is in already counts as done
+{
+    public InventoryLeftOut? LeftOut { get; init; }   // so far; also of a report that ends with a failure
+}
 public sealed record ReconciliationResult(int Unchanged, int Updated, int Orphaned, int Restored,
-    int NewDiscovered, int Imported, IReadOnlyList<ReconcileWarning> Warnings);
+    int NewDiscovered, int Imported, IReadOnlyList<ReconcileWarning> Warnings)
+{
+    public InventoryLeftOut? LeftOut { get; init; }   // null when nothing was refused (#872)
+}
+public sealed record InventoryLeftOut(int Refused, int Dependent, IReadOnlyList<InventoryRefusal> First /* at most 10 */);
+public sealed record InventoryRefusal(string NativeId, string Name, Error Reason);
 ```
 
 Algorithm (per connection):
@@ -399,8 +411,8 @@ Algorithm (per connection):
 1. Servers: match by `(connectionId, nativeId)`. New → created automatically (servers are
    always imported; default location = connection's location). Existing → update
    `VendorName`, vendor attributes (keys declared by the type as vendor-managed: attributes
-   with `x-wp-vendor: true` in the type schema), parent. Missing (only if `IsComplete`) →
-   `Orphaned = true`.
+   with `x-wp-vendor: true` in the type schema), parent. Missing → it stays as it is and is never
+   deleted; a complete report marks all its devices (step 2), which is what a person sees of it. A server has no `Orphaned` (#872).
 2. Devices: match by `(serverId, nativeId)`.
    - Existing: update `VendorName`, vendor attributes, `UnsupportedOptionalCapabilities`,
      type **minor/patch** upgrade (same major) — a major type change produces a warning
@@ -410,18 +422,26 @@ Algorithm (per connection):
    - Missing from a complete report → `Orphaned = true`. **Never deleted automatically.**
    - New: if `AutoImportNew` → created (location = parent's location or `DefaultLocation`);
      else upserted into the **discovered items** list with status `new` (or left `ignored`
-     if previously ignored).
+     if previously ignored). With `AutoImportNew` too, an `ignored` one is not created, nor what is under it (that stays
+     `new`): the parent of a device is never set later.
 3. Links reported by native ids are created/updated for imported devices; unresolved peers
-   → warning.
+   → warning. A link of a kind that the registry does not know is left out: `registry.reconcile.link_kind_unknown`, once for each
+   kind with their number.
 4. All registry changes go through `IRegistryWriter.ApplyAsync` in **parts** (Origin
    `integration:<connId>`, #872), so an inventory may be larger than one batch and one record of the log (§6):
    - Order: servers and then devices, each after its parent; devices that are missing; links. A circle of parents is cut.
    - A part has at most 2,000 changes, the number of ids that other nodes read one by one. One that is refused with
-     `registry.batch.too_large` is halved, and the smaller size is kept for the rest of the report.
+     `registry.batch.too_large` is halved, and the smaller size is kept for the rest of the report. One item that is
+     too large alone is left out like any refused one (below), and the size is that of the beginning again.
    - Each part is made from the registry as it is then. When somebody else wrote between that and the write and the
      part is refused, it is made again, at most 5 times: their change stays, and a device they deleted
      is treated as in any report: a new one.
-   - A part that is refused for another reason ends the report. What is written stays and the next report goes on from there,
+   - A part that is refused for what is in it (`Validation`, `Unprocessable`, `NotFound`) is halved until the refused server, device
+     or link is found. That one is left out with what hangs on it (servers and devices under it, its links) and the rest goes on;
+     it is `new` on the list of discovered items. After 100 of them the report ends with `registry.reconcile.too_many_refused`.
+     The log names each one once (1512), not with every report. Measured on PostgreSQL: 99 refused ones spread over 20,000 new devices make
+     the import 38 s long; the next report takes 5 s.
+   - A part that is refused for another reason (the database, another node) ends the report. What is written stays and the next report goes on from there,
      because what is in already is no change. Missing devices come after all reported ones, so a report that ended before does not
      mark any.
    - Cancelled between two parts, it ends in the same way (IRT §7.4).
@@ -468,6 +488,8 @@ them in a transaction of their own (CFG §4): `FindAsync`, and `TakeAsync`, whic
 | `registry.discovered.changed` | Conflict | `nativeId`, `field` (`type`, `serverId`, `parentId`) | §8, in drafts |
 | `registry.discovered.parent_missing` | Unprocessable | `nativeId`, `parentNativeId` | §8, in drafts |
 | `registry.reconcile.type_major_change` | (warning) | `nativeId`, `from`, `to` | §8 |
+| `registry.reconcile.link_kind_unknown` | (warning) | `kind`, `count`, `nativeId` (the first) | §8 |
+| `registry.reconcile.too_many_refused` | Unprocessable | `count`, `nativeId` (the first) | §8 |
 | `registry.reconcile.link_unresolved` | (warning) | `nativeId`, `toNativeId` | §8 |
 
 R1's valid-timezone check and R8's duplicate-key check have no dedicated code in this
@@ -491,7 +513,7 @@ published by PIP (§5.5); a log outage or a node stop cannot lose it.
 | `locations` | id uuid, parent_id uuid null, name jsonb, kind text, path text, depth smallint, time_zone text null, address text null, geo_lat double null, geo_lon double null, notes text null, custom_fields jsonb null (by definition id; T3.12e), sort_order int, row_version, created_at, updated_at | PK id; FK parent_id → locations; index path (text_pattern_ops); unique (parent_id, name_key) where name_key = normalised default name |
 | `tag_families` | id, name jsonb, exclusive bool, row_version, … | PK id |
 | `tags` | id, key text, name jsonb, family_id uuid null, color text null, row_version, … | PK id; unique key; FK family_id |
-| `servers` | id, type_id text, type_version text, connection_id uuid, parent_id uuid null, native_id text null, name jsonb null, vendor_name text, location_id uuid, attributes jsonb, enabled bool, orphaned bool, row_version, … | PK id; unique (connection_id, native_id); FK parent_id, location_id |
+| `servers` | id, type_id text, type_version text, connection_id uuid, parent_id uuid null, native_id text null, name jsonb null, vendor_name text, location_id uuid, attributes jsonb, enabled bool, row_version, … | PK id; unique (connection_id, native_id); FK parent_id, location_id |
 | `devices` | id, type_id, type_version, server_id uuid, parent_id uuid null, native_id text, name jsonb null, vendor_name text, location_id uuid, attributes jsonb, custom_fields jsonb (by definition id), unsupported_caps text[], geometry jsonb null (a GeoJSON point of older versions is read as latitude and longitude), enabled bool, maintenance bool, orphaned bool, row_version, created_at, updated_at | PK id; unique (server_id, native_id); FK server_id, parent_id, location_id; index location_id; index type_id |
 | `object_tags` | object_kind text, object_id uuid, tag_id uuid | PK (object_kind, object_id, tag_id); index tag_id |
 | `device_links` | id, kind text, from_id uuid, to_id uuid, row_version, … | PK id; unique (kind, from_id, to_id); FK from_id, to_id ON DELETE CASCADE |
@@ -585,6 +607,7 @@ JSON shape of a device (API):
 | 1508 | Information | The registry changes of the other nodes are read again |
 | 1510 | Information | Reconciled connection {ConnectionId}: {Updated} updated, {Orphaned} orphaned, {Restored} restored, {New} new, {Imported} imported |
 | 1511 | Warning | Reconcile warning {Code} for {NativeId} |
+| 1512 | Warning | Connection {ConnectionId}: {NativeId} ({Name}) is left out of the inventory, the registry refuses it: {Code} {Args}; with the wrong fields and their reasons |
 
 Metrics (`Watchpoint.Registry`): `watchpoint.registry.devices` (gauge, tags `category`,
 `state` = enabled/disabled/orphaned), `watchpoint.registry.apply.duration` (ms),

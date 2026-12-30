@@ -12,6 +12,7 @@ import { ConnectionEditor } from './ConnectionEditor.tsx';
 import { DiagnosticsSection } from './Diagnostics.tsx';
 import { DiscoveryReview } from './DiscoveryReview.tsx';
 import type { ConnectionRecord, Reconciliation } from './integrationsApi.ts';
+import { InventoryStatus } from './InventoryStatus.tsx';
 import { statusOf, useLiveConnections } from './live.ts';
 import { packageRoute } from './PackagesCatalogue.tsx';
 import { ConnectionStateMark, Fact } from './parts.tsx';
@@ -30,8 +31,9 @@ const counterNames = [
   'sourceTimesBack',
 ] as const;
 
-/** Counters are not on the live topic: read again this often. */
-const counterPollMs = 15_000;
+/** Neither the counters nor the inventory are on the live topic: read again this often, and sooner while an inventory runs. */
+const pollMs = (connection: ConnectionRecord | undefined) =>
+  (connection?.status.inventory?.run ?? null) === null ? 15_000 : 2_000;
 
 /** The servers of the connection, each with a link to its devices in the grid. */
 function ConnectionDevices(props: { connection: ConnectionRecord; running: boolean; canEdit: boolean }) {
@@ -145,7 +147,7 @@ export function ConnectionDetailsPage() {
   const nameText = useNameText();
   const integrations = useIntegrationsApi();
   const queryClient = useQueryClient();
-  const query = useConnection(id, { pollMs: counterPollMs });
+  const query = useConnection(id, { pollMs });
   const { statuses: live, accessEnded } = useLiveConnections();
   const operate = usePermission('config.integrations.operate');
   const edit = usePermission('config.integrations.edit');
@@ -248,6 +250,7 @@ export function ConnectionDetailsPage() {
             ))}
           </dl>
         </section>
+        <InventoryStatus connection={connection} />
         <StateTimeline connectionId={connection.id} status={status} />
         <UpgradeSection connection={connection} />
         <ConnectionDevices connection={connection} running={running} canEdit={edit.allowed} />

@@ -67,7 +67,7 @@ internal sealed class InventoryCoordinator(IInventoryReconciler reconciler, ITyp
     }
 
     /// <summary>Maps the snapshot and reconciles it with the connection's options; the skipped items are added to the warnings.</summary>
-    public async Task<Result<ReconciliationResult>> ReconcileAsync(Connection connection, InventorySnapshot snapshot, CancellationToken ct)
+    public async Task<Result<ReconciliationResult>> ReconcileAsync(Connection connection, InventorySnapshot snapshot, IProgress<InventoryProgress>? progress, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(connection);
         if (!Map(connection.Id, snapshot).TryGetValue(out var mapped, out var error))
@@ -76,7 +76,7 @@ internal sealed class InventoryCoordinator(IInventoryReconciler reconciler, ITyp
             return error;
         }
 
-        var reconciled = await reconciler.ReconcileAsync(connection.Id, mapped.Report, new ReconcileOptions(connection.AutoImport, connection.LocationId), ct)
+        var reconciled = await reconciler.ReconcileAsync(connection.Id, mapped.Report, new ReconcileOptions(connection.AutoImport, connection.LocationId) { Progress = progress }, ct)
             .ConfigureAwait(false);
         if (!reconciled.TryGetValue(out var result, out error))
         {
@@ -88,7 +88,7 @@ internal sealed class InventoryCoordinator(IInventoryReconciler reconciler, ITyp
         if (logger.IsEnabled(LogLevel.Information))
         {
             var summary = string.Create(CultureInfo.InvariantCulture,
-            $"unchanged {result.Unchanged}, updated {result.Updated}, orphaned {result.Orphaned}, restored {result.Restored}, new {result.NewDiscovered}, imported {result.Imported}, warnings {result.Warnings.Count}{(mapped.Report.IsComplete ? string.Empty : " (partial)")}");
+            $"unchanged {result.Unchanged}, updated {result.Updated}, orphaned {result.Orphaned}, restored {result.Restored}, new {result.NewDiscovered}, imported {result.Imported}, warnings {result.Warnings.Count}, left out {result.LeftOut?.Refused ?? 0} and {result.LeftOut?.Dependent ?? 0} that depend on them{(mapped.Report.IsComplete ? string.Empty : " (partial)")}");
             IntegrationLog.Reconciled(logger, connection.Id.Value, summary);
         }
 

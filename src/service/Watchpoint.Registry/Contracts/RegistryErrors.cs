@@ -140,4 +140,16 @@ public static class RegistryErrors
 
     /// <summary>Reconcile warning code for unresolved links.</summary>
     public const string ReconcileLinkUnresolved = "registry.reconcile.link_unresolved";
+
+    /// <summary>Reconcile warning code for links of a kind that the registry does not know: once for each kind (args <c>kind</c>, <c>count</c>, <c>nativeId</c>).</summary>
+    public const string ReconcileLinkKindUnknown = "registry.reconcile.link_kind_unknown";
+
+    /// <summary>Code of <see cref="ReconcileTooManyRefused"/>.</summary>
+    public const string ReconcileTooManyRefusedCode = "registry.reconcile.too_many_refused";
+
+    /// <summary>An inventory ended because the registry refused too many of its items (REG §8). What was written before stays.</summary>
+    /// <param name="count">How many were refused.</param>
+    /// <param name="nativeId">The first of them.</param>
+    public static Error ReconcileTooManyRefused(int count, string nativeId) =>
+        Error.Create(ErrorKind.Unprocessable, ReconcileTooManyRefusedCode, ("count", count), ("nativeId", nativeId));
 }

@@ -103,10 +103,13 @@ public sealed class RegModContractTests(PostgresContainerFixture postgres)
         device.Type.Version.ToString().ShouldBe("1.1.0");
         node.Get<ITypeCatalog>().Get(device.Type).IsSuccess.ShouldBeTrue();
 
-        // Attributes are revalidated against the type: an out-of-schema vendor value is refused, the device unchanged.
+        // Attributes are revalidated against the type: an out-of-schema vendor value is refused, the device is left out and unchanged (REG §8, #872).
         var invalid = await reconciler.ReconcileAsync(connection, Report("1.1.0", new Dictionary<string, WpValue> { ["hysteresis"] = WpValue.Decimal(-1m) }), options, Ct);
-        invalid.IsSuccess.ShouldBeFalse("hysteresis has minimum 0 in generic.analog-input");
-        invalid.Error.FieldErrors.ShouldContain(f => f.Path.EndsWith("/attributes/hysteresis", StringComparison.Ordinal));
+        invalid.IsSuccess.ShouldBeTrue(invalid.IsSuccess ? null : invalid.Error.Code.Value);
+        invalid.Value.Updated.ShouldBe(0);
+        var refused = invalid.Value.LeftOut.ShouldNotBeNull("hysteresis has minimum 0 in generic.analog-input").First.ShouldHaveSingleItem();
+        refused.NativeId.ShouldBe("s-1");
+        refused.Reason.FieldErrors.ShouldContain(f => f.Path.EndsWith("/attributes/hysteresis", StringComparison.Ordinal));
         registry.FindDeviceByNativeId(server.Id, "s-1").Value.Attributes.ShouldNotContainKey("hysteresis");
 
         // A major change is not applied (REG §8 step 2): warning, type unchanged.

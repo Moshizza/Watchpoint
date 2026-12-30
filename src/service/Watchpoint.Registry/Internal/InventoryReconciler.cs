@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -27,6 +28,9 @@ internal sealed class InventoryReconciler(
     /// </summary>
     internal const int DefaultPartSize = RegistryTouched.Max;
 
+    /// <summary>What was refused with the last report of a connection, and why.</summary>
+    private readonly ConcurrentDictionary<ConnectionId, HashSet<(string NativeId, string Code)>> _told = [];
+
     /// <summary>Gets the most changes written together (tests: small parts).</summary>
     internal int PartSize { get; init; } = DefaultPartSize;
 
@@ -40,8 +44,10 @@ internal sealed class InventoryReconciler(
         ArgumentNullException.ThrowIfNull(options);
 
         var now = clock.GetUtcNow();
-        var pass = new InventoryPass(reader, writer, typeCatalog, connection, report, options, now, PartSize);
+        var ignored = options.AutoImportNew ? await IgnoredAsync(connection, ct) : [];
+        var pass = new InventoryPass(reader, writer, typeCatalog, connection, report, options, ignored, now, PartSize);
         var written = await pass.RunAsync(ct);
+        TellRefusals(connection, pass.Refusals, whole: written.IsSuccess);
         foreach (var warning in pass.Warnings)
         {
             RegistryLog.ReconcileWarning(logger, warning.Code, warning.NativeId);
@@ -56,7 +62,35 @@ internal sealed class InventoryReconciler(
 
         var counts = pass.Counts;
         RegistryLog.ConnectionReconciled(logger, connection.Value, counts.Updated, counts.Orphaned, counts.Restored, discovered, counts.Imported);
-        return new ReconciliationResult(counts.Unchanged, counts.Updated, counts.Orphaned, counts.Restored, discovered, counts.Imported, pass.Warnings);
+        return new ReconciliationResult(counts.Unchanged, counts.Updated, counts.Orphaned, counts.Restored, discovered, counts.Imported, pass.Warnings) { LeftOut = pass.LeftOut };
+    }
+
+    private async Task<HashSet<string>> IgnoredAsync(ConnectionId connection, CancellationToken ct)
+    {
+        await using var db = await dbContextFactory.CreateDbContextAsync(ct);
+        return await db.DiscoveredItems.AsNoTracking().Where(d => d.ConnectionId == connection.Value && d.Status == "ignored").Select(d => d.NativeId)
+            .ToHashSetAsync(StringComparer.Ordinal, ct);
+    }
+
+    /// <summary>The arguments, and each field that is wrong with its reason; the path without the place in the batch, which says nothing here.</summary>
+    private static string Details(Error error)
+    {
+        static string Args(IReadOnlyDictionary<string, object?> args) => string.Join(", ", args.Select(a => $"{a.Key}={a.Value}"));
+        return string.Join("; ", error.FieldErrors.Select(f => $"{f.Path.Replace("/changes/0", string.Empty, StringComparison.Ordinal)} {f.Code.Value} {Args(f.Args)}").Prepend(Args(error.Args)).Where(t => t.Length > 0));
+    }
+
+    /// <summary>Logs what is refused now and was not with the report before: the same items are refused with every report until somebody does something.</summary>
+    private void TellRefusals(ConnectionId connection, IReadOnlyList<InventoryRefusal> refusals, bool whole)
+    {
+        var told = _told.GetValueOrDefault(connection) ?? [];
+        HashSet<(string, string)> now = [.. refusals.Select(r => (r.NativeId, r.Reason.Code.Value))];
+        foreach (var refusal in refusals.Where(r => !told.Contains((r.NativeId, r.Reason.Code.Value))))
+        {
+            RegistryLog.InventoryItemLeftOut(logger, connection.Value, refusal.NativeId, refusal.Name, refusal.Reason.Code.Value, Details(refusal.Reason));
+        }
+
+        // A report that ended early says nothing about the rest.
+        _told[connection] = whole ? now : [.. told, .. now];
     }
 
     /// <summary>
