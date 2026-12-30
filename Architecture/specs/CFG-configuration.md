@@ -323,6 +323,8 @@ public sealed record FixSuggestion(string Code, IReadOnlyDictionary<string, obje
 - Draft size limit: `MaxDraftEntries` (10,000): as many as one publish takes, because the registry writes it as one batch (REG §6); a larger setting counts
   as 10,000 (#885). Adding the next entry is `config.draft.too_large`; the import of a bundle or a table says the same as soon as it has read that many
   changes, also in a dry run, and creates nothing. A draft that was stored with more has it as a problem of the whole draft: it is not published and stays `Open`.
+  Measured on a node with 50,000 devices: a table of 10,000 changes is read in 13 s and published in 11 s; other writes of the registry wait for most of that.
+  The registry's record of it has 870 kB, so a publish of 20,000 would not fit the log (1 MB) as one record.
 - Validation runs after every change for the changed entries **and** entries that reference them
   (ReferenceChecker), within 1 s for typical drafts (≤ 100 entries); larger drafts validate in a
   background job with progress.

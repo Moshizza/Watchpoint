@@ -1026,7 +1026,9 @@ describe('connection wizard', () => {
     await waitFor(() => {
       expect(plain(screen.getByTestId('import-summary').textContent)).toBe('1 of 1 devices imported.');
     });
-    expect(sent(h, 'POST', '/api/v1/connections/c2/discovered/import')[1]?.body).toMatchObject({ nativeIds: ['cam-3'] });
+    expect(sent(h, 'POST', '/api/v1/connections/c2/discovered/import')[1]?.body).toMatchObject({
+      nativeIds: ['cam-3'],
+    });
   });
 });
 

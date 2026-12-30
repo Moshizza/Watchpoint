@@ -552,7 +552,7 @@ does. A user with only configuration permissions gets empty default lists, not 4
 | `custom-fields` | definitions, never a value: the same for everyone who sees devices or configures |
 | `devices/{id}/children` | the device visible; visible children |
 | `devices/{id}/links` | the device visible; links with both ends visible |
-| `connections/{id}/discovered` | configuration data: `config.integrations.view` |
+| `connections/{id}/discovered`, `…/discovered/counts` | configuration data: `config.integrations.view` |
 
 The sets of locations, servers and tags are computed once per visible set and registry revision.
 A new read must state its rule here and in `REG-I-019`.

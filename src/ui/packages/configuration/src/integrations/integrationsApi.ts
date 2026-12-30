@@ -362,8 +362,7 @@ export function integrationsApi(api: ApiClient) {
       id: string,
       request: { nativeIds: string[]; overrides: Record<string, ImportOverride>; defaultLocation: string },
     ) => post<Schemas['ImportedDto']>(`${connectionPath(id)}/discovered/import`, request),
-    discoveredCounts: (id: string) =>
-      get<Schemas['DiscoveredCountsDto']>(`${connectionPath(id)}/discovered/counts`),
+    discoveredCounts: (id: string) => get<Schemas['DiscoveredCountsDto']>(`${connectionPath(id)}/discovered/counts`),
     checkUpgrade: (id: string, toVersion: string, secrets: Record<string, string>) =>
       post<{ settings: Record<string, unknown> }>(`${connectionPath(id)}/upgrade/check`, { toVersion, secrets }),
     startUpgrade: (id: string, toVersion: string, secrets: Record<string, string>) =>
