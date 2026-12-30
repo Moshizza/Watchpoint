@@ -10,6 +10,9 @@ internal sealed class IntegrationsCollector(IIntegrationHealthSource? source) : 
 {
     internal static readonly TimeSpan DegradedGrace = TimeSpan.FromMinutes(5);
 
+    /// <summary>How long after its last lost report a connection stays a warning.</summary>
+    internal static readonly TimeSpan LostShown = TimeSpan.FromHours(1);
+
     public string Name => "Integrations";
 
     public string Category => HealthCategories.Integrations;
@@ -25,12 +28,15 @@ internal sealed class IntegrationsCollector(IIntegrationHealthSource? source) : 
         foreach (var c in source.Connections())
         {
             var status = Status(c.State, c.Since, at);
-            if (status == HealthStatus.Ok && (c.Flooding || c.Silent))
+            var lost = c.LastLostAt is { } last && at - last < LostShown;
+            if (status == HealthStatus.Ok && (lost || c.Flooding || c.Silent))
             {
                 status = HealthStatus.Warning;
             }
 
-            var message = c.Flooding ? Texts.Says("connectionFlooding")
+            // A connection that is down says that first.
+            var message = lost && status != HealthStatus.Error ? Texts.Says("connectionReportsLost", ("count", c.LostReports), ("last", c.LastLostAt))
+                : c.Flooding ? Texts.Says("connectionFlooding")
                 : c.Silent ? Texts.Says("connectionSilent")
                 : status != HealthStatus.Ok ? Texts.Says("connectionState", ("state", Camel(c.State)), ("reason", c.Reason), ("since", c.Since))
                 : null;

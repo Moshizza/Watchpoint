@@ -155,6 +155,11 @@ internal sealed class HoldingSink(TestObservationSink inner, DeviceKey held) : I
     public bool IsOnItsWay(string serverNativeId, string? deviceNativeId) =>
         WaitsForOwner && !_settled.Task.IsCompleted && new DeviceKey(serverNativeId, deviceNativeId ?? string.Empty) == held;
 
+    /// <summary>Gets what was counted as lost, one entry for each call.</summary>
+    public System.Collections.Concurrent.ConcurrentQueue<long> Lost { get; } = new();
+
+    public void CountLost(long count) => Lost.Enqueue(count);
+
     /// <summary>The held device is imported, or its hold ended.</summary>
     public void Settle() => _settled.TrySetResult();
 

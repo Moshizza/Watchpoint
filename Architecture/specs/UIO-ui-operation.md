@@ -114,7 +114,7 @@ Layout per [desktop client §3.1](../../docs/clients/desktop-client.md#31-main-w
 | User menu | Language, theme (dark/light/high contrast), time display (user vs site time zone), about (versions), sign out |
 | Connection banner | From `LiveClient` status and REST failures: red banner "Connection to the server lost — reconnecting… Last update 10:41:05"; all live values show a stale marker while disconnected |
 | Session events | `Closing(sessionRevoked)`, `Closing(signedInElsewhere)` → sign-in page with message; `Closing(networkNotAllowed)` → WEB §4; idle lock → §4.2.1 |
-| Start | Goes on with the session of before, if there is one; the page says that it is connecting while the node is asked, up to 12 s when another request renewed the session a moment ago (IDN §6.3), and only then the sign-in form comes (T1.20g) |
+| Start | Goes on with the session of before, if there is one; the page says that it is connecting while the node is asked, on the desktop and in the browser from the first request on (texts of the packages: 10 s at most, #906), up to 12 s when another request renewed the session a moment ago (IDN §6.3), and only then the sign-in form comes (T1.20g) |
 | Next person | When the session ends or its person changes, what was read is dropped: answers of the node, device states, lists; the page of the one before is not opened. The same person goes on with the page, and the unlock keeps everything (T6.08) |
 | Preferences | Panel sizes, last route, favourites stored through `platform.storage` per user id |
 

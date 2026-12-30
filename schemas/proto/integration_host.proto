@@ -483,6 +483,8 @@ message ObservationBatch {
   // Per session, monotonic: the ack names the highest batch durable on the node.
   uint64 batch = 1;
   repeated Observation items = 2;
+  // Isolated hosts: reports lost since the last batch because the host's queue was at its limit, by instance id (IHO §5.3).
+  map<string, uint64> dropped = 3;
 }
 
 enum Quality {

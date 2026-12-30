@@ -65,7 +65,7 @@ internal sealed partial class HostSession : IAsyncDisposable
             ConnectionOf,
             connection => _instances.Values.FirstOrDefault(i => string.Equals(i.ConnectionId, connection, StringComparison.Ordinal))?.Id,
             () => [.. _instances.Values.Select(i => i.ConnectionId).OfType<string>()],
-            instance => RefusedAsOver(instance, "a report")), time, serves: _instances.ContainsKey);
+            instance => RefusedAsOver(instance, "a report")), time, serves: _instances.ContainsKey, maxBytes: options.MaxBufferedBytes);
         Logs = new LogShipper(Send, options.LogEventsPerSecond, time);
     }
 

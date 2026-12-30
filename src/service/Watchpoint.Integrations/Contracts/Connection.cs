@@ -94,7 +94,15 @@ public sealed record ConnectionStatus(ConnectionId Id, ConnectionState State, Me
 
     /// <summary>Gets the inventory work under way, the last failure and what was left out (IRT §7.4); <see langword="null"/> when nothing runs and the last one succeeded with nothing refused.</summary>
     public ConnectionInventory? Inventory { get; init; }
+
+    /// <summary>Gets the reports lost since the node started because they came faster than it takes them (IRT §8); <see langword="null"/> when there are none.</summary>
+    public ConnectionLosses? Losses { get; init; }
 }
+
+/// <summary>Reports of a connection that were lost, on the node that runs it.</summary>
+/// <param name="Count">How many since the node started.</param>
+/// <param name="LastAt">When the last one was lost.</param>
+public sealed record ConnectionLosses(long Count, DateTimeOffset LastAt);
 
 /// <summary>What the inventory of a connection does, on the node that runs it (IRT §7.4).</summary>
 /// <param name="Run">What runs now, if anything.</param>

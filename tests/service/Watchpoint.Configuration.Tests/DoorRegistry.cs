@@ -54,7 +54,18 @@ internal sealed class DoorRegistry : IRegistryReader
 
     public Page<Server> QueryServers(ServerQuery query, PageRequest page) => throw new NotSupportedException();
 
-    public IReadOnlyList<Tag> GetTags() => throw new NotSupportedException();
+    public IReadOnlyList<Tag> Tags { get; set; } = [];
+
+    /// <summary>How many times all the tags were read.</summary>
+    public int TagLists { get; set; }
+
+    public IReadOnlyList<Tag> GetTags()
+    {
+        TagLists++;
+        return Tags;
+    }
+
+    public Result<Tag> GetTag(TagId id) => Tags.FirstOrDefault(t => t.Id == id) is { } tag ? tag : RegistryErrors.TagNotFound(id.Value.ToString());
 
     public IReadOnlyList<TagFamily> GetTagFamilies() => throw new NotSupportedException();
 

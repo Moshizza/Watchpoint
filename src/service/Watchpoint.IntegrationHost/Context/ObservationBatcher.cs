@@ -8,7 +8,8 @@ namespace Watchpoint.IntegrationHost.Context;
 /// <summary>
 /// The host's observation buffer (IHO §5.3, ADR-003 eager batching): a batch leaves as soon as the previous one is
 /// acknowledged, with whatever has accumulated (at most <see cref="MaxBatchItems"/>); no time window. A flush completes once
-/// the node has acknowledged everything reported before it. Beyond <c>maxBuffered</c> items the oldest are dropped (counted).
+/// the node has acknowledged everything reported before it. What an isolated host has not sent waits in a <see cref="ReportQueue"/>:
+/// only its limit in bytes drops something, and the next batch tells the node how many of which instance.
 /// <para>
 /// Remote hosts (<see cref="ObservationDurability"/>, IHO §10): every observation is written to the durable buffer before it is
 /// sent and deleted when acknowledged; batches are read back from it. While the link is down (<see cref="SetOnline"/>) reports
@@ -22,10 +23,11 @@ namespace Watchpoint.IntegrationHost.Context;
 /// </para>
 /// </summary>
 internal sealed class ObservationBatcher(Action<HostToNode> send, int maxBatchItems, int maxBuffered, ObservationDurability? durable = null, TimeProvider? time = null, int maxPerSecond = ObservationBatcher.ReplayRate,
-    Func<string, bool>? serves = null) : IDisposable
+    Func<string, bool>? serves = null, long maxBytes = long.MaxValue) : IDisposable
 {
     private readonly Lock _lock = new();
-    private readonly Queue<(long Ordinal, Observation Item)> _queue = new();
+    private readonly ReportQueue _queue = new(maxBuffered, maxBytes);
+    private readonly Dictionary<string, ulong> _lost = new(StringComparer.Ordinal);
     private readonly List<(long Target, TaskCompletionSource Done)> _waiters = [];
     private readonly Dictionary<string, (int Accepted, int Rejected, int Unknown)> _counts = new(StringComparer.Ordinal);
     private long _enqueued;
@@ -56,7 +58,7 @@ internal sealed class ObservationBatcher(Action<HostToNode> send, int maxBatchIt
 
     public int MaxBatchItems { get; set; } = maxBatchItems;
 
-    /// <summary>Gets the items dropped because the buffer was full.</summary>
+    /// <summary>Gets the items dropped because the queue was at its limit.</summary>
     public long Dropped { get; private set; }
 
     /// <summary>Gets the batches sent.</summary>
@@ -105,7 +107,7 @@ internal sealed class ObservationBatcher(Action<HostToNode> send, int maxBatchIt
             }
             else
             {
-                Buffer(item);
+                _queue.Add(++_enqueued, item, Lose);
                 batch = NextBatch();
             }
         }
@@ -113,15 +115,13 @@ internal sealed class ObservationBatcher(Action<HostToNode> send, int maxBatchIt
         Send(batch);
     }
 
-    private void Buffer(Observation item)
+    /// <summary>An item was dropped: its instance's next flush counts it as rejected, and the next batch tells the node.</summary>
+    private void Lose(string instance)
     {
-        if (_queue.Count >= maxBuffered)
-        {
-            _queue.Dequeue();
-            Dropped++;
-        }
-
-        _queue.Enqueue((++_enqueued, item));
+        Dropped++;
+        _lost[instance] = _lost.GetValueOrDefault(instance) + 1;
+        var (accepted, rejected, unknown) = _counts.GetValueOrDefault(instance);
+        _counts[instance] = (accepted, rejected + 1, unknown);
     }
 
     /// <summary>Durable mode: writes what was reported since the last write to the buffer (one transaction).</summary>
@@ -374,6 +374,7 @@ internal sealed class ObservationBatcher(Action<HostToNode> send, int maxBatchIt
             waiters = [.. _heldItems.Values.Select(h => h.Settled)];
             _heldItems.Clear();
             _queue.Clear();
+            _lost.Clear();
             _inFlightSeqs = [];
             _counts.Clear();
             _inFlight = null;
@@ -424,7 +425,7 @@ internal sealed class ObservationBatcher(Action<HostToNode> send, int maxBatchIt
         if (durable is null)
         {
             // Everything before the first item still buffered is acknowledged or was dropped (never to be acknowledged).
-            return ordinal < (_queue.Count == 0 ? long.MaxValue : _queue.Peek().Ordinal);
+            return ordinal < (_queue.FirstOrdinal ?? long.MaxValue);
         }
 
         if (ordinal > _persisted)
@@ -476,10 +477,13 @@ internal sealed class ObservationBatcher(Action<HostToNode> send, int maxBatchIt
         }
 
         var batch = new ObservationBatch { Batch = _nextBatch++ };
-        while (batch.Items.Count < MaxBatchItems && _queue.TryDequeue(out var next))
+        while (batch.Items.Count < MaxBatchItems && _queue.TryTake(out var next))
         {
-            batch.Items.Add(next.Item);
+            batch.Items.Add(next);
         }
+
+        batch.Dropped.Add(_lost);
+        _lost.Clear();
 
         _inFlight = batch.Batch;
         return _inFlightMessage = new HostToNode { Observations = batch };

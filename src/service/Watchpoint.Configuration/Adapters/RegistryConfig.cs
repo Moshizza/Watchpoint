@@ -33,13 +33,28 @@ public static class RegistryDocuments
             "registry.site" => registry.Site is { } site && site.Id.Value == id ? Doc(reference, site.Version, Site(site)) : null,
             "registry.location" => registry.GetLocation(LocationId.From(id)).TryGetValue(out var l, out _) ? Doc(reference, l.Version, Location(registry, l)) : null,
             "registry.tagFamily" => registry.GetTagFamilies().FirstOrDefault(f => f.Id.Value == id) is { } f ? Doc(reference, f.Version, TagFamily(f)) : null,
-            "registry.tag" => registry.GetTags().FirstOrDefault(t => t.Id.Value == id) is { } t ? Doc(reference, t.Version, Tag(t)) : null,
+            "registry.tag" => registry.GetTag(TagId.From(id)).TryGetValue(out var t, out _) ? Doc(reference, t.Version, Tag(t)) : null,
             "registry.server" => registry.GetServer(ServerId.From(id)).TryGetValue(out var s, out _) ? Doc(reference, s.Version, Server(s)) : null,
             "registry.device" => registry.GetDevice(DeviceId.From(id)).TryGetValue(out var d, out _) ? Doc(reference, d.Version, Device(registry, d)) : null,
-            "registry.link" => Links(registry).FirstOrDefault(k => k.Id.Value == id) is { } k ? Doc(reference, k.Version, Link(k)) : null,
+            "registry.link" => registry.GetLink(LinkId.From(id)).TryGetValue(out var k, out _) ? Doc(reference, k.Version, Link(k)) : null,
             "registry.customField" => CustomFields(registry).FirstOrDefault(c => c.Id.Value == id) is { } c ? Doc(reference, c.Version, CustomField(c)) : null,
             _ => null,
         };
+    }
+
+    /// <summary>The documents of these objects in one state of the registry, those there are.</summary>
+    internal static Dictionary<ConfigObjectRef, ConfigDocument> LoadAll(IRegistryReader registry, IEnumerable<ConfigObjectRef> objects)
+    {
+        var documents = new Dictionary<ConfigObjectRef, ConfigDocument>();
+        foreach (var reference in objects)
+        {
+            if (Load(registry, reference.Type, reference.Id) is { } document)
+            {
+                documents[reference] = document;
+            }
+        }
+
+        return documents;
     }
 
     /// <summary>Every live document of a type.</summary>
@@ -662,7 +677,7 @@ public sealed class RegistryConfigApplier(IRegistryReader registry, IRegistryTra
             changes.Add(change);
         }
 
-        var before = entries.ToDictionary(e => e.Ref, e => RegistryDocuments.Load(registry, e.Ref.Type, e.Ref.Id));
+        var before = RegistryDocuments.LoadAll(registry, entries.Select(e => e.Ref));
         var batchContext = new ChangeContext(context.Actor, context.Origin, context.ChangeSet, context.Comment);
         if (!(await writer.PrepareAsync(new RegistryChangeBatch(changes), batchContext, connection, transaction, ct).ConfigureAwait(false))
             .TryGetValue(out var prepared, out var refused))
@@ -687,10 +702,11 @@ public sealed class RegistryConfigApplier(IRegistryReader registry, IRegistryTra
             }
         }
 
+        var written = RegistryDocuments.LoadAll(prepared.Staged, entries.Where(e => e.Operation != EntryOperation.Delete).Select(e => e.Ref));
         return entries.Select(e =>
         {
-            var after = e.Operation == EntryOperation.Delete ? null : RegistryDocuments.Load(prepared.Staged, e.Ref.Type, e.Ref.Id);
-            return new AppliedEntry(e.Ref, e.Operation, after?.Version ?? 0, before[e.Ref]?.Content, after?.Content) { ValuesDeleted = cleared.TryGetValue(e.Ref, out var count) ? count : null };
+            var after = written.GetValueOrDefault(e.Ref);
+            return new AppliedEntry(e.Ref, e.Operation, after?.Version ?? 0, before.GetValueOrDefault(e.Ref)?.Content, after?.Content) { ValuesDeleted = cleared.TryGetValue(e.Ref, out var count) ? count : null };
         }).ToList();
     }
 

@@ -1,12 +1,14 @@
 import { createApiClient, createAuthProvider, type AuthProvider } from '@watchpoint/api-client';
 import { configurationExtension } from '@watchpoint/configuration';
 import type { WatchpointDesktopBridge } from '@watchpoint/desktop/bridge';
-import { initI18n } from '@watchpoint/i18n';
+import { initI18n, textsLimitMs } from '@watchpoint/i18n';
 import { createSessionLive } from '@watchpoint/live';
 import {
+  Connecting,
   OperationApp,
   alarmsExtension,
   automationsExtension,
+  connectingAfterMs,
   createLiveStatusFeed,
   createSessionEvents,
   journalsExtension,
@@ -112,23 +114,31 @@ export async function startDesktopUi(env: {
     failover: () => bridge.failover(),
   });
 
+  applyTheme('dark');
+  const page = createRoot(env.root);
+  // The texts of the app itself are here at once; what follows asks the node, and the page says so (UIO §4.2).
+  await initI18n({ culture });
+  const waiting = setTimeout(() => page.render(<Connecting />), connectingAfterMs);
   await initI18n({
     culture,
     // A refused or failed request must throw: an empty bundle would be kept for good.
     fetchTypesBundle: async (c) => {
-      const { data } = await api.GET('/api/v1/i18n/types/{culture}', { params: { path: { culture: c } } });
+      const { data } = await api.GET('/api/v1/i18n/types/{culture}', {
+        params: { path: { culture: c } },
+        signal: AbortSignal.timeout(textsLimitMs),
+      });
       if (data === undefined) {
         throw new Error(`No types bundle for ${c}`);
       }
       return data;
     },
   });
-  applyTheme('dark');
   // Resume the session from the stored refresh token; without one the sign-in page shows.
   await auth.refresh().catch(() => false);
 
   // Memory history: the page URL stays /app/desktop/?profile=… (the shell owns navigation, DSK §6).
-  createRoot(env.root).render(
+  clearTimeout(waiting);
+  page.render(
     <StrictMode>
       <OperationApp
         platform={platform}

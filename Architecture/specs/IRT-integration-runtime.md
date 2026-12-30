@@ -554,7 +554,7 @@ connector never delays the others:
   - *Before the first rebuild after a whole reconciliation since connect* (a part of an import replays what it brings, but does not end
     this time, #872), everything unresolved is held (the connector's refresh and catch-up race
     the first reconcile), up to the sink's capacity (2 × `SinkBuffer`); beyond it the oldest is dropped and counted
-    **rejected**. The first rebuild replays all of it; what still does not resolve is held under the next rule.
+    **rejected** and lost (§8.4). The first rebuild replays all of it; what still does not resolve is held under the next rule.
   - *After it*, a connector may report a device it has just discovered before the inventory that creates it (C-MQTT
     §6.1). Such a report is held for at most 30 s (inventory debounce, reconcile and rebuild, with margin; node's
     `TimeProvider`, no further report needed), at most 10,000 per connection (never more than the sink's capacity) and
@@ -713,14 +713,24 @@ there after 0.14 s (longest 1.2 s). The longest answer in process is longer than
 A second connection of the same node does not suffer from it: in process its commands took 86 / 530 ms (before 15 / 696), its events 106 / 468 ms (before 103 / 330);
 isolated, where both share a host, 0.3 / 1.4 s (before 13.9 / 27.4). The same holds beside a connection of 50,000 devices that is restarted every 5 s.
 
+The queue of the isolated host (IHO §5.3, #890) does not change these times: three runs each, all states in after 1.6–2.0 s before and 1.6–1.9 s after it (connection restarted),
+3.3–4.5 s and 2.9–4.0 s (node restarted). With 100,200 devices (inputs, outputs and analogs at 20,000 each) a restart of the connection brought 101,269 reports to the log before, and about 40,000 first states were
+missing without a word; now it is all 141,173, in 12.6 s.
+
 What stays:
 
 - **A door that was forced while the connection was down**, and that the source reports only as a property without an event, cannot be told from a
   first state. It is late by the time the first states take: up to the values of the column "All states in". A comparison with the known state would tell some of
   them, but after an outage many values differ.
-- **An isolated host has one queue** for all it reports: a command or an event in the first moments waits until the host has handed over what was before it (about 1 s, in the
+- **An isolated host has one queue** for all it reports (its bounds: IHO §5.3): a command or an event in the first moments waits until the host has handed over what was before it (about 1 s, in the
   table). From a remote host 70,000 reports took about 3 s in a measurement of its buffer alone, because it sends 20,000 per second at most (IHO §10); no whole remote node was measured.
 - **When a node is lost**, the partitions it owned take nothing until they have their next owner (up to about 20 s, PIP §8.1): first states and fresh reports of those devices alike.
+
+### 8.4 Reports that are lost (#890)
+
+Two places before the sink's buffer can lose reports: the queue of an isolated host (IHO §5.3) and what the sink holds before the first import (§7.4). They count as rejected, and
+`ConnectionStatus.Losses` has how many since the node started and when the last one was. The connection is a warning in the health for an hour after it
+(HLT §5), and the log says it (1913) at once and then at most once an hour, with the number since the last time. The losses of a remote host's buffer are said for the host (IHO §10).
 
 ## 9. Settings
 
@@ -987,6 +997,7 @@ Live stream topic `connections` (API §8): status changes.
 | 1910 (T6.05) | Error | {Action} of camera {Camera} of connection {ConnectionId} by {Actor} is not in the audit trail: {Error} |
 | 1911 (#884) | Information | Connection {ConnectionId}: the first states of its devices are taken ({Count} in {Seconds} s) |
 | 1912 (#883) | Warning | Connection {ConnectionId} was not deleted ({Reason}); it is as before with its servers and devices, and can be deleted again |
+| 1913 (#890) | Warning | Connection {ConnectionId}: {Count} reports of its connector were lost because they came faster than this node takes them; further losses are logged once an hour |
 | 1900 (T9.02s) | Warning | The packages of the other nodes could not be read; this node keeps what it has |
 | 1901 (T9.02s) | Warning | Package {PackageId} {Version} could not be fetched; trying again |
 | 1902 (T9.02s) | Information | Package {PackageId} {Version} fetched from the store |

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using MQTTnet;
+using MQTTnet.Packets;
 using MQTTnet.Server;
 using Shouldly;
 using Watchpoint.Integration.Testing;
@@ -29,6 +30,11 @@ public sealed class MqttVendorSimulator : IVendorSimulator
             .Build();
 
         _server = new MqttFactory().CreateMqttServer(options);
+
+        // A broker reads each link on its own: the next instance can be there before the last acknowledgement of this one is read.
+        _server.InterceptingInboundPacketAsync += e => e.Packet is MqttPubAckPacket
+            ? Task.Delay(TimeSpan.FromMilliseconds(100), TimeProvider.System, e.CancellationToken)
+            : Task.CompletedTask;
     }
 
     public async ValueTask StartAsync(CancellationToken ct = default)

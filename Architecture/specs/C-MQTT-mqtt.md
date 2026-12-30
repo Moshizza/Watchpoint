@@ -182,6 +182,10 @@ optional request/response (`responseTopic` + correlation data) — `"awaitRespon
   again. If it did not (`session present` = 0), packet ids start anew and everything remembered is forgotten. After a stop
   the sink has dropped the message, so the redelivery is reported.
 - When the flush fails or the connection stops first, the message is not acknowledged.
+- A stop pings the broker after the last acknowledgement and waits up to 1 s for the answer (#900). A broker reads each link in
+  order but links apart, so without the answer the next instance could be connected before the acknowledgement was read, and
+  would report the message again. A broker that does not answer in time can still send it again. What comes while the connector
+  stops is neither reported nor acknowledged: the broker keeps it for the next instance (QoS 1/2).
 
 ### 6.3 Health
 
