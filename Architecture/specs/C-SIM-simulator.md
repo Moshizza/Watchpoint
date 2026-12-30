@@ -229,7 +229,8 @@ WebSocket at `/sim`, JSON text messages `{ "t": "<type>", … }`:
 
 The server sends the messages of a session in one order, the order of the site: a change never overtakes an earlier
 change or the snapshot that lacks it, a command's result comes after what the command changed, and no live event
-comes between those of a catch-up. The embedded mode reports a refresh while the site cannot change (INT §6.1).
+comes between those of a catch-up. The embedded mode reports a refresh while the site cannot change (INT §6.1),
+and its catch-up leaves out the events the connector has reported since it listens (#900).
 
 Client rules (remote mode): the `snapshot` reply to a refresh reports the devices' current values
 (the refresh after connecting fills the state); the protocol carries no server health, so the
