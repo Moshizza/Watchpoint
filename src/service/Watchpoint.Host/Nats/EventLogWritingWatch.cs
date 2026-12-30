@@ -48,6 +48,7 @@ internal sealed partial class EventLogWritingWatch(
             var (stop, since, words) = guard switch
             {
                 { Problem: { } problem } => (problem.Full ? EventLogStop.DiskFull : EventLogStop.CannotWrite, problem.Since, problem.Words),
+                { } when refused.Count > 0 && IsFull(refused) => (EventLogStop.DiskFull, refused.Min(r => r.Since), null),
                 _ when refused.Count > 0 => (guard is null ? EventLogStop.ForeignServer : EventLogStop.NotTaken, refused.Min(r => r.Since), string.Join(", ", refused.Select(r => r.Stream))),
                 _ => (EventLogStop.None, (DateTimeOffset?)null, (string?)null),
             };
@@ -153,14 +154,18 @@ internal sealed partial class EventLogWritingWatch(
         }
     }
 
+    /// <summary>Whether streams refuse because the disk of this node is full, although the guard has no problem at the moment.</summary>
+    private bool IsFull(IReadOnlyList<StreamRefusal> refused) => guard?.IsFullSince(refused.Min(r => r.Since)) == true;
+
     private string? Alert()
     {
         // One full disk of several does not stop the log: the others take the records. A stream refuses after 30 s only (Log:AppendTimeout), so neither a
         // restart of the server nor a new leader is an alert.
         var problem = guard?.Problem;
-        if ((problem is not null && Alone) || writes.Refused.Count > 0)
+        var refused = writes.Refused;
+        if ((problem is not null && Alone) || refused.Count > 0)
         {
-            return problem?.Full == true ? LogFull : LogNotWriting;
+            return problem?.Full ?? IsFull(refused) ? LogFull : LogNotWriting;
         }
 
         return placement?.IsDrainedAlone == true ? DrainedAlone : null;
