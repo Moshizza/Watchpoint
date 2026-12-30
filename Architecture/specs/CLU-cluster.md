@@ -265,7 +265,8 @@ started. It does not talk to the service, which must not run.
     it is never counted anew.
   - **With the third server** every server gets its part (`IClusterPeers.TakeLogAsync`, looked at every 10 s by each node with the file): the known nodes and the servers with a part
     that answer (so a witness counts, in whatever order they join) are three or more, those with a part have a leader and each knows of all of them. One after the
-    other, by name: two new ones at once could elect a leader without the one that has the log. The file goes, and the server is restarted once (log 1189; 1190 when it
+    other, by name: two new ones at once could elect a leader without the one that has the log. So while only one has a part, every known node must answer: a silent one may be
+    the one that is just restarted with its part. A node that is gone for good must be removed first (§4.2). The file goes, and the server is restarted once (log 1189; 1190 when it
     does not work, tried again). Restarted and not reloaded: a server that switches its store on while it runs does not know its own name afterwards, and as soon as it leads, nobody can
     say who leads or which copies are complete (measured, nats-server 2.15.2). Then the copies follow (§4.4).
   - **When the third goes away in between**, two servers have a part and need each other, until one is back: `cluster.witness` says so. It goes on by
