@@ -85,6 +85,38 @@ public sealed class ClientKeyRestartTests(PostgresContainerFixture postgres)
         (await b.KindsAsync(b.Harness.Door)).Count(k => k == CommandRecordKinds.Requested).ShouldBe(1);
     }
 
+    [Fact]
+    public async Task CMD_I_027_A_node_that_gains_the_partition_before_it_has_read_the_keys_refuses_and_then_knows_them_all()
+    {
+        await using var nats = await NatsTestCluster.StartAsync(3, Ct);
+        var (settings, pipeline) = CommandOperationTests.Setup();
+        await using var a = await CommandOperationTests.Node.StartAsync(nats.Urls, settings, pipeline, provision: true);
+        await Eventually.UntilAsync(() => a.Owned.Count == Partitioning.PartitionCount, timeout: TimeSpan.FromSeconds(60), because: "A owns all", ct: Ct);
+        var old = a.Harness.Request(key: "old");
+        var first = await EndedLongAgoAsync(a.Cluster.Services, a.Harness.Validator, old, a.Harness.Door);
+        var stored = Stored(a.Cluster.Services);
+        await using var b = await CommandOperationTests.Node.StartAsync(nats.Urls, settings, pipeline, provision: false, restore: services =>
+        {
+            ISnapshotParticipant commands = services.GetRequiredService<PendingCommandSnapshot>();
+            stored.ForEach(s => commands.RestoreCheckpoint(s.Partition, s.Position));
+        }, readsKeys: false);
+
+        // After the snapshot of B, and before B reads the keys.
+        var between = a.Harness.Request(key: "between");
+        var second = (await a.Service.RequestAsync(between, Ct)).ShouldBeSuccess().Id;
+        await a.DisposeAsync();
+        await Eventually.UntilAsync(() => b.Owned.Count == Partitioning.PartitionCount, timeout: TimeSpan.FromSeconds(60), because: "B owns all", ct: Ct);
+
+        (await b.Service.RequestAsync(old, Ct)).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotTakenCode);
+        (await b.Service.RequestAsync(b.Harness.Request(), Ct)).ShouldBeSuccess();
+        await b.ReadKeysAsync();
+
+        (await b.Service.RequestAsync(old, Ct)).ShouldBeSuccess().Id.ShouldBe(first);
+        (await b.Service.RequestAsync(between, Ct)).ShouldBeSuccess().Id.ShouldBe(second);
+        (await b.KindsAsync(b.Harness.Door)).Count(k => k == CommandRecordKinds.Requested).ShouldBe(3);
+        b.Cluster.Logs.Entries.Count(e => e.EventId == 2449).ShouldBe(1, "what was followed is not read again");
+    }
+
     /// <summary>A command of three hours ago, as its records say, that has left the working set and so the snapshots.</summary>
     private static async Task<CommandId> EndedLongAgoAsync(IServiceProvider services, CommandValidator validator, CommandRequest request, DeviceId target)
     {

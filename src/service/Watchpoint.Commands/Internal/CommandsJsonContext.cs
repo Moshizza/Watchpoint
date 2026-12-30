@@ -6,6 +6,7 @@ namespace Watchpoint.Commands.Internal;
 
 /// <summary>Source-generated serialisation of the command record bodies and snapshot items (JSON profile <c>Log</c>).</summary>
 [JsonSerializable(typeof(Command))]
+[JsonSerializable(typeof(RequestedKey))]
 [JsonSerializable(typeof(CommandRejectedBody))]
 [JsonSerializable(typeof(CommandAwaitingApprovalBody))]
 [JsonSerializable(typeof(CommandApprovalBody))]

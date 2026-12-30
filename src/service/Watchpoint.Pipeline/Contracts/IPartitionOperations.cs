@@ -40,8 +40,11 @@ public interface IPartitionOperationHandler
     /// </summary>
     /// <param name="context">The partition.</param>
     /// <param name="operation">The operation.</param>
-    /// <returns>The answer.</returns>
-    PartitionOperationAnswer Run(PartitionContext context, PartitionOperation operation);
+    /// <returns>
+    /// The answer. <see langword="null"/>: not yet, because this node does not know enough so far; nothing was changed. The operation counts as not taken: it is
+    /// asked again, and in the end the caller gets <c>pipeline.operation.not_taken</c>.
+    /// </returns>
+    PartitionOperationAnswer? Run(PartitionContext context, PartitionOperation operation);
 }
 
 /// <summary>What a handler answers.</summary>

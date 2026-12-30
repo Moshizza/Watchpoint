@@ -204,7 +204,7 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
                     return ValueTask.FromResult(handler.Run(context, new PartitionOperation(id, request)));
                 },
                 CancellationToken.None).ConfigureAwait(false);
-            return new OperationReply(OperationOutcome.Done, answer.Body);
+            return answer is null ? new OperationReply(OperationOutcome.NotTaken, default) : new OperationReply(OperationOutcome.Done, answer.Body);
         }
         catch (Exception ex) when (ex is ChannelClosedException or OperationCanceledException or PipelineException)
         {
@@ -242,7 +242,7 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
                     }
 
                     dropped = worker.DroppedRecords;
-                    return ValueTask.FromResult<PartitionOperationAnswer?>(handler.Run(context, new PartitionOperation(operation.Id, operation.Body, recorded)));
+                    return ValueTask.FromResult(handler.Run(context, new PartitionOperation(operation.Id, operation.Body, recorded)));
                 },
                 worker.Stopped).ConfigureAwait(false);
             if (answer is null)

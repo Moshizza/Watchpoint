@@ -45,7 +45,10 @@ internal sealed class PendingCommandSnapshot(CommandProcessor processor, TimePro
     {
         if (reset)
         {
-            processor.Store(partition).Sequence = position.Log;
+            var store = processor.Store(partition);
+            store.Sequence = position.Log;
+            store.KeysUpTo = position.Log;
+            processor.Directory.Keys.Replaced(position.Log);
         }
     }
 
@@ -66,5 +69,11 @@ internal sealed class PendingCommandSnapshot(CommandProcessor processor, TimePro
     {
         var store = processor.Store(partition);
         store.Sequence = Math.Max(store.Sequence, checkpoint);
+        if (store.Sequence > store.KeysUpTo)
+        {
+            // Another node applied the records in between.
+            store.KeysUpTo = store.Sequence;
+            processor.Directory.Keys.Skipped(store.Sequence);
+        }
     }
 }
