@@ -14,7 +14,7 @@ public abstract record ConnectionChange
     /// <param name="ExpectedVersion">The version the editor read.</param>
     public sealed record UpdateConnection(ConnectionId Id, ConnectionUpdate Update, long ExpectedVersion) : ConnectionChange;
 
-    /// <summary>Deletes a connection with its secrets (its servers and devices stay in the registry, orphaned).</summary>
+    /// <summary>Deletes a connection with its secrets. Refused with <c>irt.connection.not_empty</c> while it has servers that the transaction does not delete (§7.1).</summary>
     /// <param name="Id">The connection.</param>
     /// <param name="ExpectedVersion">The version the editor read.</param>
     public sealed record DeleteConnection(ConnectionId Id, long ExpectedVersion) : ConnectionChange;

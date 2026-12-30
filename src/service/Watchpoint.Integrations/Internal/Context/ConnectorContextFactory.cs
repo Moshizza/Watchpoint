@@ -94,7 +94,12 @@ internal sealed class ConnectorContextFactory(IObservationIngest ingest, IRegist
         var logging = new ConnectorLoggerFactory(loggers, id.Value, package, redaction, trace ?? new ProtocolTrace(time));
         var context = new ConnectorContext(
             new ConnectionInfo(id.Value, connection.Name.Default, package, connection.PackageVersion.ToString(), connection.ServerType, options.Culture),
-            settings, secrets, sink, map, new InstanceStore(store, end), scheduler, gate, new ConnectionHealthReporter(health), http, inbound,
+            settings, secrets, sink, map, new InstanceStore(store, end), scheduler, gate, new ConnectionHealthReporter((status, reason) =>
+            {
+                // At once, not with the runtime's next message: the first states come right after it.
+                sink.OnConnection(status);
+                health(status, reason);
+            }), http, inbound,
             new ConnectorMetrics(meter, id.Value.ToString("D"), package), logging, time, stopping);
         return new InstanceServices { Context = context, Sink = sink, Map = map, Scheduler = scheduler, Gate = gate, Inbound = inbound, Http = http, End = end };
     }

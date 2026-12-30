@@ -255,15 +255,18 @@ internal sealed class DraftService(
         return false;
     }
 
-    /// <summary>Builds the change set of a draft <paramref name="reader"/> may see, validated for <paramref name="actor"/>, who publishes it.</summary>
-    public async Task<Result<ChangeSet>> BuildChangeSetAsync(DraftId id, UserId reader, UserId actor, CancellationToken ct, bool scheduled = false)
+    /// <summary>
+    /// Builds the change set of a draft <paramref name="reader"/> may see, validated for <paramref name="actor"/>, who publishes it. <paramref name="from"/> is
+    /// what the draft is until the publish takes it: open, scheduled, or waiting for the approval it has just got.
+    /// </summary>
+    public async Task<Result<ChangeSet>> BuildChangeSetAsync(DraftId id, UserId reader, UserId actor, CancellationToken ct, DraftStatus from = DraftStatus.Open)
     {
         if (!(await VisibleAsync(id, reader, ct).ConfigureAwait(false)).TryGetValue(out var draft, out var error))
         {
             return error;
         }
 
-        if (draft.Status != (scheduled ? DraftStatus.Scheduled : DraftStatus.Open))
+        if (draft.Status != from)
         {
             return ConfigurationErrors.NotOpen(id.Value, draft.Status.ToString());
         }
@@ -286,7 +289,7 @@ internal sealed class DraftService(
         int Rank(DraftEntry e) => order.GetValueOrDefault(e.Ref.Type, int.MaxValue);
         var upserts = draft.Entries.Where(e => e.Operation != EntryOperation.Delete).OrderBy(Rank).ThenBy(e => e.Ref.Id);
         var deletes = draft.Entries.Where(e => e.Operation == EntryOperation.Delete).OrderByDescending(Rank).ThenBy(e => e.Ref.Id);
-        return new ChangeSet(ChangeSetId.New(), id, draft.Version, [.. upserts, .. deletes]) { Scheduled = scheduled };
+        return new ChangeSet(ChangeSetId.New(), id, draft.Version, [.. upserts, .. deletes]) { Scheduled = from == DraftStatus.Scheduled };
     }
 
     /// <summary>What is wrong here may be right by what another node wrote a moment ago: this node reads it before it refuses (spec CFG §7.1).</summary>
@@ -543,6 +546,44 @@ internal sealed class DraftService(
         };
         return await repository.TryReplaceAsync(next, draft.Version, null, ct).ConfigureAwait(false) ? next : await ConflictAsync(draft.Id, draft.Version, ct).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// A draft whose publish wrote nothing is open again (spec CFG §7.1): with every change, with <paramref name="problems"/>, and without its approval. The
+    /// hidden draft of a quick edit, which nobody would find open, waits for its approval again when it had one, and is discarded otherwise: its author
+    /// got an error and has the change in the editor still.
+    /// </summary>
+    /// <returns>The draft as it is now, or <see langword="null"/> when somebody else changed it.</returns>
+    public async Task<Draft?> ReopenUnpublishedAsync(Draft unpublished, IReadOnlyList<Problem> problems, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(unpublished);
+        var next = !await repository.IsHiddenAsync(unpublished.Id, ct).ConfigureAwait(false)
+            ? unpublished with { Status = DraftStatus.Open, Approval = null }
+            : unpublished.Approval is { ApprovedBy: not null } approved
+                ? unpublished with { Status = DraftStatus.AwaitingApproval, Approval = approved with { ApprovedBy = null, ApprovedAt = null } }
+                : unpublished with { Status = DraftStatus.Discarded, Approval = null };
+        next = next with { Problems = problems, UpdatedAt = time.GetUtcNow(), Version = unpublished.Version + 1 };
+        if (!await repository.TryReplaceAsync(next, unpublished.Version, null, ct).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        if (next.Status == DraftStatus.Discarded)
+        {
+            await DeleteSecretsAsync(next.Id, ct).ConfigureAwait(false);
+        }
+
+        return next;
+    }
+
+    /// <summary>
+    /// The problems of a draft that is open again because of <paramref name="reason"/>: a warning, because nothing in it is wrong, so it does not keep anybody
+    /// from publishing it again. It takes the place of the reason of the time before.
+    /// </summary>
+    public static IReadOnlyList<Problem> NotPublished(IReadOnlyList<Problem> problems, Error reason) =>
+    [
+        .. problems.Where(p => p.Object is not null || p.Severity == ProblemSeverity.Error),
+        new(ProblemSeverity.Warning, reason.Code.Value, reason.Args.Where(a => a.Key != "draftId").ToDictionary(a => a.Key, a => a.Value, StringComparer.Ordinal), null, null, []),
+    ];
 
     /// <summary>Deletes the vault secrets of a published draft (spec CFG §6.3): the modules have taken their values.</summary>
     public async Task DeleteSecretsAsync(DraftId id, CancellationToken ct) =>

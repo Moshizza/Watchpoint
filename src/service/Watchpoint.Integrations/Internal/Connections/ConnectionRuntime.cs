@@ -503,6 +503,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         var stopped = await InvokeAsync(() =>
         {
             _deleting = true;
+            _status = _status with { Deleting = true };
             _connection = _connection with { Enabled = false };
             _stopReason = KernelMessage.Of("irt.connection.deleted");
             CancelRestartTimer();
@@ -529,6 +530,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     public Task KeepAsync(Connection connection) => Invoke(() =>
     {
         _deleting = false;
+        _status = _status with { Deleting = false };
         _connection = connection;
         _blocked = false;
         _stopReason = null;
@@ -686,8 +688,11 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
         var started = _time.GetTimestamp();
         var deadline = commands.Min(c => c.Deadline);
+        List<DeviceKey> devices = [.. resolved.Select(c => c.Target.Key)];
+        instance.Services!.Sink.OnCommand(devices);
         var outcome = await GuardedAsync(instance, commands.Select(c => c.CommandId).ToList(), deadline,
             token => batch.ExecuteBatchAsync(resolved, token).AsTask(), ct).ConfigureAwait(false);
+        instance.Services!.Sink.OnCommand(devices);
         IReadOnlyList<ConnectorCommandResult> all = outcome.Results ?? [.. commands.Select(_ => outcome.Failure!)];
         foreach (var result in all)
         {
@@ -1226,6 +1231,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             LastConnected, ConnectionCounters.Zero)
         {
             Upgrading = _upgrading,
+            Deleting = _deleting,
         };
         Volatile.Write(ref _status, status);
         var transition = new ConnectionTransition(_connection, previous, status with { Counters = Counters.Snapshot() }, Recorded: _owned || !_following);
@@ -1838,9 +1844,11 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             return ConnectorCommandResult.Failed(FailureCategory.InvalidState, ConnectorMessage.Of("deviceNotImported"));
         }
 
+        services.Sink.OnCommand(command.Target.Key);
         var outcome = await GuardedAsync(instance, [command.CommandId], command.Deadline,
             async token => (IReadOnlyList<ConnectorCommandResult>)[await executor.ExecuteAsync(command with { Target = handle }, token).ConfigureAwait(false)], ct)
             .ConfigureAwait(false);
+        services.Sink.OnCommand(command.Target.Key);
         return outcome.Results?[0] ?? outcome.Failure!;
     }
 

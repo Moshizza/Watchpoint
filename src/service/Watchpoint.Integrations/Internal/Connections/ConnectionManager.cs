@@ -15,6 +15,7 @@ using Watchpoint.Integrations.Internal.Storage;
 using Watchpoint.Integrations.Loading;
 using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Model.Documents;
@@ -456,9 +457,14 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
             }
 
             // What cannot be done is found before the connection stops: a server another node created, a database that does not answer.
-            if (deleteDevices && _registryCatchUp is not null)
+            if (_registryCatchUp is not null)
             {
                 await _registryCatchUp.CatchUpAsync(ct).ConfigureAwait(false);
+            }
+
+            if (!deleteDevices && ContentsOf(id) is { Servers: > 0 } kept)
+            {
+                return IntegrationErrors.NotEmpty(kept.Servers, kept.Devices);
             }
 
             // The records go with the connection: what they still have to delete is deleted first.
@@ -493,6 +499,19 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
         }, ct).ConfigureAwait(false);
     }
 
+    /// <summary>What this node knows the connection to have.</summary>
+    private ConnectionContents ContentsOf(ConnectionId id)
+    {
+        var servers = _registry.GetServersOfConnection(id).Select(s => s.Id).ToList();
+        return new ConnectionContents(servers.Count, servers.Count == 0 ? 0 : _registry.QueryDevices(new DeviceQuery(Servers: servers), new PageRequest(int.MaxValue)).Items.Count);
+    }
+
+    /// <summary>Never devices without their connection, whichever way it is deleted (spec IRT §7.1). Nobody adds one until the transaction ends.</summary>
+    private async Task<Result> RefuseWithServersAsync(ConnectionId id, System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction, CancellationToken ct) =>
+        !(await _registryWriter.CountOfConnectionAsync(id, connection, transaction, ct).ConfigureAwait(false)).TryGetValue(out var kept, out var busy) ? busy
+            : kept.Servers > 0 ? IntegrationErrors.NotEmpty(kept.Servers, kept.Devices)
+            : Result.Success();
+
     private async Task KeepAsync(ConnectionRuntime runtime, Connection connection, string reason)
     {
         IntegrationLog.ConnectionNotDeleted(_logger, connection.Id.Value, reason);
@@ -508,17 +527,20 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
         const int maxAttempts = 3;
         for (var attempt = 1; ; attempt++)
         {
+            async Task<Result> DeleteContentsAsync(System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction, CancellationToken ct)
+            {
+                var forgotten = await _registryWriter.DeleteDiscoveredAsync(id, connection, transaction, ct).ConfigureAwait(false);
+                return !forgotten.IsSuccess ? forgotten : await (deleteDevices ? DeleteServersAsync(connection, transaction, ct) : RefuseWithServersAsync(id, connection, transaction, ct)).ConfigureAwait(false);
+            }
+
             IPreparedRegistryBatch? prepared = null;
             var changed = false;
             async Task<Result> DeleteServersAsync(System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction, CancellationToken ct)
             {
                 var servers = _registry.GetServersOfConnection(id).OrderByDescending(s => s.ParentId is null ? 0 : 1)
                     .Select(s => new RegistryChange.DeleteServer(s.Id, DeleteDevices: true)).ToList();
-                if (servers.Count == 0)
-                {
-                    return Result.Success();
-                }
 
+                // Also without servers: it locks the registry, so a first part that another node is writing is seen, and a later one is refused (REG §6).
                 if (!(await _registryWriter.PrepareAsync(new RegistryChangeBatch([.. servers]), ctx, connection, transaction, ct).ConfigureAwait(false))
                     .TryGetValue(out prepared, out var refused))
                 {
@@ -534,7 +556,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
             Result result;
             try
             {
-                result = await _repository.DeleteAsync(id, deleteDevices ? DeleteServersAsync : null, CancellationToken.None).ConfigureAwait(false);
+                result = await _repository.DeleteAsync(id, DeleteContentsAsync, CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception)
             {
@@ -1024,6 +1046,18 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
                 var current = runtime.Connection;
                 if (change is ConnectionChange.DeleteConnection del)
                 {
+                    var empty = await RefuseWithServersAsync(id, connection, transaction, ct).ConfigureAwait(false);
+                    if (!empty.IsSuccess)
+                    {
+                        return empty.Error;
+                    }
+
+                    var forgotten = await _registryWriter.DeleteDiscoveredAsync(id, connection, transaction, ct).ConfigureAwait(false);
+                    if (!forgotten.IsSuccess)
+                    {
+                        return forgotten.Error;
+                    }
+
                     if (!await transactional.DeleteAsync(id, del.ExpectedVersion, connection, transaction, ct).ConfigureAwait(false))
                     {
                         return CommonErrors.VersionConflict(del.ExpectedVersion.ToString(System.Globalization.CultureInfo.InvariantCulture), current.Version.ToString(System.Globalization.CultureInfo.InvariantCulture));

@@ -187,6 +187,22 @@ export function DiscoveryReview(props: {
           </span>
         ),
       },
+      // Beside the name: the last columns of a wide table are outside the window.
+      {
+        id: 'status',
+        enableSorting: false,
+        header: t('config.integrations.review.status'),
+        cell: ({ row }) =>
+          row.original.status === 'unknownType' ? (
+            <Mark tone="bad" testId={`unknown-${row.original.nativeId}`}>
+              {t('config.integrations.review.unknownType')}
+            </Mark>
+          ) : row.original.kind === 'server' ? null : row.original.status === 'registered' ? (
+            <Mark tone="off">{t('config.integrations.review.registered')}</Mark>
+          ) : (
+            <Mark tone="info">{t('config.integrations.review.new')}</Mark>
+          ),
+      },
       {
         id: 'type',
         enableSorting: false,
@@ -221,21 +237,6 @@ export function DiscoveryReview(props: {
         header: t('config.integrations.review.tags'),
         cell: ({ row }) =>
           (overrides[row.original.nativeId]?.tags ?? []).map((id) => tagNames.get(id) ?? id).join(', '),
-      },
-      {
-        id: 'status',
-        enableSorting: false,
-        header: t('config.integrations.review.status'),
-        cell: ({ row }) =>
-          row.original.status === 'unknownType' ? (
-            <Mark tone="bad" testId={`unknown-${row.original.nativeId}`}>
-              {t('config.integrations.review.unknownType')}
-            </Mark>
-          ) : row.original.kind === 'server' ? null : row.original.status === 'registered' ? (
-            <Mark tone="off">{t('config.integrations.review.registered')}</Mark>
-          ) : (
-            <Mark tone="info">{t('config.integrations.review.new')}</Mark>
-          ),
       },
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `nameText` follows the culture, as `t` does

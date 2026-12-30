@@ -99,6 +99,89 @@ public sealed class ConnectionDeletionTests
     }
 
     [Fact]
+    public async Task IRT_U_182_A_connection_without_servers_is_deleted_with_the_first_ones_another_node_is_writing()
+    {
+        await using var h = new ConnectionHarness();
+        var id = await h.StartedAsync();
+        var asked = 0;
+        h.Registry.OnPrepare = _ =>
+        {
+            if (asked++ == 0)
+            {
+                h.Registry.AddDevice(h.Registry.AddServer(id, "root"), "d1"); // written before the deletion gets the registry
+            }
+
+            return null;
+        };
+
+        (await h.Manager.DeleteAsync(id, deleteDevices: true, ConnectionHarness.Ctx, Ct)).IsSuccess.ShouldBeTrue();
+
+        asked.ShouldBe(2);
+        h.Registry.GetServersOfConnection(id).ShouldBeEmpty();
+        h.Registry.Held.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task IRT_U_183_A_connection_with_servers_is_not_deleted_without_them_and_runs_on()
+    {
+        await using var h = new ConnectionHarness();
+        var id = await h.StartedAsync();
+        var root = h.Registry.AddServer(id, "root");
+        h.Registry.AddDevice(root, "d1");
+        h.Registry.AddDevice(root, "d2");
+
+        var refused = (await h.Manager.DeleteAsync(id, deleteDevices: false, ConnectionHarness.Ctx, Ct)).Error;
+
+        refused.Code.Value.ShouldBe(IntegrationErrors.ConnectionNotEmpty);
+        refused.Kind.ShouldBe(ErrorKind.Conflict);
+        refused.Args["servers"].ShouldBe(1);
+        refused.Args["devices"].ShouldBe(2);
+        h.Manager.GetStatus(id).State.ShouldBe(ConnectionState.Connected, "it was never stopped");
+        h.Registry.GetServersOfConnection(id).Count.ShouldBe(1);
+        h.Vault.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task IRT_U_184_A_server_that_arrives_during_a_deletion_without_devices_stops_it()
+    {
+        await using var h = new ConnectionHarness();
+        var id = await h.StartedAsync();
+        h.Registry.OnCount = () =>
+        {
+            h.Registry.OnCount = null;
+            h.Registry.AddDevice(h.Registry.AddServer(id, "elsewhere"), "d1"); // another node wrote it since this one looked
+        };
+
+        var refused = (await h.Manager.DeleteAsync(id, deleteDevices: false, ConnectionHarness.Ctx, Ct)).Error;
+
+        refused.Code.Value.ShouldBe(IntegrationErrors.ConnectionNotEmpty);
+        refused.Args["devices"].ShouldBe(1);
+        await h.WaitForAsync(id, ConnectionState.Connected, occurrence: 2);
+        (await h.Repository.GetAsync(id, Ct)).ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task IRT_U_185_The_status_says_that_a_connection_is_being_deleted_until_it_ends()
+    {
+        await using var h = new ConnectionHarness();
+        var id = await h.StartedAsync();
+        h.Registry.AddServer(id, "root");
+        var during = new List<bool>();
+        h.Registry.OnPrepare = _ =>
+        {
+            during.Add(h.Manager.GetStatus(id).Deleting);
+            return RegistryErrors.WriteBusy();
+        };
+
+        h.Manager.GetStatus(id).Deleting.ShouldBeFalse();
+        (await h.Manager.DeleteAsync(id, deleteDevices: true, ConnectionHarness.Ctx, Ct)).IsSuccess.ShouldBeFalse();
+
+        during.ShouldAllBe(d => d);
+        during.ShouldNotBeEmpty();
+        h.Manager.GetStatus(id).Deleting.ShouldBeFalse("it failed: the connection is there again");
+    }
+
+    [Fact]
     public async Task IRT_U_163_A_deletion_ends_when_the_person_who_asked_leaves()
     {
         await using var h = new ConnectionHarness();

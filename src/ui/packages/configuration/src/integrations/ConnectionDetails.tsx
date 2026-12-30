@@ -8,6 +8,7 @@ import { registryKeys, useNameText } from '../registry/queries.ts';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
 import { buttonClass } from '../shared/Dialog.tsx';
 import { usePermission } from '../shared/usePermission.ts';
+import { DeleteConnection, useConnectionDeletion } from './ConnectionDeletion.tsx';
 import { ConnectionEditor } from './ConnectionEditor.tsx';
 import { DiagnosticsSection } from './Diagnostics.tsx';
 import { DiscoveryReview } from './DiscoveryReview.tsx';
@@ -31,9 +32,9 @@ const counterNames = [
   'sourceTimesBack',
 ] as const;
 
-/** Neither the counters nor the inventory are on the live topic: read again this often, and sooner while an inventory runs. */
+/** Neither the counters nor the inventory are on the live topic: read again this often, and sooner while an inventory or its deletion runs. */
 const pollMs = (connection: ConnectionRecord | undefined) =>
-  (connection?.status.inventory?.run ?? null) === null ? 15_000 : 2_000;
+  (connection?.status.inventory?.run ?? null) === null && connection?.deleting !== true ? 15_000 : 2_000;
 
 /** The servers of the connection, each with a link to its devices in the grid. */
 function ConnectionDevices(props: { connection: ConnectionRecord; running: boolean; canEdit: boolean }) {
@@ -154,10 +155,21 @@ export function ConnectionDetailsPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(undefined);
   const connection = query.data;
+  const deletion = useConnectionDeletion(connection, query.error);
   if (connection === undefined) {
     return (
       <ConfigPage path="/config/integrations" title={t('config.integrations.connection')} error={query.error}>
         <p className="text-sm text-wp-text-muted">{t('config.integrations.loading')}</p>
+      </ConfigPage>
+    );
+  }
+  if (deletion.running) {
+    return (
+      <ConfigPage accessEnded={accessEnded} path="/config/integrations" title={nameText(connection.name)}>
+        <div role="status" className="flex flex-col gap-1 text-sm" data-testid="connection-deleting">
+          <p className="font-medium">{t(`config.integrations.delete.${deletion.gone ? 'done' : 'running'}`)}</p>
+          {deletion.gone ? null : <p className="text-wp-text-muted">{t('config.integrations.delete.goesOn')}</p>}
+        </div>
       </ConfigPage>
     );
   }
@@ -196,23 +208,33 @@ export function ConnectionDetailsPage() {
       path="/config/integrations"
       title={nameText(connection.name)}
       toolbar={
-        operate.allowed
-          ? actions.map((action) => (
-              <button
-                key={action.id}
-                type="button"
-                className={buttonClass}
-                disabled={busy || !action.enabled}
-                onClick={() => void act(action.id)}
-              >
-                {t(`config.integrations.details.${action.id}`)}
-              </button>
-            ))
-          : null
+        <>
+          {operate.allowed
+            ? actions.map((action) => (
+                <button
+                  key={action.id}
+                  type="button"
+                  className={buttonClass}
+                  disabled={busy || !action.enabled}
+                  onClick={() => void act(action.id)}
+                >
+                  {t(`config.integrations.details.${action.id}`)}
+                </button>
+              ))
+            : null}
+          {edit.allowed ? (
+            <DeleteConnection
+              connection={connection}
+              disabled={busy || connection.upgrading === true}
+              onDelete={() => void deletion.run(connection.id)}
+            />
+          ) : null}
+        </>
       }
     >
       <div className="flex flex-col gap-6 overflow-auto">
         {error === undefined ? null : <PageError error={error} />}
+        {deletion.error === undefined ? null : <PageError error={deletion.error} />}
         <section aria-label={t('config.integrations.status.title')} data-testid="connection-status">
           <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
             <Fact label={t('config.integrations.status.state')}>

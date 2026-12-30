@@ -8,7 +8,7 @@
       "in_draft": "{nativeId} est déjà dans ce brouillon."
     },
     "write": {
-      "busy": "Un autre nœud enregistre une modification importante, ce qui prend environ 10 secondes. La dernière modification n'a pas été enregistrée : réessayez ensuite."
+      "busy": "Un autre nœud enregistre une modification importante du registre, ce qui prend environ 10 secondes. La dernière modification n'a pas été enregistrée : réessayez ensuite."
     },
     "device": {
       "not_found": "L'appareil {id} est introuvable.",
@@ -21,6 +21,9 @@
       "duplicate_native_id": "Un autre serveur utilise déjà l'identifiant {nativeId}.",
       "not_empty": "Ce serveur a encore {devices} équipements.",
       "parent_invalid": "Ce serveur parent n'est pas autorisé ({reason})."
+    },
+    "connection": {
+      "not_found": "La connexion {id} a été supprimée entre-temps. Rien de plus n'en est importé."
     },
     "batch": {
       "too_large": "Trop de modifications à la fois ({max} au plus)."
@@ -129,6 +132,7 @@
       "confirmation_required": "{action} modifie un équipement : confirmez d'abord.",
       "isolation_required": "Ce paquet doit s'exécuter dans un processus isolé ({package}).",
       "location_unknown": "L'emplacement {locationId} n'existe pas.",
+      "not_empty": "Cette connexion a encore {devices, plural, =0 {des serveurs} one {# équipement} other {# équipements}}. Supprimez-la avec ses équipements, depuis sa page.",
       "not_found": "La connexion {connection} est introuvable.",
       "not_running": "La connexion {connection} n'est pas active ({state}).",
       "not_supported": "Le connecteur ne prend pas cela en charge ({feature}).",
@@ -224,7 +228,9 @@
       "conflict": "D'autres modifications ont été publiées depuis votre début ; résolvez d'abord les conflits.",
       "in_progress": "Une autre publication est en cours ; réessayez dans un instant.",
       "not_supported": "Les objets de type {type} ne peuvent pas encore être publiés.",
-      "interrupted": "La publication a été interrompue par l'arrêt du service. Rien n'a été modifié : publiez à nouveau.",
+      "interrupted": "La publication a été interrompue : le service s'est arrêté ou la base de données a disparu. Rien n'a été modifié : publiez à nouveau.",
+      "database_lost": "La connexion à la base de données a été perdue pendant la publication. Rien n'a été modifié : publiez à nouveau lorsque le brouillon est ouvert.",
+      "unconfirmed": "La connexion à la base de données a été perdue à la toute fin de la publication. Dès que la base de données répond à nouveau, le brouillon est soit publié, soit de nouveau ouvert.",
       "failed": "La publication a échoué et rien n'a été modifié ({reason})."
     },
     "approval": {

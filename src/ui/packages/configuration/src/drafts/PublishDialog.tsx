@@ -21,6 +21,9 @@ export function useUserTimeZone(): string {
 
 const publishConflict = (error: unknown) => error instanceof ApiError && error.code === 'config.publish.conflict';
 
+/** The database went away at the very end: nobody knows yet whether it is published, so nothing here calls it failed. */
+const publishUnconfirmed = (error: unknown) => error instanceof ApiError && error.code === 'config.publish.unconfirmed';
+
 type Result = { kind: 'outcome'; outcome: PublishOutcome } | { kind: 'failed'; error: unknown };
 
 /**
@@ -166,7 +169,7 @@ export function PublishDialog(props: { draft: Draft; onClose: () => void }) {
         <div data-testid="publish-result" role="status">
           {result.kind === 'failed' ? (
             <>
-              <p>{t('config.publish.failed')}</p>
+              {publishUnconfirmed(result.error) ? null : <p>{t('config.publish.failed')}</p>}
               <PageError error={result.error} />
               {result.error instanceof ApiError && result.error.status === 422 ? (
                 <ul className="list-disc ps-5 text-sm">

@@ -10,10 +10,11 @@ namespace Watchpoint.Configuration.Internal.Publish;
 /// Settles publishes whose node stopped in between (spec CFG §7.1, #555). A draft is <c>Publishing</c> only while its node holds the publish lock, which ends with the
 /// node's connection; so a draft found that way by whoever holds the lock is nobody's work any more. Its version exists: what follows a commit is made up
 /// for. It does not: a scheduled publish is tried again, any other draft is open again and says so. The hidden draft of a quick edit, which nobody would find
-/// open, is discarded, or waits for its approval again when it had one.
+/// open, is discarded, or waits for its approval again when it had one. The same for drafts that are <c>Failed</c>, which no publish makes any more (#899).
 /// </summary>
 internal sealed class PublishRecovery(
-    IDraftRepository drafts, DraftService service, IPublishStore store, PublishOrchestrator orchestrator, DraftPublisher publisher, TimeProvider time, ILogger<PublishRecovery> logger)
+    IDraftRepository drafts, DraftService service, IPublishStore store, PublishOrchestrator orchestrator, DraftPublisher publisher, IApprovalPolicy approval,
+    TimeProvider time, ILogger<PublishRecovery> logger)
 {
     /// <summary>Scheduled publishes to try again; kept until that has worked.</summary>
     private readonly HashSet<DraftId> _again = [];
@@ -24,7 +25,7 @@ internal sealed class PublishRecovery(
     public async Task RunAsync(CancellationToken ct)
     {
         // Most rounds end here, without touching the lock.
-        if ((await drafts.ListByStatusAsync(DraftStatus.Publishing, ct).ConfigureAwait(false)).Count > 0)
+        if ((await LeftAsync(ct).ConfigureAwait(false)).Count > 0)
         {
             await SettleAsync(ct).ConfigureAwait(false);
         }
@@ -40,6 +41,9 @@ internal sealed class PublishRecovery(
         }
     }
 
+    private async Task<List<Draft>> LeftAsync(CancellationToken ct) =>
+        [.. await drafts.ListByStatusAsync(DraftStatus.Publishing, ct).ConfigureAwait(false), .. await drafts.ListByStatusAsync(DraftStatus.Failed, ct).ConfigureAwait(false)];
+
     private async Task SettleAsync(CancellationToken ct)
     {
         await using var held = await store.TryBeginAsync(ct).ConfigureAwait(false);
@@ -49,7 +53,7 @@ internal sealed class PublishRecovery(
         }
 
         // Read under the lock: what was Publishing before may just have ended.
-        foreach (var draft in await drafts.ListByStatusAsync(DraftStatus.Publishing, ct).ConfigureAwait(false))
+        foreach (var draft in await LeftAsync(ct).ConfigureAwait(false))
         {
             await EachAsync(draft.Id, () => SettleAsync(draft, ct), ct).ConfigureAwait(false);
         }
@@ -64,43 +68,42 @@ internal sealed class PublishRecovery(
             return;
         }
 
-        var next = await NextAsync(draft, ct).ConfigureAwait(false);
-        if (!await drafts.TryReplaceAsync(next with { UpdatedAt = time.GetUtcNow(), Version = draft.Version + 1 }, draft.Version, null, ct).ConfigureAwait(false))
+        if (draft.Status == DraftStatus.Failed)
         {
+            // From before #899, when a publish that failed left its draft behind.
+            if (await service.ReopenUnpublishedAsync(await AskedForAsync(draft, ct).ConfigureAwait(false),
+                    [.. draft.Problems.Select(p => p with { Severity = ProblemSeverity.Warning })], ct).ConfigureAwait(false) is { } again)
+            {
+                ConfigurationLog.FailedReopened(logger, draft.Id.Value, again.Status);
+            }
+
             return;
         }
 
-        ConfigurationLog.InterruptedReopened(logger, draft.Id.Value, next.Status);
-        if (next.Status == DraftStatus.Scheduled)
-        {
-            _again.Add(draft.Id);
-        }
-        else if (next.Status == DraftStatus.Discarded)
-        {
-            await service.DeleteSecretsAsync(draft.Id, ct).ConfigureAwait(false);
-        }
-    }
-
-    /// <summary>What becomes of a draft without a version.</summary>
-    private async Task<Draft> NextAsync(Draft draft, CancellationToken ct)
-    {
         if (draft.PublishAt is not null)
         {
-            return draft with { Status = DraftStatus.Scheduled };
+            var scheduled = draft with { Status = DraftStatus.Scheduled, UpdatedAt = time.GetUtcNow(), Version = draft.Version + 1 };
+            if (await drafts.TryReplaceAsync(scheduled, draft.Version, null, ct).ConfigureAwait(false))
+            {
+                ConfigurationLog.InterruptedReopened(logger, draft.Id.Value, scheduled.Status);
+                _again.Add(draft.Id);
+            }
+
+            return;
         }
 
-        IReadOnlyList<Problem> warned =
-            [.. draft.Problems, new Problem(ProblemSeverity.Warning, ConfigurationErrors.PublishInterrupted, new Dictionary<string, object?>(), null, null, [])];
-        if (!await drafts.IsHiddenAsync(draft.Id, ct).ConfigureAwait(false))
+        var interrupted = new Problem(ProblemSeverity.Warning, ConfigurationErrors.PublishInterrupted, new Dictionary<string, object?>(), null, null, []);
+        if (await service.ReopenUnpublishedAsync(draft, [.. draft.Problems, interrupted], ct).ConfigureAwait(false) is { } open)
         {
-            return draft with { Status = DraftStatus.Open, Approval = null, Problems = warned };
+            ConfigurationLog.InterruptedReopened(logger, draft.Id.Value, open.Status);
         }
-
-        // A quick edit. Its author got an error and has the change in the editor still; one that was approved is long out of it, but the approvers see it.
-        return draft.Approval is { ApprovedBy: not null } approved
-            ? draft with { Status = DraftStatus.AwaitingApproval, Approval = approved with { ApprovedBy = null, ApprovedAt = null }, Problems = warned }
-            : draft with { Status = DraftStatus.Discarded, Approval = null };
     }
+
+    /// <summary>A quick edit that failed has lost who approved it. Of a type that needs an approval it had one, so its approvers see it again.</summary>
+    private async Task<Draft> AskedForAsync(Draft failed, CancellationToken ct) =>
+        await drafts.IsHiddenAsync(failed.Id, ct).ConfigureAwait(false) && approval.RequiresApproval([.. failed.Entries.Select(e => e.Ref.Type).Distinct(StringComparer.Ordinal)])
+            ? failed with { PublishAt = null, Approval = new ApprovalInfo(failed.Owner, failed.UpdatedAt) { ApprovedBy = failed.Owner } }
+            : failed with { PublishAt = null };
 
     /// <summary>One draft that fails is logged and left for the next round; it does not hold up the others.</summary>
     private async Task EachAsync(DraftId id, Func<Task> settle, CancellationToken ct)

@@ -95,7 +95,8 @@ internal sealed class ConnectionCounterSource
 /// batch at a time to <see cref="IObservationIngest"/> every 50 ms or 500 items, so the ingest's back-pressure stalls the
 /// flusher, not the connector. In a cluster it is one batch at a time for each partition: one that waits for its next owner
 /// (PIP §8.1) holds up neither the others nor, after <see cref="HoldBackAfter"/>, a flush that does not ask for it. Beyond <c>SinkBuffer</c> the reports spill into an overflow as large again; beyond that,
-/// property reports are coalesced latest-per-(target, path) in place and events and health are kept. A report whose
+/// property reports are coalesced latest-per-(target, path) in place and events and health are kept. The first state of a device
+/// since the connection was made waits in a queue of its own, so that it holds up nothing else (<see cref="IsFirstState"/>). A report whose
 /// target is not in the device map is held, not counted unknown at once, and replayed in order by the rebuild that
 /// contains the target (IRT §7.4): before the connection's first rebuild because ConnectorBase's post-connect
 /// refresh/catch-up (INT §9) races it, afterwards because a connector reports a device it has just discovered before the
@@ -116,6 +117,18 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
 
     /// <summary>The reports held for one target after the first rebuild: a chatty device cannot fill the hold alone.</summary>
     public const int MaxHeldPerTarget = 100;
+
+    /// <summary>In a cluster: how many first states of a partition are sent at once at least, while others wait too.</summary>
+    public const int MinFirstStates = 50;
+
+    /// <summary>How long after a command to a device was given to the connector its reports are not first states.</summary>
+    public static readonly TimeSpan CommandWindow = TimeSpan.FromMinutes(1);
+
+    /// <summary>From how many devices on those whose <see cref="CommandWindow"/> is over are looked for and forgotten.</summary>
+    private const int MinCommandedToClean = 1_000;
+
+    /// <summary>First states that take longer than this are logged.</summary>
+    public static readonly TimeSpan LongFirstStates = TimeSpan.FromSeconds(10);
 
     /// <summary>A flush that waits for every partition.</summary>
     private const ulong AllLanes = ulong.MaxValue;
@@ -141,11 +154,26 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
     private int _queued;
     private int _sending;
 
-    // What is queued in lanes without a batch under way.
-    private int _ready;
+    // Of what is queued or being sent: the first states, and the rest.
+    private int _firstStates;
+    private int _fresh;
 
-    // A flush was asked for up to this sequence.
+    // The place of the last report that is not a first state. A flush was asked for up to _flushTo, and for first states.
+    private long _place;
     private long _flushTo;
+    private bool _flushFirstStates;
+    private int _nextLane;
+
+    // What was reported of each device since the connection was made; the path of its health is empty.
+    private readonly HashSet<(Guid Target, string Path)> _reported = [];
+    private bool _connected;
+
+    // The devices with reports on their way, and those a command was given for, with the time.
+    private readonly Dictionary<Guid, Pending> _pending = [];
+    private readonly Dictionary<Guid, long> _commanded = [];
+    private int _cleanCommandedAt = MinCommandedToClean;
+    private long _firstStatesSince;
+    private long _firstStatesSent;
 
     // Reports whose target is not in the map (guarded by _lock): in report order, and by target (also in report order).
     private readonly LinkedList<HeldReport> _held = new();
@@ -175,7 +203,6 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
     private readonly Channel<bool> _wake = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
     private readonly CancellationTokenSource _stop = new();
     private readonly Task _flusher;
-    private long _seq;
     private bool _closed;
     private bool _flooding;
     private long _reportedAccepted;
@@ -226,6 +253,18 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
             lock (_lock)
             {
                 return _knownUnknown.Count;
+            }
+        }
+    }
+
+    /// <summary>Gets the properties and healths remembered as reported since the connection was made (tests).</summary>
+    internal int RememberedReported
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _reported.Count;
             }
         }
     }
@@ -401,27 +440,61 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
     }
 
     /// <summary>
-    /// Waits until everything enqueued before the call is ingested. In a cluster, a partition that does not take its batch is not
-    /// waited for, unless one of <paramref name="targets"/> is in it.
+    /// Waits until everything enqueued before the call is ingested, of the first states only those of <paramref name="targets"/> (of
+    /// all devices when a target is not in the map any more). In a cluster, a partition that does not take its batch is not waited
+    /// for, unless one of <paramref name="targets"/> is in it.
     /// </summary>
     private async Task WaitFlushedAsync(IReadOnlyCollection<Target> targets, CancellationToken ct)
     {
-        var always = PartitionsOf(targets);
-        TaskCompletionSource done;
+        List<Task> waits = [];
         lock (_lock)
         {
-            if (IsFlushed(_seq, always))
+            var always = PartitionsOf(targets);
+            var map = _map.Snapshot;
+            var everything = false;
+            foreach (var target in targets)
             {
-                return;
+                if (IdOf(map, target) is not { } id)
+                {
+                    everything = true;
+                }
+                else if (_pending.TryGetValue(id, out var pending) && pending.FirstStates.Count > 0)
+                {
+                    // They go in order: with the last one all are there.
+                    waits.Add((pending.FirstStates[^1].Gone ??= NewSignal()).Task);
+                }
             }
 
-            done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            _waiters.Add(new Waiter(_seq, always, done));
-            _flushTo = _seq;
+            _flushFirstStates |= waits.Count > 0 || (everything && _firstStates > 0);
+            var waiter = new Waiter(_place, always, everything, NewSignal());
+            if (!IsFlushed(waiter))
+            {
+                _waiters.Add(waiter);
+                _flushTo = _place;
+                waits.Add(waiter.Done.Task);
+            }
+        }
+
+        if (waits.Count == 0)
+        {
+            return;
         }
 
         _wake.Writer.TryWrite(true);
-        await done.Task.WaitAsync(ct).ConfigureAwait(false);
+        await Task.WhenAll(waits).WaitAsync(ct).ConfigureAwait(false);
+    }
+
+    private static TaskCompletionSource NewSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>The id of a device or server, <see langword="null"/> when it is not in the map.</summary>
+    private static Guid? IdOf(DeviceMapSnapshot map, Target target)
+    {
+        if (target.Device is { } device)
+        {
+            return map.Ids.TryGetValue(new DeviceKey(target.Server, device), out var id) ? id.Value : null;
+        }
+
+        return map.Servers.TryGetValue(target.Server, out var server) ? server.Id.Value : null;
     }
 
     public async ValueTask<SinkFlushResult> FlushAsync(IReadOnlyCollection<DeviceKey> devices, CancellationToken ct)
@@ -452,15 +525,12 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
     /// <inheritdoc/>
     public bool IsOnItsWay(string serverNativeId, string? deviceNativeId)
     {
-        if (_lanes.Length == 1)
-        {
-            return false;
-        }
-
-        var partitions = PartitionsOf([new Target(serverNativeId, deviceNativeId)]);
+        var target = new Target(serverNativeId, deviceNativeId);
+        var partitions = PartitionsOf([target]);
         lock (_lock)
         {
-            return _lanes.Any(l => (partitions & l.Bit) != 0 && l.OldestSeq != long.MaxValue);
+            return (IdOf(_map.Snapshot, target) is { } id && _pending.TryGetValue(id, out var pending) && pending.FirstStates.Count > 0)
+                || (_lanes.Length > 1 && _lanes.Any(l => (partitions & l.Bit) != 0 && l.OldestPlace != long.MaxValue));
         }
     }
 
@@ -513,7 +583,8 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
             }
 
             _closed = true;
-            _flushTo = _seq;
+            _flushTo = _place;
+            _flushFirstStates = true;
         }
 
         _wake.Writer.TryWrite(true);
@@ -526,7 +597,7 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
             }
             else
             {
-                _waiters.Add(new Waiter(_seq, AllLanes, drained));
+                _waiters.Add(new Waiter(_place, AllLanes, true, drained));
             }
         }
 
@@ -581,21 +652,24 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
                 dropped += _held.Count;
             }
 
+            var left = _lanes.SelectMany(l => l.Order.Concat(l.FirstStates.Queue).Concat(l.FirstStates.InFlight)).Select(e => e.Gone).OfType<TaskCompletionSource>();
+            waiters = [.. _waiters.Select(w => w.Done), .. left, .. _held.Select(h => h.Gone).OfType<TaskCompletionSource>()];
             foreach (var lane in _lanes)
             {
-                lane.Queue.Clear();
-                lane.InFlight = [];
+                lane.Clear();
             }
 
-            _queued = _sending = _ready = 0;
+            _queued = _sending = _fresh = _firstStates = 0;
             _coalescible.Clear();
             _lost = dropped > 0;
-            waiters = [.. _waiters.Select(w => w.Done), .. _held.Select(h => h.Gone).OfType<TaskCompletionSource>()];
             _held.Clear();
             _heldPerTarget.Clear();
             _heldCount = 0;
             _knownUnknown.Clear();
             _waiters.Clear();
+            _pending.Clear();
+            _reported.Clear();
+            _commanded.Clear();
         }
 
         if (unknown > 0)
@@ -808,15 +882,15 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
             _mapRebuilt |= first;
             var map = _map.Snapshot;
             _knownUnknown.RemoveWhere(t => InMap(map, t));
-            ForgetSourceTimes(map);
+            ForgetTargets(map);
             ReplayHeld(all: first);
         }
     }
 
-    /// <summary>Forgets the source times of the devices and servers that are no longer in the map.</summary>
-    private void ForgetSourceTimes(DeviceMapSnapshot map)
+    /// <summary>Forgets the source times and the first states of the devices and servers that are no longer in the map.</summary>
+    private void ForgetTargets(DeviceMapSnapshot map)
     {
-        if (_sourceTimes.Count == 0)
+        if (_sourceTimes.Count == 0 && _reported.Count == 0)
         {
             return;
         }
@@ -826,6 +900,8 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
         {
             _sourceTimes.Remove(key);
         }
+
+        _reported.RemoveWhere(r => !known.Contains(r.Target));
     }
 
     /// <summary>Takes the held reports that resolve (or all), then replays them in order; the lock is held throughout, so no newer report gets between.</summary>
@@ -953,41 +1029,214 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
                 return;
             }
 
-            var seq = ++_seq;
-            var lane = LaneOf(observation);
             _lastReport = _time.GetTimestamp();
-            if (_queued + _sending >= _capacity && coalesceKey is { } key)
+            var target = observation.Device?.Value ?? observation.Server?.Value ?? Guid.Empty;
+            var lane = LaneOf(observation);
+            if (!_pending.TryGetValue(target, out var pending))
             {
-                if (_coalescible.TryGetValue(key, out var existing))
+                _pending[target] = pending = new Pending();
+            }
+
+            if (IsFirstState(observation, target, pending, out var same))
+            {
+                if (same is not null)
+                {
+                    same.Observation = observation;
+                    return;
+                }
+
+                var first = new Entry(observation, target, _lastReport, null) { IsFirstState = true };
+                first.Node = lane.FirstStates.Queue.AddLast(first);
+                pending.FirstStates.Add(first);
+                if (_firstStates++ == 0)
+                {
+                    (_firstStatesSince, _firstStatesSent) = (_lastReport, 0);
+                }
+
+                _queued++;
+                wake = Wakes(lane.FirstStates);
+            }
+            else
+            {
+                wake = Promote(lane, pending);
+                var full = _fresh >= _capacity;
+                if (full && coalesceKey is { } waiting && _coalescible.TryGetValue(waiting, out var existing))
                 {
                     // Keeps the place of the value it replaces (a property that changes all the time is not starved).
                     existing.Observation = observation;
                     return;
                 }
 
-                var entry = new Entry(observation, seq, _time.GetTimestamp(), key);
-                _coalescible[key] = entry;
-                lane.Queue.AddLast(entry);
-            }
-            else
-            {
-                lane.Queue.AddLast(new Entry(observation, seq, _time.GetTimestamp(), null));
-            }
+                var entry = new Entry(observation, target, _lastReport, full ? coalesceKey : null);
+                if (entry.CoalesceKey is { } key)
+                {
+                    _coalescible[key] = entry;
+                }
 
-            _queued++;
-            if (lane.IsBusy)
-            {
-                // Its next batch goes when this one is taken.
-                return;
+                _queued++;
+                wake |= AddFresh(lane, pending, entry);
             }
-
-            _ready++;
-            wake = lane.Queue.Count == 1 || _ready >= BatchSize;
         }
 
         if (wake)
         {
             _wake.Writer.TryWrite(true);
+        }
+    }
+
+    /// <summary>
+    /// Whether a report is a first state (IRT §8.3): the first one of a property or of the health of a device since the connection was
+    /// made, or the same again while that one waits. It then waits behind everything else, because at a start there is one for each
+    /// property of each device. Whatever is not certain is none: an event, a change, a report about a server, what a command caused,
+    /// and all reports of a device that has others on their way or was given a command. Called with the lock held.
+    /// </summary>
+    /// <param name="observation">The report.</param>
+    /// <param name="target">Its device or server.</param>
+    /// <param name="pending">What is on its way of the device.</param>
+    /// <param name="same">The first state that waits with the same value: the report takes its place.</param>
+    private bool IsFirstState(Observation observation, Guid target, Pending pending, out Entry? same)
+    {
+        same = null;
+        if (!_connected || observation.Device is null || observation.Kind is not (ObservationKind.Property or ObservationKind.Health))
+        {
+            return false;
+        }
+
+        var path = observation.Property?.Value ?? string.Empty;
+        var never = _reported.Add((target, path));
+        if (pending.Fresh > 0 || observation.CorrelatedCommand is not null || IsCommanded(target))
+        {
+            return false;
+        }
+
+        if (pending.FirstStates.FindLast(e => (e.Observation.Property?.Value ?? string.Empty) == path) is not { } last)
+        {
+            return never;
+        }
+
+        if (!SameState(last.Observation, observation))
+        {
+            return false;
+        }
+
+        same = last.Node is null ? null : last;
+        return true;
+    }
+
+    private static bool SameState(Observation a, Observation b) =>
+        a.Kind == b.Kind && a.Value == b.Value && a.Quality == b.Quality && a.ReportedUnit == b.ReportedUnit && a.Health?.Connectivity == b.Health?.Connectivity
+        && a.Health?.Reason == b.Health?.Reason && (a.Health?.Faults ?? []).SequenceEqual(b.Health?.Faults ?? [], StringComparer.Ordinal);
+
+    /// <summary>Moves the waiting first states of a device to the other reports, before a newer one of the device. Called with the lock held.</summary>
+    /// <returns>Whether the flusher has to look.</returns>
+    private bool Promote(Lane lane, Pending pending)
+    {
+        if (pending.FirstStates.Count == 0 || pending.FirstStates[^1].Node is null)
+        {
+            return false;
+        }
+
+        // All out first: only those being sent are waited for.
+        var waiting = pending.FirstStates.FindAll(e => e.Node is not null);
+        pending.FirstStates.RemoveAll(e => e.Node is not null);
+        FirstStatesGone(waiting.Count);
+        var wake = false;
+        foreach (var entry in waiting)
+        {
+            lane.FirstStates.Queue.Remove(entry.Node!);
+            entry.Node = null;
+            entry.IsFirstState = false;
+            wake |= AddFresh(lane, pending, entry);
+        }
+
+        return wake;
+    }
+
+    /// <summary>First states were taken, or are none any more: with the last one a flush that asked for them is over. Called with the lock held.</summary>
+    private void FirstStatesGone(int count)
+    {
+        _firstStates -= count;
+        _flushFirstStates &= _firstStates > 0;
+    }
+
+    /// <summary>Queues a report that is not a first state, behind the first states of its device that are being sent. Called with the lock held.</summary>
+    /// <returns>Whether the flusher has to look.</returns>
+    private bool AddFresh(Lane lane, Pending pending, Entry entry)
+    {
+        entry.Place = ++_place;
+        lane.Order.Enqueue(entry);
+        pending.Fresh++;
+        _fresh++;
+        if (pending.FirstStates.Count > 0)
+        {
+            pending.Behind.Add(entry);
+            return false;
+        }
+
+        lane.Fresh.Queue.AddLast(entry);
+        return Wakes(lane.Fresh);
+    }
+
+    /// <summary>Whether the flusher has to look after a report was queued: not while a batch is under way, the next one goes when that is taken.</summary>
+    private bool Wakes(Track track) => !track.IsBusy && (track.Queue.Count == 1 || _queued >= BatchSize);
+
+    private bool IsCommanded(Guid device) => _commanded.TryGetValue(device, out var at) && _time.GetElapsedTime(at) < CommandWindow;
+
+    /// <summary>Commands for devices were given to the connector, or have their answers: what the devices report now is not a first state.</summary>
+    /// <param name="devices">The devices of the commands sent together.</param>
+    public void OnCommand(params IReadOnlyCollection<DeviceKey> devices)
+    {
+        var ids = _map.Snapshot.Ids;
+        var wake = false;
+        lock (_lock)
+        {
+            if (_closed)
+            {
+                return;
+            }
+
+            foreach (var device in devices)
+            {
+                if (!ids.TryGetValue(device, out var id))
+                {
+                    continue;
+                }
+
+                _commanded[id.Value] = _time.GetTimestamp();
+                wake |= _pending.TryGetValue(id.Value, out var pending) && Promote(LaneOf(id.Value), pending);
+            }
+
+            if (_commanded.Count >= _cleanCommandedAt)
+            {
+                // Only when they are twice as many as the last cleaning left: with many commands at once it would find nothing each time.
+                foreach (var old in _commanded.Keys.Where(k => !IsCommanded(k)).ToList())
+                {
+                    _commanded.Remove(old);
+                }
+
+                _cleanCommandedAt = Math.Max(MinCommandedToClean, 2 * _commanded.Count);
+            }
+        }
+
+        if (wake)
+        {
+            _wake.Writer.TryWrite(true);
+        }
+    }
+
+    /// <summary>The connector says how its connection is: with each new one the states of the devices come anew.</summary>
+    /// <param name="status">The status.</param>
+    public void OnConnection(Integration.Abstractions.Context.ConnectionStatus status)
+    {
+        lock (_lock)
+        {
+            var connected = status is Integration.Abstractions.Context.ConnectionStatus.Connected or Integration.Abstractions.Context.ConnectionStatus.Degraded;
+            if (connected != _connected)
+            {
+                _connected = connected;
+                _reported.Clear();
+                _reported.TrimExcess();
+            }
         }
     }
 
@@ -1025,8 +1274,9 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
         }
     }
 
-    private Lane LaneOf(Observation observation) =>
-        _lanes.Length == 1 ? _lanes[0] : _lanes[Partitioning.Of(observation.Device?.Value ?? observation.Server?.Value ?? Guid.Empty)];
+    private Lane LaneOf(Observation observation) => LaneOf(observation.Device?.Value ?? observation.Server?.Value ?? Guid.Empty);
+
+    private Lane LaneOf(Guid target) => _lanes.Length == 1 ? _lanes[0] : _lanes[Partitioning.Of(target)];
 
     /// <summary>The partitions of some targets, a bit each; all of them when one is not in the map any more: its reports can be in any.</summary>
     private ulong PartitionsOf(IReadOnlyCollection<Target> targets)
@@ -1058,16 +1308,20 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
     }
 
     /// <summary>
-    /// Whether everything up to <paramref name="seq"/> is ingested, except what a partition holds back that is not in
-    /// <paramref name="always"/>. Nothing is excepted when the buffer is full: then a flush is the back-pressure (INT S2). Called with
-    /// the lock held.
+    /// Whether everything a flush waits for is ingested: up to its place, except what a partition holds back that is not in its
+    /// <see cref="Waiter.Always"/>. Nothing is excepted when the buffer is full: then a flush is the back-pressure (INT S2). First states
+    /// do not count for either: there is one for each property at most. Called with the lock held.
     /// </summary>
-    private bool IsFlushed(long seq, ulong always)
+    private bool IsFlushed(Waiter waiter)
     {
+        if (waiter.FirstStates && _firstStates > 0)
+        {
+            return false;
+        }
+
         foreach (var lane in _lanes)
         {
-            if (lane.OldestSeq <= seq
-                && ((always & lane.Bit) != 0 || !lane.IsBusy || _time.GetElapsedTime(lane.SentAt) < HoldBackAfter || _queued + _sending >= _capacity / 2))
+            if (lane.OldestPlace <= waiter.Place && ((waiter.Always & lane.Bit) != 0 || !IsHeldBack(lane) || _fresh >= _capacity / 2))
             {
                 return false;
             }
@@ -1075,6 +1329,11 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
 
         return true;
     }
+
+    /// <summary>In a cluster: whether the partition has not taken its batch for <see cref="HoldBackAfter"/>.</summary>
+    private bool IsHeldBack(Lane lane) => IsHeldBack(lane.Fresh.IsBusy ? lane.Fresh : lane.FirstStates);
+
+    private bool IsHeldBack(Track track) => track.IsBusy && _time.GetElapsedTime(track.SentAt) >= HoldBackAfter;
 
     private SinkFlushResult TakeReport()
     {
@@ -1110,38 +1369,32 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
         }
         finally
         {
-            await Task.WhenAll(_lanes.Select(l => l.Sending)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            await Task.WhenAll(_lanes.SelectMany(l => new[] { l.Fresh.Sending, l.FirstStates.Sending })).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
     }
 
     /// <summary>
     /// Sends a batch of every lane that has none under way, when 500 items are buffered, a flush is asked for, or the oldest item has
-    /// waited 50 ms. Otherwise waits until one of these can be true, or a flush need not wait any longer.
+    /// waited 50 ms. Otherwise waits until one of these can be true, or a flush need not wait any longer. The first states have a
+    /// batch of their own beside it.
     /// </summary>
     private async Task SendDueAsync(CancellationToken ct)
     {
-        List<Lane> due = [];
+        List<(Lane Lane, Track Track)> due = [];
         List<TaskCompletionSource> flushed;
         var wait = Timeout.InfiniteTimeSpan;
         lock (_lock)
         {
-            var all = _ready >= BatchSize;
+            var all = _lanes.Sum(l => l.Fresh.IsBusy ? 0 : l.Fresh.Queue.Count) >= BatchSize;
             foreach (var lane in _lanes)
             {
-                if (lane.IsBusy)
-                {
-                    if (_waiters.Count > 0 && _lanes.Length > 1)
-                    {
-                        wait = Sooner(wait, HoldBackAfter - _time.GetElapsedTime(lane.SentAt));
-                    }
-                }
-                else if (lane.Queue.First is { } oldest)
+                if (lane.Fresh.Queue.First is { } oldest && !lane.Fresh.IsBusy)
                 {
                     var left = FlushInterval - _time.GetElapsedTime(oldest.Value.EnqueuedAt);
-                    if (all || oldest.Value.Seq <= _flushTo || left <= TimeSpan.Zero)
+                    if (all || lane.OldestPlace <= _flushTo || left <= TimeSpan.Zero)
                     {
-                        TakeBatch(lane);
-                        due.Add(lane);
+                        TakeBatch(lane.Fresh, BatchSize);
+                        due.Add((lane, lane.Fresh));
                     }
                     else
                     {
@@ -1150,13 +1403,26 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
                 }
             }
 
+            if (_firstStates > 0)
+            {
+                wait = Sooner(wait, TakeFirstStates(due));
+            }
+
+            if (_waiters.Count > 0 && _lanes.Length > 1)
+            {
+                foreach (var track in _lanes.SelectMany(l => new[] { l.Fresh, l.FirstStates }).Where(t => t.IsBusy))
+                {
+                    wait = Sooner(wait, HoldBackAfter - _time.GetElapsedTime(track.SentAt));
+                }
+            }
+
             flushed = TakeFlushed();
         }
 
         flushed.ForEach(d => d.TrySetResult());
-        foreach (var lane in due)
+        foreach (var (lane, track) in due)
         {
-            lane.Sending = SendAsync(lane, ct);
+            track.Sending = SendAsync(lane, track, ct);
         }
 
         if (due.Count > 0)
@@ -1171,20 +1437,79 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
         ct.ThrowIfCancellationRequested();
         _wake.Reader.TryRead(out _);
 
-        // What is already over is not waited for again: only the end of a batch can change it.
-        static TimeSpan Sooner(TimeSpan wait, TimeSpan left) =>
-            left > TimeSpan.Zero && (wait == Timeout.InfiniteTimeSpan || left < wait) ? left : wait;
     }
 
-    /// <summary>Moves the next items of a lane into its batch (with the lock held).</summary>
-    private void TakeBatch(Lane lane)
+    // What is already over is not waited for again: only the end of a batch can change it.
+    private static TimeSpan Sooner(TimeSpan wait, TimeSpan left) =>
+        left > TimeSpan.Zero && (wait == Timeout.InfiniteTimeSpan || left < wait) ? left : wait;
+
+    /// <summary>
+    /// Takes the next first states: at most 500 of the connection are under way, so that the node does other work between them and a
+    /// newer report of one of these devices waits for little. In a cluster several partitions share them, and one that is held back
+    /// does not count. Called with the lock held.
+    /// </summary>
+    /// <returns>After which time to look again, zero when only the end of a batch matters.</returns>
+    private TimeSpan TakeFirstStates(List<(Lane Lane, Track Track)> due)
     {
-        _ready -= lane.Queue.Count;
-        var taken = new List<Entry>(Math.Min(BatchSize, lane.Queue.Count));
-        while (taken.Count < BatchSize && lane.Queue.First is { } node)
+        var room = BatchSize;
+        var wait = Timeout.InfiniteTimeSpan;
+        var waiting = new List<Lane>();
+        for (var i = 0; i < _lanes.Length; i++)
         {
-            lane.Queue.RemoveFirst();
+            var lane = _lanes[(_nextLane + i) % _lanes.Length];
+            if (!lane.FirstStates.IsBusy)
+            {
+                if (lane.FirstStates.Queue.Count > 0)
+                {
+                    waiting.Add(lane);
+                }
+            }
+            else if (_lanes.Length > 1 && !IsHeldBack(lane.FirstStates))
+            {
+                room -= lane.FirstStates.InFlight.Count;
+                wait = Sooner(wait, HoldBackAfter - _time.GetElapsedTime(lane.FirstStates.SentAt));
+            }
+        }
+
+        if (waiting.Count == 0)
+        {
+            return TimeSpan.Zero;
+        }
+
+        var all = _flushFirstStates || waiting.Sum(l => l.FirstStates.Queue.Count) >= BatchSize;
+        var share = Math.Max(MinFirstStates, BatchSize / waiting.Count);
+        foreach (var lane in waiting)
+        {
+            if (room <= 0)
+            {
+                break;
+            }
+
+            var left = FlushInterval - _time.GetElapsedTime(lane.FirstStates.Queue.First!.Value.EnqueuedAt);
+            if (!all && left > TimeSpan.Zero)
+            {
+                wait = Sooner(wait, left);
+                continue;
+            }
+
+            TakeBatch(lane.FirstStates, Math.Min(room, share));
+            room -= lane.FirstStates.InFlight.Count;
+            due.Add((lane, lane.FirstStates));
+            _nextLane = (Array.IndexOf(_lanes, lane) + 1) % _lanes.Length;
+        }
+
+        return wait;
+    }
+
+    /// <summary>Moves the next items of a queue into its batch (with the lock held).</summary>
+    private void TakeBatch(Track track, int count)
+    {
+        var taken = new List<Entry>(Math.Min(count, track.Queue.Count));
+        while (taken.Count < count && track.Queue.First is { } node)
+        {
+            track.Queue.RemoveFirst();
             var entry = node.Value;
+            entry.Node = null;
             if (entry.CoalesceKey is { } key && _coalescible.TryGetValue(key, out var indexed) && ReferenceEquals(indexed, entry))
             {
                 _coalescible.Remove(key);
@@ -1195,8 +1520,8 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
 
         _queued -= taken.Count;
         _sending += taken.Count;
-        lane.InFlight = taken;
-        lane.SentAt = _time.GetTimestamp();
+        track.InFlight = taken;
+        track.SentAt = _time.GetTimestamp();
     }
 
     /// <summary>The flushes that need not wait any longer (with the lock held).</summary>
@@ -1205,7 +1530,7 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
         List<TaskCompletionSource> done = [];
         for (var i = _waiters.Count - 1; i >= 0; i--)
         {
-            if (IsFlushed(_waiters[i].Seq, _waiters[i].Always))
+            if (IsFlushed(_waiters[i]))
             {
                 done.Add(_waiters[i].Done);
                 _waiters.RemoveAt(i);
@@ -1215,9 +1540,9 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
         return done;
     }
 
-    private async Task SendAsync(Lane lane, CancellationToken ct)
+    private async Task SendAsync(Lane lane, Track track, CancellationToken ct)
     {
-        List<Observation> batch = [.. lane.InFlight.Select(e => e.Observation)];
+        List<Observation> batch = [.. track.InFlight.Select(e => e.IsFirstState ? e.Observation with { FirstState = true } : e.Observation)];
         while (true)
         {
             try
@@ -1245,16 +1570,71 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
         }
 
         List<TaskCompletionSource> flushed;
+        var (count, took) = (0L, TimeSpan.Zero);
         lock (_lock)
         {
-            _sending -= lane.InFlight.Count;
-            _ready += lane.Queue.Count;
-            lane.InFlight = [];
-            flushed = TakeFlushed();
+            flushed = Taken(lane, track);
+            if (ReferenceEquals(track, lane.FirstStates) && _firstStates == 0)
+            {
+                (count, took) = (_firstStatesSent, _time.GetElapsedTime(_firstStatesSince));
+            }
+
+            flushed.AddRange(TakeFlushed());
+        }
+
+        if (took > LongFirstStates)
+        {
+            IntegrationLog.FirstStatesTaken(_logger, _connection.Value, count, (long)took.TotalSeconds);
         }
 
         flushed.ForEach(d => d.TrySetResult());
         _wake.Writer.TryWrite(true);
+    }
+
+    /// <summary>
+    /// A batch is ingested: what waited for the first states of its device goes on. Called with the lock held; not after the sink was
+    /// disposed, which waits for the flusher.
+    /// </summary>
+    /// <returns>Who waits for one of the reports.</returns>
+    private List<TaskCompletionSource> Taken(Lane lane, Track track)
+    {
+        List<TaskCompletionSource> done = [];
+        foreach (var entry in track.InFlight)
+        {
+            entry.Done = true;
+            if (entry.Gone is { } gone)
+            {
+                done.Add(gone);
+            }
+
+            var pending = _pending[entry.Target];
+            if (entry.IsFirstState)
+            {
+                FirstStatesGone(1);
+                _firstStatesSent++;
+                pending.FirstStates.Remove(entry);
+                if (pending.Behind.Count > 0 && pending.FirstStates.Count == 0)
+                {
+                    pending.Behind.ForEach(e => lane.Fresh.Queue.AddLast(e));
+                    pending.Behind.Clear();
+                }
+            }
+            else
+            {
+                _fresh--;
+                pending.Fresh--;
+            }
+
+            if (pending.Fresh == 0 && pending.FirstStates.Count == 0)
+            {
+                _pending.Remove(entry.Target);
+            }
+        }
+
+        _sending -= track.InFlight.Count;
+        track.InFlight = [];
+        lane.Settle();
+        return done;
     }
 
     /// <summary>What a report is about: a device of a server, or the server itself (<see cref="Device"/> null).</summary>
@@ -1278,14 +1658,12 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
         public bool HeldAnew { get; set; }
     }
 
-    /// <summary>What waits for a flush: everything up to <see cref="Seq"/>, always that of the partitions <see cref="Always"/>.</summary>
-    private readonly record struct Waiter(long Seq, ulong Always, TaskCompletionSource Done);
+    /// <summary>What waits for a flush: everything up to <see cref="Place"/>, always that of the partitions <see cref="Always"/>, and all first states if <see cref="FirstStates"/>.</summary>
+    private readonly record struct Waiter(long Place, ulong Always, bool FirstStates, TaskCompletionSource Done);
 
-    /// <summary>The reports of a partition (of all on a single node), in order: at most one batch of them is under way.</summary>
-    private sealed class Lane(int partition)
+    /// <summary>Reports in the order they go: at most one batch of them is under way.</summary>
+    private sealed class Track
     {
-        public ulong Bit { get; } = 1UL << partition;
-
         public LinkedList<Entry> Queue { get; } = new();
 
         public List<Entry> InFlight { get; set; } = [];
@@ -1296,18 +1674,73 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
         public Task Sending { get; set; } = Task.CompletedTask;
 
         public bool IsBusy => InFlight.Count > 0;
-
-        public long OldestSeq => IsBusy ? InFlight[0].Seq : Queue.First?.Value.Seq ?? long.MaxValue;
     }
 
-    private sealed class Entry(Observation observation, long seq, long enqueuedAt, (Guid, string)? coalesceKey)
+    /// <summary>The reports of a partition (of all on a single node): the first states apart. The order of a device is kept between the two (<see cref="Pending"/>).</summary>
+    private sealed class Lane(int partition)
+    {
+        public ulong Bit { get; } = 1UL << partition;
+
+        public Track Fresh { get; } = new();
+
+        public Track FirstStates { get; } = new();
+
+        /// <summary>Gets what is not a first state, by place.</summary>
+        public Queue<Entry> Order { get; } = new();
+
+        public long OldestPlace => Order.TryPeek(out var oldest) ? oldest.Place : long.MaxValue;
+
+        public void Settle()
+        {
+            while (Order.TryPeek(out var oldest) && oldest.Done)
+            {
+                Order.Dequeue();
+            }
+        }
+
+        public void Clear()
+        {
+            Fresh.Queue.Clear();
+            FirstStates.Queue.Clear();
+            Order.Clear();
+            Fresh.InFlight = FirstStates.InFlight = [];
+        }
+    }
+
+    /// <summary>The reports of a device or server on their way: first its first states, then the others.</summary>
+    private sealed class Pending
+    {
+        /// <summary>Gets the first states, waiting or being sent, in order. Only being sent while <see cref="Fresh"/> is above 0.</summary>
+        public List<Entry> FirstStates { get; } = [];
+
+        /// <summary>Gets the others that wait until the first states of the device are taken; they count in <see cref="Fresh"/>.</summary>
+        public List<Entry> Behind { get; } = [];
+
+        /// <summary>Gets or sets how many others there are.</summary>
+        public int Fresh { get; set; }
+    }
+
+    private sealed class Entry(Observation observation, Guid target, long enqueuedAt, (Guid, string)? coalesceKey)
     {
         public Observation Observation { get; set; } = observation;
 
-        public long Seq { get; } = seq;
+        public Guid Target { get; } = target;
 
         public long EnqueuedAt { get; } = enqueuedAt;
 
         public (Guid, string)? CoalesceKey { get; } = coalesceKey;
+
+        public bool IsFirstState { get; set; }
+
+        /// <summary>Gets or sets where a first state waits; <see langword="null"/> once it is being sent.</summary>
+        public LinkedListNode<Entry>? Node { get; set; }
+
+        /// <summary>Gets or sets the place among the reports that are no first states.</summary>
+        public long Place { get; set; }
+
+        public bool Done { get; set; }
+
+        /// <summary>Gets or sets what completes when the report is ingested (created by who waits for it).</summary>
+        public TaskCompletionSource? Gone { get; set; }
     }
 }
