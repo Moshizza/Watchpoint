@@ -7,7 +7,7 @@ import { execSync } from 'node:child_process';
 import { startNode, managementUrl } from '../../harness/node.ts';
 import { ApiDriver } from '../../harness/api.ts';
 const [label, isolated, phasesArg] = [process.argv[2]!, process.argv[3] === '1', process.argv[4] ?? 'node,connection'];
-const EVERY = Number(process.env.EVERY ?? 250);
+const EVERY = Number(process.env['EVERY'] ?? 250);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const t0 = Date.now();
 const log = (...a: unknown[]) => console.log(`[${label} ${((Date.now() - t0) / 1000).toFixed(1)}]`, ...a);
@@ -44,7 +44,7 @@ const stat = (v: number[]) => {
 const node = await startNode({
   seed: '../../bench/first-states/site-50000.json',
   settings: {
-    ...JSON.parse(process.env.EXTRA ?? '{}'),
+    ...JSON.parse(process.env['EXTRA'] ?? '{}'),
     Dev: { SeedFile: new URL('./site-50000.json', import.meta.url).pathname },
   },
 });
