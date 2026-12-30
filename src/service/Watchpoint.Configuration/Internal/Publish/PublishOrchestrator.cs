@@ -489,7 +489,7 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
         {
             if (_sink is not null)
             {
-                var body = new ConfigPublishedBody(row.Version, row.Draft, [.. all.Select(e => new PublishedChange(e.Ref.Type, e.Ref.Id, e.Operation, e.NewVersion))], Node);
+                var body = new ConfigPublishedBody(row.Version, row.Draft, [.. all.Take(ConfigPublishedBody.MaxChanges).Select(e => new PublishedChange(e.Ref.Type, e.Ref.Id, e.Operation, e.NewVersion))], Node, all.Count);
                 await _sink.AppendAsync(body, actor, row.PublishedAt, CancellationToken.None).ConfigureAwait(false);
             }
         }

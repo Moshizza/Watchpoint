@@ -18,6 +18,13 @@ internal sealed record InventoryCounts(int Unchanged, int Updated, int Orphaned,
         Restored + other.Restored, Imported + other.Imported);
 }
 
+/// <summary>What is different when a person imports devices of their choice: they say who, where and with which names, and what is there already stays as it is.</summary>
+/// <param name="Request">What they chose.</param>
+/// <param name="Context">Who asks.</param>
+/// <param name="Refuse">Whether the person may not write this part: it goes where its parents are now, not where they were at the start.</param>
+/// <param name="Written">Called with each part that is written.</param>
+internal sealed record ImportByHand(ImportRequest Request, ChangeContext Context, Func<RegistryChangeBatch, Error?> Refuse, Func<IReadOnlyList<RegistryChange>, Task> Written);
+
 /// <summary>
 /// One pass over an inventory report (spec REG §8): servers, devices with the parents before their children, devices that are gone, then links, written
 /// in parts that the registry and the event log take. Each part is made from the registry as it is at that moment, so what others wrote since the part
@@ -25,7 +32,7 @@ internal sealed record InventoryCounts(int Unchanged, int Updated, int Orphaned,
 /// with what hangs on it.
 /// </summary>
 internal sealed class InventoryPass(IRegistryReader reader, IRegistryWriter writer, ITypeCatalog types, ConnectionId connection, InventoryReport report, ReconcileOptions options,
-    IReadOnlySet<string> ignored, DateTimeOffset now, int partSize)
+    IReadOnlySet<string> ignored, DateTimeOffset now, int partSize, ImportByHand? byHand = null)
 {
     /// <summary>How often a part is made again because somebody else wrote meanwhile, before the pass gives up; the next report goes on.</summary>
     private const int MaxTries = 5;
@@ -68,12 +75,25 @@ internal sealed class InventoryPass(IRegistryReader reader, IRegistryWriter writ
     /// <summary>Gets what is left out.</summary>
     public InventoryLeftOut? LeftOut => _refusals.Count == 0 ? null : new InventoryLeftOut(_refusals.Count, _dependent, [.. _refusals.Take(MaxReasons)]);
 
+    /// <summary>Everything the pass would write if nothing were refused.</summary>
+    /// <returns>The changes, which may be more than a batch takes.</returns>
+    public RegistryChangeBatch Preview()
+    {
+        var all = new Part(reader, connection);
+        foreach (var step in Steps())
+        {
+            step.Do(all);
+        }
+
+        return new RegistryChangeBatch(all.Changes);
+    }
+
     /// <summary>Writes the report; stops when a part cannot be written for a reason that is not one of its items, and between two parts when <paramref name="ct"/> is cancelled.</summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The refusal, if any.</returns>
     public async Task<Result> RunAsync(CancellationToken ct)
     {
-        var context = new ChangeContext(Actor: null, Origin: $"integration:{connection.Value}");
+        var context = byHand?.Context ?? new ChangeContext(Actor: null, Origin: $"integration:{connection.Value}");
         var steps = Steps();
         var (at, size, tries) = (0, partSize, 0);
 
@@ -95,7 +115,13 @@ internal sealed class InventoryPass(IRegistryReader reader, IRegistryWriter writ
 
             if (part.Changes.Count > 0)
             {
-                var written = await writer.ApplyAsync(new RegistryChangeBatch(part.Changes), context, ct).ConfigureAwait(false);
+                var batch = new RegistryChangeBatch(part.Changes);
+                if (byHand?.Refuse(batch) is { } refused)
+                {
+                    return refused;
+                }
+
+                var written = await writer.ApplyAsync(batch, context, ct).ConfigureAwait(false);
                 if (!written.IsSuccess)
                 {
                     if (written.Error.Code == RegistryErrors.BatchTooLargeCode && part.Changes.Count > 1)
@@ -138,6 +164,11 @@ internal sealed class InventoryPass(IRegistryReader reader, IRegistryWriter writ
 
                     continue;
                 }
+            }
+
+            if (byHand is not null && part.Changes.Count > 0)
+            {
+                await byHand.Written(part.Changes).ConfigureAwait(false);
             }
 
             (at, tries) = (next, 0);
@@ -317,7 +348,11 @@ internal sealed class InventoryPass(IRegistryReader reader, IRegistryWriter writ
 
         if (part.Find(server.Id, reported.NativeId) is { } existing)
         {
-            Existing(part, existing, reported);
+            if (byHand is null)
+            {
+                Existing(part, existing, reported);
+            }
+
             return;
         }
 
@@ -349,8 +384,10 @@ internal sealed class InventoryPass(IRegistryReader reader, IRegistryWriter writ
             }
         }
 
-        part.Import(new Device(DeviceId.New(), reported.Type, server.Id, parent?.Id, reported.NativeId, DisplayName: null, reported.VendorName, parent?.LocationId ?? options.DefaultLocation,
-            Tags: [], reported.VendorAttributes, CustomFields: new Dictionary<CustomFieldId, WpValue>(), reported.UnsupportedOptionalCapabilities, Geometry: null, Enabled: true,
+        var chosen = byHand?.Request.Overrides?.GetValueOrDefault(reported.NativeId);
+        var top = byHand is null ? options.DefaultLocation : byHand.Request.DefaultLocation ?? server.LocationId;
+        part.Import(new Device(DeviceId.New(), reported.Type, server.Id, parent?.Id, reported.NativeId, chosen?.DisplayName, reported.VendorName,
+            chosen?.LocationId ?? parent?.LocationId ?? top, chosen?.Tags ?? [], reported.VendorAttributes, CustomFields: new Dictionary<CustomFieldId, WpValue>(), reported.UnsupportedOptionalCapabilities, Geometry: null, Enabled: true,
             Maintenance: false, Orphaned: false, CreatedAt: now, Version: 0));
     }
 

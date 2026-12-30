@@ -3862,7 +3862,9 @@
         "setLocation": "Définir l'emplacement",
         "setTags": "Définir les étiquettes",
         "import": "{count, plural, =0 {Importer} one {Importer # équipement} other {Importer # équipements}}",
-        "imported": "{count} équipements importés sur {requested}.",
+        "imported": "{count, number} équipements importés sur {requested, number}.",
+        "importing": "Importation : {done, number} équipements sur {total, number}",
+        "goOn": "Ce qui est importé reste. Relancez l’importation pour continuer avec les autres.",
         "notImported": "{count, plural, one {Non importé : {names}} other {# non importés : {names}}}",
         "needsRegistry": "L'import nécessite la permission de modifier les équipements.",
         "needsApproval": "Ici, les appareils exigent une approbation : importez-les avec un brouillon.",
@@ -5173,7 +5175,8 @@
       "notificationsRosters": "Secours des plannings d’astreinte",
       "notificationsQuotas": "Quotas d’envoi",
       "notificationsModem": "Modem SMS",
-      "eventLogWriting": "Écriture du journal d’événements sur {node}"
+      "eventLogWriting": "Écriture du journal d’événements sur {node}",
+      "eventLogLeader": "Chef du journal d’événements, vu de {node}"
     },
     "messages": {
       "auditChainBroken": "La chaîne d’audit est rompue : des enregistrements ont pu être modifiés.",
@@ -5259,7 +5262,8 @@
       "eventLogForeignServer": "Le serveur de journal d’événements répond, mais n’accepte aucun enregistrement depuis {since} ({streams}). {count, plural, =0 {Aucun message d’équipement n’est perdu pour l’instant.} one {# message d’équipement n’a pas été enregistré.} other {# messages d’équipements n’ont pas été enregistrés.}} Après un disque plein, il n’écrit de nouveau qu’une fois redémarré : libérez de l’espace disque sur ce serveur et redémarrez-le. Watchpoint ne redémarre pas un serveur qui n’est pas le sien.",
       "eventLogNotRecorded": "{count, plural, one {# message d’équipement n’a pas été enregistré} other {# messages d’équipements n’ont pas été enregistrés}} entre {from} et {to}. Le journal reçoit une entrée à ce sujet.",
       "eventLogNoMargin": "L’espace disque réservé au journal d’événements en cas de disque plein est consommé ou ne peut pas être créé : si le disque est plein, rien n’est enregistré. Libérez de l’espace disque.",
-      "eventLogNotTaken": "Le journal d’événements n’accepte aucun enregistrement depuis {since} ({streams}), alors que le disque de ce nœud est en ordre : trop peu de ses serveurs fonctionnent, ou ils ne répondent pas. {count, plural, =0 {Aucun message d’équipement n’est perdu pour l’instant.} one {# message d’équipement n’a pas été enregistré.} other {# messages d’équipements n’ont pas été enregistrés.}} Voir les éléments du journal d’événements et du cluster."
+      "eventLogNotTaken": "Le journal d’événements n’accepte aucun enregistrement depuis {since} ({streams}), alors que le disque de ce nœud est en ordre : trop peu de ses serveurs fonctionnent, ou ils ne répondent pas. {count, plural, =0 {Aucun message d’équipement n’est perdu pour l’instant.} one {# message d’équipement n’a pas été enregistré.} other {# messages d’équipements n’ont pas été enregistrés.}} Voir les éléments du journal d’événements et du cluster.",
+      "eventLogNoLeader": "Les serveurs du journal d’événements n’ont pas de chef depuis {since} : trop peu d’entre eux répondent. Ce qui fonctionne continue, mais rien de ce qui doit redémarrer ne le fait : des commandes peuvent être refusées, des messages d’équipements et des automatisations peuvent attendre. Ne redémarrez pas ce nœud pendant ce temps. Rétablissez l’autre serveur du journal d’événements."
     },
     "recommendations": {
       "pipeline": {

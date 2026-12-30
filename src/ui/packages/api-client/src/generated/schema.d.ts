@@ -731,7 +731,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Import discovered devices, in parts: what the registry refuses is left out and told */
         post: operations["Discovered_ImportDiscovered"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connections/{id}/discovered/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How many discovered devices are new, ignored and imported: how far an import is */
+        get: operations["Discovered_CountDiscovered"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5900,6 +5918,8 @@ export interface components {
             leases: components["schemas"]["LeaseSummaryDto"];
             removed: components["schemas"]["RemovedNodeDto"][];
             pins: components["schemas"]["PinStatus"][];
+            /** Format: date-time */
+            noLogLeaderSince: null | string;
         };
         CodeBody: {
             name: null | string;
@@ -6450,6 +6470,14 @@ export interface components {
             /** Format: int32 */
             added: number;
             refused: components["schemas"]["DiscoveredRefusalDto"][];
+        };
+        DiscoveredCountsDto: {
+            /** Format: int32 */
+            new: number;
+            /** Format: int32 */
+            ignored: number;
+            /** Format: int32 */
+            imported: number;
         };
         DiscoveredDto: {
             nativeId: string;
@@ -7376,6 +7404,11 @@ export interface components {
             /** Format: uuid */
             defaultLocation: null | string;
         };
+        ImportedDto: {
+            /** Format: int32 */
+            imported: number;
+            leftOut: null | components["schemas"]["ImportLeftOutDto"];
+        };
         ImportedLicence: {
             licenceId: string;
             /** Format: int32 */
@@ -7388,6 +7421,13 @@ export interface components {
             action: components["schemas"]["ImportAction"];
             conflict: boolean;
         };
+        ImportLeftOutDto: {
+            /** Format: int32 */
+            refused: number;
+            /** Format: int32 */
+            dependent: number;
+            first: components["schemas"]["ImportRefusalDto"][];
+        };
         ImportLicenceBody: {
             licence: null | string;
             stepUpToken: null | string;
@@ -7397,6 +7437,17 @@ export interface components {
             /** Format: uuid */
             locationId: null | string;
             tags: null | string[];
+        };
+        ImportReasonDto: {
+            key: string;
+            args: {
+                [key: string]: string;
+            };
+        };
+        ImportRefusalDto: {
+            nativeId: string;
+            name: string;
+            reason: components["schemas"]["ImportReasonDto"];
         };
         ImportReportDto: {
             items: components["schemas"]["ImportItemDto"][];
@@ -13246,12 +13297,81 @@ export interface operations {
             };
         };
         responses: {
-            /** @description No Content */
-            204: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ImportedDto"];
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    Discovered_CountDiscovered: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoveredCountsDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {

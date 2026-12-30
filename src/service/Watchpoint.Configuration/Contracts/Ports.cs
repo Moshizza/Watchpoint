@@ -1,5 +1,6 @@
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Registry.Contracts;
 
 namespace Watchpoint.Configuration.Contracts;
 
@@ -9,8 +10,11 @@ public sealed record ConfigurationSettings
     /// <summary>The section name.</summary>
     public const string SectionName = "Configuration";
 
-    /// <summary>Gets <c>Configuration:MaxDraftEntries</c>.</summary>
-    public int MaxDraftEntries { get; init; } = 20_000;
+    /// <summary>
+    /// Gets <c>Configuration:MaxDraftEntries</c>: never more than one publish takes (<see cref="RegistryChangeBatch.MaxChanges"/>), so that nobody learns at
+    /// the end of the work that the draft is too large.
+    /// </summary>
+    public int MaxDraftEntries { get; init => field = Math.Min(value, RegistryChangeBatch.MaxChanges); } = RegistryChangeBatch.MaxChanges;
 
     /// <summary>Gets how many entries a validation job checks between two progress reports; drafts up to this size validate on every change.</summary>
     public int ValidationChunkSize { get; init; } = 100;

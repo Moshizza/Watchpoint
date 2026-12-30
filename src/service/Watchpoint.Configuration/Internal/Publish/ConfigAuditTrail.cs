@@ -13,7 +13,7 @@ namespace Watchpoint.Configuration.Internal.Publish;
 /// </summary>
 internal sealed class ConfigAuditTrail(IAuditSink sink, IUserDirectory? users = null) : IConfigAudit
 {
-    /// <summary>The objects a record names at most; the version has them all, the details say how many there are.</summary>
+    /// <summary>The objects a record names at most; what has more is written as several records, which say <c>part</c> and <c>parts</c>.</summary>
     internal const int MaxObjects = 1_000;
 
     public async ValueTask PublishedAsync(ConfigVersion version, ApprovalInfo? approval, DraftRollback? rollback, IReadOnlyList<AppliedEntry> entries, CancellationToken ct)
@@ -23,17 +23,21 @@ internal sealed class ConfigAuditTrail(IAuditSink sink, IUserDirectory? users = 
         var details = Details(version.Draft, approval, entries.Count);
         details["version"] = version.Version;
         details["summary"] = version.Summary;
-        var cleared = entries.Where(e => e.ValuesDeleted is not null).ToDictionary(e => e.Ref.Id.ToString("D"), e => e.ValuesDeleted!.Value, StringComparer.Ordinal);
-        if (cleared.Count > 0)
+        List<ConfigObjectRef> objects = [.. entries.Select(e => e.Ref)];
+
+        // Beside the objects it is about: the counts of all of them could be more than the details of one record hold.
+        Dictionary<string, object?> Cleared(int from, int to)
         {
-            details["customFieldValuesDeleted"] = cleared;
+            var cleared = entries.Skip(from).Take(to - from).Where(e => e.ValuesDeleted is not null)
+                .ToDictionary(e => e.Ref.Id.ToString("D"), e => e.ValuesDeleted!.Value, StringComparer.Ordinal);
+            return cleared.Count == 0 ? [] : new() { ["customFieldValuesDeleted"] = cleared };
         }
 
-        await WriteAsync("config.published", version.Author, version.Draft, entries.Select(e => e.Ref), version.Comment, details, version.PublishedAt, ct).ConfigureAwait(false);
+        await WriteAsync("config.published", version.Author, version.Draft, objects, version.Comment, details, version.PublishedAt, ct, Cleared).ConfigureAwait(false);
         if (rollback is not null)
         {
             details[rollback.Restore ? "restoredVersion" : "undoneVersion"] = rollback.Version;
-            await WriteAsync("config.rolledBack", version.Author, version.Draft, entries.Select(e => e.Ref), version.Comment, details, version.PublishedAt, ct).ConfigureAwait(false);
+            await WriteAsync("config.rolledBack", version.Author, version.Draft, objects, version.Comment, details, version.PublishedAt, ct, Cleared).ConfigureAwait(false);
         }
     }
 
@@ -76,7 +80,7 @@ internal sealed class ConfigAuditTrail(IAuditSink sink, IUserDirectory? users = 
             ConfigAuditStep.Rejected => "config.rejected",
             _ => throw new ArgumentOutOfRangeException(nameof(auditStep)),
         };
-        return WriteAsync(action, actor, draft.Id, draft.Entries.Select(e => e.Ref), reason, Details(draft.Id, draft.Approval, draft.Entries.Count), null, ct);
+        return WriteAsync(action, actor, draft.Id, [.. draft.Entries.Select(e => e.Ref)], reason, Details(draft.Id, draft.Approval, draft.Entries.Count), null, ct);
     }
 
     public ValueTask ChangedDirectlyAsync(UserId actor, IReadOnlyList<ConfigObjectRef> objects, string? comment, CancellationToken ct)
@@ -107,13 +111,33 @@ internal sealed class ConfigAuditTrail(IAuditSink sink, IUserDirectory? users = 
         return details;
     }
 
-    private ValueTask WriteAsync(
-        string action, UserId actor, DraftId? draft, IEnumerable<ConfigObjectRef> objects, string? reason, Dictionary<string, object?> details, DateTimeOffset? at, CancellationToken ct)
+    /// <summary>Writes one record, or as many as the objects need: the trail names every object.</summary>
+    private async ValueTask WriteAsync(
+        string action, UserId actor, DraftId? draft, IReadOnlyList<ConfigObjectRef> objects, string? reason, Dictionary<string, object?> details, DateTimeOffset? at, CancellationToken ct,
+        Func<int, int, Dictionary<string, object?>>? ofPart = null)
     {
         var name = users?.Get(actor) is { IsSuccess: true } user ? user.Value.DisplayName : "user";
-        return sink.WriteAsync(
-            new AuditRecord(new AuditAction(action), AuditOutcome.Success, AuditActor.User(actor.Value, name), [.. objects.Take(MaxObjects).Select(o => new AuditObjectRef(o.Type, o.Id))],
-                reason, JsonSerializer.SerializeToElement(details), AuditSeverity.Sensitive, draft?.Value, at), ct);
+        var parts = Math.Max(1, (objects.Count + MaxObjects - 1) / MaxObjects);
+        for (var part = 0; part < parts; part++)
+        {
+            var (from, to) = (part * MaxObjects, Math.Min(objects.Count, (part + 1) * MaxObjects));
+            var own = new Dictionary<string, object?>(details, StringComparer.Ordinal);
+            foreach (var (key, value) in ofPart?.Invoke(from, to) ?? [])
+            {
+                own[key] = value;
+            }
+
+            if (parts > 1)
+            {
+                own["part"] = part + 1;
+                own["parts"] = parts;
+            }
+
+            await sink.WriteAsync(
+                new AuditRecord(new AuditAction(action), AuditOutcome.Success, AuditActor.User(actor.Value, name),
+                    [.. objects.Skip(from).Take(to - from).Select(o => new AuditObjectRef(o.Type, o.Id))],
+                    reason, JsonSerializer.SerializeToElement(own), AuditSeverity.Sensitive, draft?.Value, at), ct).ConfigureAwait(false);
+        }
     }
 }
 

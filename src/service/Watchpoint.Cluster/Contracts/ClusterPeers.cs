@@ -52,6 +52,13 @@ public interface IClusterPeers
     Task<bool> RemoveServerAsync(string server, CancellationToken ct);
 }
 
+/// <summary>Whether the event log servers have a leader (spec CLU §4). Without one, what runs goes on, but nothing that has to read the log anew can start.</summary>
+public interface IEventLogLeader
+{
+    /// <summary>Gets when a leader was last heard of, or <see langword="null"/> while there is one or an election can still be under way.</summary>
+    DateTimeOffset? MissingSince { get; }
+}
+
 /// <summary>A node that was taken out of the cluster. It still knows every secret of the site it got when it joined.</summary>
 /// <param name="Id">The node id.</param>
 /// <param name="Name">Its name.</param>

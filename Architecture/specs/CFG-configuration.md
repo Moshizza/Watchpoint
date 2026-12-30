@@ -320,7 +320,11 @@ public sealed record FixSuggestion(string Code, IReadOnlyDictionary<string, obje
   (`IValidationJob`: `Total`, `Done`, `Completion`).
 - Adding/updating an entry for an object already in the draft replaces the entry (keeping the
   original `BaseVersion`).
-- Draft size limit: `MaxDraftEntries` (20,000; bulk imports may create large drafts): adding the next entry is `config.draft.too_large`.
+- Draft size limit: `MaxDraftEntries` (10,000): as many as one publish takes, because the registry writes it as one batch (REG §6); a larger setting counts
+  as 10,000 (#885). Adding the next entry is `config.draft.too_large`; the import of a bundle or a table says the same as soon as it has read that many
+  changes, also in a dry run, and creates nothing. A draft that was stored with more has it as a problem of the whole draft: it is not published and stays `Open`.
+  Measured on a node with 50,000 devices: a table of 10,000 changes is read in 13 s and published in 11 s; other writes of the registry wait for most of that.
+  The registry's record of it has 870 kB, so a publish of 20,000 would not fit the log (1 MB) as one record.
 - Validation runs after every change for the changed entries **and** entries that reference them
   (ReferenceChecker), within 1 s for typical drafts (≤ 100 entries); larger drafts validate in a
   background job with progress.
@@ -436,7 +440,7 @@ devices is asked for by a person and follows the same rule; where devices need a
 5. Insert `wp_config.versions` row (next version number, author, comment, draft id, summary,
    inverse JSON, diff JSON) and `wp_config.version_entries` rows; commit.
 6. After commit: `CompleteApplyAsync` per module (in-memory swaps), append `config.published`
-   to `WP_CFG` `{ version, draftId, changes: [{ type, id, operation, newVersion }] }`, audit record,
+   to `WP_CFG` `{ version, draftId, changes: [{ type, id, operation, newVersion }], changeCount }`, audit record,
    system event `configuration.published`, draft status `Published`.
 7. Failure in step 4–5 → rollback transaction, draft `Failed` with error, nothing applied.
 
@@ -455,6 +459,7 @@ rolled back, the draft is `Failed` with one problem `config.publish.failed` (arg
 `CompleteApplyAsync` is logged (1304) and followed by `ReloadAsync` of the affected objects (1305 if that fails too); the
 `config.published` record and the audit (`IConfigAudit`) never undo a committed version (1306). The system event `configuration.published` comes with AUD. The
 publish lock key is a constant of `wp_config` (`pg_advisory_lock`; the lock of the transaction before #555). `config.published` also carries `nodeId`.
+It lists at most 5,000 changes, so that it fits the log (1 MB); `changeCount` is how many there were (#885).
 **In a cluster (T9.02m)** a publish first brings its node up to date with what other nodes wrote (STO §7.4) and keeps the modules it touches as they are
 until it ends. If a module it touches cannot be read, nothing is published: `storage.unavailable`, the draft stays `Open` (1334). After step 4 and before
 the commit it compares the revisions its transaction sees with those it started from. If another node wrote meanwhile, or a module refused while another
@@ -466,8 +471,9 @@ A publish that does not touch it is not started again for a device added meanwhi
 **Audit (T3.02g).** `ConfigAuditTrail` writes AUD's `config.published`, right after the commit and before anything else of step 6, so neither a failing module or
 WP_CFG nor a caller who left loses it; and `config.approvalRequested`, `config.approved` and `config.rejected` (a failure is logged, 1309). The actor of
 `config.published` is who asked for the publish, the version's author; details: `draftId`, `version`, `summary`, `objectCount`, `requestedBy`/`requestedAt` and
-`approvedBy`/`approvedAt` when it was approved or scheduled (`ApprovalInfo` keeps the approver until the scheduled time). Objects are type and id, at most
-1,000; the correlation id is the draft's; the reason is the comment, or the reason of the rejection. Documents, and so secrets, are never in a record.
+`approvedBy`/`approvedAt` when it was approved or scheduled (`ApprovalInfo` keeps the approver until the scheduled time). Objects are type and id, all of
+them: a step with more than 1,000 is written as several records of at most 1,000 with the same action, reason and correlation id, whose details say `part` and `parts` (#885);
+the correlation id is the draft's; the reason is the comment, or the reason of the rejection. Documents, and so secrets, are never in a record.
 The publish of a rollback draft (`Draft.Rollback`) also writes `config.rolledBack` (`undoneVersion` or `restoredVersion`). `config.lockBroken` (`heldBy`), `config.imported` (into a
 draft; not a dry run) and `config.exported` have the objects and, for files, `format` (`bundle`, `csv`, `xlsx`) and the number per type; the import of a bundle with files also `filesStored` and `filesReused`. An export writes its record before the data
 leaves: when that fails, there is no export.
@@ -724,7 +730,7 @@ problems. CSV is written with `,`; XLSX cells are text.
 
 Settings: `Configuration:ApprovalRequiredFor` (list of object types; default empty), `Configuration:PublishCommentRequired`
 (publishing needs a comment; default false, T3.10),
-`Configuration:VersionRetention`, `Configuration:MaxDraftEntries` (20,000), `Configuration:SoftLockDuration` (30 min, T3.03).
+`Configuration:VersionRetention`, `Configuration:MaxDraftEntries` (10,000, not more), `Configuration:SoftLockDuration` (30 min, T3.03).
 
 Errors: `config.draft.not_found`, `config.draft.not_open`, `config.draft.too_large`,
 `config.entry.invalid`, `config.entry.outdated` (warning), `config.reference.missing`,
@@ -870,7 +876,7 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | CFG-U-101 | U | A conflict while applying rolls back and opens the draft again; the appliers see the whole change set (T3.02f) |
 | CFG-U-103 | U | The audit says who asked for a publish and who approved or rejected it, also when it is published later or comes from a quick edit |
 | CFG-U-104 | U | A committed publish is audited although the caller left and WP_CFG is down |
-| CFG-U-105 | U | Audit records: actor, objects (at most 1,000 and their number), version, requester, approver; never a document |
+| CFG-U-105 | U | Audit records: actor, objects (at most 1,000 in a record, all of them in several) and their number, version, requester, approver; never a document |
 | CFG-I-001 | I | Publish across REG + ALM + IRT in one transaction with real PostgreSQL |
 | CFG-I-002 | I | Crash between commit and CompleteApply → restart loads committed state |
 | CFG-I-003 | I | Concurrent publishes serialised |

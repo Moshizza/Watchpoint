@@ -304,6 +304,7 @@ public sealed class RegistryScopeTests(RegistryScopeFixture node) : IClassFixtur
         ["/api/v1/devices/{id}/children"] = "visible parent, visible children",
         ["/api/v1/devices/{id}/links"] = "both ends visible",
         ["/api/v1/connections/{id}/discovered"] = "configuration data: config.integrations.view",
+        ["/api/v1/connections/{id}/discovered/counts"] = "configuration data: config.integrations.view",
     };
 
     [Fact]
@@ -318,6 +319,7 @@ public sealed class RegistryScopeTests(RegistryScopeFixture node) : IClassFixtur
 
         reads.ShouldBe(_rules.Keys, ignoreOrder: true);
         await StatusAsync(node.Partial, $"connections/{Guid.CreateVersion7()}/discovered", HttpStatusCode.Forbidden);
+        await StatusAsync(node.Partial, $"connections/{Guid.CreateVersion7()}/discovered/counts", HttpStatusCode.Forbidden);
     }
 
     private async Task<List<Guid>> IdsAsync(string token, string path) =>

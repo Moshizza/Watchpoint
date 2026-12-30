@@ -111,6 +111,37 @@ public sealed class ClusterModuleTests(NatsFixture nats)
         await cluster.StopAsync(Ct);
     }
 
+    [Fact]
+    public async Task CLU_U_124_Without_a_leader_of_the_event_log_the_node_does_not_say_that_it_has_a_majority()
+    {
+        var url = await nats.UrlAsync(Ct);
+        var configuration = Configuration(
+            ("Cluster:Enabled", "true"), ("Cluster:Replicas", "1"), ("Cluster:BucketPrefix", "t" + Guid.NewGuid().ToString("N")[..8] + "_"),
+            ("Cluster:HeartbeatInterval", "00:00:00.200"), ("Cluster:UnreachableAfter", "00:00:01"), ("Cluster:QuorumLossTimeout", "00:00:05"));
+        var leader = new FakeLeader();
+        await using var sp = Build(configuration, url, s => s.AddSingleton<IEventLogLeader>(leader));
+        var cluster = sp.GetRequiredService<IClusterLifecycle>();
+        await cluster.StartAsync(Ct);
+        await Eventually.UntilAsync(() => sp.GetRequiredService<IClusterMembership>().Members is [{ State: NodeState.Active }], because: "it is active", timeout: TimeSpan.FromSeconds(20), ct: Ct);
+        async Task<(bool Quorum, string? State, DateTimeOffset? Since)> ReadAsync()
+        {
+            var answer = await InvokeAsync(sp, ClusterEndpoints.GetCluster);
+            var since = answer.GetProperty("noLogLeaderSince");
+            return (answer.GetProperty("hasQuorum").GetBoolean(), answer.GetProperty("state").GetString(), since.ValueKind == JsonValueKind.Null ? null : since.GetDateTimeOffset());
+        }
+
+        (await ReadAsync()).ShouldBe((true, "active", null));
+        leader.MissingSince = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        (await ReadAsync()).ShouldBe((false, "active", leader.MissingSince), "what works goes on: it is not isolated");
+        sp.GetRequiredService<IApiWriteGate>().Refusal.ShouldBeNull();
+        await cluster.StopAsync(Ct);
+    }
+
+    private sealed class FakeLeader : IEventLogLeader
+    {
+        public DateTimeOffset? MissingSince { get; set; }
+    }
+
     private static async Task<string> StopAsync(IServiceProvider services) =>
         (await InvokeAsync(services, ClusterEndpoints.GetCluster)).GetProperty("members").EnumerateArray().Single().GetProperty("stop").GetRawText();
 

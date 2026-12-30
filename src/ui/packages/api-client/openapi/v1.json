@@ -2809,6 +2809,7 @@
         "tags": [
           "Discovered"
         ],
+        "summary": "Import discovered devices, in parts: what the registry refuses is left out and told",
         "operationId": "Discovered_ImportDiscovered",
         "parameters": [
           {
@@ -2832,8 +2833,15 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportedDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -2868,6 +2876,69 @@
         },
         "x-wp-permission": "config.registry.edit",
         "x-wp-config": true
+      }
+    },
+    "/api/v1/connections/{id}/discovered/counts": {
+      "get": {
+        "tags": [
+          "Discovered"
+        ],
+        "summary": "How many discovered devices are new, ignored and imported: how far an import is",
+        "operationId": "Discovered_CountDiscovered",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoveredCountsDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.integrations.view"
       }
     },
     "/api/v1/connections/{id}/discovered/ignore": {
@@ -25428,7 +25499,8 @@
           "members",
           "leases",
           "removed",
-          "pins"
+          "pins",
+          "noLogLeaderSince"
         ],
         "type": "object",
         "properties": {
@@ -25471,6 +25543,13 @@
             "items": {
               "$ref": "#/components/schemas/PinStatus"
             }
+          },
+          "noLogLeaderSince": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -27712,6 +27791,28 @@
             "items": {
               "$ref": "#/components/schemas/DiscoveredRefusalDto"
             }
+          }
+        }
+      },
+      "DiscoveredCountsDto": {
+        "required": [
+          "new",
+          "ignored",
+          "imported"
+        ],
+        "type": "object",
+        "properties": {
+          "new": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "ignored": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "imported": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -31466,6 +31567,29 @@
           }
         }
       },
+      "ImportedDto": {
+        "required": [
+          "imported",
+          "leftOut"
+        ],
+        "type": "object",
+        "properties": {
+          "imported": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "leftOut": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ImportLeftOutDto"
+              }
+            ]
+          }
+        }
+      },
       "ImportedLicence": {
         "required": [
           "licenceId",
@@ -31506,6 +31630,30 @@
           },
           "conflict": {
             "type": "boolean"
+          }
+        }
+      },
+      "ImportLeftOutDto": {
+        "required": [
+          "refused",
+          "dependent",
+          "first"
+        ],
+        "type": "object",
+        "properties": {
+          "refused": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "dependent": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "first": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportRefusalDto"
+            }
           }
         }
       },
@@ -31564,6 +31712,43 @@
               "type": "string",
               "format": "uuid"
             }
+          }
+        }
+      },
+      "ImportReasonDto": {
+        "required": [
+          "key",
+          "args"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "args": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ImportRefusalDto": {
+        "required": [
+          "nativeId",
+          "name",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "nativeId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ImportReasonDto"
           }
         }
       },

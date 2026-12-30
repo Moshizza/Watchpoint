@@ -913,7 +913,7 @@ describe('connection wizard', () => {
         // The server imports one of the two and leaves the other.
         'POST /api/v1/connections/{id}/discovered/import': () => {
           imported = true;
-          return new Response(null, { status: 204 });
+          return { imported: 1, leftOut: null };
         },
         'GET /api/v1/connections/{id}/discovered': () => ({
           items: discoveredData.map((d) => (imported && d.nativeId === 'cam-1' ? { ...d, status: 'imported' } : d)),
@@ -932,6 +932,103 @@ describe('connection wizard', () => {
     expectNoUntranslatedText(document.body);
     await user.click(screen.getByRole('link', { name: 'Finish' }));
     expect(await screen.findByTestId('connection-status')).toBeTruthy();
+  });
+
+  it('UIF-U-227 a running import says how far it is, then what was refused and why', async () => {
+    const user = userEvent.setup();
+    let importedNow = 7;
+    let answer = () => {};
+    const written = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const { review } = await toReview(user, {
+      routes: {
+        'GET /api/v1/connections/{id}/discovered/counts': () => ({ new: 4, ignored: 0, imported: importedNow }),
+        'POST /api/v1/connections/{id}/discovered/import': async () => {
+          importedNow = 9;
+          await written;
+          return {
+            imported: 2,
+            leftOut: {
+              refused: 1,
+              dependent: 1,
+              first: [
+                {
+                  nativeId: 'enc',
+                  name: 'Encoder',
+                  reason: { key: 'errors.registry.device.duplicate_native_id', args: { nativeId: 'enc' } },
+                },
+              ],
+            },
+          };
+        },
+        'GET /api/v1/connections/{id}/discovered': () => ({
+          items: discoveredData.map((d) =>
+            importedNow === 9 && ['cam-2', 'cam-3'].includes(d.nativeId) ? { ...d, status: 'imported' } : d,
+          ),
+          nextCursor: null,
+        }),
+      },
+    });
+    await user.click(await button('Select all'));
+    await user.click(await button('Import 4 devices'));
+    const progress = await within(review).findByRole<HTMLProgressElement>('progressbar', {
+      name: 'Importing: 2 of 4 devices',
+    });
+    expect([progress.value, progress.max]).toEqual([2, 4]);
+    expect(within(review).getByRole<HTMLButtonElement>('button', { name: named('Import 4 devices') }).disabled).toBe(
+      true,
+    );
+    expectNoUntranslatedText(document.body);
+
+    answer();
+    const summary = await screen.findByTestId('import-summary');
+    expect(plain(summary.textContent)).toContain('2 of 4 devices imported.');
+    const leftOut = plain(within(summary).getByTestId('import-left-out').textContent);
+    expect(leftOut).toContain('The registry refused 1 item of the inventory.');
+    expect(leftOut).toContain('Encoder (enc): ');
+    expect(leftOut).toContain('1 item that belongs to them is left out too.');
+    expect(plain(summary.textContent)).not.toContain('Not imported');
+    expect(within(review).queryByRole('progressbar')).toBeNull();
+    expectNoUntranslatedText(document.body);
+  });
+
+  it('UIF-U-228 an import that ends early says what is in, and the same button goes on with the rest', async () => {
+    const user = userEvent.setup();
+    let tries = 0;
+    const { h, review } = await toReview(user, {
+      routes: {
+        'POST /api/v1/connections/{id}/discovered/import': () => {
+          tries++;
+          return tries === 1 ? problem(409, 'registry.write.busy') : { imported: 1, leftOut: null };
+        },
+        // How far it is cannot be read: the import goes on without it.
+        'GET /api/v1/connections/{id}/discovered/counts': () => problem(503, 'storage.unavailable'),
+        'GET /api/v1/connections/{id}/discovered': () => ({
+          items: discoveredData.map((d) =>
+            (tries > 0 && d.nativeId === 'cam-1') || (tries > 1 && d.nativeId === 'cam-3')
+              ? { ...d, status: 'imported' }
+              : d,
+          ),
+          nextCursor: null,
+        }),
+      },
+    });
+    await user.click(within(review).getByRole('checkbox', { name: named('Select Entrance') }));
+    await user.click(within(review).getByRole('checkbox', { name: named('Select Roof') }));
+    await user.click(await button('Import 2 devices'));
+    expect(await within(review).findByRole('alert')).toBeTruthy();
+    const summary = await screen.findByTestId('import-summary');
+    expect(plain(summary.textContent)).toBe(
+      '1 of 2 devices imported.What is in stays. Import again to go on with the others.',
+    );
+    await user.click(await button('Import 1 device'));
+    await waitFor(() => {
+      expect(plain(screen.getByTestId('import-summary').textContent)).toBe('1 of 1 devices imported.');
+    });
+    expect(sent(h, 'POST', '/api/v1/connections/c2/discovered/import')[1]?.body).toMatchObject({
+      nativeIds: ['cam-3'],
+    });
   });
 });
 

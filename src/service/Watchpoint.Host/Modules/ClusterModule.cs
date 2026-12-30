@@ -50,6 +50,10 @@ public sealed class ClusterModule : IWatchpointModule
         services.AddSingleton<Watchpoint.Pipeline.Contracts.IEventLogServers>(sp => sp.GetRequiredService<Nats.EventLogCopiesService>());
         services.AddSingleton<IEventLogCopies>(sp => sp.GetRequiredService<Nats.EventLogCopiesService>());
         services.AddHostedService(sp => sp.GetRequiredService<Nats.EventLogCopiesService>());
+        services.AddSingleton(sp => new Nats.EventLogLeaderWatch(
+            sp.GetRequiredService<Nats.NatsProcessSpecFactory>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<Nats.EventLogLeaderWatch>>()));
+        services.AddSingleton<IEventLogLeader>(sp => sp.GetRequiredService<Nats.EventLogLeaderWatch>());
+        services.AddHostedService(sp => sp.GetRequiredService<Nats.EventLogLeaderWatch>());
         services.AddStartupTask<ClusterStartupTask>();
         services.AddShutdownTask<ClusterShutdownTask>();
     }

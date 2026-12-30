@@ -207,6 +207,10 @@ public sealed record ClusterSample(int? Servers, IReadOnlyList<RemovedNodeSample
     public IReadOnlyList<NotToStopSample> NotToStop { get; init; } = [];
 }
 
+/// <summary>Whether the event log servers have a leader (spec CLU §4).</summary>
+/// <param name="MissingSince">Since when there is none; <see langword="null"/> while there is one.</param>
+public sealed record LogLeaderSample(DateTimeOffset? MissingSince);
+
 /// <summary>A node that is drained or being drained and must not be stopped yet (spec CLU §10).</summary>
 /// <param name="Id">The node.</param>
 /// <param name="Name">Its name.</param>
@@ -248,6 +252,9 @@ public interface IClusterHealthSource
 
     /// <summary>Gets what there is to say about the event log of this node, or null.</summary>
     FirstNodeSample? FirstNode => null;
+
+    /// <summary>Gets whether the event log servers have a leader, as this node finds them; from memory. <see langword="null"/> outside a cluster.</summary>
+    LogLeaderSample? LogLeader => null;
 
     /// <summary>Gets a value indicating whether this node is drained: it takes no work.</summary>
     bool IsDrained => false;

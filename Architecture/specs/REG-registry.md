@@ -199,7 +199,7 @@ public interface IRegistryWriter
     event EventHandler<RegistryChangedEventArgs>? Changed;   // in-process, after the snapshot swap
 }
 
-public sealed record ChangeContext(UserId? Actor, string Origin /* "api", "integration:<connId>", "seed", "publish:<changeSetId>" */,
+public sealed record ChangeContext(UserId? Actor, string Origin /* "api", "integration:<connId>", "import:<connId>", "seed", "publish:<changeSetId>" */,
     ChangeSetId? ChangeSet, string? Comment);
 
 public sealed record RegistryChangeBatch(IReadOnlyList<RegistryChange> Changes);
@@ -451,7 +451,14 @@ Algorithm (per connection):
 Discovered items table (§10) keeps `first_seen`, `last_seen`, proposed type, vendor name,
 parent, and status `new | ignored | imported`. `ImportAsync` takes selected native ids with
 optional name/location/tag overrides and creates devices (children follow their parent
-unless excluded).
+unless excluded). It is written in the parts of step 4, with the same rules for what is refused (#885), and origin `import:<connId>`:
+
+- Rights and approval are asked for the whole selection before the first part: who may not import all of it imports nothing. The rights are asked
+  again for each part: a device goes where its parent is by then. Where the person may not write there, the import ends with `common.forbidden`.
+- After each part its items are `imported` and it is recorded for who asked, so `GET …/discovered/counts` says how far an import is, on every node.
+- The answer has how many are in, how many were refused with the first 10 reasons, and how many were left out with them.
+- When it ends early (another node writes, the database, the page is closed) what is written stays; the same request goes on from there. A device that is
+  registered already is not touched.
 
 The list follows the registry and the last complete report (T3.02i): a device that is registered is `imported`, one that was deleted and is still reported is
 `new` again, and what a complete report does not have is taken off, unless it is `ignored`. `IDiscoveredDevices` gives the discovered devices to whoever imports
@@ -549,7 +556,7 @@ does. A user with only configuration permissions gets empty default lists, not 4
 | `custom-fields` | definitions, never a value: the same for everyone who sees devices or configures |
 | `devices/{id}/children` | the device visible; visible children |
 | `devices/{id}/links` | the device visible; links with both ends visible |
-| `connections/{id}/discovered` | configuration data: `config.integrations.view` |
+| `connections/{id}/discovered`, `…/discovered/counts` | configuration data: `config.integrations.view` |
 
 The sets of locations, servers and tags are computed once per visible set and registry revision.
 A new read must state its rule here and in `REG-I-019`.
@@ -575,7 +582,8 @@ remain for **quick edits** and internally create a draft + publish through CFG):
 |---|---|
 | `POST /api/v1/registry/batch` | `RegistryChangeBatch` JSON (`{"changes":[{"op":"upsertDevice","device":{…},"expectedVersion":3}], "comment":"…"}`): each change is its `RegistryChange` record in camelCase plus `op` (the record name, camelCase); `patchDevice` is `{"op":"patchDevice","id":…,"patch":<merge patch as above>,"expectedVersion":…}`; honours `Idempotency-Key` |
 | `PATCH /api/v1/devices/{id}` | JSON Merge Patch of `name` (string, `{default, translations}`, or `null` to clear), `locationId`, `tags` (replace), `tagsAdd`, `tagsRemove`, `enabled`, `maintenance`, `attributes` and `customFields` (by key; merge, `null` removes a key), `geometry` (merge per member; `null` clears it) (with `If-Match`); other members → `common.value.not_allowed` |
-| `POST /api/v1/connections/{id}/discovered/import` | `{ "nativeIds": [...], "overrides": {...} }` |
+| `GET /api/v1/connections/{id}/discovered/counts` | `{ "new", "ignored", "imported" }`: how far an import is |
+| `POST /api/v1/connections/{id}/discovered/import` | `{ "nativeIds": [...], "overrides": {...} }` → `{ "imported", "leftOut": { "refused", "dependent", "first": [{ "nativeId", "name", "reason" }] } \| null }` |
 | `POST /api/v1/connections/{id}/discovered/ignore` | `{ "nativeIds": [...], "ignored": true }` |
 
 Every write a user asks for needs `config.registry.edit` for the places it touches, checked by `IRegistryWriteAuthorizer` (implemented by RGT, rule in RGT §6.2): the batch and the direct

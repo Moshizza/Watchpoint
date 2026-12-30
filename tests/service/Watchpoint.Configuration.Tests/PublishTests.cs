@@ -1,10 +1,13 @@
+using System.Text.Json;
 using Shouldly;
 using Watchpoint.Configuration.Adapters;
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.Configuration.Internal.Storage;
 using Watchpoint.Configuration.Internal.Versions;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Testing;
+using Watchpoint.Registry.Contracts;
 using Xunit;
 using static Watchpoint.Configuration.Tests.ConfigHarness;
 using static Watchpoint.Configuration.Tests.PublishHarness;
@@ -181,6 +184,43 @@ public sealed class PublishTests : IDisposable
             new PublishedChange(LocationType, Id(1), EntryOperation.Update, 2),
             new PublishedChange(LocationType, Id(2), EntryOperation.Create, 1),
         ], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task CFG_U_161_A_stored_draft_above_the_limit_is_refused_and_stays_open()
+    {
+        var draft = await _h.DraftAsync([.. Enumerable.Range(1, 4).Select(i => (LocationType, (long)i, EntryOperation.Create, (string?)LocationJson($"L{i}"), (long?)null))]);
+        using var smaller = new PublishHarness(new ConfigurationSettings { MaxDraftEntries = 3 });
+        await smaller.Config.Repository.AddAsync(draft, hidden: false, Ct);
+
+        (await smaller.PublishAsync(draft)).ShouldFailWith("config.publish.invalid");
+
+        var after = await smaller.ReloadAsync(draft);
+        after.Status.ShouldBe(DraftStatus.Open);
+        after.Problems.Single(p => p.Object is null).ShouldSatisfyAllConditions(p => p.Code.ShouldBe("config.draft.too_large"), p => p.Args["max"].ShouldBe(3));
+        smaller.Calls.ShouldBeEmpty();
+
+        // Taking one out makes it publishable: nothing of the work is lost.
+        after = (await smaller.Config.Drafts.RemoveEntryAsync(draft.Id, Alice, after.Version, after.Entries[0].EntryId, Ct)).ShouldBeSuccess();
+        (await smaller.PublishAsync(after)).ShouldBeSuccess();
+    }
+
+    [Fact]
+    public async Task CFG_U_162_The_record_of_the_largest_publish_fits_the_log()
+    {
+        const int count = RegistryChangeBatch.MaxChanges;
+        var draft = await _h.DraftAsync((LocationType, 1, EntryOperation.Create, LocationJson("L1"), null));
+        draft = (await _h.Config.Drafts.AddEntriesAsync(draft.Id, Alice, draft.Version,
+            [.. Enumerable.Range(2, count - 1).Select(i => new EntryRequest(Location(i), EntryOperation.Create, null, Doc(LocationJson($"L{i}"))))], validate: false, Ct)).ShouldBeSuccess();
+
+        (await _h.PublishAsync(draft)).ShouldBeSuccess();
+
+        var body = _h.Sink.Records.ShouldHaveSingleItem().Body;
+        body.ChangeCount.ShouldBe(count, "whoever reads it sees that the list is not all of it");
+        body.Changes.Count.ShouldBe(ConfigPublishedBody.MaxChanges);
+        var longest = _h.Config.Types.All.MaxBy(t => t.Type.Length)!.Type;
+        var largest = body with { Changes = [.. body.Changes.Select(c => c with { Type = longest, Operation = EntryOperation.Update, NewVersion = long.MaxValue })] };
+        JsonSerializer.SerializeToUtf8Bytes(largest, ConfigJsonContext.Default.ConfigPublishedBody).Length.ShouldBeLessThan(1_000_000);
     }
 
     [Fact]

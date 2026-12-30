@@ -189,6 +189,19 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_115_The_event_log_servers_have_no_leader()
+    {
+        var self = new HealthNode(Guid.CreateVersion7(), "a", []);
+        async Task<HealthItem?> Of(LogLeaderSample? sample) =>
+            (await RunAsync(new LogLeaderCollector(self, new FakeCluster(null) { LogLeader = sample }))).GetValueOrDefault($"log.leader.{self.Id:N}");
+        (await RunAsync(new LogLeaderCollector(self, null))).ShouldBeEmpty();
+        (await Of(null)).ShouldBeNull("a node on its own");
+        (await Of(new LogLeaderSample(null)))!.Status.ShouldBe(HealthStatus.Ok);
+        var missing = (await Of(new LogLeaderSample(At(0))))!;
+        (missing.Status, missing.Message!.Key, missing.Message.Args["since"]).ShouldBe((HealthStatus.Error, "health.messages.eventLogNoLeader", At(0)));
+    }
+
+    [Fact]
     public async Task HLT_U_114_One_node_alone_has_the_event_log()
     {
         var only = (await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(1, []) { OnlyLog = "node-1" }))))["cluster.witness"];
@@ -279,6 +292,8 @@ public sealed class CollectorTests
         public bool IsDrainedAlone { get; init; }
 
         public FirstNodeSample? FirstNode { get; init; }
+
+        public LogLeaderSample? LogLeader { get; init; }
 
         public ValueTask<ClusterSample?> SampleAsync(CancellationToken ct) => ValueTask.FromResult(sample);
     }

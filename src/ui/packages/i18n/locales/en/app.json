@@ -3862,7 +3862,9 @@
         "setLocation": "Set the location",
         "setTags": "Set the tags",
         "import": "{count, plural, =0 {Import} one {Import # device} other {Import # devices}}",
-        "imported": "{count} of {requested} devices imported.",
+        "imported": "{count, number} of {requested, number} devices imported.",
+        "importing": "Importing: {done, number} of {total, number} devices",
+        "goOn": "What is in stays. Import again to go on with the others.",
         "notImported": "{count, plural, one {Not imported: {names}} other {# not imported: {names}}}",
         "needsRegistry": "Importing needs the permission to edit devices.",
         "needsApproval": "Devices need approval here: import them with a draft.",
@@ -5173,7 +5175,8 @@
       "notificationsRosters": "Fallback of the on-call rosters",
       "notificationsQuotas": "Sending quotas",
       "notificationsModem": "SMS modem",
-      "eventLogWriting": "Writing of the event log on {node}"
+      "eventLogWriting": "Writing of the event log on {node}",
+      "eventLogLeader": "Leader of the event log, as {node} sees it"
     },
     "messages": {
       "auditChainBroken": "The audit chain is broken: records may have been altered.",
@@ -5259,7 +5262,8 @@
       "eventLogForeignServer": "The event log server answers, but takes no records since {since} ({streams}). {count, plural, =0 {No report of a device was lost so far.} one {# report of a device was not recorded.} other {# reports of devices were not recorded.}} After a full disk it writes again only when it is restarted: free disk space there and restart it. Watchpoint does not restart a server that is not its own.",
       "eventLogNotRecorded": "{count, plural, one {# report of a device was} other {# reports of devices were}} not recorded between {from} and {to}. The journal gets an entry about it.",
       "eventLogNoMargin": "The disk space kept for the event log on a full disk is used up or cannot be made: when the disk is full, nothing is recorded. Free disk space.",
-      "eventLogNotTaken": "The event log takes no records since {since} ({streams}), although the disk of this node is in order: too few of its servers run, or they do not answer. {count, plural, =0 {No report of a device was lost so far.} one {# report of a device was not recorded.} other {# reports of devices were not recorded.}} See the items of the event log and of the cluster."
+      "eventLogNotTaken": "The event log takes no records since {since} ({streams}), although the disk of this node is in order: too few of its servers run, or they do not answer. {count, plural, =0 {No report of a device was lost so far.} one {# report of a device was not recorded.} other {# reports of devices were not recorded.}} See the items of the event log and of the cluster.",
+      "eventLogNoLeader": "The event log servers have no leader since {since}: too few of them answer. What runs goes on, but nothing that has to start anew does: commands may be refused, records of devices and automations may wait. This node must not be restarted meanwhile. Bring the other event log server back."
     },
     "recommendations": {
       "pipeline": {

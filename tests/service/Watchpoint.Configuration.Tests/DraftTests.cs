@@ -5,6 +5,7 @@ using Watchpoint.Configuration.Internal.Validation;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Testing;
+using Watchpoint.Registry.Contracts;
 using Watchpoint.Secrets.Contracts;
 using Xunit;
 using static Watchpoint.Configuration.Tests.ConfigHarness;
@@ -116,6 +117,14 @@ public sealed class DraftTests
         // Changing an entry that is already there is not adding one.
         (await h.Drafts.SetEntryAsync(draft.Id, Alice, draft.Version, new EntryRequest(Ref(Location, 10), EntryOperation.Create, null, Doc(LocationJson("Changed"))), _ct)).ShouldBeSuccess();
         (await h.Drafts.GetAsync(draft.Id, Alice, _ct)).ShouldBeSuccess().Entries.Count.ShouldBe(3);
+    }
+
+    [Fact]
+    public void CFG_U_160_A_draft_never_holds_more_than_a_publish_takes()
+    {
+        new ConfigurationSettings().MaxDraftEntries.ShouldBe(RegistryChangeBatch.MaxChanges);
+        new ConfigurationSettings { MaxDraftEntries = RegistryChangeBatch.MaxChanges + 1 }.MaxDraftEntries.ShouldBe(RegistryChangeBatch.MaxChanges);
+        new ConfigurationSettings { MaxDraftEntries = 500 }.MaxDraftEntries.ShouldBe(500);
     }
 
     [Fact]

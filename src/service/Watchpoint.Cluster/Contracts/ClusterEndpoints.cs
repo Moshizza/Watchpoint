@@ -70,7 +70,7 @@ public static class ClusterEndpoints
         var services = context.RequestServices;
         if (services.GetService<IClusterMembership>() is not { } membership || services.GetService<ILeaseManager>() is not { } leases)
         {
-            return ApiResults.Ok(new ClusterDto(false, null, true, null, [], new LeaseSummaryDto(0, []), [], []));
+            return ApiResults.Ok(new ClusterDto(false, null, true, null, [], new LeaseSummaryDto(0, []), [], [], null));
         }
 
         var drains = services.GetService<PlacementOrders>()?.Drains ?? [];
@@ -87,10 +87,11 @@ public static class ClusterEndpoints
             .OrderBy(n => n.Node)
             .ToList();
         var self = membership.Members.FirstOrDefault(m => m.Id == membership.Self);
+        var noLeader = services.GetService<IEventLogLeader>()?.MissingSince;
         return ApiResults.Ok(new ClusterDto(
-            true, membership.Self.Value, membership.HasQuorum, (membership.HasQuorum ? self?.State : NodeState.Isolated)?.ToString().ToLowerInvariant(),
+            true, membership.Self.Value, membership.HasQuorum && noLeader is null, (membership.HasQuorum ? self?.State : NodeState.Isolated)?.ToString().ToLowerInvariant(),
             members, new LeaseSummaryDto(all.Count, byNode), [.. (services.GetService<PeerDirectory>()?.Removed ?? []).Select(RemovedNodeDto.Of)],
-            services.GetService<IPlacementStatus>()?.Pins ?? []));
+            services.GetService<IPlacementStatus>()?.Pins ?? [], noLeader));
     }
 
     internal static async Task<IResult> CreateJoinTokenAsync(HttpContext http, JoinTokenBody? body)
@@ -229,15 +230,19 @@ public sealed record MoveConnectionBody(Guid ToNode, bool Pin = false);
 /// <summary>The cluster overview.</summary>
 /// <param name="Enabled">Whether the cluster module runs (otherwise a single node owns everything).</param>
 /// <param name="Self">This node.</param>
-/// <param name="HasQuorum">Whether this node can write to the cluster KV.</param>
+/// <param name="HasQuorum">Whether this node can write to the cluster KV and the event log servers have a leader.</param>
 /// <param name="State">This node's state (<c>isolated</c> without quorum).</param>
 /// <param name="Members">The members.</param>
 /// <param name="Leases">The leases per owner.</param>
 /// <param name="Removed">The nodes that were removed.</param>
 /// <param name="Pins">The connections that somebody pinned to a node.</param>
+/// <param name="NoLogLeaderSince">
+/// Since when the event log servers have no leader; null while they have one. This node goes on with the work it has, but work that has to start anew does not:
+/// commands and records may be refused although the state is <c>active</c>.
+/// </param>
 public sealed record ClusterDto(
     bool Enabled, Guid? Self, bool HasQuorum, string? State, IReadOnlyList<MemberDto> Members, LeaseSummaryDto Leases, IReadOnlyList<RemovedNodeDto> Removed,
-    IReadOnlyList<PinStatus> Pins);
+    IReadOnlyList<PinStatus> Pins, DateTimeOffset? NoLogLeaderSince);
 
 /// <summary>A node that was removed; it still knows the secrets of the site.</summary>
 /// <param name="Id">The node id.</param>
