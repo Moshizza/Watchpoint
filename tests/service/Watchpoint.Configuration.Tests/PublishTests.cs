@@ -87,26 +87,28 @@ public sealed class PublishTests : IDisposable
     }
 
     [Fact]
-    public async Task CFG_U_034_A_failure_in_PrepareApply_rolls_back_every_module()
+    public async Task CFG_U_034_A_failure_in_PrepareApply_rolls_back_every_module_and_opens_the_draft_again()
     {
         var draft = await _h.DraftAsync(
             (LocationType, 1, EntryOperation.Create, LocationJson("Lobby"), null),
             (Calendar, 2, EntryOperation.Create, """{"key":"office-hours","name":{"default":"Office hours"}}""", null));
         _h.Appliers["Scheduling"].RefuseWith = "scheduling.calendar.invalid";
 
-        var error = (await _h.PublishAsync(draft)).ShouldFailWith(ConfigurationErrors.PublishFailed);
+        (await _h.PublishAsync(draft)).ShouldFailWith("scheduling.calendar.invalid");
 
-        error.Args["reason"].ShouldBe("scheduling.calendar.invalid");
         _h.Store.Commits.ShouldBe(0);
         _h.Store.Rollbacks.ShouldBe(1);
         _h.Store.Versions.ShouldBeEmpty();
         _h.Appliers["Registry"].Aborted.ShouldBe(1, "the module that prepared forgets its entries");
         _h.Appliers.Values.ShouldAllBe(a => a.Completed == 0);
         _h.Source.Documents.ShouldBeEmpty("nothing applied");
-        var failed = await _h.ReloadAsync(draft);
-        failed.Status.ShouldBe(DraftStatus.Failed);
-        failed.Problems.ShouldHaveSingleItem().Code.ShouldBe(ConfigurationErrors.PublishFailed);
-        _h.Logs.WithEventId(1303).ShouldHaveSingleItem();
+        var open = await _h.ReloadAsync(draft);
+        open.Status.ShouldBe(DraftStatus.Open);
+        open.Entries.Count.ShouldBe(2);
+        open.Problems.ShouldHaveSingleItem().Code.ShouldBe("scheduling.calendar.invalid");
+        _h.Logs.WithEventId(1302).ShouldHaveSingleItem();
+
+        (await _h.PublishAsync(open)).ShouldBeSuccess();
     }
 
     [Fact]
@@ -584,7 +586,7 @@ public sealed class PublishTests : IDisposable
         // A refused publish is not audited.
         var refused = await _h.DraftAsync((LocationType, 4, EntryOperation.Create, LocationJson("X"), null));
         _h.Appliers["Registry"].RefuseWith = "registry.invariant";
-        (await _h.PublishAsync(refused)).ShouldFailWith(ConfigurationErrors.PublishFailed);
+        (await _h.PublishAsync(refused)).ShouldFailWith("registry.invariant");
         _h.Audit.Records.Count.ShouldBe(2);
         _h.Audit.Steps.ShouldBeEmpty();
     }
@@ -703,7 +705,8 @@ public sealed class PublishTests : IDisposable
 
         (await _h.PublishAsync(draft)).ShouldFailWith("storage.unavailable");
         _h.Calls.ShouldBeEmpty();
-        (await _h.ReloadAsync(draft)).Status.ShouldBe(DraftStatus.Open);
+        var open = await _h.ReloadAsync(draft);
+        (open.Status, open.Problems.Single().Code).ShouldBe((DraftStatus.Open, "storage.unavailable"));
 
         _h.Revisions.Unread = null;
         (await _h.PublishAsync(await _h.ReloadAsync(draft))).ShouldBeSuccess();
@@ -714,7 +717,7 @@ public sealed class PublishTests : IDisposable
     {
         var draft = await _h.DraftAsync((LocationType, 1, EntryOperation.Create, LocationJson("Lobby"), null));
         _h.Appliers["Registry"].RefuseWith = "registry.refused";
-        (await _h.PublishAsync(draft)).ShouldFailWith(ConfigurationErrors.PublishFailed);
+        (await _h.PublishAsync(draft)).ShouldFailWith("registry.refused");
         _h.Revisions.CaughtUp.ShouldBe(1);
 
         // Refused for what this node did not know yet.

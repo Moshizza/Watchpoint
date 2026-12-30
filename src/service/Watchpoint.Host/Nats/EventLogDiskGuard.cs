@@ -37,11 +37,23 @@ public sealed partial class EventLogDiskGuard(IEventLogDisk disk, TimeProvider t
     private bool _saidNoMargin;
     private int _blindRestarts;
 
+    /// <summary>When the server wrote again after a full disk, in ticks.</summary>
+    private long _wroteAgain;
+
     /// <summary>Gets why the log does not write; <see langword="null"/>: it writes.</summary>
     public EventLogDiskProblem? Problem => _problem;
 
     /// <summary>Gets a value indicating whether the margin is missing: the next full disk stops the log.</summary>
     public bool MarginMissing => disk.NotMeasured is not null || (disk.MarginBytes > 0 && !disk.HasMargin);
+
+    /// <summary>
+    /// Whether the full disk is why a stream refuses records since <paramref name="since"/>, also when <see cref="Problem"/> says nothing: the guard looks only
+    /// every few seconds, and a server that writes again on the room of the margin has not taken a record of that stream yet.
+    /// </summary>
+    /// <param name="since">When the stream refused the first record.</param>
+    /// <returns>Whether it is the full disk.</returns>
+    public bool IsFullSince(DateTimeOffset since) =>
+        disk.FreeBytes < Needed || (disk.MarginBytes > 0 && !disk.HasMargin && since.UtcTicks <= Interlocked.Read(ref _wroteAgain));
 
     /// <summary>Gets the bytes that are free; <see langword="null"/>: nobody knows.</summary>
     public long? FreeBytes => disk.FreeBytes is < long.MaxValue and var free ? free : null;
@@ -163,6 +175,11 @@ public sealed partial class EventLogDiskGuard(IEventLogDisk disk, TimeProvider t
     {
         if (_problem is { } before)
         {
+            if (before.Full)
+            {
+                Interlocked.Exchange(ref _wroteAgain, now.UtcTicks);
+            }
+
             _problem = null;
             _blindRestarts = 0;
             LogWrites(logger, now - before.Since);
