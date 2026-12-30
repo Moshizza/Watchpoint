@@ -20,6 +20,7 @@ using Watchpoint.Integrations.Testing;
 using Watchpoint.IntegrationTests.Host;
 using Watchpoint.Secrets.Contracts;
 using Watchpoint.Secrets.Internal;
+using Watchpoint.Testing;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
 using Watchpoint.Testing.Net;
@@ -181,16 +182,18 @@ public sealed class JoinHostTests(PostgresContainerFixture postgres)
             await ReadyAsync(second);
             using var atSecond = await SignInAsync(second);
             third = await JoinedAsync(c, "node-c");
-            await Eventually.UntilAsync(async () => await SizeAsync(b) == 2, TimeSpan.FromSeconds(60), "the second has its part", ct: Ct);
+            await HasItsPartAsync(b);
             await third.DisposeAsync();
             third = null;
             await OpensAsync(atSecond, "door-0002");
 
             // CLU-I-040. Two that need each other, and one is away: the first says that it has no leader, but is not isolated, and all is well as soon as the other is back.
+            // Had the third been counted before it was killed, the first is one of three, and then it may be isolated (CLU §4).
+            var ofThree = await SizeAsync(b) == 3;
             await second.DisposeAsync();
             second = null;
             var item = "log.leader." + one.ToString("N");
-            await Eventually.UntilAsync(async () => await LeaderAsync(atFirst) is (false, "active", { }), TimeSpan.FromSeconds(90), "it says so", _seldom, Ct);
+            await Eventually.UntilAsync(async () => await LeaderAsync(atFirst) is (false, var state, { }) && (state == "active" || (ofThree && state == "isolated")), TimeSpan.FromSeconds(90), "it says so", _seldom, Ct);
             await Eventually.UntilAsync(async () => await HealthMessageAsync(atFirst, item) == "health.messages.eventLogNoLeader", TimeSpan.FromSeconds(60), "health too", _seldom, Ct);
             second = HostProcess.StartAsIs(b);
             await ReadyAsync(second);
@@ -409,6 +412,30 @@ public sealed class JoinHostTests(PostgresContainerFixture postgres)
             }
 
             records.Add(message.ToJsonString());
+        }
+    }
+
+    /// <summary>Waits until the server of a node has its part of the event log, beside that of another server.</summary>
+    private static async Task HasItsPartAsync(string data)
+    {
+        // The third is counted as well a few seconds after the second, so exactly two are easily missed.
+        List<int> seen = [];
+        try
+        {
+            await Eventually.UntilAsync(async () =>
+            {
+                var size = await SizeAsync(data);
+                if (seen.Count == 0 || seen[^1] != size)
+                {
+                    seen.Add(size);
+                }
+
+                return size >= 2;
+            }, TimeSpan.FromSeconds(60), "the second has its part", ct: Ct);
+        }
+        catch (TestAssertionException ex)
+        {
+            throw new TestAssertionException($"{ex.Message} Servers in the cluster of the event log, one after the other (0: no answer): {string.Join(", ", seen)}.", ex);
         }
     }
 
