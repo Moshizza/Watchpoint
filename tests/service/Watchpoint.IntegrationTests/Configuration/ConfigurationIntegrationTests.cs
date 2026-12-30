@@ -368,7 +368,8 @@ public sealed class ConfigurationIntegrationTests(PostgresContainerFixture postg
         var servers = node.Registry.GetServersOfConnection(id).Select(s => s.Id).ToList();
         var devices = node.Registry.QueryDevices(new DeviceQuery(Servers: servers), new PageRequest(PageRequest.MaxLimit)).Items;
         devices.ShouldNotBeEmpty();
-        (await node.ScalarAsync<long>("SELECT count(*) FROM wp_registry.discovered_items", Ct)).ShouldBeGreaterThan(0);
+        (await node.ScalarAsync<string>("INSERT INTO wp_registry.discovered_items (connection_id, native_id, kind, server_native_id, type_id, type_version, vendor_name, vendor_attributes, status, first_seen, last_seen)"
+            + " VALUES (@id, 'new', 'device', 'srv', 'ac.door', '1.0.0', 'New door', '{}', 'new', now(), now()) RETURNING native_id", Ct, ("id", id.Value))).ShouldBe("new");
 
         // The rule names one of the devices: the page of the connection says so before.
         var rule = ForcedRule("it.cfg.uses") with { Scope = new RuleScope { Devices = [devices.First(d => d.Type.Id.Value == "ac.door").Id] } };
@@ -391,6 +392,11 @@ public sealed class ConfigurationIntegrationTests(PostgresContainerFixture postg
 
         // With them, and without the rule: one version takes it all away.
         draft = await DeleteAsync(draft, AlarmDocuments.RuleType, rule.Id.Value, 1);
+        foreach (var link in devices.SelectMany(d => node.Registry.GetLinks(d.Id)).DistinctBy(l => l.Id))
+        {
+            draft = await DeleteAsync(draft, "registry.link", link.Id.Value, link.Version);
+        }
+
         foreach (var device in devices)
         {
             draft = await DeleteAsync(draft, "registry.device", device.Id.Value, node.Registry.GetDevice(device.Id).Value.Version);

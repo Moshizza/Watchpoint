@@ -93,6 +93,10 @@ public sealed class ConnectionIntegrationTests(PostgresContainerFixture postgres
             await Eventually.UntilAsync(() => node.Connections.GetStatus(id).Inventory is null && Devices(node, servers) > 0, _wait, "devices imported", ct: Ct);
             var devices = Devices(node, servers);
 
+            // One discovered device of this connection, and one of another.
+            await ExecuteAsync(node, "INSERT INTO wp_registry.discovered_items (connection_id, native_id, kind, server_native_id, type_id, type_version, vendor_name, vendor_attributes, status, first_seen, last_seen)"
+                + $" SELECT c, 'new', 'device', 'srv', 'ac.door', '1.0.0', 'New door', '{{}}', 'new', now(), now() FROM unnest(ARRAY['{id.Value}', '{Guid.CreateVersion7()}']::uuid[]) c");
+
             // The last write of the deletion fails, after those of the registry.
             await ExecuteAsync(node, "CREATE FUNCTION public.refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused by the test'; END $$");
             await ExecuteAsync(node, "CREATE TRIGGER refuse BEFORE DELETE ON wp_integrations.connections FOR EACH ROW EXECUTE FUNCTION public.refuse()");
@@ -100,14 +104,17 @@ public sealed class ConnectionIntegrationTests(PostgresContainerFixture postgres
 
             Devices(node, servers).ShouldBe(devices);
             (await CountAsync(node, "SELECT count(*) FROM wp_registry.devices")).ShouldBe(devices);
+            (await CountAsync(node, "SELECT count(*) FROM wp_registry.discovered_items")).ShouldBe(2);
             await Eventually.UntilAsync(() => node.Connections.GetStatus(id).State == ConnectionState.Connected, _wait, "it runs again", ct: Ct);
 
             // The same deletion again; a registry that went back to what it was takes other writes.
             await ExecuteAsync(node, "DROP TRIGGER refuse ON wp_integrations.connections");
             (await http.DeleteAsync($"api/v1/connections/{id.Value:D}?deleteDevices=true", Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
             Devices(node, servers).ShouldBe(0);
-            (await CountAsync(node, "SELECT (SELECT count(*) FROM wp_registry.discovered_items) + (SELECT count(*) FROM wp_registry.devices) + (SELECT count(*) FROM wp_registry.servers) + (SELECT count(*) FROM wp_registry.device_links)"
+            (await CountAsync(node, "SELECT (SELECT count(*) FROM wp_registry.devices) + (SELECT count(*) FROM wp_registry.servers) + (SELECT count(*) FROM wp_registry.device_links)"
                 + " + (SELECT count(*) FROM wp_integrations.connections)")).ShouldBe(0);
+            (await CountAsync(node, $"SELECT count(*) FROM wp_registry.discovered_items WHERE connection_id = '{id.Value}'")).ShouldBe(0);
+            (await CountAsync(node, "SELECT count(*) FROM wp_registry.discovered_items")).ShouldBe(1, "that of the other connection stays");
             node.Registry.Revision.ShouldBe(await CountAsync(node, "SELECT value FROM wp_registry.revision"));
         });
     }

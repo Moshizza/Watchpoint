@@ -407,7 +407,7 @@ without the Hosting module — refused with `irt.host.unavailable`; no `hostMode
 - **Never devices without their connection** (#894). Without `deleteDevices` a connection that has servers is refused with `irt.connection.not_empty`
   (`servers`, `devices`): before the connector stops with what this node knows, and again in the transaction, where a server of another node counts too.
   A draft is refused the same way: when it is checked (CFG §5), and by `IConnectionTransactionalWriter.PrepareAsync` for the servers the publish leaves.
-  It deletes a connection only together with its servers and devices.
+  It deletes a connection only together with its servers, their devices and the links of these (each an entry of the draft).
 - Its discovered devices (`discovered_items`, REG §8) go in the same transaction, whichever way it is deleted.
 - While it runs, the connection answers with `deleting: true`, on the node that deletes it. Another node of a cluster does not know it until the connection is gone.
 - `GET /connections/{id}/deletion` says before how many servers and devices go and what names them: every object of the configuration with a hard or a
