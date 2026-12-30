@@ -619,6 +619,27 @@ public sealed class ConnectorContextTests
     }
 
     [Fact]
+    public async Task IRT_U_181_Reports_lost_before_the_sink_are_rejected_and_logged_once_an_hour()
+    {
+        await using var h = new ConnectionHarness();
+        await using var sink = Sink(h, out var counters);
+        counters.Losses.ShouldBeNull();
+
+        sink.CountLost(5);
+        await h.AdvanceAsync(TimeSpan.FromMinutes(1));
+        sink.CountLost(7);
+
+        counters.Rejected.ShouldBe(12);
+        counters.Losses.ShouldBe(new ConnectionLosses(12, h.Clock.GetUtcNow()));
+        h.Logs.WithEventId(1913).ShouldHaveSingleItem().Properties["Count"].ShouldBe(5L);
+
+        await h.AdvanceAsync(TimeSpan.FromHours(1));
+        sink.CountLost(1);
+        h.Logs.WithEventId(1913).Count().ShouldBe(2);
+        h.Logs.WithEventId(1913).Last().Properties["Count"].ShouldBe(8L, "with those not logged before");
+    }
+
+    [Fact]
     public async Task SNMP_U_017_Connections_sharing_a_UDP_key_share_one_socket_and_both_receive_every_datagram()
     {
         await using var h = new ConnectionHarness();
@@ -762,6 +783,7 @@ public sealed class ConnectorContextTests
 
         sink.Buffered.ShouldBe(4, "bounded by the sink's own capacity (SinkBuffer * 2), like the main buffer's overflow");
         counters.Rejected.ShouldBe(2, "the 2 oldest deferred reports, dropped to make room");
+        counters.Losses!.Count.ShouldBe(2);
 
         // The map rebuilds with every device imported: only the 4 kept deferred reports resolve.
         var server = h.Registry.AddServer(id, "root");

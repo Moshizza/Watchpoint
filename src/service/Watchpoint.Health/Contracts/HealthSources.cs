@@ -290,7 +290,10 @@ public enum IntegrationState
 /// <param name="Reason">The reason code of a non-connected state, or null.</param>
 /// <param name="Flooding">Whether the connection is being throttled for flooding.</param>
 /// <param name="Silent">Whether the connector reported nothing for longer than expected.</param>
-public sealed record ConnectionSample(Guid Id, string Name, IntegrationState State, DateTimeOffset Since, string? Reason, bool Flooding, bool Silent);
+/// <param name="LostReports">Reports lost since the node started because they came faster than it takes them.</param>
+/// <param name="LastLostAt">When the last one was lost, or null.</param>
+public sealed record ConnectionSample(Guid Id, string Name, IntegrationState State, DateTimeOffset Since, string? Reason, bool Flooding, bool Silent,
+    long LostReports = 0, DateTimeOffset? LastLostAt = null);
 
 /// <summary>An integration host's health.</summary>
 /// <param name="Id">The host id.</param>

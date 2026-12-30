@@ -29,9 +29,19 @@ internal sealed class ConnectionCounterSource
     private long _back;
     private long _backSinceLog;
     private long? _lastBackLog;
+    private readonly Lock _lostLock = new();
+    private ConnectionLosses? _losses;
+    private long _lostSinceLog;
+    private long? _lastLostLog;
 
     /// <summary>The shortest time between two logs of source times that went back.</summary>
     public static readonly TimeSpan BackLogInterval = TimeSpan.FromHours(1);
+
+    /// <summary>The shortest time between two logs of lost reports.</summary>
+    public static readonly TimeSpan LostLogInterval = TimeSpan.FromHours(1);
+
+    /// <summary>Gets the reports lost before the sink could take them, if any.</summary>
+    public ConnectionLosses? Losses => Volatile.Read(ref _losses);
 
     public long Accepted => Interlocked.Read(ref _accepted);
 
@@ -74,6 +84,26 @@ internal sealed class ConnectionCounterSource
             _lastBackLog = time.GetTimestamp();
             (var count, _backSinceLog) = (_backSinceLog, 0);
             return count;
+        }
+    }
+
+    /// <summary>Counts reports that were lost; they are rejected as well.</summary>
+    /// <returns>How many to log now: at most once in <see cref="LostLogInterval"/>, else 0.</returns>
+    public long CountLost(long count, TimeProvider time)
+    {
+        AddRejected(count);
+        lock (_lostLock)
+        {
+            Volatile.Write(ref _losses, new ConnectionLosses((_losses?.Count ?? 0) + count, time.GetUtcNow()));
+            _lostSinceLog += count;
+            if (_lastLostLog is { } last && time.GetElapsedTime(last) < LostLogInterval)
+            {
+                return 0;
+            }
+
+            _lastLostLog = time.GetTimestamp();
+            (var toLog, _lostSinceLog) = (_lostSinceLog, 0);
+            return toLog;
         }
     }
 
@@ -704,6 +734,15 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
         }
     }
 
+    /// <inheritdoc/>
+    public void CountLost(long count)
+    {
+        if (_counters.CountLost(count, _time) is > 0 and var lost)
+        {
+            IntegrationLog.ReportsLost(_logger, _connection.Value, lost);
+        }
+    }
+
     private Guid NewId() => _reportId ?? Guid.CreateVersion7(_time.GetUtcNow());
 
     private bool TryDevice(DeviceKey device, Action retry, out DeviceId id)
@@ -794,7 +833,7 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
             if (_held.Count >= _capacity)
             {
                 var dropped = RemoveHeld(_held.First!);
-                _counters.AddRejected(1);
+                CountLost(1);
                 dropped.Gone?.TrySetResult();
             }
         }

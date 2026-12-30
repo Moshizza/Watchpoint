@@ -171,6 +171,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             LastConnectedAt = LastConnected,
             Counters = Counters.Snapshot(),
             Inventory = Volatile.Read(ref _inventory),
+            Losses = Counters.Losses,
         };
 
     /// <summary>Gets the instance that accepts commands and inventory calls (state <c>Connected</c> or <c>Degraded</c>), if any.</summary>
