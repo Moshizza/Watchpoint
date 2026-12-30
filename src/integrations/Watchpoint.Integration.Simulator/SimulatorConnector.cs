@@ -229,19 +229,7 @@ public sealed partial class SimulatorConnector : ConnectorBase,
                 _cursor.ForgetMissed();
             }
 
-            List<(ulong, DeviceKey)> reported = [];
-            foreach (var ev in _embeddedTransport.Site.GetEventsAfter(_cursor.CatchUpAfter))
-            {
-                if (!_cursor.IsNew(ev.Seq))
-                {
-                    continue;
-                }
-
-                var key = _embeddedTransport.FindDeviceKey(ev.Device);
-                Context.Sink.ReportEvent(key, ev.Event, SimMapping.ToWpValueDict(ev.Payload), ev.At);
-                reported.Add((ev.Seq, key));
-            }
-
+            var reported = _embeddedTransport.CatchUp(_cursor.CatchUpAfter, _cursor.IsNew);
             if (reported.Count > 0)
             {
                 // Reported: their cursor is stored though the connector stops.
