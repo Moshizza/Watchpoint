@@ -263,11 +263,33 @@ internal sealed class CommandService(
         {
             // Asked for at the same moment, here or on another node.
             metrics.Request(path, "duplicate");
-            return done.HolderContent is { } first && first != content ? CommandErrors.KeyReused() : new CommandAccepted(holder, false, done.State, 1);
+            if (done.HolderContent is { } first && first != content)
+            {
+                return CommandErrors.KeyReused();
+            }
+
+            Accept(done.Known);
+            return new CommandAccepted(holder, false, done.State, 1);
         }
 
         metrics.Request(path, refusal is null ? "accepted" : "rejected");
-        return refusal is null ? new CommandAccepted(item.Id, false, done.State, 1) : refusal;
+        if (refusal is not null)
+        {
+            return refusal;
+        }
+
+        var command = item.Command!;
+        Accept(done.Known ?? command with { State = done.State, QueuedAt = done.State == CommandState.Queued ? command.RequestedAt : null });
+        return new CommandAccepted(item.Id, false, done.State, 1);
+    }
+
+    /// <summary>Whoever got the id can ask for the command, also when this node has not read its records yet (CMD §8.1).</summary>
+    private void Accept(Command? command)
+    {
+        if (command is not null)
+        {
+            directory.Accept(command, time.GetUtcNow());
+        }
     }
 
     /// <summary>Checks a request for one device; what its partition is asked for, and the refusal if there is one.</summary>

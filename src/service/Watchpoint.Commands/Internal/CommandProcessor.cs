@@ -14,6 +14,7 @@ namespace Watchpoint.Commands.Internal;
 internal sealed class CommandProcessor
 {
     private readonly PendingCommandStore[] _stores = new PendingCommandStore[Partitioning.PartitionCount];
+    private readonly Dictionary<CommandId, DateTimeOffset>[] _notRestored = [.. Enumerable.Range(0, Partitioning.PartitionCount).Select(_ => new Dictionary<CommandId, DateTimeOffset>())];
     private readonly CommandDirectory _directory;
     private readonly CommandRecordCodec _codec;
     private readonly CommandWaiters _waiters;
@@ -146,7 +147,10 @@ internal sealed class CommandProcessor
         GroupSink?.Prune(now - CommandsOptions.ReadCacheRetention);
     }
 
-    /// <summary>Replaces the commands of a partition by the ones of a snapshot (recovery, before the replay).</summary>
+    /// <summary>
+    /// Replaces the commands of a partition by the ones of a snapshot (recovery, before the replay). A command that is not in it stays readable
+    /// until <see cref="Settle"/>: the replay may still bring it.
+    /// </summary>
     public void Restore(int partition, IEnumerable<Command> commands, DateTimeOffset now)
     {
         var store = _stores[partition];
@@ -155,11 +159,7 @@ internal sealed class CommandProcessor
         {
             store.Remove(held.Id, now);
             Verifier.Remove(partition, held.Id, held.Target);
-            if (!restored.Exists(c => c.Id == held.Id))
-            {
-                // Finished on another node: what this one knew of it is outdated.
-                _directory.Forget(held.Id);
-            }
+            _notRestored[partition][held.Id] = now;
         }
 
         foreach (var command in restored)
@@ -188,6 +188,17 @@ internal sealed class CommandProcessor
         }
 
         store.TakeChanges();
+    }
+
+    /// <summary>The partition has all that the log holds: a command that neither the snapshot nor the replay brought back ended on another node.</summary>
+    public void Settle(int partition)
+    {
+        foreach (var (id, at) in _notRestored[partition].Where(n => _stores[partition].Find(n.Key) is null))
+        {
+            _directory.Leave(id, at);
+        }
+
+        _notRestored[partition].Clear();
     }
 
     /// <summary>

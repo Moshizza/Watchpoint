@@ -438,6 +438,9 @@ internal sealed partial class RemoteConnector(IsolatedConnectorSpec spec, IConne
     /// <summary>Gets the node sink's count of held reports (<see cref="IHeldReportSink.HeldTotal"/>); 0 for a sink that holds none.</summary>
     internal long HeldTotal => (_context?.Sink as IHeldReportSink)?.HeldTotal ?? 0;
 
+    /// <summary>The host dropped reports of this instance (<see cref="IHeldReportSink.CountLost"/>).</summary>
+    internal void OnReportsLost(long count) => (_context?.Sink as IHeldReportSink)?.CountLost(count);
+
     /// <summary>Whether reports of the target are still on their way to the event log (<see cref="IHeldReportSink.IsOnItsWay"/>).</summary>
     internal bool IsOnItsWay(string server, string? device) => _context?.Sink is IHeldReportSink sink && sink.IsOnItsWay(server, device);
 

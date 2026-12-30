@@ -2149,7 +2149,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One command with its lifecycle */
+        /**
+         * One command with its lifecycle
+         * @description 404 is no proof that nothing was sent: another node may have accepted the command and this one has not read it yet, or it finished before this node started (then it is in the history). To ask again, send the same clientCommandId.
+         */
         get: operations["Commands_Get"];
         put?: never;
         post?: never;

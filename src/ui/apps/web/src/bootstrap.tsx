@@ -1,7 +1,13 @@
 import { createApiWithAuth, type AuthProvider } from '@watchpoint/api-client';
-import { initI18n } from '@watchpoint/i18n';
+import { initI18n, textsLimitMs } from '@watchpoint/i18n';
 import { createSessionLive } from '@watchpoint/live';
-import { OperationApp, createLiveStatusFeed, createSessionEvents } from '@watchpoint/operation';
+import {
+  Connecting,
+  OperationApp,
+  connectingAfterMs,
+  createLiveStatusFeed,
+  createSessionEvents,
+} from '@watchpoint/operation';
 import { applyTheme } from '@watchpoint/ui';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -80,21 +86,33 @@ export async function startWebClient(root: HTMLElement, browser: Window & typeof
   askWhileDown(liveStatus, () => (stream.running() ? api.request('GET', '/api/v1/auth/me', {}) : Promise.resolve()));
   reloadForAnotherUser(auth, () => browser.location.reload());
 
+  applyTheme('dark');
+  const page = createRoot(root);
+  // The texts of the app itself are here at once. What follows asks the node, and waits for the other tabs of the browser
+  // (spec WEB §4): the page says so.
+  await initI18n({ culture });
+  const waiting = setTimeout(() => page.render(<Connecting />), connectingAfterMs);
   await initI18n({
     culture,
     // A refused or failed request must throw: an empty bundle would be kept for good.
     fetchTypesBundle: async (c) => {
-      const { data } = await api.GET('/api/v1/i18n/types/{culture}', { params: { path: { culture: c } } });
+      const { data } = await api.GET('/api/v1/i18n/types/{culture}', {
+        params: { path: { culture: c } },
+        signal: AbortSignal.timeout(textsLimitMs),
+      });
       if (data === undefined) {
         throw new Error(`No types bundle for ${c}`);
       }
       return data;
     },
   });
-  applyTheme('dark');
-  await auth.refresh().catch(() => false);
+  // Reading the texts of the packages went on with the session, if there is one: to renew it again would only keep the other tabs waiting.
+  if (auth.session === undefined) {
+    await auth.refresh().catch(() => false);
+  }
 
-  createRoot(root).render(
+  clearTimeout(waiting);
+  page.render(
     <StrictMode>
       <OperationApp
         platform={platform}

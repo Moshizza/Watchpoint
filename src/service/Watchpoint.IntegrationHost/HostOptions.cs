@@ -43,8 +43,14 @@ internal sealed record HostOptions
     /// <summary>Items per observation batch until the node's Welcome says otherwise.</summary>
     public int MaxBatchItems { get; init; } = 500;
 
-    /// <summary>Observations buffered while the node has not acknowledged them; beyond, the oldest are dropped.</summary>
+    /// <summary>Reports waiting for the node from which on only the newest value of a property waits (isolated hosts, IHO §5.3).</summary>
     public int MaxBufferedObservations { get; init; } = 100_000;
+
+    /// <summary>
+    /// About how much memory the waiting reports may take before some are dropped (isolated hosts, IHO §5.3): a third of what the
+    /// process may use, at most 512 MB.
+    /// </summary>
+    public long MaxBufferedBytes { get; init; } = Math.Min(512L * 1024 * 1024, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 3);
 
     /// <summary>Log events per second per connector instance.</summary>
     public int LogEventsPerSecond { get; init; } = 200;

@@ -169,7 +169,7 @@ public sealed class HostLinkTests
     }
 
     [Fact]
-    public void IHO_U_006_Buffer_is_capped_by_dropping_the_oldest()
+    public void IHO_U_006_A_full_buffer_keeps_the_newest_value_of_a_property_in_place()
     {
         List<ObservationBatch> sent = [];
         var batcher = new ObservationBatcher(m => sent.Add(m.Observations), maxBatchItems: 10, maxBuffered: 3);
@@ -178,9 +178,9 @@ public sealed class HostLinkTests
             batcher.Enqueue(Item("a", i));
         }
 
-        batcher.Dropped.ShouldBe(2);
+        batcher.Dropped.ShouldBe(0);
         batcher.OnAck(Ack(1, "a", accepted: 1));
-        sent[1].Items.Select(o => o.Property.Value.IntValue).ShouldBe([3, 4, 5]);
+        sent[1].Items.Select(o => o.Property.Value.IntValue).ShouldBe([1, 2, 5]);
     }
 
     [Fact]
