@@ -121,7 +121,7 @@ public sealed class ConnectionDeletionTests
     public async Task IRT_U_164_A_deletion_whose_answer_gets_lost_is_done()
     {
         var repository = new InMemoryConnectionRepository();
-        await using var h = new ConnectionHarness { Repository = repository, Database = new LostAnswer(repository) };
+        await using var h = new ConnectionHarness { Repository = repository, Database = new TestDatabase(repository) { LosesAnswers = true } };
         var id = await h.StartedAsync();
         h.Registry.AddServer(id, "root");
 
@@ -135,7 +135,8 @@ public sealed class ConnectionDeletionTests
     [Fact]
     public async Task IRT_U_165_A_publish_that_holds_the_registry_gives_way_to_a_deletion()
     {
-        await using var h = new ConnectionHarness();
+        var repository = new InMemoryConnectionRepository();
+        await using var h = new ConnectionHarness { Repository = repository, Database = new TestDatabase(repository) };
         var id = await h.StartedAsync();
         h.Registry.AddServer(id, "root");
         using var registry = new SemaphoreSlim(0);
@@ -154,14 +155,22 @@ public sealed class ConnectionDeletionTests
 
         var refused = await publishing;
         refused.IsSuccess.ShouldBeFalse();
-        refused.Error.Kind.ShouldBe(ErrorKind.Conflict);
+        refused.Error.Code.ShouldBe(RegistryErrors.WriteBusy().Code);
+        refused.Error.Kind.ShouldBe(ErrorKind.Conflict, "the draft is open again");
         registry.Release();
         (await deleting).IsSuccess.ShouldBeTrue();
     }
 
-    /// <summary>A database that deletes and whose answer never arrives.</summary>
-    private sealed class LostAnswer(InMemoryConnectionRepository inner) : IConnectionRepository
+    /// <summary>A database that also takes publishes, and whose answer to a deletion can get lost.</summary>
+    private sealed class TestDatabase(InMemoryConnectionRepository inner) : IConnectionRepository, IConnectionTransactionalRepository
     {
+        public bool LosesAnswers { get; init; }
+
+        public Task<Connection?> UpdateAsync(Connection connection, long expectedVersion, DbConnection db, DbTransaction transaction, CancellationToken ct) =>
+            throw new NotSupportedException();
+
+        public Task<bool> DeleteAsync(ConnectionId id, long expectedVersion, DbConnection db, DbTransaction transaction, CancellationToken ct) => throw new NotSupportedException();
+
         public Task<IReadOnlyList<Connection>> ListAsync(CancellationToken ct) => inner.ListAsync(ct);
 
         public Task<IReadOnlyDictionary<ConnectionId, long>> ListVersionsAsync(CancellationToken ct) => inner.ListVersionsAsync(ct);
@@ -174,8 +183,8 @@ public sealed class ConnectionDeletionTests
 
         public async Task<Result> DeleteAsync(ConnectionId id, Func<DbConnection, DbTransaction, CancellationToken, Task<Result>>? first, CancellationToken ct)
         {
-            (await inner.DeleteAsync(id, first, ct)).IsSuccess.ShouldBeTrue();
-            throw new IOException("The connection was reset.");
+            var deleted = await inner.DeleteAsync(id, first, ct);
+            return LosesAnswers ? throw new IOException("The connection was reset.") : deleted;
         }
 
         public Task AppendEventAsync(ConnectionEvent connectionEvent, CancellationToken ct) => inner.AppendEventAsync(connectionEvent, ct);
