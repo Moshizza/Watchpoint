@@ -251,22 +251,24 @@ public sealed class BundledNatsTests : IDisposable
     }
 
     [Theory]
-    [InlineData("a:log1 b", "b", false, "two nodes: only the first has it")]
-    [InlineData("a:log1 b a-helper", "b", false, "a server that helps another to start is no third one")]
-    [InlineData("a:log1 b c", "b", true, "three")]
-    [InlineData("a:log1 b c", "c", false, "one after the other")]
-    [InlineData("a:log1 b:log2 c", "c", false, "the first does not know the second yet")]
-    [InlineData("a:log2 b:log2 c", "c", true, "now it does")]
-    [InlineData("a:log2 witness:log2 b", "b", true, "a witness counts, and is no known node")]
-    [InlineData("a:log3 b:log3 d", "d", true, "one of three is gone for good, and a new node comes")]
-    [InlineData("a:none c d", "c", false, "no leader: two new ones could agree without the one that has the log")]
-    [InlineData("b c d", "b", false, "nobody who has the log answers")]
-    [InlineData("", "b", false, "nobody answers")]
-    public void CLU_U_122_A_server_takes_its_part_of_the_log_when_three_are_there_one_after_the_other(string answering, string own, bool expected, string why)
+    [InlineData("a b", "a:log1 b", "b", false, "two nodes: only the first has it")]
+    [InlineData("a b", "a:log1 b a-helper", "b", false, "a server that helps another to start is no third one")]
+    [InlineData("a b c", "a:log1 b c", "b", true, "three")]
+    [InlineData("a b c", "a:log1 b c", "c", false, "one after the other")]
+    [InlineData("a b c d", "a:log1 c d", "c", false, "b does not answer: it may be the one that is just restarted with its part")]
+    [InlineData("a c d", "a:log1 c d", "c", true, "b is removed")]
+    [InlineData("a b c", "a:log1 b:log2 c", "c", false, "the first does not know the second yet")]
+    [InlineData("a b c", "a:log2 b:log2 c", "c", true, "now it does")]
+    [InlineData("a b", "a:log2 witness:log2 b", "b", true, "a witness counts, and is no known node")]
+    [InlineData("a b c d", "a:log3 b:log3 d", "d", true, "one of three is gone for good, and a new node comes")]
+    [InlineData("a c d", "a:none c d", "c", false, "no leader: two new ones could agree without the one that has the log")]
+    [InlineData("a b c d", "b c d", "b", false, "nobody who has the log answers")]
+    [InlineData("a b", "", "b", false, "nobody answers")]
+    public void CLU_U_122_A_server_takes_its_part_of_the_log_when_three_are_there_one_after_the_other(string known, string answering, string own, bool expected, string why)
     {
         var servers = answering.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(s => s.Split(':')).Select(s => s.Length == 1 ? new LogServer(s[0], false)
             : s[1] == "none" ? new LogServer(s[0], true, 3) : new LogServer(s[0], true, s[1][^1] - '0', HasLeader: true)).ToList();
-        NatsPeers.IsTurn(servers, new HashSet<string> { "a", "b", "c", "d" }, own).ShouldBe(expected, why);
+        NatsPeers.IsTurn(servers, known.Split(' ').ToHashSet(), own).ShouldBe(expected, why);
     }
 
     [Fact]

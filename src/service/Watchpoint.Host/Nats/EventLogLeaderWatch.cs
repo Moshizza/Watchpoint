@@ -13,7 +13,7 @@ public sealed partial class EventLogLeaderWatch(NatsProcessSpecFactory factory, 
     : BackgroundService, IEventLogLeader
 {
     /// <summary>How long there may be no answer before it is said.</summary>
-    public static readonly TimeSpan Grace = TimeSpan.FromSeconds(10);
+    public static readonly TimeSpan Grace = TimeSpan.FromSeconds(15);
 
     private static readonly TimeSpan _interval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(2);

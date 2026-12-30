@@ -115,7 +115,7 @@ public interface IClusterMembership
 - **Leader of the event log servers** (#886, `IEventLogLeader`): the servers elect one that decides about streams and consumers. Without it what runs goes on (a
   stream with one copy is written and read, so the quorum monitor sees nothing), but nobody can create a consumer, and whatever has to read the log anew fails: a
   partition whose worker has started within 10 min reads back what is recorded before its first operation, so commands are refused
-  (`pipeline.operation.not_confirmed`, `…not_taken`), and the event feed and the automations do not start. Each node asks for the leader every second. **No answer for 10 s is an
+  (`pipeline.operation.not_confirmed`, `…not_taken`), and the event feed and the automations do not start. Each node asks for the leader every second. **No answer for 15 s is an
   error**: `hasQuorum` of `GET /api/v1/cluster` is false and `noLogLeaderSince` says since when, health has `log.leader.<node>` (HLT §5), log 1187. The node is **not
   isolated**: what works goes on. An election takes 4.5–8.7 s (10 kills of the leader of three nodes) and is not reported. When half of the servers are killed, the old leader itself notices only after 10–20 s
   that it leads nobody, so the error shows about 30 s after the kill (measured).
@@ -272,7 +272,8 @@ started. It does not talk to the service, which must not run.
     it is never counted anew.
   - **With the third server** every server gets its part (`IClusterPeers.TakeLogAsync`, looked at every 10 s by each node with the file): the known nodes and the servers with a part
     that answer (so a witness counts, in whatever order they join) are three or more, those with a part have a leader and each knows of all of them. One after the
-    other, by name: two new ones at once could elect a leader without the one that has the log. The file goes, and the server is restarted once (log 1189; 1190 when it
+    other, by name: two new ones at once could elect a leader without the one that has the log. So while only one has a part, every known node must answer: a silent one may be
+    the one that is just restarted with its part. A node that is gone for good must be removed first (§4.2). The file goes, and the server is restarted once (log 1189; 1190 when it
     does not work, tried again). Restarted and not reloaded: a server that switches its store on while it runs does not know its own name afterwards, and as soon as it leads, nobody can
     say who leads or which copies are complete (measured, nats-server 2.15.2). Then the copies follow (§4.4).
   - **When the third goes away in between**, two servers have a part and need each other, until one is back: this is said (§4), and by `cluster.witness`. It goes on by

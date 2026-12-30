@@ -13,7 +13,7 @@ namespace Watchpoint.Hosting.Tests;
 public sealed class EventLogLeaderWatchTests
 {
     [Fact]
-    public async Task CLU_U_123_A_leader_that_is_missing_for_10_s_is_said_once_and_an_election_is_not()
+    public async Task CLU_U_123_A_leader_that_is_missing_for_15_s_is_said_once_and_an_election_is_not()
     {
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
         using var logs = new LogCollector();
@@ -25,7 +25,7 @@ public sealed class EventLogLeaderWatchTests
         watch.MissingSince.ShouldBeNull("it has just begun");
         await Heard();
         var last = time.GetUtcNow();
-        time.Advance(TimeSpan.FromSeconds(9.9));
+        time.Advance(TimeSpan.FromSeconds(14.9));
         await Silent();
         watch.MissingSince.ShouldBeNull("an election takes some seconds");
 

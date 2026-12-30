@@ -108,7 +108,8 @@ public sealed class NatsPeers(NatsProcessSpecFactory factory, NodeSettings setti
 
     /// <summary>
     /// Whether a server without a part of the log takes it now: three servers answer, known nodes or others that have a part (a witness), but not one that
-    /// helps another to start; at least one has a part, and those that do have a leader and know of each other; and no other one is before it.
+    /// helps another to start; at least one has a part, and those that do have a leader and know of each other; and no other one
+    /// is before it. While only one has a part, every known node must answer: a silent one may be the one that is just restarted with its part.
     /// </summary>
     internal static bool IsTurn(IReadOnlyCollection<LogServer> answering, IReadOnlySet<string> known, string own)
     {
@@ -117,6 +118,7 @@ public sealed class NatsPeers(NatsProcessSpecFactory factory, NodeSettings setti
         return servers.Count >= MostWithOneLog + 1
             && holders.Count > 0
             && holders.All(s => s.HasLeader && s.Majority >= holders.Count)
+            && (holders.Count > 1 || known.All(k => servers.Any(s => s.Name == k)))
             && servers.Where(s => !s.HoldsLog).Select(s => s.Name).Min(StringComparer.Ordinal) == own;
     }
 
