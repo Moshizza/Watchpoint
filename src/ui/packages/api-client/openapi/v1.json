@@ -26324,6 +26324,46 @@
           }
         }
       },
+      "ConnectionInventoryDto": {
+        "required": [
+          "run",
+          "failure",
+          "leftOut"
+        ],
+        "type": "object",
+        "properties": {
+          "run": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InventoryRunDto"
+              }
+            ]
+          },
+          "failure": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InventoryFailureDto"
+              }
+            ]
+          },
+          "leftOut": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InventoryLeftOutDto"
+              }
+            ]
+          }
+        }
+      },
       "ConnectionState": {
         "enum": [
           "configured",
@@ -26343,7 +26383,8 @@
           "since",
           "restartCount",
           "lastConnectedAt",
-          "counters"
+          "counters",
+          "inventory"
         ],
         "type": "object",
         "properties": {
@@ -26377,6 +26418,16 @@
           },
           "counters": {
             "$ref": "#/components/schemas/ConnectionCounters"
+          },
+          "inventory": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ConnectionInventoryDto"
+              }
+            ]
           }
         }
       },
@@ -31579,6 +31630,115 @@
           "files": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "InventoryFailureDto": {
+        "required": [
+          "at",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/MessageDto"
+          }
+        }
+      },
+      "InventoryLeftOutDto": {
+        "required": [
+          "refused",
+          "dependent",
+          "first"
+        ],
+        "type": "object",
+        "properties": {
+          "refused": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "dependent": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "first": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InventoryRefusalDto"
+            }
+          }
+        }
+      },
+      "InventoryProgressDto": {
+        "required": [
+          "devices",
+          "devicesTotal",
+          "links",
+          "linksTotal"
+        ],
+        "type": "object",
+        "properties": {
+          "devices": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "devicesTotal": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "links": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "linksTotal": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "InventoryRefusalDto": {
+        "required": [
+          "nativeId",
+          "name",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "nativeId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/MessageDto"
+          }
+        }
+      },
+      "InventoryRunDto": {
+        "required": [
+          "since",
+          "progress"
+        ],
+        "type": "object",
+        "properties": {
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "progress": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/InventoryProgressDto"
+              }
+            ]
           }
         }
       },

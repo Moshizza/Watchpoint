@@ -3883,6 +3883,18 @@
         "never": "Jamais",
         "restarts": "Redémarrages après défaut"
       },
+      "inventory": {
+        "reading": "Lecture de l'inventaire…",
+        "devices": "Reprise de l'inventaire : {done, number} équipements sur {total, number}",
+        "links": "Reprise de l'inventaire : les {devices, number} équipements, {done, number} liens sur {total, number}",
+        "failed": "L'inventaire n'a pas été repris en entier ({at}) : {reason}",
+        "again": "Ce qui est repris reste. Un nouvel essai se fait de lui-même tant que la connexion fonctionne.",
+        "leftOut": "{count, plural, one {Le registre a refusé # élément de l'inventaire. Il est laissé de côté :} other {Le registre a refusé # éléments de l'inventaire. Ils sont laissés de côté :}}",
+        "item": "{name} ({nativeId}) : {reason}",
+        "more": "{count, plural, one {# autre est nommé dans le journal du nœud.} other {# autres sont nommés dans le journal du nœud.}}",
+        "dependent": "{count, plural, one {# élément qui en dépend est aussi laissé de côté.} other {# éléments qui en dépendent sont aussi laissés de côté.}}",
+        "values": "Le journal du nœud nomme les valeurs qui ne sont pas valides."
+      },
       "counters": {
         "observationsAccepted": "Mises à jour acceptées",
         "observationsRejected": "Mises à jour rejetées",

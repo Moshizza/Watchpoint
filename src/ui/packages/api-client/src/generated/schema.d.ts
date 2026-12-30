@@ -6124,6 +6124,11 @@ export interface components {
             state: components["schemas"]["ConnectionState"];
             reason: null | components["schemas"]["MessageDto"];
         };
+        ConnectionInventoryDto: {
+            run: null | components["schemas"]["InventoryRunDto"];
+            failure: null | components["schemas"]["InventoryFailureDto"];
+            leftOut: null | components["schemas"]["InventoryLeftOutDto"];
+        };
         /** @enum {unknown} */
         ConnectionState: "configured" | "disabled" | "starting" | "connected" | "degraded" | "reconnecting" | "faulted" | "stopping";
         ConnectionStatusDto: {
@@ -6136,6 +6141,7 @@ export interface components {
             /** Format: date-time */
             lastConnectedAt: null | string;
             counters: components["schemas"]["ConnectionCounters"];
+            inventory: null | components["schemas"]["ConnectionInventoryDto"];
         };
         ConnectionTestDto: {
             success: boolean;
@@ -7410,6 +7416,38 @@ export interface components {
             draft: null | string;
             /** Format: int32 */
             files: number;
+        };
+        InventoryFailureDto: {
+            /** Format: date-time */
+            at: string;
+            reason: components["schemas"]["MessageDto"];
+        };
+        InventoryLeftOutDto: {
+            /** Format: int32 */
+            refused: number;
+            /** Format: int32 */
+            dependent: number;
+            first: components["schemas"]["InventoryRefusalDto"][];
+        };
+        InventoryProgressDto: {
+            /** Format: int32 */
+            devices: number;
+            /** Format: int32 */
+            devicesTotal: number;
+            /** Format: int32 */
+            links: number;
+            /** Format: int32 */
+            linksTotal: number;
+        };
+        InventoryRefusalDto: {
+            nativeId: string;
+            name: string;
+            reason: components["schemas"]["MessageDto"];
+        };
+        InventoryRunDto: {
+            /** Format: date-time */
+            since: string;
+            progress: null | components["schemas"]["InventoryProgressDto"];
         };
         ItemHistoryDto: {
             item: string;

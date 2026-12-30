@@ -53,6 +53,9 @@ internal sealed class InventoryPass(IRegistryReader reader, IRegistryWriter writ
 
     private int _dependent;
 
+    /// <summary>How many links there are to write.</summary>
+    private int _links;
+
     /// <summary>Gets what is written.</summary>
     public InventoryCounts Counts { get; private set; } = InventoryCounts.Zero;
 
@@ -76,6 +79,7 @@ internal sealed class InventoryPass(IRegistryReader reader, IRegistryWriter writ
 
         // How many steps a part goes over at most, and where the last refused one ended: something before that is refused.
         var (window, refusedTo) = (steps.Count, 0);
+        Tell(at, steps.Count);
         while (at < steps.Count)
         {
             ct.ThrowIfCancellationRequested();
@@ -117,7 +121,9 @@ internal sealed class InventoryPass(IRegistryReader reader, IRegistryWriter writ
                         continue;
                     }
 
-                    if (Refuse(steps[last], written.Error) is { } tooMany)
+                    var tooMany = Refuse(steps[last], written.Error);
+                    Tell(at, steps.Count);
+                    if (tooMany is not null)
                     {
                         return tooMany;
                     }
@@ -141,9 +147,22 @@ internal sealed class InventoryPass(IRegistryReader reader, IRegistryWriter writ
             _ignored.UnionWith(part.Ignored);
             _leftOut.UnionWith(part.LeftOut);
             _dependent += part.LeftOut.Count;
+            Tell(at, steps.Count);
         }
 
         return Result.Success();
+    }
+
+    /// <summary>Says how far it is: the servers are the first steps, the devices follow them, the links are the last.</summary>
+    private void Tell(int done, int steps)
+    {
+        if (options.Progress is { } progress)
+        {
+            progress.Report(new InventoryProgress(Math.Clamp(done - report.Servers.Count, 0, report.Devices.Count), report.Devices.Count, Math.Max(0, done - (steps - _links)), _links)
+            {
+                LeftOut = LeftOut,
+            });
+        }
     }
 
     /// <summary>Whether the registry refuses what an item is; else it is the database, another node or a race.</summary>
@@ -182,6 +201,7 @@ internal sealed class InventoryPass(IRegistryReader reader, IRegistryWriter writ
             {
                 if (KindOf(link.Kind) is { } kind)
                 {
+                    _links++;
                     steps.Add(new Step(part => Link(part, device, link, kind), device.NativeId, device.VendorName));
                 }
                 else

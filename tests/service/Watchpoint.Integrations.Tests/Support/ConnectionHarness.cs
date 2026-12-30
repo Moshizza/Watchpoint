@@ -685,6 +685,9 @@ internal sealed class FakeRegistry : IRegistryReader, IRegistryWriter, IInventor
     /// <summary>What the reconciler fake does before it answers, with the caller's token (e.g. a long import).</summary>
     public Func<InventoryReport, CancellationToken, Task<Error?>>? Reconciling { get; set; }
 
+    /// <summary>What a reconciliation that succeeds left out.</summary>
+    public InventoryLeftOut? LeftOut { get; set; }
+
     /// <summary>Called after a query of the devices has read them, before it returns (e.g. to hold a slow reader).</summary>
     public Action? OnQueried { get; set; }
 
@@ -770,7 +773,7 @@ internal sealed class FakeRegistry : IRegistryReader, IRegistryWriter, IInventor
             return refused;
         }
 
-        return new ReconciliationResult(0, 0, 0, 0, report.Devices.Count, options.AutoImportNew ? report.Devices.Count : 0, []);
+        return new ReconciliationResult(0, 0, 0, 0, report.Devices.Count, options.AutoImportNew ? report.Devices.Count : 0, []) { LeftOut = LeftOut };
     }
 
     public IReadOnlyList<(ConnectionId Connection, InventoryReport Report, ReconcileOptions Options)> ReconciledSnapshot()

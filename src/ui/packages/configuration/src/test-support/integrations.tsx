@@ -164,6 +164,7 @@ export function connection(extra: Partial<ConnectionRecord> = {}): ConnectionRec
         commandLatencyP95Ms: 42,
         sourceTimesBack: 0,
       },
+      inventory: null,
     },
     ...extra,
   };
