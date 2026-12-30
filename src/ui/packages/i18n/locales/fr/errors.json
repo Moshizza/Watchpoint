@@ -718,7 +718,7 @@
     "join": {
       "token_invalid": "Le jeton d'adhésion est inconnu, déjà utilisé ou expiré.",
       "rate_limited": "Trop de demandes d'adhésion ; réessayez dans {retryAfterSeconds} s.",
-      "no_witness": "Le cluster aurait deux nœuds et aucun témoin : tant que l’un d’eux est arrêté, le système ne fonctionne qu’en partie, ou pas du tout. Acceptez-le explicitement, ou ajoutez un troisième nœud ou un témoin.",
+      "no_witness": "Le cluster aurait deux nœuds et aucun témoin. Le second reprend le travail quand le premier tombe en panne ou est arrêté, mais seul le premier garde le journal d’événements : tant que le premier est absent, les deux s’arrêtent. Un troisième nœud ou un témoin supprime ce risque. Acceptez-le explicitement, ou ajoutez d’abord l’un des deux.",
       "node_exists": "Un nœud nommé {name} fait déjà partie du cluster.",
       "database_local": "La base de données {database} est réglée sur cette machine (localhost), qu'un autre nœud ne peut pas atteindre. Indiquez d'abord une adresse accessible à tous les nœuds.",
       "log_alone": "Le journal d'événements de ce nœud n'est pas encore prêt pour un cluster ; aucun autre nœud ne peut donc le rejoindre. La page État du système indique pourquoi et que faire.",
@@ -732,7 +732,8 @@
       "not_drained": "Le nœud {node} fonctionne encore. Arrêtez-le d'abord, puis retirez-le.",
       "not_active": "Le nœud {node} n'est pas actif (état : {state}) ; cette opération est impossible avec lui pour l'instant.",
       "no_other_active": "Le nœud {node} ne peut pas être vidé : aucun autre nœud actif n'a le rôle {role}, son travail s'arrêterait.",
-      "no_majority_without": "{name} ne peut pas être retiré maintenant : sans lui, seuls {answering} serveurs de journal d'événements répondent, et il en faut {needed} pour une majorité. Rétablissez d'abord les autres."
+      "no_majority_without": "{name} ne peut pas être retiré maintenant : sans lui, seuls {answering} serveurs de journal d'événements répondent, et il en faut {needed} pour une majorité. Rétablissez d'abord les autres.",
+      "only_copy": "{name} ne peut pas être retiré : son serveur a la seule copie complète d’une partie du journal d’événements, qui serait perdue. Redémarrez {name} et attendez que les copies soient complètes. S’il est perdu définitivement, le journal d’événements doit être recréé, comme après la perte d’un nœud unique."
     },
     "connection": {
       "not_found": "La connexion {connection} est introuvable."

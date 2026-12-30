@@ -200,6 +200,9 @@ public sealed record ClusterSample(int? Servers, IReadOnlyList<RemovedNodeSample
     /// <summary>Gets the nodes with their versions while these differ; empty when all have the same.</summary>
     public IReadOnlyList<string> MixedVersions { get; init; } = [];
 
+    /// <summary>Gets the name of the node that alone has the event log, while the cluster has other nodes; <see langword="null"/> otherwise.</summary>
+    public string? OnlyLog { get; init; }
+
     /// <summary>Gets the nodes that are drained or being drained and must not be stopped yet.</summary>
     public IReadOnlyList<NotToStopSample> NotToStop { get; init; } = [];
 }

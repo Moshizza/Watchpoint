@@ -193,6 +193,63 @@ public sealed class KnownNodesTests : IDisposable
         (audit[^1].Action.Value, audit[^1].Reason).ShouldBe(("cluster.removedNodeAcknowledged", "disk destroyed"));
     }
 
+    [Fact]
+    public async Task CLU_U_125_A_node_with_the_only_copy_of_a_part_of_the_event_log_is_not_removed()
+    {
+        var cluster = new TestCluster();
+        var (a, b, c) = (new TestNode(cluster, _clock), new TestNode(cluster, _clock), new TestNode(cluster, _clock));
+        await TestNodes.RunAsync(_clock, [a, b, c], rounds: 4, TimeSpan.FromSeconds(2), Ct);
+        ClusterPeer Of(TestNode n) => new(n.Id.Value, n.Identity.Name, new string('a', 64), n.Id.Value.ToString("D"));
+        var link = new FakeLink(Of(a), [Of(a), Of(b), Of(c)]) { Answering = [Of(a).Server, Of(b).Server] };
+        var copies = new FakeCopies();
+        var removal = new NodeRemoval(Directory(link), link, a.Membership, cluster.Members, new ListAudit([]), _logs.CreateLogger("cluster"), copies: copies);
+        await c.Membership.LeaveAsync(Ct);
+        a.Sync();
+        LogCopies Copies(params string[] complete) => new(3, link.Answering, new Dictionary<Guid, string>(), [new LogCopy("LOG", 3, [Of(a).Server, Of(b).Server]), new LogCopy("LOG history", 1, complete)]);
+
+        (await removal.RemoveAsync(c.Id, Guid.CreateVersion7(), Ct)).ShouldFailWith(ClusterErrors.NoQuorumCode);
+        copies.Latest = Copies(Of(c).Server);
+        (await removal.RemoveAsync(c.Id, Guid.CreateVersion7(), Ct)).ShouldFailWith(ClusterErrors.OnlyCopyCode);
+
+        // Its server does not answer any more, and nobody else has it.
+        copies.Latest = Copies();
+        (await removal.RemoveAsync(c.Id, Guid.CreateVersion7(), Ct)).ShouldFailWith(ClusterErrors.OnlyCopyCode);
+        link.Known.Count.ShouldBe(3, "nothing was changed");
+
+        copies.Latest = Copies(Of(b).Server);
+        (await removal.RemoveAsync(c.Id, Guid.CreateVersion7(), Ct)).ShouldBeSuccess();
+    }
+
+    [Fact]
+    public async Task CLU_U_125_Of_two_nodes_the_one_with_the_event_log_is_not_removed_and_the_other_is()
+    {
+        var cluster = new TestCluster();
+        var (first, second) = (new TestNode(cluster, _clock), new TestNode(cluster, _clock));
+        await TestNodes.RunAsync(_clock, [first, second], rounds: 4, TimeSpan.FromSeconds(2), Ct);
+        ClusterPeer Of(TestNode n) => new(n.Id.Value, n.Identity.Name, new string('a', 64), n.Id.Value.ToString("D"));
+        NodeRemoval Removal(TestNode by, HashSet<string> answering, string[] complete)
+        {
+            var link = new FakeLink(Of(by), [Of(first), Of(second)]) { Answering = answering, Servers = 1 };
+            var copies = new FakeCopies { Latest = new LogCopies(1, answering, new Dictionary<Guid, string>(), [new LogCopy("LOG", 1, complete)]) };
+            return new NodeRemoval(Directory(link), link, by.Membership, cluster.Members, new ListAudit([]), _logs.CreateLogger("cluster"), copies: copies);
+        }
+
+        // The first has left; its server may still answer.
+        await first.Membership.LeaveAsync(Ct);
+        second.Sync();
+        (await Removal(second, [Of(first).Server], [Of(first).Server]).RemoveAsync(first.Id, Guid.CreateVersion7(), Ct)).ShouldFailWith(ClusterErrors.NoMajorityWithoutCode);
+        (await Removal(second, [], []).RemoveAsync(first.Id, Guid.CreateVersion7(), Ct)).ShouldFailWith(ClusterErrors.NoMajorityWithoutCode);
+
+        await second.Membership.LeaveAsync(Ct);
+        first.Sync();
+        (await Removal(first, [Of(first).Server], [Of(first).Server]).RemoveAsync(second.Id, Guid.CreateVersion7(), Ct)).ShouldBeSuccess();
+    }
+
+    private sealed class FakeCopies : IEventLogCopies
+    {
+        public LogCopies? Latest { get; set; }
+    }
+
     [Theory]
     [InlineData("10.1.2.3", "10.1.2.3")]
     [InlineData("::ffff:10.1.2.3", "10.1.2.3")]
@@ -217,7 +274,7 @@ public sealed class KnownNodesTests : IDisposable
 
         public HashSet<string> Answering { get; set; } = [];
 
-        public int Servers { get; private set; } = 3;
+        public int Servers { get; set; } = 3;
 
         public ClusterPeer? Self => self;
 

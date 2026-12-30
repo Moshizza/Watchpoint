@@ -5185,6 +5185,7 @@
       "backupNever": "Aucune sauvegarde réussie pour l’instant.",
       "clockPeer": "Décalage de {offset} s par rapport à {peer}.",
       "clusterNoWitness": "Le cluster a deux serveurs de journal d’événements et aucun témoin : tant que l’un d’eux est arrêté, le système ne fonctionne qu’en partie, ou pas du tout. Ajoutez un troisième nœud ou un témoin.",
+      "clusterOnlyLog": "Seul {node} garde le journal d’événements : l’autre nœud reprend le travail, mais tant que {node} est absent, les deux s’arrêtent. Ajoutez un troisième nœud ou un témoin.",
       "clusterVersions": "Les nœuds ont des versions différentes : {nodes}. Ils fonctionnent ensemble, mais terminez bientôt la mise à jour.",
       "clusterNoCopy": "Aucun serveur qui répond n’a pour l’instant de copie complète d’une partie du journal d’événements. Si un serveur est arrêté, démarrez-le.",
       "clusterOneCopy": "Il n’y a qu’une copie du journal d’événements : si ce serveur tombe en panne, le journal s’arrête. Avec trois serveurs, il est copié de lui-même sur chacun d’eux.",

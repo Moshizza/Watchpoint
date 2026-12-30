@@ -156,7 +156,7 @@ internal sealed class ClusterJoin(
             return cannot;
         }
 
-        // With two servers each needs the other: while one is stopped, the system works only in part or not at all.
+        // With two nodes the second takes over the work, but only the first has the event log: when it is away, both stop (CLU §4.5).
         if (!token.Record.WithoutWitness && !request.WithoutWitness)
         {
             if (await servers(ct).ConfigureAwait(false) is not { } count)
@@ -164,7 +164,8 @@ internal sealed class ClusterJoin(
                 return ClusterErrors.NoQuorum();
             }
 
-            if (count < 2)
+            // The second node's server has no part of the log and does not count there, but the third that comes makes three.
+            if (Math.Max(count, peers.Peers.Count) < 2)
             {
                 return ClusterErrors.NoWitness();
             }

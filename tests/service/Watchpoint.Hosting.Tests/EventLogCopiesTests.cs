@@ -64,6 +64,18 @@ public sealed class EventLogCopiesTests
         HealthModule.ClusterSource.NotToStop([active, draining, drained], copies with { Copies = [new LogCopy("LOG", 3, ["a", "b", "c"])] }).ShouldBeEmpty();
     }
 
+    [Fact]
+    public void CLU_U_127_Health_names_the_node_that_alone_has_the_event_log()
+    {
+        var (first, second) = (Node("a", NodeState.Active), Node("b", NodeState.Unreachable));
+        var copies = new LogCopies(1, ["a"], new Dictionary<Guid, string> { [first.Id.Value] = "a", [second.Id.Value] = "b" }, [new LogCopy("LOG", 1, ["a"])]);
+        HealthModule.ClusterSource.OnlyLog([first, second], copies).ShouldBe("a", "also while the other one is away");
+        HealthModule.ClusterSource.OnlyLog([first], copies).ShouldBeNull("there is no other node");
+        HealthModule.ClusterSource.OnlyLog([first, second with { State = NodeState.Left }], copies).ShouldBeNull();
+        HealthModule.ClusterSource.OnlyLog([first, second], copies with { Servers = 3, Answering = ["a", "b", "c"] }).ShouldBeNull();
+        HealthModule.ClusterSource.OnlyLog([first, second], null).ShouldBeNull();
+    }
+
     private static NodeInfo Node(string name, NodeState state) =>
         new(NodeId.New(), name, new HashSet<NodeRole>(), state, "1.0.0.0", [], "linux", DateTimeOffset.UnixEpoch, NodeLoad.Empty);
 }
