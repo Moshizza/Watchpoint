@@ -271,6 +271,13 @@ what the registry refused (how many, the first 10 with their reasons, how many m
 for wrong values, that the log names them). When
 one ends, the servers and the discovered devices of the page are read again.
 
+**Delete** (`config.integrations.edit`, not shown without it; IRT §7.1, #894). The confirmation says how many devices go, what in the configuration names
+them (as for a single object that is in use, with "and N more that you are not shown") and what stays: history, events, alarms and reports. When devices go,
+a box "I understand that N devices are deleted" is ticked before the button works, as in the maintenance dialog (§11). While it runs the page
+shows only that, also when it is opened again (from `deleting`, read every 2 s; the list marks the connection), then it leads back to the list. In a panel
+beside the one in use it says that the connection is deleted, and leads back when that panel is used. A failure is shown on the page that asked;
+a page opened later shows the connection as it was.
+
 Diagnostics (`config.integrations.operate`): items of the connector and the actions its package declares
 (IRT §10; parameters as a form; listed but not runnable while the connection is stopped; none → "no actions"),
 with the message each answers. An action with `writesToDevice` asks for a confirmation that names the action and

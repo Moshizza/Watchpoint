@@ -106,6 +106,7 @@ public static class ConfigurationModule
         services.AddSingleton<IConfigApplier, IntegrationsConfigApplier>();
         // A package upgrade writes a connection outside publishing: it must not go around the four-eyes rule.
         services.AddSingleton<Integrations.Contracts.IUpgradePolicy, UpgradePolicy>();
+        services.AddSingleton<Integrations.Contracts.IConnectionUses, ConnectionUsesFinder>();
         services.AddSingleton<IntegrationsConfigSource>();
         if (services.Any(d => d.ServiceType == typeof(IIdentityConfiguration)))
         {
@@ -177,6 +178,7 @@ public static class ConfigurationModule
         var modules = provider.GetServices<IConfigModuleDocuments>().ToDictionary(m => m.Module, StringComparer.Ordinal);
         var fieldRules = new RegistryFieldRules(provider.GetRequiredService<Watchpoint.Registry.Contracts.IRegistryReader>());
         var imports = provider.GetRequiredService<DiscoveredDeviceRules>();
+        var connections = new ConnectionRules(provider.GetRequiredService<Watchpoint.Registry.Contracts.IRegistryReader>());
         async ValueTask<IReadOnlyList<Problem>> RegistryRule(DraftEntry entry, IDraftView draft, CancellationToken ct) =>
             [.. await fieldRules.ValidateAsync(entry, draft, ct).ConfigureAwait(false), .. await imports.ValidateAsync(entry, draft, ct).ConfigureAwait(false)];
         foreach (var definition in ModuleObjectTypes.All.Where(d => registry.Find(d.Type) is null))
@@ -190,7 +192,7 @@ public static class ConfigurationModule
                 IConfigDocumentSource source = definition.Module == "Registry"
                     ? provider.GetRequiredService<RegistryConfigSource>()
                     : provider.GetRequiredService<IntegrationsConfigSource>();
-                registry.Register(new DocumentObjectType(definition.Module == "Registry" ? definition with { Rule = RegistryRule } : definition, source));
+                registry.Register(new DocumentObjectType(definition with { Rule = definition.Module == "Registry" ? RegistryRule : connections.ValidateAsync }, source));
             }
         }
     }

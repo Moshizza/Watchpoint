@@ -3584,6 +3584,20 @@
       }
     },
     "integrations": {
+      "delete": {
+        "action": "Supprimer",
+        "title": "Supprimer la connexion {name} ?",
+        "counting": "Décompte de ce qui sera supprimé avec elle…",
+        "goes": "{devices, plural, =0 {La connexion n’a aucun équipement.} one {# équipement est supprimé avec elle, ainsi que ses liens avec d’autres équipements.} other {# équipements sont supprimés avec elle, ainsi que leurs liens avec d’autres équipements.}}",
+        "unused": "Rien dans la configuration ne les utilise.",
+        "used": "{count, plural, one {# objet de la configuration les nomme et pointera vers quelque chose qui n’existe plus :} other {# objets de la configuration les nomment et pointeront vers quelque chose qui n’existe plus :}}",
+        "stays": "Ce qui a été enregistré reste : historique, événements, alarmes et rapports. Les alarmes ouvertes de ces équipements sont fermées.",
+        "confirm": "{devices, plural, =0 {Je comprends que ses serveurs sont supprimés} one {Je comprends que # équipement est supprimé} other {Je comprends que # équipements sont supprimés}}",
+        "running": "Suppression de la connexion et de ses équipements en cours…",
+        "done": "La connexion est supprimée.",
+        "goesOn": "Avec beaucoup d’équipements, cela prend un moment. La suppression continue si vous quittez cette page.",
+        "mark": "suppression en cours"
+      },
       "connection": "Connexion",
       "pages": "Pages des intégrations",
       "loading": "Chargement…",

@@ -24,6 +24,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
 
     private static readonly string _lockWaitSetting = $"{(int)LockWait.TotalMilliseconds}ms";
     private const string LockNotAvailable = "55P03";
+    private const string DeadlockDetected = "40P01";
 
     /// <summary>The origin of what the registry's own endpoints write.</summary>
     internal const string ApiOrigin = "api";
@@ -199,6 +200,48 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
             _gate.Release();
             throw;
         }
+    }
+
+    public async Task<Result<ConnectionContents>> CountOfConnectionAsync(ConnectionId id, DbConnection connection, DbTransaction transaction, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(transaction);
+
+        // Without the gate of this node: the publish that asks may hold it with a batch prepared in the same transaction.
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        db.Database.SetDbConnection(connection, contextOwnsConnection: false);
+        await db.Database.UseTransactionAsync(transaction, ct);
+        if (!(await LockRevisionAsync(db, ct)).TryGetValue(out _, out var busy))
+        {
+            return busy;
+        }
+
+        var servers = db.Servers.AsNoTracking().Where(s => s.ConnectionId == id.Value).Select(s => s.Id);
+        return new ConnectionContents(await servers.CountAsync(ct), await db.Devices.AsNoTracking().CountAsync(d => servers.Contains(d.ServerId), ct));
+    }
+
+    public async Task<Result> DeleteDiscoveredAsync(ConnectionId id, DbConnection connection, DbTransaction transaction, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(transaction);
+        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        db.Database.SetDbConnection(connection, contextOwnsConnection: false);
+        await db.Database.UseTransactionAsync(transaction, ct);
+
+        // By native id, as DiscoveredDevices.TakeAsync does.
+        try
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                WITH locked AS (SELECT native_id FROM wp_registry.discovered_items WHERE connection_id = {id.Value} ORDER BY native_id FOR UPDATE)
+                DELETE FROM wp_registry.discovered_items d USING locked WHERE d.connection_id = {id.Value} AND d.native_id = locked.native_id
+                """, ct);
+        }
+        catch (Exception ex) when (IsBusy(ex))
+        {
+            return RegistryErrors.WriteBusy();
+        }
+
+        return Result.Success();
     }
 
     /// <summary>
@@ -1244,7 +1287,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                 row = await db.Revision.FromSqlRaw("SELECT id, value FROM wp_registry.revision WHERE id = 1 FOR UPDATE").AsTracking().SingleOrDefaultAsync(ct);
                 await db.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout TO DEFAULT", ct);
             }
-            catch (Exception ex) when ((ex as DbException ?? ex.InnerException as DbException)?.SqlState == LockNotAvailable)
+            catch (Exception ex) when (IsBusy(ex))
             {
                 return RegistryErrors.WriteBusy();
             }
@@ -1262,6 +1305,9 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
 
         return row;
     }
+
+    /// <summary>Another transaction has the lock for too long, or waits for this one too and the database ended this one.</summary>
+    private static bool IsBusy(Exception ex) => (ex as DbException ?? ex.InnerException as DbException)?.SqlState is LockNotAvailable or DeadlockDetected;
 
     private async Task PersistChangesAsync(
         RegistryDbContext db,
