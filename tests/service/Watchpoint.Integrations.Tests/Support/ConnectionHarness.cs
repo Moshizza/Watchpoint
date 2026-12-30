@@ -275,7 +275,8 @@ internal sealed class ConnectionHarness : IAsyncDisposable
         var recorder = new ConnectionStateRecorder(Database ?? Repository, Ingest, Registry, Clock, _loggers.CreateLogger<ConnectionStateRecorder>(), EventLog, EventLog);
         var manager = new ConnectionManager(Database ?? Repository, Repository, Packages, Host, Vault, Registry, Registry, Admission ?? new AllowAllConnectionAdmission(), Contexts,
             new InventoryCoordinator(Registry, Types, _loggers.CreateLogger<InventoryCoordinator>()), recorder, Options, Clock,
-            _loggers.CreateLogger<ConnectionManager>(), () => Random(), Ownership, Audit, Policy, Repository, Repository);
+            _loggers.CreateLogger<ConnectionManager>(), () => Random(), Ownership, Audit, Policy, Repository, Repository,
+            registryCatchUp: Registry);
         manager.StatusChanged += (_, e) =>
         {
             List<TaskCompletionSource<KernelConnectionStatus>> done = [];
@@ -667,8 +668,19 @@ internal sealed class FakeIngest : IObservationIngest
 }
 
 /// <summary>A registry with one root location, servers and devices set by the test, and a recording reconciler.</summary>
-internal sealed class FakeRegistry : IRegistryReader, IRegistryWriter, IInventoryReconciler
+internal sealed class FakeRegistry : IRegistryReader, IRegistryWriter, IRegistryTransactionalWriter, IInventoryReconciler, IRegistryCatchUp
 {
+    /// <summary>How often it was brought to the state of the database.</summary>
+    public int CaughtUp { get; private set; }
+
+    public bool HasOtherNodes => false;
+
+    public Task CatchUpAsync(CancellationToken ct)
+    {
+        CaughtUp++;
+        return Task.CompletedTask;
+    }
+
     private readonly Lock _lock = new();
     private readonly List<Server> _servers = [];
     private readonly List<Device> _devices = [];
@@ -758,6 +770,58 @@ internal sealed class FakeRegistry : IRegistryReader, IRegistryWriter, IInventor
         }
 
         return Task.FromResult(Result.Success());
+    }
+
+    /// <summary>Called when a batch is prepared in the caller's transaction, before it is checked (e.g. another writer); an error refuses it.</summary>
+    public Func<RegistryChangeBatch, Error?>? OnPrepare { get; set; }
+
+    /// <summary>Gets how many prepared batches still hold the registry.</summary>
+    public int Held { get; private set; }
+
+    public Task<Result<IPreparedRegistryBatch>> PrepareAsync(RegistryChangeBatch batch, ChangeContext context, System.Data.Common.DbConnection connection,
+        System.Data.Common.DbTransaction transaction, CancellationToken ct)
+    {
+        if (OnPrepare?.Invoke(batch) is { } refused)
+        {
+            return Task.FromResult<Result<IPreparedRegistryBatch>>(refused);
+        }
+
+        var gone = batch.Changes.Cast<RegistryChange.DeleteServer>().Select(c => c.Id).ToHashSet();
+        var staged = new FakeRegistry();
+        lock (_lock)
+        {
+            staged._servers.AddRange(_servers.Where(s => !gone.Contains(s.Id)));
+            staged._devices.AddRange(_devices.Where(d => !gone.Contains(d.ServerId)));
+            Held++;
+        }
+
+        return Task.FromResult(Result.Success<IPreparedRegistryBatch>(new PreparedBatch(this, staged, batch)));
+    }
+
+    private sealed class PreparedBatch(FakeRegistry owner, FakeRegistry staged, RegistryChangeBatch batch) : IPreparedRegistryBatch
+    {
+        public IRegistryReader Staged => staged;
+
+        public void Complete()
+        {
+            lock (owner._lock)
+            {
+                owner._servers.Clear();
+                owner._servers.AddRange(staged._servers);
+                owner._devices.Clear();
+                owner._devices.AddRange(staged._devices);
+                owner.Applied.Add(batch);
+                owner.Held--;
+            }
+        }
+
+        public void Abort()
+        {
+            lock (owner._lock)
+            {
+                owner.Held--;
+            }
+        }
     }
 
     public async Task<Result<ReconciliationResult>> ReconcileAsync(ConnectionId connection, InventoryReport report, ReconcileOptions options, CancellationToken ct = default)

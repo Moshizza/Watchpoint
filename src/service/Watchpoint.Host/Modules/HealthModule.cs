@@ -285,7 +285,14 @@ public sealed class HealthModule : IWatchpointModule
                 UnmetPins = [.. UnmetPins()],
                 MixedVersions = MixedVersions(membership?.Members ?? []),
                 NotToStop = NotToStop(membership?.Members ?? [], copies?.Latest),
+                OnlyLog = OnlyLog(membership?.Members ?? [], copies?.Latest),
             };
+
+        /// <summary>The node whose server has the whole event log although there are others (CLU §4.5).</summary>
+        internal static string? OnlyLog(IReadOnlyList<NodeInfo> members, LogCopies? copies) =>
+            copies is { Servers: 1, Answering.Count: 1 } && members.Count(m => m.State != NodeState.Left) > 1
+                ? members.FirstOrDefault(m => copies.NodeServers.GetValueOrDefault(m.Id.Value) == copies.Answering.First())?.Name
+                : null;
 
         /// <summary>Who is drained and may not be stopped: the same answer as <c>GET /api/v1/cluster</c> gives (CLU §10).</summary>
         internal static IReadOnlyList<NotToStopSample> NotToStop(IReadOnlyList<NodeInfo> members, LogCopies? copies) =>

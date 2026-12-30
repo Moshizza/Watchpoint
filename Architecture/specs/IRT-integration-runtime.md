@@ -385,6 +385,23 @@ without the Hosting module — refused with `irt.host.unavailable`; no `hostMode
 `IConnectionAdmission` hook (M1 implementation allows all). Updates take the version read (`expectedVersion`; else
 `common.version.conflict`) and are serialised per connection; the row is written with an optimistic concurrency check.
 
+**Deleting a connection** (#883). The connector stops first, and a part of an import that is being written is waited for. Then the connection and, with
+`deleteDevices`, its servers with their devices and links are deleted in **one transaction** of the configuration database, through
+`IRegistryTransactionalWriter` (REG §6), and nothing is in force on the node before the commit. So:
+
+- After a failure, or a cut in the middle, everything is as before: the connection has its devices and runs again (log 1912; after a cut, when the
+  node is back). The same deletion can be sent again.
+- It goes on when the person who asked leaves: a large connection takes seconds.
+- A server that another node created meanwhile goes too: what is staged is looked at before the commit, and the deletion is made again (at most 3 times).
+- When the answer to the commit is lost, the stored row says whether it was deleted. The secrets are deleted after the commit.
+- When that question is not answered either (the database is away), the request fails and the connection runs on, although it may be deleted. The node
+  asks again every `RefreshInterval` (2 s) until the database answers. If the row is gone, the node reads the registry again, stops the connection and
+  deletes its secrets; if it is there, nothing changes. If the node stops before that, it starts with what is stored; the secrets then stay in the vault.
+- Other writes of the registry wait while it writes: 4.4 s for 50,000 devices, on another node at most 10 s (REG §6 step 0). A publish that
+  holds the registry and waits for the same connection gives up after 30 s with `registry.write.busy`; its draft is open again.
+- Measured on a real node, 50,092 devices with 10,000 links: 4.4 s to 5 s in the database, and before that the stop of the connector (at most 15 s, §7.2).
+- Without `deleteDevices` the servers and devices stay in the registry, and so they do when a connection is deleted by publishing a draft.
+
 ### 7.2 State machine (`ConnectionRuntime`)
 
 | From | Trigger | To | Actions |
@@ -727,7 +744,7 @@ at 2 s (`IntegrationsOptions.Debounce`), and the product version compared with
 | `GET /api/v1/connections/{id}` | same | Connection + status (secrets shown as `{ "fieldId": "set" }`) |
 | `POST /api/v1/connections` | `config.integrations.edit` | Create (`NewConnection`) |
 | `PATCH /api/v1/connections/{id}` | same | Update (settings, secrets replacement, name, location, enabled, autoImport, hostMode, `hostId` of a remote host — IHO §9) with `If-Match` |
-| `DELETE /api/v1/connections/{id}?deleteDevices=true` | same | |
+| `DELETE /api/v1/connections/{id}?deleteDevices=true` | same | With its servers and devices or not at all (§7.1) |
 | `POST /api/v1/connections/{id}/start` / `stop` / `restart` | `config.integrations.operate` | |
 | `POST /api/v1/connections/{id}/upgrade/check` | `config.integrations.edit` | What an upgrade would do, without changing anything (§11) |
 | `POST /api/v1/connections/{id}/upgrade` | `config.integrations.edit` and `config.publish` | Start an upgrade (§11) → `202` |
@@ -953,6 +970,7 @@ Live stream topic `connections` (API §8): status changes.
 | 1909 (T6.05) | Warning | Camera {Camera} of connection {ConnectionId} did not take the stop of a move nobody continued; the limit of the move holds in the connector: {Error} |
 | 1910 (T6.05) | Error | {Action} of camera {Camera} of connection {ConnectionId} by {Actor} is not in the audit trail: {Error} |
 | 1911 (#884) | Information | Connection {ConnectionId}: the first states of its devices are taken ({Count} in {Seconds} s) |
+| 1912 (#883) | Warning | Connection {ConnectionId} was not deleted ({Reason}); it is as before with its servers and devices, and can be deleted again |
 | 1900 (T9.02s) | Warning | The packages of the other nodes could not be read; this node keeps what it has |
 | 1901 (T9.02s) | Warning | Package {PackageId} {Version} could not be fetched; trying again |
 | 1902 (T9.02s) | Information | Package {PackageId} {Version} fetched from the store |

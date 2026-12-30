@@ -253,4 +253,7 @@ internal static partial class IntegrationLog
 
     [LoggerMessage(EventId = 1911, Level = LogLevel.Information, Message = "Connection {ConnectionId}: the first states of its devices are taken ({Count} in {Seconds} s)")]
     public static partial void FirstStatesTaken(ILogger logger, Guid connectionId, long count, long seconds);
+
+    [LoggerMessage(EventId = 1912, Level = LogLevel.Warning, Message = "Connection {ConnectionId} was not deleted ({Reason}); it is as before with its servers and devices, and can be deleted again")]
+    public static partial void ConnectionNotDeleted(ILogger logger, Guid connectionId, string reason);
 }

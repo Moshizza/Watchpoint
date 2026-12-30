@@ -14,6 +14,7 @@ using Shouldly;
 using Watchpoint.Cluster.Contracts;
 using Watchpoint.Host.Nats;
 using Watchpoint.Hosting;
+using Watchpoint.Hosting.Supervision;
 using Watchpoint.IntegrationTests.Host;
 using Watchpoint.Secrets.Contracts;
 using Watchpoint.Secrets.Internal;
@@ -198,7 +199,7 @@ public sealed class KnownNodesTests : IAsyncDisposable
 
         public SiteCertificateService Certificates => certificates;
 
-        public NatsPeers Peers { get; } = new(factory, settings);
+        public NatsPeers Peers { get; } = new(factory, settings, new Supervisor(new SupervisorOptions { RunDirectory = Path.Combine(factory.StorePath, "run") }, NullLoggerFactory.Instance));
 
         public string Name => factory.ServerName;
 

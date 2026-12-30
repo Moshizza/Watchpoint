@@ -151,6 +151,7 @@ public sealed class BundledNatsTests : IDisposable
             "  name: \"01937b5e-8c00-7000-8000-0000000000aa\"\n" +
             "  listen: \"0.0.0.0:6333\"\n" +
             "  routes: [\"nats-route://10.0.0.2:6333\", \"nats-route://witness:6333\"]\n" +
+            "  no_advertise: true\n" +
             "}\n");
         config.ShouldContain("listen: 127.0.0.1:4222\n", customMessage: "clients stay on loopback");
         Factory().BuildConfig("tok").ShouldNotContain("cluster", customMessage: "no routes: a single node");
@@ -219,6 +220,55 @@ public sealed class BundledNatsTests : IDisposable
 
         settings.Nats.Routes = ["nats-route://10.0.0.2:6222"];
         factory.FoundsCluster.ShouldBeFalse("it joins one");
+    }
+
+    [Fact]
+    public void CLU_U_121_A_new_node_begins_without_the_event_log_and_keeps_it_once_it_has_it()
+    {
+        var node = Guid.Parse("01937b5e-8c00-7000-8000-000000000001");
+        var settings = new NodeSettings { Node = { Id = node, Name = "a" }, Nats = { Routes = ["nats-route://10.0.0.2:6222"] } };
+        NatsProcessSpecFactory Start() => new(settings, Paths(), _ => 100 * Gigabyte, new Certificates());
+        var factory = Start();
+        factory.HoldsLog.ShouldBeTrue("a node on its own");
+        factory.WritePeers([new ClusterPeer(node, "a", new string('a', 64), node.ToString())]);
+        factory.HoldsLog.ShouldBeTrue("a member without the note: what decides is on the disk");
+        File.ReadAllText(factory.ConfigPath).ShouldContain("jetstream {");
+
+        File.WriteAllText(factory.WithoutLogPath, string.Empty);
+        factory = Start();
+        factory.HoldsLog.ShouldBeFalse();
+        factory.BuildConfig("tok").ShouldNotContain("jetstream");
+        factory.BuildConfig("tok").ShouldContain("cluster {");
+
+        factory.TakeLog();
+        File.ReadAllText(factory.ConfigPath).ShouldContain("jetstream {");
+        Start().HoldsLog.ShouldBeTrue();
+
+        // Whatever wrote the note again: a server that has a store never starts without it.
+        Directory.CreateDirectory(factory.JetStreamPath);
+        File.WriteAllText(factory.WithoutLogPath, string.Empty);
+        Start().HoldsLog.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("a b", "a:log1 b", "b", false, "two nodes: only the first has it")]
+    [InlineData("a b", "a:log1 b a-helper", "b", false, "a server that helps another to start is no third one")]
+    [InlineData("a b c", "a:log1 b c", "b", true, "three")]
+    [InlineData("a b c", "a:log1 b c", "c", false, "one after the other")]
+    [InlineData("a b c d", "a:log1 c d", "c", false, "b does not answer: it may be the one that is just restarted with its part")]
+    [InlineData("a c d", "a:log1 c d", "c", true, "b is removed")]
+    [InlineData("a b c", "a:log1 b:log2 c", "c", false, "the first does not know the second yet")]
+    [InlineData("a b c", "a:log2 b:log2 c", "c", true, "now it does")]
+    [InlineData("a b", "a:log2 witness:log2 b", "b", true, "a witness counts, and is no known node")]
+    [InlineData("a b c d", "a:log3 b:log3 d", "d", true, "one of three is gone for good, and a new node comes")]
+    [InlineData("a c d", "a:none c d", "c", false, "no leader: two new ones could agree without the one that has the log")]
+    [InlineData("a b c d", "b c d", "b", false, "nobody who has the log answers")]
+    [InlineData("a b", "", "b", false, "nobody answers")]
+    public void CLU_U_122_A_server_takes_its_part_of_the_log_when_three_are_there_one_after_the_other(string known, string answering, string own, bool expected, string why)
+    {
+        var servers = answering.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(s => s.Split(':')).Select(s => s.Length == 1 ? new LogServer(s[0], false)
+            : s[1] == "none" ? new LogServer(s[0], true, 3) : new LogServer(s[0], true, s[1][^1] - '0', HasLeader: true)).ToList();
+        NatsPeers.IsTurn(servers, known.Split(' ').ToHashSet(), own).ShouldBe(expected, why);
     }
 
     [Fact]

@@ -228,8 +228,8 @@ internal sealed class NodeJoin
         return code switch
         {
             "cluster.join.token_invalid" => new("The token is not valid: it is unknown, used or older than 15 minutes. Make a new one."),
-            "cluster.join.no_witness" => new("With this node the cluster has two servers: while one is stopped, the system works only in part or not at all. Add a third node or a witness soon, and say that you accept it "
-                + "until then: --without-witness. The token is still good."),
+            "cluster.join.no_witness" => new("With this node the cluster has two nodes and no witness. The second one takes over the work when the first one fails or is stopped, but only the first keeps the event log: "
+                + "while the first is away, both stop. A third node or a witness removes that. To accept it until then: --without-witness. The token is still good."),
             "cluster.join.node_exists" => new("The cluster has a node with this name or id. Change Node:Name in the settings; the token is still good."),
             "cluster.version.incompatible" => new("The cluster runs another version of Watchpoint. Nodes work together with the same or a neighbouring minor version, such as 1.2 and 1.3. Install the version of the cluster here; the token is still good."),
             "cluster.join.rate_limited" => new("Too many tries from this address. Wait a minute.", ExitCodes.Temporary),
