@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Pipeline.Contracts;
 
 namespace Watchpoint.Commands.Internal;
 
@@ -85,6 +86,20 @@ internal sealed class CommandDirectory(CommandsOptions options)
     {
         _recent[command.Id] = (command, now + CommandsOptions.ReadCacheRetention);
         _active.TryRemove(command.Id, out _);
+    }
+
+    /// <summary>
+    /// This node read all that the log holds of a partition: an accepted command it did not find ended on the owner, in a way this node does not know.
+    /// </summary>
+    public void DropUnread(int partition)
+    {
+        foreach (var (id, accepted) in _accepted)
+        {
+            if (Partitioning.Of(accepted.Command.Target) == partition)
+            {
+                _accepted.TryRemove(id, out _);
+            }
+        }
     }
 
     /// <summary>

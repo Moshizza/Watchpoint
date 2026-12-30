@@ -113,6 +113,33 @@ public sealed class AcceptedCommandTests : IAsyncDisposable
         Listed().ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task CMD_U_149_An_accepted_command_this_node_never_read_goes_when_its_partition_comes_without_it()
+    {
+        var ended = (await WithoutReadingAsync(_a.Service.RequestAsync(_a.Request(), Ct))).ShouldBeSuccess().Id;
+        var open = (await WithoutReadingAsync(_a.Service.RequestAsync(_a.Request(), Ct))).ShouldBeSuccess().Id;
+        var elsewhere = _a.AddDoor(OtherDoor());
+        var other = (await WithoutReadingAsync(_a.Service.RequestAsync(_a.Request(target: elsewhere), Ct))).ShouldBeSuccess().Id;
+        var p = Partitioning.Of(_a.Door);
+        var subscriber = new CommandSubscriber(_a.Processor, new Nothing());
+
+        // Followed: this node may only begin to read.
+        ((IPartitionFollower)subscriber).OnFollowing([p]);
+        Listed().Select(c => c.Id).ShouldBe([ended, open, other], ignoreOrder: true);
+
+        // The first ended on its owner and left the stored commands; the replay has the second.
+        _a.Processor.Restore(p, [], _a.Time.GetUtcNow());
+        _a.Processor.OnRecords(p, _b.RecordsOf(open), recovering: true);
+        _a.Command(ended).State.ShouldBe(CommandState.Queued, "the replay is not complete");
+        subscriber.OnRecoveryCompleted(p, _b.Log[^1].Sequence);
+
+        _a.Service.Get(ended).ShouldFailWith("commands.command.not_found");
+        Listed().Select(c => c.Id).ShouldBe([open, other], ignoreOrder: true, "the other partition is not touched");
+    }
+
+    private DeviceId OtherDoor() =>
+        Enumerable.Range(2, 100).Select(n => TestIds.Device(n)).First(d => Partitioning.Of(d) != Partitioning.Of(_a.Door));
+
     private List<(CommandId Id, CommandState State)> Listed() =>
         [.. _a.Service.List(new CommandListQuery(), new PageRequest(50, null)).ShouldBeSuccess().Items.Select(c => (c.Id, c.State))];
 

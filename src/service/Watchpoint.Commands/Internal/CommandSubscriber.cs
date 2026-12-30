@@ -53,10 +53,11 @@ internal sealed class CommandSubscriber(CommandProcessor processor, IServiceProv
     public void OnRecoveryCompleted(int partition, long lastSequence)
     {
         processor.Settle(partition);
+        processor.Directory.DropUnread(partition);
         _dispatch.Value?.Recovered(partition);
     }
 
-    /// <summary>Also after a recovery that failed: the partition is followed again.</summary>
+    /// <summary>Also after a recovery that failed: the partition is followed again. What was accepted and not read stays: this node may only begin to read.</summary>
     public void OnFollowing(IReadOnlyCollection<int> partitions)
     {
         ArgumentNullException.ThrowIfNull(partitions);
