@@ -529,8 +529,8 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
         {
             async Task<Result> DeleteContentsAsync(System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction, CancellationToken ct)
             {
-                await _registryWriter.DeleteDiscoveredAsync(id, connection, transaction, ct).ConfigureAwait(false);
-                return await (deleteDevices ? DeleteServersAsync(connection, transaction, ct) : RefuseWithServersAsync(id, connection, transaction, ct)).ConfigureAwait(false);
+                var forgotten = await _registryWriter.DeleteDiscoveredAsync(id, connection, transaction, ct).ConfigureAwait(false);
+                return !forgotten.IsSuccess ? forgotten : await (deleteDevices ? DeleteServersAsync(connection, transaction, ct) : RefuseWithServersAsync(id, connection, transaction, ct)).ConfigureAwait(false);
             }
 
             IPreparedRegistryBatch? prepared = null;
@@ -1052,7 +1052,12 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
                         return empty.Error;
                     }
 
-                    await _registryWriter.DeleteDiscoveredAsync(id, connection, transaction, ct).ConfigureAwait(false);
+                    var forgotten = await _registryWriter.DeleteDiscoveredAsync(id, connection, transaction, ct).ConfigureAwait(false);
+                    if (!forgotten.IsSuccess)
+                    {
+                        return forgotten.Error;
+                    }
+
                     if (!await transactional.DeleteAsync(id, del.ExpectedVersion, connection, transaction, ct).ConfigureAwait(false))
                     {
                         return CommonErrors.VersionConflict(del.ExpectedVersion.ToString(System.Globalization.CultureInfo.InvariantCulture), current.Version.ToString(System.Globalization.CultureInfo.InvariantCulture));

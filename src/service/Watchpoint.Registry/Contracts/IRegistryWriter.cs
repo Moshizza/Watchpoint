@@ -58,14 +58,15 @@ public interface IRegistryTransactionalWriter
 
     /// <summary>
     /// Deletes the discovered devices of a connection that is deleted in <paramref name="transaction"/> (REG §8): nobody could import or see them any more.
-    /// Called before the registry is locked, as whoever imports them takes them first too.
+    /// The deletion on the page calls it before the registry is locked, as an import by a draft takes them first too; a publish has the registry already.
+    /// When both delete the same connection at once on two nodes, each can wait for the other: the database ends one of them, and that one is refused.
     /// </summary>
     /// <param name="id">The connection.</param>
     /// <param name="connection">The open connection of the configuration database.</param>
     /// <param name="transaction">The caller's transaction on it.</param>
     /// <param name="ct">Cancels the operation.</param>
-    /// <returns>A task.</returns>
-    Task DeleteDiscoveredAsync(ConnectionId id, System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction, CancellationToken ct);
+    /// <returns>Success, or <c>registry.write.busy</c>: the transaction cannot go on.</returns>
+    Task<Result> DeleteDiscoveredAsync(ConnectionId id, System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction, CancellationToken ct);
 }
 
 /// <summary>What the registry holds for a connection.</summary>

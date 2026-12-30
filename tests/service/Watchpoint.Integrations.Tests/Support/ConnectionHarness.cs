@@ -815,10 +815,10 @@ internal sealed class FakeRegistry : IRegistryReader, IRegistryWriter, IRegistry
     /// <summary>Gets the connections whose discovered devices were deleted.</summary>
     public List<ConnectionId> DiscoveredDeleted { get; } = [];
 
-    public Task DeleteDiscoveredAsync(ConnectionId id, System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction, CancellationToken ct)
+    public Task<Result> DeleteDiscoveredAsync(ConnectionId id, System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction, CancellationToken ct)
     {
         DiscoveredDeleted.Add(id);
-        return Task.CompletedTask;
+        return Task.FromResult(Result.Success());
     }
 
     private sealed class PreparedBatch(FakeRegistry owner, FakeRegistry staged, RegistryChangeBatch batch) : IPreparedRegistryBatch

@@ -332,6 +332,8 @@ writes wait for the publish.
 **Deletion of a connection (IRT §7.1, #894).** Two more calls work in the caller's transaction. `CountOfConnectionAsync` locks the revision row (step 0) and
 counts the servers and devices of a connection as the transaction sees them, so nobody adds one until it ends; it does not take the writer's gate, which the
 publish that asks may hold. `DeleteDiscoveredAsync` deletes the connection's rows of `discovered_items`, locked by native id as an import by a draft does.
+The page's deletion takes these rows before the revision, a publish after it. When both delete the same connection at once on two nodes, the database ends one of
+them (`40P01`); like a lock that is held too long, that is `registry.write.busy`, with nothing written: the connection runs on, or the draft is open again.
 
 ## 7. Internal design
 
