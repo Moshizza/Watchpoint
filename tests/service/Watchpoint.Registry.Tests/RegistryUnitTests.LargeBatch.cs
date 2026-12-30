@@ -20,7 +20,7 @@ public sealed partial class RegistryUnitTests
     [InlineData("location")]
     [InlineData("tag")]
     [InlineData("server")]
-    public async Task REG_U_116_The_questions_to_the_database_do_not_grow_with_the_batch(string kind)
+    public async Task REG_U_119_The_questions_to_the_database_do_not_grow_with_the_batch(string kind)
     {
         var family = new TagFamily(TagFamilyId.New(), "zones", LocalizedName.Of("Zones"), null, TagCardinality.ZeroOrMore, 0);
         (await ApplyAsync(new RegistryChange.UpsertTagFamily(family))).IsSuccess.ShouldBeTrue();
@@ -57,7 +57,7 @@ public sealed partial class RegistryUnitTests
     }
 
     [Fact]
-    public async Task REG_U_117_Deletions_see_what_the_batch_changed_before_them()
+    public async Task REG_U_120_Deletions_see_what_the_batch_changed_before_them()
     {
         var server = ServerAt(Root.Id, "srv");
         var (parent, child, other) = (Door("parent", server.Id), Door("child", server.Id), Door("other", server.Id));
