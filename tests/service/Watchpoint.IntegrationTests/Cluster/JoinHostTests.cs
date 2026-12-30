@@ -180,10 +180,12 @@ public sealed class JoinHostTests(PostgresContainerFixture postgres)
             third = await JoinedAsync(c, "node-c");
             await Eventually.UntilAsync(async () => await SizeAsync(b) == 2, TimeSpan.FromSeconds(60), "the second has its part", ct: Ct);
             await third.DisposeAsync();
+            third = null;
             await OpensAsync(atSecond, "door-0002");
 
             // CLU-I-040. Two that need each other, and one is away: the first says that it has no leader, but is not isolated, and all is well as soon as the other is back.
             await second.DisposeAsync();
+            second = null;
             var item = "log.leader." + one.ToString("N");
             await Eventually.UntilAsync(async () => await LeaderAsync(atFirst) is (false, "active", { }), TimeSpan.FromSeconds(90), "it says so", ct: Ct);
             await Eventually.UntilAsync(async () => await HealthMessageAsync(atFirst, item) == "health.messages.eventLogNoLeader", TimeSpan.FromSeconds(60), "health too", ct: Ct);
