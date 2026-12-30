@@ -6,7 +6,8 @@ namespace Watchpoint.Commands.Internal;
 
 /// <summary>
 /// The node-wide view of commands, readable from any thread (spec CMD §5 <c>Get</c>, step 1): the current value of every
-/// active command (written only by the partition that owns it), finished commands for 24 h, and the idempotency keys.
+/// active command (written only by the partition that owns it), finished commands for 24 h, what this node accepted and has not
+/// read from the log yet (spec CMD §8.1), and the idempotency keys.
 /// </summary>
 internal sealed class CommandDirectory(CommandsOptions options)
 {
@@ -14,6 +15,7 @@ internal sealed class CommandDirectory(CommandsOptions options)
 
     private readonly ConcurrentDictionary<CommandId, Command> _active = new();
     private readonly ConcurrentDictionary<CommandId, (Command Command, DateTimeOffset Until)> _recent = new();
+    private readonly ConcurrentDictionary<CommandId, (Command Command, DateTimeOffset Until)> _accepted = new();
     private readonly ConcurrentDictionary<(UserId Identity, string Key), (CommandId Id, DateTimeOffset At, string? Content)> _keys = new();
     private long _lastPruneTicks = long.MinValue;
 
@@ -24,7 +26,12 @@ internal sealed class CommandDirectory(CommandsOptions options)
             return active;
         }
 
-        return _recent.TryGetValue(id, out var recent) && recent.Until > now ? recent.Command : null;
+        if (_recent.TryGetValue(id, out var recent) && recent.Until > now)
+        {
+            return recent.Command;
+        }
+
+        return _accepted.TryGetValue(id, out var accepted) && accepted.Until > now ? accepted.Command : null;
     }
 
     /// <summary>Raised on every new value of a command (request and each transition), on the thread of its partition (live topics, CMD §11).</summary>
@@ -33,10 +40,22 @@ internal sealed class CommandDirectory(CommandsOptions options)
     public void Publish(Command command)
     {
         _active[command.Id] = command;
+        _accepted.TryRemove(command.Id, out _);
         Changed?.Invoke(command);
     }
 
-    /// <summary>Every command readable now: the active ones and the finished ones of the last 24 h.</summary>
+    /// <summary>The owner of the partition accepted a command: it is known here as the owner answered, until its records are read.</summary>
+    public void Accept(Command command, DateTimeOffset now)
+    {
+        _accepted[command.Id] = (command, now + CommandsOptions.ReadCacheRetention);
+        if (_active.ContainsKey(command.Id) || _recent.ContainsKey(command.Id))
+        {
+            // Read already, or at this moment.
+            _accepted.TryRemove(command.Id, out _);
+        }
+    }
+
+    /// <summary>Every command readable now: the active ones, the finished ones of the last 24 h and the accepted ones that were not read yet.</summary>
     public IEnumerable<Command> All(DateTimeOffset now)
     {
         foreach (var command in _active.Values)
@@ -51,6 +70,14 @@ internal sealed class CommandDirectory(CommandsOptions options)
                 yield return recent.Command;
             }
         }
+
+        foreach (var (id, accepted) in _accepted)
+        {
+            if (accepted.Until > now && !_active.ContainsKey(id) && !_recent.ContainsKey(id))
+            {
+                yield return accepted.Command;
+            }
+        }
     }
 
     /// <summary>The command left its pending store: it stays readable for 24 h.</summary>
@@ -60,8 +87,21 @@ internal sealed class CommandDirectory(CommandsOptions options)
         _active.TryRemove(command.Id, out _);
     }
 
-    /// <summary>The command is no longer known here.</summary>
-    public void Forget(CommandId id) => _active.TryRemove(id, out _);
+    /// <summary>
+    /// The command is not in its partition any more, and this node did not see it leave: what is known of its end stays readable, but a command
+    /// that was open here ended in a way this node does not know.
+    /// </summary>
+    public void Leave(CommandId id, DateTimeOffset now)
+    {
+        if (_active.TryGetValue(id, out var known) && CommandStateMachine.IsTerminal(known))
+        {
+            Retire(known, now);
+        }
+        else
+        {
+            _active.TryRemove(id, out _);
+        }
+    }
 
     /// <summary>The command that holds a key now, and the hash of what was requested (<see langword="null"/>: not recorded).</summary>
     public (CommandId Id, string? Content)? FindKey(UserId identity, string key, DateTimeOffset now) =>
@@ -113,6 +153,14 @@ internal sealed class CommandDirectory(CommandsOptions options)
             if (recent.Until <= now)
             {
                 _recent.TryRemove(id, out _);
+            }
+        }
+
+        foreach (var (id, accepted) in _accepted)
+        {
+            if (accepted.Until <= now)
+            {
+                _accepted.TryRemove(id, out _);
             }
         }
 

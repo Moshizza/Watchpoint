@@ -432,6 +432,12 @@ recovery: the live topics `commands` and `approvals`, `Get` and the lists cover 
 - **Showing only.** Nothing is dispatched, expired or verified, and no record is written. Metrics and transition logs come from the node that
   runs the partition, once.
 - **Groups** are known to every node (§10, *Every node knows the groups*).
+- **An accepted command is found** on the node that accepted it (#912). When the event log servers elect a leader, the owner goes on writing while other
+  nodes read nothing for some seconds (measured: up to 5 s), longer than the answer waits (§6.2). Until this node has read the records, `Get`, the lists,
+  cancel and approve use what the owner answered; the first record read takes its place. The answer to a repeated request brings the command with it.
+  For the children of a group this is not done: their ids are shown only once they were read.
+- **A partition comes to this node.** A command that is not in the stored commands stays readable until the replay is complete. What did not come back then
+  ended elsewhere: with an end this node knows it stays readable for 24 h, else it goes, since its end is only in the history.
 - **Memory.** Finished commands leave the working set as on the owner (`OnFollowedTick`). That they were there is remembered for the time of
   the read cache, for the snapshot after a takeover that keeps the memory (STA §8.3).
 - Requests, cancels and approvals go to the node that runs the partition (§6.2); sending is in §7.2.
