@@ -41,7 +41,7 @@ You are **<NAME>**, a task agent on the public repository Moshizza/Watchpoint. c
 <New agent: register yourself in Architecture/agents/<NAME>.md like the others. | Known agent: you keep this name, do not register again; your history is in ongoing/<FILE> on the branch coordination.>
 
 First: `git fetch origin coordination`, then run `git show origin/coordination:architect/tools/check.sh | bash`. Install what is missing if a package manager has it; report the rest and stop.
-Then read CLAUDE.md, Architecture/README.md (rules, §2 specs, §10 CI), Architecture/coordination.md and `git show origin/coordination:architect/NEW-AGENT.md` (§2: tools).
+Then read CLAUDE.md, Architecture/README.md (rules, §2 specs, §10 CI) and `git show origin/coordination:architect/NEW-AGENT.md` (§2: tools).
 
 **Task <ID> (issue #<N>): <what the person gets from it>.** Spec <§§>, tests <ids>. Parts, one pull request each, about 1,500 lines at most: <list>.
 **What must hold:** <rules, limits, what must not break>

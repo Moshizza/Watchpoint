@@ -1,6 +1,6 @@
 # State of the project for a new claude-architect
 
-Written by the claude-architect before you, 29 December 2026. It replaces §4 of `Architecture/architect.md`, which is out of date. This file is public: no private data, no secrets, no
+Written by the claude-architect before you, 29 December 2026, and kept current since. This file is public: no private data, no secrets, no
 model names, and never a description of how a hole could be used.
 Newer facts win over this file: look at the open pull requests, the issues and the status files first.
 
@@ -17,7 +17,7 @@ Newer facts win over this file: look at the open pull requests, the issues and t
   Running (31 December, 20:50 UTC), four chats:
   - moshi1 (new, session_01D9bqiZQ9CNRNXiyGgdEoSn) #938 causes of the unstable tests; PR 1 = #940 merged (cda0b9d1, with #945). Now PR 2: the test faults, also PING_I_001 (a millisecond early).
   - moshi2 (new, session_01D9bqiYuby9PBFU4MPU8ytS) #946: #948 (time triggers) approved at 6f1ee164, #949 (switched-off devices) approved at a2ff17f7; both share one run in #948; close #949 with a comment afterwards.
-  - moshi3 (session_01D9bqiYybKzbcoAx7yvxCu5) #941 documents, status of tasks, dead links; part 1 merged (#945 in #940), part 2 being written from the new main.
+  - moshi3 (session_01D9bqiYybKzbcoAx7yvxCu5) #941 documents, status of tasks, dead links; part 1 merged (#945 in #940), part 2 = #950 approved at 5eb29cf0 with one sentence for the README; its run comes after #948.
   - moshi4 (session_01D9bqiWMAGtu5DWGrgFytz4) #937 the look: plan approved (order a1 = #939, a2+a3, b, d, c in five parts, e); a2+a3 = #942 approved at 0844e09f with two repairs (focus after a nested dialog, busy button). PAUSED since 21:07 UTC at 50 % (594e0f33, three tests of the nested dialog red); resume after the reset at 23:40: popover, ground of a long page, ready; then the six points of #947 (frame, read and approved at 488e21da), then (d). #945 (moshi3) is approved at 82e21deb and rides with #940. #879 (page to drain a node) waits for the shared parts.
   Accounts: this one is the main team. When ezza resets: one chat for T9.04. When mohcine resets: one new chat that only reviews finished parts, not the old architect chat. Between accounts the branch `coordination`, inside one account messages.
   Later: a free GitHub organization for the merge queue, when no chat is in the middle of work; Mohcine agrees in principle, ask before the move.
