@@ -1,4 +1,3 @@
-using System.Data.Common;
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
@@ -50,13 +49,11 @@ namespace Watchpoint.IntegrationTests.Configuration;
 /// </summary>
 [Trait("layer", "I")]
 [Trait("spec", "CFG")]
-public sealed partial class ModuleConfigIntegrationTests(PostgresContainerFixture postgres)
+#pragma warning disable CS9107 // the same fixture, for a database of its own next to the one of the node
+public sealed partial class ModuleConfigIntegrationTests(PostgresContainerFixture postgres) : ModuleConfigTestBase(postgres)
+#pragma warning restore CS9107
 {
-    private static readonly UserId _alice = UserId.From(Guid.Parse("0a000000-0000-0000-0000-00000000a11c"));
-
     private static readonly string[] _editorPermissions = ["config.users.edit", "config.publish"];
-
-    private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
     public async Task CFG_I_010_Calendars_and_holiday_sets_publish_reload_conflict_and_roll_back()
@@ -883,11 +880,6 @@ public sealed partial class ModuleConfigIntegrationTests(PostgresContainerFixtur
         }
     }
 
-    private const string UserPassword = "ValidPassword123!";
-
-    private static async Task<UserId> UserAsync(ConnectionNode node, string login, bool administrator) =>
-        (await node.Services.GetRequiredService<IUserDirectory>().CreateAsync(new NewUser(login, login, Administrator: administrator), UserPassword, new Watchpoint.Identity.Contracts.ChangeContext(null, "test"), Ct)).Value;
-
     /// <summary>Somebody who may edit and publish accounts, and is not an administrator.</summary>
     private static async Task<UserId> EditorAsync(ConnectionNode node)
     {
@@ -896,9 +888,6 @@ public sealed partial class ModuleConfigIntegrationTests(PostgresContainerFixtur
             new RightGrant(RightGrantId.New(), editor, PermissionCode.FromTrusted(p), GrantScope.All, null, GrantConstraints.None, new GrantSource.Manual(), DateTimeOffset.UtcNow, editor))], Ct);
         return editor;
     }
-
-    private static Task<Result<SignInOutcome>> SignInAsync(ConnectionNode node, string login, ClientKind client = ClientKind.Web) => node.Services.GetRequiredService<IAuthenticationService>()
-        .SignInLocalAsync(new SignInRequest(login, UserPassword, new ClientContext(client, login)), Ct);
 
     private static async Task<string> ReadSecretAsync(ConnectionNode node, IdentityProvider provider) =>
         (await node.Services.GetRequiredService<Watchpoint.Identity.Internal.Providers.IdentityProviderStore>().UseSecretAsync(provider, "test", s => s, Ct)).Value;
@@ -929,161 +918,4 @@ public sealed partial class ModuleConfigIntegrationTests(PostgresContainerFixtur
     }
 
     private static ICalendarService Calendars(ConnectionNode node) => node.Services.GetRequiredService<ICalendarService>();
-
-    private Task<ConnectionNode> StartAsync(string name, params Watchpoint.Hosting.IWatchpointModule[] modules) => StartAsync(name, [], null, modules);
-
-    private Task<ConnectionNode> StartAsync(string name, Dictionary<string, string?> settings, Action<IServiceCollection>? configure, params Watchpoint.Hosting.IWatchpointModule[] modules) =>
-        ConnectionNode.StartAsync(postgres, "cfgmod-" + name, new NodeOptions([.. modules, new ConfigurationModule()], settings, services =>
-        {
-            services.TryAddSingleton<IConfigurationAuthorizer, AllowAll>();
-            services.AddSingleton<IConfigApplier, RefusingApplier>();
-            configure?.Invoke(services);
-        }, services =>
-        {
-            if (services.FirstOrDefault(d => d.ServiceType == typeof(ManualScheduler))?.ImplementationInstance is ManualScheduler manual)
-            {
-                services.AddSingleton<IConfigScheduler>(manual); // after the host's own
-            }
-
-            if (modules.Any(m => m is IdentityModule))
-            {
-                // The test API's stand-ins have no sessions: these nodes sign users in and end their sessions.
-                services.AddSingleton<ISessionRegistry>(sp => sp.GetRequiredService<Watchpoint.Identity.Internal.Sessions.SessionRegistry>());
-                services.AddSingleton<ITokenService, Watchpoint.Identity.Internal.Tokens.JwtTokenService>();
-            }
-        }), Ct);
-
-    private static Task<Draft> DraftAsync(ConnectionNode node, params (string Type, Guid Id, EntryOperation Operation, string? Json)[] entries) =>
-        DraftAsync(node, _alice, entries);
-
-    private static async Task<Draft> DraftAsync(ConnectionNode node, UserId owner, params (string Type, Guid Id, EntryOperation Operation, string? Json)[] entries)
-    {
-        var drafts = node.Services.GetRequiredService<IDraftService>();
-        var types = node.Services.GetRequiredService<IConfigObjectTypeRegistry>();
-        var draft = (await drafts.CreateAsync(LocalizedName.Of("Test"), owner, Ct)).Value;
-        foreach (var (type, id, operation, json) in entries)
-        {
-            var live = operation == EntryOperation.Create ? null : await types.Find(type)!.LoadAsync(id, Ct);
-            var content = json is null ? (JsonElement?)null : JsonDocument.Parse(json).RootElement.Clone();
-            var result = await drafts.SetEntryAsync(draft.Id, owner, draft.Version, new EntryRequest(new ConfigObjectRef(type, id), operation, live?.Version, content), Ct);
-            result.IsSuccess.ShouldBeTrue(result.IsSuccess ? null : result.Error.Code.Value);
-            draft = result.Value.Draft;
-        }
-
-        return draft;
-    }
-
-    private static Task<Result<PublishOutcome>> TryPublishAsync(ConnectionNode node, Draft draft) =>
-        node.Services.GetRequiredService<IDraftPublisher>().PublishDraftAsync(draft.Id, draft.Owner, draft.Version, null, null, Ct);
-
-    private static Task PublishAsync(ConnectionNode node, params (string Type, Guid Id, EntryOperation Operation, string? Json)[] entries) =>
-        PublishAsync(node, _alice, entries);
-
-    private static async Task PublishAsync(ConnectionNode node, UserId owner, params (string Type, Guid Id, EntryOperation Operation, string? Json)[] entries)
-    {
-        var draft = await DraftAsync(node, owner, entries);
-        var result = await TryPublishAsync(node, draft);
-        result.IsSuccess.ShouldBeTrue(result.IsSuccess ? null : result.Error.Code.Value + " " + string.Join("; ", draft.Problems.Select(p => p.Code + " " + p.Path)) + Environment.NewLine + node.Problems());
-    }
-
-    private static Task RollbackAsync(ConnectionNode node, long version) => RollbackAsync(node, _alice, version);
-
-    private static async Task RollbackAsync(ConnectionNode node, UserId owner, long version)
-    {
-        var id = (await node.Services.GetRequiredService<IVersionService>().CreateRollbackDraftAsync(version, owner, restore: false, Ct)).Value;
-        var draft = (await node.Services.GetRequiredService<IDraftService>().GetAsync(id, owner, Ct)).Value;
-        var result = await TryPublishAsync(node, draft);
-        result.IsSuccess.ShouldBeTrue(result.IsSuccess ? null : result.Error.Code.Value + Environment.NewLine + node.Problems());
-    }
-
-    private static Task RefuseLaterAsync(ConnectionNode node, params (string Type, Guid Id, EntryOperation Operation, string? Json)[] entries) =>
-        RefuseLaterAsync(node, _alice, entries);
-
-    /// <summary>Publishes the entries with one of a module that applies after every other one and refuses.</summary>
-    private static async Task RefuseLaterAsync(ConnectionNode node, UserId owner, params (string Type, Guid Id, EntryOperation Operation, string? Json)[] entries)
-    {
-        var types = node.Services.GetRequiredService<IConfigObjectTypeRegistry>();
-        if (types.Find(RefusingType.Name) is null)
-        {
-            types.Register(new RefusingType());
-        }
-
-        var versions = await node.ScalarAsync<long>("SELECT count(*) FROM wp_config.versions", Ct);
-        var draft = await DraftAsync(node, owner, [.. entries, (RefusingType.Name, Guid.CreateVersion7(), EntryOperation.Create, "{}")]);
-        draft.Problems.Where(p => p.Severity == ProblemSeverity.Error).ShouldBeEmpty();
-
-        var result = await TryPublishAsync(node, draft);
-
-        result.Error.Code.Value.ShouldBe(ConfigurationErrors.EntryInvalid);
-        (await node.Services.GetRequiredService<IDraftService>().GetAsync(draft.Id, owner, Ct)).Value.Status.ShouldBe(DraftStatus.Open);
-        (await node.ScalarAsync<long>("SELECT count(*) FROM wp_config.versions", Ct)).ShouldBe(versions);
-    }
-
-    private sealed class AllowAll : IConfigurationAuthorizer
-    {
-        public ValueTask<bool> IsAllowedAsync(UserId user, PermissionCode permission, ConfigObjectRef? scope, CancellationToken ct) => ValueTask.FromResult(true);
-    }
-
-    /// <summary>Scheduled publishes whose time comes when the test says so, not while the node restarts.</summary>
-    private sealed class ManualScheduler : IConfigScheduler
-    {
-        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Func<CancellationToken, ValueTask>> _pending = new(StringComparer.Ordinal);
-
-        public IDisposable At(string key, DateTimeOffset instant, Func<CancellationToken, ValueTask> callback)
-        {
-            _pending[key] = callback;
-            return new Handle();
-        }
-
-        public ValueTask FireAsync(CancellationToken ct) => _pending.Values.Single()(ct);
-
-        private sealed class Handle : IDisposable
-        {
-            public void Dispose()
-            {
-            }
-        }
-    }
-
-    private sealed class RefusingType : IConfigurableObjectType
-    {
-        public const string Name = "test.refusing";
-
-        public string Type => Name;
-
-        public string Module => "Test";
-
-        public JsonElement? Schema => null;
-
-        public bool SupportsSoftLock => false;
-
-        public bool Tabular => false;
-
-        public PermissionCode PermissionFor(ConfigAccess access) => PermissionCode.FromTrusted("config.publish");
-
-        public Task<ConfigDocument?> LoadAsync(Guid id, CancellationToken ct) => Task.FromResult<ConfigDocument?>(null);
-
-        public async IAsyncEnumerable<ConfigDocument> ListAsync(ConfigListQuery query, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
-        {
-            await Task.CompletedTask;
-            yield break;
-        }
-
-        public ValueTask<IReadOnlyList<Problem>> ValidateAsync(DraftEntry entry, IDraftView draft, CancellationToken ct) => ValueTask.FromResult<IReadOnlyList<Problem>>([]);
-
-        public IReadOnlyList<ConfigObjectRef> GetReferences(JsonElement content) => [];
-    }
-
-    private sealed class RefusingApplier : IConfigApplier
-    {
-        public string Module => "Test";
-
-        public Task<Result<IReadOnlyList<AppliedEntry>>> PrepareApplyAsync(IReadOnlyList<DraftEntry> entries, DbConnection connection, DbTransaction transaction,
-            ConfigApplyContext context, CancellationToken ct) =>
-            Task.FromResult<Result<IReadOnlyList<AppliedEntry>>>(Error.Create(ErrorKind.Validation, ConfigurationErrors.EntryInvalid, ("reason", "refused")));
-
-        public ValueTask CompleteApplyAsync(IReadOnlyList<AppliedEntry> applied, ConfigApplyContext context, CancellationToken ct) => ValueTask.CompletedTask;
-
-        public ValueTask ReloadAsync(IReadOnlyList<ConfigObjectRef> objects, CancellationToken ct) => ValueTask.CompletedTask;
-    }
 }

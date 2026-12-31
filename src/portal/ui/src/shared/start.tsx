@@ -7,6 +7,7 @@ import { BrowserRouter } from 'react-router';
 import { type Api, createApi, PortalError } from '../api.ts';
 import { startLanguage } from './language.ts';
 import { ApiContext } from './session.tsx';
+import '@watchpoint/ui/skins.css';
 import '../styles.css';
 
 export function createQueries(api: Api): QueryClient {

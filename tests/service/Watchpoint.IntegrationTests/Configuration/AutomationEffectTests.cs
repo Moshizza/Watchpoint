@@ -15,7 +15,7 @@ using Xunit;
 
 namespace Watchpoint.IntegrationTests.Configuration;
 
-public sealed partial class ModuleConfigIntegrationTests
+public sealed partial class AutomationRunIntegrationTests
 {
     private static readonly string[] _alarmRights = ["alarms.view", "alarms.acknowledge", "alarms.comment", "alarms.close"];
 

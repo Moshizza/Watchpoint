@@ -22,7 +22,7 @@ using Xunit;
 
 namespace Watchpoint.IntegrationTests.Configuration;
 
-public sealed partial class ModuleConfigIntegrationTests
+public sealed partial class SynopticConfigIntegrationTests
 {
     [Fact]
     [Trait("spec", "SYN")]
