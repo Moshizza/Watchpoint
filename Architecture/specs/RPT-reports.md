@@ -17,7 +17,7 @@
 - Eight **standard templates**; site templates editable by configurators.
 - **Scheduled reports** with relative time ranges, delivered by e-mail (NOT) and stored in FIL;
   optional export folder (not built yet, #943).
-- **BI views**: curated read-only SQL views and a read-only database role for external tools (not built yet, #943).
+- **BI views**: curated read-only SQL views and a read-only database role for external tools (§7.1).
 
 ## 2. Dependencies
 
@@ -426,7 +426,7 @@ standard ones. A standard one is changed as a copy, which gets a key of the site
 
 Permissions added to RGT catalogue: `reports.run` (None), `reports.operators` (None; Sensitive), `reports.schedule` (None — own
 schedules), `reports.schedule.manage` (None), `config.reports.view/edit` (None),
-`admin.bi.manage` (None).
+`admin.bi.manage` (None; Sensitive).
 
 ## 9. Data and API
 
@@ -451,7 +451,9 @@ outputs, rows, error, schedule, scheduled_at, formats, attempt, delivered_at). T
 | `GET /api/v1/report-calendars` | `reports.run` | `{ items: [{ key, name }] }` for ranges and schedules |
 | `POST /api/v1/report-schedules/{id}/run-now` | same | `202 { runs }`, also when it is off |
 | `GET /api/v1/report-schedules/{id}/runs` | same | The latest 100 runs, without the files of others |
-| `POST /api/v1/reports/bi/password` | `admin.bi.manage` | Set BI role password (not built yet, #943) |
+| `GET /api/v1/reports/bi` | `admin.bi.manage` | `{ role, enabled, databases: [{ host, port, name, viewsReady, roleExists, enabled, roleUnsafe, canManage, connections, commands? }] }` (§7.1) |
+| `POST /api/v1/reports/bi/password` | `admin.bi.manage` | `{ password }`, a new one, shown only in this answer |
+| `DELETE /api/v1/reports/bi/password` | `admin.bi.manage` | Switches the access off |
 
 ## 10. Errors, observability
 
@@ -460,7 +462,8 @@ Errors: `reports.template.invalid`, `reports.template.not_found`, `reports.datas
 `reports.run.not_found`, `reports.interrupted`,
 `reports.pdf.unavailable`, `reports.render.failed` (args reason), `reports.schedule.owner_rights`,
 `reports.schedule.not_found`, `reports.schedule.invalid` (args reason), `reports.schedule.too_many`, `reports.schedule.calendar_unknown`, `reports.schedule.paused`, `reports.delivery.personal_data_external`,
-`reports.delivery.too_large`, `reports.delivery.not_sent`, `reports.export.folder_not_allowed`.
+`reports.delivery.too_large`, `reports.delivery.not_sent`, `reports.export.folder_not_allowed`,
+`reports.bi.not_allowed` (409), `reports.bi.role_unsafe` (409), `reports.bi.not_ready` (503), `reports.bi.failed` (503).
 
 | EventId | Level | Message |
 |---|---|---|
@@ -478,6 +481,8 @@ Errors: `reports.template.invalid`, `reports.template.not_found`, `reports.datas
 | 3273 | Error | The reports of the schedules could not be made; trying again |
 | 3274 | Warning | The time of a changed schedule counts only from the next minute on |
 | 3275 | Error | The message about {Id} (a run or a schedule) could not be sent; trying again for a day |
+| 3280 | Warning | The views for BI tools could not be made in the database {Database}; trying again |
+| 3281 | Warning | The access for BI tools could not be read or changed |
 
 Metrics: `watchpoint.reports.runs` (counter: template, outcome), `watchpoint.reports.duration`
 (histogram).
@@ -514,7 +519,7 @@ Metrics: `watchpoint.reports.runs` (counter: template, outcome), `watchpoint.rep
 | RPT-U-026 | Standard templates validate and render golden HTML snapshots |
 | RPT-U-027 | Standard template labels coverage en/fr/ar |
 | RPT-U-028 | Preview limited to 200 rows |
-| RPT-U-029 | BI views migration and role grants (SQL text tests) |
+| RPT-U-029 | BI views: every script makes versioned views only, and names nothing personal; the verifier of a password is the one PostgreSQL makes |
 | RPT-U-030 | Template CFG object type (validate/prepare/complete) |
 | RPT-U-031 | Relative ranges for each kind incl. DST transitions |
 | RPT-U-032 | previousCalendarPeriod with SCH fake calendar |
@@ -533,7 +538,7 @@ Metrics: `watchpoint.reports.runs` (counter: template, outcome), `watchpoint.rep
 | RPT-U-045 | UI: schedules list and editor |
 | RPT-I-001 | Seeded history (1 month simulator data) → each standard template in all formats; values match SQL reference queries |
 | RPT-I-002 | PDF generation with real Chromium in CI (Linux) for Arabic and French reports; text extractable |
-| RPT-I-003 | BI role can read views, cannot read base tables or write |
+| RPT-I-003 | BI role can read the views and nothing else: no base table, no other schema, no writing, no function that gives more; also after a later migration |
 | RPT-I-004 | A scheduled report through a real host reaches a user and an external contact by e-mail (Mailpit) with its files |
 | RPT-I-005 | Performance: alarm statistics for 1 year, 5,000 devices in < 30 s |
 

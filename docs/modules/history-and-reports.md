@@ -59,5 +59,5 @@ retention (see [Users and rights §8](users-and-rights.md#8-privacy-gdpr-and-sim
 - **Scheduled reports** sent by e-mail (daily shift report, monthly statistics). Saving them to a
   folder is not built yet.
 - Custom report templates editable by configurators (layout + query blocks chosen from a
-  catalogue — no SQL), and a **read-only SQL view** for analysts using external BI tools
-  (with a dedicated, read-only database role on curated views; not built yet).
+  catalogue — no SQL), and **read-only SQL views** for analysts using external BI tools
+  (with a dedicated, read-only database role that sees nothing else).

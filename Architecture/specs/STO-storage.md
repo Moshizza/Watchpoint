@@ -106,6 +106,7 @@ Default mapping: all four stores → database key `default` → provider `postgr
 | State | `wp_state` | `items`, `checkpoints` (§7.3) |
 | History | `wp_history` | see HIS |
 | Audit | `wp_audit` | see AUD |
+| of all three but State | `wp_bi` | views for BI tools, no tables (RPT §7.1) |
 
 Providers without schemas (MySQL, later) use table prefixes `<schema>__<table>`;
 `IStorageNaming` hides this from modules.
@@ -136,6 +137,7 @@ public interface IStorageProvider
     IHistoryStore CreateHistoryStore(DatabaseDefinition db);   // T2.13 (HIS §4–§7)
     IAuditStore CreateAuditStore(DatabaseDefinition db);   // T3.06 (AUD)
     IRevisionStore CreateRevisionStore(DatabaseDefinition db);   // T9.02m (§7.4)
+    IBiAccess CreateBiAccess(DatabaseDefinition db, IReadOnlyCollection<StoreKind> stores);   // #943 (RPT §7.1)
 }
 
 public sealed record ProviderCapabilities(
