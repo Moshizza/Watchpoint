@@ -348,6 +348,8 @@ the desktop client still run on release and nightly only, for duration, not cost
 ### 10.1 How `ci.yml` is split
 
 Target: the whole workflow in **8 minutes or less**, with every test running once.
+Measured on 2026-12-31: **17 minutes** (18 on average before #877): the build 3.5, then the seven parts of the integration tests 10 to 12.5 and the
+five of the scenarios 9 to 11.5 at the same time. The longest part decides; more parts are bounded by the 20 jobs the account runs at once.
 
 | Job | Runs | Notes |
 |---|---|---|
