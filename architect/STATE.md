@@ -14,10 +14,11 @@ Newer facts win over this file: look at the open pull requests, the issues and t
 
 - **Since 29 December, 18:00 UTC:** the owner wants at most three chats at a time on the architect's own account, one task per chat; a chat is closed after its last merge and a new one is started for the next
   task. They are called `claude-moshi1`, `claude-moshi2`, `claude-moshi3` (the names are used again), report with `send_message` and keep no status file. The ezza chats wait for their limit; the owner says when.
-  Running (30 December, 22:05 UTC): moshi1 #891 (#915, approved, waits for its turn). moshi2 (new chat) #916. moshi3 #904 (#911, approved, its whole run is on).
-  Merged: #878, #872, #838, #883 (#892), #885 (#898), #886 (#895, #896), #884 (#897), #893 (#905), #894 (#908), #899 (#902 with #910), #900 (#903), #901 (#909), #912 (#913), #906 (#914), #890 (#907).
+  Running (31 December, 02:15 UTC): moshi1 (new chat) #924. moshi2 #916 (#929, approved), which takes #891 (#915) and #927 + #923 (#930, moshi3) with it in one whole run. After it moshi2 and moshi3 get new chats.
+  Merged: #878, #872, #838, #883 (#892), #885 (#898), #886 (#895, #896), #884 (#897), #893 (#905), #894 (#908), #899 (#902 with #910), #900 (#903), #901 (#909), #912 (#913), #906 (#914), #890 (#907), #904 (#911), #926 with ws 7.5.15 (#925), #919 + #918 (#922), #920 (#921).
   Whole runs go one after the other: a pull request must contain the newest main, so an agent takes main in only when it is its turn.
-  Next: #918 (health never warns about flooding or silence), #917 (HST_I_015), the unstable tests (section 4), #877, the documents, #888, then the list below. Left open by #886 on purpose: a cluster of three that lost one for good keeps two servers that need each other (CLU §4.5); whole nodes with a witness, four nodes and a new first node after a loss were never tried.
+  Small approved changes share a whole run: one agent merges the branches of the others into its own (a merge commit).
+  Next: #917 (HST_I_015), #928 (Modbus gateway gone), the unstable tests (section 4), #877, the documents, #888, then the list below. Left open by #886 on purpose: a cluster of three that lost one for good keeps two servers that need each other (CLU §4.5); whole nodes with a witness, four nodes and a new first node after a loss were never tried.
 - Three chats use up the 5-hour limit of the account in about two hours. After its reset the chats do not go on by themselves: send each a message.
 
 - Decided on 29 December: the test on real machines comes only at the end, no early trial (owner). A fresh chat that did not build it reviews each big block when it is finished (architect); #639 stays.
@@ -38,6 +39,9 @@ Newer facts win over this file: look at the open pull requests, the issues and t
 8. **#639** review of the whole code, when development is finished and before the test on real machines. Tell the owner shortly before.
 
 Small things, for whoever works near them:
+- For the load test (T9.08): right after a flood of 10 million records a new owner could not take commands for a while (`PartitionOperations.ReadRecordedAsync`, see #929); the advice for a front node from 40 sessions was never measured.
+- `File.Move(a, b, overwrite: false)` can replace on Linux when two run at once: ArchiveFolder.cs and PackageCatalog.Sharing.cs were not looked at (#926).
+- IRT_I_005 was red once on an agent's machine while an image was pulled; cause not known.
 - Left open by #912: another node than the accepting one says 404 until it has read a command (CMD §8.1); the takeover part has unit tests only.
 - When an event log server is killed, the other nodes read nothing for 3 to 5 s while the owner goes on writing (6 of 6). A wait "until this node shows it" that is shorter fails then; only commands were looked at.
 - The log of a CI job does not hold the lines of the nodes when a test fails on an HTTP status. With them CLU_I_039 would have been found faster (for #877).
