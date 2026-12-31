@@ -24,8 +24,14 @@ namespace Watchpoint.Integration.Mqtt;
 [Connector("mqtt.broker")]
 public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDiagnostics
 {
+    /// <summary>After so many pings in a row without an answer, a minute apart, the link counts as lost (C-MQTT §6.3).</summary>
+    private const int UnansweredPings = 3;
+
     /// <summary>How long the broker has to answer a ping.</summary>
-    private static readonly TimeSpan _answerTime = TimeSpan.FromSeconds(10);
+    internal TimeSpan AnswerTime { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>Whether a message came since the last look.</summary>
+    private volatile bool _received;
 
     private MqttSettings _settings = null!;
     private readonly List<MappingRule> _rules = new();
@@ -269,16 +275,35 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
         try
         {
             var looked = Context.Time.GetTimestamp();
+            var unanswered = 0;
             while (!ct.IsCancellationRequested && _session!.Client.IsConnected)
             {
                 await Task.Delay(TimeSpan.FromMilliseconds(500), Context.Time, ct).ConfigureAwait(false);
                 if (Context.Time.GetElapsedTime(looked) >= AliveInterval)
                 {
                     looked = Context.Time.GetTimestamp();
-                    if (_incoming.MovesOn() && await BrokerIsThereAsync(_session.Client, ct).ConfigureAwait(false))
+                    if (!_incoming.MovesOn())
                     {
+                        continue;
+                    }
+
+                    _received = false;
+                    if (await BrokerIsThereAsync(_session.Client, ct).ConfigureAwait(false))
+                    {
+                        unanswered = 0;
                         ReportAlive();
                     }
+                    else if (!_received && ++unanswered >= UnansweredPings)
+                    {
+                        await EndLinkAsync(_session.Client).ConfigureAwait(false);
+                        throw new TimeoutException($"No answer from the broker to {unanswered} pings");
+                    }
+                }
+
+                if (_received)
+                {
+                    // It sends: it is there, though it does not answer pings.
+                    unanswered = 0;
                 }
             }
         }
@@ -347,7 +372,7 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
         }
 
         using var patience = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        patience.CancelAfter(_answerTime);
+        patience.CancelAfter(AnswerTime);
         try
         {
             await client.PingAsync(patience.Token).ConfigureAwait(false);
@@ -356,6 +381,20 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
         catch (Exception ex) when (!ct.IsCancellationRequested && (ex is OperationCanceledException || LinkIsGone(ex)))
         {
             return false;
+        }
+    }
+
+    /// <summary>Closes a link on which nobody answers, so that a new one can be made; nobody has to read the goodbye.</summary>
+    private async Task EndLinkAsync(IMqttClient client)
+    {
+        using var bounded = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        try
+        {
+            await _trace.DisconnectAsync(client, bounded.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException || LinkIsGone(ex))
+        {
+            // It is closed all the same.
         }
     }
 
@@ -389,6 +428,7 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
             return;
         }
 
+        _received = true;
         _trace.Message("RECEIVED", e.ApplicationMessage);
         if (e.ApplicationMessage.PayloadSegment.Count <= _settings.MaxPacketBytes)
         {

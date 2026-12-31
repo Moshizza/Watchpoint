@@ -24,4 +24,10 @@ internal static partial class ModbusLog
 
     [LoggerMessage(EventId = 5206, Level = LogLevel.Debug, Message = "Polled unit {UnitId}: {Points} points read")]
     public static partial void UnitPolled(ILogger logger, byte unitId, int points);
+
+    [LoggerMessage(EventId = 5231, Level = LogLevel.Warning, Message = "Modbus gateway {Host}:{Port} left {Requests} requests in a row without an answer: the link is made anew")]
+    public static partial void Silent(ILogger logger, string host, int port, int requests);
+
+    [LoggerMessage(EventId = 5232, Level = LogLevel.Debug, Message = "Modbus gateway {Host}:{Port} still answers nothing after {Requests} more requests: the link is made anew")]
+    public static partial void StillSilent(ILogger logger, string host, int port, int requests);
 }

@@ -495,6 +495,11 @@ space again**, until the server is restarted. Every acknowledged record is kept,
 - **Another write error** (a broken disk, a read-only file system): no restart, log 1177 with the words of the server. The sentence about the sequence with
   enough room can be both: three restarts, then none.
 - **A start on a full disk** gives the margin back first, so that the server can start.
+- **A cluster whose disks are full has no leader of the log, and can give no answer about it** (measured and read in the source of 2.15.2, #917). After a
+  write error each copy steps down and never leads again until its server is restarted. In the first 10 s after the stream was made only one server, chosen
+  by chance, answers a question about a stream without a leader; a server that switched its store off for want of room drops every question. When it is the same
+  one, nobody answers (`STREAM.INFO` runs into its time limit). After the first restart of a server it was silent for up to 15 s. Nothing is lost by it: the log
+  takes no record in that time anyway, and the guard asks each server for itself (`HEALTHZ`), not the stream.
 - **What is said** (`EventLogWritingWatch`): an event would go through the log that does not write, so everything comes from memory.
   - The line on every screen of the node (`system` topic, `eventLogFull` / `eventLogNotWriting`, API §8) when its server cannot write and no other goes on,
     or when a stream took nothing for `Log:AppendTimeout` (PIP §7.3). One full disk of several is said in health only: the others take the records.

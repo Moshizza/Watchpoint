@@ -8,6 +8,11 @@ namespace Watchpoint.Integration.Modbus.Transport;
 /// <summary>Client transport connecting via TCP supporting MBAP or RTU-over-TCP framing.</summary>
 public sealed class ModbusTcpClient : ITransport
 {
+    /// <summary>A gateway that is asked nothing: the system looks whether it is there, and ends the link after 45 s without a sign.</summary>
+    private const int KeepAliveSeconds = 30;
+    private const int KeepAliveIntervalSeconds = 5;
+    private const int KeepAliveProbes = 3;
+
     private readonly string _host;
     private readonly int _port;
     private readonly bool _rtuOverTcp;
@@ -51,8 +56,9 @@ public sealed class ModbusTcpClient : ITransport
         _logger = logger ?? NullLogger.Instance;
     }
 
+    /// <remarks>The reader ends with the link: when the gateway closes it, or when nothing comes back from it.</remarks>
     /// <inheritdoc />
-    public bool IsConnected => _tcpClient?.Connected == true && _stream is not null;
+    public bool IsConnected => _tcpClient?.Connected == true && _stream is not null && _readerTask is { IsCompleted: false };
 
     /// <inheritdoc />
     public async Task ConnectAsync(CancellationToken cancellationToken)
@@ -74,13 +80,23 @@ public sealed class ModbusTcpClient : ITransport
             try
             {
                 await _tcpClient.ConnectAsync(_host, _port, linkedCts.Token).ConfigureAwait(false);
+                var socket = _tcpClient.Client;
+                socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+                socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime, KeepAliveSeconds);
+                socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval, KeepAliveIntervalSeconds);
+                socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount, KeepAliveProbes);
                 _stream = _tcpClient.GetStream();
                 _readerCts = new CancellationTokenSource();
                 _readerTask = Task.Run(() => ReaderLoopAsync(_readerCts.Token), CancellationToken.None);
             }
-            catch
+            catch (Exception ex)
             {
                 await CloseInternalAsync().ConfigureAwait(false);
+                if (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+                {
+                    throw new TimeoutException($"No connection to {_host}:{_port} within {_connectTimeout.TotalMilliseconds} ms", ex);
+                }
+
                 throw;
             }
         }
