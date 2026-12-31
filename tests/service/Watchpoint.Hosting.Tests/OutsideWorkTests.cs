@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using Shouldly;
 using System.ComponentModel.DataAnnotations;
 using System.Diagnostics.CodeAnalysis;
+using Watchpoint.Audit.Contracts;
 using Watchpoint.Host;
 using Watchpoint.Kernel.Shutdown;
 using Watchpoint.Testing.Async;
@@ -82,6 +83,14 @@ public sealed class OutsideWorkTests : IDisposable
     {
         var settings = new NodeSettings { Shutdown = new ShutdownSection { Timeout = timeout } };
         settings.Validate(new ValidationContext(settings)).Any(r => r.ErrorMessage!.Contains("Shutdown:Timeout", StringComparison.Ordinal)).ShouldBe(!good);
+    }
+
+    [Fact]
+    public void HST_U_082_The_host_waits_for_the_shutdown_tasks_the_audit_and_the_services_after_them()
+    {
+        // systemd waits 90 s of its own accord: enough for the default.
+        Program.WholeStop(new NodeSettings().Shutdown, new AuditSettings().ShutdownTimeout).ShouldBe(TimeSpan.FromSeconds(50));
+        Program.WholeStop(new ShutdownSection { Timeout = "PT5M" }, new AuditSettings().ShutdownTimeout).ShouldBe(TimeSpan.FromSeconds(320));
     }
 
     private StartupOrchestrator Orchestrator(IOutsideWork[] work, Work after)

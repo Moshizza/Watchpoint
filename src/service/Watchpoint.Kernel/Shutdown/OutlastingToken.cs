@@ -2,7 +2,7 @@ namespace Watchpoint.Kernel.Shutdown;
 
 /// <summary>
 /// A token that is cancelled some time after another one: what already happened outside is still noted when the node stops or a request
-/// ends (spec K §2). It ends with <see cref="Dispose"/>.
+/// ends (spec K §6.3). It ends with <see cref="Dispose"/>.
 /// </summary>
 public sealed class OutlastingToken : IDisposable
 {

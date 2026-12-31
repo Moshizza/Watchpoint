@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Watchpoint.Kernel.Tests.Shutdown;
 
-/// <summary>What may outlast a stop (spec K §2.10).</summary>
+/// <summary>What may outlast a stop (spec K §6.3).</summary>
 public sealed class OutlastingTokenTests
 {
     private static readonly TimeSpan _by = TimeSpan.FromSeconds(5);
