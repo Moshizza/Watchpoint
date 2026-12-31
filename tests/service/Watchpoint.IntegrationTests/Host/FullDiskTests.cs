@@ -39,7 +39,8 @@ public sealed class FullDiskTests
             margin.Length.ShouldBe(DiskMb / 20 * 1024L * 1024);
 
             // Full: the margin is given back, and the log writes again although nobody made room.
-            var before = await node.FillAsync(Ct);
+            await node.FillAsync(Ct);
+            var before = await node.LastAsync(Ct);
             (await node.TryAsync("log.small", 10, Ct)).ShouldBeFalse("a server that is not restarted stays silent");
             await node.LookAsync(Ct);
             margin.Refresh();
@@ -48,7 +49,8 @@ public sealed class FullDiskTests
             (await node.LastAsync(Ct)).ShouldBe(before + 1, "nothing is gone, and the next record follows");
 
             // Full again, without a margin: it waits for room and does not restart the server in vain.
-            before = await node.FillAsync(Ct);
+            await node.FillAsync(Ct);
+            before = await node.LastAsync(Ct);
             await node.LookAsync(Ct);
             await node.LookAsync(Ct);
             node.Logs.WithEventId(1180).ShouldHaveSingleItem();
@@ -110,7 +112,8 @@ public sealed class FullDiskTests
                 }
             }, timeout: _limit, because: "the cluster has a leader", ct: Ct);
 
-            // Each copy fills its own disk: with two of three full nobody writes any more.
+            // Each copy fills its own disk: with two of three full nobody writes any more. The log has no leader now, and it can
+            // be that nobody answers a question about it (HST §7.5, #917): none is asked before it writes again.
             await nodes[0].FillAsync(Ct);
             var acknowledged = nodes[0].Acknowledged;
 
@@ -241,14 +244,11 @@ internal sealed class FullDiskNode : IAsyncDisposable
     }
 
     /// <summary>Writes until the log takes nothing more.</summary>
-    /// <returns>The number of the last record.</returns>
-    public async Task<ulong> FillAsync(CancellationToken ct)
+    public async Task FillAsync(CancellationToken ct)
     {
         while (await TryAsync("log.fill", 900_000, ct))
         {
         }
-
-        return await LastAsync(ct);
     }
 
     public async Task<ulong> LastAsync(CancellationToken ct) => (await InfoAsync(ct)).State.LastSeq;
