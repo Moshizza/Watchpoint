@@ -18,6 +18,10 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
     private const int InsufficientStorage = 10047;
     private const int MessageTooLarge = 10054;
     private const int NoSuitablePeers = 10005;
+    private const int StreamCreateFailed = 10049;
+
+    /// <summary>What the server answers when it cannot write the folder of a new stream; the reason is only in its own log.</summary>
+    private const string StoreNotWritten = "error creating store";
     private const string GenerationKey = "wp.generation";
     private const int WrongLastSequence = 10071;
     private const int WrongLastSequenceConstant = 10164;
@@ -745,6 +749,8 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
         InsufficientStorage => new BrokerStorageException(Describe(ex), ex),
         NoSuitablePeers when IsStorageShortage(ex.Error.Description) => new BrokerStorageException(Describe(ex), ex),
         NoSuitablePeers => new BrokerPlacementException(Describe(ex), ex),
+        // The code is one for every other failure too, so the text decides. The settings are not at fault: it can work a moment later.
+        StreamCreateFailed when ex.Error.Description?.Contains(StoreNotWritten, StringComparison.OrdinalIgnoreCase) == true => new BrokerUnavailableException(Describe(ex), ex),
         _ => new BrokerRejectedException(Describe(ex), innerException: ex),
     };
 

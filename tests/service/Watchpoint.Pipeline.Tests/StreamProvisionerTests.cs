@@ -237,6 +237,38 @@ public sealed class StreamProvisionerTests : IDisposable
         _harness.Logs.WithEventId(1616).ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task PIP_U_161_A_server_that_cannot_write_its_store_is_unavailable_and_not_an_incompatible_stream()
+    {
+        // What the pinned server answers while it cannot write the folder of a stream: a generic code, and the reason only in its own log.
+        Exception Fault() => NatsLogBroker.ManagementError(ApiError(10049, "error creating store for stream"));
+        Fault().ShouldBeOfType<BrokerUnavailableException>();
+        NatsLogBroker.ManagementError(ApiError(10049, "another reason")).ShouldBeOfType<BrokerRejectedException>("the code alone says nothing");
+
+        // It passes: the start goes on, for every stream it makes (the turn, the room, the real ones).
+        var failed = new HashSet<string>();
+        _harness.Broker.ManagementFault = name => failed.Add(name) ? Fault() : null;
+        var options = new PipelineOptions { SubjectPrefix = "t1.wp", StreamPrefix = "T1_", RetryDelayMin = TimeSpan.FromMilliseconds(1), RetryDelayMax = TimeSpan.FromMilliseconds(1) };
+        var provisioner = Provisioner(options);
+        await RunAsync(provisioner.EnsureStreamsAsync(Ct));
+        provisioner.Ready.ShouldBeTrue();
+        failed.Count.ShouldBe(6);
+        _harness.Logs.WithEventId(1602).ShouldNotBeEmpty();
+
+        // It stays: the error says what the server said.
+        options.StreamPrefix = "T2_";
+        _harness.Broker.ManagementFault = _ => Fault();
+        var ex = await Should.ThrowAsync<PipelineException>(() => RunAsync(Provisioner(options).EnsureStreamsAsync(Ct)));
+        ex.Error.Code.Value.ShouldBe("pipeline.log.unavailable");
+        ex.Error.DeveloperDetail.ShouldNotBeNull().ShouldContain("error creating store for stream");
+
+        async Task RunAsync(Task run)
+        {
+            await _harness.PumpUntilAsync(() => run.IsCompleted, TimeSpan.FromMilliseconds(100));
+            await run;
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

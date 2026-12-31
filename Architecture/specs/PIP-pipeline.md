@@ -126,6 +126,8 @@ phase `Infrastructure`, order 20) creates or updates the streams idempotently, `
   space is there again, until the server is restarted: the node does that by itself for the bundled server (HST §7.5). Every acknowledged record is kept. Health warns long before: free space of the
   data, log and event-log folders below 15 % or 20 GB is a warning, 5 % or 5 GB an error (HLT);
 - NATS not reachable → retried for `Log:AppendTimeout` (log 1602), then `pipeline.log.unavailable`;
+- **the server cannot write its store** (a full disk, an error of the disk): JetStream answers the creation of a stream with `10049 error creating
+  store for stream` and says why only in its own log. That is no conflict of settings: it is treated like NATS not reachable. 10049 with another text is a refusal;
 - **cluster still forming** (CLU §5): JetStream answers `10005 no suitable peers for placement` to
   the creation or update of a stream until the meta leader has heard from enough peers. The node
   waits, with a delay doubling up to 5 s (log 1616, at most once per 5 s), for **5 minutes**
