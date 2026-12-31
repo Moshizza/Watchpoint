@@ -20,8 +20,12 @@ export default defineConfig({
     viewport: { width: 1280, height: 720 },
     locale: 'en-GB',
     timezoneId: 'UTC',
-    // The environment may have a browser of its own.
-    launchOptions: process.env['UI_CONTRACT_CHROMIUM'] ? { executablePath: process.env['UI_CONTRACT_CHROMIUM'] } : {},
+    launchOptions: {
+      // The same letters and colours on every machine, whatever its own settings for fonts and screens are.
+      args: ['--font-render-hinting=none', '--disable-lcd-text', '--force-color-profile=srgb'],
+      // The environment may have a browser of its own.
+      ...(process.env['UI_CONTRACT_CHROMIUM'] ? { executablePath: process.env['UI_CONTRACT_CHROMIUM'] } : {}),
+    },
   },
   webServer: {
     command: 'pnpm exec vite build --logLevel warn && pnpm exec vite preview',
