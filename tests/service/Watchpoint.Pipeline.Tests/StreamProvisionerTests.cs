@@ -237,6 +237,38 @@ public sealed class StreamProvisionerTests : IDisposable
         _harness.Logs.WithEventId(1616).ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task PIP_U_161_A_server_that_cannot_write_its_store_is_unavailable_and_not_an_incompatible_stream()
+    {
+        // What the pinned server answers while it cannot write the folder of a stream: a generic code, and the reason only in its own log.
+        Exception Fault() => NatsLogBroker.ManagementError(ApiError(10049, "error creating store for stream"));
+        Fault().ShouldBeOfType<BrokerUnavailableException>();
+        NatsLogBroker.ManagementError(ApiError(10049, "another reason")).ShouldBeOfType<BrokerRejectedException>("the code alone says nothing");
+
+        // It passes: the start goes on, for every stream it makes (the turn, the room, the real ones).
+        var failed = new HashSet<string>();
+        _harness.Broker.ManagementFault = name => failed.Add(name) ? Fault() : null;
+        var options = new PipelineOptions { SubjectPrefix = "t1.wp", StreamPrefix = "T1_", RetryDelayMin = TimeSpan.FromMilliseconds(1), RetryDelayMax = TimeSpan.FromMilliseconds(1) };
+        var provisioner = Provisioner(options);
+        await RunAsync(provisioner.EnsureStreamsAsync(Ct));
+        provisioner.Ready.ShouldBeTrue();
+        failed.Count.ShouldBe(6);
+        _harness.Logs.WithEventId(1602).ShouldNotBeEmpty();
+
+        // It stays: the error says what the server said.
+        options.StreamPrefix = "T2_";
+        _harness.Broker.ManagementFault = _ => Fault();
+        var ex = await Should.ThrowAsync<PipelineException>(() => RunAsync(Provisioner(options).EnsureStreamsAsync(Ct)));
+        ex.Error.Code.Value.ShouldBe("pipeline.log.unavailable");
+        ex.Error.DeveloperDetail.ShouldNotBeNull().ShouldContain("error creating store for stream");
+
+        async Task RunAsync(Task run)
+        {
+            await _harness.PumpUntilAsync(() => run.IsCompleted, TimeSpan.FromMilliseconds(100));
+            await run;
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -446,6 +478,102 @@ public sealed class StreamProvisionerTests : IDisposable
         _harness.Broker.Streams.Keys.Order().ShouldBe(["T1_WP_AUT", "T1_WP_CFG", "T1_WP_LOG", "T1_WP_SYS"]);
         _harness.Broker.Streams["T1_WP_LOG"].MaxBytes.ShouldBe(5 * Gb / 2);
         _harness.Time.GetElapsedTime(started).ShouldBeGreaterThanOrEqualTo(TimeSpan.FromSeconds(30), "another node could still be at it");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // Its room holds all the storage: the server says that first, and not that the name is in use.
+    public async Task PIP_U_162_The_turn_of_another_node_that_cannot_be_read_yet_is_waited_for(bool full)
+    {
+        _harness.Broker.StorageLimit = 15 * Gb;
+        var options = new PipelineOptions { SubjectPrefix = "t1.wp", StreamPrefix = "T1_", Replicas = 3 };
+        var desired = Provisioner(options).DesiredStreams();
+        _harness.Broker.AddStream(desired[0] with { Name = "T1_WP_SETUP", Subjects = ["t1.wp.setup.other"], MaxBytes = -1 });
+        if (full)
+        {
+            _harness.Broker.AddStream(desired[0] with { Name = "T1_WP_ROOM", Subjects = ["t1.wp.room"], MaxBytes = 15 * Gb });
+            _harness.Broker.ManagementFault = name => name == "T1_WP_SETUP" && _harness.Broker.Streams.ContainsKey("T1_WP_ROOM") ? new BrokerStorageException("insufficient storage resources available (10047)") : null;
+        }
+
+        var started = _harness.Time.GetTimestamp();
+        _harness.Broker.NotShownYet = name => name == "T1_WP_SETUP" && _harness.Time.GetElapsedTime(started) < TimeSpan.FromSeconds(1.5);
+        var start = Provisioner(options).EnsureStreamsAsync(Ct).ContinueWith(t => t.Exception?.InnerException, Ct);
+        await _harness.PumpUntilAsync(() => _harness.Time.GetElapsedTime(started) > TimeSpan.FromSeconds(5) || start.IsCompleted, TimeSpan.FromMilliseconds(100));
+
+        start.IsCompleted.ShouldBeFalse(start.IsCompleted ? (await start)?.Message : null);
+        _harness.Broker.Streams.ContainsKey("T1_WP_ROOM").ShouldBe(full, "it belongs to the node that plans");
+
+        // The other node makes the streams and leaves.
+        foreach (var stream in desired)
+        {
+            _harness.Broker.AddStream(stream with { MaxBytes = Math.Min(stream.MaxBytes, Gb) });
+        }
+
+        await _harness.Broker.DeleteStreamAsync("T1_WP_ROOM", Ct);
+        await _harness.Broker.DeleteStreamAsync("T1_WP_SETUP", Ct);
+        (await _harness.PumpAsync(start)).ShouldBeNull();
+        _harness.Broker.ManagementCalls.ShouldNotContain("create T1_WP_LOG");
+        if (!full)
+        {
+            // The wait for the name is told when it begins, with the words and the code of the server, and when it is over.
+            _harness.Logs.WithEventId(1602).First().RenderedMessage.ShouldContain("stream name already in use with a different configuration (10058)");
+            _harness.Logs.WithEventId(1687).Count().ShouldBe(1);
+        }
+    }
+
+    [Theory]
+    [InlineData("T1_WP_SETUP")]
+    [InlineData("T1_WP_LOG")]
+    public async Task PIP_U_163_A_name_in_use_that_can_never_be_read_is_an_unavailable_log(string hidden)
+    {
+        _harness.Broker.AddStream(Provisioner(_harness.Options).DesiredStreams()[0] with { Name = hidden, Subjects = ["t1.wp.other"] });
+        _harness.Broker.NotShownYet = name => name == hidden;
+        var started = _harness.Time.GetTimestamp();
+
+        var ex = (await _harness.PumpAsync(Provisioner(_harness.Options).EnsureStreamsAsync(Ct).ContinueWith(t => t.Exception?.InnerException, Ct))).ShouldBeOfType<PipelineException>();
+
+        ex.Error.Code.Value.ShouldBe("pipeline.log.unavailable");
+        ex.Error.DeveloperDetail.ShouldNotBeNull().ShouldContain("10058");
+        _harness.Time.GetElapsedTime(started).ShouldBeGreaterThanOrEqualTo(_harness.Options.AppendTimeout);
+    }
+
+    [Fact]
+    public async Task PIP_U_165_A_stop_ends_the_wait_for_a_name_at_once()
+    {
+        _harness.Broker.AddStream(Provisioner(_harness.Options).DesiredStreams()[0] with { Name = "T1_WP_SETUP", Subjects = ["t1.wp.other"] });
+        _harness.Broker.NotShownYet = name => name == "T1_WP_SETUP";
+        using var stop = new CancellationTokenSource();
+        var start = Provisioner(_harness.Options).EnsureStreamsAsync(stop.Token);
+        await _harness.PumpUntilAsync(() => _harness.Logs.WithEventId(1602).Any(), TimeSpan.FromMilliseconds(100));
+        start.IsCompleted.ShouldBeFalse();
+
+        // The clock stands still from here on.
+        await stop.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => start.WaitAsync(TestTimeouts.Default, Ct));
+    }
+
+    [Fact]
+    public async Task PIP_U_164_What_is_incompatible_is_what_was_read()
+    {
+        // A node that did not wait for its turn makes a stream with other subjects: known when it can be read.
+        _harness.Broker.AddStream(Provisioner(_harness.Options).DesiredStreams()[0] with { Name = "T1_WP_LOG", Subjects = ["t1.wp.other"] });
+        _harness.Broker.NotShownYet = name => name == "T1_WP_LOG" && _harness.Broker.ManagementCalls.Count(c => c == "create T1_WP_LOG") < 2;
+
+        var ex = (await _harness.PumpAsync(Provisioner(_harness.Options).EnsureStreamsAsync(Ct).ContinueWith(t => t.Exception?.InnerException, Ct))).ShouldBeOfType<PipelineException>();
+
+        ex.Error.Code.Value.ShouldBe("pipeline.stream.incompatible");
+        ex.Message.ShouldContain("subjects are [t1.wp.other]");
+
+        // One this version does not know is refused at once, with its code: so that it is recognised in a log.
+        NatsLogBroker.ManagementError(ApiError(19999, "a new reason")).ShouldBeOfType<BrokerRejectedException>().Message.ShouldBe("a new reason (19999)");
+
+        // What the server says about itself is no conflict of settings.
+        NatsLogBroker.ManagementError(ApiError(10058, "stream name already in use with a different configuration")).ShouldBeOfType<BrokerNameInUseException>();
+        foreach (var code in new[] { 10008, 10009, 10039, 10076, 10118, 10194 })
+        {
+            NatsLogBroker.ManagementError(ApiError(code, "not now")).ShouldBeOfType<BrokerUnavailableException>(code.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
     }
 
     private static BrokerPlacementException Refused() => new("no suitable peers for placement (10005)");

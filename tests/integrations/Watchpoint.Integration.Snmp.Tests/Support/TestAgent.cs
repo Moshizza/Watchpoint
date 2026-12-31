@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using Lextm.SharpSnmpLib;
 using Lextm.SharpSnmpLib.Messaging;
 using Lextm.SharpSnmpLib.Security;
+using Watchpoint.Integration.Snmp.Polling;
 using Watchpoint.Integration.Snmp.Mib;
 using Watchpoint.Integration.Snmp.Transport;
 
@@ -69,6 +70,18 @@ internal sealed class TestAgent : IAsyncDisposable
     public UdpReceiveResult LastRequest { get; private set; }
 
     public int Requests => Volatile.Read(ref _requests);
+
+    /// <summary>Gets how many polls began: each asks for the up time first, and makes several requests.</summary>
+    public int Polls
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return Log.Count(r => r.Oids is [PollPlanner.SysUpTime, ..]);
+            }
+        }
+    }
 
     public List<(SnmpType Kind, IReadOnlyList<string> Oids)> Log { get; } = [];
 

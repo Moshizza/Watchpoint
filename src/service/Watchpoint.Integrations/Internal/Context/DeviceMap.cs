@@ -30,6 +30,7 @@ internal sealed class DeviceMapSnapshot
             .Select(d => new DeviceHandle(new DeviceKey(d.ServerNativeId, d.Device.NativeId), d.Device.Type.Id.Value, d.Device.Type.Version.ToString(),
                 d.Device.Attributes, [.. d.Device.UnsupportedCaps.Select(c => c.Value).Order(StringComparer.Ordinal)]))
             .ToFrozenDictionary(h => h.Key);
+        Disabled = list.Where(d => !d.Device.Enabled).Select(d => new DeviceKey(d.ServerNativeId, d.Device.NativeId)).ToFrozenSet();
     }
 
     public FrozenDictionary<string, MappedServer> Servers { get; }
@@ -37,6 +38,8 @@ internal sealed class DeviceMapSnapshot
     public FrozenDictionary<DeviceKey, DeviceId> Ids { get; }
 
     public FrozenDictionary<DeviceKey, DeviceHandle> Handles { get; }
+
+    public FrozenSet<DeviceKey> Disabled { get; }
 
     /// <summary>Reads the servers and devices of a connection from the registry.</summary>
     public static DeviceMapSnapshot Load(IRegistryReader reader, ConnectionId connection)
@@ -79,6 +82,8 @@ internal sealed class DeviceMap(ILogger logger, Guid connectionId) : IDeviceMap
     public DeviceMapSnapshot Snapshot => Volatile.Read(ref _snapshot);
 
     public IReadOnlyCollection<DeviceHandle> All => Snapshot.Handles.Values;
+
+    public IReadOnlySet<DeviceKey> Disabled => Snapshot.Disabled;
 
     /// <summary>Gets a value indicating whether this instance's map has been rebuilt from the registry at least once
     /// since connect. <see langword="false"/> right after launch even though the context factory preloads the
@@ -126,7 +131,7 @@ internal sealed class DeviceMap(ILogger logger, Guid connectionId) : IDeviceMap
         }
 
         var removed = previous.Handles.Keys.Where(k => !next.Handles.ContainsKey(k)).ToList();
-        if (added.Count == 0 && updated.Count == 0 && removed.Count == 0)
+        if (added.Count == 0 && updated.Count == 0 && removed.Count == 0 && next.Disabled.SetEquals(previous.Disabled))
         {
             return;
         }

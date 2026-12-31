@@ -16,6 +16,7 @@ internal static partial class CardNumbers
         return found.Count > 0 && found.All(f => f.Length == 32 || (f.Length == 12 && ids.Contains(f.Index)));
     }
 
-    [GeneratedRegex("(?<![0-9a-f-])[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-(?<last>[0-9a-f]{12})(?![0-9a-f-])")]
+    // A word may stand before the id, as in the licences of these tests ("L-0b6f…"); another group of digits may not.
+    [GeneratedRegex("(?<![0-9a-f])(?<!(?:^|[^A-Zg-z])-)[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-(?<last>[0-9a-f]{12})(?![0-9a-f-])")]
     private static partial Regex Id();
 }

@@ -386,6 +386,32 @@ public sealed class OnlineTests : IDisposable
     }
 
     [Fact]
+    public async Task LIC_U_156_What_was_planned_while_the_clock_was_far_ahead_is_not_waited_for()
+    {
+        await SubmittedAsync();
+        await ImportAsync(Licence("onlineValidated"));
+        await _checkIn.RunDueAsync(Ct);
+        _portal.Calls.Clear();
+        async Task PlanAsync(TimeSpan checkIn, TimeSpan poll)
+        {
+            await using var db = _node.Database.CreateDbContext();
+            await db.CheckIns.ExecuteUpdateAsync(c => c.SetProperty(x => x.NextAt, _node.Time.GetUtcNow() + checkIn), Ct);
+            await db.Requests.ExecuteUpdateAsync(r => r.SetProperty(x => x.NextPollAt, _node.Time.GetUtcNow() + poll), Ct);
+        }
+
+        // The longest that is ever waited is a day and a tenth, and four hours and a tenth.
+        await PlanAsync(TimeSpan.FromHours(26), TimeSpan.FromHours(4.3));
+        await _checkIn.RunDueAsync(Ct);
+        await _online.PollDueAsync(Ct);
+        _portal.Calls.ShouldBeEmpty();
+
+        await PlanAsync(TimeSpan.FromDays(100), TimeSpan.FromDays(100));
+        await _checkIn.RunDueAsync(Ct);
+        await _online.PollDueAsync(Ct);
+        _portal.Calls.Count.ShouldBe(2);
+    }
+
+    [Fact]
     public async Task LIC_U_056_A_hardware_bound_licence_never_checks_in()
     {
         await ImportAsync(Licence());

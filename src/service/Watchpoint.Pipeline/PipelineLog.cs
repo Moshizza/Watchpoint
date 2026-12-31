@@ -157,4 +157,7 @@ internal static partial class PipelineLog
 
     [LoggerMessage(EventId = 1686, Level = LogLevel.Warning, Message = "The empty stream {Stream} of the start could not be deleted; the next start does it")]
     public static partial void SetupStreamStays(ILogger logger, Exception exception, string stream);
+
+    [LoggerMessage(EventId = 1687, Level = LogLevel.Information, Message = "The event log answers again after {DurationMs} ms; the preparation of the streams goes on")]
+    public static partial void SetupGoesOn(ILogger logger, long durationMs);
 }

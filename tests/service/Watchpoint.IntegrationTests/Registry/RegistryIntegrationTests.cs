@@ -1,5 +1,8 @@
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -424,9 +427,12 @@ public sealed class RegistryIntegrationTests(PostgresContainerFixture postgres, 
 
         // Measure the snapshot load alone, not the migration check before it
         await using var reloadNode = await NodeAsync(db, load: false);
+        using var queries = new QueryTimes(new NpgsqlConnectionStringBuilder(db.ConnectionString).Database!);
+        using var machine = new MachineWatch();
         var sw = System.Diagnostics.Stopwatch.StartNew();
         await RegistryModule.LoadAsync(reloadNode.Services, Ct);
         sw.Stop();
+        TestContext.Current.TestOutputHelper?.WriteLine($"{queries.Describe(sw.Elapsed)}{Environment.NewLine}{machine.Describe()}");
 
         reloadNode.Reader.QueryDevices(new DeviceQuery(), new PageRequest(10)).Items.Count.ShouldBe(10);
         var limit = SnapshotLoadLimit(Environment.GetEnvironmentVariable);
@@ -450,6 +456,55 @@ public sealed class RegistryIntegrationTests(PostgresContainerFixture postgres, 
         var root = new Location(LocationId.New(), null, new LocalizedName("Root", new Dictionary<string, string>()), LocationKind.Site, "", 0, null, null, null, 0, 0);
         (await writing.Writer.ApplyAsync(new RegistryChangeBatch([new RegistryChange.UpsertLocation(root)]), _context, Ct)).IsSuccess.ShouldBeTrue();
         writing.Reader.GetLocation(root.Id).IsSuccess.ShouldBeTrue();
+    }
+
+    /// <summary>The parts of the time of a load: the queries of one database until their first row, the reading of the rows, and what is left for the snapshot.</summary>
+    private sealed class QueryTimes : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
+    {
+        private readonly string _database;
+        private readonly List<IDisposable> _subscriptions = [];
+        private TimeSpan _queries;
+        private TimeSpan _reading;
+
+        public QueryTimes(string database)
+        {
+            _database = database;
+            _subscriptions.Add(DiagnosticListener.AllListeners.Subscribe(this));
+        }
+
+        public string Describe(TimeSpan total) =>
+            $"Of {total.TotalMilliseconds:0} ms: queries until their first row {_queries.TotalMilliseconds:0} ms, reading the rows {_reading.TotalMilliseconds:0} ms, the rest (building the snapshot) {(total - _queries - _reading).TotalMilliseconds:0} ms";
+
+        public void OnNext(DiagnosticListener value)
+        {
+            if (value.Name == DbLoggerCategory.Name)
+            {
+                _subscriptions.Add(value.Subscribe(this));
+            }
+        }
+
+        // The load asks one query after the other; those of other tests are for another database.
+        public void OnNext(KeyValuePair<string, object?> value)
+        {
+            if (value.Value is CommandExecutedEventData executed && executed.Command.Connection?.Database == _database)
+            {
+                _queries += executed.Duration;
+            }
+            else if (value.Value is DataReaderDisposingEventData read && read.Command.Connection?.Database == _database)
+            {
+                _reading += read.Duration;
+            }
+        }
+
+        public void OnCompleted()
+        {
+        }
+
+        public void OnError(Exception error)
+        {
+        }
+
+        public void Dispose() => _subscriptions.ForEach(s => s.Dispose());
     }
 
     /// <summary>

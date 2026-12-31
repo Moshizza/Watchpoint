@@ -443,11 +443,11 @@ signer sends nothing.
 | LPT-U-001…008 | Accounts and roles: permissions matrix (001), every endpoint asks for one (002), partner→customer visibility (003), MFA enforcement (004, 005), session timeouts (006), changes that count at once (007), refusals and locking (008) |
 | LPT-U-009…015 | Orders: model validation, ERP CSV/JSON import with product mapping, activation code format/check digit, consumption rules |
 | LPT-U-016…022 | Intake: online request validation, `.wprq` signature verification, activation code ownership, consumed code refusal, rate limit |
-| LPT-U-023…030 | Anomaly detection: each check with fixtures |
+| LPT-U-023…030 | What the lines of orders give, with which a request is compared (023); each check of §6.2: `usageAboveOrder`, `countryNotInOrder`, `oldVersion`, `otherKey`, `severalAddresses` (024), `hardwareElsewhere` (025), `manyRehosts` (026). 027…030 are free: there is no other check |
 | LPT-U-031…036 | Review workflow states, comments vs internal notes, assignment, second approval threshold |
 | LPT-U-037…042 | Licence builder: payload from order + request + previous licence; version increments; edition defaults; dates per model |
 | LPT-U-043…046 | Signer: policy checks, PKCS#11 (SoftHSM2 in tests), key file with 2-of-3 shares, audit log |
-| LPT-U-047 | Revocation delivered at poll/check-in |
+| LPT-U-047 | Revocation delivered at poll/check-in: LPT-U-093 and LPT-U-103 |
 | LPT-U-048 | Site API node signature verification and timestamp skew (5 min) |
 | LPT-U-049 | Check-in duplicate detection |
 | LPT-U-050 | Shared `Licensing.Format` round trip: portal-signed licence verified by the product validator |
@@ -460,7 +460,7 @@ signer sends nothing.
 | LPT-I-005 | Online-validated check-ins and duplicate detection |
 | LPT-I-006 | Signer unreachable → issuance fails cleanly, request stays approved-not-issued, retry |
 | LPT-I-007 | Renewal issuance and site auto-download |
-| LPT-I-008 | Security: OWASP ZAP baseline scan (free) on the UI/API, no finding of risk medium or high |
+| LPT-I-008 | Security: OWASP ZAP baseline scan (free) on the UI/API, no finding of risk medium or high. ZAP and its rules have fixed versions: it does not bring itself up to date (`-silent`); a newer version is taken by a change here |
 | LPT-I-009 | Database, keys and signature file come back from copies on new volumes, with the commands of the operator's page; no number is used twice |
 | LPT-I-010 | Load: 1,000 check-ins/min |
 

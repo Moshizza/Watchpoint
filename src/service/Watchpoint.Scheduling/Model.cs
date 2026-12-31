@@ -207,8 +207,8 @@ public abstract record TriggerSpec
     /// <summary>Trigger on calendar active/inactive edges.</summary>
     public sealed record CalendarEdge(string CalendarKey, EdgeKind Edge) : TriggerSpec;
 
-    /// <summary>Recurring interval trigger with optional anchor instant.</summary>
-    public sealed record Every(TimeSpan Interval, DateTimeOffset? Anchor) : TriggerSpec;
+    /// <summary>Recurring interval trigger, counted from an anchor instant: a restart does not move it.</summary>
+    public sealed record Every(TimeSpan Interval, DateTimeOffset Anchor) : TriggerSpec;
 
     /// <summary>Solar sunrise/sunset trigger with offset for a location or site, or for the point itself when it is given.</summary>
     public sealed record Sun(SunEvent Event, TimeSpan Offset, LocationId? Location, GeoPoint? Point = null) : TriggerSpec;

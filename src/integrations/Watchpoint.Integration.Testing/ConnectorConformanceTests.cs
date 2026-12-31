@@ -585,15 +585,17 @@ public abstract class ConnectorConformanceTests<TConnector> where TConnector : I
         var target1 = new DeviceHandle(new DeviceKey("sim-root", "door-0001"), "ac.door", "1.0", new Dictionary<string, WpValue>(), []);
         var target2 = new DeviceHandle(new DeviceKey("sim-root", "door-0002"), "ac.door", "1.0", new Dictionary<string, WpValue>(), []);
 
+        // The first of the three is refused: results in another order name the wrong command.
         var commands = new List<ConnectorCommand>
         {
+            new(Guid.NewGuid(), target1, "conformance.noSuchCommand", new Dictionary<string, WpValue>(), time.GetUtcNow().AddSeconds(5), 1, CommandPriority.Normal),
             new(Guid.NewGuid(), target1, "openable.open", new Dictionary<string, WpValue>(), time.GetUtcNow().AddSeconds(5), 1, CommandPriority.Normal),
             new(Guid.NewGuid(), target2, "openable.open", new Dictionary<string, WpValue>(), time.GetUtcNow().AddSeconds(5), 1, CommandPriority.Normal),
         };
 
         var batchExecutor = (IBatchCommandExecutor)connector;
         var results = await batchExecutor.ExecuteBatchAsync(commands, CancellationToken.None);
-        results.Count.ShouldBe(2);
+        results.Select(r => r.Outcome == CommandOutcome.Succeeded).ShouldBe([false, true, true], "one result for each command, in the order of the commands");
 
         await connector.StopAsync(CancellationToken.None);
     }
@@ -1117,29 +1119,82 @@ public abstract class ConnectorConformanceTests<TConnector> where TConnector : I
         await connector.StopAsync(ct);
     }
 
-    /// <summary>INT-C-036: Device disabled in the map -> connector stops reporting it.</summary>
+    /// <summary>Gets two devices the connector polls (INT-C-036); needed unless <see cref="ConformanceOptions.DoesNotPoll"/> says why there are none.</summary>
+    /// <param name="sim">The simulator, not started yet.</param>
+    protected virtual PolledDevices? Polling(IVendorSimulator sim) => null;
+
+    /// <summary>INT-C-036: Device switched off in the map -> not contacted any more, also after a restart; switched on -> polled again.</summary>
     [Fact]
-    public virtual async Task INT_C_036_Disabled_device_in_map_stops_reporting()
+    public virtual async Task INT_C_036_A_device_that_is_switched_off_is_not_polled_any_more()
     {
-        if (!Options.SupportsPerDevicePolling)
+        if (Options.DoesNotPoll is { } reason)
         {
-            Assert.Skip("Per-device polling is not used by this connector");
+            reason.ShouldNotBeNullOrWhiteSpace();
+            Assert.Skip("This connector does not poll: " + reason);
             return;
         }
 
         await using var sim = CreateSimulator();
+        var polled = Polling(sim).ShouldNotBeNull("a connector that polls gives two polled devices (Polling), another one says why it does not poll (ConformanceOptions.DoesNotPoll)");
         await sim.StartAsync();
-        var time = TestTime.CreateProvider();
+        var (off, on) = (polled.SwitchedOff, polled.StaysOn);
+        using var context = new TestConnectorContext(polled.Settings ?? CreateSettings(sim), TestTime.CreateProvider(), CreateSecrets(sim));
+        context.Devices.Add(off);
+        context.Devices.Add(on);
 
-        await using var connector = CreateConnector();
-        using var context = new TestConnectorContext(CreateSettings(sim), time, CreateSecrets(sim));
-        await connector.InitializeAsync(context, CancellationToken.None);
-        await connector.StartAsync(CancellationToken.None);
+        await using (var connector = CreateConnector())
+        {
+            (await connector.InitializeAsync(context, CancellationToken.None)).IsSuccess.ShouldBeTrue();
+            await connector.StartAsync(CancellationToken.None);
+            await WaitForConnectedAsync(context, 0);
+            await PollUntilAsync(context, polled, () => polled.Contacts(off) > 0 && polled.Contacts(on) > 0, "both devices are polled");
 
-        context.Devices.Remove(new DeviceKey("sim-root", "door-0001"));
-        await Task.Yield();
+            // What had begun before may still end.
+            context.Devices.Disable(off.Key);
+            await RoundsAsync(2);
+            var contacts = polled.Contacts(off);
+            await RoundsAsync(4);
+            polled.Contacts(off).ShouldBe(contacts, "a device that is switched off is not contacted");
+            context.Sink.DeviceHealths.ShouldNotContain(h => h.Device == off.Key && h.Connectivity == Connectivity.Offline, "it is not lost: nobody asks it");
+            context.Sink.ServerHealths.ShouldNotContain(h => h.Connectivity == Connectivity.Offline, "nor is its server");
 
-        await connector.StopAsync(CancellationToken.None);
+            context.Devices.Add(off);
+            await PollUntilAsync(context, polled, () => polled.Contacts(off) > contacts, "a device that is switched on again is polled again");
+            context.Devices.Disable(off.Key);
+            await RoundsAsync(2);
+            await connector.StopAsync(CancellationToken.None);
+        }
+
+        var before = polled.Contacts(off);
+        var reports = context.Health.History.Count;
+        await using (var next = CreateConnector())
+        {
+            (await next.InitializeAsync(context, CancellationToken.None)).IsSuccess.ShouldBeTrue();
+            await next.StartAsync(CancellationToken.None);
+            await WaitForConnectedAsync(context, reports);
+            await RoundsAsync(3);
+            polled.Contacts(off).ShouldBe(before, "nor after a restart");
+            await next.StopAsync(CancellationToken.None);
+        }
+
+        async Task RoundsAsync(int count)
+        {
+            var asked = polled.Contacts(on);
+            await PollUntilAsync(context, polled, () => polled.Contacts(on) >= asked + count, "the other device is polled all the time");
+        }
+    }
+
+    /// <summary>Lets the time of the connector pass, a poll interval at a time, until a condition holds; the requests take real time.</summary>
+    private static async Task PollUntilAsync(TestConnectorContext context, PolledDevices polled, Func<bool> condition, string because)
+    {
+        var clock = TimeProvider.System;
+        var started = clock.GetTimestamp();
+        while (!condition())
+        {
+            clock.GetElapsedTime(started).ShouldBeLessThan(TimeSpan.FromSeconds(10), because);
+            await context.Scheduler.TriggerAsync(polled.Interval);
+            await Task.Delay(TimeSpan.FromMilliseconds(20), clock, TestContext.Current.CancellationToken);
+        }
     }
 
     /// <summary>INT-C-037: Device map change (import) -> new device starts being reported without restart.</summary>

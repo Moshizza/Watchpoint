@@ -36,6 +36,9 @@ internal static partial class SchedulingLog
     [LoggerMessage(EventId = 2360, Level = LogLevel.Warning, Message = "The triggers of {Owner} could not be registered; tried again in a minute")]
     public static partial void TriggerOwnerFailed(ILogger logger, Exception exception, string owner);
 
+    [LoggerMessage(EventId = 2361, Level = LogLevel.Warning, Message = "Trigger {Owner}/{Key} of {ScheduledAt} was left out: the callbacks before it take too long")]
+    public static partial void TriggerLeftOut(ILogger logger, string owner, string key, DateTimeOffset scheduledAt);
+
     [LoggerMessage(EventId = 2356, Level = LogLevel.Warning, Message = "{Kind} {Id} uses the calendar '{CalendarKey}', which does not exist: it is not in force until the calendar is back or replaced.")]
     public static partial void CalendarMissing(ILogger logger, string kind, Guid id, string calendarKey);
 }

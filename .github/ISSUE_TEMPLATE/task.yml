@@ -1,20 +1,18 @@
 name: Task
-description: A unit of work from Architecture/tasks/ (normally created by the project lead).
-title: "T<x.yy> <title>"
+description: A unit of work (normally written by the architect).
 labels: [task]
 body:
   - type: input
     id: task
     attributes:
       label: Task id
+      description: Only for a task that has a file in Architecture/tasks/.
       placeholder: T1.07
-    validations:
-      required: true
   - type: textarea
     id: description
     attributes:
-      label: Task
-      description: Copy of the task description from its file in Architecture/tasks/.
+      label: What must hold afterwards
+      description: Also what must not break, and what does not belong to the task.
     validations:
       required: true
   - type: input
@@ -28,16 +26,13 @@ body:
     id: deps
     attributes:
       label: Depends on
-      placeholder: "T1.04, T1.05"
+      placeholder: "T1.04, #123"
   - type: input
     id: tests
     attributes:
       label: Tests to implement and pass
       placeholder: "REG-U-001…REG-U-030"
-    validations:
-      required: true
   - type: markdown
     attributes:
       value: |
-        **How to take this task:** follow [tasks.md §1](../blob/main/Architecture/tasks.md#1-how-to-take-a-task)
-        (AI agents: [CLAUDE.md](../blob/main/CLAUDE.md)). Branch `<owner>/<task-id>-<slug>`.
+        How a task is worked on: [CLAUDE.md](../blob/main/CLAUDE.md). Branch `<agent or user name>/<issue>-<slug>`.

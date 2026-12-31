@@ -41,11 +41,21 @@ public sealed class ScheduleTests : IDisposable
     /// <summary>The time triggers of a node: they fire at once.</summary>
     private Task<TimeTriggerService> ClockAsync(EngineNode node)
     {
-        var triggers = new TimeTriggerService(H.Time, _calendars, _state, new DefaultLocationGeoProvider(), NullLogger<TimeTriggerService>.Instance);
+        var triggers = new TimeTriggerService(H.Time, _calendars, _state, new DefaultLocationGeoProvider(), NullLogger<TimeTriggerService>.Instance, new Inline());
         var schedules = node.Schedules(new Times(triggers), new Calendars(_calendars), H.Registry);
         _open.AddRange([schedules, triggers]);
         schedules.Register();
         return Task.FromResult(triggers);
+    }
+
+    /// <summary>The callbacks run at once on the thread of the test.</summary>
+    private sealed class Inline : ITriggerDispatcher
+    {
+        public bool TryDispatch(string owner, Func<Task> work)
+        {
+            _ = work();
+            return true;
+        }
     }
 
     private List<StartRequestedBody> Asked() => _s.Bodies<StartRequestedBody>(AutomationRecords.StartRequested);
