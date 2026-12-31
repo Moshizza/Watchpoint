@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using Microsoft.Extensions.Logging;
 using NodaTime;
 using Watchpoint.Kernel.Ids;
@@ -58,6 +59,10 @@ public sealed class CalendarService : ICalendarService
 
     /// <inheritdoc/>
     public IReadOnlyCollection<Calendar> GetAll() => Calendars;
+
+    /// <inheritdoc/>
+    public string RevisionOf(string calendarKey) => !_calendarsByKey.TryGetValue(calendarKey, out var calendar) ? "" : string.Create(CultureInfo.InvariantCulture,
+        $"{calendar.Id.Value:N}/{calendar.Version}/{(string.IsNullOrEmpty(calendar.TimeZone) ? _siteTimeZone : null)}/{string.Join(',', calendar.HolidaySets.Select(h => $"{h.Set.Value:N}:{FindHolidaySet(h.Set)?.Version}"))}");
 
     /// <summary>Gets every holiday set.</summary>
     internal IReadOnlyCollection<HolidaySet> HolidaySets => [.. _holidaySets.Values];
@@ -329,14 +334,18 @@ public sealed class CalendarService : ICalendarService
                     transitions.Add(p.End);
                 }
             }
-        }
 
-        foreach (var t in transitions)
-        {
-            var probe = t.AddMilliseconds(1);
-            if (IsActive(calendarKey, probe) != currentActive)
+            // The next days begin nothing earlier than this: what is before it can be judged now.
+            var nextDay = d == endLocalDate ? DateTimeOffset.MaxValue : zone.AtStartOfDay(d.PlusDays(1)).ToDateTimeOffset();
+            while (transitions.Count > 0 && transitions.Min <= nextDay)
             {
-                return t;
+                var t = transitions.Min;
+                if (IsActive(calendarKey, t.AddMilliseconds(1)) != currentActive)
+                {
+                    return t;
+                }
+
+                transitions.Remove(t);
             }
         }
 

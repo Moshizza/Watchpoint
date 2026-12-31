@@ -40,7 +40,8 @@ public static class IcsHolidayParser
         DateOnly? eventDate = null;
         string? summary = null;
         bool recursYearly = false;
-        bool isAllDay = false;
+        string? refusal = null;
+        int warningsBefore = 0;
 
         foreach (var rawLine in unfoldedLines)
         {
@@ -68,7 +69,8 @@ public static class IcsHolidayParser
                 eventDate = null;
                 summary = null;
                 recursYearly = false;
-                isAllDay = false;
+                refusal = "missing DTSTART";
+                warningsBefore = warnings.Count;
                 continue;
             }
 
@@ -76,18 +78,16 @@ public static class IcsHolidayParser
             {
                 if (inVEvent)
                 {
-                    if (eventDate.HasValue && isAllDay)
+                    if (refusal is null && eventDate.HasValue)
                     {
                         var name = new LocalizedName(summary ?? "Holiday", new Dictionary<string, string>());
                         holidays.Add(new Holiday(eventDate.Value, name, recursYearly));
                     }
-                    else if (eventDate.HasValue && !isAllDay)
-                    {
-                        warnings.Add($"VEVENT with summary '{summary}' ignored: not an all-day event (missing VALUE=DATE)");
-                    }
                     else
                     {
-                        warnings.Add($"VEVENT ignored: missing valid DTSTART");
+                        // One warning for the event: what else it has does not matter any more.
+                        warnings.RemoveRange(warningsBefore, warnings.Count - warningsBefore);
+                        warnings.Add($"VEVENT with summary '{summary}' ignored: {refusal}");
                     }
                 }
 
@@ -117,17 +117,15 @@ public static class IcsHolidayParser
                         if (hasValueDate && DateTime.TryParseExact(propValue, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedDate))
                         {
                             eventDate = DateOnly.FromDateTime(parsedDate);
-                            isAllDay = true;
+                            refusal = null;
                         }
                         else if (!hasValueDate)
                         {
-                            eventDate = DateOnly.MinValue;
-                            isAllDay = false;
-                            warnings.Add($"DTSTART '{propValue}' is not an all-day event (missing VALUE=DATE)");
+                            refusal = $"DTSTART '{propValue}' is not an all-day event (missing VALUE=DATE)";
                         }
                         else
                         {
-                            warnings.Add($"DTSTART '{propValue}' could not be parsed as all-day date");
+                            refusal = $"DTSTART '{propValue}' could not be parsed as all-day date";
                         }
 
                         break;

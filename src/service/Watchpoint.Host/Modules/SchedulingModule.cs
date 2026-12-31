@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Watchpoint.Hosting;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Scheduling;
@@ -22,6 +23,7 @@ public sealed class SchedulingModule : IWatchpointModule
         ArgumentNullException.ThrowIfNull(context);
         services.AddScheduling();
         services.AddSchedulingStorage();
+        services.Replace(ServiceDescriptor.Singleton<ITriggerDispatcher, SideEffectTriggerDispatcher>());
         services.AddStartupTask<SiteZoneStartupTask>();
         services.AddStartupTask<SchedulingStartupTask>();
         services.AddStartupTask<TriggersStartupTask>();

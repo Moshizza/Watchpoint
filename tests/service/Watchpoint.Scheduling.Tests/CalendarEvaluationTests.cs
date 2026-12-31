@@ -455,4 +455,79 @@ public sealed class CalendarEvaluationTests
             result.IsSuccess.ShouldBeFalse();
         }
     }
+
+    [Fact]
+    public void SCH_U_061_NextTransition_looks_at_no_more_days_than_it_needs()
+    {
+        var weekly = new CountedDays(Enum.GetValues<IsoDayOfWeek>().Where(d => d != IsoDayOfWeek.None)
+            .ToDictionary(d => d, IReadOnlyList<TimeRange> (_) => [new(new LocalTime(9, 0), new LocalTime(17, 0))]));
+        var service = new CalendarService(NullLogger<CalendarService>.Instance);
+        service.Upsert(new Calendar(CalendarId.New(), "office", LocalizedName.Of("Office"), "UTC", weekly, [], [], null, null, 1)).IsSuccess.ShouldBeTrue();
+        weekly.Read = 0;
+
+        var after = new DateTimeOffset(2026, 1, 5, 18, 0, 0, TimeSpan.Zero);
+        service.NextTransition("office", after).ShouldBe(after.AddHours(15));
+
+        weekly.Read.ShouldBeLessThan(20, "the change is tomorrow: 400 days need not be worked out for it");
+    }
+
+    [Theory]
+    [InlineData("Europe/Paris")]
+    [InlineData("America/Havana")]
+    [InlineData("Asia/Kolkata")]
+    public void SCH_U_062_NextTransition_finds_every_change_of_a_year(string zone)
+    {
+        var day = new[] { new TimeRange(new LocalTime(8, 0), new LocalTime(12, 0)), new TimeRange(new LocalTime(12, 0), new LocalTime(18, 0)) };
+        var service = new CalendarService(NullLogger<CalendarService>.Instance);
+        service.Upsert(new Calendar(CalendarId.New(), "shifts", LocalizedName.Of("Shifts"), zone, new Dictionary<IsoDayOfWeek, IReadOnlyList<TimeRange>>
+        {
+            [IsoDayOfWeek.Monday] = day,
+            [IsoDayOfWeek.Friday] = [TimeRange.UntilMidnight(new LocalTime(20, 0))],
+            [IsoDayOfWeek.Saturday] = [new TimeRange(LocalTime.Midnight, new LocalTime(6, 0)), TimeRange.UntilMidnight(new LocalTime(7, 30))],
+        }, [new CalendarException(new DateOnly(2026, 5, 4), ExceptionMode.Closed, null, null)], [], null, null, 1)).IsSuccess.ShouldBeTrue();
+
+        var start = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var changes = new List<DateTimeOffset>();
+        for (var next = service.NextTransition("shifts", start); next < start.AddYears(1); next = service.NextTransition("shifts", next!.Value))
+        {
+            changes.Add(next!.Value);
+        }
+
+        var expected = new List<DateTimeOffset>();
+        for (var time = start.AddMinutes(15); time < start.AddYears(1); time = time.AddMinutes(15))
+        {
+            if (service.IsActive("shifts", time) != service.IsActive("shifts", time.AddMinutes(-15)))
+            {
+                expected.Add(time);
+            }
+        }
+
+        changes.ShouldBe(expected);
+        changes.Count.ShouldBeGreaterThan(200);
+    }
+
+    private sealed class CountedDays(IReadOnlyDictionary<IsoDayOfWeek, IReadOnlyList<TimeRange>> inner) : IReadOnlyDictionary<IsoDayOfWeek, IReadOnlyList<TimeRange>>
+    {
+        public int Read { get; set; }
+
+        public IReadOnlyList<TimeRange> this[IsoDayOfWeek key] => inner[key];
+
+        public IEnumerable<IsoDayOfWeek> Keys => inner.Keys;
+
+        public IEnumerable<IReadOnlyList<TimeRange>> Values => inner.Values;
+
+        public int Count => inner.Count;
+
+        public bool ContainsKey(IsoDayOfWeek key) => inner.ContainsKey(key);
+
+        public bool TryGetValue(IsoDayOfWeek key, [System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out IReadOnlyList<TimeRange> value)
+        {
+            Read++;
+            return inner.TryGetValue(key, out value);
+        }
+
+        public IEnumerator<KeyValuePair<IsoDayOfWeek, IReadOnlyList<TimeRange>>> GetEnumerator() => inner.GetEnumerator();
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
 }

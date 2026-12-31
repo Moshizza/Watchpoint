@@ -50,6 +50,35 @@ public sealed class SnmpConnectorTests
     }
 
     [Fact]
+    public async Task SNMP_U_032_An_agent_is_asked_as_long_as_one_of_its_devices_is_on()
+    {
+        await using var agent = new TestAgent();
+        SnmpPollingTests.Switch(agent, (1, 6), (2, 6));
+        await using var h = await SnmpHarness.CreateAsync(Settings(SnmpHarness.Agent(agent)));
+        h.Context.Devices.Add(Port("if1"));
+        h.Context.Devices.Disable(Port("if2").Key);
+        await h.StartAsync();
+        await h.PollAsync();
+        agent.Requests.ShouldBeGreaterThan(0);
+
+        h.Context.Devices.Disable(Port("if1").Key);
+        await h.PollAsync(); // waits for a poll that runs
+        var asked = agent.Requests;
+        await h.PollAsync();
+        agent.Requests.ShouldBe(asked);
+        h.Context.Sink.ServerHealths[^1].Connectivity.ShouldBe(Connectivity.Unknown, "nobody knows whether it is there");
+        h.Context.Sink.ServerHealths.ShouldNotContain(s => s.Connectivity == Connectivity.Offline);
+        h.Context.Sink.DeviceHealths.ShouldNotContain(d => d.Connectivity == Connectivity.Offline);
+
+        var reports = h.Context.Sink.DeviceHealths.Count;
+        h.Context.Devices.Add(Port("if1"));
+        await SnmpHarness.Eventually(() => h.Context.Sink.DeviceHealths.Skip(reports).Any(d => d.Device.NativeId == "if1" && d.Connectivity == Connectivity.Online));
+        h.Context.Sink.ServerHealths[^1].Connectivity.ShouldBe(Connectivity.Online);
+
+        static DeviceHandle Port(string id) => new(new DeviceKey("sw1", id), "net.switch-port", "1.0.0", new Dictionary<string, WpValue>(), []);
+    }
+
+    [Fact]
     public async Task SNMP_U_008_Rows_become_devices_removals_are_debounced_and_the_inventory_is_persisted()
     {
         var ct = TestContext.Current.CancellationToken;

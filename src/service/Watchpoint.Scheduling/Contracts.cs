@@ -26,6 +26,9 @@ public interface ICalendarService
     /// <summary>Gets every calendar, in no order.</summary>
     IReadOnlyCollection<Calendar> GetAll();
 
+    /// <summary>Names the state of a calendar: it changes with everything that can change when it is active, also a holiday set or the time zone of the site.</summary>
+    string RevisionOf(string calendarKey);
+
     /// <summary>Raised when a calendar is added, updated, or removed.</summary>
     event EventHandler<CalendarChangedEventArgs>? Changed;
 }
