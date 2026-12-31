@@ -186,6 +186,7 @@ public sealed class HostUnitTests
             entry.Level.ShouldBe(LogLevel.Critical);
             entry.RenderedMessage.ShouldStartWith("Not started: no " + named);
             entry.RenderedMessage.ShouldContain(path);
+            entry.RenderedMessage.Contains("takes the Site:Id of that site", StringComparison.Ordinal).ShouldBe(missing.Contains("Site"));
             foreach (var (section, id) in new[] { ("Node", settings.Node.Id), ("Site", settings.Site.Id) })
             {
                 var value = $"{section}:Id = {id} (WATCHPOINT__{section}__Id={id})";

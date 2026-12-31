@@ -82,7 +82,7 @@ run only, the next start would be another node: a new `Site:Id` no longer fits t
 secrets of the node. The log names the file, the reason and the missing settings with the values just made, also as environment
 variables. This holds only for an id that is missing: a node that has both starts with a file it can only read. A file with
 comments is read, but not written (they would be lost): there the ids are added by hand. A node that joins an existing site
-takes the `Site:Id` of that site, never a new one.
+takes the `Site:Id` of that site, never a new one; the log says so when `Site:Id` is missing.
 
 Without any `Database:Databases` entry the node uses the default
 database (STO §8) and says so (log 1107); it does not refuse, because the default is a valid single-machine set-up.

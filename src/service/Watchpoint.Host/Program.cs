@@ -752,6 +752,12 @@ public static class Program
         {
             var names = string.Join(" and ", made.Select(m => $"{m.Section}:Id"));
             var values = string.Join(", ", made.Select(m => $"{m.Section}:Id = {m.Id} (WATCHPOINT__{m.Section}__Id={m.Id})"));
+            if (made.Any(m => m.Section == "Site"))
+            {
+                // Copied to a second node, the new one would keep it out of its site for good.
+                values += ". A node of an existing site takes the Site:Id of that site, not this new one";
+            }
+
             HostingLog.LogIdsNotSaved(logger, names, watchpointJsonPath, ex.Message, values);
             return false;
         }
