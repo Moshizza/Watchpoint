@@ -338,6 +338,41 @@ public sealed class SnmpConnectorTests
     }
 
     [Fact]
+    public async Task SNMP_U_031_Polls_that_are_skipped_again_and_again_are_warned_of_once()
+    {
+        await using var agent = new TestAgent();
+        SnmpPollingTests.Switch(agent);
+        await using var h = await SnmpHarness.CreateAsync(new { agents = new[] { SnmpHarness.Agent(agent) } });
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Client.HoldResponses = hold.Task;
+        await h.StartAsync();
+        await SnmpHarness.Eventually(() => h.Client.Answered == 1);
+
+        for (var skipped = 1; skipped <= 3; skipped++)
+        {
+            await h.RoundAsync(TimeSpan.FromHours(1));
+            await SnmpHarness.Eventually(() => h.Connector.SkippedPolls == skipped);
+        }
+
+        h.Logs.WithEventId(5405).ShouldHaveSingleItem();
+        h.Logs.WithEventId(5441).Count().ShouldBe(2);
+        hold.SetResult();
+    }
+
+    [Fact]
+    public void SNMP_U_031_A_skip_is_news_again_after_two_polls_on_time()
+    {
+        var runtime = new AgentRuntime(SnmpTransportTests.Agent(161, SnmpVersionCode.V2c), 0, [], SnmpPollingTests.Mibs);
+        runtime.OnTime();
+        runtime.Skipped().ShouldBeTrue();
+        runtime.OnTime();
+        runtime.Skipped().ShouldBeFalse("every other poll is skipped: the same trouble");
+        runtime.OnTime();
+        runtime.OnTime();
+        runtime.Skipped().ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task SNMP_U_030_An_agent_that_stays_unreachable_leaves_no_silence_a_poll_that_hangs_does()
     {
         await using var agent = new TestAgent();

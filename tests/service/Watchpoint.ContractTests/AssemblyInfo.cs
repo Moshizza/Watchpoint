@@ -6,3 +6,5 @@ using Xunit.v3;
 // alongside keep their timing (TST §8).
 [assembly: Parallelization(MaxThreads = 4)]
 [assembly: AssemblyFixture(typeof(PostgresContainerFixture))]
+[assembly: TestPipelineStartup(typeof(NodeLogs))]
+[assembly: ShowNodeLogs]

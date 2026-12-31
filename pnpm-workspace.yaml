@@ -25,11 +25,11 @@ overrides:
   # app-builder-lib (electron-builder 26) asks for semver ~7.7. Remove when it accepts 7.8.6 or later.
   "app-builder-lib>semver": "7.8.6"
   # app-builder-lib and node-gyp ask for tar 7, which gets no fix. Remove when both ask for tar 8.
-  "tar@7": "8.0.2"
+  "tar@7": "8.2.3"
   # app-builder-lib asks for minimatch 10, and the @electron/universal 2 it pins for minimatch 9: neither line
   # gets a fix. Remove when electron-builder asks for minimatch 11 and takes @electron/universal 3 or later.
-  "app-builder-lib>minimatch": "11.0.22"
-  "@electron/universal>minimatch": "11.0.22"
+  "app-builder-lib>minimatch": "11.0.26"
+  "@electron/universal>minimatch": "11.0.26"
   # Draws pages in Node only: the editor draws them in the page. Not installed: it is a binary for each system.
   "pdfjs-dist>@napi-rs/canvas": "-"
   # @microsoft/signalr (latest: 11.0.0) asks for ws ^7.5.10, and 7.5.15 and older have known holes.

@@ -13,15 +13,8 @@ using Xunit;
 
 namespace Watchpoint.IntegrationTests.Configuration;
 
-public sealed partial class ModuleConfigIntegrationTests
+public sealed partial class SynopticConfigIntegrationTests
 {
-    private static byte[] OnePixel()
-    {
-        using var bitmap = new SkiaSharp.SKBitmap(1, 1);
-        using var data = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
-        return data.ToArray();
-    }
-
     [Fact]
     [Trait("spec", "SYN")]
     public async Task SYN_I_003_An_upload_becomes_tiles_by_a_job_and_the_published_plan_serves_them_over_http()

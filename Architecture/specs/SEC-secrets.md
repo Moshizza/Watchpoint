@@ -185,7 +185,8 @@ bootstrap file, then delete the old key.
 - File `<Data>/secrets/bootstrap.json`:
   `{ "version": 1, "keyId": "…", "items": { "<name>": { "nonce": "b64", "ciphertext": "b64" } } }`,
   each item encrypted directly with the master key (AES-GCM, AAD = `"wp-bootstrap|" + name`).
-- Written atomically (write temp file, flush, rename). Mode 0600 / ACL as master key.
+- Written atomically (write temp file, flush, rename; on Linux flush the folder). What was stored is there after a power cut: a caller may
+  delete the other copy (the NATS token) or rely on it. Mode 0600 / ACL as master key.
   An item sealed with another key than the file's `keyId` carries its own `"keyId"` (during a
   rewrap).
 - Standard names: `database.<key>` (database passwords), `nats.token`, `cluster.join` (M9).
@@ -226,7 +227,9 @@ At first start (phase `Infrastructure`, after the vault is ready — the CA priv
 2. Issue the **node server certificate**: ECDSA P-256, validity 2 years, SAN = machine DNS
    name(s), `localhost`, all non-loopback IP addresses of the machine, plus
    `Http:Certificate:ExtraNames`; EKU serverAuth. Private key → bootstrap secret
-   `node-tls.key`; certificate → `<Data>/certs/node.crt`.
+   `node-tls.key`; certificate → `<Data>/certs/node.crt`. The key is stored first. A certificate file is flushed before it gets its name, so it
+   is never half there; after a power cut the **older, complete one can be back** beside the new key. That is allowed: a stored certificate that
+   is not for the stored key, or not of the present CA, is issued again at the start (#931).
 3. If `Http:Certificate:Path` is configured (customer certificate, PFX or PEM+key), it is
    used instead of the generated node certificate (the CA is still generated for mTLS).
 

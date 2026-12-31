@@ -418,7 +418,7 @@ and is on no plan has no reference, so the GC of FIL §7 removes it (`Files:Unre
   proportions none is right, and it is taken out of the plan, which the dialog says before. A new strength of the picture, or taking it away, leaves the scale.
 - A picture is only drawn as an image; an SVG is never markup of the page.
 - **Ground** (T6.03e3). `background.ground: "light"` is a white sheet as large as the plan under the picture, in the editor and the viewer, in every theme, fully white also under a faint picture; absent, there is none.
-  On it all colours of the plan that come from the theme, those of states and of standard symbols too, are those of the **light theme** (`createPalette`), since a theme's colours are checked for contrast on its own ground
+  On it all colours of the plan that come from the theme, those of states and of standard symbols too, are those of the **light theme** of the skin (`createPalette`), since a theme's colours are checked for contrast on its own ground
   only. Chosen colours stay, and what is around the plan keeps the theme of the user. The colour of a state can so differ between the plan and what stands beside it; its sign (§7.1) and its name are the same.
   The dialog ticks it first for an SVG, whose black lines the dark theme would swallow, and for a page of a PDF, so that the names on it have the colours for white, not for a PNG or JPEG. No other colour can be chosen.
 

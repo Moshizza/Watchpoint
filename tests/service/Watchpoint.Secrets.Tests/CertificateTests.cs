@@ -157,6 +157,24 @@ public sealed class CertificateTests : IDisposable
     }
 
     [Fact]
+    public void SEC_U_029_A_renewal_that_was_cut_between_the_key_and_the_certificate_is_done_again()
+    {
+        var service = _harness.CreateCertificates();
+        var first = service.GetServerCertificate();
+
+        // The power went, or the process ended: the new key is there, the certificate is still the old one.
+        using (var key = ECDsa.Create(ECCurve.NamedCurves.nistP256))
+        {
+            _harness.Bootstrap.Write(SiteCertificateService.NodeKeyName, key.ExportPkcs8PrivateKey()).IsSuccess.ShouldBeTrue();
+        }
+
+        var issued = _harness.CreateCertificates().GetServerCertificate();
+        issued.Thumbprint.ShouldNotBe(first.Thumbprint);
+        issued.HasPrivateKey.ShouldBeTrue();
+        _harness.CreateCertificates().GetServerCertificate().Thumbprint.ShouldBe(issued.Thumbprint, "once");
+    }
+
+    [Fact]
     public void SEC_U_020_Customer_certificate_overrides()
     {
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);

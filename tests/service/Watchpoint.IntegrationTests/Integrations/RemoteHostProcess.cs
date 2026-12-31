@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Shouldly;
+using Watchpoint.Testing.Containers;
+using Watchpoint.Testing.Logging;
 
 namespace Watchpoint.IntegrationTests.Integrations;
 
@@ -9,7 +11,7 @@ namespace Watchpoint.IntegrationTests.Integrations;
 /// against the node's HTTPS API, then <c>run</c>, each in its own process with its own data folder. The program is the
 /// build the test project deploys under <c>integration-host/</c>.
 /// </summary>
-internal sealed partial class RemoteHostProcess : IAsyncDisposable
+internal sealed partial class RemoteHostProcess : IAsyncDisposable, INodeLog
 {
     private const int TailLines = 200;
     private readonly Process _process;
@@ -23,7 +25,10 @@ internal sealed partial class RemoteHostProcess : IAsyncDisposable
         process.ErrorDataReceived += (_, e) => Keep(e.Data);
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
+        NodeLogs.Add(this);
     }
+
+    public string LogName => $"connector host {Path.GetFileName(Data)}";
 
     /// <summary>Gets the host's data folder (pairing, key, buffer, package cache).</summary>
     public string Data { get; }
@@ -33,6 +38,8 @@ internal sealed partial class RemoteHostProcess : IAsyncDisposable
 
     /// <summary>Gets the last lines the program wrote (stdout and stderr), for diagnostics.</summary>
     public string Output => string.Join(Environment.NewLine, _output);
+
+    public IReadOnlyList<string> LastLines(int count) => [.. _output.TakeLast(count)];
 
     /// <summary>Pairs a new data folder with a code of a node, the CA fingerprint given on the command line.</summary>
     public static async Task PairAsync(string code, Uri node, string caFingerprint, string data, CancellationToken ct)

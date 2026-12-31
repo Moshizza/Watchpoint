@@ -251,7 +251,7 @@ encrypted" warning; trap port binding test ("UDP 162 available" or "in use by an
 | 5402 | Warning | Agent {AgentId} authentication failed ({Report}) |
 | 5403 | Information | Agent {AgentId} reachable again |
 | 5404 | Debug | Agent {AgentId} mapping problem: {Problem} |
-| 5405 | Warning | Poll of agent {AgentId} skipped (previous still running) |
+| 5405 | Warning | Poll of agent {AgentId} skipped (previous still running). Once, until two scheduled polls in a row were on time |
 | 5406 | Warning | {Count} datagrams that answer no request dropped, the last from {Source} |
 | 5410 | Information | MIB {Module} imported ({Objects} objects, {Problems} problems) |
 | 5420 | Debug | Trap {Oid} from {Source} mapped to {Device} |
@@ -260,6 +260,7 @@ encrypted" warning; trap port binding test ("UDP 162 available" or "in use by an
 | 5423 | Warning | More than {Count} informs within the duplicate window: the oldest are forgotten |
 | 5430 | Warning | UDP port {Port} unavailable: {Error} |
 | 5440 | Warning | Diagnostics SET on agent {AgentId}: {Oid} ({Type}) = {Value} |
+| 5441 | Debug | Poll of agent {AgentId} skipped again (previous still running) |
 
 **Protocol trace** (INT §10): requests, responses, engine discovery, traps, informs and their responses, with peer, request id, datagram size and up to 256 characters of variable bindings. Never the datagram bytes (they carry the community); communities and v3 passwords are masked in what a peer echoes.
 

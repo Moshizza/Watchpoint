@@ -72,6 +72,56 @@ public sealed class PingConnectorTests
     }
 
     [Fact]
+    public async Task PING_U_033_Rounds_that_are_skipped_again_and_again_are_warned_of_once()
+    {
+        await using var h = await PingHarness.CreateAsync(Targets(new { id = "a", address = "10.0.0.1" }));
+        await h.StartAsync();
+
+        // Each check takes longer than the interval, so every other round is skipped.
+        for (var i = 1; i <= 3; i++)
+        {
+            await BusyRoundAsync(i);
+        }
+
+        h.Logs.WithEventId(5120).ShouldHaveSingleItem();
+        h.Logs.WithEventId(5121).Count().ShouldBe(2);
+
+        // Two rounds in a row on time: over. The next skip is news again.
+        await QuickRoundAsync(4);
+        await QuickRoundAsync(5);
+        await BusyRoundAsync(4);
+        h.Logs.WithEventId(5120).Count().ShouldBe(2);
+
+        async Task QuickRoundAsync(int measured)
+        {
+            await h.RoundAsync(_round);
+            await MeasuredAsync(measured);
+        }
+
+        async Task BusyRoundAsync(int skipped)
+        {
+            var block = h.Check.Block = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var (calls, measured) = (h.Check.Calls.Count, h.Values("a", "net.reachability.rtt").Count);
+            await h.RoundAsync(_round);
+            await PingHarness.Eventually(() => h.Check.Calls.Count == calls + 1);
+            await h.RoundAsync(_round);
+            await PingHarness.Eventually(() => h.Connector.SkippedRounds == skipped);
+            h.Check.Block = null;
+            block.SetResult();
+            await MeasuredAsync(measured + 1);
+        }
+
+        // Reported, and the round is over: else the next one could be skipped because of it.
+        async Task MeasuredAsync(int count)
+        {
+            var target = h.Connector.Targets.Single();
+            await PingHarness.Eventually(() => h.Values("a", "net.reachability.rtt").Count == count);
+            await PingHarness.Eventually(target.TryEnter);
+            target.Exit();
+        }
+    }
+
+    [Fact]
     public async Task PING_U_006_Request_gate_concurrency_is_respected()
     {
         var targets = Enumerable.Range(0, 8).Select(i => (object)new { id = "t" + i, address = "10.0.0." + (i + 1) }).ToArray();

@@ -13,6 +13,12 @@
     <PackageReference Include="xunit.v3.extensibility.core" />
   </ItemGroup>
 
+  <!-- The masking of the diagnostic bundle, for the logs of nodes that a CI job prints (§5.5): the files, not the module with all its packages. -->
+  <ItemGroup>
+    <Compile Include="../../../src/service/Watchpoint.Health/Internal/Bundle/Redactor.cs" Link="Redaction/Redactor.cs" />
+    <Compile Include="../../../src/service/Watchpoint.Health/Internal/Bundle/SecretNames.cs" Link="Redaction/SecretNames.cs" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="../Watchpoint.Testing/Watchpoint.Testing.csproj" />
   </ItemGroup>
