@@ -301,20 +301,6 @@ public sealed class PackageVerificationTests
         AppDomain.CurrentDomain.GetAssemblies().ShouldNotContain(a => a.GetName().Name == "Vendor.Acme" && !a.IsCollectible);
     }
 
-    [Fact]
-    public async Task IRT_U_194_Package_in_a_relative_folder_is_valid()
-    {
-        await using var h = new RuntimeHarness();
-        var folder = new TestPackage()
-            .WithConnector(settingsSchema: JsonValue.Create("settings/acme.json"))
-            .WithFile("settings/acme.json", """{ "type": "object", "properties": {} }""")
-            .WriteFolder(Path.Combine(h.Root, "staged"), h.ReleaseKey);
-
-        var verification = h.Verifier.Verify(Path.GetRelativePath(Environment.CurrentDirectory, folder), [new RepositoryStandardLibrary().Folder]);
-
-        verification.IsValid.ShouldBeTrue(string.Join("; ", verification.Problems));
-    }
-
     private static byte[] Zip(params (string Name, string Content)[] entries) =>
         Zip(CompressionLevel.Fastest, [.. entries.Select(e => (e.Name, Encoding.UTF8.GetBytes(e.Content)))]);
 

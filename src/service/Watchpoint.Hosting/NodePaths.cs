@@ -37,7 +37,10 @@ public sealed class NodePaths
         Files = files ?? Path.Combine(data, "files");
     }
 
-    /// <summary>Resolves default paths based on the operating system.</summary>
+    /// <summary>
+    /// Resolves the paths: the configured ones, or the defaults of the operating system. A relative path is made full here, because
+    /// helper processes run in other folders.
+    /// </summary>
     /// <param name="pathsConfig">Optional paths configuration from settings.</param>
     /// <param name="isWindows">Optional OS check override for testing.</param>
     /// <param name="baseDir">Optional base directory for binaries.</param>
@@ -50,18 +53,18 @@ public sealed class NodePaths
         string defaultData = windows ? @"C:\ProgramData\Watchpoint" : "/var/lib/watchpoint";
         string defaultLogs = windows ? @"C:\ProgramData\Watchpoint\logs" : "/var/log/watchpoint";
 
-        var data = !string.IsNullOrWhiteSpace(pathsConfig?.Data) ? pathsConfig.Data : defaultData;
+        var data = !string.IsNullOrWhiteSpace(pathsConfig?.Data) ? Path.GetFullPath(pathsConfig.Data) : defaultData;
         var logs = !string.IsNullOrWhiteSpace(pathsConfig?.Logs)
-            ? pathsConfig.Logs
+            ? Path.GetFullPath(pathsConfig.Logs)
             : (windows ? (data == defaultData ? defaultLogs : Path.Combine(data, "logs")) : "/var/log/watchpoint");
         var packages = !string.IsNullOrWhiteSpace(pathsConfig?.Packages)
-            ? pathsConfig.Packages
+            ? Path.GetFullPath(pathsConfig.Packages)
             : (windows ? Path.Combine(data, "integrations").Replace('/', '\\') : Path.Combine(data, "integrations").Replace('\\', '/'));
         var binaries = !string.IsNullOrWhiteSpace(pathsConfig?.Binaries)
-            ? pathsConfig.Binaries
+            ? Path.GetFullPath(pathsConfig.Binaries)
             : (windows ? Path.Combine(baseDir, "bin").Replace('/', '\\') : Path.Combine(baseDir, "bin").Replace('\\', '/'));
 
-        var files = !string.IsNullOrWhiteSpace(pathsConfig?.Files) ? pathsConfig.Files : null;
+        var files = !string.IsNullOrWhiteSpace(pathsConfig?.Files) ? Path.GetFullPath(pathsConfig.Files) : null;
 
         return new NodePaths(data, logs, packages, binaries, files);
     }
