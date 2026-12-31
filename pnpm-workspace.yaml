@@ -32,3 +32,6 @@ overrides:
   "@electron/universal>minimatch": "11.0.22"
   # Draws pages in Node only: the editor draws them in the page. Not installed: it is a binary for each system.
   "pdfjs-dist>@napi-rs/canvas": "-"
+  # @microsoft/signalr (latest: 11.0.0) asks for ws ^7.5.10, and the lock file held 7.5.14 with two known holes.
+  # Remove when it asks for 7.5.15 or later.
+  "@microsoft/signalr>ws": "7.5.15"
