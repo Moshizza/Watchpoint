@@ -2,6 +2,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Automations.Internal.History;
 using Watchpoint.Automations.Internal.Triggers;
+using Watchpoint.Kernel.Shutdown;
 using Watchpoint.Kernel.Time;
 using Watchpoint.Pipeline.Contracts;
 
@@ -20,7 +21,7 @@ namespace Watchpoint.Automations.Internal.Engine;
 /// <param name="maintenance">Starts automations when maintenance starts or ends.</param>
 internal sealed class AutomationService(RunJournal journal, AutomationEngine engine, ILeaseGate gate, TimeProvider time, ILogger<AutomationService> logger, RunHistoryWriter? history = null,
     MaintenanceTriggers? maintenance = null)
-    : BackgroundService
+    : BackgroundService, IOutsideWork
 {
     /// <summary>The lease.</summary>
     public const string Lease = "automations";
@@ -32,6 +33,18 @@ internal sealed class AutomationService(RunJournal journal, AutomationEngine eng
 
     /// <summary>The database, the published automations and the partitions are ready: background services start before them.</summary>
     public void Begin() => _ready.TrySetResult();
+
+    /// <inheritdoc />
+    public string Name => "Automations";
+
+    /// <inheritdoc />
+    public void BeginNothing()
+    {
+        // FinishAsync stops at once: the next engine goes on with the runs.
+    }
+
+    /// <inheritdoc />
+    public Task FinishAsync(CancellationToken ct) => StopAsync(ct);
 
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

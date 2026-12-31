@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Cluster.Contracts;
+using Watchpoint.Kernel.Shutdown;
 
 namespace Watchpoint.Licensing.Internal.Portal;
 
@@ -9,7 +10,7 @@ namespace Watchpoint.Licensing.Internal.Portal;
 /// cluster one node at a time. Without a portal address it does nothing at all.
 /// </summary>
 internal sealed class PortalWorker(PortalClient portal, OnlineRequests requests, CheckInService checkIn, TimeProvider time,
-    ILogger<PortalWorker> logger, ILeaseManager? leases = null) : BackgroundService
+    ILogger<PortalWorker> logger, ILeaseManager? leases = null) : BackgroundService, IOutsideWork
 {
     public static readonly TimeSpan Tick = TimeSpan.FromMinutes(1);
 
@@ -17,6 +18,15 @@ internal sealed class PortalWorker(PortalClient portal, OnlineRequests requests,
     public static readonly TimeSpan LeaseTime = TimeSpan.FromMinutes(5);
 
     private static readonly LeaseKey _lease = LeaseKey.Singleton("licensing-portal");
+
+    public string Name => "LicensingPortal";
+
+    public void BeginNothing()
+    {
+        // FinishAsync stops at once.
+    }
+
+    public Task FinishAsync(CancellationToken ct) => StopAsync(ct);
 
     public async Task RunOnceAsync(CancellationToken ct)
     {

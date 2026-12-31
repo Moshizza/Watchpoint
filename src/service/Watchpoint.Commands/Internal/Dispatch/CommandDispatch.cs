@@ -4,6 +4,7 @@ using Watchpoint.Commands.Contracts;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Shutdown;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Pipeline.Contracts;
 
@@ -31,7 +32,7 @@ internal interface ICommandQueueSink
 /// Routes queued commands to the <see cref="ConnectionDispatcher"/> of their device's connection, one per connection,
 /// created on first use (spec CMD §7), and applies the recovery rules of CMD §8 when a partition is recovered.
 /// </summary>
-internal sealed class CommandDispatch : ICommandQueueSink, IAsyncDisposable
+internal sealed class CommandDispatch : ICommandQueueSink, IOutsideWork, IAsyncDisposable
 {
     /// <summary>How long after its timeout an outcome may still come from the node that sent a command.</summary>
     private static readonly TimeSpan _outcomeGrace = TimeSpan.FromSeconds(60);
@@ -39,11 +40,15 @@ internal sealed class CommandDispatch : ICommandQueueSink, IAsyncDisposable
     /// <summary>How long after its expiry a queued command is left to the node with its queue.</summary>
     private static readonly TimeSpan _expiryGrace = TimeSpan.FromSeconds(10);
 
+    /// <summary>How long a stop waits: as long as the connectors let the commands under way end (IRT §7.2), and 2 s for the notes.</summary>
+    internal static readonly TimeSpan FinishWithin = TimeSpan.FromSeconds(7);
+
     private readonly ConcurrentDictionary<ConnectionId, ConnectionDispatcher> _dispatchers = new();
     private readonly ConcurrentDictionary<Task, byte> _background = new();
     private readonly CancellationTokenSource _stop = new();
     private readonly DispatchServices _s;
     private readonly ITypeCatalog _types;
+    private volatile bool _ending;
     private int _disposed;
 
     public CommandDispatch(DispatchServices services, ITypeCatalog types, CommandMetrics metrics)
@@ -60,13 +65,32 @@ internal sealed class CommandDispatch : ICommandQueueSink, IAsyncDisposable
         metrics.ObserveQueue(Measure);
     }
 
+    public string Name => "Commands";
+
+    /// <summary>No queued command is sent any more, and none ends because its connection stops with the node: it waits for the recovery (CMD §8).</summary>
+    public void BeginNothing()
+    {
+        _ending = true;
+        foreach (var dispatcher in _dispatchers.Values)
+        {
+            dispatcher.End();
+        }
+    }
+
+    /// <summary>Waits until every command that was sent has its outcome in the pipeline.</summary>
+    public Task FinishAsync(CancellationToken ct)
+    {
+        BeginNothing(); // also one that was made just now
+        return Task.WhenAll(_dispatchers.Values.Select(d => d.IdleAsync(ct))).WaitAsync(FinishWithin, _s.Time, ct);
+    }
+
     /// <summary>The dispatcher of a connection, if it has one yet.</summary>
     public ConnectionDispatcher? Of(ConnectionId connection) => _dispatchers.GetValueOrDefault(connection);
 
     public void Queued(Command command, bool followed)
     {
         ArgumentNullException.ThrowIfNull(command);
-        if (Volatile.Read(ref _disposed) == 1)
+        if (_ending || Volatile.Read(ref _disposed) == 1)
         {
             return;
         }

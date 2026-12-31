@@ -35,6 +35,9 @@ public static class Program
     /// <summary>Exit code for elevated execution refusal in production (EX_CONFIG).</summary>
     public const int ExitCodeElevated = 78;
 
+    /// <summary>What the hosted services may need after the shutdown tasks, beside the audit: the web server, the loops of the modules.</summary>
+    private static readonly TimeSpan ServicesStopWithin = TimeSpan.FromSeconds(10);
+
     /// <summary>Readiness reason while start-up has not passed <c>Edge</c> or the node is draining (HST §6.2).</summary>
     public const string StartupReason = "startup";
 
@@ -336,6 +339,11 @@ public static class Program
 
         builder.Services.AddHealthChecks();
         builder.Services.AddHostedService<StartupOrchestrator>();
+        builder.Services.AddShutdownTask<OutsideWorkShutdownTask>(); // before the modules: first in its phase
+
+        // The whole stop (spec HST §5.3): the shutdown tasks, then the hosted services one after the other. The service manager of Windows waits as long.
+        builder.Services.AddOptions<HostOptions>().Configure<Watchpoint.Audit.Contracts.AuditSettings>((host, audit) =>
+            host.ShutdownTimeout = settings.Shutdown.TimeoutDuration + audit.ShutdownTimeout + ServicesStopWithin);
         builder.Services.TryAddSingleton<ISystemdNotifier, SystemdNotifier>();
         builder.Services.AddHostedService<SystemdWatchdog>();
 
