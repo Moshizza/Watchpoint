@@ -127,7 +127,14 @@ phase `Infrastructure`, order 20) creates or updates the streams idempotently, `
   data, log and event-log folders below 15 % or 20 GB is a warning, 5 % or 5 GB an error (HLT);
 - NATS not reachable → retried for `Log:AppendTimeout` (log 1602), then `pipeline.log.unavailable`;
 - **the server cannot write its store** (a full disk, an error of the disk): JetStream answers the creation of a stream with `10049 error creating
-  store for stream` and says why only in its own log. That is no conflict of settings: it is treated like NATS not reachable. 10049 with another text is a refusal;
+  store for stream` and says why only in its own log. That is no conflict of settings: it is treated like NATS not reachable. 10049 with another text is a refusal.
+  The same holds for what the server says about itself: `10008` and `10009` (no leader, or not the leader), `10039` and `10076` (JetStream not running yet), `10118`
+  and `10194` (the stream is offline);
+- **the name is in use** (`10058`): says nothing about the settings. A cluster refuses a name as soon as another node's creation of it is proposed, but a read
+  still answers "not found", or nothing, until the stream is made (measured, 2.15.2: after 28 of 301 refusals). So the node reads the stream, and creates again
+  when it is gone, with a growing delay for `Log:AppendTimeout` (log 1602), then `pipeline.log.unavailable` with the text of the server. Only a stream that **was read** and
+  differs in a setting that cannot change is `pipeline.stream.incompatible`. A full server says `10047` before `10058`: a node that wants the turn takes the
+  lack of storage as final only when nobody holds the turn at three looks, 2 s apart;
 - **cluster still forming** (CLU §5): JetStream answers `10005 no suitable peers for placement` to
   the creation or update of a stream until the meta leader has heard from enough peers. The node
   waits, with a delay doubling up to 5 s (log 1616, at most once per 5 s), for **5 minutes**

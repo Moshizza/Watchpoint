@@ -19,6 +19,15 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
     private const int MessageTooLarge = 10054;
     private const int NoSuitablePeers = 10005;
     private const int StreamCreateFailed = 10049;
+    private const int NameInUse = 10058;
+
+    // The server cannot do it now: the cluster has no leader or the wrong one was asked, JetStream is not running yet, the stream is offline.
+    private const int ClusterNotAvailable = 10008;
+    private const int NotLeader = 10009;
+    private const int NotEnabledForAccount = 10039;
+    private const int NotEnabled = 10076;
+    private const int StreamOffline = 10118;
+    private const int StreamOfflineReason = 10194;
 
     /// <summary>What the server answers when it cannot write the folder of a new stream; the reason is only in its own log.</summary>
     private const string StoreNotWritten = "error creating store";
@@ -751,6 +760,8 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
         NoSuitablePeers => new BrokerPlacementException(Describe(ex), ex),
         // The code is one for every other failure too, so the text decides. The settings are not at fault: it can work a moment later.
         StreamCreateFailed when ex.Error.Description?.Contains(StoreNotWritten, StringComparison.OrdinalIgnoreCase) == true => new BrokerUnavailableException(Describe(ex), ex),
+        ClusterNotAvailable or NotLeader or NotEnabledForAccount or NotEnabled or StreamOffline or StreamOfflineReason => new BrokerUnavailableException(Describe(ex), ex),
+        NameInUse => new BrokerNameInUseException(Describe(ex), ex),
         _ => new BrokerRejectedException(Describe(ex), innerException: ex),
     };
 

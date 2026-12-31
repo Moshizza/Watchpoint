@@ -53,6 +53,11 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
     /// <summary>Stream creations and updates throw what this returns (stream name), when it returns something.</summary>
     public Func<string, Exception?>? ManagementFault { get; set; }
 
+    /// <summary>
+    /// Streams a cluster does not show yet: a new stream takes its name when it is proposed, and is read when the server that leads it has made it.
+    /// </summary>
+    public Func<string, bool>? NotShownYet { get; set; }
+
     private readonly Dictionary<string, DateTimeOffset> _reservedAt = new(StringComparer.Ordinal);
 
     public List<(string MessageId, string Subject)> PublishAttempts { get; } = [];
@@ -369,16 +374,17 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
     public ValueTask<StreamSettings?> GetStreamAsync(string name, CancellationToken ct)
     {
         ManagementCalls.Add("get " + name);
-        return ValueTask.FromResult(_settings.GetValueOrDefault(name));
+        return ValueTask.FromResult(NotShownYet?.Invoke(name) == true ? null : _settings.GetValueOrDefault(name));
     }
 
     public ValueTask CreateStreamAsync(StreamSettings settings, CancellationToken ct)
     {
         ManagementCalls.Add("create " + settings.Name);
+        Fail(settings.Name); // a full server says that before it says that the name is in use
         if (_settings.TryGetValue(settings.Name, out var there)
             && (!there.Subjects.SequenceEqual(settings.Subjects) || !(there with { Subjects = settings.Subjects }).Equals(settings)))
         {
-            throw new BrokerRejectedException("stream name already in use with a different configuration (10058)");
+            throw new BrokerNameInUseException("stream name already in use with a different configuration (10058)");
         }
 
         Reserve(settings);
@@ -388,6 +394,7 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
     public ValueTask UpdateStreamAsync(StreamSettings settings, CancellationToken ct)
     {
         ManagementCalls.Add("update " + settings.Name);
+        Fail(settings.Name);
         Reserve(settings);
         return ValueTask.CompletedTask;
     }
@@ -408,13 +415,16 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
         _streams.Remove(name);
     }
 
-    private void Reserve(StreamSettings settings)
+    private void Fail(string stream)
     {
-        if (ManagementFault?.Invoke(settings.Name) is { } fault)
+        if (ManagementFault?.Invoke(stream) is { } fault)
         {
             throw fault;
         }
+    }
 
+    private void Reserve(StreamSettings settings)
+    {
         var known = timeProvider.GetUtcNow() - ReservationDelay;
         var others = _settings.Where(s => s.Key != settings.Name && !(_reservedAt.TryGetValue(s.Key, out var at) && at > known)).Sum(s => Math.Max(0, s.Value.MaxBytes)); // without a limit nothing is reserved
 

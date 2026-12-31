@@ -79,6 +79,7 @@ internal interface ILogBroker
     ValueTask<StreamSettings?> GetStreamAsync(string name, CancellationToken ct);
 
     /// <summary>Creates a stream.</summary>
+    /// <exception cref="BrokerNameInUseException">A stream of that name with other settings is there or is being made.</exception>
     /// <exception cref="BrokerUnavailableException">The broker did not answer.</exception>
     /// <exception cref="BrokerStorageException">The broker has less storage than <see cref="StreamSettings.MaxBytes"/>.</exception>
     /// <exception cref="BrokerPlacementException">The cluster cannot place the stream on enough peers.</exception>
@@ -216,6 +217,12 @@ internal sealed class BrokerRejectedException(string message, bool tooLarge = fa
 {
     public bool TooLarge { get; } = tooLarge;
 }
+
+/// <summary>
+/// A stream of that name with other settings is there or is being made (JetStream error 10058). A cluster says so as soon as the creation is
+/// proposed: until the stream is made it cannot be read.
+/// </summary>
+internal sealed class BrokerNameInUseException(string message, Exception? innerException = null) : Exception(message, innerException);
 
 /// <summary>
 /// The cluster cannot place a stream on enough peers (JetStream error 10005). It may be temporary: a meta leader refuses
