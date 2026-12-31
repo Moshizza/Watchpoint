@@ -68,6 +68,7 @@ Small things, for whoever works near them:
 - Chats write nothing in their own chat (owner, 31 Dec); they report to the architect only.
 - Open issues found by #941: #943 (running), #944 (running), #946 (done). T6.04 must also name SYN-U-077 and 078.
 - Next run: #942 (shared parts, moshi4) with #952.
+- Once a day the architect looks at the last nightly run of `main`: after #953 it is red when a build tool has a known serious hole.
 - Versions nobody raises by himself: ZAP and its rules in `StackTests.cs`; the codes of nats-server in PIP §5.1 are from 2.15.2, look at them with every upgrade.
 - #944, waits for the owner: does a restricted site stay restricted when the clock is corrected (asked 31 December, 22:37 UTC). If yes: a task of its own later, a signed proof of time from the portal.
 1. You write the task into the status file of an agent. For anything big the agent sends a plan first, you approve it with points.
