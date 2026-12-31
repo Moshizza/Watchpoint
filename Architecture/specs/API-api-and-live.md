@@ -174,7 +174,8 @@ a refused read does not.
 
 `title` is the code (clients translate via `messageKey`); `DeveloperDetail` never serialised.
 `common.version.conflict` always maps to 412 (whatever kind a module gave it), `common.version.required` to 428 and
-`api.request.too_large` to 413.
+`api.request.too_large` to 413. A node that starts or stops answers 503 `api.node.not_ready` with `Retry-After`
+(HST §6.1): nothing of the request was done.
 
 ### 5.5 Idempotency
 

@@ -77,9 +77,11 @@ public sealed class StopHostTests(PostgresContainerFixture postgres)
         var command = JsonNode.Parse(body)!["id"]!.GetValue<string>();
         await ApiNodeFixture.PollAsync(async () => await StateAsync(admin, command) == "dispatched", _limit, "the door has the command", Ct);
 
+        var refused = (Status: default(HttpStatusCode), Body: string.Empty);
         var stopping = Stopwatch.StartNew();
         node.Host.RequestStop();
-        await ApiNodeFixture.PollAsync(async () => (await OpenAsync()).Status == HttpStatusCode.ServiceUnavailable, TimeSpan.FromSeconds(2), "a node that stops takes no other command", Ct);
+        await ApiNodeFixture.PollAsync(async () => (refused = await OpenAsync()).Status == HttpStatusCode.ServiceUnavailable, TimeSpan.FromSeconds(2), "a node that stops takes no other command", Ct);
+        JsonNode.Parse(refused.Body)!["code"]!.GetValue<string>().ShouldBe("api.node.not_ready");
         node.Host.RequestStop(); // a second signal does not cut it short
         answer.SetResult();
         await node.Host.WaitForExitAsync(Ct).WaitAsync(TimeSpan.FromSeconds(55), Ct);

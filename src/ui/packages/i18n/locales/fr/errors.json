@@ -69,6 +69,7 @@
   },
   "common": {
     "network_error": "Échec de la requête réseau. Veuillez vérifier votre connexion.",
+    "no_answer": "Le serveur n'a pas répondu comme prévu. Vérifiez si votre dernière action a été effectuée avant de réessayer.",
     "version": {
       "conflict": "La ressource a été modifiée simultanément.",
       "required": "La version de l'élément manque ; rechargez-le et réessayez."
@@ -287,6 +288,9 @@
     },
     "job": {
       "not_found": "L'opération {id} est introuvable."
+    },
+    "node": {
+      "not_ready": "Le serveur démarre ou s'arrête. Rien n'a été fait ; réessayez dans un instant."
     },
     "request": {
       "invalid": "La requête n'a pas pu être lue.",

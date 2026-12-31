@@ -400,7 +400,15 @@ public static class Program
             var readiness = context.RequestServices.GetRequiredService<INodeReadiness>();
             if (!readiness.IsReady)
             {
-                context.Response.StatusCode = (int)HttpStatusCode.ServiceUnavailable;
+                context.Response.Headers.RetryAfter = "5";
+                if (context.Request.Headers.Accept.ToString().Contains("text/html", StringComparison.OrdinalIgnoreCase))
+                {
+                    // A window that opens a page: only an empty answer is a failed load to it, a body would be shown as it is.
+                    context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                    return;
+                }
+
+                await HttpResults.Problem(ApiErrors.NodeNotReady()).ExecuteAsync(context);
                 return;
             }
 

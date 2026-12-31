@@ -264,7 +264,9 @@ the modules (a licence check-in has up to 7 s: LIC §9), the audit (`Audit:Shutd
   - Kestrel on `Http:Urls` (HTTP/1.1 + HTTP/2; HTTP/3 off in v1), max request body 10 MB
     (larger uploads use dedicated endpoints with their own limits), request header timeout
     30 s.
-  - Until `Edge` phase is reached, non-health endpoints return 503 (`Service Unavailable`),
+  - Until `Edge` phase is reached, and from the first moment of a stop, non-health endpoints return 503 as a
+    problem body (API §5.4) with the code `api.node.not_ready` and `Retry-After: 5`: nothing of the request was taken
+    (the opening of a page, `Accept: text/html`, gets no body, so that a browser or desktop window sees a failed load),
     while `/health/live` returns 200 and `/health/ready` returns 503 with reasons.
   - Management endpoints on `Management:Urls` through a second Kestrel endpoint filtered
     with `RequireHost` (only `/health/*` and `/metrics` respond there).
@@ -798,7 +800,7 @@ above also covers the watchdog end to end.
 | T1.10c | §5.3 (no synchronous database access at start-up) | HST-I-011, HST-I-012 |
 | T0.29 | §6.1 (failed start) | HST-I-013 |
 | T0.30 | §4 (reload and writing of `watchpoint.json`) | HST-U-055…HST-U-057 |
-| HST-I-012 | I | Requests refused until the sessions are loaded | `wp_identity.sessions` locked during the start → API with a token and `/health/ready` answer 503; lock released → ready, the token is refused with 401 |
+| HST-I-012 | I | Requests refused until the sessions are loaded | `wp_identity.sessions` locked during the start → API with a token (`api.node.not_ready`, `Retry-After: 5`; the opening of a page: no body) and `/health/ready` answer 503; lock released → ready, the token is refused with 401 |
 
 Note: HST-I-008 needs IRT, C-SIM and IDN; it is implemented in T1.02 but enabled when those
 tasks are merged (marked `[Trait("requires","T1.16,T1.17,T1.18")]`). T1.17 and T1.18 are merged; what is

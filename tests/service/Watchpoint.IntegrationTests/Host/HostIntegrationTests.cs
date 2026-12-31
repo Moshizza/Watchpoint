@@ -131,7 +131,21 @@ public sealed class HostIntegrationTests(PostgresContainerFixture postgres)
             await using var host = await HostProcess.StartWithNatsAsync("i012", sections, Ct, dataDirectory: data);
             (await PollAsync(TimeSpan.FromSeconds(30), host, () => Task.FromResult(
                 host.Output.Contains("Identity: load users and sessions (phase Configuration) starting", StringComparison.Ordinal)))).ShouldBeTrue(host.StoppedDescription());
-            (await StatusAsync(host, "/api/v1/auth/me")).ShouldBe(HttpStatusCode.ServiceUnavailable);
+            using (var plain = new HttpClient())
+            using (var refused = await plain.GetAsync(new Uri($"http://127.0.0.1:{host.MainPort}/api/v1/auth/me"), Ct))
+            {
+                refused.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+                refused.Content.Headers.ContentType!.MediaType.ShouldBe("application/problem+json");
+                refused.Headers.RetryAfter!.Delta.ShouldBe(TimeSpan.FromSeconds(5));
+                JsonNode.Parse(await refused.Content.ReadAsStringAsync(Ct))!["code"]!.GetValue<string>().ShouldBe("api.node.not_ready");
+
+                using var opening = new HttpRequestMessage(HttpMethod.Get, new Uri($"http://127.0.0.1:{host.MainPort}/"));
+                opening.Headers.Accept.ParseAdd("text/html,*/*;q=0.8");
+                using var page = await plain.SendAsync(opening, Ct);
+                page.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+                (await page.Content.ReadAsStringAsync(Ct)).ShouldBeEmpty("a window shows a body, and takes only an empty one for a failed load");
+            }
+
             (await StatusAsync(host, "/health/ready")).ShouldBe(HttpStatusCode.ServiceUnavailable);
 
             await transaction.RollbackAsync(Ct);
