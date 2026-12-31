@@ -14,7 +14,12 @@ Newer facts win over this file: look at the open pull requests, the issues and t
 
 - **Since 29 December, 18:00 UTC:** the owner wants at most three chats at a time on the architect's own account, one task per chat; a chat is closed after its last merge and a new one is started for the next
   task. They are called `claude-moshi1`, `claude-moshi2`, `claude-moshi3` (the names are used again), report with `send_message` and keep no status file. The ezza chats wait for their limit; the owner says when.
-  Running (31 December, 18:50 UTC): moshi1 #924 (#932, approved; the text for a 503 is added), its whole run takes #928 + #917 (#933, moshi3, approved, four points open) along. moshi2 (new chat) #877 + #888. Small remains for later: #931.
+  Running (31 December, 18:55 UTC), four chats, Mohcine's account is on Max now:
+  - moshi1 #924 (#932, approved at 096394e9; the commit with the text for a 503 is still to be read), its whole run takes #928 + #917 (#933, final and approved at 661e637b) along.
+  - moshi2 #877 + #888 (sends numbers and a proposal first). moshi3 (new) #934 + #931, branch starts from #933.
+  - moshi4 (new) the general look: talks with Mohcine directly, three designs to choose from, then a plan of 30 lines to the architect, then the shared parts. #879 (page to drain a node) waits for it.
+  Accounts: this one is the main team. When ezza resets: one chat for T9.04. When mohcine resets: one new chat that only reviews finished parts, not the old architect chat. Between accounts the branch `coordination`, inside one account messages.
+  Later: a free GitHub organization for the merge queue, when no chat is in the middle of work; Mohcine agrees in principle, ask before the move.
   Merged: #878, #872, #838, #883 (#892), #885 (#898), #886 (#895, #896), #884 (#897), #893 (#905), #894 (#908), #899 (#902 with #910), #900 (#903), #901 (#909), #912 (#913), #906 (#914), #890 (#907), #904 (#911), #926 with ws 7.5.15 (#925), #919 + #918 (#922), #920 (#921), #916 + #891 + #927 + #923 with ws 7.5.16 (#929; #915 and #930 closed, they are in it).
   Whole runs go one after the other: a pull request must contain the newest main, so an agent takes main in only when it is its turn.
   Small approved changes share a whole run: one agent merges the branches of the others into its own (a merge commit).
