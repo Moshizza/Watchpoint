@@ -1,4 +1,4 @@
-import { readWhole, type ApiClient } from '@watchpoint/api-client';
+import { readWhole, type ApiClient, type Schemas } from '@watchpoint/api-client';
 import { useOperation } from '@watchpoint/operation';
 import { useMemo } from 'react';
 import type { Page } from '../users/usersApi.ts';

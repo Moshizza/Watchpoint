@@ -19,6 +19,12 @@ internal sealed class PostgresBiAccess(NpgsqlDataSource source, DatabaseGate gat
         ALTER ROLE {Role} SET default_transaction_read_only = on;
         """;
 
+    /// <summary>By hand, a new role or one that was switched off or renewed: psql sends the verifier of what is typed.</summary>
+    private const string SignIn = $"""
+        \password {Role}
+        ALTER ROLE {Role} LOGIN;
+        """;
+
     private const string CreateRole = $"CREATE ROLE {Role} NOLOGIN NOINHERIT CONNECTION LIMIT 10;";
 
     /// <summary>What PostgreSQL lets everybody do in every database and is a way to write: these make large objects. Only a superuser can take them away.</summary>
@@ -187,10 +193,9 @@ internal sealed class PostgresBiAccess(NpgsqlDataSource source, DatabaseGate gat
         GRANT TEMPORARY ON DATABASE {Quoted(database)} TO {Quoted(user)};
         REVOKE TEMPORARY ON DATABASE {Quoted(database)} FROM PUBLIC;
         {RevokeLargeObjects}
-        \password {Role}
-        ALTER ROLE {Role} LOGIN;
+        {SignIn}
         """.ReplaceLineEndings("\n"),
-        $"\\password {Role}",
+        SignIn.ReplaceLineEndings("\n"),
         $"ALTER ROLE {Role} NOLOGIN PASSWORD NULL;");
 
     /// <summary>
