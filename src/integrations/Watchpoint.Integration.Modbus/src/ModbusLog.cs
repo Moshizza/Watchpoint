@@ -13,6 +13,12 @@ internal static partial class ModbusLog
     [LoggerMessage(EventId = 5202, Level = LogLevel.Warning, Message = "Modbus unit {UnitId} timed out or offline: {Reason}")]
     public static partial void UnitOffline(ILogger logger, byte unitId, string reason);
 
+    [LoggerMessage(EventId = 5233, Level = LogLevel.Information, Message = "Modbus unit {UnitId} answers again")]
+    public static partial void UnitBack(ILogger logger, byte unitId);
+
+    [LoggerMessage(EventId = 5234, Level = LogLevel.Debug, Message = "Modbus unit {UnitId} still timed out or offline: {Reason}")]
+    public static partial void UnitStillOffline(ILogger logger, byte unitId, string reason);
+
     [LoggerMessage(EventId = 5203, Level = LogLevel.Information, Message = "Command {CommandId} ({Command}) executed for unit {UnitId}")]
     public static partial void CommandExecuted(ILogger logger, string commandId, string command, byte unitId);
 

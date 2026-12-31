@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
@@ -412,6 +413,9 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
 
         // A gateway that says nothing is no proof; where nothing is to be read, the open link has to do.
         var answered = _transport is { IsConnected: true } && _units.All(u => u.Blocks.Count == 0);
+
+        // By unit id, not by entry: a unit can have several templates.
+        var troubles = new Dictionary<byte, string?>();
         foreach (var unit in _units)
         {
             var totalPolled = 0;
@@ -428,20 +432,21 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
                 catch (ModbusException ex)
                 {
                     // An answer too: a gateway says so when the unit behind it does not answer.
-                    ModbusLog.UnitOffline(Logger, unit.UnitId, ex.Message);
+                    troubles[unit.UnitId] = ex.Message;
                     answered = true;
                     Heard();
                     continue;
                 }
                 catch (Exception ex)
                 {
-                    ModbusLog.UnitOffline(Logger, unit.UnitId, ex.Message);
+                    troubles[unit.UnitId] = ex.Message;
                     Interlocked.Increment(ref _unanswered);
                     continue;
                 }
 
                 answered = true;
                 Heard();
+                troubles.TryAdd(unit.UnitId, null);
                 if (respPdu.IsError)
                 {
                     continue;
@@ -512,6 +517,12 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
             ModbusLog.UnitPolled(Logger, unit.UnitId, totalPolled);
         }
 
+        // A round that was cancelled says nothing about the units.
+        if (!cancellationToken.IsCancellationRequested)
+        {
+            SayUnits(troubles);
+        }
+
         if (Context != null)
         {
             await Context.Sink.FlushAsync(cancellationToken);
@@ -521,6 +532,32 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
         if (answered)
         {
             ReportAlive();
+        }
+    }
+
+    /// <summary>The units that are said to be off: once when it begins, once when it is over.</summary>
+    private readonly ConcurrentDictionary<byte, bool> _off = new();
+
+    /// <param name="troubles">Each unit that was asked in a round, with why a request got no value, or null when all did.</param>
+    private void SayUnits(Dictionary<byte, string?> troubles)
+    {
+        foreach (var (unit, trouble) in troubles)
+        {
+            if (trouble is null)
+            {
+                if (_off.TryRemove(unit, out _))
+                {
+                    ModbusLog.UnitBack(Logger, unit);
+                }
+            }
+            else if (_off.TryAdd(unit, true))
+            {
+                ModbusLog.UnitOffline(Logger, unit, trouble);
+            }
+            else
+            {
+                ModbusLog.UnitStillOffline(Logger, unit, trouble);
+            }
         }
     }
 

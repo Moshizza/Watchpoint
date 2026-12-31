@@ -181,6 +181,16 @@ internal sealed class SiteCertificateService(
             return null;
         }
 
+        // A renewal that was cut after its key was stored leaves the older certificate: it is done again.
+        using (var stored = X509CertificateLoader.LoadCertificateFromFile(NodePath))
+        using (var key = LoadKey(NodeKeyName)!)
+        {
+            if (!IsOf(stored, key))
+            {
+                return null;
+            }
+        }
+
         var certificate = WithStoredKey(X509CertificateLoader.LoadCertificateFromFile(NodePath), NodeKeyName);
         return certificate.NotAfter.ToUniversalTime() - clock.GetUtcNow().UtcDateTime < RenewBefore ? null : certificate;
     }
@@ -394,7 +404,13 @@ internal sealed class SiteCertificateService(
 
         Directory.CreateDirectory(options.CertificatesDirectory);
         var temp = certificatePath + ".tmp";
-        File.WriteAllText(temp, certificate.ExportCertificatePem());
+        using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write))
+        {
+            stream.Write(System.Text.Encoding.ASCII.GetBytes(certificate.ExportCertificatePem()));
+            stream.Flush(flushToDisk: true);
+        }
+
+        // The folder is not flushed: a power cut can leave the older certificate beside the new key, and then it is issued again (SEC §7).
         File.Move(temp, certificatePath, overwrite: true);
     }
 

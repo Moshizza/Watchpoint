@@ -9,6 +9,7 @@ using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Sdk.Resilience;
 using Watchpoint.Integration.Testing.Fakes;
 using Watchpoint.Kernel.Testing;
+using Watchpoint.Kernel.Values;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Net;
 using Xunit;
@@ -285,6 +286,60 @@ public sealed class MqttDeliveryTests
 
         await server.StopAsync();
     }
+
+    [Fact]
+    public async Task MQTT_U_048_What_the_broker_says_of_its_gateway_is_not_overwritten_by_the_connection()
+    {
+        var port = TestPorts.Free();
+        using var server = Server(port);
+        var (connector, context) = await ConnectorAsync(port);
+        var before = new System.Collections.Concurrent.ConcurrentQueue<Connectivity?>();
+        server.InterceptingSubscriptionAsync += e =>
+        {
+            // The retained message comes right after this: what the connection itself says has to be said by now.
+            before.Enqueue(Broker(context).LastOrDefault()?.Connectivity);
+            return Task.CompletedTask;
+        };
+        await server.StartAsync();
+        using (context)
+        await using (connector)
+        {
+            await connector.StartAsync(Ct);
+            await ReportedAsync(context, ConnectionStatus.Connected, 1);
+            before.ShouldNotBeEmpty();
+            before.ShouldAllBe(c => c == Connectivity.Online);
+
+            await server.StopAsync();
+            await RetryUntilAsync(context, ConnectionStatus.Disconnected, 1);
+            var lost = Broker(context)[^1];
+            (lost.Connectivity, lost.Reason).ShouldBe((Connectivity.Unknown, "connectionLost"));
+        }
+    }
+
+    [Fact]
+    public async Task MQTT_U_049_A_link_lost_while_subscribing_leaves_the_broker_unknown()
+    {
+        var port = TestPorts.Free();
+        using var server = Server(port);
+        server.InterceptingSubscriptionAsync += e =>
+        {
+            e.CloseConnection = true;
+            return Task.CompletedTask;
+        };
+        await server.StartAsync();
+        var (connector, context) = await ConnectorAsync(port);
+        using (context)
+        await using (connector)
+        {
+            await connector.StartAsync(Ct);
+            await ReportedAsync(context, ConnectionStatus.Disconnected, 1);
+            Broker(context).Select(h => h.Connectivity).ShouldBe([Connectivity.Online, Connectivity.Unknown]);
+        }
+
+        await server.StopAsync();
+    }
+
+    private static List<RecordedServerHealth> Broker(TestConnectorContext context) => [.. context.Sink.ServerHealths.Where(h => h.ServerNativeId == "broker")];
 
     [Fact]
     public async Task MQTT_U_045_A_connector_that_hangs_in_a_message_is_silent()

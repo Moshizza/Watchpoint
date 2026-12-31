@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Watchpoint.Integration.Abstractions.Context;
+using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integration.Testing.Fakes;
 using Watchpoint.Integration.Testing.Logging;
 using Watchpoint.Kernel.Testing;
@@ -125,7 +126,50 @@ public sealed class ModbusGatewayGoneTests : IAsyncDisposable
         await UntilAsync(() => Last() == Connectivity.Online, "online again");
     }
 
-    private IEnumerable<(ConnectionStatus Status, Watchpoint.Integration.Abstractions.Model.ConnectorMessage? Message)> Lost() =>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MODB_U_040_A_unit_that_is_off_is_warned_of_once_and_said_to_be_back(bool gatewaySaysSo)
+    {
+        const int off = 5202, back = 5233, stillOff = 5234;
+        await using var server = new ModbusTestServer();
+        var on = false;
+        server.Answers = (_, unit) => unit == 1 || gatewaySaysSo || Volatile.Read(ref on);
+        server.ExceptionOf = unit => unit != 1 && gatewaySaysSo && !Volatile.Read(ref on) ? (byte)0x0B : null;
+        await StartAsync(server.Port, OnePoint, 1, 2);
+        await UntilAsync(() => _logs.WithEventId(stillOff).Count() >= 3, "asked again and again");
+        _logs.WithEventId(off).ShouldHaveSingleItem().RenderedMessage.ShouldContain("unit 2");
+        _logs.WithEventId(back).ShouldBeEmpty();
+
+        Volatile.Write(ref on, true);
+        await UntilAsync(() => _logs.WithEventId(back).Any(), "it is back");
+        Volatile.Write(ref on, false);
+        await UntilAsync(() => _logs.WithEventId(off).Count() == 2, "off again");
+        _logs.WithEventId(back).ShouldHaveSingleItem().RenderedMessage.ShouldContain("unit 2");
+    }
+
+    [Fact]
+    public async Task MODB_U_041_A_stop_says_of_no_unit_that_it_is_off()
+    {
+        await using var server = new ModbusTestServer();
+        await StartAsync(server.Port, OnePoint, 1);
+        await UntilAsync(() => _context!.Sink.Properties.Count > 0, "read");
+
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+        try
+        {
+            await _connector!.RefreshAsync(RefreshScope.All, cancelled.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            // Cancelled, as asked.
+        }
+
+        _logs.WithEventId(5202).ShouldBeEmpty();
+    }
+
+    private IEnumerable<(ConnectionStatus Status, ConnectorMessage? Message)> Lost() =>
         _context!.Health.History.Where(h => h.Status == ConnectionStatus.Disconnected).Select(h => (h.Status, h.Reason));
 
     private int Reports(ConnectionStatus status) => _context!.Health.History.Count(h => h.Status == status);
