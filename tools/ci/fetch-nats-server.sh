@@ -6,6 +6,8 @@
 set -euo pipefail
 asset=$1
 folder=$2
+# A connection or a transfer that stalls (less than 10 kB/s for 20 s) is given up and tried again: curl alone waits for ever.
+stalled=(--connect-timeout 15 --speed-limit 10000 --speed-time 20)
 # shellcheck source=/dev/null
 source <(tr -d '\r' < "$(dirname "$0")/../../deploy/versions.env")
 name=${asset%%.*}
@@ -17,6 +19,6 @@ if [ -f "$file" ] && echo "${!pin} *$file" | sha256sum --check --status; then
   echo "$file: already there, checksum ok."
   exit 0
 fi
-curl --fail --silent --show-error --location --retry 5 --retry-all-errors --output "$file" \
+curl --fail --silent --show-error --location --retry 5 --retry-all-errors "${stalled[@]}" --output "$file" \
   "https://github.com/nats-io/nats-server/releases/download/v$NATS_SERVER_VERSION/$file"
 echo "${!pin} *$file" | sha256sum --check

@@ -12,9 +12,10 @@ one always lands in a shard. After the run, "verify" compares the reports of all
                                                                   fails for a scenario file that is in no project
   shards.py verify-dotnet --lists DIR --reports DIR               every .NET test ran exactly once
   shards.py verify-e2e --reports DIR                              every E2E scenario ran exactly once
-  shards.py timings --reports DIR [--e2e DIR] [--write | --blend FILE]
+  shards.py timings --reports DIR [--e2e DIR] [--write | --blend FILE [--red]]
                                                                   new times from the reports of a run; --blend: the average of FILE
-                                                                  (when it exists) and this run, written to FILE
+                                                                  (when it exists) and this run, written to FILE; --red: of a run that
+                                                                  failed, so what has no report keeps its time
 
 Standard library only: it runs on the runner's Python.
 """
@@ -249,14 +250,18 @@ def class_seconds(tests):
 
 
 def timings(args):
-    """New contents of test-timings.json from the reports of a run; the slowest tests go to stderr."""
+    """New contents of test-timings.json from the reports of a run; the slowest tests go to stderr.
+
+    A class or a scenario file with a failed test says nothing about its time (it may have waited for a limit): it is not blended in."""
     data = json.loads(TIMINGS.read_text(encoding="utf-8")) if TIMINGS.exists() else {}
     measured = collections.defaultdict(collections.Counter)
     slowest = []
+    failed = set()
     for path in pathlib.Path(args.reports).rglob("*.xml"):
         for assembly in ElementTree.parse(path).getroot().iter("assembly"):
             tests = [t for t in assembly.iter("test") if t.get("result") != "NotRun"]
             slowest += [(float(t.get("time")), t.get("name")) for t in tests]
+            failed |= {t.get("type") for t in tests if t.get("result") == "Fail"}
             kind = SHARDED.get(pathlib.PurePath(assembly.get("name").replace("\\", "/")).stem)
             if kind and tests:
                 zero = datetime.datetime.fromisoformat(assembly.get("start-rtf"))
@@ -274,7 +279,10 @@ def timings(args):
     def walk(suite, file):
         file = suite.get("file") or file
         for spec in suite.get("specs", []):
-            e2e[file] += sum(result["duration"] for test in spec["tests"] for result in test["results"]) / 1000
+            results = [result for test in spec["tests"] for result in test["results"]]
+            e2e[file] += sum(result["duration"] for result in results) / 1000
+            if any(result["status"] not in ("passed", "skipped") for result in results):
+                failed.add(file)
         for child in suite.get("suites", []):
             walk(child, file)
 
@@ -283,7 +291,10 @@ def timings(args):
             walk(suite, None)
     for path in pathlib.Path(args.e2e or args.reports).rglob("contract-result.json"):
         # The whole run: its files start their nodes in beforeAll, which no test duration includes.
-        e2e[CONTRACT] += json.loads(path.read_text(encoding="utf-8"))["stats"]["duration"] / 1000
+        stats = json.loads(path.read_text(encoding="utf-8"))["stats"]
+        e2e[CONTRACT] += stats["duration"] / 1000
+        if stats["unexpected"]:
+            failed.add(CONTRACT)
     if e2e:
         data["e2e"] = {name: round(seconds, 1) for name, seconds in sorted(e2e.items())}
     if args.blend:
@@ -291,8 +302,17 @@ def timings(args):
         blended = pathlib.Path(args.blend)
         old = json.loads(blended.read_text(encoding="utf-8")) if blended.exists() else {}
         ran = {*measured, *(["e2e"] if e2e else [])}
-        data = {kind: {name: round((seconds + old.get(kind, {}).get(name, seconds)) / 2, 1) for name, seconds in times.items()}
-                if kind in ran else old.get(kind, times) for kind, times in data.items()}
+
+        def blend(kind, times):
+            before = old.get(kind, {})
+            if kind not in ran:
+                return before or times
+            new = {name: round((seconds + before.get(name, seconds)) / 2, 1) for name, seconds in times.items() if name not in failed}
+            # A green run ran everything, so a name that is not in it is gone.
+            kept = before if args.red else {name: seconds for name, seconds in before.items() if name in failed}
+            return dict(sorted((kept | new).items()))
+
+        data = {kind: blend(kind, times) for kind, times in data.items()}
         blended.parent.mkdir(parents=True, exist_ok=True)
         blended.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     text = json.dumps(data, indent=2) + "\n"
@@ -321,6 +341,7 @@ def main():
     update.add_argument("--e2e")
     update.add_argument("--write", action="store_true")
     update.add_argument("--blend")
+    update.add_argument("--red", action="store_true")
     args = parser.parse_args()
     args.action(args)
 
