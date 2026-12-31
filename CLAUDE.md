@@ -13,9 +13,11 @@ gives you your name and your task; where it differs from this file, it counts.
   file `Architecture/tasks/<task-id>.md`. Do this task only, and never choose the next one yourself.
 - Read only what the task needs: the issue, the spec sections it names, and
   [`Architecture/README.md`](Architecture/README.md) for the conventions.
-- Who plans, reviews and merges is the architect ([`Architecture/architect.md`](Architecture/architect.md)).
-  Report to them by message, or, on another account, through
-  [`Architecture/coordination.md`](Architecture/coordination.md).
+- The architect ([`Architecture/architect.md`](Architecture/architect.md)) plans, reviews and merges. **Report
+  to the architect only**: by message, or, on another account, through
+  [`Architecture/coordination.md`](Architecture/coordination.md). Write for a `review`, a real question or a
+  blocker; short, always with what you did not test and where you left the plan. Your own chat stays silent,
+  except when its person must click or allow something.
 
 ## 2. From the branch to the merge
 
