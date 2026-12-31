@@ -349,6 +349,28 @@ public sealed class LiveConnectionTests
     }
 
     [Fact]
+    public async Task API_U_116_A_session_with_several_connections_counts_once()
+    {
+        var session = SessionId.New();
+        await using var first = new LiveHarness([], session: session);
+        await using var other = new LiveHarness([]);
+        var connections = new LiveConnections(first.Options, first.Metrics);
+        connections.ConnectedSessions.ShouldBe(0);
+        connections.TryAdd(first.Connection).ShouldBeTrue();
+        connections.TryAdd(Another("c2", first)).ShouldBeTrue();
+        connections.TryAdd(Another("c3", other)).ShouldBeTrue();
+        connections.ConnectedSessions.ShouldBe(2);
+
+        connections.Remove("c2");
+        connections.ConnectedSessions.ShouldBe(2, "its other window is still open");
+        connections.Remove(first.Connection.Id);
+        connections.ConnectedSessions.ShouldBe(1);
+
+        static LiveConnection Another(string id, LiveHarness h) => new(id, h.User, DateTimeOffset.MaxValue, h.Client, () => { }, new LiveDependencies(
+            new Dictionary<string, ILiveTopic>(), h.Options, h.Time, h.Sessions, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, h.Metrics, LiveHarness.Epoch));
+    }
+
+    [Fact]
     public async Task API_U_105_A_maintenance_closes_only_the_connections_that_lose_access()
     {
         var closing = SessionId.New();
