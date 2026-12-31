@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Commands.Contracts;
@@ -11,7 +12,6 @@ using Watchpoint.Integrations.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Pipeline.Contracts;
-using Microsoft.Extensions.Time.Testing;
 using Xunit;
 
 namespace Watchpoint.Hosting.Tests;
