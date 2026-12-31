@@ -378,8 +378,24 @@ internal sealed class StreamProvisioner(
         return there;
     }
 
-    private ValueTask<T> RetryAsync<T>(Func<CancellationToken, ValueTask<T>> operation, CancellationToken ct) =>
-        BrokerRetry.RunAsync(operation, options, timeProvider, logger, ct);
+    /// <summary>The first failure is logged with its reason (1602), and the end of the wait (1687): a start that takes long must not look like one that hangs.</summary>
+    private async ValueTask<T> RetryAsync<T>(Func<CancellationToken, ValueTask<T>> operation, CancellationToken ct)
+    {
+        var started = timeProvider.GetTimestamp();
+        var attempts = 0;
+        var result = await BrokerRetry.RunAsync(token =>
+        {
+            attempts++;
+            return operation(token);
+        }, options, timeProvider, logger, ct).ConfigureAwait(false);
+        if (attempts > 1)
+        {
+            var waited = (long)timeProvider.GetElapsedTime(started).TotalMilliseconds;
+            PipelineLog.SetupGoesOn(logger, waited);
+        }
+
+        return result;
+    }
 
     /// <summary>Runs a creation or an update, and again while the cluster is still forming.</summary>
     private async ValueTask PlacedAsync(StreamSettings stream, Func<CancellationToken, ValueTask> operation, PlacementWait wait, CancellationToken ct)

@@ -513,6 +513,12 @@ public sealed class StreamProvisionerTests : IDisposable
         await _harness.Broker.DeleteStreamAsync("T1_WP_SETUP", Ct);
         (await _harness.PumpAsync(start)).ShouldBeNull();
         _harness.Broker.ManagementCalls.ShouldNotContain("create T1_WP_LOG");
+        if (!full)
+        {
+            // The wait for the name is told when it begins, with the words and the code of the server, and when it is over.
+            _harness.Logs.WithEventId(1602).First().RenderedMessage.ShouldContain("stream name already in use with a different configuration (10058)");
+            _harness.Logs.WithEventId(1687).Count().ShouldBe(1);
+        }
     }
 
     [Theory]
@@ -532,6 +538,22 @@ public sealed class StreamProvisionerTests : IDisposable
     }
 
     [Fact]
+    public async Task PIP_U_165_A_stop_ends_the_wait_for_a_name_at_once()
+    {
+        _harness.Broker.AddStream(Provisioner(_harness.Options).DesiredStreams()[0] with { Name = "T1_WP_SETUP", Subjects = ["t1.wp.other"] });
+        _harness.Broker.NotShownYet = name => name == "T1_WP_SETUP";
+        using var stop = new CancellationTokenSource();
+        var start = Provisioner(_harness.Options).EnsureStreamsAsync(stop.Token);
+        await _harness.PumpUntilAsync(() => _harness.Logs.WithEventId(1602).Any(), TimeSpan.FromMilliseconds(100));
+        start.IsCompleted.ShouldBeFalse();
+
+        // The clock stands still from here on.
+        await stop.CancelAsync();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => start.WaitAsync(TestTimeouts.Default, Ct));
+    }
+
+    [Fact]
     public async Task PIP_U_164_What_is_incompatible_is_what_was_read()
     {
         // A node that did not wait for its turn makes a stream with other subjects: known when it can be read.
@@ -542,6 +564,9 @@ public sealed class StreamProvisionerTests : IDisposable
 
         ex.Error.Code.Value.ShouldBe("pipeline.stream.incompatible");
         ex.Message.ShouldContain("subjects are [t1.wp.other]");
+
+        // One this version does not know is refused at once, with its code: so that it is recognised in a log.
+        NatsLogBroker.ManagementError(ApiError(19999, "a new reason")).ShouldBeOfType<BrokerRejectedException>().Message.ShouldBe("a new reason (19999)");
 
         // What the server says about itself is no conflict of settings.
         NatsLogBroker.ManagementError(ApiError(10058, "stream name already in use with a different configuration")).ShouldBeOfType<BrokerNameInUseException>();
