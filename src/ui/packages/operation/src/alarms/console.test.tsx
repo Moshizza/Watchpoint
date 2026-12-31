@@ -164,6 +164,35 @@ describe('alarm console', () => {
     expect((screen.getByTestId('alarm-filter-maxPriority') as HTMLInputElement).value).toBe('99');
   });
 
+  it('UIO-U-182 an alarm that waits has the ground of its priority and its button, an accepted one neither', async () => {
+    const h = await openConsole();
+    const a = alarm({ id: 'a', band: 'critical', priority: 50 });
+    snapshot(h, [a, alarm({ id: 'b', band: 'high', priority: 150 })]);
+    await waitFor(() => expect(rows()).toEqual(['a', 'b']));
+    expect(screen.getByText('2 alarms are waiting')).toBeTruthy();
+    const row = (id: string) =>
+      screen.getAllByTestId('alarm-row').find((element) => element.dataset['alarm'] === id) as HTMLElement;
+    expect(row('a').className).toContain('bg-wp-prio-critical-bg');
+    expect(row('b').className).toContain('bg-wp-prio-high-bg');
+    expect(within(row('a')).getByTestId('alarm-ack')).toBeTruthy();
+
+    act(() => h.live.emitDelta('alarms', { ...a, state: 'acknowledged' }, 2));
+    await waitFor(() => expect(row('a').dataset['state']).toBe('acknowledged'));
+    expect(row('a').className).not.toContain('bg-wp-prio');
+    expect(within(row('a')).queryByTestId('alarm-ack')).toBeNull();
+    expect(screen.getByText('1 alarm is waiting')).toBeTruthy();
+  });
+
+  it('UIO-U-183 the filter button says how many filters are set', async () => {
+    await openConsole();
+    expect(screen.getByTestId('alarm-filter-open').textContent).toBe('Filter');
+    openFilters();
+    fireEvent.change(screen.getByTestId('alarm-filter-state'), { target: { value: 'active' } });
+    fireEvent.click(screen.getByTestId('alarm-filter-mine'));
+    fireEvent.click(screen.getByTestId('alarm-filter-apply'));
+    await waitFor(() => expect(screen.getByTestId('alarm-filter-open').textContent).toBe('Filter2'));
+  });
+
   it('UIO-U-036 acknowledge row action calls API and reflects server state', async () => {
     const h = await openConsole();
     const a = alarm({ id: 'a1' });

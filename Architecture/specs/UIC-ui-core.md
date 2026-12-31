@@ -274,7 +274,7 @@ drawn at 108 %, which fits its height.
 
 | Component | Behaviour highlights |
 |---|---|
-| `AppShell` | Top bar, navigator (start side), main area, context panel (end side), dockable bottom panel slot; the main content and the bottom panel (2/5 of the height) scroll separately, so a long list never pushes the panel out of view; mirrors in RTL |
+| `AppShell` | Start side over the whole height (brand and navigator), top bar, main area, context panel (end side), dockable bottom panel slot; the main content and the bottom panel (2/5 of the height) scroll separately, so a long list never pushes the panel out of view; mirrors in RTL |
 | `DataGrid<T>` | TanStack Table 9 (callers type columns as `DataGridColumn<T>` from `ui`) + Virtual; server-side paging via cursors (`useInfiniteQuery`), column visibility, sorting (by the server: `onSortingChange`; of a completely loaded list in the user's language: `sortRows`; without either no header is sortable; a sortable header holds a button and `aria-sort`), resizing, keyboard navigation, selection, sticky header; 100,000 rows smooth |
 | `VirtualTree<T>` | Lazy children, virtualised, keyboard (arrows, Home/End, type-ahead), expand state, badges slot, RTL arrows |
 | `StateBadge`, `StateDot` | Overall state with colour **and** icon and text (accessibility); each state has a form of its own, the same as on a plan, so it is known without colour; written as the skin says (coloured text, tint, full colour); `normal` is quiet in every skin |

@@ -87,9 +87,9 @@ test('X-UIF-IRT-C-001 a connection is deleted on its page with its devices, in A
   await page.getByTestId('config-navigator').getByRole('link', { name: 'Integrations', exact: true }).click();
   await page.getByRole('link', { name: 'Simulator' }).first().click();
   await page.getByRole('button', { name: 'User menu' }).click();
-  await page.getByRole('menu').getByRole('combobox').first().selectOption('ar');
+  await page.getByRole('dialog').getByRole('combobox').first().selectOption('ar');
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
-  await page.locator('button[aria-haspopup=menu][aria-expanded=true]').click();
+  await page.locator('button[aria-haspopup=dialog][aria-expanded=true]').click();
 
   await page.getByRole('button', { name: 'حذف', exact: true }).click();
   const dialog = page.getByTestId('confirm-dialog');

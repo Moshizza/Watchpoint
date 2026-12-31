@@ -48,7 +48,13 @@ export function UserMenu() {
       label={t('userMenu.label')}
       align="end"
       trigger={
-        <Button variant="quiet" size="sm" className="text-wp-text" aria-label={t('userMenu.label')}>
+        <Button
+          variant="quiet"
+          size="sm"
+          className="text-wp-text"
+          aria-label={t('userMenu.label')}
+          data-testid="user-menu"
+        >
           <User aria-hidden="true" />
           <span className="max-w-32 truncate max-lg:hidden">{userLabel(session?.user)}</span>
         </Button>

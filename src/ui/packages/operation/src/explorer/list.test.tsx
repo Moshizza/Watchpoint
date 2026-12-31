@@ -108,6 +108,8 @@ describe('device list', () => {
     await user.type(screen.getByLabelText('Tag'), 'vip');
     await user.click(screen.getByLabelText('In maintenance'));
     await user.click(screen.getByLabelText('Disabled'));
+    // UIO-U-183: the button says how many are set.
+    expect(screen.getByText('Filter').textContent).toContain('4');
     await waitFor(() => {
       const q = lastQuery(h);
       expect(q?.get('text')).toBe('door');
