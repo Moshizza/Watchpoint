@@ -32,6 +32,24 @@ public sealed partial class LoggingTests
         collector.Entries.ShouldBeEmpty();
     }
 
+    [Fact]
+    public void TST_U_021_LogCollector_gives_its_last_lines_without_the_details()
+    {
+        using var collector = new LogCollector();
+        using var factory = LoggerFactory.Create(b => b.AddProvider(collector).SetMinimumLevel(LogLevel.Trace));
+        var logger = factory.CreateLogger("Test.Category");
+
+        LogOpened(logger, "dev-1");
+        LogOpened(logger, "dev-2");
+        LogDetail(logger);
+        LogOpened(logger, "dev-3");
+
+        var lines = collector.LastLines(2);
+        lines.Count.ShouldBe(2);
+        lines[0].ShouldEndWith(" Information 1001] Test.Category: Opened dev-2");
+        lines[1].ShouldEndWith(" Information 1001] Test.Category: Opened dev-3");
+    }
+
     [Theory]
     [InlineData("plain")]
     [InlineData("base64")]
@@ -80,6 +98,9 @@ public sealed partial class LoggingTests
 
         Should.NotThrow(() => detector.AssertNoLeak(collector));
     }
+
+    [LoggerMessage(EventId = 1003, Level = LogLevel.Debug, Message = "A detail")]
+    private static partial void LogDetail(ILogger logger);
 
     [LoggerMessage(EventId = 1001, Level = LogLevel.Information, Message = "Opened {DeviceId}")]
     private static partial void LogOpened(ILogger logger, string deviceId);

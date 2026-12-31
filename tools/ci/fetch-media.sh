@@ -8,6 +8,8 @@ set -euo pipefail
 platform=$1
 folder=$2
 only=${3:-}
+# A connection or a transfer that stalls (less than 10 kB/s for 20 s) is given up and tried again: curl alone waits for ever.
+stalled=(--connect-timeout 15 --speed-limit 10000 --speed-time 20)
 # shellcheck source=/dev/null
 source <(tr -d '\r' < "$(dirname "$0")/../../deploy/versions.env")
 case $platform in
@@ -30,7 +32,7 @@ fetch() {
     echo "$1: already there, checksum ok."
     return
   fi
-  curl --fail --silent --show-error --location --retry 5 --retry-all-errors --output "archives/$1" "$3"
+  curl --fail --silent --show-error --location --retry 5 --retry-all-errors "${stalled[@]}" --output "archives/$1" "$3"
   echo "$2 *archives/$1" | sha256sum --check
 }
 
