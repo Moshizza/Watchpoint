@@ -27,6 +27,8 @@ Newer facts win over this file: look at the open pull requests, the issues and t
 - Three chats use up the 5-hour limit of the account in about two hours. After its reset the chats do not go on by themselves: send each a message.
 
 - Decided on 29 December: the test on real machines comes only at the end, no early trial (owner). A fresh chat that did not build it reviews each big block when it is finished (architect); #639 stays.
+- Decided on 31 December (owner): free libraries and tools may be used when they are good for the project, the fonts Noto Sans, Noto Sans Arabic and Inter (OFL) included; anything paid only after asking the owner. The architect still asks about a free licence that could oblige us to publish our own code.
+- Wish of 31 December (owner): several looks (skins) the client can switch in the configuration. One UI, a skin is only a named set of variables, never own components or layout; part of the plan of moshi4.
 - Planned after the three bugs: a task that finds the causes of the unstable tests (section 4) and shortens the list; a task that brings the documents up to date (`Architecture/architect.md`, `coordination.md`,
   `CLAUDE.md`, `Status` of finished tasks); #877; #879 (the page to drain a node, needs #838).
 
