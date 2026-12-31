@@ -17,6 +17,9 @@ public static class PipelineErrors
     /// <summary>Code of <see cref="OperationNotTaken"/>.</summary>
     public const string OperationNotTakenCode = "pipeline.operation.not_taken";
 
+    /// <summary>Code of <see cref="OperationNotYet"/>.</summary>
+    public const string OperationNotYetCode = "pipeline.operation.not_yet";
+
     /// <summary>Code of <see cref="ObservationSuperseded"/>.</summary>
     public const string ObservationSupersededCode = "pipeline.observation.superseded";
 
@@ -107,6 +110,10 @@ public static class PipelineErrors
     /// <summary>No node took the operation in time: it did not run.</summary>
     /// <returns>The error (Unavailable).</returns>
     public static Error OperationNotTaken() => Error.Create(ErrorKind.Unavailable, OperationNotTakenCode);
+
+    /// <summary>The node that has to do it started a moment ago and does not know enough yet: it did not run.</summary>
+    /// <returns>The error (Unavailable).</returns>
+    public static Error OperationNotYet() => Error.Create(ErrorKind.Unavailable, OperationNotYetCode);
 
     /// <summary>The partition is owned by another node of the cluster.</summary>
     /// <param name="partition">The partition.</param>

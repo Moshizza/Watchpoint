@@ -416,6 +416,8 @@ internal sealed class RecordingAuditSink : IAuditSink
 /// <summary>Records calls that would tell the live hub to close or resync connections.</summary>
 internal sealed class RecordingLiveHubControl : ILiveHubControl
 {
+    public int ConnectedSessions => 0;
+
     public int MaintenanceStartedCalls { get; private set; }
 
     public List<UserId> RightsChangedCalls { get; } = [];

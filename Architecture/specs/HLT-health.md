@@ -58,6 +58,7 @@ public sealed record HealthSnapshot(DateTimeOffset At, HealthStatus Overall, IRe
 | Collector | Items and metrics | Warning / Error (defaults, sustained 2 min unless noted) |
 |---|---|---|
 | Node resources | CPU %, memory working set, GC pause p99, thread pool queue, disk free per data volume (data, logs, and `Nats:StorePath` when it is set), open handles | CPU 80/95 %; memory 80/90 % of limit; disk free 15/5 % (or 20/5 GB) immediate |
+| Load (#923) | `node.<node>.load`: the devices, connections and partitions the node owns (CLU, 0 without a cluster), and `node.webSessions`: the client sessions, web and desktop, with a live connection to this node now (`ILiveHubControl.ConnectedSessions`, API §8). A session counts once however many windows or tabs it has open; one that only calls the API and holds no live connection does not count | none; the capacity advisor reads it (§7) |
 | Clock | NTP offset vs peers (cluster) and vs `GET /api/v1/time` peers | 1 s / 2 s (CLU skew limit) |
 | Database | Reachable, latency p95, connections used/max, replication lag (HA), database size, longest transaction, table bloat estimate (weekly) | latency 50/200 ms; connections 80/95 %; lag 5/30 s |
 | History jobs | TimescaleDB policy jobs: one site item each for retention, compression and the aggregates, showing its worst job. The passes a node runs itself (HIS §8–§10, event 3211), the removal of personal data (HIS §12, event 3231) and the archive (HIS §11, event 3221; it says how many days wait and shows the size of the history, and it is a warning on a node without an archive while another has one): one item per node and kind. Consecutive failures, missed runs, hours since the last success, error code | failures 3/20; missed runs 2/4 |
@@ -210,7 +211,7 @@ Rules evaluated hourly over 7 days of history (and the load model of the perform
 | Pipeline p95 latency > 200 ms for > 10 % of busy hours, CPU > 70 % on pipeline nodes | Add a pipeline node or move roles |
 | Devices per integration node > 80 % of measured capacity (P-tests results table shipped with the release) | Add an integration node / rebalance |
 | DB write latency rising and history tables > 70 % of disk | Move history to a dedicated server; adjust retention |
-| Web sessions near front node capacity | Add a front node |
+| Client sessions of a front node (`node.webSessions`, §5): the most of the last day ≥ 80 % of the target of one node (50, performance-and-capacity §2, until it is measured), so from 40 on; an error from 50 on | Add a front node |
 | Media gateway CPU > 70 % | Use sub-streams by default / add a media node |
 | Disk free trend reaching 10 % within 30 days | Extend storage or reduce retention |
 

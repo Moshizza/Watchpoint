@@ -39,6 +39,13 @@ internal static partial class CommandsLog
     [LoggerMessage(EventId = 2448, Level = LogLevel.Warning, Message = "The commands missing in a group could not be recorded; tried again in 30 s")]
     public static partial void MissingNotRequested(ILogger logger, Exception exception);
 
+    [LoggerMessage(EventId = 2449, Level = LogLevel.Information, Message = "The client keys of {Count} commands were read from the event log, {ElapsedMs} ms after it was needed")]
+    public static partial void KeysRead(ILogger logger, int count, long elapsedMs);
+
+    [LoggerMessage(EventId = 2450, Level = LogLevel.Warning,
+        Message = "The client keys of earlier commands could not be read from the event log for {Seconds} s: requests with a key this node does not know are refused; it goes on trying")]
+    public static partial void KeysNotRead(ILogger logger, Exception exception, long seconds);
+
     [LoggerMessage(EventId = 2440, Level = LogLevel.Error, Message = "Command dispatch of connection {ConnectionId} failed")]
     public static partial void DispatchFailed(ILogger logger, Exception exception, Guid connectionId);
 

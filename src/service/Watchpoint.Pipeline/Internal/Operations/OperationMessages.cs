@@ -28,7 +28,14 @@ internal sealed record OperationRequest(string Name, Guid Id, DateTimeOffset Unt
 /// <summary>The answer of the owner.</summary>
 /// <param name="Outcome">What became of it.</param>
 /// <param name="Body">The answer of the handler.</param>
-internal sealed record OperationReply(OperationOutcome Outcome, ReadOnlyMemory<byte> Body);
+internal sealed record OperationReply(OperationOutcome Outcome, ReadOnlyMemory<byte> Body)
+{
+    /// <summary>Not taken, because the handler does not know enough yet. A node of an earlier version sees "not taken": it does not read the body.</summary>
+    public static readonly OperationReply NotYet = new(OperationOutcome.NotTaken, new byte[] { 1 });
+
+    /// <summary>Whether it is <see cref="NotYet"/>.</summary>
+    public bool IsNotYet => Outcome == OperationOutcome.NotTaken && Body.Length > 0;
+}
 
 /// <summary>The bytes of the two messages: a version, the fields, the body.</summary>
 internal static class OperationMessages

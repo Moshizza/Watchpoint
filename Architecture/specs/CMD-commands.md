@@ -48,6 +48,7 @@ Watchpoint.Commands/
 │   ├── CommandSubscriber.cs           IPartitionSubscriber (Order 200), delegates to the processor (+ verification, T2.03)
 │   ├── PendingCommandStore.cs         per partition, snapshot kind "command"; PendingCommandSnapshot.cs
 │   ├── CommandDirectory.cs            node-wide view: active commands, 24 h read cache, idempotency keys
+│   ├── ClientKeyReader.cs, ClientKeyCoverage.cs   the keys of the last day from the log, and whether all are known (§8.2)
 │   ├── ICommandPartitions.cs          posted work on the target's partition, waiting for the records to be applied
 │   ├── FallbackCommandAuthorizer.cs   M2 rights before RGT; Seams.cs: step-up (IDN), connections (IRT)
 │   ├── Dispatch/ConnectionDispatcher.cs, PriorityCommandQueue.cs, DeviceLocks.cs
@@ -194,6 +195,8 @@ Notes on the checks (T2.01):
 - Step 1 compares a hash of target, command, arguments as sent, reason, priority, not-before and timeout, not the step-up proof (T2.03c). The hash is
   in the command's record (`clientContent`), so a restart or a failover changes nothing. A command recorded without it, by an earlier version,
   keeps its key and is not compared. A key that a group holds is refused too, as far as this node has read the group records (§10).
+- Step 1 needs the keys of the last day. A node that has just started reads them first: a request with a key it does not know waits up to 5 s, then
+  `pipeline.operation.not_yet`: it did not run, and can be repeated (§8.2).
 - Step 1 runs before validation and again, atomically, when the records are written; only accepted commands hold
   a key (a rejected request can be retried with the same key). `ClientCommandId` longer than 64 characters →
   `common.validation.failed` (`/clientCommandId`).
@@ -325,7 +328,7 @@ node the person is signed in on.
   order of §5: the state first, then the rights as the other node saw them.
 - **The answer** comes when the records are in the log and this node shows them, at most 2 s after the owner did it.
 - **No answer** (`pipeline.operation.not_confirmed`): a request is repeated with the same `ClientCommandId`, the others with the same `Idempotency-Key`
-  (API §5.5). They are done once: the owner knows the key, also after a change of the owner.
+  (API §5.5). They are done once: the owner knows the key, also after a restart and a change of the owner (§8.2).
 - **Client key.** Two nodes that take the same request at the same moment ask the same owner, which gives the key to the first. The same key with another
   content at the same moment, for a device in another partition, is not noticed when the nodes have not read each other's record yet.
 
@@ -442,10 +445,40 @@ recovery: the live topics `commands` and `approvals`, `Get` and the lists cover 
   was accepted here and never read.
 - **A 404 is no proof that nothing was sent.** Another node than the one that accepted a command answers `commands.command.not_found` until it has read it.
   Whoever asks for the command again uses the same `clientCommandId`: within 24 h the owner of the partition gives the first command back and sends nothing.
-  The keys are in memory: after a restart the owner knows those of the commands that were open or ended less than about a minute before.
+  This also holds after a restart and after a change of the owner (§8.2).
 - **Memory.** Finished commands leave the working set as on the owner (`OnFollowedTick`). That they were there is remembered for the time of
   the read cache, for the snapshot after a takeover that keeps the memory (STA §8.3).
 - Requests, cancels and approvals go to the node that runs the partition (§6.2); sending is in §7.2.
+
+### 8.2 The client keys after a restart or a takeover (#916)
+
+The same identity, key and content within `Commands:IdempotencyWindow` never sends a second command. The keys are in memory, on every node. A node learns
+them from the records it applies or follows, and those from before its start from the log:
+
+- **One reading at the start.** `ClientKeyReader` reads the `command.requested` records of the window from `WP_LOG`, in the background, up to the proven end of
+  the stream (PIP §5.4), and with them the keys of the groups (`WP_SYS`, §10). Nothing new is stored: the records hold the key, the hash of the content and the
+  time, also those of earlier versions. The reading begins with the hosted services, before all startup tasks, and runs beside them; until the log answers it tries
+  again every second. It reads 4 parts of the range at once. A part that fails goes on alone; the keys count as known when all parts are complete.
+- **No gap after it.** `ClientKeyCoverage` compares what was read with where each partition goes on. A stored snapshot that is further than both the reading and
+  the records this node applied skips records: they are read too, and until then the keys count as not known. A log that is replaced during the
+  reading (PIP §5.6) is read again.
+- **While the keys are not known**, a request with a key this node does not know waits up to 5 s, on the node of the person and at the owner, and is then
+  refused with `pipeline.operation.not_yet` ("the system has just started"): nothing was recorded or sent. A key that is known is answered at once. Requests without a
+  key, cancels, approvals and the children of a group do not wait.
+- **The log does not answer.** The reading is tried again every second. After a minute, and then every minute, log 2450 says so. There is no health item of its own:
+  only a log that cannot be read holds it up, and that is red already (`log.cluster`, HLT §5).
+- **Who meets it.** A person reads that the system has just started, that nothing was changed, and to try again in a few seconds. An automation
+  asks again every 500 ms with the same key until the time of the step is over; then the step fails with this code (AUT §7). That
+  time is 30 s when the automation says nothing (`timeout`, 1 s to 1 h), longer than the longest start measured below; a step with less than about 15 s, for
+  example one that opens a door, can fail right after a start with that many records. Alarm actions have no key and do not wait.
+- **Limits.** The log is the only source: when it keeps less than the window (`Log:Retention`, `Log:MaxBytes`) or was lost, the keys before are not known. A record that
+  cannot be read is left out (2446). When the log holds two commands with one key from before #916, either of them is the
+  answer. The repeat of a command that ended before the start gets its id, but `Get` answers `commands.command.not_found`: it is only in the history. While nodes of an earlier version run, an owner of that version has the fault of before, and a node of that version that asks says
+  `pipeline.operation.not_taken`.
+- **Cost.** Measured with 10 million records in the window, 100,000 commands with a key among them, log servers restarted and their file cache empty, everything on one
+  machine with 4 cores, 4 starts each: the keys were known after 5.5–6.3 s with one log server and after 5.4–11.1 s with three; the node had its partitions after about 3 s of
+  that. With 200,000 records and one reader it was 0.1–0.3 s. After such a start a new key can therefore be refused for some seconds: that is a limit, not a fault. A whole
+  node with the 100,000 keys held about 36 MB. The number of keys has no upper limit, so that none is forgotten silently.
 
 ## 9. Verification (T2.03)
 
@@ -648,6 +681,8 @@ none finished in the last 24 h, as far as this node knows: §5, §8.1), plus con
 | 2446 | Warning | The record {Kind} with number {Sequence} cannot be read; it is left out |
 | 2447 | Warning | Group {GroupId}: {Count} commands were never requested, the node that took the request was gone; their time is over, they are recorded and not sent |
 | 2448 | Warning | The commands missing in a group could not be recorded; tried again in 30 s |
+| 2449 | Information | The client keys of {Count} commands were read from the event log, {ElapsedMs} ms after it was needed (§8.2) |
+| 2450 | Warning | The client keys of earlier commands could not be read from the event log for {Seconds} s: requests with a key this node does not know are refused; it goes on trying (§8.2) |
 
 Metrics: `watchpoint.commands.requests` (counter by `path`, `outcome`),
 `watchpoint.commands.latency` (histogram ms requested→terminal, by `path` and terminal `state`),

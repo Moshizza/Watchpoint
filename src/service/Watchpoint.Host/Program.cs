@@ -847,46 +847,7 @@ public static class Program
 
         sectionObj["Id"] = id.ToString();
 
-        ReplaceText(path, JsonSerializer.Serialize(root, _indentedJsonOptions));
-    }
-
-    /// <summary>
-    /// Writes the whole file beside the old one, then puts it in its place in one step: a reader never sees an empty or
-    /// partial file (spec HST §4). The access rights stay, a link stays a link. Where the folder does not allow it (a single
-    /// mounted file, a folder that is read-only) the file is written in place.
-    /// </summary>
-    private static void ReplaceText(string path, string content)
-    {
-        var target = File.Exists(path) ? File.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? path : path;
-        var temp = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
-            if (!OperatingSystem.IsWindows() && File.Exists(target))
-            {
-                options.UnixCreateMode = File.GetUnixFileMode(target); // it can hold secrets
-            }
-
-            using (var stream = new FileStream(temp, options))
-            {
-                stream.Write(System.Text.Encoding.UTF8.GetBytes(content));
-                stream.Flush(flushToDisk: true);
-            }
-
-            if (File.Exists(target))
-            {
-                File.Replace(temp, target, destinationBackupFileName: null);
-            }
-            else
-            {
-                File.Move(temp, target);
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            File.Delete(temp);
-            File.WriteAllText(target, content);
-        }
+        SettingsFile.Replace(path, JsonSerializer.Serialize(root, _indentedJsonOptions));
     }
 
     private static bool IsPrivilegedProcess()

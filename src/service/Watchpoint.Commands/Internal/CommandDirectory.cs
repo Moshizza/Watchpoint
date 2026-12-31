@@ -20,6 +20,9 @@ internal sealed class CommandDirectory(CommandsOptions options)
     private readonly ConcurrentDictionary<(UserId Identity, string Key), (CommandId Id, DateTimeOffset At, string? Content)> _keys = new();
     private long _lastPruneTicks = long.MinValue;
 
+    /// <summary>Whether the keys below are all there are (spec CMD §8.2).</summary>
+    public ClientKeyCoverage Keys { get; } = new();
+
     public Command? Find(CommandId id, DateTimeOffset now)
     {
         if (_active.TryGetValue(id, out var active))

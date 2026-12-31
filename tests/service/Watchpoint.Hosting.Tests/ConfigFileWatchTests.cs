@@ -138,6 +138,24 @@ public sealed class ConfigFileWatchTests : IDisposable
         logs.Entries.ShouldBeEmpty();
     }
 
+    [Fact]
+    public void HST_U_078_A_new_watchpoint_json_is_readable_by_the_service_only()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows: the rights of the folder count.");
+        var path = Path.Combine(_root, "new", "watchpoint.json");
+        using var logs = new LogCollector();
+
+        var node = Program.EnsureNodeId(new NodeSettings(), path, logs.CreateLogger("Watchpoint.Host"));
+
+        File.ReadAllText(path).ShouldContain(node.ToString());
+        if (!OperatingSystem.IsWindows())
+        {
+            File.GetUnixFileMode(path).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+
+        logs.Entries.ShouldBeEmpty();
+    }
+
     [Theory]
     [InlineData("{}", 1)]
     [InlineData("{\"Database\": {\"Databases\": {\"default\": {\"Host\": \"db\"}}}}", 0)]

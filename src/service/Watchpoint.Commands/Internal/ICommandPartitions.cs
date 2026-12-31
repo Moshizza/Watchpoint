@@ -35,7 +35,7 @@ internal sealed class CommandWaiters
 
     /// <summary>Whether an operation of a partition (PIP §8.3) got no sure answer: it can be repeated with its id.</summary>
     public static bool IsUnanswered(PipelineException ex) =>
-        ex.Error.Code.Value is PipelineErrors.OperationNotConfirmedCode or PipelineErrors.OperationNotTakenCode;
+        ex.Error.Code.Value is PipelineErrors.OperationNotConfirmedCode or PipelineErrors.OperationNotTakenCode or PipelineErrors.OperationNotYetCode;
 
     /// <summary>Nobody waits for the record any more.</summary>
     public void Forget(Guid recordId) => _waiting.TryRemove(recordId, out _);
