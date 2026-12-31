@@ -18,6 +18,8 @@ internal sealed class LiveConnections(LiveOptions options, LiveMetrics metrics) 
 
     public int Count => _connections.Count;
 
+    public int ConnectedSessions => _connections.Values.Select(c => c.User.SessionId).Distinct().Count();
+
     public int CountForSession(SessionId session) => _connections.Values.Count(c => c.User.SessionId == session);
 
     public bool HasRoom(SessionId session) => CountForSession(session) < options.MaxConnectionsPerSession;

@@ -31,6 +31,25 @@ internal sealed class SmallDisk : IDisposable
         return null!;
     }
 
+    /// <summary>Mounts one file by itself at <paramref name="target"/>, as a container does; it stays until <see cref="Unmount"/>.</summary>
+    public void MountFile(string file, string target) => Run(_sudo, "mount", "--bind", file, target).ShouldBeTrue();
+
+    public void Unmount(string target) => Run(_sudo, "umount", "-l", target);
+
+    /// <summary>Writes a file until nothing more fits.</summary>
+    public void Fill()
+    {
+        using var stream = new FileStream(System.IO.Path.Combine(Path, "filler"), FileMode.Append, FileAccess.Write, FileShare.Read, bufferSize: 0);
+        var block = new byte[4096];
+        Should.Throw<IOException>(() =>
+        {
+            while (true)
+            {
+                stream.Write(block);
+            }
+        });
+    }
+
     public void Resize(int megabytes) => Run(_sudo, "mount", "-o", "remount," + Options(megabytes), Path).ShouldBeTrue();
 
     public void Dispose() => Run(_sudo, "umount", "-l", Path);
