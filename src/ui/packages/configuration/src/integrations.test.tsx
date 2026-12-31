@@ -1201,7 +1201,7 @@ describe('connection details', () => {
         connections: withInventory(inventory),
       });
       const alert = await within(await screen.findByTestId('connection-inventory')).findByRole('alert');
-      expect(alert.textContent).toContain('Another node is writing a large change to the registry');
+      expect(alert.textContent).toContain('Something else is being saved in the registry');
       expect(alert.textContent).toContain('What is in stays');
       expect(within(screen.getByTestId('connection-inventory')).queryAllByRole('progressbar')).toHaveLength(
         inventory.run === null ? 0 : 1,
