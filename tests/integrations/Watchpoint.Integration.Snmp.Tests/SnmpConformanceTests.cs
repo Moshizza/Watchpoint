@@ -140,7 +140,7 @@ public sealed class SnmpConformanceTests : ConnectorConformanceTests<SnmpConnect
     {
         var agents = (SnmpAgentSimulator)sim;
         return new PolledDevices(Device("sw2", "if1"), Device("sw1", ProfileLoader.AgentDeviceId), TimeSpan.FromSeconds(10),
-            d => (d.Key.ServerNativeId == "sw1" ? agents.Agent : agents.Second).Requests, Settings(("sw1", agents.Agent), ("sw2", agents.Second)));
+            d => d.Key.ServerNativeId == "sw1" ? agents.Agent.Polls : agents.Second.Requests, Settings(("sw1", agents.Agent), ("sw2", agents.Second)));
 
         static DeviceHandle Device(string agent, string id) => new(new DeviceKey(agent, id), "net.switch-port", "1.0.0", new Dictionary<string, WpValue>(), []);
     }
