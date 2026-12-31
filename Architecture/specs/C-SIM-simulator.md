@@ -248,6 +248,8 @@ earlier ones. No `catchUpDone` within 60 s ends the session (`connection.timeout
 stored once for all events that came while it was stored before, so a slow store does not hold up the events. A stop waits for it (5 s at most). When the node dies
 between the flush and the store, the next instance reports those events a second time.
 
+A site in which nothing happens (#918): each message of the server, its `ping` too, and in embedded mode each tick, is a proof that all is well (`ReportAlive`, INT §9).
+
 Control REST (for tests and demos, `wpsim` only, bound to localhost): `POST /control/drop`
 (close all sockets), `POST /control/pause` / `resume` (stop answering), `POST /control/latency`
 `{ "ms": 500 }`, `POST /control/inject` (event or property), `POST /control/failures` (same

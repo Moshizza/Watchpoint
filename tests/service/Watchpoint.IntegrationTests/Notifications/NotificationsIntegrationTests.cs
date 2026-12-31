@@ -482,6 +482,36 @@ public sealed class NotificationsIntegrationTests(PostgresContainerFixture postg
         (await RowsAsync(node)).Count(m => m.Status == (short)MessageStatus.Sent).ShouldBe(20_000);
     }
 
+    [Fact]
+    public async Task NOT_I_016_Two_providers_that_hang_do_not_hold_a_stop_longer_than_one()
+    {
+        var (mail, hook) = (new HangingChannelFactory(ChannelKind.Email), new HangingChannelFactory(ChannelKind.Webhook));
+        var node = await Own(await NotificationsNode.StartAsync(await DatabaseAsync(nameof(NOT_I_016_Two_providers_that_hang_do_not_hold_a_stop_longer_than_one)),
+            TimeProvider.System, Ct, new Dictionary<string, string?> { ["Notifications:PollInterval"] = "00:00:00.200" },
+            configure: s =>
+            {
+                s.RemoveAll<IChannelFactory>();
+                s.AddSingleton<IChannelFactory>(mail);
+                s.AddSingleton<IChannelFactory>(hook);
+            }));
+        await node.Config.SaveChannelAsync(Guid.CreateVersion7(), new Watchpoint.Notifications.Internal.ChannelDocument("email-default", ChannelKind.Email,
+            Email: new Watchpoint.Notifications.Internal.EmailSettings("unused.test", "wp@watchpoint.test")), Ct);
+        await node.AddWebhookAsync("ops-hook", new Uri("https://unused.test/"), null, Ct);
+        var guard = await node.AddContactAsync("Guard", "guard@site.test", "en", Ct);
+
+        Stopwatch watch;
+        await using (await node.StartWorkersAsync(Ct))
+        {
+            (await node.Notifications.SendAsync(Alarm([new RecipientRef.Contact(guard), new RecipientRef.Address(ChannelKind.Webhook, "ops-hook")], AlarmId.New()), Ct)).IsSuccess.ShouldBeTrue();
+            await Task.WhenAll(mail.Begun, hook.Begun).WaitAsync(TimeSpan.FromSeconds(60), Ct);
+            watch = Stopwatch.StartNew();
+        }
+
+        // 5 s for what is being sent and 2 s to note it (NOT §7); one after the other it would be more than 10.
+        watch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(9));
+        (await RowsAsync(node)).ShouldAllBe(m => m.Status == (short)MessageStatus.Sending);
+    }
+
     private static Task ApiNodeFixture_Poll(Func<bool> condition, string because, TimeSpan? timeout = null) =>
         Api.ApiNodeFixture.PollAsync(() => Task.FromResult(condition()), timeout ?? TimeSpan.FromSeconds(60), because, Ct);
 

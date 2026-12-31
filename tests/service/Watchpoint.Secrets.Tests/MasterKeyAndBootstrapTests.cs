@@ -182,6 +182,128 @@ public sealed class MasterKeyAndBootstrapTests : IDisposable
         }
     }
 
+    private (IMasterKeyProvider Provider, string Path) Provider(string name, Action? whileWriting = null)
+    {
+        if (name == DpapiMasterKeyProvider.ProviderName)
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                Assert.Skip("DPAPI exists on Windows only (runs in the Windows CI job)");
+            }
+
+            var dpapi = new DpapiMasterKeyProvider(_harness.Options, _harness.Logger("test")) { WhileWriting = whileWriting };
+            return (dpapi, dpapi.KeyPath);
+        }
+
+        var file = new FileMasterKeyProvider(_harness.Options, _harness.Logger("test")) { WhileWriting = whileWriting };
+        return (file, file.KeyPath);
+    }
+
+    [Theory]
+    [InlineData(FileMasterKeyProvider.ProviderName)]
+    [InlineData(DpapiMasterKeyProvider.ProviderName)]
+    public void SEC_U_026_A_start_that_ends_while_the_key_is_written_leaves_none(string name)
+    {
+        var (provider, path) = Provider(name, () =>
+        {
+            foreach (var file in Directory.GetFiles(_harness.Options.SecretsDirectory))
+            {
+                if (!OperatingSystem.IsWindows())
+                {
+                    File.GetUnixFileMode(file).ShouldBe(UnixFileMode.UserRead, "also the one that is not ready");
+                }
+            }
+
+            throw new IOException("simulated end of the process");
+        });
+
+        Should.Throw<IOException>(provider.LoadOrCreate);
+
+        File.Exists(path).ShouldBeFalse("there completely or not at all");
+        Directory.GetFiles(_harness.Options.SecretsDirectory).ShouldHaveSingleItem("what the start left");
+        var (next, _) = Provider(name);
+        using var created = next.LoadOrCreate();
+        using var loaded = next.LoadOrCreate();
+        loaded.KeyId.ShouldBe(created.KeyId);
+        Directory.GetFiles(_harness.Options.SecretsDirectory).ShouldBe([path], "what was left is removed");
+
+        // The key of a cluster is written the same way.
+        File.Delete(path);
+        var (joins, _) = Provider(name, () => throw new IOException("simulated end of the process"));
+        Should.Throw<IOException>(() => joins.Import(created));
+        File.Exists(path).ShouldBeFalse();
+        next.Import(created);
+        using var imported = next.LoadOrCreate();
+        imported.KeyId.ShouldBe(created.KeyId);
+        Directory.GetFiles(_harness.Options.SecretsDirectory).ShouldBe([path]);
+    }
+
+    [Theory]
+    [InlineData(FileMasterKeyProvider.ProviderName)]
+    [InlineData(DpapiMasterKeyProvider.ProviderName)]
+    public void SEC_U_027_Two_starts_at_once_have_the_same_key(string name)
+    {
+        var (second, path) = Provider(name);
+        string? other = null;
+        var (first, _) = Provider(name, () =>
+        {
+            using var key = second.LoadOrCreate();
+            using var again = second.LoadOrCreate();
+            again.KeyId.ShouldBe(key.KeyId);
+            other = key.KeyId;
+            Directory.GetFiles(_harness.Options.SecretsDirectory).Length.ShouldBe(2, "a file that is still written is left alone");
+        });
+
+        using var got = first.LoadOrCreate();
+
+        got.KeyId.ShouldBe(other.ShouldNotBeNull(), "the key that was there first is never replaced");
+        Directory.GetFiles(_harness.Options.SecretsDirectory).ShouldBe([path]);
+
+        File.Delete(path);
+        using var own = MasterKey.Generate();
+        Should.Throw<SecretsException>(() => first.Import(own)).Error.Code.Value.ShouldBe(SecretsErrors.MasterKeyUnavailableCode);
+        using var kept = second.LoadOrCreate();
+        kept.KeyId.ShouldBe(other);
+        Directory.GetFiles(_harness.Options.SecretsDirectory).ShouldBe([path]);
+
+        for (var round = 0; round < 25; round++)
+        {
+            File.Delete(path);
+            var ids = new string[8];
+            using var together = new Barrier(ids.Length);
+            var threads = Enumerable.Range(0, ids.Length).Select(i => new Thread(() =>
+            {
+                together.SignalAndWait();
+                using var key = second.LoadOrCreate();
+                ids[i] = key.KeyId;
+            })).ToList();
+            threads.ForEach(t => t.Start());
+            threads.ForEach(t => t.Join());
+            ids.Distinct().ShouldHaveSingleItem();
+        }
+    }
+
+    [Theory]
+    [InlineData(FileMasterKeyProvider.ProviderName)]
+    [InlineData(DpapiMasterKeyProvider.ProviderName)]
+    public void SEC_U_028_A_short_key_file_is_refused_with_words_that_help(string name)
+    {
+        var (provider, path) = Provider(name);
+        Directory.CreateDirectory(_harness.Options.SecretsDirectory);
+        foreach (var length in new[] { 0, 31 })
+        {
+            File.WriteAllBytes(path, new byte[length]);
+
+            var error = Should.Throw<SecretsException>(provider.LoadOrCreate).Error;
+
+            error.Code.Value.ShouldBe(SecretsErrors.MasterKeyUnavailableCode);
+            var reason = error.Args["reason"].ShouldBeOfType<string>();
+            reason.ShouldContain(path);
+            reason.ShouldContain("only on a node that never ran");
+            new FileInfo(path).Length.ShouldBe(length, "never replaced");
+        }
+    }
+
     [Fact]
     public void SEC_U_016_Bootstrap_store_atomic_write()
     {

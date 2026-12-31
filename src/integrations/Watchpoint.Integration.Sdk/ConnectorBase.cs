@@ -19,6 +19,13 @@ public abstract class ConnectorBase : IConnector
     private Task? _loopTask;
     private bool _disposed;
     private volatile bool _connected;
+    private readonly Lock _aliveLock = new();
+    private bool _degraded;
+    private bool _lost;
+    private long _aliveReported;
+    private long _aliveSince;
+    private TimeSpan _aliveFor;
+    private ITimer? _aliveTimer;
     private bool _rootReportedLost;
     private IDeviceMap? _devices;
 
@@ -76,6 +83,103 @@ public abstract class ConnectorBase : IConnector
     /// (INT §9). Default <c>root</c>.
     /// </summary>
     protected virtual string RootServerNativeId => "root";
+
+    /// <summary>How often a quiet connection says that it is connected, at most (INT §9).</summary>
+    protected internal static TimeSpan AliveInterval { get; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// Says that the connector works and the target system is there though nothing happens, so that a quiet connection is not taken for
+    /// a silent connector (INT §9, IRT §7.3). Call it only with a proof, as often as there is one: an answer of the system, a finished
+    /// round of polls; never from a timer that would go on when the connector hangs. It says <c>Connected</c> again at most once in
+    /// <see cref="AliveInterval"/>, and nothing while the connection is not connected or is degraded.
+    /// </summary>
+    /// <param name="validFor">How long the proof holds: until the next one is due, for a connector that asks more rarely than once in
+    /// <see cref="AliveInterval"/>. The base class goes on saying it for that long.</param>
+    protected void ReportAlive(TimeSpan validFor = default)
+    {
+        lock (_aliveLock)
+        {
+            if (!_connected || _degraded)
+            {
+                return;
+            }
+
+            var now = Context.Time.GetTimestamp();
+            if (validFor > _aliveFor - Context.Time.GetElapsedTime(_aliveSince, now))
+            {
+                (_aliveSince, _aliveFor) = (now, validFor);
+                if (validFor > AliveInterval)
+                {
+                    _aliveTimer ??= Context.Time.CreateTimer(_ => StillAlive(), null, AliveInterval, AliveInterval);
+                }
+            }
+
+            SayAlive(now);
+        }
+    }
+
+    /// <summary>
+    /// Reports that the connection works only partly. It stays so until it connects anew: <see cref="ReportAlive"/> says nothing meanwhile.
+    /// Nothing is said once the connection is lost.
+    /// </summary>
+    /// <param name="reason">Why, for administrators.</param>
+    protected void ReportDegraded(ConnectorMessage reason)
+    {
+        lock (_aliveLock)
+        {
+            if (!_lost)
+            {
+                _degraded = true;
+                Context.Health.Report(ConnectionStatus.Degraded, reason);
+            }
+        }
+    }
+
+    private void StillAlive()
+    {
+        lock (_aliveLock)
+        {
+            var now = Context.Time.GetTimestamp();
+            if (_connected && !_degraded && Context.Time.GetElapsedTime(_aliveSince, now) <= _aliveFor)
+            {
+                SayAlive(now);
+            }
+        }
+    }
+
+    private void SayAlive(long now)
+    {
+        if (Context.Time.GetElapsedTime(_aliveReported, now) >= AliveInterval)
+        {
+            _aliveReported = now;
+            Context.Health.Report(ConnectionStatus.Connected);
+        }
+    }
+
+    /// <summary>Reports the connection as connected, in one step with what is remembered of it: else a report between the two is forgotten.</summary>
+    private void BeginAlive()
+    {
+        lock (_aliveLock)
+        {
+            Context.Health.Report(ConnectionStatus.Connected);
+            _connected = true;
+            _degraded = _lost = false;
+            _aliveReported = _aliveSince = Context.Time.GetTimestamp();
+            _aliveFor = TimeSpan.Zero;
+        }
+    }
+
+    /// <summary>Before the loss is reported: a sign of life that comes late must not follow it.</summary>
+    private void EndAlive()
+    {
+        lock (_aliveLock)
+        {
+            _connected = false;
+            _lost = true;
+            _aliveTimer?.Dispose();
+            _aliveTimer = null;
+        }
+    }
 
     /// <summary>Calculates the delay before reconnect attempt <paramref name="attempt"/> (1, 2, 4, 8, 16, 32, max 60 s ±20% jitter).</summary>
     /// <param name="attempt">The 1-based reconnect attempt number.</param>
@@ -146,8 +250,7 @@ public abstract class ConnectorBase : IConnector
 
                 // Successfully connected
                 attempt = 0;
-                Context.Health.Report(ConnectionStatus.Connected);
-                _connected = true;
+                BeginAlive();
 
                 // Undo the base class's own Unknown of the last loss (INT §9); the first connect leaves server health
                 // to the connector, and its own reports (refresh) may refine this one.
@@ -163,6 +266,7 @@ public abstract class ConnectorBase : IConnector
                 // Returned without being stopped: the peer closed the session (INT §9).
                 if (!ct.IsCancellationRequested)
                 {
+                    EndAlive();
                     Context.Health.Report(ConnectionStatus.Disconnected, ConnectorMessage.Of("connection.closed"));
                 }
             }
@@ -173,11 +277,12 @@ public abstract class ConnectorBase : IConnector
             catch (Exception ex)
             {
                 var (_, msg) = MapFailure(ex);
+                EndAlive();
                 Context.Health.Report(ConnectionStatus.Disconnected, msg);
             }
             finally
             {
-                _connected = false;
+                EndAlive();
 
                 // Disconnected transition
                 try

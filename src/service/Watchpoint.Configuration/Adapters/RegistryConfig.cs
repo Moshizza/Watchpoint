@@ -33,7 +33,7 @@ public static class RegistryDocuments
             "registry.site" => registry.Site is { } site && site.Id.Value == id ? Doc(reference, site.Version, Site(site)) : null,
             "registry.location" => registry.GetLocation(LocationId.From(id)).TryGetValue(out var l, out _) ? Doc(reference, l.Version, Location(registry, l)) : null,
             "registry.tagFamily" => registry.GetTagFamilies().FirstOrDefault(f => f.Id.Value == id) is { } f ? Doc(reference, f.Version, TagFamily(f)) : null,
-            "registry.tag" => registry.GetTags().FirstOrDefault(t => t.Id.Value == id) is { } t ? Doc(reference, t.Version, Tag(t)) : null,
+            "registry.tag" => registry.GetTag(TagId.From(id)).TryGetValue(out var t, out _) ? Doc(reference, t.Version, Tag(t)) : null,
             "registry.server" => registry.GetServer(ServerId.From(id)).TryGetValue(out var s, out _) ? Doc(reference, s.Version, Server(s)) : null,
             "registry.device" => registry.GetDevice(DeviceId.From(id)).TryGetValue(out var d, out _) ? Doc(reference, d.Version, Device(registry, d)) : null,
             "registry.link" => registry.GetLink(LinkId.From(id)).TryGetValue(out var k, out _) ? Doc(reference, k.Version, Link(k)) : null,
@@ -42,16 +42,13 @@ public static class RegistryDocuments
         };
     }
 
-    /// <summary>The documents of these objects in one state of the registry, those there are. The tags, which it only gives all together and in order, are read once.</summary>
+    /// <summary>The documents of these objects in one state of the registry, those there are.</summary>
     internal static Dictionary<ConfigObjectRef, ConfigDocument> LoadAll(IRegistryReader registry, IEnumerable<ConfigObjectRef> objects)
     {
-        Dictionary<Guid, Tag>? tags = null;
         var documents = new Dictionary<ConfigObjectRef, ConfigDocument>();
         foreach (var reference in objects)
         {
-            var document = reference.Type != "registry.tag" ? Load(registry, reference.Type, reference.Id)
-                : (tags ??= registry.GetTags().ToDictionary(t => t.Id.Value)).TryGetValue(reference.Id, out var tag) ? Doc(reference, tag.Version, Tag(tag)) : null;
-            if (document is not null)
+            if (Load(registry, reference.Type, reference.Id) is { } document)
             {
                 documents[reference] = document;
             }

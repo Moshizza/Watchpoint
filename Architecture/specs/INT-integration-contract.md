@@ -423,6 +423,8 @@ public abstract class ConnectorBase : IConnector
     // Devices added to the device map while connected (import, enable) → RefreshAsync(scope = those devices) when
     // IStateRefresh is implemented (T1.25: they were not mapped at the connect-time refresh, INT-C-037).
     protected virtual TimeSpan GetReconnectDelay(int attempt);                // 1, 2, 4 … max 60 s, ±20 % jitter
+    protected void ReportAlive(TimeSpan validFor = default);                  // quiet, but a proof that all is well (below)
+    protected void ReportDegraded(ConnectorMessage reason);                   // until the connection is made anew
 
     public ValueTask StartAsync(CancellationToken ct);
     public ValueTask StopAsync(CancellationToken ct);
@@ -443,6 +445,22 @@ Behaviour guaranteed by the base class:
   `protected virtual string RootServerNativeId` (default `root`; the simulator overrides it with
   `sim-root`, T1.25).
 - `StopAsync` cancels the loop, calls `DisconnectAsync`, awaits completion within the token.
+- A sign of life never follows the loss of the connection, and never hides that it is degraded.
+
+**A quiet connection says that it lives** (#918). A connection that is `Connected` and says nothing for 30 min (or the `silenceTimeout` of its type) is taken for one
+whose connector hangs: a warning in the health (IRT §7.3). So an author asks: can my system be quiet for that long although all is well? It can when the connector only
+hears of what happens, when it reports only changes, or when it asks rarely. Then:
+
+- Call `ReportAlive()` each time there is a **proof** that the connector works and the system is there: an answer, a message (its ping too), a finished round of polls.
+  It can be called as often as one likes: the base class reports `Connected` again at most once a minute.
+- Never call it from a timer that goes on when the rest hangs, nor because nothing failed: that hides just what the warning is for. When nothing comes by itself, ask
+  the system something.
+- When the next proof comes later than in a minute, say how long this one holds: `ReportAlive(interval)`. The base class goes on reporting for that long, not longer.
+- Report a partly failing connection with `ReportDegraded(reason)`, not with `Health.Report(Degraded)`: it stays so until the connection is made anew.
+- Test both: quiet and well leaves no silence; a system that is gone, or a connector that hangs, does.
+
+A repeated `Connected` costs one small message to the runtime: no change of state, no record in the event log, nothing in the timeline (IRT §7.3). Do not use
+`Sink.ReportServerHealth` for it: that goes through the ingest, and can contradict what the system says of its servers.
 
 ## 10. SDK — helpers
 

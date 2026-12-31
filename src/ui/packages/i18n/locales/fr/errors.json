@@ -168,7 +168,8 @@
     "target": {
       "not_found": "L'équipement {deviceId} est introuvable.",
       "disabled": "L'équipement {deviceId} est désactivé.",
-      "orphaned": "L'équipement {deviceId} n'est plus signalé par son système."
+      "orphaned": "L'équipement {deviceId} n'est plus signalé par son système.",
+      "not_ready": "La commande n'a pas été envoyée : la connexion ne connaît pas cet équipement. S'il vient d'être importé, réessayez dans un instant."
     },
     "not_supported": "Cet équipement ne prend pas en charge la commande {path}.",
     "key_reused": "Cette clé de requête a déjà servi à une autre commande ; renvoyez la commande avec une nouvelle clé.",

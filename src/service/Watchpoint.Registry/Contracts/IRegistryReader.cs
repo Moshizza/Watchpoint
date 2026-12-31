@@ -54,6 +54,9 @@ public interface IRegistryReader
     /// <summary>Gets every tag.</summary>
     IReadOnlyList<Tag> GetTags();
 
+    /// <summary>Gets a tag by id.</summary>
+    Result<Tag> GetTag(TagId id) => GetTags().FirstOrDefault(t => t.Id == id) is { } tag ? tag : RegistryErrors.TagNotFound(id.Value.ToString());
+
     /// <summary>Gets every tag family.</summary>
     IReadOnlyList<TagFamily> GetTagFamilies();
 

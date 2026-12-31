@@ -359,6 +359,7 @@ node the person is signed in on.
      `command.failed(NotSupported)` key `errors.commands.not_supported`; deadline reached (also when the connector
      ignores its cancellation, or returns `Timeout`) → `command.timedOut`, a later connector result is dropped; the
      connector throwing → `command.failed(InternalError)` key `errors.commands.connector.failed` (log 2413).
+     The connection does not have the device, or not yet (IRT §7.5) → `command.failed(InvalidState)` key `errors.commands.target.not_ready`: it was not sent.
      A command whose device (or server) was deleted while queued → `command.failed(InvalidState)` key
      `errors.commands.target.not_found`.
   6. Unlock device; continue.
@@ -647,7 +648,7 @@ meanwhile follows it and needs no fresh snapshot afterwards (T1.25g).
 
 ## 13. Errors
 
-`commands.target.not_found` / `disabled` / `orphaned`, `commands.not_supported`,
+`commands.target.not_found` / `disabled` / `orphaned` / `not_ready` (only as the message of a failure), `commands.not_supported`,
 `commands.outside_schedule`, `commands.client_kind_not_allowed`, `commands.reason.required`,
 `commands.connection.missing`, `commands.not_before.too_far`, `commands.group.too_large`,
 `commands.cancel.too_late`, `commands.approval.self_forbidden`, `commands.approval.expired`,
@@ -665,7 +666,7 @@ none finished in the last 24 h, as far as this node knows: §5, §8.1), plus con
 | EventId | Level | Message |
 |---|---|---|
 | 2401 | Information | Command {CommandId} {Path} on {DeviceId} by {Issuer}: {State} |
-| 2410 | Warning | Command {CommandId} failed: {Category} {VendorCode} |
+| 2410 | Warning | Command {CommandId} failed: {Category} {MessageKey} {VendorCode} |
 | 2411 | Warning | Command {CommandId} timed out after {TimeoutMs} ms |
 | 2412 | Warning | Command {CommandId} not verified |
 | 2413 | Warning | Command {CommandId}: the connector threw instead of returning a result |

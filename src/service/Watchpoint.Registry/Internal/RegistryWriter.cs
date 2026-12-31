@@ -387,7 +387,6 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         var links = new List<DeviceLink>(currentSnapshot.Links);
         var customFields = new Dictionary<CustomFieldId, CustomFieldDefinition>(currentSnapshot.CustomFields);
 
-        var touchedLocationPaths = new Dictionary<LocationId, (string OldPath, string NewPath)>();
         var touchedServers = new Dictionary<ServerId, Server>();
         var touchedDevices = new Dictionary<DeviceId, Device>();
         var touchedLocations = new HashSet<LocationId>();
@@ -409,7 +408,6 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                 devices,
                 links,
                 customFields,
-                touchedLocationPaths,
                 touchedServers,
                 touchedDevices,
                 touchedLocations,
@@ -428,6 +426,9 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         }
 
         tree.Finish();
+        var placedLocations = batch.Changes.Any(c => c is RegistryChange.UpsertLocation or RegistryChange.DeleteLocation)
+            ? PlaceLocations(currentSnapshot, locations)
+            : [];
 
         // R8: attributes valid for the device type (MOD), custom fields for their definitions, the geometry in its bounds:
         // every faulty change of the batch reported at its own path.
@@ -481,7 +482,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
             }
         }
 
-        await PersistChangesAsync(db, batch, currentSnapshot, site, locations, tagFamilies, tags, servers, devices, links, customFields, touchedLocationPaths, touchedServers, touchedDevices, touchedLocations, ct);
+        await PersistChangesAsync(db, batch, currentSnapshot, site, locations, tagFamilies, tags, servers, devices, links, customFields, placedLocations, touchedServers, touchedDevices, touchedLocations, ct);
         var newSnapshot = new RegistrySnapshot(
             revision,
             site,
@@ -495,7 +496,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         RegistryOutbox.Add(db, record.Revision, record.CreatedAt, record.Context, record.Changes, RegistryDifference.Touched(currentSnapshot, newSnapshot));
 
         await db.SaveChangesAsync(ct);
-        return new Staged(newSnapshot, changes, [.. touchedLocationPaths.Keys], revision, startTimestamp);
+        return new Staged(newSnapshot, changes, [.. placedLocations], revision, startTimestamp);
     }
 
     /// <summary>Steps 5–7 after the commit: swap the snapshot, invalidate the enrichment, metrics, outbox and event.</summary>
@@ -613,7 +614,6 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         Dictionary<DeviceId, Device> devices,
         List<DeviceLink> links,
         Dictionary<CustomFieldId, CustomFieldDefinition> customFields,
-        Dictionary<LocationId, (string OldPath, string NewPath)> touchedLocationPaths,
         Dictionary<ServerId, Server> touchedServers,
         Dictionary<DeviceId, Device> touchedDevices,
         HashSet<LocationId> touchedLocations,
@@ -632,9 +632,8 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
             case RegistryChange.UpsertLocation ul:
                 var currentLoc = locations.GetValueOrDefault(ul.Location.Id);
                 var loc = ul.Location with { CustomFields = ul.Location.CustomFields ?? currentLoc?.CustomFields ?? new Dictionary<CustomFieldId, Kernel.Values.WpValue>() };
-                var placement = ComputePlacement(loc.ParentId, loc.Name.Default, locations);
-                if (!placement.IsSuccess)
-                    return placement.Error;
+                if (loc.ParentId is { } parentId && !locations.ContainsKey(parentId))
+                    return RegistryErrors.LocationNotFound(parentId.Value.ToString());
 
                 if (currentLoc != null)
                 {
@@ -644,22 +643,11 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                     if (currentLoc.ParentId == null && loc.ParentId != null)
                         return RegistryErrors.LocationRootImmutable();
 
-                    var (newPath, newDepth) = placement.Value;
-                    if (currentLoc.Path != newPath)
-                    {
-                        touchedLocationPaths[loc.Id] = (currentLoc.Path, newPath);
-                        if (tree.MayHaveLocationsIn(loc.Id))
-                        {
-                            CascadePathUpdates(loc.Id, currentLoc.Path, newPath, locations, touchedLocationPaths);
-                        }
-                    }
-
-                    locations[loc.Id] = loc with { Path = newPath, Depth = newDepth, Version = currentLoc.Version + 1 };
+                    locations[loc.Id] = loc with { Path = currentLoc.Path, Depth = currentLoc.Depth, Version = currentLoc.Version + 1 };
                 }
                 else
                 {
-                    var (newPath, newDepth) = placement.Value;
-                    locations[loc.Id] = loc with { Path = newPath, Depth = newDepth, Version = 1 };
+                    locations[loc.Id] = loc with { Path = string.Empty, Depth = 0, Version = 1 };
                 }
                 break;
 
@@ -686,14 +674,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
 
                     foreach (var child in childLocations)
                     {
-                        var childPlacement = ComputePlacement(dl.ReassignTo.Value, child.Name.Default, locations);
-                        if (!childPlacement.IsSuccess)
-                            return childPlacement.Error;
-
-                        var (childNewPath, childNewDepth) = childPlacement.Value;
-                        touchedLocationPaths[child.Id] = (child.Path, childNewPath);
-                        CascadePathUpdates(child.Id, child.Path, childNewPath, locations, touchedLocationPaths);
-                        locations[child.Id] = child with { ParentId = dl.ReassignTo.Value, Path = childNewPath, Depth = childNewDepth, Version = child.Version + 1 };
+                        locations[child.Id] = child with { ParentId = dl.ReassignTo.Value, Version = child.Version + 1 };
                     }
 
                     foreach (var srv in childServers)
@@ -967,37 +948,39 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         }
     }
 
-    /// <summary>Computes the path and depth a location would have under <paramref name="parentId"/> (REG §7.3).</summary>
-    private static Result<(string Path, int Depth)> ComputePlacement(LocationId? parentId, string name, Dictionary<LocationId, Location> locations)
+    /// <summary>
+    /// Path and depth of every location from its parents, once, when all changes of the batch are staged (REG §7.3): halfway through a batch two
+    /// locations can have the same path. One that the batch did not name goes up by one version, however many above it changed.
+    /// </summary>
+    /// <returns>The locations that were there before and have another path or depth now.</returns>
+    private static HashSet<LocationId> PlaceLocations(RegistrySnapshot before, Dictionary<LocationId, Location> locations)
     {
-        if (parentId == null)
+        var placed = new HashSet<LocationId>();
+        var childrenOf = locations.Values.Where(l => l.ParentId is not null).ToLookup(l => l.ParentId!.Value, l => l.Id);
+
+        // From the root down. What is not reached is in a circle or has no parent any more: R2 refuses it.
+        var open = new Stack<(LocationId Id, string Path, int Depth)>(locations.Values.Where(l => l.ParentId is null).Select(l => (l.Id, "/" + l.Name.Default, 0)));
+        while (open.TryPop(out var at))
         {
-            return ("/" + name, 0);
+            var location = locations[at.Id];
+            if (location.Path != at.Path || location.Depth != at.Depth)
+            {
+                var old = before.Locations.GetValueOrDefault(at.Id);
+                if (old is not null)
+                {
+                    placed.Add(at.Id);
+                }
+
+                locations[at.Id] = location with { Path = at.Path, Depth = at.Depth, Version = location.Version + (location.Version == old?.Version ? 1 : 0) };
+            }
+
+            foreach (var child in childrenOf[at.Id])
+            {
+                open.Push((child, LocationPaths.BuildPath(at.Path, locations[child].Name.Default), at.Depth + 1));
+            }
         }
 
-        if (!locations.TryGetValue(parentId.Value, out var parent))
-        {
-            return RegistryErrors.LocationNotFound(parentId.Value.Value.ToString());
-        }
-
-        return (LocationPaths.BuildPath(parent.Path, name), parent.Depth + 1);
-    }
-
-    private static void CascadePathUpdates(
-        LocationId movedId,
-        string oldPath,
-        string newPath,
-        Dictionary<LocationId, Location> locations,
-        Dictionary<LocationId, (string OldPath, string NewPath)> touchedLocationPaths)
-    {
-        var under = oldPath + "/";
-        foreach (var (id, loc) in locations.Where(l => l.Key != movedId && l.Value.Path.StartsWith(under, StringComparison.Ordinal)).ToList())
-        {
-            var descendantNewPath = LocationPaths.RewriteDescendantPath(loc.Path, oldPath, newPath);
-            touchedLocationPaths[id] = (loc.Path, descendantNewPath);
-            var segs = descendantNewPath.TrimStart('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
-            locations[id] = loc with { Path = descendantNewPath, Depth = segs.Length - 1, Version = loc.Version + 1 };
-        }
+        return placed;
     }
 
     /// <summary>
@@ -1332,7 +1315,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         Dictionary<DeviceId, Device> devices,
         List<DeviceLink> links,
         Dictionary<CustomFieldId, CustomFieldDefinition> customFields,
-        Dictionary<LocationId, (string OldPath, string NewPath)> touchedLocationPaths,
+        HashSet<LocationId> placedLocations,
         Dictionary<ServerId, Server> touchedServers,
         Dictionary<DeviceId, Device> touchedDevices,
         HashSet<LocationId> touchedLocations,
@@ -1375,9 +1358,9 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
             }
         }
 
-        // 2. Locations: explicit upserts, plus every location whose path changed (moves, renames, reassignment cascades) or whose value went with its definition
+        // 2. Locations: explicit upserts, plus every location whose path changed (moves, renames, reassignments above it) or whose value went with its definition
         var upsertedLocationIds = batch.Changes.OfType<RegistryChange.UpsertLocation>().Select(c => c.Location.Id);
-        var locationIdsToSave = upsertedLocationIds.Concat(touchedLocationPaths.Keys).Concat(touchedLocations).Distinct().Where(locations.ContainsKey).ToList();
+        var locationIdsToSave = upsertedLocationIds.Concat(placedLocations).Concat(touchedLocations).Distinct().Where(locations.ContainsKey).ToList();
 
         // Read together, here and below: one question per object is most of the time of a large batch.
         var locationKeys = locationIdsToSave.Select(id => id.Value).ToList();

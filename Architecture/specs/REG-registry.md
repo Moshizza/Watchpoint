@@ -164,6 +164,7 @@ public interface IRegistryReader
     Page<Device> QueryDevices(DeviceQuery query, PageRequest page);
     Page<Server> QueryServers(ServerQuery query, PageRequest page);
     IReadOnlyList<Tag> GetTags();
+    Result<Tag> GetTag(TagId id);
     IReadOnlyList<TagFamily> GetTagFamilies();
     IReadOnlyList<CustomFieldDefinition> GetCustomFields(CustomFieldTarget target);
     DeviceEnrichment GetEnrichment(DeviceId id);               // used by PIP (cached, see §7.2)
@@ -182,7 +183,7 @@ public sealed record DeviceQuery(
 // Sort fields: name (display name in culture), type, location, createdAt. Default name asc.
 // Types match descendants through the type catalog's lineage (exact id without a catalog); Categories and
 // Capabilities need the catalog (no match without one). Within is applied by callers from RGT (M3); M1 passes null.
-// Aligned in T1.19 (the code's ServerQuery/LocationQuery keep their single-value T1.07 shape).
+// Aligned in T1.19 (the code's ServerQuery keeps its single-value T1.07 shape).
 ```
 
 **Pages of devices.** The order of all devices is worked out once for a revision and a sort, and kept with the snapshot (the default one, and at most three
@@ -331,7 +332,7 @@ writes wait for the publish.
 
 **How long the others wait (#901).** Every check stays inside the hold, on the registry as it is then. What grew with the size of the site for each change was taken out: the rows a batch changes are
 read together, one question for each kind (the ids go as one array, at most 10,000, so there is no limit of parameters to respect), and the base version of each row is still compared; new locations are
-saved together for each level of the tree, parents first; what a deletion asks (children, devices, links) and who has locations below is looked up once for the batch (`StagedTree`) and
+saved together for each level of the tree, parents first; what a deletion asks (children, devices, links) is looked up once for the batch (`StagedTree`) and
 again after any change that can alter the answer, so a change always sees those before it. Measured with 100,000 devices and 10,000 changes in one publish, one node with its database on the same machine,
 while somebody else writes all the time:
 
@@ -360,7 +361,7 @@ them (`40P01`); like a lock that is held too long, that is `registry.write.busy`
 `RegistrySnapshot` holds immutable dictionaries (`System.Collections.Immutable` or frozen
 collections rebuilt incrementally): by id for every entity; `(serverId, nativeId) → deviceId`;
 `connectionId → servers`; `parentId → children`; `locationId → devices`, `locationId →
-subtree ids` (via Path prefix); `tagId → devices`; `typeId → devices`; links by endpoint.
+subtree ids` (by parent, §7.3); `tagId → devices`; `typeId → devices`; links by endpoint.
 Text search uses a precomputed normalised search key per device (display names in all
 cultures + vendor name + native id; lower-case, diacritics removed).
 
@@ -396,9 +397,19 @@ called by PIP on every observation.
 
 ### 7.3 Location paths
 
-`Path` = `"/" + string.Join("/", ancestorIds + selfId) + "/"`. Moving a location rewrites the
-Path of all descendants in the same transaction (`UPDATE … SET path = @new || substring(path
-from length(@old)+1) WHERE path LIKE @old || '%'`).
+`Path` = `"/" + string.Join("/", ancestorNames + ownName)`, with the default names; `Depth` is the number of ancestors. Both follow from the
+parents alone (#919): when all changes of a batch are staged, one walk from the root down gives every location its path and depth, and those that
+changed are saved in the same transaction. Halfway through a batch two locations can have the same path (two swap their names), so nothing is
+looked up by it, and a name can hold a `/`: what is below a location is found by `ParentId`, also in a query for the devices of a location.
+
+A location that a batch does not name but whose path or depth changed goes up by **one** version, however many above it changed. One that the
+batch names itself is compared with its version before the batch and goes up by one for that change: a building and a room in it, both
+renamed in one draft, are no conflict. The record of the batch lists the locations it names (§6 step 3), `touched` the others too.
+A path that an older version stored wrongly is put right by the next batch that changes any location.
+
+Measured in a unit test (SQLite in memory, 30,000 locations, one batch), before and after: 10,000 locations without others in them renamed
+2.3 s and 2.1 s, 10,000 with one in each 26.9 s and 5.3 s.
+On PostgreSQL (container, 30,000 locations, twice): 3.3 to 3.5 s and 3.3 to 3.7 s, with one in each 13.1 to 14.3 s and 6.5 s.
 
 ## 8. Inventory reconciliation (T1.08)
 

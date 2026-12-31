@@ -12,7 +12,7 @@ internal sealed class DraftView(IConfigObjectTypeRegistry types, IReadOnlyList<D
 {
     private readonly Dictionary<ConfigObjectRef, DraftEntry> _entries = entries.ToDictionary(e => e.Ref);
     private readonly Dictionary<ConfigObjectRef, ConfigDocument?> _live = [];
-    private List<(ConfigObjectRef Ref, ObjectUse Use, IReadOnlyList<ConfigObjectRef> References)>? _liveReferences;
+    private Dictionary<ConfigObjectRef, List<ObjectUse>>? _liveReferrers;
 
     public UserId? Actor => actor;
 
@@ -66,26 +66,37 @@ internal sealed class DraftView(IConfigObjectTypeRegistry types, IReadOnlyList<D
     /// <summary>The live objects the draft does not touch that refer to <paramref name="target"/>.</summary>
     public async ValueTask<IReadOnlyList<ObjectUse>> LiveReferrersAsync(ConfigObjectRef target, CancellationToken ct)
     {
-        if (_liveReferences is null)
+        if (_liveReferrers is null)
         {
-            List<(ConfigObjectRef, ObjectUse, IReadOnlyList<ConfigObjectRef>)> all = [];
+            // By target, once for all the deletions of the draft: going through every object for each of them takes minutes on a large site.
+            Dictionary<ConfigObjectRef, List<ObjectUse>> all = [];
             foreach (var type in types.All)
             {
                 var permission = type.PermissionFor(ConfigAccess.View).Value;
                 await foreach (var document in type.ListAsync(new ConfigListQuery(), ct).ConfigureAwait(false))
                 {
-                    all.Add((document.Ref, new ObjectUse(type.Type, document.Ref.Id, NameOf(document), permission), type.GetReferences(document.Content)));
+                    if (_entries.ContainsKey(document.Ref) || type.GetReferences(document.Content) is not { Count: > 0 } references)
+                    {
+                        continue;
+                    }
+
+                    var use = new ObjectUse(type.Type, document.Ref.Id, NameOf(document), permission);
+                    foreach (var reference in references.Distinct())
+                    {
+                        if (!all.TryGetValue(reference, out var uses))
+                        {
+                            all[reference] = uses = [];
+                        }
+
+                        uses.Add(use);
+                    }
                 }
             }
 
-            _liveReferences = all;
+            _liveReferrers = all;
         }
 
-        return [.. _liveReferences
-            .Where(r => !_entries.ContainsKey(r.Ref) && r.References.Contains(target))
-            .Select(r => r.Use)
-            .OrderBy(r => r.Kind, StringComparer.Ordinal)
-            .ThenBy(r => r.Id)];
+        return _liveReferrers.TryGetValue(target, out var found) ? [.. found.OrderBy(r => r.Kind, StringComparer.Ordinal).ThenBy(r => r.Id)] : [];
     }
 
     /// <summary>The name a document gives its object, else its key, else its id.</summary>

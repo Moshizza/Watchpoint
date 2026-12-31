@@ -487,6 +487,89 @@ public sealed class ConnectionRuntimeTests
     }
 
     [Fact]
+    public async Task IRT_U_186_The_status_says_that_a_connector_is_silent_until_something_comes()
+    {
+        await using var h = new ConnectionHarness();
+        h.Host.Limits = new ConnectorLimitsDoc(SilenceTimeout: TimeSpan.FromMinutes(2));
+        var id = await h.StartedAsync();
+        await Eventually.UntilAsync(() => h.Registry.ReconciledSnapshot().Count == 1, because: "connected", ct: Ct);
+        var sink = h.Host.Created.Single().Context.Sink;
+        bool Silent() => h.Manager.GetStatus(id).Silent;
+
+        await h.AdvanceAsync(TimeSpan.FromSeconds(119));
+        Silent().ShouldBeFalse("the limit of the connector type");
+        await h.AdvanceAsync(TimeSpan.FromSeconds(1));
+        Silent().ShouldBeTrue();
+
+        sink.ReportServerHealth("root", Connectivity.Online);
+        Silent().ShouldBeFalse("at once, not only at the next check");
+
+        // What it says of a device that nobody imported does not go on, but it is not silent.
+        await h.AdvanceAsync(TimeSpan.FromMinutes(3));
+        Silent().ShouldBeTrue();
+        await Eventually.UntilAsync(() =>
+        {
+            sink.ReportProperty(new DeviceKey("root", "nobody"), "doorPosition.position", WpValue.Bool(true));
+            return h.Manager.GetStatus(id).Counters.UnknownDevices > 0;
+        }, because: "unknown", ct: Ct);
+        await h.AdvanceAsync(TimeSpan.FromMinutes(3));
+        Silent().ShouldBeTrue();
+        sink.ReportProperty(new DeviceKey("root", "nobody"), "doorPosition.position", WpValue.Bool(true));
+        Silent().ShouldBeFalse();
+
+        // One that does not run is not silent: its state says what is wrong.
+        await h.AdvanceAsync(TimeSpan.FromMinutes(3));
+        Silent().ShouldBeTrue();
+        (await h.Manager.StopAsync(id, Ct)).IsSuccess.ShouldBeTrue();
+        Silent().ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task IRT_U_192_A_connector_that_says_again_that_it_is_connected_is_not_silent_and_nothing_is_recorded()
+    {
+        await using var h = new ConnectionHarness();
+        h.Host.Limits = new ConnectorLimitsDoc(SilenceTimeout: TimeSpan.FromMinutes(2));
+        var id = await h.StartedAsync();
+        await Eventually.UntilAsync(() => h.Registry.ReconciledSnapshot().Count == 1, because: "connected", ct: Ct);
+        var health = h.Host.Created.Single().Context.Health;
+        var transitions = h.Transitions(id).Count;
+        var records = h.EventLog.Appended.Count;
+
+        for (var minute = 0; minute < 10; minute++)
+        {
+            await h.AdvanceAsync(TimeSpan.FromMinutes(1));
+            health.Report(Watchpoint.Integration.Abstractions.Context.ConnectionStatus.Connected);
+            await Eventually.UntilAsync(() => !h.Manager.GetStatus(id).Silent, because: "a sign of life", ct: Ct);
+        }
+
+        h.Transitions(id).Count.ShouldBe(transitions);
+        h.EventLog.Appended.Count.ShouldBe(records);
+
+        await h.AdvanceAsync(TimeSpan.FromMinutes(2));
+        h.Manager.GetStatus(id).Silent.ShouldBeTrue("the connector hangs");
+    }
+
+    [Fact]
+    public async Task IRT_U_187_The_status_says_that_a_connection_floods_whatever_its_reason_is()
+    {
+        await using var h = new ConnectionHarness();
+        var id = await h.StartedAsync();
+
+        h.Manager.OnFloodingChanged(id, flooding: true, pending: 100_000);
+        await Eventually.UntilAsync(() => h.Manager.GetStatus(id).Flooding, because: "flooding", ct: Ct);
+
+        // The next state has a reason of its own; what waits in the ingest is still too much.
+        h.Host.Created.Single().Context.Health.Report(Integration.Abstractions.Context.ConnectionStatus.Disconnected, ConnectorMessage.Of("lost"));
+        await h.WaitForAsync(id, ConnectionState.Reconnecting);
+        var status = h.Manager.GetStatus(id);
+        status.Reason!.Key.ShouldNotBe("irt.connection.flooding");
+        status.Flooding.ShouldBeTrue();
+
+        h.Manager.OnFloodingChanged(id, flooding: false, pending: 0);
+        await Eventually.UntilAsync(() => !h.Manager.GetStatus(id).Flooding, because: "over", ct: Ct);
+    }
+
+    [Fact]
     public async Task IRT_U_080_Restarting_reports_the_root_server_available_again()
     {
         // A connector that never reports its own per-server health (the simulator package is one) relies entirely
@@ -851,6 +934,126 @@ public sealed class ConnectionRuntimeTests
         h.Registry.RaiseDevicesChanged(h.Registry.AddDevice(server, "d2"));
 
         await Eventually.UntilAsync(() => devices.All.Count == 2, because: "the next reload runs", ct: Ct);
+    }
+
+    [Fact]
+    public async Task IRT_U_190_A_command_for_a_device_that_was_just_imported_reaches_the_connector()
+    {
+        await using var h = new ConnectionHarness();
+        var given = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        h.Host.Configure = c => c.OnExecute = (command, _) =>
+        {
+            given.Enqueue(command.Target.Key.NativeId);
+            return ValueTask.FromResult(ConnectorCommandResult.Succeeded());
+        };
+        var id = await h.CreateAsync();
+        var server = h.Registry.AddServer(id, "root");
+        h.Registry.AddDevice(server, "d1");
+        await h.Manager.ActivateAsync(Ct);
+        await h.WaitForAsync(id, ConnectionState.Connected);
+        var devices = (Watchpoint.Integrations.Internal.Context.DeviceMap)h.Host.Created.Single().Context.Devices;
+        await Eventually.UntilAsync(() => devices.Ready, because: "the map is loaded after the connect", ct: Ct);
+
+        // The registry has the device, so a person can send it a command; the connection has not heard of it yet.
+        h.Registry.AddDevice(server, "d2");
+        devices.All.Count.ShouldBe(1);
+        (await h.Manager.ExecuteAsync(id, Command("d2", h.Clock.GetUtcNow().AddSeconds(5)), Ct)).Outcome.ShouldBe(CommandOutcome.Succeeded);
+        devices.All.Count.ShouldBe(2, "the connector knows the device before it gets the command");
+
+        // The same for several at once.
+        h.Registry.AddDevice(server, "d3");
+        h.Registry.AddDevice(server, "d4");
+        (await h.Manager.ExecuteBatchAsync(id, [Command("d3", h.Clock.GetUtcNow().AddSeconds(5)), Command("d4", h.Clock.GetUtcNow().AddSeconds(5))], Ct))
+            .ShouldAllBe(r => r.Outcome == CommandOutcome.Succeeded);
+        given.ShouldBe(["d2", "d3", "d4"]);
+    }
+
+    [Fact]
+    public async Task IRT_U_189_Many_commands_for_new_devices_share_a_reload_of_the_device_map()
+    {
+        await using var h = new ConnectionHarness();
+        h.Host.Configure = c => c.OnExecute = (_, _) => ValueTask.FromResult(ConnectorCommandResult.Succeeded());
+        var id = await h.CreateAsync();
+        var server = h.Registry.AddServer(id, "root");
+        await h.Manager.ActivateAsync(Ct);
+        await h.WaitForAsync(id, ConnectionState.Connected);
+        var devices = (Watchpoint.Integrations.Internal.Context.DeviceMap)h.Host.Created.Single().Context.Devices;
+        await Eventually.UntilAsync(() => devices.Ready, because: "the map is loaded after the connect", ct: Ct);
+
+        using var go = new ManualResetEventSlim();
+        var reads = 0;
+        h.Registry.OnQueried = () =>
+        {
+            Interlocked.Increment(ref reads);
+            go.Wait(Ct);
+        };
+        for (var i = 0; i < 50; i++)
+        {
+            h.Registry.AddDevice(server, "n" + i);
+        }
+
+        // All of them ask while the first reload reads.
+        var commands = Enumerable.Range(0, 50).Select(i => h.Manager.ExecuteAsync(id, Command("n" + i, h.Clock.GetUtcNow().AddSeconds(5)), Ct).AsTask()).ToList();
+        go.Set();
+
+        (await Task.WhenAll(commands)).ShouldAllBe(r => r.Outcome == CommandOutcome.Succeeded);
+        reads.ShouldBeLessThanOrEqualTo(2, "the reload that ran, and one for those who asked during it");
+    }
+
+    [Fact]
+    public async Task IRT_U_191_A_command_for_a_device_that_is_not_to_be_had_fails_at_once_and_reads_no_devices()
+    {
+        await using var h = new ConnectionHarness();
+        var id = await h.CreateAsync();
+        var server = h.Registry.AddServer(id, "root");
+        h.Registry.AddDevice(server, "off", enabled: false);
+        h.Registry.AddDevice(server, "orphan", orphaned: true);
+        await h.Manager.ActivateAsync(Ct);
+        await h.WaitForAsync(id, ConnectionState.Connected);
+        var devices = (Watchpoint.Integrations.Internal.Context.DeviceMap)h.Host.Created.Single().Context.Devices;
+        await Eventually.UntilAsync(() => devices.Ready, because: "the map is loaded after the connect", ct: Ct);
+        var reads = 0;
+        h.Registry.OnQueried = () => Interlocked.Increment(ref reads);
+
+        foreach (var device in new[] { "off", "orphan", "nowhere" })
+        {
+            (await h.Manager.ExecuteAsync(id, Command(device, h.Clock.GetUtcNow().AddSeconds(5)), Ct)).Failure.ShouldBe(FailureCategory.InvalidState, device);
+        }
+
+        reads.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task IRT_U_188_A_command_whose_device_map_fails_to_reload_or_is_slow_ends_as_not_sent()
+    {
+        await using var h = new ConnectionHarness();
+        var id = await h.CreateAsync();
+        var server = h.Registry.AddServer(id, "root");
+        h.Registry.AddDevice(server, "d1");
+        await h.Manager.ActivateAsync(Ct);
+        await h.WaitForAsync(id, ConnectionState.Connected);
+        var devices = (Watchpoint.Integrations.Internal.Context.DeviceMap)h.Host.Created.Single().Context.Devices;
+        await Eventually.UntilAsync(() => devices.Ready, because: "the map is loaded after the connect", ct: Ct);
+
+        h.Registry.AddDevice(server, "d2");
+        h.Registry.OnQueried = () => throw new InvalidOperationException("registry away");
+        (await h.Manager.ExecuteAsync(id, Command("d2", h.Clock.GetUtcNow().AddSeconds(5)), Ct)).Failure.ShouldBe(FailureCategory.InvalidState, "the reload failed, the device is still unknown");
+
+        using var slow = new ManualResetEventSlim();
+        var reading = 0;
+        h.Registry.OnQueried = () =>
+        {
+            Volatile.Write(ref reading, 1);
+            slow.Wait(Ct);
+        };
+        var waiting = h.Manager.ExecuteAsync(id, Command("d2", h.Clock.GetUtcNow().AddSeconds(5)), Ct).AsTask();
+        await Eventually.UntilAsync(() => Volatile.Read(ref reading) == 1, because: "the reload reads", ct: Ct);
+        h.Clock.Advance(TimeSpan.FromSeconds(2));
+        waiting.IsCompleted.ShouldBeFalse("it still waits");
+        h.Clock.Advance(TimeSpan.FromSeconds(1));
+        var late = await waiting.WaitAsync(TimeSpan.FromSeconds(30), Ct); // 2 s before the deadline
+        slow.Set();
+        (late.Failure, late.Message!.Key).ShouldBe((FailureCategory.InvalidState, CommandNotDone.NotImported), "not a timeout: that would say that nobody knows what became of it");
     }
 
     [Fact]

@@ -19,6 +19,8 @@ internal sealed class IncomingQueue(Func<MqttApplicationMessageReceivedEventArgs
     private long _bytes;
     private bool _draining;
     private Task _drain = Task.CompletedTask;
+    private long _done;
+    private long _doneSeen = -1;
 
     /// <summary>Gets the messages that wait (tests).</summary>
     public int Waiting
@@ -65,6 +67,17 @@ internal sealed class IncomingQueue(Func<MqttApplicationMessageReceivedEventArgs
         for (; lost > 0; lost--)
         {
             dropped();
+        }
+    }
+
+    /// <summary>Whether messages are processed, or none waits: false when the same one is being processed as at the last call.</summary>
+    public bool MovesOn()
+    {
+        lock (_lock)
+        {
+            var moves = !_draining || _done != _doneSeen;
+            _doneSeen = _done;
+            return moves;
         }
     }
 
@@ -125,6 +138,11 @@ internal sealed class IncomingQueue(Func<MqttApplicationMessageReceivedEventArgs
             catch (Exception ex)
             {
                 failed(ex);
+            }
+
+            lock (_lock)
+            {
+                _done++;
             }
         }
     }

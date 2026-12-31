@@ -36,7 +36,7 @@ internal sealed class IntegrationsCollector(IIntegrationHealthSource? source) : 
 
             // A connection that is down says that first.
             var message = lost && status != HealthStatus.Error ? Texts.Says("connectionReportsLost", ("count", c.LostReports), ("last", c.LastLostAt))
-                : c.Flooding ? Texts.Says("connectionFlooding")
+                : c.Flooding && status != HealthStatus.Error ? Texts.Says("connectionFlooding")
                 : c.Silent ? Texts.Says("connectionSilent")
                 : status != HealthStatus.Ok ? Texts.Says("connectionState", ("state", Camel(c.State)), ("reason", c.Reason), ("since", c.Since))
                 : null;

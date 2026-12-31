@@ -23,7 +23,7 @@ internal sealed class DiscoveredDeviceRules(IRegistryReader registry, IDiscovere
     private static readonly PermissionCode _viewConnections = PermissionCode.FromTrusted("config.integrations.view");
 
     // Read once for all the entries of a draft.
-    private readonly ConditionalWeakTable<IDraftView, Task<IReadOnlyDictionary<DiscoveredKey, DiscoveredItem>>> _drafts = [];
+    private readonly ConditionalWeakTable<IDraftView, Task<DiscoveredImport>> _drafts = [];
 
     /// <summary>The rule of <c>registry.device</c> for a device the draft creates.</summary>
     /// <param name="entry">The entry.</param>
@@ -43,8 +43,7 @@ internal sealed class DiscoveredDeviceRules(IRegistryReader registry, IDiscovere
             return [Problem(NotSupported())];
         }
 
-        var items = await _drafts.GetValue(draft, d => VisibleAsync(d.Actor, [.. DiscoveredImport.Creates(d.Entries).Select(KeyOf).OfType<DiscoveredKey>()], ct)).ConfigureAwait(false);
-        var import = new DiscoveredImport(registry, items, draft.Entries);
+        var import = await _drafts.GetValue(draft, d => ImportOfAsync(d, ct)).ConfigureAwait(false);
         if (!import.DeviceOf(entry).TryGetValue(out var device, out var error))
         {
             return [Problem(error)];
@@ -52,6 +51,9 @@ internal sealed class DiscoveredDeviceRules(IRegistryReader registry, IDiscovere
 
         return catalog.Get(device.Type).TryGetValue(out _, out var unknown) ? [] : [Problem(unknown)];
     }
+
+    private async Task<DiscoveredImport> ImportOfAsync(IDraftView draft, CancellationToken ct) => new(registry,
+        await VisibleAsync(draft.Actor, [.. DiscoveredImport.Creates(draft.Entries).Select(KeyOf).OfType<DiscoveredKey>()], ct).ConfigureAwait(false), draft.Entries);
 
     /// <summary>The discovered devices a user may know of: those of a connection they may not see are not there.</summary>
     /// <param name="user">The user; nobody sees nothing.</param>

@@ -330,6 +330,8 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
             await _transport.ConnectAsync(cancellationToken);
         }
 
+        // A gateway that says nothing is no proof; where nothing is to be read, the open link has to do.
+        var answered = _transport is { IsConnected: true } && _units.All(u => u.Blocks.Count == 0);
         foreach (var unit in _units)
         {
             var totalPolled = 0;
@@ -349,6 +351,7 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
                     continue;
                 }
 
+                answered = true;
                 if (respPdu.IsError)
                 {
                     continue;
@@ -422,6 +425,11 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
         if (Context != null)
         {
             await Context.Sink.FlushAsync(cancellationToken);
+        }
+
+        if (answered)
+        {
+            ReportAlive();
         }
     }
 

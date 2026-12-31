@@ -58,6 +58,45 @@ public sealed class DiscoveredDeviceTests
     private static string Document(string native, string more = "", string type = "ac.door@1.0.0", Guid? server = null) =>
         $$"""{"type":"{{type}}","serverId":"{{server ?? _server.Value}}","connectionId":"{{_connection.Value}}","nativeId":"{{native}}","locationId":"{{_hall.Value}}"{{more}}}""";
 
+    [Fact]
+    public async Task CFG_U_179_The_entries_of_an_import_are_gone_through_once_for_all_its_devices()
+    {
+        var entries = Enumerable.Range(0, 20).Select(i =>
+        {
+            Report($"n{i}");
+            return new DraftEntry(Guid.NewGuid(), new ConfigObjectRef("registry.device", Guid.NewGuid()), EntryOperation.Create, null, JsonDocument.Parse(Document($"n{i}")).RootElement, default);
+        }).ToList();
+        var view = new CountedView(entries);
+        var rules = new DiscoveredDeviceRules(_registry, _discovered, new Catalog(), _config.Authorizer);
+        (await rules.ValidateAsync(entries[0], view, Ct)).ShouldBeEmpty();
+        var once = view.Read;
+
+        foreach (var entry in entries.Skip(1))
+        {
+            (await rules.ValidateAsync(entry, view, Ct)).ShouldBeEmpty();
+        }
+
+        view.Read.ShouldBe(once);
+    }
+
+    private sealed class CountedView(IReadOnlyCollection<DraftEntry> entries) : IDraftView
+    {
+        public int Read { get; private set; }
+
+        public UserId? Actor => ConfigHarness.Alice;
+
+        public IReadOnlyCollection<DraftEntry> Entries
+        {
+            get
+            {
+                Read++;
+                return entries;
+            }
+        }
+
+        public ValueTask<DraftObjectState> GetAsync(ConfigObjectRef reference, CancellationToken ct) => throw new NotSupportedException();
+    }
+
     /// <summary>The problems of a device that a draft of <paramref name="actor"/> creates with a document.</summary>
     private async Task<string[]> CheckAsync(string document, UserId? actor = null)
     {
