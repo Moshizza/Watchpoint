@@ -175,6 +175,9 @@ id and its one-time token (constant-time compare, then forgotten; a wrong, reuse
 (none → `iho.protocol.version_unsupported`) and sends its limits (`max_batch_items`, `log_events_per_second`,
 `status_interval_seconds`). A refused host exits with code 3; a lost link, code 4; a shutdown, 0.
 
+The device map travels in full with `Initialize`, then as `DeviceMapUpdate`: what was added, changed and removed, and each time the **complete** list of the
+devices that are switched off (INT §7.2). An older host does not know that list and polls on; what it reports of such a device is dropped by the node as before.
+
 Values (`WpValue`) are the `watchpoint.values.v1.Value` `oneof` of `values.proto` (bool, sint64 int, decimal
 as invariant string, enum code, string, timestamp in µs since the epoch, duration in ticks, geo, list,
 structured as JSON); errors travel as `ErrorValue` (code, kind, args, field errors). Conversions:

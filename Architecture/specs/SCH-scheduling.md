@@ -80,7 +80,7 @@ public abstract record TriggerSpec
     public sealed record At(DateTimeOffset Utc) : TriggerSpec;                                         // one-shot
     public sealed record Cron(string Expression /* 5 fields */, string? TimeZone) : TriggerSpec;       // Cronos
     public sealed record CalendarEdge(string CalendarKey, EdgeKind Edge /* Start | End | Both */) : TriggerSpec;
-    public sealed record Every(TimeSpan Interval /* ≥ PT1S */, DateTimeOffset? Anchor) : TriggerSpec;
+    public sealed record Every(TimeSpan Interval /* ≥ PT1S */, DateTimeOffset Anchor /* it counts from there */) : TriggerSpec;
     public sealed record Sun(SunEvent Event /* Sunrise | Sunset */, TimeSpan Offset, LocationId? Location /* geo from REG; null = site */, GeoPoint? Point /* instead of a location */) : TriggerSpec;
 }
 public enum MissedPolicy { Skip, FireOnce, FireLast }
@@ -97,10 +97,18 @@ public sealed record TriggerFired(string Owner, string Key, DateTimeOffset Sched
     int LeftOut /* FireLast: how many before it were missed too */, DateTimeOffset? LeftOutSince);
 ```
 
-- A single timer loop (driven by `TimeProvider`) keeps a min-heap of next fire times; callbacks
-  run on the side-effect queue class `Background` (PIP §9) unless the owner passes its own
-  dispatcher (ALM/AUT post to partitions).
-- **Up to when a trigger is handled** is stored in `wp_scheduling.trigger_state(owner, key, last_fired_at)`, after its callback has
+- A single timer loop (driven by `TimeProvider`) keeps a min-heap of next fire times. **A callback never runs on the timer's thread**: it goes through
+  the side-effect queue, class `Background` (PIP §9), kind `trigger.<owner>`, unless the owner passes its own dispatcher (ALM/AUT post to partitions).
+  It holds a worker of the queue for at most 10 s; one that takes longer goes on by itself. (#946)
+  - **The callbacks of one trigger run one after the other**, in the order of their planned times, also when the trigger is registered again meanwhile. Between
+    different triggers there is no order, and none waits for another.
+  - A callback has **10 min**. Then its token is cancelled, it counts as failed (2358) and the next one begins, even if it does not listen to the token.
+  - When the queue takes nothing more, the callback is asked for again every minute; a `Skip` trigger's until it is 2 min old.
+  - 100 may wait for the one before them. What comes on top is left out with a warning (2361); `FireLast` makes one of it and the last that waits, and says so in
+    `LeftOut`. A `Skip` that waited longer than 2 min is left out too (2361).
+  - **When the node stops** (`TimeTriggers`, HST §5.3) nothing begins any more. A callback that runs has 5 s, then its token is cancelled. What did not end is not
+    stored as handled, so the next node or the next start fires it.
+- **Up to when a trigger is handled** is stored in `wp_scheduling.trigger_state` (§6), after its callback has
   completed (T2.08b). A recurring trigger registered for the first time gets the time of its registration, so what a node
   misses before the first occurrence counts too. At the start, or when a node takes over, occurrences between that time and now are
   missed, and the policy decides:
@@ -114,6 +122,7 @@ public sealed record TriggerFired(string Owner, string Key, DateTimeOffset Sched
   at the end of the phase `Runtime`. When a node takes the lease, and every minute while it holds it, it asks every
   `ITriggerOwner` to register its triggers again: another node may have taken the request that made one. A trigger made on another
   node less than a minute ahead can therefore fire up to a minute late.
+  Nothing fires before the stored state of the trigger is read: only the store knows what another node fired. If it cannot be read (2357), it is tried again each minute.
 - **At least once, with the same `ScheduledAt`.** A node that stops between the callback and the stored time leaves the
   occurrence to the next one, which fires it again. An owner must recognise it, so that its effect happens once. A callback gets a
   token that is cancelled when the node loses the lease.
@@ -129,8 +138,14 @@ public sealed record TriggerFired(string Owner, string Key, DateTimeOffset Sched
 - Sunrise/sunset: NOAA solar position algorithm (own implementation, ±1 min accuracy) using the
   location's geo point (REG), the site's, or the point of the trigger; polar day/night → no event that day (logged once). Today every sun trigger carries its point
   (AUT §6): the provider that reads the registry (`ILocationGeoProvider`) comes with the first owner of a trigger that names a location (T1.26).
-- Clock jumps: if the wall clock moves backwards by more than 1 minute, the heap is recomputed;
-  one-shot `At` triggers never fire twice (state check).
+- **The clock is set back: no planned time fires twice**, for every kind of trigger, on one node and after a takeover or a restart (#946), because an automation can
+  open a door. The planned times that fired are kept with the trigger, as ranges (`trigger_state.fired`, §6), and what lies in one does not fire. So a daily trigger at 8:00 that fired
+  does not fire again when the clock goes from 8:05 to 7:00; what lies between the ranges and did not fire still does. A clock that was far ahead for a while leaves
+  a range there and keeps nothing before it from firing. 16 ranges are kept; beyond that the two oldest become one. If the clock goes back by more than 1 min, the next times
+  are worked out again (warning 2352). The one repetition that stays is that of *At least once* above: the node ends between the callback and the stored time.
+  - **The change to winter time is not a clock that goes back**: the planned times are instants (UTC), so the local hour that comes twice has two different ones. What a cron
+    expression makes of it is for Cronos: a fixed time (`30 2 * * *`) fires once, the first time; an interval (`*/10 * * * *`) goes on through both hours.
+- **The clock is set ahead**: the times in between are missed, and the policy above decides. The node looks at the clock every minute, so it sees it within a minute.
 
 ## 6. Data (`wp_scheduling`)
 
@@ -138,7 +153,7 @@ public sealed record TriggerFired(string Owner, string Key, DateTimeOffset Sched
 |---|---|
 | `calendars` | id, key (unique), name jsonb, time_zone, weekly jsonb, exceptions jsonb, holiday_sets jsonb, valid_from, valid_until, row_version, timestamps |
 | `holiday_sets` | id, name jsonb, country_code, holidays jsonb, row_version, timestamps |
-| `trigger_state` | owner text, key text, last_fired_at timestamptz — PK (owner, key) |
+| `trigger_state` | owner text, key text, last_fired_at timestamptz (up to when it is handled), fired jsonb (`[{"from","to"}]`, planned times that fired, §5) — PK (owner, key) |
 
 Calendars and holiday sets are written by publishing only (`scheduling.calendar`, `scheduling.holidaySet`, CFG §4; T3.02b2) and loaded in
 the start-up phase `Configuration`, before the alarm rules and grants that use them. `weekly`, `exceptions`, `holiday_sets` and `holidays`
@@ -154,7 +169,7 @@ calendars that use a changed holiday set.
 | `GET /api/v1/calendars/{id}/periods?from=&to=` | authenticated | Preview (≤ 62 days) |
 | `POST/PATCH/DELETE /api/v1/calendars…` | `config.calendars.edit` (M3 via drafts) | Delete and rename refused with `409 scheduling.calendar.in_use` while the calendar is used (§7.1) |
 | `GET/POST/PATCH/DELETE /api/v1/holiday-sets…` | `config.calendars.edit` | |
-| `POST /api/v1/holiday-sets/import` | `config.calendars.edit` | ICS upload (≤ 1 MB): `VEVENT` with all-day `DTSTART;VALUE=DATE`, optional `RRULE:FREQ=YEARLY`; other content ignored with warnings |
+| `POST /api/v1/holiday-sets/import` | `config.calendars.edit` | ICS upload (≤ 1 MB): `VEVENT` with all-day `DTSTART;VALUE=DATE`, optional `RRULE:FREQ=YEARLY`; other content ignored, with one warning for each event that is left out |
 | `GET /api/v1/holiday-sets/{id}/export` | authenticated | ICS |
 
 Shipped presets (data files, imported on demand from the UI): public holidays for FR, MA, DZ, TN,
@@ -195,7 +210,7 @@ problem of a draft also `references`, CFG §5), `scheduling.calendar.quiet_hours
 
 Logs 2350–2399: trigger registered (debug), catch-up fired (info), clock jump detected (warning), last fire time not read or stored
 (2357, warning), a callback failed (2358, error), this node fires the triggers (2359, info), an owner's triggers not registered (2360, warning),
-polar day/night (info), an object uses a calendar that does not exist (2356, warning, once per object until it is repaired). Such an object is
+an occurrence left out because the trigger could not keep up (2361, warning), polar day/night (info), an object uses a calendar that does not exist (2356, warning, once per object until it is repaired). Such an object is
 never silently out of force: the health item `configuration.calendars` (HLT §5) is an error that names the calendars and counts the rules and
 users, and editing the object is refused until it names another calendar. Metrics: `watchpoint.scheduling.triggers` (gauge), `…fired` (counter by
 owner), `…lateness` (histogram ms between scheduled and fired).

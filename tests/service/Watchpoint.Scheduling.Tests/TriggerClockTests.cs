@@ -83,6 +83,27 @@ public sealed class TriggerClockTests : IDisposable
         _fired.ShouldBe([_start.AddMinutes(270)]);
     }
 
+    [Fact]
+    public void SCH_U_063_The_hour_that_comes_twice_in_autumn_is_no_clock_that_goes_back()
+    {
+        // In Paris 03:00 becomes 02:00 at 01:00 UTC.
+        var midnight = new DateTimeOffset(2026, 10, 25, 0, 0, 0, TimeSpan.Zero);
+        _time.Advance(midnight.AddMinutes(-1) - _time.GetUtcNow());
+        var node = Node();
+        Register(node, new TriggerSpec.Cron("*/30 * * * *", "Europe/Paris"));
+        List<DateTimeOffset> daily = [];
+        node.Register("owner", "daily", new TriggerSpec.Cron("30 2 * * *", "Europe/Paris"), MissedPolicy.FireOnce, (fired, _) =>
+        {
+            daily.Add(fired.ScheduledAt);
+            return ValueTask.CompletedTask;
+        });
+
+        Pass(TimeSpan.FromHours(3));
+
+        _fired.ShouldBe([.. Enumerable.Range(0, 6).Select(i => midnight.AddMinutes(30 * i))], "an interval goes on through both hours");
+        daily.ShouldBe([midnight.AddMinutes(30)], "a fixed time fires once, the first time");
+    }
+
     private TriggerSpec SpecOf(string kind)
     {
         _calendars.Upsert(new Calendar(CalendarId.New(), "office", LocalizedName.Of("Office"), "UTC",

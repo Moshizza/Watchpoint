@@ -293,11 +293,17 @@ public interface IDeviceMap
 {
     IReadOnlyCollection<DeviceHandle> All { get; }                  // imported, enabled devices of this connection
     bool TryGet(DeviceKey key, [NotNullWhen(true)] out DeviceHandle? handle);
+    IReadOnlySet<DeviceKey> Disabled { get; }                       // imported, switched off
     event EventHandler<DeviceMapChangedEventArgs>? Changed;          // imports, deletions, enable/disable, attribute edits
 }
 public sealed class DeviceMapChangedEventArgs(IReadOnlyList<DeviceHandle> added, IReadOnlyList<DeviceHandle> updated,
     IReadOnlyList<DeviceKey> removed) : EventArgs;          // Added (imported/enabled), Updated, Removed (deleted/disabled)
 ```
+
+**A device that is switched off is not contacted.** A connector that polls leaves out what is in `Disabled`, looks there before each round and each refresh, and begins again
+when the device is switched on. `Disabled` is its own list because `All` alone does not say why a device is missing: one that was found and not imported yet is still polled, since
+its state belongs to the inventory. Where one request reads a whole appliance (SNMP), it goes on as long as one of its devices is on; where the connector
+chooses what a request reads (Modbus), it leaves the switched-off device out, even when that takes one request more. `Disabled` has a default (empty), so that older connectors and hosts keep working (§11).
 
 ### 7.3 Other services
 
@@ -505,7 +511,8 @@ public abstract class ConnectorConformanceTests<TConnector> where TConnector : I
     protected abstract IVendorSimulator CreateSimulator();
     protected abstract JsonElement CreateSettings(IVendorSimulator sim);
     protected abstract IReadOnlyDictionary<string, string> CreateSecrets(IVendorSimulator sim);
-    protected virtual ConformanceOptions Options => new();   // which features to test, timings
+    protected virtual ConformanceOptions Options => new();   // which features to test, timings; DoesNotPoll = why the connector does not poll
+    protected virtual PolledDevices? Polling(IVendorSimulator sim) => null;   // two devices it polls, and how often the simulator was asked for each
 }
 ```
 
@@ -530,7 +537,7 @@ public abstract class ConnectorConformanceTests<TConnector> where TConnector : I
 | INT-C-017 | Simulator slow beyond deadline → command returns `Failed(Timeout)` near the deadline, no exception |
 | INT-C-018 | Command for an unsupported model → `NotSupported` |
 | INT-C-019 | Commands are prioritised over polls: with gate saturated by polls, a Critical command starts before queued polls |
-| INT-C-020 | Batch commands (if `IBatchCommandExecutor`) return one result per command in order |
+| INT-C-020 | Batch commands (if `IBatchCommandExecutor`) return one result per command in order. The first of the batch is a command that is refused, so results in another order fail (#946) |
 | INT-C-021 | `StopAsync` completes within 15 s while busy (polls and commands in flight) |
 | INT-C-022 | No sink call after `StopAsync` returned |
 | INT-C-023 | Two instances (two connections) against two simulators work independently (no shared static state) |
@@ -546,7 +553,7 @@ public abstract class ConnectorConformanceTests<TConnector> where TConnector : I
 | INT-C-033 | Malformed vendor responses → counted and logged, connector keeps running |
 | INT-C-034 | Vendor input escaped: device names with `<`, `&`, quotes, Unicode (Arabic) round-trip without injection |
 | INT-C-035 | `RefreshAsync(all)` reports every imported device's state |
-| INT-C-036 | Device disabled in the map → connector stops reporting it (or reports are dropped) and does not poll it if per-device polling |
+| INT-C-036 | Device switched off in the map (§7.2) → the simulator is not asked for it any more while another device is polled on; nor after a restart of the connector; switched on again → polled again. A connector that polls gives two such devices (`Polling`); one that does not says why (`ConformanceOptions.DoesNotPoll`), and neither is a failure (#946) |
 | INT-C-037 | Device map change (import) → new device starts being reported without restart |
 | INT-C-038 | Exceptions inside polling callbacks do not stop the polling loop |
 | INT-C-039 | CPU idle: connected and idle for 60 s → < 2 % of one core average |
