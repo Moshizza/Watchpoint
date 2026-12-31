@@ -48,6 +48,8 @@ Watchpoint.Kernel/
 │   ├── TimeProviderExtensions.cs
 │   ├── SiteTimeZone.cs         NodaTime-based conversions; AmbiguityPolicy.cs
 │   └── Iso8601DurationConverter.cs, UtcDateTimeOffsetConverter.cs
+├── Shutdown/
+│   └── OutlastingToken.cs, IOutsideWork.cs   (§6.3)
 ├── Paging/
 │   ├── PageRequest.cs, Page.cs, SortSpec.cs, SortField.cs
 │   └── CursorCodec.cs, DecodedCursor.cs
@@ -354,6 +356,24 @@ public sealed class SingleNodeWorkOwnership : IWorkOwnership { }   // M1 / no cl
 
 PIP registers `SingleNodeWorkOwnership` with `TryAdd`; CLU replaces it with its `OwnershipService`.
 `Watchpoint.Kernel.Testing.TestWorkOwnership` is a clustered fake (`Gain`, `Lose`, `HeldElsewhere`).
+
+### 6.3 What outlasts a stop (namespace `Watchpoint.Kernel.Shutdown`, #924)
+
+```csharp
+public sealed class OutlastingToken : IDisposable   // cancelled so long after another one: for what was begun outside and must be noted
+{
+    public OutlastingToken(TimeSpan by, TimeProvider time, CancellationToken stop);
+    public CancellationToken Token { get; }
+}
+public interface IOutsideWork                       // work of a module outside, ended first when the node stops (HST §5.3)
+{
+    string Name { get; }                            // in the log
+    void BeginNothing();                            // at once and for all modules, before any of them ends
+    Task FinishAsync(CancellationToken ct);         // within its own limit; with nothing under way at once
+}
+```
+
+Before the work begins its caller asks the stop itself (`ThrowIfCancellationRequested`): the token is for what has begun.
 
 ## 7. Paging, sorting, cursors
 

@@ -12,6 +12,6 @@ public static class CommandNotDone
     /// <summary>With the category <c>ConnectionDown</c>, as below. It was given to the connector, which then stopped: nobody knows whether it reached the system.</summary>
     public const string Interrupted = "commandInterrupted";
 
-    /// <summary>This node does not run the connection any more: the command was not given to the connector.</summary>
+    /// <summary>This node does not run the connection any more, or it stops: the command was not given to the connector.</summary>
     public const string NotGiven = "cluster.fence.stale_token";
 }

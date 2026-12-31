@@ -118,7 +118,7 @@ database (STO §8) and says so (log 1107); it does not refuse, because the defau
 | `Logging:RetainedFileCount` | int | 31 | 1–365 |
 | `Telemetry:Otlp:Endpoint` | url | empty (disabled) | |
 | `Dev:SeedFile` | path | empty | only honoured when `Node:Environment = Development` |
-| `Shutdown:Timeout` | duration | `PT30S` | PT5S–PT5M |
+| `Shutdown:Timeout` | duration | `PT30S` | PT20S–PT5M; less does not hold what §5.3 needs: refused, exit 78 |
 
 A list set in configuration (`Node:Roles`, `Http:Urls`, `Management:Urls`) replaces its default; it is never merged with it (`NodeSettings.Bind`: the configuration binder alone would append the configured items to the default list, T1.01b).
 
@@ -231,7 +231,30 @@ Storage (`StorageModule`, first module in the catalogue): `Infrastructure` task 
 
 Shutdown (`StoppingAsync`): run `IShutdownTask`s in descending phase order, each with the
 remaining budget of `Shutdown:Timeout`; a task still running when its budget ends is abandoned
-with `HST1131` and the next tasks still run (with a cancelled token once the budget is spent).
+with `HST1131` and the next tasks still run (with a cancelled token once the budget is spent). The same holds when the host itself ends the
+stop: no task is left out. A second signal changes nothing.
+
+**What is under way outside** (#924). While a node stops, a door may answer, a camera may take a picture, a provider may take a message. Whoever has such
+work implements `IOutsideWork` (K §6.3) and registers it; `OutsideWorkShutdownTask` runs it as the first task of phase `Connections`, with the event log
+and the pipeline still there. The host only gives the order, the modules know what is to be done:
+
+1. From the first moment nothing new begins: the HTTP barrier answers 503 with the first line of the stop, then `BeginNothing` is called on all of them.
+   A person who sends a command in these seconds hears that it was not taken. What was taken and has not begun stays open for the next owner or start.
+2. `FinishAsync` of all at the same time, for **half of `Shutdown:Timeout`** together. One that hangs or fails holds up none of the others (logs 1130–1132 with its name).
+
+| Name | What ends | At most | Spec |
+|---|---|---|---|
+| `ConnectionsStop` | The connectors; first the commands they have | 5 s for the commands | IRT §7.2 |
+| `Commands` | The results of these commands are written down | 7 s | CMD §7 |
+| `Automations` | Pictures and bookmarks that were asked for | 5 s + 2 s for the note | AUT §7.9 |
+| `Deliveries` | The message each channel instance is sending | 5 s + 2 s for the note | NOT §7 |
+
+The other half is for the pipeline (10 s, and 10 s for side effects), the snapshot, the cluster and the event log server. That gives the least value of 20 s.
+With nothing under way none of this waits.
+
+**The whole stop.** After the shutdown tasks the hosted services stop, one after the other in reverse order of their registration: the web server, the loops of
+the modules (a licence check-in has up to 7 s: LIC §9), the audit (`Audit:ShutdownTimeout`, 10 s). `HostOptions.ShutdownTimeout` is
+`Shutdown:Timeout` + `Audit:ShutdownTimeout` + 10 s, so **50 s** by default. Then the process ends.
 
 ## 6. Hosting and endpoints
 
@@ -250,7 +273,9 @@ with `HST1131` and the next tasks still run (with a cancelled token once the bud
   - Kestrel on `Http:Urls` (HTTP/1.1 + HTTP/2; HTTP/3 off in v1), max request body 10 MB
     (larger uploads use dedicated endpoints with their own limits), request header timeout
     30 s.
-  - Until `Edge` phase is reached, non-health endpoints return 503 (`Service Unavailable`),
+  - Until `Edge` phase is reached, and from the first moment of a stop, non-health endpoints return 503 as a
+    problem body (API §5.4) with the code `api.node.not_ready` and `Retry-After: 5`: nothing of the request was taken
+    (the opening of a page, `Accept: text/html`, gets no body, so that a browser or desktop window sees a failed load),
     while `/health/live` returns 200 and `/health/ready` returns 503 with reasons.
   - Management endpoints on `Management:Urls` through a second Kestrel endpoint filtered
     with `RequireHost` (only `/health/*` and `/metrics` respond there).
@@ -259,7 +284,15 @@ with `HST1131` and the next tasks still run (with a cancelled token once the bud
   `Http:Urls` or `Management:Urls` is in use by another process (log 1113). A failed start never ends in an unhandled
   exception, and what had already started is stopped in order.
 - Windows service recovery actions (set by the installer, DEP): restart after 10 s, 30 s,
-  60 s. systemd unit: `Restart=always`, `RestartSec=5`, `WatchdogSec=60`.
+  60 s. systemd unit: `Restart=always`, `RestartSec=5`, `WatchdogSec=60`, `TimeoutStopSec=90`.
+- **How long the service manager waits** must be longer than the whole stop (§5.3), else it kills the service in the middle:
+  - systemd: `TimeoutStopSec` ≥ `Shutdown:Timeout` + `Audit:ShutdownTimeout` + 20 s. The 90 s of the unit (also the default of systemd) hold for a
+    `Shutdown:Timeout` up to 60 s; who sets more raises it in a drop-in file (5 min → 330 s).
+  - Windows, stopping the service: the lifetime of .NET asks for the time of `HostOptions.ShutdownTimeout`, nothing to set.
+  - **Windows, shutting the computer down**: Windows gives all services about 20 s together (`WaitToKillServiceTimeout`), whatever we ask for, and then
+    ends the process. Not changed by us: it is a setting of the whole computer. The first part of the stop ends within 7 s, so that
+    the results of commands, pictures and messages are written by then; a pipeline that needs its full time may be cut off. That is a crash like
+    any other: the next start reads the event log again (tried on a real machine: Architecture/tests/real-machines.md).
 
 ### 6.2 Health
 
@@ -781,7 +814,7 @@ above also covers the watchdog end to end.
 | T1.10c | §5.3 (no synchronous database access at start-up) | HST-I-011, HST-I-012 |
 | T0.29 | §6.1 (failed start) | HST-I-013 |
 | T0.30 | §4 (reload and writing of `watchpoint.json`) | HST-U-055…HST-U-057 |
-| HST-I-012 | I | Requests refused until the sessions are loaded | `wp_identity.sessions` locked during the start → API with a token and `/health/ready` answer 503; lock released → ready, the token is refused with 401 |
+| HST-I-012 | I | Requests refused until the sessions are loaded | `wp_identity.sessions` locked during the start → API with a token (`api.node.not_ready`, `Retry-After: 5`; the opening of a page: no body) and `/health/ready` answer 503; lock released → ready, the token is refused with 401 |
 
 Note: HST-I-008 needs IRT, C-SIM and IDN; it is implemented in T1.02 but enabled when those
 tasks are merged (marked `[Trait("requires","T1.16,T1.17,T1.18")]`). T1.17 and T1.18 are merged; what is

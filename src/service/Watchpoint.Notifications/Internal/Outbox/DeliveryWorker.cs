@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Shutdown;
 using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Channels;
 using Watchpoint.Notifications.Internal.Channels;
@@ -96,7 +97,7 @@ internal sealed class DeliveryWorker(
 
         // From here on the provider may have the message, whatever we do.
         ct.ThrowIfCancellationRequested();
-        using var sending = new Outlasting(SendAfterStop, time, ct);
+        using var sending = new OutlastingToken(SendAfterStop, time, ct);
         try
         {
             return await lease.Channel.SendAsync(ToChannelMessage(message), sending.Token).ConfigureAwait(false);
@@ -115,7 +116,7 @@ internal sealed class DeliveryWorker(
             return;
         }
 
-        using var noting = new Outlasting(NoteAfterStop, time, stop);
+        using var noting = new OutlastingToken(NoteAfterStop, time, stop);
         var ct = noting.Token;
         var attempts = message.Attempts + 1;
         var isSummary = message.Kind == NotificationKind.AlarmSummary.Value;
@@ -164,42 +165,6 @@ internal sealed class DeliveryWorker(
         if (decision.Status != MessageStatus.Queued)
         {
             await failures.FollowAsync(message, decision.Status, result.Error, now, ct).ConfigureAwait(false);
-        }
-    }
-
-    /// <summary>A token that is cancelled some time after another one.</summary>
-    private sealed class Outlasting : IDisposable
-    {
-        private readonly CancellationTokenSource _source = new();
-        private readonly ITimer _timer;
-        private readonly CancellationTokenRegistration _stop;
-
-        public Outlasting(TimeSpan by, TimeProvider time, CancellationToken stop)
-        {
-            Token = _source.Token;
-            _timer = time.CreateTimer(_ => Cancel(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-            _stop = stop.UnsafeRegister(_ => _timer.Change(by, Timeout.InfiniteTimeSpan), null);
-        }
-
-        public CancellationToken Token { get; }
-
-        public void Dispose()
-        {
-            _stop.Dispose();
-            _timer.Dispose();
-            _source.Dispose();
-        }
-
-        private void Cancel()
-        {
-            try
-            {
-                _source.Cancel();
-            }
-            catch (ObjectDisposedException)
-            {
-                // It ended just now.
-            }
         }
     }
 

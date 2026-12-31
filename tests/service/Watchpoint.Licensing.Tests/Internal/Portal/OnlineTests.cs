@@ -362,6 +362,30 @@ public sealed class OnlineTests : IDisposable
     }
 
     [Fact]
+    public async Task LIC_U_153_A_check_in_under_way_when_the_node_stops_is_saved_with_its_licence()
+    {
+        await ImportAsync(Licence("onlineValidated"));
+        Answers(new { licence = Licence("onlineValidated", version: 2) });
+        using var stop = new CancellationTokenSource();
+        _portal.Meanwhile = stop.CancelAsync;
+
+        await _checkIn.RunDueAsync(stop.Token);
+
+        await using (var db = _node.Database.CreateDbContext())
+        {
+            (await db.CheckIns.SingleAsync(Ct)).LastSuccessAt.ShouldBe(_node.Time.GetUtcNow());
+            (await db.Licences.SingleAsync(l => l.Current, Ct)).Version.ShouldBe(2);
+        }
+
+        // The next start does not send it again; a node that stops begins none.
+        await _checkIn.RunDueAsync(Ct);
+        _portal.Calls.ShouldHaveSingleItem();
+        _node.Time.Advance(TimeSpan.FromDays(2));
+        await Should.ThrowAsync<OperationCanceledException>(() => _checkIn.RunDueAsync(stop.Token));
+        _portal.Calls.ShouldHaveSingleItem();
+    }
+
+    [Fact]
     public async Task LIC_U_056_A_hardware_bound_licence_never_checks_in()
     {
         await ImportAsync(Licence());
