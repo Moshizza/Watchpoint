@@ -49,4 +49,7 @@ internal static partial class SnmpLog
 
     [LoggerMessage(EventId = 5440, Level = LogLevel.Warning, Message = "Diagnostics SET on agent {AgentId}: {Oid} ({Type}) = {Value}")]
     public static partial void DiagnosticSet(ILogger logger, string agentId, string oid, string type, string value);
+
+    [LoggerMessage(EventId = 5442, Level = LogLevel.Information, Message = "Polls of agent {AgentId} are on time again")]
+    public static partial void OnTimeAgain(ILogger logger, string agentId);
 }

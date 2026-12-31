@@ -663,6 +663,20 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_119_A_node_whose_database_belongs_to_another_site_says_both_ids()
+    {
+        var site = new FakeSite();
+        (await RunAsync(new ConfigurationCollector(ThisNode, null, null, site))).ShouldBeEmpty("the site is the right one");
+
+        var (database, node) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        site.Other = new OtherSiteSample(database, node);
+        var item = (await RunAsync(new ConfigurationCollector(ThisNode, null, null, site)))[$"configuration.site.{ThisNode.Id:N}"];
+        item.Status.ShouldBe(HealthStatus.Error);
+        item.Message!.Key.ShouldBe("health.messages.configurationOtherSite");
+        item.Message.Args.ShouldBe(new Dictionary<string, object?> { ["database"] = database.ToString("D"), ["node"] = node.ToString("D") });
+    }
+
+    [Fact]
     public void HLT_U_031_Effective_log_retention_is_reserved_bytes_over_ingest_rate()
     {
         EventLogSample Sample(double bytesPerSecond, bool floor = false) =>
@@ -679,6 +693,13 @@ public sealed class CollectorTests
         Evaluate(Sample(0)).ShouldBe(HealthStatus.Ok, "no ingest: the configured retention");
         Evaluate(Sample(1024, floor: true)).ShouldBe(HealthStatus.Warning, "stream at its 64 MB floor: readiness degraded");
         EventLogCollector.EffectiveRetention(Sample(1024, floor: true)).Message!.Key.ShouldBe("health.messages.eventLogAtFloor");
+    }
+
+    private sealed class FakeSite : ISiteHealthSource
+    {
+        public OtherSiteSample? Other { get; set; }
+
+        public OtherSiteSample? Sample() => Other;
     }
 
     private sealed class FakeNodeResources(NodeResourceSample sample) : INodeResourceSource

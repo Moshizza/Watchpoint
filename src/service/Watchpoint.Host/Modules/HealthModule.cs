@@ -43,6 +43,7 @@ public sealed class HealthModule : IWatchpointModule
         services.AddSingleton<IClusterHealthSource>(sp => new ClusterSource(
             sp.GetService<IClusterNodesStatus>(), sp.GetService<IEventLogCopies>(), sp.GetService<IFirstNodeStatus>(),
             sp.GetService<IPlacementStatus>(), sp.GetService<IClusterMembership>(), sp.GetService<IConnectionManager>(), sp.GetService<IEventLogLeader>()));
+        services.AddSingleton<ISiteHealthSource>(sp => new SiteSource(sp.GetRequiredService<Watchpoint.Registry.Contracts.IRegistryReader>(), sp.GetRequiredService<NodeSettings>()));
         services.AddSingleton<ICalendarHealthSource>(sp => new CalendarSource(sp.GetService<ICalendarFaults>()));
         services.AddSingleton<INotificationHealthSource>(sp => new NotificationSource(sp.GetService<INotificationStatistics>(), sp.GetService<Watchpoint.Notifications.Contracts.Rosters.IRosterStatus>(), sp.GetService<INotificationQuotaStatus>(), sp.GetService<IModemStatus>()));
         services.AddSingleton<IAlarmNotifierHealthSource>(sp => new AlarmNotifierSource(() => sp.GetService<Watchpoint.Alarms.Contracts.IAlarmNotifierStatus>()));
@@ -215,6 +216,12 @@ public sealed class HealthModule : IWatchpointModule
     internal sealed class AlarmNotifierSource(Func<Watchpoint.Alarms.Contracts.IAlarmNotifierStatus?> status) : IAlarmNotifierHealthSource
     {
         public TimeSpan? Behind => status()?.Behind;
+    }
+
+    /// <summary>The site of the registry (spec REG §4 R1) and that of the settings, as the configuration collector reads them.</summary>
+    internal sealed class SiteSource(Watchpoint.Registry.Contracts.IRegistryReader registry, NodeSettings settings) : ISiteHealthSource
+    {
+        public OtherSiteSample? Sample() => registry.Site.Id.Value is var stored && stored != settings.Site.Id ? new OtherSiteSample(stored, settings.Site.Id) : null;
     }
 
     /// <summary>The objects whose calendar does not exist (spec SCH §8) as the configuration collector reads them.</summary>

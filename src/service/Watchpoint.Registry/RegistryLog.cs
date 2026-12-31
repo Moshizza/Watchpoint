@@ -16,7 +16,7 @@ internal static partial class RegistryLog
     [LoggerMessage(EventId = 1505, Level = LogLevel.Warning, Message = "Registry invariant violation: {Rule} - {ErrorMessage}")]
     public static partial void InvariantViolation(ILogger logger, string rule, string errorMessage);
 
-    [LoggerMessage(EventId = 1504, Level = LogLevel.Warning, Message = "Registry site row {StoredSiteId} differs from Site:Id {ConfiguredSiteId}: keeping the stored row; set Site:Id to the stored id so the token issuer matches the site")]
+    [LoggerMessage(EventId = 1504, Level = LogLevel.Warning, Message = "The database belongs to site {StoredSiteId}, but this node is set up for site {ConfiguredSiteId} (Site:Id): it does not become ready. Set Site:Id in its settings to the site of the database and start it again; for a new site use an empty database")]
     public static partial void SiteIdMismatch(ILogger logger, Guid storedSiteId, Guid configuredSiteId);
 
     [LoggerMessage(EventId = 1506, Level = LogLevel.Information, Message = "Registry changed by another node: revision {From} to {To}, {ChangeCount} changes, everything read: {Everything}, in {DurationMs} ms")]

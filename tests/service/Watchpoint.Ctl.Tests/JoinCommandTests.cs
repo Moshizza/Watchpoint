@@ -6,6 +6,9 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Shouldly;
 using Watchpoint.Cluster.Contracts;
+using Watchpoint.Kernel.Results;
+using Watchpoint.Secrets.Contracts;
+using Watchpoint.Storage.Contracts;
 using Xunit;
 
 namespace Watchpoint.Ctl.Tests;
@@ -64,6 +67,23 @@ public sealed class JoinCommandTests : IDisposable
 
         var (code, text) = await RunAsync("cluster", "join", "https://127.0.0.1:1", "--config", Config);
         (code, text).ShouldSatisfyAllConditions(r => r.code.ShouldBe(ExitCodes.Error), r => r.text.ShouldContain("a site of its own"));
+    }
+
+    [Theory]
+    [InlineData("cluster.join.not_licensed")]
+    [InlineData("api.node.not_ready")]
+    [InlineData("api.request.invalid")]
+    [InlineData("something.new")]
+    [InlineData(null)]
+    public void CLU_U_128_A_refusal_is_a_sentence(string? code)
+    {
+        var said = NodeJoin.Refused(System.Net.HttpStatusCode.Conflict, code is null ? "<html>" : $$"""{"code":"{{code}}"}""").Message;
+        said.ShouldEndWith(".");
+        said.Split(' ').Length.ShouldBeGreaterThan(5);
+        said.Contains("does not know (" + (code ?? "HTTP 409") + ")", StringComparison.Ordinal).ShouldBe(code is null or "something.new", "a code is only named beside words");
+
+        Error[] own = [StorageErrors.Unavailable("default"), StorageErrors.UnsupportedVersion("16", "15.4"), SecretsErrors.IntegrityFailed("cluster-join"), SecretsErrors.MasterKeyUnavailable("file", "it cannot be written")];
+        own.ShouldAllBe(e => !NodeJoin.Reason(e).Contains(e.Code.Value, StringComparison.Ordinal));
     }
 
     [Fact]

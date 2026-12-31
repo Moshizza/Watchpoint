@@ -263,6 +263,7 @@ encrypted" warning; trap port binding test ("UDP 162 available" or "in use by an
 | 5430 | Warning | UDP port {Port} unavailable: {Error} |
 | 5440 | Warning | Diagnostics SET on agent {AgentId}: {Oid} ({Type}) = {Value} |
 | 5441 | Debug | Poll of agent {AgentId} skipped again (previous still running) |
+| 5442 | Information | Polls of agent {AgentId} are on time again: the end of what 5405 says, once |
 
 **Protocol trace** (INT §10): requests, responses, engine discovery, traps, informs and their responses, with peer, request id, datagram size and up to 256 characters of variable bindings. Never the datagram bytes (they carry the community); communities and v3 passwords are masked in what a peer echoes.
 

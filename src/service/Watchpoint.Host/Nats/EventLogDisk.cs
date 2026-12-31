@@ -194,8 +194,9 @@ public sealed class EventLogDisk(NatsProcessSpecFactory factory, NodeSettings se
     /// </summary>
     internal static bool IsConsequence(string words) => words.Contains("does not match store", StringComparison.OrdinalIgnoreCase) || IsSwitchedOff(words);
 
-    /// <summary>Whether the server switched its store off: it does that when a write fails for want of room, and goes on without (seen in a cluster).</summary>
-    private static bool IsSwitchedOff(string words) => words.Contains("JetStream not enabled", StringComparison.OrdinalIgnoreCase);
+    /// <summary>Whether the server switched its store off: it does that when a write fails for want of room, and goes on without (seen in a cluster).
+    /// A server that is just starting says the same until its store is read.</summary>
+    internal static bool IsSwitchedOff(string words) => words.Contains("JetStream not enabled", StringComparison.OrdinalIgnoreCase);
 
     /// <inheritdoc />
     public async Task<bool> IsTurnAsync(CancellationToken ct)

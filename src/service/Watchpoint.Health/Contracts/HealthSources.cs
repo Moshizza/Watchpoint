@@ -555,6 +555,19 @@ public interface ICalendarHealthSource
     ValueTask<CalendarFaultsSample> SampleAsync(CancellationToken ct);
 }
 
+/// <summary>A node that is set up for another site than its database belongs to (REG §4 R1).</summary>
+/// <param name="OfDatabase">The site of the database.</param>
+/// <param name="OfNode">The <c>Site:Id</c> of the node.</param>
+public sealed record OtherSiteSample(Guid OfDatabase, Guid OfNode);
+
+/// <summary>Compares the site of the node with that of its database.</summary>
+public interface ISiteHealthSource
+{
+    /// <summary>Compares now, from memory.</summary>
+    /// <returns>Both ids when they differ, else <see langword="null"/>.</returns>
+    OtherSiteSample? Sample();
+}
+
 /// <summary>The published automations that do not do what they should (AUT §11).</summary>
 /// <param name="CannotRun">Those that are on and cannot run.</param>
 /// <param name="NotFirst">Those for safety whose commands no longer go before all others.</param>
