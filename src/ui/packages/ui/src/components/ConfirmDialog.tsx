@@ -2,7 +2,8 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { useCulture, useT } from '@watchpoint/i18n';
 import { AlertTriangle } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { cn } from '../utils.ts';
+import { Button } from './Button.tsx';
+import { giveBackFocus } from './Popups.tsx';
 
 export interface ConfirmDialogProps {
   open: boolean;
@@ -12,6 +13,7 @@ export interface ConfirmDialogProps {
   description: ReactNode;
   confirmLabel?: string;
   cancelLabel?: string;
+  /** Something is lost or hard to undo: a warning sign goes with the question. */
   isDestructive?: boolean;
   /** Extra content between the description and the buttons (e.g. a reason field). */
   children?: ReactNode;
@@ -46,65 +48,50 @@ export function ConfirmDialog({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 animate-in fade-in" />
+        <Dialog.Overlay className="fixed inset-0 z-50 bg-black/60" />
         <Dialog.Content
           dir={dir}
           data-testid="confirm-dialog"
           onCloseAutoFocus={(event) => {
             const origin = returnFocusTo?.();
-            const home = origin?.closest<HTMLElement>('[role="dialog"]') ?? origin;
-            if (home?.isConnected === true) {
-              event.preventDefault();
-              home.focus();
+            if (origin?.isConnected === true) {
+              giveBackFocus(event, origin);
             }
           }}
-          className={cn(
-            'fixed top-1/2 start-1/2 -translate-x-1/2 rtl:translate-x-1/2 -translate-y-1/2 z-50',
-            'w-full max-w-md p-6 rounded-lg bg-wp-surface border border-wp-border shadow-xl',
-            'flex flex-col gap-4 text-wp-text focus:outline-hidden',
-          )}
+          className="fixed inset-0 z-50 m-auto flex h-fit max-h-[90dvh] w-[calc(100%-2rem)] max-w-md flex-col gap-4 overflow-auto rounded-lg border border-wp-control bg-wp-surface p-6 text-wp-text shadow-lg outline-none"
         >
-          <div className="flex items-start gap-3">
+          <div className="flex items-start gap-3.5">
             {isDestructive && (
-              <div className="p-2 rounded-full bg-wp-state-alarm-bg text-wp-state-alarm-fg shrink-0">
-                <AlertTriangle className="w-5 h-5" aria-hidden="true" />
-              </div>
+              <span
+                data-testid="destructive-sign"
+                className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-wp-state-warning-fill text-wp-state-warning-on"
+              >
+                <AlertTriangle className="size-5" aria-hidden="true" />
+              </span>
             )}
-            <div className="flex-1">
-              <Dialog.Title className="text-lg font-semibold leading-none mb-2">{title}</Dialog.Title>
+            <div className="min-w-0 flex-1">
+              <Dialog.Title className="mb-2 text-lg leading-snug font-semibold">{title}</Dialog.Title>
               <Dialog.Description className="text-sm text-wp-text-muted">{description}</Dialog.Description>
             </div>
           </div>
 
           {children}
 
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              data-testid="dialog-cancel"
-              onClick={() => onOpenChange(false)}
-              className="px-4 py-2 rounded text-sm font-medium border border-wp-border bg-wp-surface hover:bg-wp-surface-raised cursor-pointer transition-colors"
-            >
+          <div className="flex flex-wrap justify-end gap-2 pt-2">
+            <Button data-testid="dialog-cancel" onClick={() => onOpenChange(false)}>
               {canLabel}
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="primary"
               data-testid="dialog-confirm"
               disabled={confirmDisabled}
               onClick={() => {
                 onConfirm();
                 onOpenChange(false);
               }}
-              className={cn(
-                'px-4 py-2 rounded text-sm font-medium text-wp-text-inverse cursor-pointer transition-colors',
-                'disabled:opacity-50 disabled:cursor-not-allowed',
-                isDestructive
-                  ? 'bg-wp-state-alarm hover:opacity-90 text-white'
-                  : 'bg-wp-state-normal hover:opacity-90 text-white',
-              )}
             >
               {cLabel}
-            </button>
+            </Button>
           </div>
         </Dialog.Content>
       </Dialog.Portal>

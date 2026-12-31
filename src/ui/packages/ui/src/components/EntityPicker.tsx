@@ -1,7 +1,10 @@
 import { useT } from '@watchpoint/i18n';
 import { Check, ChevronDown, Search } from 'lucide-react';
-import { useMemo, useState } from 'react';
-import { cn } from '../utils.ts';
+import { use, useId, useMemo, useState, type KeyboardEvent } from 'react';
+import { cn, focusRing } from '../utils.ts';
+import { Button } from './Button.tsx';
+import { FieldContext, TextInput } from './Field.tsx';
+import { Popover } from './Popups.tsx';
 
 export interface EntityItem {
   id: string;
@@ -35,6 +38,8 @@ export function EntityPicker({
   const t = useT('app');
   const [query, setQuery] = useState('');
   const [isOpen, setIsOpen] = useState(false);
+  const field = use(FieldContext);
+  const chosenId = useId();
 
   const filteredEntities = useMemo(() => {
     return entities.filter((item) => {
@@ -62,40 +67,62 @@ export function EntityPicker({
   const selectedEntity = entities.find((item) => item.id === value);
   const displayPlaceholder = placeholder ?? t('picker.select');
 
-  return (
-    <div data-testid="entity-picker" className={cn('relative w-full', className)}>
-      <button
-        type="button"
-        data-testid="picker-trigger"
-        onClick={() => setIsOpen(!isOpen)}
-        className="w-full flex items-center justify-between px-3 py-2 rounded border border-wp-border bg-wp-surface text-sm text-wp-text hover:bg-wp-surface-raised cursor-pointer"
-      >
-        <span className={selectedEntity ? 'text-wp-text' : 'text-wp-text-muted truncate'}>
-          {selectedEntity ? selectedEntity.name : displayPlaceholder}
-        </span>
-        <ChevronDown className="w-4 h-4 text-wp-text-muted shrink-0" aria-hidden="true" />
-      </button>
+  const choose = (id: string) => {
+    onChange(id);
+    setIsOpen(false);
+    setQuery('');
+  };
 
-      {isOpen && (
-        <div
-          data-testid="picker-popover"
-          className="absolute z-20 top-full mt-1 w-full rounded border border-wp-border bg-wp-surface shadow-lg overflow-hidden"
-        >
-          <div className="p-2 border-b border-wp-border flex items-center gap-2">
-            <Search className="w-4 h-4 text-wp-text-muted shrink-0" aria-hidden="true" />
-            <input
-              type="text"
+  /** The arrows go from the search into the list and through it. */
+  const moveFocus = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+    const options = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="option"]')];
+    if (step === 0 || options.length === 0) {
+      return;
+    }
+    event.preventDefault();
+    const at = options.findIndex((option) => option === document.activeElement);
+    options[Math.min(Math.max(at + step, 0), options.length - 1)]?.focus();
+  };
+
+  return (
+    <div data-testid="entity-picker" className={cn('w-full', className)}>
+      <Popover
+        label={displayPlaceholder}
+        open={isOpen}
+        onOpenChange={setIsOpen}
+        className="w-(--radix-popover-trigger-width) min-w-64 p-0!"
+        trigger={
+          <Button
+            id={field?.id}
+            // The label of the field and then what is chosen.
+            aria-labelledby={field && `${field.labelId} ${chosenId}`}
+            aria-describedby={field?.describedBy}
+            data-testid="picker-trigger"
+            className="w-full justify-between! rounded! bg-wp-surface! px-3! font-normal!"
+          >
+            <span id={chosenId} className={cn('min-w-0 truncate', !selectedEntity && 'text-wp-text-muted')}>
+              {selectedEntity ? selectedEntity.name : displayPlaceholder}
+            </span>
+            <ChevronDown className="text-wp-text-muted" aria-hidden="true" />
+          </Button>
+        }
+      >
+        <div data-testid="picker-popover" role="presentation" onKeyDown={moveFocus}>
+          <div className="border-b border-wp-border p-2">
+            <TextInput
               data-testid="picker-search"
+              aria-label={t('picker.search')}
               placeholder={t('picker.search')}
+              before={<Search aria-hidden="true" />}
+              size="sm"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              className="w-full bg-transparent text-sm text-wp-text focus:outline-hidden"
             />
           </div>
-
-          <div role="listbox" className="max-h-56 overflow-y-auto p-1">
+          <div role="listbox" aria-label={displayPlaceholder} className="max-h-56 overflow-y-auto p-1">
             {filteredEntities.length === 0 ? (
-              <div className="p-3 text-center text-xs text-wp-text-muted">{t('picker.noResults')}</div>
+              <div className="p-3 text-center text-sm text-wp-text-muted">{t('picker.noResults')}</div>
             ) : (
               filteredEntities.map((item) => {
                 const isSelected = item.id === value;
@@ -106,36 +133,25 @@ export function EntityPicker({
                     role="option"
                     aria-selected={isSelected}
                     data-testid={`entity-option-${item.id}`}
-                    onClick={() => {
-                      onChange(item.id);
-                      setIsOpen(false);
-                      setQuery('');
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        onChange(item.id);
-                        setIsOpen(false);
-                        setQuery('');
-                      }
-                    }}
+                    onClick={() => choose(item.id)}
                     className={cn(
-                      'w-full flex items-center justify-between px-2.5 py-1.5 rounded text-sm cursor-pointer transition-colors text-start',
-                      isSelected ? 'bg-wp-surface-raised font-medium' : 'hover:bg-wp-surface-raised/50',
+                      'flex min-h-10 w-full cursor-pointer items-center justify-between rounded px-2.5 py-1.5 text-start text-sm',
+                      isSelected ? 'bg-wp-selected font-semibold' : 'hover:bg-wp-surface-raised',
+                      focusRing,
                     )}
                   >
-                    <div className="flex flex-col">
-                      <span className="text-wp-text">{item.name}</span>
-                      <span className="text-xs text-wp-text-muted">{item.kind}</span>
-                    </div>
-                    {isSelected && <Check className="w-4 h-4 text-wp-state-normal shrink-0" aria-hidden="true" />}
+                    <span className="flex min-w-0 flex-col">
+                      <span>{item.name}</span>
+                      <span className="text-xs font-normal text-wp-text-muted">{item.kind}</span>
+                    </span>
+                    {isSelected && <Check className="size-4 shrink-0" aria-hidden="true" />}
                   </button>
                 );
               })
             )}
           </div>
         </div>
-      )}
+      </Popover>
     </div>
   );
 }

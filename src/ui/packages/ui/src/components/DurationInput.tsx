@@ -1,5 +1,7 @@
 import { formatDuration, useCulture, useT } from '@watchpoint/i18n';
+import { use } from 'react';
 import { cn } from '../utils.ts';
+import { FieldContext, TextInput } from './Field.tsx';
 
 export interface DurationInputProps {
   value: string;
@@ -22,6 +24,9 @@ export function DurationInput({ value, onChange, className }: DurationInputProps
   const { culture } = useCulture();
   const t = useT('app');
 
+  const field = use(FieldContext);
+  const names = new Intl.DisplayNames(culture, { type: 'dateTimeField' });
+
   const { days, hours, minutes, seconds } = parseIso(value);
 
   const update = (d: number, h: number, min: number, s: number) => {
@@ -37,55 +42,61 @@ export function DurationInput({ value, onChange, className }: DurationInputProps
   };
 
   return (
-    <div data-testid="duration-input" className={cn('flex flex-col gap-1', className)}>
-      <div className="flex items-center gap-2">
-        <div className="flex items-center gap-1">
-          <input
+    <div
+      role="group"
+      aria-labelledby={field?.labelId}
+      aria-describedby={field?.describedBy}
+      data-testid="duration-input"
+      className={cn('flex flex-col gap-1', className)}
+    >
+      <FieldContext value={undefined}>
+        <div className="flex flex-wrap items-center gap-2">
+          <TextInput
             type="number"
             min="0"
+            id={field?.id}
+            aria-label={names.of('hour')}
             data-testid="duration-hours"
             value={hours}
             onChange={(e) => {
               const h = Math.max(0, parseInt(e.target.value || '0', 10));
               update(days, h, minutes, seconds);
             }}
-            className="w-16 px-2 py-1 rounded bg-wp-surface border border-wp-border text-sm text-wp-text font-mono"
+            after={<span className="pe-1.5">{t('form.hoursUnit')}</span>}
+            className="max-w-26"
           />
-          <span className="text-xs text-wp-text-muted">{t('form.hoursUnit')}</span>
-        </div>
 
-        <div className="flex items-center gap-1">
-          <input
+          <TextInput
             type="number"
             min="0"
             max="59"
+            aria-label={names.of('minute')}
             data-testid="duration-minutes"
             value={minutes}
             onChange={(e) => {
               const min = Math.max(0, parseInt(e.target.value || '0', 10));
               update(days, hours, min, seconds);
             }}
-            className="w-16 px-2 py-1 rounded bg-wp-surface border border-wp-border text-sm text-wp-text font-mono"
+            after={<span className="pe-1.5">{t('form.minutesUnit')}</span>}
+            className="max-w-26"
           />
-          <span className="text-xs text-wp-text-muted">{t('form.minutesUnit')}</span>
-        </div>
 
-        <div className="flex items-center gap-1">
-          <input
+          <TextInput
             type="number"
             min="0"
             max="59"
+            aria-label={names.of('second')}
             data-testid="duration-seconds"
             value={seconds}
             onChange={(e) => {
               const s = Math.max(0, parseInt(e.target.value || '0', 10));
               update(days, hours, minutes, s);
             }}
-            className="w-16 px-2 py-1 rounded bg-wp-surface border border-wp-border text-sm text-wp-text font-mono"
+            after={<span className="pe-1.5">{t('form.secondsUnit')}</span>}
+            className="max-w-26"
           />
-          <span className="text-xs text-wp-text-muted">{t('form.secondsUnit')}</span>
         </div>
-      </div>
+      </FieldContext>
 
       <span data-testid="duration-formatted" className="text-xs text-wp-text-muted">
         {formatDuration(value, culture)}
