@@ -145,7 +145,9 @@ describe('shared parts', () => {
                   setDone(true);
                   setOpen(false);
                 }}
-              />
+              >
+                <TextInput aria-label={words.name} />
+              </Dialog>
             )}
           </Popover>
         );
