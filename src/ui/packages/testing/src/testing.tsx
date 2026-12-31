@@ -10,8 +10,6 @@ export interface RenderWithProvidersOptions extends Omit<RenderOptions, 'wrapper
   culture?: SupportedCulture;
   theme?: ThemeName;
   queryClient?: QueryClient;
-  session?: unknown;
-  live?: unknown;
 }
 
 export interface FakeLiveSubscription<TItem = unknown, TDelta = unknown> {

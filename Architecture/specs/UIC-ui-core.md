@@ -273,15 +273,12 @@ All components: keyboard accessible, `aria-*` labels from translations, visible 
 
 ## 10. Test utilities (`@watchpoint/testing`)
 
-- `renderWithProviders(ui, { culture, theme, session, apiHandlers, live })` wraps i18n, Query
-  client, theme, auth.
-- MSW handlers generated from the OpenAPI document for success/error responses; helpers
-  `mockProblem(status, code, args)`.
+- `renderWithProviders(ui, { culture, theme, queryClient })` wraps i18n, Query client and theme.
+- `mockProblem(status, code, args)`: the body of an error answer.
 - `FakeLiveHub`: in-memory implementation of the hub protocol (snapshot/delta/resync/closing)
   injectable into `LiveClient` via a transport option, to test stores and components without a
   server.
-- Fixtures: generated devices/types/locations; pseudo-locale rendering helper
-  `expectNoUntranslatedText(container)`.
+- `expectNoUntranslatedText(container)`: fails on the mark of a missing text.
 
 ## 11. Tests
 
