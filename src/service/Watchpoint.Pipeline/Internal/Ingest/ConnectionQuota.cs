@@ -81,6 +81,18 @@ internal sealed class ConnectionQuota
         }
     }
 
+    /// <summary>Whether what comes now waits behind something else; it ends a moment after the last of it is routed (for tests and diagnostics).</summary>
+    public bool Draining
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _draining;
+            }
+        }
+    }
+
     /// <summary>Whether an observation of the device or server waits for the quota or is being routed after it.</summary>
     public bool HasWaiting(Guid target)
     {

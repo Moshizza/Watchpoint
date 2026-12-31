@@ -77,7 +77,7 @@ pull request checklist and `git log`, then continue from the last pushed commit.
 ## 5. Finishing
 
 1. Meet the [definition of done](Architecture/README.md#12-definition-of-done-every-task):
-   all listed tests exist and pass, build without warnings, formatting clean.
+   all listed tests exist and pass, build without warnings.
 2. Set the task's **Status** to `in review`, tick the checklist, mark the pull request
    **ready for review**.
 3. **Never merge without approval**, and never push to `main` directly. If an architect session

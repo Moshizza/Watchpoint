@@ -348,13 +348,12 @@ the desktop client still run on release and nightly only, for duration, not cost
 ### 10.1 How `ci.yml` is split
 
 Target: the whole workflow in **8 minutes or less**, with every test running once.
-Measured on 2026-12-31: **17 minutes** (18 on average before #877): the build 3.5, then the integration tests in seven parts 10 to 12.5 and the
-scenarios in five 9 to 11.5 at the same time. The longest part decides, so there are nine and six now: about 15 minutes, not measured yet. That is up to 19
-jobs at once of the 20 that the account runs.
+Measured on 2026-12-31: **16.5 minutes**, with the integration tests in nine parts (the longest 11.3) and the scenarios in six (the longest
+10.8) at the same time, after the build. The longest part decides. That is up to 19 jobs at once of the 20 that the account runs.
 
 | Job | Runs | Notes |
 |---|---|---|
-| `changes` | Always | `tools/ci/changes.py` decides what the pull request needs; also runs the tests of the CI helpers and checks the task files (`tools/tasks.py check`) |
+| `changes` | Always | `tools/ci/changes.py` decides what the pull request needs; also runs the tests of the CI helpers and checks the task files (`tools/tasks.py check`), the test rows of the specs and dead links (`tools/ci/links.py`) |
 | `build` | Code changes | Restore, build (warnings as errors), list of all tests; `bin/Release` of every project becomes the artifact `dotnet-output`, without the native libraries of other systems and processors |
 | `unit` | Code changes | Every test assembly except the two below; type library validation |
 | `service` | Code changes, not on a draft | `Watchpoint.IntegrationTests` and `Watchpoint.ContractTests` together in shards, one runner each ([TST §8.1](specs/TST-test-infrastructure.md#81-test-shards-in-ci)) |

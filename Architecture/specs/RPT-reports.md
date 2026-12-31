@@ -16,8 +16,8 @@
 - Rendering to **HTML** (on screen), **PDF** (headless Chromium), **XLSX** (ClosedXML) and **CSV**.
 - Eight **standard templates**; site templates editable by configurators.
 - **Scheduled reports** with relative time ranges, delivered by e-mail (NOT) and stored in FIL;
-  optional export folder.
-- **BI views**: curated read-only SQL views and a read-only database role for external tools.
+  optional export folder (not built yet, #943).
+- **BI views**: curated read-only SQL views and a read-only database role for external tools (not built yet, #943).
 
 ## 2. Dependencies
 
@@ -217,7 +217,8 @@ Standard templates (keys `std.*`): `std.alarmStatistics`, `std.operatorPerforman
 `std.intrusionSummary` (needs the calendar of the opening hours), `std.commandReport`, `std.shiftReport`, `std.auditReport`: JSON in
 `Internal/Standard`, texts in en, fr, ar, reference documents in the tests.
 
-BI: migration creates schema `wp_bi` with views over HIS/AUD tables (`alarms`, `alarm_timeline`,
+**The BI views are not built yet (#943).** What they will be:
+a migration creates schema `wp_bi` with views over HIS/AUD tables (`alarms`, `alarm_timeline`,
 `events` without personal-data columns unless `Reports:Bi:IncludePersonalData`, `commands`,
 `devices`, `locations`, `audit` summary), and role `watchpoint_bi` (`USAGE` on `wp_bi`, `SELECT` on
 views only, `statement_timeout` 60 s, `CONNECTION LIMIT 10`). The administrator sets its password
@@ -283,7 +284,7 @@ The node that made a report hands the messages to NOT (kind `report.ready`), one
 - **The owner is told** (`report.failed`), at most once a day per schedule, when a report was not made, not for everybody, or did not reach a contact. While the licence pauses the schedules nobody is told.
 - **Who holds `reports.schedule.manage` is told**, and the owner, when a schedule stops (`report.stopped`).
 
-An export folder is a task of its own.
+The export folder is not built yet (#943).
 
 ### 8.4 UI (T5.07)
 
@@ -344,7 +345,7 @@ outputs, rows, error, schedule, scheduled_at, formats, attempt, delivered_at). T
 | `GET /api/v1/report-calendars` | `reports.run` | `{ items: [{ key, name }] }` for ranges and schedules |
 | `POST /api/v1/report-schedules/{id}/run-now` | same | `202 { runs }`, also when it is off |
 | `GET /api/v1/report-schedules/{id}/runs` | same | The latest 100 runs, without the files of others |
-| `POST /api/v1/reports/bi/password` | `admin.bi.manage` | Set BI role password |
+| `POST /api/v1/reports/bi/password` | `admin.bi.manage` | Set BI role password (not built yet, #943) |
 
 ## 10. Errors, observability
 

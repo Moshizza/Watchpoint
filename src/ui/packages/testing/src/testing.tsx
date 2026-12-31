@@ -1,19 +1,3 @@
-export const packageName = '@watchpoint/testing';
-
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, type RenderOptions, type RenderResult } from '@testing-library/react';
-import { initI18n, type SupportedCulture } from '@watchpoint/i18n';
-import { applyTheme, type ThemeName } from '@watchpoint/ui';
-import { type ReactElement, type ReactNode, useEffect, useState } from 'react';
-
-export interface RenderWithProvidersOptions extends Omit<RenderOptions, 'wrapper'> {
-  culture?: SupportedCulture;
-  theme?: ThemeName;
-  queryClient?: QueryClient;
-  session?: unknown;
-  live?: unknown;
-}
-
 export interface FakeLiveSubscription<TItem = unknown, TDelta = unknown> {
   topic: string;
   filter: unknown;
@@ -114,66 +98,10 @@ export class FakeLiveHub {
   }
 }
 
-export function mockProblem(
-  status: number,
-  code: string,
-  args?: Record<string, unknown>,
-  fieldErrors?: Record<string, string>,
-) {
-  const problem: {
-    status: number;
-    code: string;
-    messageKey: string;
-    args?: Record<string, unknown>;
-    fieldErrors?: Record<string, string>;
-  } = {
-    status,
-    code,
-    messageKey: `errors.${code}`,
-  };
-  if (args) problem.args = args;
-  if (fieldErrors) problem.fieldErrors = fieldErrors;
-  return problem;
-}
-
 export function expectNoUntranslatedText(container: HTMLElement): void {
   const text = container.textContent ?? '';
   const missingMatch = /⟦([^⟧]+)⟧/.exec(text);
   if (missingMatch) {
     throw new Error(`Found untranslated key marker "${missingMatch[0]}" in container: "${text}"`);
   }
-}
-
-export function renderWithProviders(ui: ReactElement, options: RenderWithProvidersOptions = {}): RenderResult {
-  const {
-    culture = 'en',
-    theme = 'dark',
-    queryClient = new QueryClient({
-      defaultOptions: {
-        queries: { retry: false },
-      },
-    }),
-  } = options;
-
-  function ProvidersWrapper({ children }: { children: ReactNode }) {
-    const [ready, setReady] = useState(false);
-
-    useEffect(() => {
-      void initI18n({ culture }).then(() => {
-        applyTheme(theme);
-        setReady(true);
-      });
-    }, []);
-
-    if (!ready) {
-      return null;
-    }
-
-    return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
-  }
-
-  return render(ui, {
-    wrapper: ProvidersWrapper,
-    ...options,
-  });
 }
