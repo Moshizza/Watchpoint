@@ -287,7 +287,9 @@ public sealed record ConnectionStatus(ConnectionId Id, ConnectionState State, Me
     DateTimeOffset Since, int RestartCount, DateTimeOffset? LastConnectedAt, ConnectionCounters Counters)
 { public SemVersion? UpdateAvailable { get; init; }  public bool Upgrading { get; init; }   // §11
   public bool Deleting { get; init; }   // §7.1
-  public ConnectionInventory? Inventory { get; init; } }   // §7.4
+  public ConnectionInventory? Inventory { get; init; }   // §7.4
+  public ConnectionLosses? Losses { get; init; }         // §8.4
+  public bool Flooding { get; init; }  public bool Silent { get; init; } }   // §7.3
 public sealed record ConnectionInventory(InventoryRun? Run, InventoryFailure? Failure)
 { public InventoryLeftOut? LeftOut { get; init; } }   // REG §8
 public sealed record InventoryRun(DateTimeOffset Since, InventoryProgress? Progress);   // REG §8
@@ -492,10 +494,15 @@ connector never delays the others:
 | Hung command | A command call exceeded its deadline + 30 s (the caller already got `Timeout` at the deadline; the call stays tracked until it really ends) | Log 1860; restart connection |
 | Hung start | `StartAsync` not returned after 5 s (detected by the start's own timer, §7.2) | Log 1861; Faulted, restart with back-off |
 | Hung stop, dispose, initialize or start (teardown) | See §7.2 | In process: abandoned and muted. Isolated: the process is killed before the next start; from the second time within an hour the connection runs in a process of its own (reason `irt.connection.isolatedDidNotStop`) until its settings change or the node restarts. Remote: the host is asked to end it (IHO §9); where that fails, says that it may still run |
-| Silent connector | Connected, no health report and no observation for `Connections:SilenceTimeout` (default 30 min; the per connector type override is the manifest's `connectors[].limits.silenceTimeout`, an ISO 8601 duration > 0, which replaces the node setting for connections of that type) | Log 1862 (warning) once per silence |
+| Silent connector | Connected, no health report and no observation for `Connections:SilenceTimeout` (default 30 min; the per connector type override is the manifest's `connectors[].limits.silenceTimeout`, an ISO 8601 duration > 0, which replaces the node setting for connections of that type) | Log 1862 (warning) once per silence; a warning in the health while it lasts (`ConnectionStatus.Silent`, HLT §5) |
 | Describe interval | Connected or Degraded and `DescribeInterval` elapsed since the last describe | Describe and reconcile |
 | Timeline retention | Once a day | `connection_events` older than 30 days deleted |
-| Flooding | PIP flooding signal (PIP §8, `IIngestFloodingListener`) | Report fault `flooding` on root server health; status reason |
+| Flooding | PIP flooding signal (PIP §8, `IIngestFloodingListener`) | Report fault `flooding` on root server health; status reason; a warning in the health while it lasts (`ConnectionStatus.Flooding`, HLT §5) |
+
+`ConnectionStatus.Flooding` and `Silent` (#918) are found when the status is read, like the counters, on the node that runs the connection; the status of a change of state
+(`StatusChanged`) does not have them. `Flooding` is the last signal of the ingest and does not depend on the reason, which the next state replaces. `Silent` ends with the
+next report, not only at the next check. A report on a device or server that nobody imported counts as a sign of life, its later replay or end does not. A connector that
+only reports when something happens, on a system where nothing happens for that long, is silent too: its type needs a longer `silenceTimeout`, or regular health reports.
 
 ### 7.4 Inventory coordination
 
