@@ -58,8 +58,20 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
         byte UnitId,
         string UnitNativeId,
         IReadOnlyList<DeviceTemplate> Devices,
+        IReadOnlyList<PointDefinition> Points,
         IReadOnlyList<ReadBlock> Blocks,
-        IReadOnlyDictionary<string, CommandDefinition> Commands);
+        int MaxRegisters,
+        IReadOnlyDictionary<string, CommandDefinition> Commands)
+    {
+        public string? DeviceOf(PointDefinition point) => point.DeviceKey ?? (Devices.Count > 0 ? Devices[0].Key : null);
+
+        /// <summary>What is read: nothing of a device that is switched off (INT §7.2), not even between the registers of two others.</summary>
+        public IReadOnlyList<ReadBlock> BlocksWithout(IReadOnlySet<DeviceKey> disabled)
+        {
+            var on = disabled.Count == 0 ? Points : [.. Points.Where(p => DeviceOf(p) is not { } device || !disabled.Contains(new DeviceKey(UnitNativeId, device)))];
+            return on.Count == Points.Count ? Blocks : ReadPlanner.PlanReads(on, maxGap: 0, MaxRegisters);
+        }
+    }
 
     /// <inheritdoc />
     public override async ValueTask<Result> InitializeAsync(IConnectorContext context, CancellationToken ct)
@@ -182,7 +194,7 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
                 }
 
                 var blocks = ReadPlanner.PlanReads(allPoints, maxGap, maxRegs);
-                newUnits.Add(new UnitExecutionPlan(unitId, unitNativeId, devices, blocks, commands));
+                newUnits.Add(new UnitExecutionPlan(unitId, unitNativeId, devices, allPoints, blocks, maxRegs, commands));
             }
         }
 
@@ -412,15 +424,17 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
         }
 
         // A gateway that says nothing is no proof; where nothing is to be read, the open link has to do.
-        var answered = _transport is { IsConnected: true } && _units.All(u => u.Blocks.Count == 0);
+        var disabled = Context.Devices.Disabled;
+        var units = _units.Select(u => (Unit: u, Blocks: u.BlocksWithout(disabled))).ToList();
+        var answered = _transport is { IsConnected: true } && units.All(u => u.Blocks.Count == 0);
 
         // By unit id, not by entry: a unit can have several templates.
         var troubles = new Dictionary<byte, string?>();
-        foreach (var unit in _units)
+        foreach (var (unit, blocks) in units)
         {
             var totalPolled = 0;
 
-            foreach (var block in unit.Blocks)
+            foreach (var block in blocks)
             {
                 var reqPdu = CreateReadPdu(block.Table, block.StartingAddress, block.Quantity);
                 ModbusPdu respPdu;
@@ -486,7 +500,7 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
                         }
                     }
 
-                    var targetDeviceKey = pt.DeviceKey ?? (unit.Devices.Count > 0 ? unit.Devices[0].Key : null);
+                    var targetDeviceKey = unit.DeviceOf(pt);
                     if (targetDeviceKey is not null)
                     {
                         if (!deviceUpdates.TryGetValue(targetDeviceKey, out var props))

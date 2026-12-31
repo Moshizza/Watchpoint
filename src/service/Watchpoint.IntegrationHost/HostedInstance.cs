@@ -101,7 +101,7 @@ internal sealed class HostedInstance(string id, HostSession session) : IAsyncDis
 
         // First: the instance is registered already, and device map updates sent after Initialize are applied to Map as
         // they come. Resetting after the package download (a remote host fetching it) dropped those that came meanwhile.
-        Map.Reset(init.Devices.Select(d => d.ToModel()));
+        Map.Reset(init.Devices.Select(d => d.ToModel()), init.DisabledDevices.Select(k => k.ToModel()));
         _connector = session.ConnectorFactory?.Invoke(init);
         if (_connector is null)
         {

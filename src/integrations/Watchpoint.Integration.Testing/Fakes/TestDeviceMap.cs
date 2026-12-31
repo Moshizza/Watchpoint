@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Diagnostics.CodeAnalysis;
 using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Abstractions.Model;
@@ -10,6 +11,7 @@ namespace Watchpoint.Integration.Testing.Fakes;
 public sealed class TestDeviceMap : IDeviceMap
 {
     private readonly Dictionary<DeviceKey, DeviceHandle> _devices = new();
+    private volatile FrozenSet<DeviceKey> _disabled = FrozenSet<DeviceKey>.Empty;
 
     /// <inheritdoc />
     public IReadOnlyCollection<DeviceHandle> All
@@ -35,6 +37,19 @@ public sealed class TestDeviceMap : IDeviceMap
     /// <inheritdoc />
     public event EventHandler<DeviceMapChangedEventArgs>? Changed;
 
+    /// <inheritdoc />
+    public IReadOnlySet<DeviceKey> Disabled => _disabled;
+
+    /// <summary>Switches an imported device off: it leaves the map and is named in <see cref="Disabled"/>. <see cref="Add"/> switches it on again.</summary>
+    public void Disable(DeviceKey key)
+    {
+        lock (_devices)
+        {
+            _disabled = _disabled.Append(key).ToFrozenSet();
+            Changed?.Invoke(this, new DeviceMapChangedEventArgs([], [], _devices.Remove(key) ? [key] : []));
+        }
+    }
+
     /// <summary>Adds or updates a device handle in the map.</summary>
     public void Add(DeviceHandle handle)
     {
@@ -42,6 +57,7 @@ public sealed class TestDeviceMap : IDeviceMap
         {
             bool exists = _devices.ContainsKey(handle.Key);
             _devices[handle.Key] = handle;
+            _disabled = _disabled.Where(k => k != handle.Key).ToFrozenSet();
             if (exists)
             {
                 Changed?.Invoke(this, new DeviceMapChangedEventArgs([], [handle], []));

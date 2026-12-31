@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Shouldly;
 using Watchpoint.Integration.Abstractions.Model;
+using Watchpoint.Integration.Snmp.Profiles;
 using Watchpoint.Integration.Snmp.Tests.Support;
 using Watchpoint.Integration.Snmp.Transport;
 using Watchpoint.Integration.Testing;
@@ -26,6 +27,8 @@ internal sealed class SnmpAgentSimulator : IVendorSimulator
 
     public SnmpAgentSimulator()
     {
+        Second.AddUser("ops", AgentSessions.Privacy(AuthProtocol.Sha256, AuthKey, PrivProtocol.Aes128, PrivKey));
+        SnmpPollingTests.Switch(Second, (1, 6));
         Agent.AddUser("ops", AgentSessions.Privacy(AuthProtocol.Sha256, AuthKey, PrivProtocol.Aes128, PrivKey));
         SnmpPollingTests.Switch(Agent, (1, 6), (2, 6));
         Agent.Set("1.3.6.1.2.1.31.1.1.1.18.2", SnmpValue.String("Hall <&> \"quoted\" é ü 中 المدخل"));
@@ -34,6 +37,9 @@ internal sealed class SnmpAgentSimulator : IVendorSimulator
     }
 
     public TestAgent Agent { get; } = new();
+
+    /// <summary>Another agent, asked only where the settings name it.</summary>
+    public TestAgent Second { get; } = new();
 
     public ValueTask StartAsync(CancellationToken ct = default)
     {
@@ -89,7 +95,11 @@ internal sealed class SnmpAgentSimulator : IVendorSimulator
 
     public void ResetRequestCount() => Volatile.Write(ref _requestOffset, Agent.Requests);
 
-    public ValueTask DisposeAsync() => Agent.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        await Agent.DisposeAsync();
+        await Second.DisposeAsync();
+    }
 }
 
 public sealed class SnmpConformanceTests : ConnectorConformanceTests<SnmpConnector>
@@ -123,23 +133,32 @@ public sealed class SnmpConformanceTests : ConnectorConformanceTests<SnmpConnect
 
     protected override IVendorSimulator CreateSimulator() => new SnmpAgentSimulator();
 
-    protected override JsonElement CreateSettings(IVendorSimulator sim) => JsonSerializer.SerializeToElement(new
+    protected override JsonElement CreateSettings(IVendorSimulator sim) => Settings(("sw1", ((SnmpAgentSimulator)sim).Agent));
+
+    /// <summary>Of the second switch only a port was imported and is switched off; of the first the switch itself is on.</summary>
+    protected override PolledDevices Polling(IVendorSimulator sim)
     {
-        agents = new[]
+        var agents = (SnmpAgentSimulator)sim;
+        return new PolledDevices(Device("sw2", "if1"), Device("sw1", ProfileLoader.AgentDeviceId), TimeSpan.FromSeconds(10),
+            d => d.Key.ServerNativeId == "sw1" ? agents.Agent.Polls : agents.Second.Requests, Settings(("sw1", agents.Agent), ("sw2", agents.Second)));
+
+        static DeviceHandle Device(string agent, string id) => new(new DeviceKey(agent, id), "net.switch-port", "1.0.0", new Dictionary<string, WpValue>(), []);
+    }
+
+    private static JsonElement Settings(params (string Id, TestAgent Agent)[] agents) => JsonSerializer.SerializeToElement(new
+    {
+        agents = agents.Select(a => new
         {
-            new
-            {
-                id = "sw1",
-                name = "Switch <&> \"quoted\" é 中",
-                address = "127.0.0.1",
-                port = ((SnmpAgentSimulator)sim).Agent.Port,
-                version = "v3",
-                credentials = "ops",
-                profiles = _profiles,
-                interval = "PT10S",
-                timeout = "PT1S",
-            },
-        },
+            id = a.Id,
+            name = "Switch <&> \"quoted\" é 中",
+            address = "127.0.0.1",
+            port = a.Agent.Port,
+            version = "v3",
+            credentials = "ops",
+            profiles = _profiles,
+            interval = "PT10S",
+            timeout = "PT1S",
+        }),
         credentialSets = new object[] { new { id = "ops", version = "v3", user = "ops", authProtocol = "sha256", privProtocol = "aes128" } },
     });
 
@@ -160,7 +179,6 @@ public sealed class SnmpConformanceTests : ConnectorConformanceTests<SnmpConnect
         SupportsCommands = true,
         SupportsBatchCommands = false,
         SupportsPaging = false,
-        SupportsPerDevicePolling = false,
         DeclaredLatency = TimeSpan.FromSeconds(10),
         TestTimeout = TimeSpan.FromSeconds(10),
         StartTimeout = TimeSpan.FromSeconds(5),
