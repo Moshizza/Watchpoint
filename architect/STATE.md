@@ -14,14 +14,14 @@ Newer facts win over this file: look at the open pull requests, the issues and t
 
 - **Since 29 December, 18:00 UTC:** the owner wants at most three chats at a time on the architect's own account, one task per chat; a chat is closed after its last merge and a new one is started for the next
   task. They are called `claude-moshi1`, `claude-moshi2`, `claude-moshi3` (the names are used again), report with `send_message` and keep no status file. The ezza chats wait for their limit; the owner says when.
-  Running (31 December, 19:40 UTC), four chats:
+  Running (31 December, 20:50 UTC), four chats:
   - moshi1 (new, session_01D9bqiZQ9CNRNXiyGgdEoSn) #938 causes of the unstable tests; first PIP_I_036 (two nodes start at once, one may refuse to start), a fault of the product.
-  - moshi2 (session_01D9bqiZ1TBzADLWZ7KEVnan) #877 + #888 = #935, approved at 361f8eac, now 9 + 6 parts; takes #939 (moshi4, final at e1e1e192) along; its whole run is next.
-  - moshi3 (new chat) #941 documents, status of tasks, dead links; two pull requests.
-  - moshi4 (session_01D9bqiWMAGtu5DWGrgFytz4) #937 the look: plan approved (order a1 = #939, a2+a3, b, d, c in five parts, e); a2+a3 is being built. #879 (page to drain a node) waits for the shared parts.
+  - moshi2 (new, session_01D9bqiYuby9PBFU4MPU8ytS) #946 time triggers and conformance kit.
+  - moshi3 (session_01D9bqiYybKzbcoAx7yvxCu5) #941 documents, status of tasks, dead links; two pull requests.
+  - moshi4 (session_01D9bqiWMAGtu5DWGrgFytz4) #937 the look: plan approved (order a1 = #939, a2+a3, b, d, c in five parts, e); a2+a3 = #942 approved at 0844e09f with two repairs (focus after a nested dialog, busy button). #879 (page to drain a node) waits for the shared parts.
   Accounts: this one is the main team. When ezza resets: one chat for T9.04. When mohcine resets: one new chat that only reviews finished parts, not the old architect chat. Between accounts the branch `coordination`, inside one account messages.
   Later: a free GitHub organization for the merge queue, when no chat is in the middle of work; Mohcine agrees in principle, ask before the move.
-  Merged: #878, #872, #838, #883 (#892), #885 (#898), #886 (#895, #896), #884 (#897), #893 (#905), #894 (#908), #899 (#902 with #910), #900 (#903), #901 (#909), #912 (#913), #906 (#914), #890 (#907), #904 (#911), #926 with ws 7.5.15 (#925), #919 + #918 (#922), #920 (#921), #916 + #891 + #927 + #923 with ws 7.5.16 (#929; #915 and #930 closed, they are in it), #924 + #928 + #917 (#932; #933 closed, it is in it), #934 + #931 (#936).
+  Merged: #935 with #939 (#877, #888; main d1e92a3a, whole run 16.5 minutes), #878, #872, #838, #883 (#892), #885 (#898), #886 (#895, #896), #884 (#897), #893 (#905), #894 (#908), #899 (#902 with #910), #900 (#903), #901 (#909), #912 (#913), #906 (#914), #890 (#907), #904 (#911), #926 with ws 7.5.15 (#925), #919 + #918 (#922), #920 (#921), #916 + #891 + #927 + #923 with ws 7.5.16 (#929; #915 and #930 closed, they are in it), #924 + #928 + #917 (#932; #933 closed, it is in it), #934 + #931 (#936).
   Whole runs go one after the other: a pull request must contain the newest main, so an agent takes main in only when it is its turn.
   Small approved changes share a whole run: one agent merges the branches of the others into its own (a merge commit).
   Next: the general look of the interface (shared buttons, fields, spacing), when Mohcine has chosen, the unstable tests (section 4), #877, the documents, #888, then the list below. Left open by #886 on purpose: a cluster of three that lost one for good keeps two servers that need each other (CLU §4.5); whole nodes with a witness, four nodes and a new first node after a loss were never tried.
