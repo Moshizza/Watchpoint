@@ -1155,6 +1155,8 @@ public abstract class ConnectorConformanceTests<TConnector> where TConnector : I
             var contacts = polled.Contacts(off);
             await RoundsAsync(4);
             polled.Contacts(off).ShouldBe(contacts, "a device that is switched off is not contacted");
+            context.Sink.DeviceHealths.ShouldNotContain(h => h.Device == off.Key && h.Connectivity == Connectivity.Offline, "it is not lost: nobody asks it");
+            context.Sink.ServerHealths.ShouldNotContain(h => h.Connectivity == Connectivity.Offline, "nor is its server");
 
             context.Devices.Add(off);
             await PollUntilAsync(context, polled, () => polled.Contacts(off) > contacts, "a device that is switched on again is polled again");

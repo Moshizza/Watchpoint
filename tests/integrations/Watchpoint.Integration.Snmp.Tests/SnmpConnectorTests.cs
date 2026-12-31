@@ -67,6 +67,8 @@ public sealed class SnmpConnectorTests
         await h.PollAsync();
         agent.Requests.ShouldBe(asked);
         h.Context.Sink.ServerHealths[^1].Connectivity.ShouldBe(Connectivity.Unknown, "nobody knows whether it is there");
+        h.Context.Sink.ServerHealths.ShouldNotContain(s => s.Connectivity == Connectivity.Offline);
+        h.Context.Sink.DeviceHealths.ShouldNotContain(d => d.Connectivity == Connectivity.Offline);
 
         var reports = h.Context.Sink.DeviceHealths.Count;
         h.Context.Devices.Add(Port("if1"));

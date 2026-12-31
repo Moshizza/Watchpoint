@@ -303,7 +303,8 @@ public sealed class DeviceMapChangedEventArgs(IReadOnlyList<DeviceHandle> added,
 **A device that is switched off is not contacted.** A connector that polls leaves out what is in `Disabled`, looks there before each round and each refresh, and begins again
 when the device is switched on. `Disabled` is its own list because `All` alone does not say why a device is missing: one that was found and not imported yet is still polled, since
 its state belongs to the inventory. Where one request reads a whole appliance (SNMP), it goes on as long as one of its devices is on; where the connector
-chooses what a request reads (Modbus), it leaves the switched-off device out, even when that takes one request more. `Disabled` has a default (empty), so that older connectors and hosts keep working (§11).
+chooses what a request reads (Modbus), it leaves the switched-off device out, even when that takes one request more. `Disabled` has a default (empty), so that older connectors and hosts keep working (§11). It changes as soon as the switch is saved, without a new start
+of the connector. A device that is only switched off is not `Offline`, and neither is its server: at most `Unknown`, for which no event is raised (EVT) and, since the device is off, no alarm.
 
 ### 7.3 Other services
 
