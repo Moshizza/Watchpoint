@@ -210,6 +210,9 @@ internal sealed class FakeEffects : IAutomationEffects
 
     public Task<Result> SendAsync(MessageToSend message, CancellationToken ct) => Task.FromResult(Do(message.Id, message) is { } error ? Result.Failure(error) : Result.Success());
 
+    /// <summary>Gets or sets what a camera waits for before it answers.</summary>
+    public Task Answers { get; set; } = Task.CompletedTask;
+
     /// <summary>Gets or sets a value indicating whether a camera never answers.</summary>
     public bool Hangs { get; set; }
 
@@ -220,6 +223,8 @@ internal sealed class FakeEffects : IAutomationEffects
         {
             await new TaskCompletionSource().Task.WaitAsync(ct);
         }
+
+        await Answers.WaitAsync(ct);
 
         return refusal is { } error ? Result.Failure<FileId>(error) : FileId.New();
     }
@@ -579,9 +584,15 @@ internal sealed class EngineNode : IAutomationReports, IAsyncDisposable
     public void WriteHistory() => _writing = Task.Run(() => _history.RunAsync(_lease!.Token));
 
     /// <summary>The node dies: nothing more is written.</summary>
-    public async Task<Exception?> StopAsync()
+    public Task<Exception?> StopAsync()
     {
-        await _lease!.CancelAsync();
+        // Like the host: when this returns, the engine knows that it stops.
+        _lease!.Cancel();
+        return StoppedAsync();
+    }
+
+    private async Task<Exception?> StoppedAsync()
+    {
         await Task.WhenAll(_following, _writing).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         try
         {

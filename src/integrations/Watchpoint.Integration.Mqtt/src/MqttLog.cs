@@ -16,19 +16,19 @@ internal static partial class MqttLog
     [LoggerMessage(EventId = 5303, Level = LogLevel.Debug, Message = "Subscribed to MQTT topics: {Topics}")]
     public static partial void MqttSubscribed(ILogger logger, string topics);
 
-    [LoggerMessage(EventId = 5304, Level = LogLevel.Warning, Message = "Rate limit exceeded on topic {Topic}; property values are coalesced")]
+    [LoggerMessage(EventId = 5304, Level = LogLevel.Warning, Message = "Rate limit exceeded on topic {Topic}; property values are coalesced (logged once a minute)")]
     public static partial void MqttRateLimitExceeded(ILogger logger, string topic);
 
-    [LoggerMessage(EventId = 5305, Level = LogLevel.Warning, Message = "Message rate far above the limit (topic {Topic}); events are still processed")]
+    [LoggerMessage(EventId = 5305, Level = LogLevel.Warning, Message = "Message rate far above the limit (topic {Topic}); events are still processed (logged once a minute)")]
     public static partial void MqttFlooding(ILogger logger, string topic);
 
-    [LoggerMessage(EventId = 5306, Level = LogLevel.Warning, Message = "Failed to decode payload on topic {Topic}: {Error}")]
+    [LoggerMessage(EventId = 5306, Level = LogLevel.Warning, Message = "Failed to decode payload on topic {Topic}: {Error} (logged once a minute for each rule, counted in the diagnostics)")]
     public static partial void MqttPayloadDecodeFailed(ILogger logger, string topic, string error);
 
     [LoggerMessage(EventId = 5307, Level = LogLevel.Information, Message = "Discovered new MQTT device {NativeId} of type {DeviceType}")]
     public static partial void MqttDeviceDiscovered(ILogger logger, string nativeId, string deviceType);
 
-    [LoggerMessage(EventId = 5308, Level = LogLevel.Warning, Message = "Device {NativeId} exceeded max devices limit; discarded")]
+    [LoggerMessage(EventId = 5308, Level = LogLevel.Warning, Message = "Device {NativeId} exceeded max devices limit; discarded (logged once a minute)")]
     public static partial void MqttMaxDevicesExceeded(ILogger logger, string nativeId);
 
     [LoggerMessage(EventId = 5309, Level = LogLevel.Warning, Message = "Stale timeout reached for device {NativeId}")]

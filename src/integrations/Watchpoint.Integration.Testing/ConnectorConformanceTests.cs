@@ -1228,6 +1228,28 @@ public abstract class ConnectorConformanceTests<TConnector> where TConnector : I
         await connector.StopAsync(CancellationToken.None);
     }
 
+    /// <summary>INT-C-044: Each server whose health is reported, also when the connection is lost or stopped, is one of the inventory.</summary>
+    [Fact]
+    public virtual async Task INT_C_044_Health_is_reported_only_for_servers_that_exist()
+    {
+        await using var sim = CreateSimulator();
+        await sim.StartAsync();
+        var time = TestTime.CreateProvider();
+
+        await using var connector = CreateConnector();
+        using var context = new TestConnectorContext(CreateSettings(sim), time, CreateSecrets(sim));
+        await connector.InitializeAsync(context, CancellationToken.None);
+        await connector.StartAsync(CancellationToken.None);
+        await WaitForConnectedAsync(context, 0);
+        var described = await connector.DescribeAsync(CancellationToken.None);
+
+        await connector.StopAsync(CancellationToken.None);
+
+        var servers = context.Sink.InventoryChanges.Append(described).SelectMany(i => i.Servers).Select(s => s.NativeId).ToHashSet(StringComparer.Ordinal);
+        context.Sink.ServerHealths.Select(h => h.ServerNativeId).Distinct().Except(servers).ShouldBeEmpty(
+            "health of a server that does not exist: ConnectorBase.RootServerNativeId names the root server, or is empty where there is none");
+    }
+
     /// <summary>
     /// Gets the type whose interfaces decide which optional features are tested: <typeparamref name="TConnector"/>, or the
     /// connector behind a proxy (a connector run in an isolated host is tested through its node-side proxy).

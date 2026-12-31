@@ -3,6 +3,7 @@ using MQTTnet;
 using MQTTnet.Client;
 using Shouldly;
 using Watchpoint.Integration.Testing.Fakes;
+using Watchpoint.Integration.Testing.Logging;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Values;
 using Xunit;
@@ -63,6 +64,40 @@ public sealed class MqttTimingTests
         context.Sink.Properties.Count.ShouldBe(2);
     }
 
+    [Fact]
+    public async Task MQTT_U_047_Trouble_that_comes_with_every_message_is_warned_of_once_a_minute()
+    {
+        const int limited = 5304, flood = 5305, decode = 5306, devices = 5308;
+        var logs = new TestLogCollector();
+        var (connector, context) = await ConnectorAsync(
+            new { maxMessagesPerSecond = 1, maxDevices = 1, mappings = new object[] { Rule("temp", null), Rule("other", null) } }, logs);
+        for (var minute = 1; minute <= 2; minute++)
+        {
+            for (var i = 0; i < 6; i++)
+            {
+                await SendAsync(connector, "temp/d1", "1");
+            }
+
+            logs.WithEventId(limited).Count().ShouldBe(minute);
+            logs.WithEventId(flood).Count().ShouldBe(minute);
+
+            // Below the limit again: a payload that is no number, for two rules, and one device too many.
+            for (var i = 0; i < 3; i++)
+            {
+                context.FakeTime.Advance(TimeSpan.FromSeconds(1));
+                await SendAsync(connector, "temp/d1", "x");
+                context.FakeTime.Advance(TimeSpan.FromSeconds(1));
+                await SendAsync(connector, "other/d1", "x");
+                context.FakeTime.Advance(TimeSpan.FromSeconds(1));
+                await SendAsync(connector, "temp/d2", "1");
+            }
+
+            logs.WithEventId(decode).Count().ShouldBe(2 * minute, "each rule has its own trouble");
+            logs.WithEventId(devices).Count().ShouldBe(minute);
+            context.FakeTime.Advance(TimeSpan.FromMinutes(1));
+        }
+    }
+
     private static object Rule(string topic, string? staleAfter) => new
     {
         id = "r_" + topic,
@@ -72,13 +107,13 @@ public sealed class MqttTimingTests
         staleAfter,
     };
 
-    private static async Task<(MqttConnector Connector, TestConnectorContext Context)> ConnectorAsync(object more)
+    private static async Task<(MqttConnector Connector, TestConnectorContext Context)> ConnectorAsync(object more, TestLogCollector? logs = null)
     {
         var settings = JsonSerializer.SerializeToNode(more)!.AsObject();
         settings["host"] = "localhost";
         settings["allowPlain"] = true;
         settings["tls"] = JsonSerializer.SerializeToNode(new { enabled = false });
-        var context = new TestConnectorContext(JsonSerializer.SerializeToElement(settings), TestTime.CreateProvider());
+        var context = new TestConnectorContext(JsonSerializer.SerializeToElement(settings), TestTime.CreateProvider(), null, logs is null ? null : new TestLoggerFactory(logs));
         var connector = new MqttConnector();
         (await connector.InitializeAsync(context, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
         return (connector, context);

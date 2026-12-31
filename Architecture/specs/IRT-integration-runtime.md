@@ -350,7 +350,7 @@ public interface IConnectionsLifecycle   // the host's start-up and shutdown tas
 {
     Task LoadAsync(CancellationToken ct);      // phase Catalogue, order 20 (after the package scan, before the dev seed)
     Task ActivateAsync(CancellationToken ct);  // phase Connections: staggered starts, watchdog
-    Task StopAllAsync(CancellationToken ct);   // shutdown, phase Connections (before the pipeline drains)
+    Task StopAllAsync(CancellationToken ct);   // shutdown, phase Connections (before the pipeline drains): work outside (HST §5.3)
 }
 
 public sealed record NewConnection(LocalizedName Name, PackageId PackageId, SemVersion? PackageVersion /* null = latest active */,
@@ -472,6 +472,8 @@ Implementation rules (T1.16):
 - A stop (or restart, delete, package disable, shutdown) completes when the teardown it caused completes, even if a
   later start runs the connection again. Operations that arrive meanwhile are applied in order (desired state
   `Enabled`, restart requested, package available) once the teardown is done: nothing is lost or applied twice.
+- **Shutdown of the node** (#924): as at a handover, the commands the connector has may end for up to 5 s before it stops. One that comes meanwhile, or that still
+  waited at the request gate, is answered with `cluster.fence.stale_token`: not given to the connector, so the next owner or the next start sends it (CMD §7).
 
 Every transition: update in-memory status, append a `connection.state` record to `WP_SYS`
 (`{ connectionId, state, reason }`), insert into `connection_events`, raise `StatusChanged`.

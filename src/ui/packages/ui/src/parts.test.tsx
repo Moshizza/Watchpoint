@@ -1,21 +1,22 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { initI18n } from '@watchpoint/i18n';
-import { useState } from 'react';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { type FormEvent, useState } from 'react';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   Button,
   Dialog,
   DurationInput,
   EntityPicker,
   Field,
+  Popover,
   PriorityBadge,
   type PriorityBand,
   Select,
   TextInput,
 } from './index.ts';
 
-const words = { door: 'Door', places: 'Places', create: 'New', newPlace: 'New place' };
+const words = { door: 'Door', places: 'Places', create: 'New', newPlace: 'New place', name: 'Name' };
 
 beforeAll(async () => {
   await initI18n({ culture: 'en' });
@@ -122,5 +123,73 @@ describe('shared parts', () => {
     await user.click(screen.getByRole('button', { name: 'New' }));
     await user.keyboard('{Escape}');
     await waitFor(() => expect(document.activeElement?.textContent).toBe('Places'));
+  });
+
+  it.each(['there', 'disabled', 'gone'] as const)(
+    'UIC-U-094 a dialog opened from a popover gives the focus back: the button is %s',
+    async (fate) => {
+      function Page() {
+        const [open, setOpen] = useState(false);
+        const [done, setDone] = useState(false);
+        return (
+          <Popover label="More" trigger={<Button>{words.places}</Button>}>
+            {done && fate === 'gone' ? null : (
+              <Button disabled={done && fate === 'disabled'} onClick={() => setOpen(true)}>
+                {words.create}
+              </Button>
+            )}
+            {open && (
+              <Dialog
+                title={words.newPlace}
+                onClose={() => {
+                  setDone(true);
+                  setOpen(false);
+                }}
+              />
+            )}
+          </Popover>
+        );
+      }
+      const user = userEvent.setup();
+      render(<Page />);
+      await user.click(screen.getByRole('button', { name: 'Places' }));
+      const popover = screen.getByRole('dialog', { name: 'More' });
+      await user.click(screen.getByRole('button', { name: 'New' }));
+      await user.keyboard('{Escape}');
+      await waitFor(() =>
+        expect(document.activeElement).toBe(fate === 'there' ? screen.getByRole('button', { name: 'New' }) : popover),
+      );
+    },
+  );
+
+  it('UIC-U-094 a button that is busy keeps the focus and does nothing, nor does it send its form', async () => {
+    const sent = vi.fn((event: FormEvent) => event.preventDefault());
+    const clicked = vi.fn();
+    const form = (busy: boolean) => (
+      <form onSubmit={sent}>
+        <TextInput aria-label={words.name} />
+        <Button type="submit" busy={busy} onClick={clicked}>
+          {words.create}
+        </Button>
+      </form>
+    );
+    const user = userEvent.setup();
+    const { rerender } = render(form(false));
+    const button = screen.getByRole('button', { name: 'New' });
+    await user.click(button);
+    expect(sent).toHaveBeenCalledTimes(1);
+
+    rerender(form(true));
+    expect(document.activeElement).toBe(button);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    await user.click(button);
+    await user.keyboard('{Enter}');
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), 'a{Enter}');
+    expect(sent).toHaveBeenCalledTimes(1);
+    expect(clicked).toHaveBeenCalledTimes(1);
+
+    rerender(form(false));
+    await user.click(button);
+    expect(sent).toHaveBeenCalledTimes(2);
   });
 });

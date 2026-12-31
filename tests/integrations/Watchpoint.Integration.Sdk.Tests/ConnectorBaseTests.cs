@@ -329,6 +329,42 @@ public sealed class ConnectorBaseTests
     }
 
     [Fact]
+    public async Task INT_U_053_ConnectorBase_reports_no_server_health_where_there_is_no_root_server()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var clock = TestTime.CreateProvider();
+        var context = new FakeConnectorContext { Time = clock };
+        var connector = new TestConnector { Root = "" };
+        await connector.InitializeAsync(context, ct);
+        await connector.StartAsync(ct);
+        await connector.ConnectedTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), TimeProvider.System, ct);
+
+        connector.EndSession();
+        await Eventually.UntilAsync(
+            () =>
+            {
+                clock.Advance(TimeSpan.FromMilliseconds(100));
+                return Connected() == 2;
+            },
+            TimeSpan.FromSeconds(5),
+            ct: ct);
+        await connector.StopAsync(ct);
+
+        lock (context.FakeSink.ServerHealthReports)
+        {
+            context.FakeSink.ServerHealthReports.ShouldBeEmpty();
+        }
+
+        int Connected()
+        {
+            lock (context.FakeHealth.Reports)
+            {
+                return context.FakeHealth.Reports.Count(r => r.Status == ConnectionStatus.Connected);
+            }
+        }
+    }
+
+    [Fact]
     public async Task INT_U_042_ConnectorBase_refreshes_devices_added_to_the_map_while_connected()
     {
         var ct = TestContext.Current.CancellationToken;

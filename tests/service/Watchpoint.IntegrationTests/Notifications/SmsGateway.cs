@@ -17,6 +17,9 @@ internal sealed class SmsGateway : IAsyncDisposable
     /// <summary>The messages taken, with the <c>X-Key</c> header under <c>key</c>.</summary>
     public ConcurrentQueue<JsonNode> Taken { get; } = new();
 
+    /// <summary>Gets or sets what the provider waits for before it answers.</summary>
+    public Task Answers { get; set; } = Task.CompletedTask;
+
     /// <summary>The settings of a channel for this provider, without its secrets.</summary>
     public SmsSettings Settings => new("generic", Url: _app.Urls.Single() + "/send", AllowHttp: true, Authentication: "header", AuthHeader: "X-Key",
         BodyTemplate: """{"to":"{{to}}","text":"{{text}}","id":"{{id}}"}""", SuccessPath: "status", SuccessValues: ["queued"], IdPath: "ref", CallbackUrl: "https://wp.example.com");
@@ -32,6 +35,7 @@ internal sealed class SmsGateway : IAsyncDisposable
             var message = (await JsonNode.ParseAsync(http.Request.Body, cancellationToken: http.RequestAborted))!;
             message["key"] = http.Request.Headers["X-Key"].ToString();
             gateway.Taken.Enqueue(message);
+            await gateway.Answers;
             return Results.Text("""{"status":"queued","ref":"G1"}""", "application/json");
         });
         await app.StartAsync(ct);

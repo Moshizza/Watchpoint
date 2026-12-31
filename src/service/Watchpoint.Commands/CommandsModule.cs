@@ -7,6 +7,7 @@ using Watchpoint.Commands.Internal;
 using Watchpoint.Commands.Internal.Dispatch;
 using Watchpoint.Commands.Internal.Groups;
 using Watchpoint.Commands.Internal.Verification;
+using Watchpoint.Kernel.Shutdown;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.State.Contracts;
 
@@ -54,6 +55,7 @@ public static class CommandsModule
         services.AddSingleton<CommandRights>();
         services.AddSingleton<DispatchServices>();
         services.AddSingleton<CommandDispatch>();
+        services.AddSingleton<IOutsideWork>(sp => sp.GetRequiredService<CommandDispatch>());
         services.AddSingleton<ISnapshotParticipant>(sp => sp.GetRequiredService<PendingCommandSnapshot>());
         services.AddSingleton<IPartitionSubscriber, CommandSubscriber>();
         services.TryAddSingleton<ICommandPartitions, PipelineCommandPartitions>();

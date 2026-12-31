@@ -8,7 +8,7 @@ import { Tooltip } from './Tooltip.tsx';
 export const buttonStyle = cva(
   [
     'inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-button border text-sm font-semibold select-none',
-    'disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0',
+    'disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0',
     // A button that stays pressed (`aria-pressed`) shows it by its line and its ground.
     'aria-pressed:border-wp-accent aria-pressed:bg-wp-selected',
     focusRing,
@@ -34,19 +34,28 @@ export const buttonStyle = cva(
 export interface ButtonProps extends ComponentProps<'button'>, Omit<VariantProps<typeof buttonStyle>, 'square'> {
   /** A sign before the text. */
   icon?: ReactNode;
-  /** Something runs: the button waits and shows it. */
+  /** Something runs: the button shows it and does nothing, but keeps the focus. */
   busy?: boolean;
 }
 
 /** One `primary` button at most in a view: what the user most likely came for. `quiet` for what is seldom needed. */
-export function Button({ variant, size, icon, busy = false, disabled, className, children, ...rest }: ButtonProps) {
+export function Button({ variant, size, icon, busy = false, className, children, onClick, ...rest }: ButtonProps) {
   return (
     <button
       type="button"
-      disabled={busy || disabled}
       aria-busy={busy || undefined}
+      aria-disabled={busy || undefined}
       className={cn(buttonStyle({ variant, size }), className)}
       {...rest}
+      onClick={
+        busy
+          ? (event) => {
+              // Nor does it send its form, also not by Enter in a field.
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          : onClick
+      }
     >
       {busy ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : icon}
       {children}

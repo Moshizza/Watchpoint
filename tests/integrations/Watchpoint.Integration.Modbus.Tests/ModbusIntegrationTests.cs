@@ -8,7 +8,6 @@ using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Modbus.Protocol;
 using Watchpoint.Integration.Modbus.Transport;
 using Watchpoint.Integration.Testing.Fakes;
-using Watchpoint.Integration.Testing.Logging;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Values;
 using Xunit;
@@ -17,9 +16,6 @@ namespace Watchpoint.Integration.Modbus.Tests;
 
 public sealed class ModbusIntegrationTests
 {
-    /// <summary>The log event of a unit whose read failed.</summary>
-    private const int UnitOffline = 5202;
-
     [Fact]
     public async Task MODB_I_007_RealLoopback_ReadCoilsAndRegisters()
     {
@@ -287,9 +283,8 @@ public sealed class ModbusIntegrationTests
             var settings = JsonDocument.Parse(settingsJson).RootElement;
             var time = TestTime.CreateProvider();
             var connector = OnRealTcp(port, time);
-            var logs = new TestLogCollector();
 
-            using var context = new TestConnectorContext(settings, time, new Dictionary<string, string>(), new TestLoggerFactory(logs));
+            using var context = new TestConnectorContext(settings, time, new Dictionary<string, string>());
             await connector.InitializeAsync(context, CancellationToken.None);
             await connector.StartAsync(CancellationToken.None);
 
@@ -298,10 +293,9 @@ public sealed class ModbusIntegrationTests
 
             await server.DisposeAsync();
 
-            // A poll the server had already answered may still report. Polls run one after the other, so once one has failed
-            // since the server stopped, nothing read before the outage is left to come.
-            var failedBefore = logs.WithEventId(UnitOffline).Count();
-            await PollUntilAsync(time, () => logs.WithEventId(UnitOffline).Count() > failedBefore);
+            // A poll the server had already answered may still report. The poll that finds no link any more ends the connection, and
+            // polls run one after the other: from then on nothing read before the outage is left to come.
+            await PollUntilAsync(time, () => context.Health.History.Any(h => h.Status == ConnectionStatus.Disconnected));
             var baseline = context.Sink.Properties.Count;
 
             // Outage: repeated reconnect attempts fail while the server is down; nothing

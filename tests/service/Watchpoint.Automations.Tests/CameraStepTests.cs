@@ -241,7 +241,8 @@ public sealed class CameraStepTests : IAsyncDisposable
         _s.Effects.Hangs = true;
         await PublishedRunAsync(Snapshot(Named(_hall)));
         await _s.UntilAsync(() => _s.Effects.Asked.Count == 1, "the camera is asked");
-        await _node!.StopAsync();
+        var stopping = _node!.StopAsync();
+        await _s.UntilAsync(() => stopping.IsCompleted, "a camera that hangs holds the stop for some seconds only", TimeSpan.FromMilliseconds(200));
         _s.Effects.Hangs = false;
         await using var next = await EngineNode.CreateAsync(_s);
         next.TakeLease();
@@ -252,6 +253,27 @@ public sealed class CameraStepTests : IAsyncDisposable
         _s.Request(_automation);
         await _s.UntilAsync(() => _s.Ended().Count == 2, "it does not wait for ever", TimeSpan.FromMilliseconds(200));
         _s.Ended()[^1].ShouldBe("Failed aut.step.timed_out");
+    }
+
+    [Fact]
+    public async Task AUT_U_230_A_picture_that_is_taken_while_the_node_stops_is_noted_and_the_next_node_goes_on_after_it()
+    {
+        var camera = new TaskCompletionSource();
+        _s.Effects.Answers = camera.Task;
+        await PublishedRunAsync($"{Snapshot(Named(_hall))},{Bookmark(Named(_hall))}", """{"from":"shot","to":"mark"}""");
+        await _s.UntilAsync(() => _s.Effects.Asked.Count == 1, "the camera is asked");
+
+        var stopping = _node!.StopAsync();
+        stopping.IsCompleted.ShouldBeFalse("the camera may still answer");
+        camera.SetResult();
+        await stopping;
+        _s.Log.Kinds()[^1].ShouldBe("stepCompleted");
+        _s.Effects.Asked.Count.ShouldBe(1, "a node that stops begins no other step");
+
+        await using var next = await EngineNode.CreateAsync(_s);
+        next.TakeLease();
+        (await EndAsync()).ShouldBe("Succeeded");
+        _s.Effects.Asked.Count.ShouldBe(2, "one picture, one bookmark");
     }
 
     private static string Tell(string text) => $$$"""{"id":"tell","type":"notify","recipients":{"users":["{{{_guard}}}"]},"subject":"x","text":"{{{text}}}"}""";

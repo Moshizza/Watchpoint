@@ -55,6 +55,8 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
     private readonly CancellationTokenSource _stop = new();
     private readonly Task _loop;
     private int _inFlight;
+    private int _starting;
+    private volatile bool _ending;
 
     public ConnectionDispatcher(ConnectionId connection, DispatchServices services)
     {
@@ -118,6 +120,38 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
         catch (ObjectDisposedException)
         {
             // Stopped.
+        }
+    }
+
+    /// <summary>The node stops: nothing is taken from the queue any more, and a command that is written down as sent and was not goes back into it.</summary>
+    public void End()
+    {
+        _ending = true;
+        Signal();
+    }
+
+    /// <summary>Waits until no command is under way and every outcome is handed over. Call <see cref="End"/> first.</summary>
+    public async Task IdleAsync(CancellationToken ct)
+    {
+        while (true)
+        {
+            Task[] running;
+            lock (_gate)
+            {
+                if (_running.Count == 0 && Volatile.Read(ref _starting) == 0 && _late.Count == 0)
+                {
+                    return;
+                }
+
+                running = [.. _running];
+            }
+
+            if (running.Length > 0)
+            {
+                await Task.WhenAll(running).WaitAsync(ct).ConfigureAwait(false);
+            }
+
+            await Task.Delay(1, ct).ConfigureAwait(false); // one that ends may start another
         }
     }
 
@@ -219,7 +253,11 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
                 starts.Add(() => SendAsync([late], ct));
             }
 
-            if (!_s.Ownership.OwnsConnection(Connection))
+            if (_ending)
+            {
+                // Node stopping: what waits is settled by the recovery (CMD §8).
+            }
+            else if (!_s.Ownership.OwnsConnection(Connection))
             {
                 // Another node has the connection now, and the queue (§7.2).
                 _queue.Clear();
@@ -254,12 +292,15 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
                 Start(now, unconfirmed, starts, ct);
                 wake = NextWake(now, unconfirmed);
             }
+
+            Interlocked.Add(ref _starting, starts.Count);
         }
 
         // Started outside the lock: posted work may complete synchronously and call back into this dispatcher.
         foreach (var start in starts)
         {
             Track(Task.Run(start, CancellationToken.None));
+            Interlocked.Decrement(ref _starting);
         }
 
         return wake;
@@ -454,7 +495,12 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
             var ended = started.FindAll(d => d.Unsent is not null || d.SendBefore <= now);
             var toSend = started.Except(ended).Select(d => d with { At = now }).ToList();
             await Task.WhenAll(ended.Select(d => RecordAsync(d, d.Unsent ?? Step(d.Command, CommandRecordKinds.TimedOut), ct))).ConfigureAwait(false);
-            if (toSend.Count == 1)
+            if (_ending)
+            {
+                // Node stopping: written down as sent, and not sent.
+                await Task.WhenAll(toSend.Select(d => RecordAsync(d, Step(d.Command, CommandRecordKinds.Queued), ct))).ConfigureAwait(false);
+            }
+            else if (toSend.Count == 1)
             {
                 await RecordAsync(toSend[0], await ExecuteAsync(toSend[0], ct).ConfigureAwait(false), ct).ConfigureAwait(false);
             }

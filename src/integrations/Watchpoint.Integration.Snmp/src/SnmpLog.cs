@@ -23,6 +23,9 @@ internal static partial class SnmpLog
     [LoggerMessage(EventId = 5405, Level = LogLevel.Warning, Message = "Poll of agent {AgentId} skipped (previous still running)")]
     public static partial void PollSkipped(ILogger logger, string agentId);
 
+    [LoggerMessage(EventId = 5441, Level = LogLevel.Debug, Message = "Poll of agent {AgentId} skipped again (previous still running)")]
+    public static partial void PollSkippedAgain(ILogger logger, string agentId);
+
     [LoggerMessage(EventId = 5406, Level = LogLevel.Warning, Message = "{Count} datagrams that answer no request dropped, the last from {Source}")]
     public static partial void DatagramsDropped(ILogger logger, long count, string source);
 

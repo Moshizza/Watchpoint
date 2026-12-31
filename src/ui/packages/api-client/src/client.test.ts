@@ -151,6 +151,21 @@ describe('api client', () => {
     expect(error).toMatchObject({ status: 422, body: answer });
   });
 
+  it.each([
+    ['a proxy without a node behind it', 502, '<html>Bad Gateway</html>', 'common.no_answer'],
+    ['an empty body', 503, '', 'common.no_answer'],
+    ['a proxy that waited too long', 504, '{"message":"timeout"}', 'common.no_answer'],
+    ['a node that says why', 503, '{"code":"api.node.not_ready"}', 'api.node.not_ready'],
+    ['a refusal without a reason', 404, '', 'http.404'],
+  ])('UIC-U-089 %s has a code that a person can read', async (_who, status, body, code) => {
+    const transport = scriptedTransport(new Response(body, { status }));
+    const api = createApiClient({ baseUrl, auth: fakeAuth(), language: () => 'en', fetch: transport.fetch });
+
+    const error = await api.POST('/api/v1/user-groups', { body: {} as never }).catch((e: unknown) => e);
+
+    expect(error).toMatchObject({ status, code });
+  });
+
   it('UIC-U-009 a network failure becomes a NetworkError', async () => {
     const transport = scriptedTransport(new TypeError('Failed to fetch'));
     const api = createApiClient({ baseUrl, auth: fakeAuth(), language: () => 'en', fetch: transport.fetch });

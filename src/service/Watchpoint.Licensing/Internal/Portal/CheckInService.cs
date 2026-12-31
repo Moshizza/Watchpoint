@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Watchpoint.Audit.Contracts;
+using Watchpoint.Kernel.Shutdown;
 using Watchpoint.Licensing.Format;
 using Watchpoint.Licensing.Internal.Activation;
 using Watchpoint.Licensing.Internal.Requests;
@@ -23,6 +24,12 @@ internal sealed class CheckInService(IDbContextFactory<LicensingDbContext> dbFac
     public static readonly TimeSpan Interval = TimeSpan.FromHours(24);
     public static readonly TimeSpan Retry = TimeSpan.FromHours(1);
     public static readonly TimeSpan RetryCeiling = TimeSpan.FromHours(6);
+
+    /// <summary>How long a check-in that is on its way when the node stops may still take.</summary>
+    public static readonly TimeSpan SendAfterStop = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long the note of it may take after that.</summary>
+    public static readonly TimeSpan NoteAfterStop = TimeSpan.FromSeconds(2);
 
     public async Task RunDueAsync(CancellationToken ct)
     {
@@ -53,14 +60,19 @@ internal sealed class CheckInService(IDbContextFactory<LicensingDbContext> dbFac
         }
 
         var body = await key.SignCheckInAsync(await BodyAsync(document.Payload, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
-        var answer = body is null ? null : (Kernel.Results.Result<PortalCheckIn>?)await portal.CheckInAsync(body, ct).ConfigureAwait(false);
+
+        // From here on the portal may have it: the node that stops hears the answer and saves it, so that it does not go out twice.
+        ct.ThrowIfCancellationRequested();
+        using var sending = new OutlastingToken(SendAfterStop, time, ct);
+        using var noting = new OutlastingToken(SendAfterStop + NoteAfterStop, time, ct);
+        var answer = body is null ? null : (Kernel.Results.Result<PortalCheckIn>?)await portal.CheckInAsync(body, sending.Token).ConfigureAwait(false);
         var flag = answer is { IsSuccess: true } a ? a.Value.Revoked ? "revoked" : a.Value.Duplicate ? "duplicate" : null : row.Flag;
         var accepted = answer is { IsSuccess: true } && flag is null;
         if (flag is not null && flag != row.Flag)
         {
             using var details = JsonDocument.Parse(new JsonObject { ["licenceId"] = row.LicenceId, ["flag"] = flag }.ToJsonString());
             await audit.WriteAsync(new AuditRecord(new AuditAction("licence.checkInFlagged"), AuditOutcome.Failure,
-                AuditActor.System("licensing.portal"), [], null, details.RootElement.Clone(), AuditSeverity.Sensitive), ct).ConfigureAwait(false);
+                AuditActor.System("licensing.portal"), [], null, details.RootElement.Clone(), AuditSeverity.Sensitive), noting.Token).ConfigureAwait(false);
         }
 
         row.Flag = flag;
@@ -71,13 +83,13 @@ internal sealed class CheckInService(IDbContextFactory<LicensingDbContext> dbFac
             row.LastSuccessAt = now;
         }
 
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await db.SaveChangesAsync(noting.Token).ConfigureAwait(false);
 
         // A newer licence in the answer (renewal, modification) is imported like a file.
         if (answer is { IsSuccess: true } given && given.Value.Licence is { } licence && LicenceDocument.Parse(licence, keys).TryGetValue(out var offered, out _)
             && (offered.Payload.LicenceId, offered.Payload.Version) != (document.Payload.LicenceId, document.Payload.Version))
         {
-            await importer.ImportFromPortalAsync(licence, null, ct).ConfigureAwait(false);
+            await importer.ImportFromPortalAsync(licence, null, noting.Token).ConfigureAwait(false);
         }
     }
 

@@ -75,6 +75,30 @@ public sealed class EngineTests : IDisposable
         (_s.Taken.Count, _s.Harness.Commands.Requests.Count).ShouldBe((2, requests + 1), "the group once, then the single door");
     }
 
+    [Fact]
+    public async Task AUT_U_231_A_device_that_answers_while_the_node_stops_beside_the_engine_ends_the_step_on_the_next_node()
+    {
+        _s.Answer = null;
+        var id = await _s.PublishAsync();
+        await using var first = await EngineNode.CreateAsync(_s);
+        first.TakeLease();
+        _s.Request(id);
+        await _s.UntilAsync(() => _s.Log.Kinds().Contains("commandSent"), "the group is sent");
+
+        // The engine knows that it stops; the commands of the node end at the same time.
+        var stopping = first.StopAsync();
+        _s.AnswerAll(CommandRecordKinds.Succeeded);
+        (await stopping).ShouldBeNull();
+        _s.Taken.Count.ShouldBe(1, "a node that stops sends nothing new");
+
+        _s.Answer = CommandRecordKinds.Succeeded;
+        await using var second = await EngineNode.CreateAsync(_s);
+        second.TakeLease();
+        await _s.UntilAsync(() => _s.Ended().Count == 1, "the second node ends it");
+        _s.Ended().ShouldBe(["Succeeded"]);
+        _s.Taken.Count.ShouldBe(2, "the group once, then the single door");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

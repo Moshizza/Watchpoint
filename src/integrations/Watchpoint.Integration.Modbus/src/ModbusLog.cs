@@ -13,6 +13,12 @@ internal static partial class ModbusLog
     [LoggerMessage(EventId = 5202, Level = LogLevel.Warning, Message = "Modbus unit {UnitId} timed out or offline: {Reason}")]
     public static partial void UnitOffline(ILogger logger, byte unitId, string reason);
 
+    [LoggerMessage(EventId = 5233, Level = LogLevel.Information, Message = "Modbus unit {UnitId} answers again")]
+    public static partial void UnitBack(ILogger logger, byte unitId);
+
+    [LoggerMessage(EventId = 5234, Level = LogLevel.Debug, Message = "Modbus unit {UnitId} still timed out or offline: {Reason}")]
+    public static partial void UnitStillOffline(ILogger logger, byte unitId, string reason);
+
     [LoggerMessage(EventId = 5203, Level = LogLevel.Information, Message = "Command {CommandId} ({Command}) executed for unit {UnitId}")]
     public static partial void CommandExecuted(ILogger logger, string commandId, string command, byte unitId);
 
@@ -24,4 +30,10 @@ internal static partial class ModbusLog
 
     [LoggerMessage(EventId = 5206, Level = LogLevel.Debug, Message = "Polled unit {UnitId}: {Points} points read")]
     public static partial void UnitPolled(ILogger logger, byte unitId, int points);
+
+    [LoggerMessage(EventId = 5231, Level = LogLevel.Warning, Message = "Modbus gateway {Host}:{Port} left {Requests} requests in a row without an answer: the link is made anew")]
+    public static partial void Silent(ILogger logger, string host, int port, int requests);
+
+    [LoggerMessage(EventId = 5232, Level = LogLevel.Debug, Message = "Modbus gateway {Host}:{Port} still answers nothing after {Requests} more requests: the link is made anew")]
+    public static partial void StillSilent(ILogger logger, string host, int port, int requests);
 }

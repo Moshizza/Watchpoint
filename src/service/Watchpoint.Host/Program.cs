@@ -35,6 +35,12 @@ public static class Program
     /// <summary>Exit code for elevated execution refusal in production (EX_CONFIG).</summary>
     public const int ExitCodeElevated = 78;
 
+    /// <summary>What the hosted services may need after the shutdown tasks, beside the audit: the web server, the loops of the modules.</summary>
+    private static readonly TimeSpan ServicesStopWithin = TimeSpan.FromSeconds(10);
+
+    /// <summary>How long a whole stop may take: what a service manager has to wait for (spec HST §6.1).</summary>
+    internal static TimeSpan WholeStop(ShutdownSection shutdown, TimeSpan audit) => shutdown.TimeoutDuration + audit + ServicesStopWithin;
+
     /// <summary>Readiness reason while start-up has not passed <c>Edge</c> or the node is draining (HST §6.2).</summary>
     public const string StartupReason = "startup";
 
@@ -149,9 +155,12 @@ public static class Program
                 return ExitCodeConfig;
             }
 
-            // Node and site ID persistence (spec HST §4, HST-U-004, HST-U-046)
-            EnsureNodeId(settings, watchpointJsonPath, bootstrap);
-            EnsureSiteId(settings, watchpointJsonPath, bootstrap);
+            // Node and site ID persistence (spec HST §4, HST-U-004, HST-U-046, HST-U-083)
+            if (!EnsureIds(settings, watchpointJsonPath, bootstrap))
+            {
+                return ExitCodeConfig;
+            }
+
             WarnDefaultDatabase(builder.Configuration, watchpointJsonPath, bootstrap);
         }
 
@@ -336,6 +345,11 @@ public static class Program
 
         builder.Services.AddHealthChecks();
         builder.Services.AddHostedService<StartupOrchestrator>();
+        builder.Services.AddShutdownTask<OutsideWorkShutdownTask>(); // before the modules: first in its phase
+
+        // The whole stop (spec HST §5.3): the shutdown tasks, then the hosted services one after the other. The service manager of Windows waits as long.
+        builder.Services.AddOptions<HostOptions>().Configure<Watchpoint.Audit.Contracts.AuditSettings>((host, audit) =>
+            host.ShutdownTimeout = WholeStop(settings.Shutdown, audit.ShutdownTimeout));
         builder.Services.TryAddSingleton<ISystemdNotifier, SystemdNotifier>();
         builder.Services.AddHostedService<SystemdWatchdog>();
 
@@ -389,7 +403,15 @@ public static class Program
             var readiness = context.RequestServices.GetRequiredService<INodeReadiness>();
             if (!readiness.IsReady)
             {
-                context.Response.StatusCode = (int)HttpStatusCode.ServiceUnavailable;
+                context.Response.Headers.RetryAfter = "5";
+                if (context.Request.Headers.Accept.ToString().Contains("text/html", StringComparison.OrdinalIgnoreCase))
+                {
+                    // A window that opens a page: only an empty answer is a failed load to it, a body would be shown as it is.
+                    context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                    return;
+                }
+
+                await HttpResults.Problem(ApiErrors.NodeNotReady()).ExecuteAsync(context);
                 return;
             }
 
@@ -709,64 +731,55 @@ public static class Program
         environment == NodeEnvironment.Development ? Microsoft.Extensions.Logging.LogLevel.Warning : Microsoft.Extensions.Logging.LogLevel.Information;
 
     /// <summary>
-    /// Generates a v7 <c>Node:Id</c> when none is set and writes it to <paramref name="watchpointJsonPath"/> (spec HST §4);
-    /// a write failure logs <c>HST1105</c> and keeps the generated id for this run.
+    /// Generates a v7 <c>Node:Id</c> and <c>Site:Id</c> where none is set, and writes them to <paramref name="watchpointJsonPath"/>
+    /// in one step (spec HST §4). Both must be the same after a restart: the secrets of the node depend on the first, the token
+    /// issuer (IDN §6.2) and the registry (REG R1) on the second. So a node that cannot save them does not start (<c>HST1105</c>).
+    /// A file that is only read is no problem as long as both are set.
     /// </summary>
     /// <param name="settings">The node settings (updated in place).</param>
     /// <param name="watchpointJsonPath">The <c>watchpoint.json</c> path.</param>
     /// <param name="logger">The logger.</param>
-    /// <returns>The node id.</returns>
-    public static Guid EnsureNodeId(NodeSettings settings, string watchpointJsonPath, Microsoft.Extensions.Logging.ILogger logger)
+    /// <returns><see langword="false"/> when an id was missing and could not be saved.</returns>
+    public static bool EnsureIds(NodeSettings settings, string watchpointJsonPath, Microsoft.Extensions.Logging.ILogger logger)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(logger);
-        if (settings.Node.Id != Guid.Empty)
+        var made = new List<(string Section, Guid Id)>();
+        if (settings.Node.Id == Guid.Empty)
         {
-            return settings.Node.Id;
+            settings.Node.Id = Guid.CreateVersion7();
+            made.Add(("Node", settings.Node.Id));
         }
 
-        settings.Node.Id = Guid.CreateVersion7();
+        if (settings.Site.Id == Guid.Empty)
+        {
+            settings.Site.Id = Guid.CreateVersion7();
+            made.Add(("Site", settings.Site.Id));
+        }
+
+        if (made.Count == 0)
+        {
+            return true;
+        }
+
         try
         {
-            PersistId(watchpointJsonPath, "Node", settings.Node.Id);
+            PersistIds(watchpointJsonPath, made);
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
-            HostingLog.LogNodeIdPersistFailed(logger, watchpointJsonPath, ex);
-        }
+            var names = string.Join(" and ", made.Select(m => $"{m.Section}:Id"));
+            var values = string.Join(", ", made.Select(m => $"{m.Section}:Id = {m.Id} (WATCHPOINT__{m.Section}__Id={m.Id})"));
+            if (made.Any(m => m.Section == "Site"))
+            {
+                // Copied to a second node, the new one would keep it out of its site for good.
+                values += ". A node of an existing site takes the Site:Id of that site, not this new one";
+            }
 
-        return settings.Node.Id;
-    }
-
-    /// <summary>
-    /// Generates a v7 <c>Site:Id</c> when none is set and writes it to <paramref name="watchpointJsonPath"/> (spec HST §4,
-    /// IDN §6.2: the id forms the token issuer, so it must be stable across restarts and shared by the nodes of a site);
-    /// a write failure logs <c>HST1105</c> and keeps the generated id for this run.
-    /// </summary>
-    /// <param name="settings">The node settings (updated in place).</param>
-    /// <param name="watchpointJsonPath">The <c>watchpoint.json</c> path.</param>
-    /// <param name="logger">The logger.</param>
-    /// <returns>The site id.</returns>
-    public static Guid EnsureSiteId(NodeSettings settings, string watchpointJsonPath, Microsoft.Extensions.Logging.ILogger logger)
-    {
-        ArgumentNullException.ThrowIfNull(settings);
-        ArgumentNullException.ThrowIfNull(logger);
-        if (settings.Site.Id != Guid.Empty)
-        {
-            return settings.Site.Id;
+            HostingLog.LogIdsNotSaved(logger, names, watchpointJsonPath, ex.Message, values);
+            return false;
         }
-
-        settings.Site.Id = Guid.CreateVersion7();
-        try
-        {
-            PersistId(watchpointJsonPath, "Site", settings.Site.Id);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            HostingLog.LogNodeIdPersistFailed(logger, watchpointJsonPath, ex);
-        }
-
-        return settings.Site.Id;
     }
 
     /// <summary>
@@ -820,7 +833,7 @@ public static class Program
         return (reasons.Count == 0 ? StatusCodes.Status200OK : StatusCodes.Status503ServiceUnavailable, reasons);
     }
 
-    private static void PersistId(string path, string section, Guid id)
+    private static void PersistIds(string path, IReadOnlyList<(string Section, Guid Id)> ids)
     {
         JsonObject root;
         if (File.Exists(path))
@@ -839,13 +852,16 @@ public static class Program
             root = new JsonObject();
         }
 
-        if (root[section] is not JsonObject sectionObj)
+        foreach (var (section, id) in ids)
         {
-            sectionObj = new JsonObject();
-            root[section] = sectionObj;
-        }
+            if (root[section] is not JsonObject sectionObj)
+            {
+                sectionObj = new JsonObject();
+                root[section] = sectionObj;
+            }
 
-        sectionObj["Id"] = id.ToString();
+            sectionObj["Id"] = id.ToString();
+        }
 
         SettingsFile.Replace(path, JsonSerializer.Serialize(root, _indentedJsonOptions));
     }

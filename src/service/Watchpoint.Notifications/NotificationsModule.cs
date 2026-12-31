@@ -12,6 +12,7 @@ using Watchpoint.Events.Contracts;
 using Watchpoint.History.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Shutdown;
 using Watchpoint.Maintenance.Contracts;
 using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Rosters;
@@ -161,7 +162,9 @@ public static class NotificationsModule
             sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<RetentionPurger>>(), sp.GetRequiredService<NotificationsReady>()));
         services.AddHostedService(sp => sp.GetRequiredService<RetentionPurger>());
         services.AddHostedService<ModemWatch>(); // After the delivery at the stop: it gives the modems back.
-        services.AddHostedService<DeliveryService>();
+        services.AddSingleton<DeliveryService>();
+        services.AddHostedService(sp => sp.GetRequiredService<DeliveryService>());
+        services.AddSingleton<IOutsideWork>(sp => sp.GetRequiredService<DeliveryService>());
 
         // ALM hook (replaces ALM's logging default).
         services.TryAddSingleton(sp => new AlarmNotificationHook(sp.GetRequiredService<INotificationService>(), sp.GetRequiredService<AlarmModel>(),

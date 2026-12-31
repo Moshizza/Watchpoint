@@ -171,7 +171,8 @@ At start (phase `Edge`, before connections start in phase `Connections`, HST §5
 7. Compute `LicenceStatus` (§10) and publish `licensing.statusChanged` on WP_SYS when it changes.
 
 Each evaluation is also stored in a file of the node (`licensing/last-status.json`: state, issues, licence summary, quotas,
-features). Until the first evaluation of a run the node behaves as that file says; without a readable file the state is
+features). It is flushed and then renamed, like the files of the clock guard and the trial, so a power cut leaves the old or the new
+one. Until the first evaluation of a run the node behaves as that file says; without a readable file the state is
 `Unknown`, which refuses nothing. A first evaluation that fails (database away) is logged (3421), does not stop the node,
 and the next one tries again.
 
@@ -233,7 +234,8 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
   (`accepted_installation_id`) so that nodes without that file agree.
 - **Online-validated**: `CheckInService` every 24 h (an hour, then up to 6, after a failure) →
   `POST …/api/v1/checkin { installationId, licenceId, version, sentAt (UTC), usage, nodePublicKey, signature }` (signature
-  over the canonical JSON of the rest; `sentAt` lets the portal refuse an old or repeated one); a newer licence in the answer is imported. An answer flagging `revoked` or `duplicate` is
+  over the canonical JSON of the rest; `sentAt` lets the portal refuse an old or repeated one); a newer licence in the answer is imported.
+  A check-in on its way when the node stops has 5 s more for the answer and 2 s for saving it and its licence (#924). An answer flagging `revoked` or `duplicate` is
   audited and is not a successful check-in. Valid for 30 days from the last successful one (or the first import of that
   version), then restricted mode (grace banners from day 23).
 - **Trial** (`TrialService`): the first evaluation of an installation that never had a licence starts it: Professional
