@@ -28,7 +28,7 @@ internal sealed record PreparedFile(string Temporary, string Name, string Extens
 internal sealed class ExportSourceException(Exception inner) : Exception("A file to export could not be read.", inner);
 
 /// <summary>
-/// The export folders of this node (spec RPT §8.4). One may be a share that is gone, full or never answers: every access has a time limit, and while one
+/// The export folders of this node (spec RPT §8.6). One may be a share that is gone, full or never answers: every access has a time limit, and while one
 /// still hangs no other is begun, so a dead share costs one thread and nobody else waits.
 /// </summary>
 internal sealed partial class ExportFolders(IOptions<ExportOptions> options, TimeProvider time, ILogger<ExportFolders> logger)

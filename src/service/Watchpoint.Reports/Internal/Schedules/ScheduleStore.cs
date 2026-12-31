@@ -22,7 +22,7 @@ namespace Watchpoint.Reports.Internal.Schedules;
 internal sealed record ScheduleDocument(string Name, string Template, Dictionary<string, JsonElement> Parameters, ScheduleTrigger Trigger, List<ReportFormat> Formats, string? Culture, string TimeZone,
     List<Guid> Recipients, List<Guid>? Contacts = null, bool Attach = false, ScheduleExport? Export = null);
 
-/// <summary>Where the files of a schedule are written (spec RPT §8.4).</summary>
+/// <summary>Where the files of a schedule are written (spec RPT §8.6).</summary>
 /// <param name="Folder">The name of a folder in the settings of the node.</param>
 /// <param name="Pattern">The names of the files: text with <c>{schedule}</c>, <c>{template}</c>, <c>{date}</c> and <c>{time}</c>.</param>
 internal sealed record ScheduleExport(string Folder, string Pattern);

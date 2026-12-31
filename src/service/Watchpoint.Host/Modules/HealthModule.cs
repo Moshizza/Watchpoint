@@ -143,7 +143,7 @@ public sealed class HealthModule : IWatchpointModule
         public PdfSample Sample() => new(Watchpoint.Reports.ReportsModule.PdfInstalled(services), Watchpoint.Reports.ReportsModule.PdfProblem(services));
     }
 
-    /// <summary>The export folders of reports (spec RPT §8.4).</summary>
+    /// <summary>The export folders of reports (spec RPT §8.6).</summary>
     private sealed class ExportFolderSource(IServiceProvider services) : IExportFolderHealthSource
     {
         public IReadOnlyList<ExportFolderSample> Sample() =>

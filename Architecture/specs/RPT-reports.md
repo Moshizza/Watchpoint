@@ -16,7 +16,7 @@
 - Rendering to **HTML** (on screen), **PDF** (headless Chromium), **XLSX** (ClosedXML) and **CSV**.
 - Eight **standard templates**; site templates editable by configurators.
 - **Scheduled reports** with relative time ranges, delivered by e-mail (NOT) and stored in FIL;
-  optional export folder (not built yet, #943).
+  optional export folder (§8.6).
 - **BI views**: curated read-only SQL views and a read-only database role for external tools (§7.1).
 
 ## 2. Dependencies
@@ -390,7 +390,7 @@ The node that made a report hands the messages to NOT (kind `report.ready`), one
 - **The owner is told** (`report.failed`), at most once a day per schedule, when a report was not made, not for everybody, or did not reach a contact. While the licence pauses the schedules nobody is told.
 - **Who holds `reports.schedule.manage` is told**, and the owner, when a schedule stops (`report.stopped`).
 
-The export folder is not built yet (#943).
+A schedule can write its files into a folder as well: §8.6.
 
 ### 8.4 UI (T5.07)
 
@@ -403,7 +403,7 @@ Operation side (`operation/src/reports`): the entry **Reports** of the navigator
 - **My reports** (`/reports/runs`, `/reports/runs/{id}`): what was asked for or came from a schedule, with its files or why there are none. The links of the messages (§8.3) lead here.
 - **Schedules** (`/reports/schedules`, `…/{id}`, `…/new/{template}`; `reports.schedule`): when (a day of the week or month, a period of a calendar, or an
   expression), the parameters, the formats, and what it made. Fixed dates are not offered, because every report would be the same. Only with
-  `reports.schedule.manage`: the schedules of everybody, and people to choose by name, users and contacts. A contact without an e-mail address cannot be chosen.
+  `reports.schedule.manage`: the schedules of everybody, and people to choose by name, users and contacts, and an export folder (§8.6). A contact without an e-mail address cannot be chosen.
 - The choice to attach the files says that they stay in the mailbox. A schedule of somebody else says that who changes it becomes its owner. What
   somebody else saved meanwhile is not overwritten.
 - Devices are chosen by name among those the person sees. Users and groups are offered only with `reports.operators`; without it the field says so.
@@ -424,6 +424,30 @@ standard ones. A standard one is changed as a copy, which gets a key of the site
 - The property of `property.series` is chosen among the numeric ones that the types of the devices have and the history keeps. When the devices are asked,
   those the preview is tried with say which. Choosing persons says what it means for the report (§5).
 
+### 8.6 Export folder (#943)
+
+A schedule can write the files of **the owner's report** into a folder: a local one, or a share the operating system has mounted.
+
+- **The folders stand in the settings of the node**, name and full path: `Reports:Export:Folders:<name>`. The node writes there with its own rights, so the
+  interface shows and takes names only; a path is in no answer, no audit entry and no health text. A schedule names one; `reports.schedule.manage` is needed for that.
+- **The rule for personal data of §8.3 holds here too**: no template with a sensitive source or about persons (`reports.delivery.personal_data_external`), and the owner needs
+  the rights, when the schedule is saved, when it is due and before the files are written. In the folder nobody asks who reads the file, a right that is taken
+  away changes nothing, no retention removes it and no trail says who opened it.
+- **Names** come from a pattern of at most 100 characters: text with `{schedule}`, `{template}`, `{date}` and `{time}` (when the report was due, in its time
+  zone), `{schedule} {date}` when nothing is said. The result is one name and never a way: what separates folders, control characters and what Windows does not allow are replaced on every
+  system, a device name of Windows (`CON`, `NUL`…) gets a `_`, and it has at most 200 bytes. A pattern with an unknown placeholder or a character a name may not have is refused (`reports.export.pattern_invalid`).
+- **A file appears complete or not at all**: it is written under a hidden name (`.watchpoint-….tmp`), flushed, and then gets its own. What a node that was
+  stopped left behind is removed after a day.
+- **Nothing is overwritten.** Is there another file of that name, the new one is called `name (2)`, and the log and the audit entry say so. A file
+  with the same content under that name is this report already, and is not written again. Linux and Windows refuse the name in the same step in which it is given; on a share that cannot do this, the
+  node looks first and then gives the name: in the moment between, another program could take it.
+- **A folder that does not work** (gone, not writable, less than 50 MB free, or no answer in 30 s for a look and in 5 minutes for the files, `Reports:Export:Timeout`) is a warning in
+  health (HLT §5), looked at every 5 minutes; the owner of each schedule with a report for it is told, at most once a day. It is tried again every 5 minutes for a day. Each folder has a
+  queue of its own, apart from making the reports and from the messages: it holds up neither them nor another folder.
+- **In a cluster** the node with the lease `reports.export` writes, whichever node made the report. So each node has the same names in its settings, and they lead to the same share. A node
+  without a name that a schedule uses says so in health, and to the owner when it is the one that writes.
+- Each report that is written is in the audit trail before its files get their names: `reports.exported` (owner, run, template, names of the files, name of the folder).
+
 Permissions added to RGT catalogue: `reports.run` (None), `reports.operators` (None; Sensitive), `reports.schedule` (None — own
 schedules), `reports.schedule.manage` (None), `config.reports.view/edit` (None),
 `admin.bi.manage` (None; Sensitive).
@@ -432,7 +456,7 @@ schedules), `reports.schedule.manage` (None), `config.reports.view/edit` (None),
 
 Tables `wp_reports`: `templates` (id, key, document, row_version), `schedules` (id, owner, document, enabled, armed_at, last_run_at, problem, notice,
 row_version), `runs` (id, template, template_version, reader, node, parameters, culture, time_zone, status, queued_at, started_at, finished_at,
-outputs, rows, error, schedule, scheduled_at, formats, attempt, delivered_at). The next time of a schedule is computed, not stored.
+outputs, rows, error, schedule, scheduled_at, formats, attempt, delivered_at, to_export). The next time of a schedule is computed, not stored.
 
 | Method and path | Permission | Description |
 |---|---|---|
@@ -447,6 +471,7 @@ outputs, rows, error, schedule, scheduled_at, formats, attempt, delivered_at). T
 | `GET /api/v1/report-schedules`, `{id}` | `reports.schedule` (own); `?all=true` and those of others: also `reports.schedule.manage` | With `nextRunAt`, `lastRunAt`, `problemCode` |
 | `POST /api/v1/report-schedules`, `PUT` and `DELETE …/{id}` | same; recipients other than oneself, and contacts: also `reports.schedule.manage` | `PUT` with `If-Match`; `DELETE` leaves the reports that are made |
 | `GET /api/v1/report-schedules/recipients` | `reports.schedule.manage` | Enabled persons and contacts to choose: `{ kind, id, name, hasEmail? }`, by a part of the name (`text`) or by `id` (≤ 100), in pages. Addresses are neither shown nor searched |
+| `GET /api/v1/report-schedules/folders` | `reports.schedule.manage` | `{ items: [{ name, problemCode }] }`: the export folders of the node that answers, never their paths |
 | `GET /api/v1/report-people` and `…/groups` | `reports.operators` | Persons, also disabled ones, and user groups to choose: `{ id, name }`, by a part of the name (`text`) or by `id` (≤ 100), in pages |
 | `GET /api/v1/report-calendars` | `reports.run` | `{ items: [{ key, name }] }` for ranges and schedules |
 | `POST /api/v1/report-schedules/{id}/run-now` | same | `202 { runs }`, also when it is off |
@@ -462,7 +487,8 @@ Errors: `reports.template.invalid`, `reports.template.not_found`, `reports.datas
 `reports.run.not_found`, `reports.interrupted`,
 `reports.pdf.unavailable`, `reports.render.failed` (args reason), `reports.schedule.owner_rights`,
 `reports.schedule.not_found`, `reports.schedule.invalid` (args reason), `reports.schedule.too_many`, `reports.schedule.calendar_unknown`, `reports.schedule.paused`, `reports.delivery.personal_data_external`,
-`reports.delivery.too_large`, `reports.delivery.not_sent`, `reports.export.folder_not_allowed`,
+`reports.delivery.too_large`, `reports.delivery.not_sent`, `reports.export.folder_not_allowed` (args folder),
+`reports.export.pattern_invalid`, `reports.export.folder_missing`, `reports.export.not_writable`, `reports.export.full`, `reports.export.too_slow`, `reports.export.failed`,
 `reports.bi.not_allowed` (409), `reports.bi.role_unsafe` (409), `reports.bi.not_ready` (503), `reports.bi.failed` (503).
 
 | EventId | Level | Message |
@@ -483,6 +509,11 @@ Errors: `reports.template.invalid`, `reports.template.not_found`, `reports.datas
 | 3275 | Error | The message about {Id} (a run or a schedule) could not be sent; trying again for a day |
 | 3280 | Warning | The views for BI tools could not be made in the database {Database}; trying again |
 | 3281 | Warning | The access for BI tools could not be read or changed |
+| 3282 | Warning | The export folder {Folder} does not work: {Problem} |
+| 3283 | Information | Schedule {Schedule}: {File} written to the export folder {Folder} |
+| 3284 | Warning | Schedule {Schedule}: written as {File} to the export folder {Folder}, because another file has the name {Name} |
+| 3285 | Error | The reports for the export folders could not be written; trying again |
+| 3286 | Warning | The export folders could not be looked at; trying again |
 
 Metrics: `watchpoint.reports.runs` (counter: template, outcome), `watchpoint.reports.duration`
 (histogram).
@@ -536,11 +567,11 @@ Metrics: `watchpoint.reports.runs` (counter: template, outcome), `watchpoint.rep
 | RPT-U-043 | UI: template editor block operations and validation display |
 | RPT-U-044 | UI: data source picker with argument forms |
 | RPT-U-045 | UI: schedules list and editor |
-| RPT-I-001 | Seeded history (1 month simulator data) → each standard template in all formats; values match SQL reference queries |
-| RPT-I-002 | PDF generation with real Chromium in CI (Linux) for Arabic and French reports; text extractable |
+| RPT-I-001 | Seeded history (1 month simulator data) → each standard template in all formats; values match SQL reference queries. A month and the one before it, written by the test; HTML, XLSX and CSV of all eight. PDF is printed from the same document as HTML (RPT-I-002) |
+| RPT-I-002 | PDF generation with real Chromium in CI (Linux) for Arabic and French reports; text extractable: whole words, as a reader takes them out |
 | RPT-I-003 | BI role can read the views and nothing else: no base table, no other schema, no writing, no function that gives more; also after a later migration |
 | RPT-I-004 | A scheduled report through a real host reaches a user and an external contact by e-mail (Mailpit) with its files |
-| RPT-I-005 | Performance: alarm statistics for 1 year, 5,000 devices in < 30 s |
+| RPT-I-005 | Performance: alarm statistics for 1 year, 5,000 devices in < 30 s: the whole report through a host, with a million alarms |
 
 ## 12. Tasks
 

@@ -15,7 +15,7 @@ using FileInfo = Watchpoint.Files.Contracts.FileInfo;
 namespace Watchpoint.Reports.Internal.Export;
 
 /// <summary>
-/// Writes the reports of the schedules into the export folders (spec RPT §8.4), on the node that holds the lease <c>reports.export</c>. It is apart from
+/// Writes the reports of the schedules into the export folders (spec RPT §8.6), on the node that holds the lease <c>reports.export</c>. It is apart from
 /// the making and the messages, and each folder has a queue of its own: one that does not work holds nothing else up.
 /// </summary>
 internal sealed partial class ExportWorker(ILeaseGate gate, RunStore runs, ScheduleStore schedules, ReportDelivery delivery, ExportFolders folders, IFileStore files, IAuditSink audit, TimeProvider time,

@@ -56,8 +56,8 @@ retention (see [Users and rights §8](users-and-rights.md#8-privacy-gdpr-and-sim
 
 - Report templates are HTML + parameters (time range, scope, language), rendered on screen
   and to PDF by headless Chromium; tables to XLSX with ClosedXML; CSV everywhere.
-- **Scheduled reports** sent by e-mail (daily shift report, monthly statistics). Saving them to a
-  folder is not built yet.
+- **Scheduled reports** sent by e-mail (daily shift report, monthly statistics). They can also be
+  written into a folder that the settings of the server name, for example a file share; reports with personal data never are.
 - Custom report templates editable by configurators (layout + query blocks chosen from a
   catalogue — no SQL), and **read-only SQL views** for analysts using external BI tools
   (with a dedicated, read-only database role that sees nothing else).

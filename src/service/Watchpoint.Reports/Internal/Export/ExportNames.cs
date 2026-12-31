@@ -4,7 +4,7 @@ using System.Text;
 namespace Watchpoint.Reports.Internal.Export;
 
 /// <summary>
-/// The name of a file in an export folder (spec RPT §8.4): a pattern with placeholders becomes one name. Only what is allowed gets into it, so there is
+/// The name of a file in an export folder (spec RPT §8.6): a pattern with placeholders becomes one name. Only what is allowed gets into it, so there is
 /// no way to another folder, on Linux or on Windows, whatever a schedule or a template is called.
 /// </summary>
 internal static class ExportNames

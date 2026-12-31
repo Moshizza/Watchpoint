@@ -372,7 +372,7 @@ function zones(current: string): string[] {
 /** What the names of the files are made of when nothing else is chosen. */
 const defaultPattern = '{schedule} {date}';
 
-/** The folder of the node the report is written to, and how its files are called (RPT §8.4). */
+/** The folder of the node the report is written to, and how its files are called (RPT §8.6). */
 function ExportFields(props: { value: ScheduleExport | undefined; onChange: (value?: ScheduleExport) => void }) {
   const { t, problem } = useReportText();
   const id = useId();

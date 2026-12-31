@@ -88,7 +88,7 @@ export interface ScheduleExport {
   pattern: string;
 }
 
-/** A folder schedules can write to (RPT §8.4). */
+/** A folder schedules can write to (RPT §8.6). */
 export interface ExportFolder {
   name: string;
   problemCode?: string | null;

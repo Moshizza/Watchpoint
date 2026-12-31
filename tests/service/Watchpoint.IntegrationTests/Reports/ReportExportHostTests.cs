@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Watchpoint.IntegrationTests.Reports;
 
-/// <summary>The export folder through a real host (spec RPT §8.4).</summary>
+/// <summary>The export folder through a real host (spec RPT §8.6).</summary>
 public sealed partial class ReportsHostTests
 {
     [Fact]
@@ -64,8 +64,9 @@ public sealed partial class ReportsHostTests
         Encoding.UTF8.GetString(await File.ReadAllBytesAsync(html.FullName, Ct)).ShouldContain("</html>");
 
         var now = DateTimeOffset.UtcNow;
-        var trail = await admin.GetStringAsync($"api/v1/audit?action=reports.exported&from={now.AddHours(-1):yyyy-MM-ddTHH:mm:ssZ}&to={now.AddHours(1):yyyy-MM-ddTHH:mm:ssZ}", Ct);
-        trail.ShouldContain(html.Name);
+        var trail = string.Empty;
+        await ApiNodeFixture.PollAsync(async () => (trail = await admin.GetStringAsync($"api/v1/audit?action=reports.exported&from={now.AddHours(-1):yyyy-MM-ddTHH:mm:ssZ}&to={now.AddHours(1):yyyy-MM-ddTHH:mm:ssZ}", Ct))
+            .Contains(html.Name, StringComparison.Ordinal), TimeSpan.FromSeconds(20), "the audit trail names the file", Ct);
         trail.ShouldNotContain(node.Archive.FullName);
     }
 }

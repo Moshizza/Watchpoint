@@ -19,7 +19,7 @@ using TestIds = Watchpoint.Testing.Ids.TestIds;
 
 namespace Watchpoint.Reports.Tests;
 
-/// <summary>The export folders (spec RPT §8.4). It is 24 December 2026, 21:00 in Paris.</summary>
+/// <summary>The export folders (spec RPT §8.6). It is 24 December 2026, 21:00 in Paris.</summary>
 public sealed class ExportTests : IDisposable
 {
     private static readonly string[] _all = ["reports.run", "reports.schedule", "reports.schedule.manage", "alarms.view"];
