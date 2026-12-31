@@ -233,6 +233,8 @@ message Initialize {
   bool node_ends_instances = 13;
   // Initialize although an earlier instance of the connection may still run here.
   bool beside_predecessor = 14;
+  // The imported devices that are switched off: not polled any more (INT §7.2).
+  repeated DeviceKey disabled_devices = 15;
 }
 
 message ConnectionInfo {
@@ -709,6 +711,8 @@ message DeviceMapUpdate {
   repeated DeviceHandle added = 3;
   repeated DeviceHandle updated = 4;
   repeated DeviceKey removed = 5;
+  // All devices that are switched off, not only the changes.
+  repeated DeviceKey disabled = 6;
 }
 
 // ---------------------------------------------------------------- inbound HTTP (T4.01c)

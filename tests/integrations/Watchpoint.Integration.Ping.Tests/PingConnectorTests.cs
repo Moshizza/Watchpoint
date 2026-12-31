@@ -193,6 +193,37 @@ public sealed class PingConnectorTests
     }
 
     [Fact]
+    public async Task PING_U_034_A_target_that_is_switched_off_is_not_checked_and_masks_nothing()
+    {
+        await using var h = await PingHarness.CreateAsync(new
+        {
+            defaults = new { downAfter = 1, upAfter = 1 },
+            targets = new object[] { new { id = "sw", address = "10.0.0.1" }, new { id = "cam", address = "10.0.0.2", parent = "sw" } },
+        });
+        await h.StartAsync();
+        h.Check.Enqueue("sw", ScriptedCheck.Fail());
+        await h.RoundAsync(TimeSpan.Zero);
+        h.Advance(TimeSpan.FromSeconds(15));
+        await PingHarness.Eventually(() => h.Context.Sink.DeviceHealths.Any(d => d.Device.NativeId == "cam" && d.Reason == "parentDown"));
+
+        // The switch is down for good, and somebody switches it off: the camera behind it counts for itself.
+        var sw = new DeviceKey(PingConnector.ServerNativeId, "sw");
+        h.Context.Devices.Disable(sw);
+        await h.RoundAsync(TimeSpan.FromSeconds(15));
+        await PingHarness.Eventually(() => h.Context.Sink.DeviceHealths.Last(d => d.Device.NativeId == "cam").Connectivity == Connectivity.Online);
+        await h.Connector.RefreshAsync(new RefreshScope([Handle(sw)], IncludeServers: false), TestContext.Current.CancellationToken);
+        h.Check.Calls.Count(c => c == "sw").ShouldBe(1, "neither the round nor a refresh asks it");
+
+        // On again: its state is reported anew.
+        var before = h.Context.Sink.DeviceHealths.Count(d => d.Device == sw);
+        h.Context.Devices.Add(Handle(sw));
+        await PingHarness.Eventually(() => h.Context.Sink.DeviceHealths.Count(d => d.Device == sw) > before);
+        h.Context.Sink.DeviceHealths.Last(d => d.Device == sw).Connectivity.ShouldBe(Connectivity.Online);
+
+        static DeviceHandle Handle(DeviceKey key) => new(key, "net.host", "1.0.0", new Dictionary<string, WpValue>(), []);
+    }
+
+    [Fact]
     public async Task PING_U_011_Certificate_expiring_event_once_per_day()
     {
         await using var h = await PingHarness.CreateAsync(Targets(new { id = "web", kind = "http", address = "https://example.test/" }));

@@ -550,6 +550,13 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
     }
 
     /// <summary>
+    /// Whether the agent has devices that are switched off, and none that is on (INT §7.2): it is not contacted. One request reads all
+    /// devices of an agent, so that it is asked as long as one of them is on.
+    /// </summary>
+    private bool SwitchedOff(string agent) =>
+        Context.Devices.Disabled.Any(k => k.ServerNativeId == agent) && !Context.Devices.All.Any(d => d.Key.ServerNativeId == agent);
+
+    /// <summary>
     /// Polls an agent and reports what it means. While a poll is running, a scheduled one is skipped; a refresh waits for it and then
     /// polls once more, since the running poll may have read a value before it changed. Refreshes that wait together share that poll.
     /// </summary>
@@ -557,6 +564,14 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
     {
         if (runtime.Poller is not { } poller)
         {
+            return;
+        }
+
+        if (SwitchedOff(runtime.Agent.Id))
+        {
+            // Nothing is known of it meanwhile: when a device is switched on again, the first poll reports anew.
+            SetState(runtime, AgentState.Unknown, null);
+            ReportAlive(runtime.Agent.Interval);
             return;
         }
 
@@ -729,6 +744,9 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
                 case AgentState.AuthenticationFailed:
                     SnmpLog.AgentAuthenticationFailed(Logger, agent.Id, detail ?? string.Empty);
                     Context.Sink.ReportServerHealth(agent.Id, Connectivity.Degraded, [ConfigErrorFault], detail);
+                    break;
+                case AgentState.Unknown:
+                    Context.Sink.ReportServerHealth(agent.Id, Connectivity.Unknown, null, "devicesDisabled");
                     break;
                 case AgentState.ConfigError:
                     Context.Sink.ReportServerHealth(agent.Id, Connectivity.Degraded, [ConfigErrorFault], "secret " + detail + " is not set");
