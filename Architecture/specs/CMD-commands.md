@@ -467,7 +467,9 @@ them from the records it applies or follows, and those from before its start fro
 - **The log does not answer.** The reading is tried again every second. After a minute, and then every minute, log 2450 says so. There is no health item of its own:
   only a log that cannot be read holds it up, and that is red already (`log.cluster`, HLT §5).
 - **Who meets it.** A person reads that the system has just started, that nothing was changed, and to try again in a few seconds. An automation
-  asks again every 500 ms with the same key until the time of the step is over; then the step fails with this code (AUT §7). Alarm actions have no key and do not wait.
+  asks again every 500 ms with the same key until the time of the step is over; then the step fails with this code (AUT §7). That
+  time is 30 s when the automation says nothing (`timeout`, 1 s to 1 h), longer than the longest start measured below; a step with less than about 15 s, for
+  example one that opens a door, can fail right after a start with that many records. Alarm actions have no key and do not wait.
 - **Limits.** The log is the only source: when it keeps less than the window (`Log:Retention`, `Log:MaxBytes`) or was lost, the keys before are not known. A record that
   cannot be read is left out (2446). When the log holds two commands with one key from before #916, either of them is the
   answer. The repeat of a command that ended before the start gets its id, but `Get` answers `commands.command.not_found`: it is only in the history. While nodes of an earlier version run, an owner of that version has the fault of before, and a node of that version that asks says
