@@ -189,7 +189,7 @@ A user package is installed for the whole site, on one node as on a cluster.
   `irt.package.version_conflict`, also when nothing uses the version yet. To replace it, delete the version and upload again.
   A refused upload leaves the file that was in use.
 - **Every 2 s** each node compares the rows with what it has, in the background, one run at a time. It writes what it lacks
-  into its user folder and verifies it as any file found there (§4.3, §4.4): the database gives bytes, never a verdict. So each
+  into its user folder, complete or not at all and never over a file that came meanwhile (STO §7.6), and verifies it as any file found there (§4.3, §4.4): the database gives bytes, never a verdict. So each
   start verifies again, and a node may refuse what another accepted (development key, platform); its verdict is its own and
   never changes the shared row. Packages refused because one they need had not arrived are looked at again.
   Enabling and disabling follow. Without the database a node keeps what it has.
