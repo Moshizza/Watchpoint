@@ -64,6 +64,9 @@ Small things, for whoever works near them:
 - To add to `Architecture/tests/real-machines.md`: a full disk and a quota on Windows, camera steps with real cameras and recorders, the panel of an automation in kiosk mode.
 
 ## 3. How work goes
+- Chats write nothing in their own chat (owner, 31 Dec); they report to the architect only.
+- Open issues found by #941: #943 (BI views, export folder), #944 (licence tests), #946 (time triggers, conformance kit: a bug task, do it next). T6.04 must also name SYN-U-077 and 078.
+- LPT_I_008 (ZAP) is repaired in 90c21dce, which is merged with #940; #945 rides in the same run. #942 (shared parts, moshi4) comes after #935, in a run of its own.
 1. You write the task into the status file of an agent. For anything big the agent sends a plan first, you approve it with points.
 2. The agent opens a **draft** pull request. Drafts run only the quick checks, so a red `ci-ok` is normal there. It writes `review <PR> <full head>`.
 3. You read the whole change once and answer `approved <PR> <full head>` with numbered points, or what must change.
@@ -91,6 +94,7 @@ IRT_I_016 leaves the list with #915. IHO_I_006 was red in 9 of 10 runs on one ag
 A job that was cancelled or hangs: `gh api -X POST repos/Moshizza/Watchpoint/actions/runs/<run>/rerun-failed-jobs`.
 
 ## 5. For the release notes
+- `Shutdown:Timeout` has a minimum of 20 s (else exit 78). A node whose ids are missing and cannot be saved does not start (exit 78). Makers of connector packages: INT-C-044, `RootServerNativeId`.
 Operators need the grants `alarms.*` (T3.18b) · mapped directory rights follow the mapping at the next sign-in · calendars without a zone of their own ran in UTC until T1.26 · disabled administrators can give no
 rights · screens lock after 15 minutes, a wall display needs "never" (T1.23b) · HSTS only when switched on · Safari needs an https address · phones have live video only · report numbers can include late hours
 (T5.01e) · a flooding fault is cleared 2 s later (T2.03e) · conditions changed in T2.08d–g · Liberation fonts (GPL) are left out of the PDF reader · #589, #593, #732 · new right `automations.showOnScreens` (T8.02b) ·
