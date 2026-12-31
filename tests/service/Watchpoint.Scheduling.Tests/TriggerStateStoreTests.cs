@@ -14,7 +14,7 @@ public sealed class TriggerStateStoreTests : IDisposable
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
 
     [Fact]
-    public async Task SCH_U_031_Db_store_overwrites_the_last_fire_time_of_an_existing_row()
+    public async Task SCH_U_031_Db_store_overwrites_the_last_fire_time_of_an_existing_row_and_keeps_every_time_that_fired()
     {
         _connection.Open();
         var ct = TestContext.Current.CancellationToken;
@@ -23,10 +23,13 @@ public sealed class TriggerStateStoreTests : IDisposable
         var first = time.GetUtcNow();
         var second = first.AddMinutes(5);
 
-        await store.SetLastFiredAsync("alarms", "rule-1", first, ct);
-        await store.SetLastFiredAsync("alarms", "rule-1", second, ct);
+        await store.SetAsync("alarms", "rule-1", new TriggerState(first, [new FiredRange(first, first)]), ct);
+        await store.SetAsync("alarms", "rule-1", new TriggerState(second, [new FiredRange(second, second)]), ct);
 
-        (await store.GetLastFiredAsync("alarms", "rule-1", ct)).ShouldBe(second, "the update is stored, not only the insert (T0.21)");
+        var state = (await store.GetAsync("alarms", "rule-1", ct)).ShouldNotBeNull();
+        state.HandledUpTo.ShouldBe(second, "the update is stored, not only the insert (T0.21)");
+        state.Fired.ShouldBe([new FiredRange(first, first), new FiredRange(second, second)], "another node knew of the first only");
+        (await store.GetAsync("alarms", "rule-2", ct)).ShouldBeNull();
     }
 
     public void Dispose() => _connection.Dispose();

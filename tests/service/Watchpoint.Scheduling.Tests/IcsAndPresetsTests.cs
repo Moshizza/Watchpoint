@@ -58,6 +58,20 @@ public sealed class IcsAndPresetsTests
         parsed.Warnings.Any(w => w.Contains("Unsupported RRULE FREQ", StringComparison.OrdinalIgnoreCase)).ShouldBeTrue();
     }
 
+    [Theory]
+    [InlineData("DTSTART:20260102T090000Z", "not an all-day event")]
+    [InlineData("DTSTART;VALUE=DATE:2026-01-02", "could not be parsed")]
+    [InlineData("LOCATION:Paris", "missing DTSTART")]
+    public void SCH_U_060_A_refused_event_gives_one_warning(string line, string because)
+    {
+        var parsed = IcsHolidayParser.Parse($"BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:Fair\nRRULE:FREQ=MONTHLY\n{line}\nEND:VEVENT\nEND:VCALENDAR").Value;
+
+        parsed.Holidays.ShouldBeEmpty();
+        var warning = parsed.Warnings.ShouldHaveSingleItem();
+        warning.ShouldContain(because);
+        warning.ShouldContain("Fair");
+    }
+
     [Fact]
     public void SCH_U_014_ICS_export_round_trip()
     {

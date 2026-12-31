@@ -22,7 +22,7 @@ public sealed class TimeTriggerTests
         var calService = new CalendarService(NullLogger<CalendarService>.Instance);
         var stateStore = new InMemoryTriggerStateStore();
         var geoProvider = new DefaultLocationGeoProvider();
-        using var triggerService = new TimeTriggerService(time, calService, stateStore, geoProvider, NullLogger<TimeTriggerService>.Instance);
+        using var triggerService = new TimeTriggerService(time, calService, stateStore, geoProvider, NullLogger<TimeTriggerService>.Instance, new InlineTriggerDispatcher());
 
         int fireCount = 0;
         var targetTime = time.GetUtcNow().AddMinutes(10);
@@ -56,7 +56,7 @@ public sealed class TimeTriggerTests
         var calService = new CalendarService(NullLogger<CalendarService>.Instance);
         var stateStore = new InMemoryTriggerStateStore();
         var geoProvider = new DefaultLocationGeoProvider();
-        using var triggerService = new TimeTriggerService(time, calService, stateStore, geoProvider, NullLogger<TimeTriggerService>.Instance);
+        using var triggerService = new TimeTriggerService(time, calService, stateStore, geoProvider, NullLogger<TimeTriggerService>.Instance, new InlineTriggerDispatcher());
 
         int firedCount = 0;
         using var reg = triggerService.Register("test", "cron-dst", new TriggerSpec.Cron("0 5 * * *", "Europe/Paris"), MissedPolicy.Skip, (fired, ct) =>
@@ -79,7 +79,7 @@ public sealed class TimeTriggerTests
         var calService = new CalendarService(NullLogger<CalendarService>.Instance);
         var stateStore = new InMemoryTriggerStateStore();
         var geoProvider = new DefaultLocationGeoProvider();
-        using var triggerService = new TimeTriggerService(time, calService, stateStore, geoProvider, NullLogger<TimeTriggerService>.Instance);
+        using var triggerService = new TimeTriggerService(time, calService, stateStore, geoProvider, NullLogger<TimeTriggerService>.Instance, new InlineTriggerDispatcher());
 
         Should.Throw<ArgumentException>(() =>
             triggerService.Register("test", "invalid-6-fields", new TriggerSpec.Cron("0 0 12 * * *", "UTC"), MissedPolicy.Skip, (_, _) => ValueTask.CompletedTask));
@@ -112,7 +112,7 @@ public sealed class TimeTriggerTests
 
         var stateStore = new InMemoryTriggerStateStore();
         var geoProvider = new DefaultLocationGeoProvider();
-        using var triggerService = new TimeTriggerService(time, calService, stateStore, geoProvider, NullLogger<TimeTriggerService>.Instance);
+        using var triggerService = new TimeTriggerService(time, calService, stateStore, geoProvider, NullLogger<TimeTriggerService>.Instance, new InlineTriggerDispatcher());
 
         int startsFired = 0;
         int endsFired = 0;
@@ -153,7 +153,7 @@ public sealed class TimeTriggerTests
                 [], [], null, null, 1)).IsSuccess.ShouldBeTrue();
         }
 
-        using var triggers = new TimeTriggerService(time, calendars, new InMemoryTriggerStateStore(), new DefaultLocationGeoProvider(), NullLogger<TimeTriggerService>.Instance);
+        using var triggers = new TimeTriggerService(time, calendars, new InMemoryTriggerStateStore(), new DefaultLocationGeoProvider(), NullLogger<TimeTriggerService>.Instance, new InlineTriggerDispatcher());
         using var site = triggers.Register("test", "site", new TriggerSpec.CalendarEdge("site", EdgeKind.Both), MissedPolicy.Skip, (_, _) => ValueTask.CompletedTask);
         using var own = triggers.Register("test", "own", new TriggerSpec.CalendarEdge("own", EdgeKind.Both), MissedPolicy.Skip, (_, _) => ValueTask.CompletedTask);
         var announced = new List<string>();
@@ -193,7 +193,7 @@ public sealed class TimeTriggerTests
 
         var stateStore = new InMemoryTriggerStateStore();
         var geoProvider = new DefaultLocationGeoProvider();
-        using var triggerService = new TimeTriggerService(time, calService, stateStore, geoProvider, NullLogger<TimeTriggerService>.Instance);
+        using var triggerService = new TimeTriggerService(time, calService, stateStore, geoProvider, NullLogger<TimeTriggerService>.Instance, new InlineTriggerDispatcher());
 
         using var reg = triggerService.Register("test", "cal-start", new TriggerSpec.CalendarEdge("office", EdgeKind.Start), MissedPolicy.Skip, (_, _) => ValueTask.CompletedTask);
 
@@ -228,7 +228,7 @@ public sealed class TimeTriggerTests
         var calService = new CalendarService(NullLogger<CalendarService>.Instance);
         var stateStore = new InMemoryTriggerStateStore();
         var geoProvider = new DefaultLocationGeoProvider();
-        using var triggerService = new TimeTriggerService(time, calService, stateStore, geoProvider, NullLogger<TimeTriggerService>.Instance);
+        using var triggerService = new TimeTriggerService(time, calService, stateStore, geoProvider, NullLogger<TimeTriggerService>.Instance, new InlineTriggerDispatcher());
 
         int firedCount = 0;
         using var reg = triggerService.Register("test", "every-30s", new TriggerSpec.Every(TimeSpan.FromSeconds(30), anchor), MissedPolicy.Skip, (_, _) =>
@@ -281,11 +281,18 @@ public sealed class TimeTriggerTests
         var stateStore = new InMemoryTriggerStateStore();
         var geoProvider = new DefaultLocationGeoProvider(new GeoPoint(69.6492, 18.9553, null));
 
-        using var triggerService = new TimeTriggerService(time, calService, stateStore, geoProvider, logger);
+        using var triggerService = new TimeTriggerService(time, calService, stateStore, geoProvider, logger, new InlineTriggerDispatcher());
 
         using var reg = triggerService.Register("test", "sun-polar", new TriggerSpec.Sun(SunEvent.Sunrise, TimeSpan.Zero, null), MissedPolicy.Skip, (_, _) => ValueTask.CompletedTask);
 
-        logs.WithEventId(2353).ShouldNotBeEmpty();
+        logs.WithEventId(2353).Count().ShouldBe(1, "once for the whole polar day");
+        for (var day = 1; day <= 60; day++)
+        {
+            time.Advance(TimeSpan.FromDays(1));
+        }
+
+        triggerService.NextFire("test", "sun-polar").ShouldNotBeNull();
+        logs.WithEventId(2353).Count().ShouldBe(1);
     }
 
     [Fact]
@@ -299,12 +306,12 @@ public sealed class TimeTriggerTests
 
         var ct = TestContext.Current.CancellationToken;
 
-        await stateStore.SetLastFiredAsync("owner1", "hourly", start.AddHours(-2), ct);
+        await stateStore.SetAsync("owner1", "hourly", new TriggerState(start.AddHours(-2), []), ct);
 
         bool caughtUp = false;
         var tcs = new TaskCompletionSource<bool>();
 
-        using var triggerService = new TimeTriggerService(time, calService, stateStore, geoProvider, NullLogger<TimeTriggerService>.Instance);
+        using var triggerService = new TimeTriggerService(time, calService, stateStore, geoProvider, NullLogger<TimeTriggerService>.Instance, new InlineTriggerDispatcher());
 
         using var reg = triggerService.Register("owner1", "hourly", new TriggerSpec.Cron("30 * * * *", "UTC"), MissedPolicy.FireOnce, (fired, token) =>
         {
@@ -332,10 +339,10 @@ public sealed class TimeTriggerTests
 
         var ct = TestContext.Current.CancellationToken;
 
-        await stateStore.SetLastFiredAsync("owner1", "hourly-skip", start.AddHours(-2), ct);
+        await stateStore.SetAsync("owner1", "hourly-skip", new TriggerState(start.AddHours(-2), []), ct);
 
         int firedCount = 0;
-        using var triggerService = new TimeTriggerService(time, calService, stateStore, geoProvider, NullLogger<TimeTriggerService>.Instance);
+        using var triggerService = new TimeTriggerService(time, calService, stateStore, geoProvider, NullLogger<TimeTriggerService>.Instance, new InlineTriggerDispatcher());
 
         using var reg = triggerService.Register("owner1", "hourly-skip", new TriggerSpec.Cron("30 * * * *", "UTC"), MissedPolicy.Skip, (_, _) =>
         {
@@ -358,7 +365,7 @@ public sealed class TimeTriggerTests
         var callbackFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var stateStore = new SignallingTriggerStateStore(callbackFinished.Task);
         var geoProvider = new DefaultLocationGeoProvider();
-        using var triggerService = new TimeTriggerService(time, calService, stateStore, geoProvider, NullLogger<TimeTriggerService>.Instance);
+        using var triggerService = new TimeTriggerService(time, calService, stateStore, geoProvider, NullLogger<TimeTriggerService>.Instance, new InlineTriggerDispatcher());
 
         var ct = TestContext.Current.CancellationToken;
 
@@ -377,7 +384,7 @@ public sealed class TimeTriggerTests
 
         await inCallback.Task.WaitAsync(ct);
 
-        (await stateStore.GetLastFiredAsync("test", "persist-test", ct)).ShouldBeNull();
+        (await stateStore.GetAsync("test", "persist-test", ct)).ShouldBeNull();
         stateStore.Persisted.IsCompleted.ShouldBeFalse();
 
         releaseCallback.TrySetResult();
@@ -389,11 +396,11 @@ public sealed class TimeTriggerTests
 
         stateStore.CallbackCompletedBeforePersist.ShouldBeTrue();
         persistedAt.ShouldBe(start.AddSeconds(10));
-        (await stateStore.GetLastFiredAsync("test", "persist-test", ct)).ShouldBe(start.AddSeconds(10));
+        (await stateStore.GetAsync("test", "persist-test", ct))!.Fired.ShouldHaveSingleItem().ShouldBe(new FiredRange(start.AddSeconds(10), start.AddSeconds(10)));
     }
 
     /// <summary>
-    /// In-memory state store that signals the first <see cref="SetLastFiredAsync"/> and records whether the callback had
+    /// In-memory state store that signals the first <see cref="SetAsync"/> and records whether the callback had
     /// completed at that moment.
     /// </summary>
     private sealed class SignallingTriggerStateStore(Task callbackFinished) : ITriggerStateStore
@@ -405,14 +412,13 @@ public sealed class TimeTriggerTests
 
         public bool CallbackCompletedBeforePersist { get; private set; }
 
-        public ValueTask<DateTimeOffset?> GetLastFiredAsync(string owner, string key, CancellationToken ct = default) =>
-            _inner.GetLastFiredAsync(owner, key, ct);
+        public ValueTask<TriggerState?> GetAsync(string owner, string key, CancellationToken ct) => _inner.GetAsync(owner, key, ct);
 
-        public async ValueTask SetLastFiredAsync(string owner, string key, DateTimeOffset firedAt, CancellationToken ct = default)
+        public async ValueTask SetAsync(string owner, string key, TriggerState state, CancellationToken ct)
         {
             CallbackCompletedBeforePersist = callbackFinished.IsCompleted;
-            await _inner.SetLastFiredAsync(owner, key, firedAt, ct).ConfigureAwait(false);
-            _persisted.TrySetResult(firedAt);
+            await _inner.SetAsync(owner, key, state, ct).ConfigureAwait(false);
+            _persisted.TrySetResult(state.HandledUpTo);
         }
     }
 
@@ -428,7 +434,7 @@ public sealed class TimeTriggerTests
         var calService = new CalendarService(NullLogger<CalendarService>.Instance);
         var stateStore = new InMemoryTriggerStateStore();
         var geoProvider = new DefaultLocationGeoProvider();
-        using var triggerService = new TimeTriggerService(time, calService, stateStore, geoProvider, logger);
+        using var triggerService = new TimeTriggerService(time, calService, stateStore, geoProvider, logger, new InlineTriggerDispatcher());
 
         int fires = 0;
         using var reg = triggerService.Register("test", "one-shot-jump", new TriggerSpec.At(start.AddMinutes(5)), MissedPolicy.Skip, (_, _) =>
@@ -458,7 +464,7 @@ public sealed class TimeTriggerTests
         var calService = new CalendarService(NullLogger<CalendarService>.Instance);
         var stateStore = new InMemoryTriggerStateStore();
         var geoProvider = new DefaultLocationGeoProvider();
-        using var triggerService = new TimeTriggerService(time, calService, stateStore, geoProvider, NullLogger<TimeTriggerService>.Instance);
+        using var triggerService = new TimeTriggerService(time, calService, stateStore, geoProvider, NullLogger<TimeTriggerService>.Instance, new InlineTriggerDispatcher());
 
         var customDispatcher = new TrackingDispatcher();
         bool customFired = false;
@@ -487,10 +493,11 @@ public sealed class TimeTriggerTests
     {
         public int DispatchedCount { get; private set; }
 
-        public async ValueTask DispatchAsync(Func<CancellationToken, ValueTask> work, CancellationToken ct)
+        public bool TryDispatch(string owner, Func<Task> work)
         {
             DispatchedCount++;
-            await work(ct).ConfigureAwait(false);
+            _ = work();
+            return true;
         }
     }
 }

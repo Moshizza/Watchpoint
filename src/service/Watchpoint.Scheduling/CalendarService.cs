@@ -329,14 +329,18 @@ public sealed class CalendarService : ICalendarService
                     transitions.Add(p.End);
                 }
             }
-        }
 
-        foreach (var t in transitions)
-        {
-            var probe = t.AddMilliseconds(1);
-            if (IsActive(calendarKey, probe) != currentActive)
+            // The next days begin nothing earlier than this: what is before it can be judged now.
+            var nextDay = d == endLocalDate ? DateTimeOffset.MaxValue : zone.AtStartOfDay(d.PlusDays(1)).ToDateTimeOffset();
+            while (transitions.Count > 0 && transitions.Min <= nextDay)
             {
-                return t;
+                var t = transitions.Min;
+                if (IsActive(calendarKey, t.AddMilliseconds(1)) != currentActive)
+                {
+                    return t;
+                }
+
+                transitions.Remove(t);
             }
         }
 
