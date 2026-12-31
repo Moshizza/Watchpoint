@@ -26,18 +26,19 @@ public sealed class FloodSignalTests
         using var source = new Source();
 
         // 20 doors at twice the quota: the bucket is empty after the first batch; then every 50 ms 200 updates, of which 100
-        // pass and 20 wait for 10 ms. The buffer is empty before each batch.
+        // pass and 20 wait for 10 ms. The buffer is empty before each batch. When the clock had to go on for longer, the batch
+        // is larger: at a fixed size the tokens of that time would let a later one pass whole.
         source.Send(source.Options.ConnectionBurst + 200);
         var began = source.Clock.GetTimestamp();
         await source.DrainAsync();
         while (source.Clock.GetElapsedTime(began) <= source.Options.FloodingAfter)
         {
             source.Signals.ShouldBeEmpty();
-            source.Send(200).ShouldBeGreaterThan(0, "the batch was not over the quota");
+            source.Send(source.TwiceTheQuota()).ShouldBeGreaterThan(0, "the batch was not over the quota");
             await source.DrainAsync();
         }
 
-        source.Send(200);
+        source.Send(source.TwiceTheQuota());
         await source.DrainAsync();
         source.Signals.ShouldBe([true]);
         source.Logs.WithEventId(1630).ShouldHaveSingleItem();
@@ -95,7 +96,7 @@ public sealed class FloodSignalTests
         using var source = new Source();
         source.Send(source.Options.ConnectionBurst + 200);
         source.Clock.Advance(source.Options.FloodingAfter + _flush);
-        await source.AdvanceUntilAsync(() => source.Waiting == 0, "the buffer did not drain");
+        await source.AdvanceUntilAsync(() => source.Drained, "the buffer did not drain");
         source.Send(source.Options.ConnectionBurst + 200);
         if (!whileSomethingWaits)
         {
@@ -118,6 +119,7 @@ public sealed class FloodSignalTests
         private readonly List<bool> _signals = [];
         private int _sent;
         private int _routed;
+        private long _lastSent;
 
         public Source()
         {
@@ -150,12 +152,17 @@ public sealed class FloodSignalTests
 
         public bool IsBroken => false;
 
-        public int Waiting => _sent - Coalesced - Volatile.Read(ref _routed);
+        /// <summary>Everything is routed, and the quota has noticed it: before that the next observations wait too, however many tokens there are.</summary>
+        public bool Drained => _sent - Coalesced == Volatile.Read(ref _routed) && !Quota.Draining;
+
+        /// <summary>Twice as many updates as the quota has let through since the last batch.</summary>
+        public int TwiceTheQuota() => (int)(2 * Options.ConnectionRate * Clock.GetElapsedTime(_lastSent).TotalSeconds);
 
         /// <summary>Sends updates of the 20 doors in turn; returns how many did not pass at once.</summary>
         public int Send(int updates)
         {
             var held = 0;
+            _lastSent = Clock.GetTimestamp();
             for (var i = 0; i < updates; i++)
             {
                 _sent++;
@@ -176,7 +183,7 @@ public sealed class FloodSignalTests
         public async Task DrainAsync()
         {
             Clock.Advance(_flush);
-            await AdvanceUntilAsync(() => Waiting == 0, "the buffer did not drain");
+            await AdvanceUntilAsync(() => Drained, "the buffer did not drain");
         }
 
         /// <summary>
