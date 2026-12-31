@@ -14,6 +14,7 @@ namespace Watchpoint.Pipeline.Internal.Nats;
 /// policy) is updated;</item>
 /// <item>a stream that differs in a setting JetStream cannot change (subjects are never changed by this node; storage
 /// type, retention policy, delete and purge protection) stops the start-up with <c>pipeline.stream.incompatible</c>;</item>
+/// <item>a refusal because of the name says nothing about the settings: the stream is read until it can be read, or made when it is gone;</item>
 /// <item>a cluster that cannot yet place a stream on its replicas is waited for (<c>PlacementTimeout</c>), then
 /// start-up stops with <c>pipeline.stream.too_few_peers</c>;</item>
 /// <item>JetStream reserves the maximum size of a stream: when it has less storage, smaller sizes are planned (never below the current size of
@@ -177,27 +178,36 @@ internal sealed class StreamProvisioner(
         var waited = false;
         while (true)
         {
+            string? now;
             try
             {
-                await PlacedAsync(first, token => broker.CreateStreamAsync(turn, token), wait, ct).ConfigureAwait(false);
-                if (!waited)
+                StreamSettings? existing = null;
+                await PlacedAsync(first, async token => existing = await CreateOrFindAsync(turn, token).ConfigureAwait(false), wait, ct).ConfigureAwait(false);
+                now = existing?.Subjects[0];
+                if (existing is null)
                 {
-                    return null;
-                }
+                    if (!waited)
+                    {
+                        return null;
+                    }
 
-                // Several nodes may have waited for the same one that stopped: the deletion of another one can still be on its way, and hit
-                // this stream instead. Who is still there after a moment has the turn.
-                await Task.Delay(_reservationReport, timeProvider, ct).ConfigureAwait(false);
-                if (await HolderAsync(ct).ConfigureAwait(false) == turn.Subjects[0])
-                {
-                    return null;
+                    // Several nodes may have waited for the same one that stopped: the deletion of another one can still be on its way, and hit
+                    // this stream instead. Who is still there after a moment has the turn.
+                    await Task.Delay(_reservationReport, timeProvider, ct).ConfigureAwait(false);
+                    if (await HolderAsync(ct).ConfigureAwait(false) == turn.Subjects[0])
+                    {
+                        return null;
+                    }
                 }
             }
-            catch (Exception ex) when (ex is BrokerRejectedException or BrokerStorageException)
+            catch (BrokerRejectedException ex)
             {
-                // Refused for the storage too: a full server takes not even a stream that reserves nothing, and it says that before it says
-                // that there is one already.
-                var now = await HolderAsync(ct).ConfigureAwait(false);
+                throw new PipelineException(PipelineErrors.StreamIncompatible(first.Name, ex.Message), ex);
+            }
+            catch (BrokerStorageException ex)
+            {
+                // A full server takes not even a stream that reserves nothing, and it says that before it says that there is one already.
+                now = await HolderAsync(ct).ConfigureAwait(false);
                 if (now is null)
                 {
                     var there = await ReadAsync(desired, ct).ConfigureAwait(false);
@@ -206,24 +216,26 @@ internal sealed class StreamProvisioner(
                         return there;
                     }
 
-                    // Nobody plans: what holds the room is left from a node that stopped.
-                    await DeleteAsync(_naming.RoomStream, ct).ConfigureAwait(false);
-
-                    // It is gone just now, or the refusal had nothing to do with it.
+                    // It is gone just now, it cannot be read yet, or the refusal had nothing to do with it.
                     if (++refused >= 3)
                     {
-                        if (ex is BrokerStorageException)
-                        {
-                            var missing = desired.Where(s => !there.ContainsKey(s.Name)).ToList();
-                            throw new PipelineException(PipelineErrors.StreamsNoRoom(missing.Sum(s => Math.Min(s.MaxBytes, options.MinStreamBytes)), missing.Count, ex.Message), ex);
-                        }
-
-                        throw new PipelineException(PipelineErrors.StreamIncompatible(first.Name, ex.Message), ex);
+                        var missing = desired.Where(s => !there.ContainsKey(s.Name)).ToList();
+                        throw new PipelineException(PipelineErrors.StreamsNoRoom(missing.Sum(s => Math.Min(s.MaxBytes, options.MinStreamBytes)), missing.Count, ex.Message), ex);
                     }
 
+                    if (refused > 1)
+                    {
+                        // Still nobody plans: what holds the room is left from a node that stopped.
+                        await DeleteAsync(_naming.RoomStream, ct).ConfigureAwait(false);
+                    }
+
+                    await Task.Delay(_reservationReport, timeProvider, ct).ConfigureAwait(false);
                     continue;
                 }
+            }
 
+            if (now is not null)
+            {
                 waited = true;
                 if (now != holder)
                 {
@@ -256,7 +268,15 @@ internal sealed class StreamProvisioner(
             var room = Temporary(_naming.RoomStream, _naming.RoomSubject, plan.Aggregate(0L, (sum, bytes) => sum > long.MaxValue - bytes ? long.MaxValue : sum + bytes)) with { Replicas = copies };
             try
             {
-                await PlacedAsync(missing[0], token => broker.CreateStreamAsync(room, token), wait, ct).ConfigureAwait(false);
+                await PlacedAsync(missing[0], async token =>
+                {
+                    if (await CreateOrFindAsync(room, token).ConfigureAwait(false) is not null)
+                    {
+                        // Left from a node that stopped: it is this node's turn.
+                        await broker.DeleteStreamAsync(room.Name, token).ConfigureAwait(false);
+                        throw new BrokerUnavailableException("The room of another node was in the way.");
+                    }
+                }, wait, ct).ConfigureAwait(false);
             }
             catch (BrokerStorageException ex)
             {
@@ -279,7 +299,11 @@ internal sealed class StreamProvisioner(
     {
         try
         {
-            await broker.CreateStreamAsync(stream, ct).ConfigureAwait(false);
+            // One that is there was made by a node that did not wait for its turn (one of an older version).
+            if (await CreateOrFindAsync(stream, ct).ConfigureAwait(false) is { } existing && ImmutableDifferences(stream, existing) is { Count: > 0 } differences)
+            {
+                throw new PipelineException(PipelineErrors.StreamIncompatible(stream.Name, string.Join("; ", differences)));
+            }
         }
         catch (BrokerStorageException ex)
         {
@@ -287,11 +311,24 @@ internal sealed class StreamProvisioner(
         }
         catch (BrokerRejectedException ex)
         {
-            // Made by a node that did not wait for its turn (one of an older version).
-            if (await broker.GetStreamAsync(stream.Name, ct).ConfigureAwait(false) is null)
-            {
-                throw new PipelineException(PipelineErrors.StreamIncompatible(stream.Name, ex.Message), ex);
-            }
+            throw new PipelineException(PipelineErrors.StreamIncompatible(stream.Name, ex.Message), ex);
+        }
+    }
+
+    /// <summary>
+    /// Creates a stream, or gives the one that has its name. One that cannot be read yet, or is gone just now, is no answer: like a server that is
+    /// away, <see cref="BrokerRetry"/> asks again.
+    /// </summary>
+    private async ValueTask<StreamSettings?> CreateOrFindAsync(StreamSettings stream, CancellationToken ct)
+    {
+        try
+        {
+            await broker.CreateStreamAsync(stream, ct).ConfigureAwait(false);
+            return null;
+        }
+        catch (BrokerNameInUseException ex)
+        {
+            return await broker.GetStreamAsync(stream.Name, ct).ConfigureAwait(false) ?? throw new BrokerUnavailableException(ex.Message, ex);
         }
     }
 
@@ -341,8 +378,24 @@ internal sealed class StreamProvisioner(
         return there;
     }
 
-    private ValueTask<T> RetryAsync<T>(Func<CancellationToken, ValueTask<T>> operation, CancellationToken ct) =>
-        BrokerRetry.RunAsync(operation, options, timeProvider, logger, ct);
+    /// <summary>The first failure is logged with its reason (1602), and the end of the wait (1687): a start that takes long must not look like one that hangs.</summary>
+    private async ValueTask<T> RetryAsync<T>(Func<CancellationToken, ValueTask<T>> operation, CancellationToken ct)
+    {
+        var started = timeProvider.GetTimestamp();
+        var attempts = 0;
+        var result = await BrokerRetry.RunAsync(token =>
+        {
+            attempts++;
+            return operation(token);
+        }, options, timeProvider, logger, ct).ConfigureAwait(false);
+        if (attempts > 1)
+        {
+            var waited = (long)timeProvider.GetElapsedTime(started).TotalMilliseconds;
+            PipelineLog.SetupGoesOn(logger, waited);
+        }
+
+        return result;
+    }
 
     /// <summary>Runs a creation or an update, and again while the cluster is still forming.</summary>
     private async ValueTask PlacedAsync(StreamSettings stream, Func<CancellationToken, ValueTask> operation, PlacementWait wait, CancellationToken ct)

@@ -20,5 +20,5 @@ export default defineConfig({
   timeout: 5 * 60_000,
   expect: { timeout: 15_000 },
   outputDir: './reports/test-results',
-  reporter: [['list'], ...jsonReport],
+  reporter: [['list'], ['../../e2e/harness/failure-reporter.ts'], ...jsonReport],
 });

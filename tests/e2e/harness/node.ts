@@ -1,9 +1,10 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createWriteStream, type WriteStream } from 'node:fs';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { createDatabase, dropDatabase, infra, resetNats } from './infra.ts';
-import { hostDll, seedsDir, stageDir, uiRootDir, workDir } from './paths.ts';
+import { hostDll, nodesDir, seedsDir, stageDir, uiRootDir } from './paths.ts';
+import { step, writeScenario } from './steps.ts';
 
 /** HST §4 Development values used by every scenario (E-001: the desktop adds `http://localhost:5080`). */
 export const nodeUrl = 'http://localhost:5080';
@@ -65,11 +66,12 @@ let instance = 0;
 export async function startNode(options: StartNodeOptions): Promise<RunningNode> {
   instance += 1;
   const name = `e2e_${process.pid}_${instance}`;
-  const dataDir = join(workDir, 'nodes', name);
+  const dataDir = join(nodesDir, name);
   await rm(dataDir, { recursive: true, force: true });
   await mkdir(join(dataDir, 'integrations'), { recursive: true });
   await cp(join(stageDir, 'dev-keys'), join(dataDir, 'integrations', 'dev-keys'), { recursive: true });
-  await Promise.all([createDatabase(name), resetNats()]);
+  await writeScenario(dataDir);
+  await step('new database and new event log', () => Promise.all([createDatabase(name), resetNats()]));
 
   const settings = merge(
     {
@@ -168,7 +170,7 @@ export class NodeProcess implements RunningNode {
         resolve(code);
       });
     });
-    await this.waitReady(60_000);
+    await step(`start of the node ${basename(this.dataDir)}`, () => this.waitReady(60_000));
   }
 
   private async waitReady(timeoutMs: number): Promise<void> {

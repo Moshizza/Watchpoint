@@ -5,6 +5,8 @@ export const e2eRoot = resolve(import.meta.dirname, '..');
 export const repoRoot = resolve(e2eRoot, '../..');
 /** Git-ignored: staged packages, built UI root, node data folders and logs. */
 export const workDir = join(e2eRoot, '.work');
+/** The data folder of every node, with its `node.log`. */
+export const nodesDir = join(workDir, 'nodes');
 export const stageDir = join(workDir, 'stage');
 /** The pinned nats-server of `deploy/versions.env`, for nodes that run their own event log server (cluster.ts). */
 export const natsDir = join(workDir, 'nats');

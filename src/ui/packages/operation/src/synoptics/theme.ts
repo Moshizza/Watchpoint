@@ -1,11 +1,11 @@
-import { lightTheme } from '@watchpoint/ui';
+import { skinOf, themeOf } from '@watchpoint/ui';
 
 /**
  * The colours of a drawing, read from the page so that the canvas follows the theme. On a white sheet they are those of
- * the light theme: the colours of a theme are chosen, and checked for contrast, on its own ground only.
+ * the light theme of the same skin: the colours of a theme are chosen, and checked for contrast, on its own ground only.
  */
 export function createPalette(element: Element) {
-  const light: Readonly<Record<string, string>> = { ...lightTheme };
+  const light: Readonly<Record<string, string>> = themeOf('light', skinOf(element));
   const variables = { text: '--wp-text', muted: '--wp-text-muted', accent: '--wp-accent', surface: '--wp-surface' };
   let white = false;
   const variable = (name: string) =>

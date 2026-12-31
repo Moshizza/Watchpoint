@@ -238,16 +238,37 @@ export function formatDuration(iso: string, culture: string): string;   // "PT1H
 
 ### 9.1 Tokens
 
-CSS variables (light, dark — default for control rooms — and high-contrast themes):
+The look of the product is a **skin** in a **theme**. The skin (Stone, Ocean, Beacon, Dawn; Dawn is the standard) is one for the site; the
+theme (dark — default for control rooms —, light, high contrast) is each user's choice. Both are CSS variables on the page, so they change
+without a reload.
 
-| Token group | Examples |
+- A skin is **data only**, in `packages/ui/src/skins.json`: colours for dark and light, ground, shadow, blur, corners, font, density and how
+  a state is written in a list (`plain`, `tinted`, `filled`). There is no layout, no component and no condition per skin, and nothing asks
+  which skin is active.
+- The colours of states and priorities (`signals`) are the same in every skin. High contrast has its own colours, the same for all skins,
+  without shadow, blur or see-through areas; it keeps the font, corners and density of the skin.
+- `applyTheme(theme, element?, skin?)` sets the variables, `data-theme` and `data-skin`; without a skin the element keeps the one it has.
+  `themeOf(theme, skin)` gives the variables, for a drawing that needs other ones than its page (SYN §7: a white sheet takes the light theme
+  of the same skin).
+- An app imports `@watchpoint/ui/skins.css`: the fonts, digits of one width, and opaque areas for `prefers-reduced-transparency`.
+
+| Token group | Variables |
 |---|---|
-| Surfaces | `--wp-bg`, `--wp-surface`, `--wp-surface-raised`, `--wp-border` |
+| Surfaces | `--wp-bg`, `--wp-surface`, `--wp-surface-raised`, `--wp-selected`; `--wp-ground` (behind everything, may be a gradient); `--wp-frame` and `--wp-menu` (may be see-through), `--wp-frame-border`, `--wp-blur` (menus and popups only, never over or beside live video) |
+| Lines | `--wp-border` (decoration), `--wp-control` (border of a control) |
 | Text | `--wp-text`, `--wp-text-muted`, `--wp-text-inverse` |
-| Accent | `--wp-accent`, `--wp-accent-fg`: links, primary buttons, focus rings and outlines (text contrast ≥ 4.5:1 on every surface, checked by test) |
-| States | `--wp-state-alarm`, `-fault`, `-warning`, `-normal-active`, `-normal`, `-maintenance`, `-disabled`, `-offline`, `-unknown` (each with `-bg` and `-fg` variants, contrast ≥ 4.5:1 checked by test) |
-| Priority bands (M2) | `--wp-prio-critical`, `-high`, `-medium`, `-low`, `-info` |
-| Spacing, radius, font sizes | Tailwind scale; fonts Noto Sans / Noto Sans Arabic bundled (OFL) |
+| Accent | `--wp-accent`, `--wp-accent-fg`: links, focus rings and outlines; `--wp-primary`, `--wp-primary-fg`: the main button |
+| States | `--wp-state-alarm`, `-fault`, `-warning`, `-normal-active`, `-normal`, `-maintenance`, `-disabled`, `-offline`, `-unknown`: the colour of signs; with `-bg` and `-fg` a tinted area and its text; with `-fill` and `-on` an area in the full colour and what is on it; with `-chip-bg` and `-chip-fg` the state in a list, as the skin writes it |
+| Priority bands | `--wp-prio-critical`, `-high`, `-medium`, `-low`, `-info`, with the same variants |
+| Shape | `--wp-radius-small`, `-control`, `-button`, `-card`, `-chip`; `--wp-shadow`, `--wp-shadow-over`; `--wp-row`, `--wp-gap`; `--wp-font` |
+
+The Tailwind preset maps the usual class names to them (`rounded`, `rounded-lg`, `shadow-lg`, `font-sans`), so they follow the skin.
+
+Contrast, checked by test for every skin and theme on every ground (`bg`, `surface`, `surface-raised`, `selected`, the ground with its glows,
+the see-through frame and menu over the worst of them): text, `-fg` and accent ≥ 4.5:1, signs and borders of controls ≥ 3:1, `-on` on `-fill` ≥ 4.5:1.
+
+Fonts are in the bundle (OFL-1.1): Inter, Noto Sans and Noto Sans Arabic; only those in use are loaded. Beside Inter the Arabic letters are
+drawn at 108 %, which fits its height.
 
 ### 9.2 Components (M1 set)
 
@@ -273,15 +294,10 @@ All components: keyboard accessible, `aria-*` labels from translations, visible 
 
 ## 10. Test utilities (`@watchpoint/testing`)
 
-- `renderWithProviders(ui, { culture, theme, session, apiHandlers, live })` wraps i18n, Query
-  client, theme, auth.
-- MSW handlers generated from the OpenAPI document for success/error responses; helpers
-  `mockProblem(status, code, args)`.
 - `FakeLiveHub`: in-memory implementation of the hub protocol (snapshot/delta/resync/closing)
   injectable into `LiveClient` via a transport option, to test stores and components without a
   server.
-- Fixtures: generated devices/types/locations; pseudo-locale rendering helper
-  `expectNoUntranslatedText(container)`.
+- `expectNoUntranslatedText(container)`: fails on the mark of a missing text.
 
 ## 11. Tests
 

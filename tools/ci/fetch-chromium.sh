@@ -5,6 +5,8 @@
 set -euo pipefail
 platform=$1
 folder=$2
+# A connection or a transfer that stalls (less than 10 kB/s for 20 s) is given up and tried again: curl alone waits for ever.
+stalled=(--connect-timeout 15 --speed-limit 10000 --speed-time 20)
 # shellcheck source=/dev/null
 source <(tr -d '\r' < "$(dirname "$0")/../../deploy/versions.env")
 pin=CHROMIUM_SHA256_$(echo "$platform" | tr '[:lower:]' '[:upper:]')
@@ -12,7 +14,7 @@ file="chrome-headless-shell-$CHROMIUM_VERSION-$platform.zip"
 mkdir -p "$folder"
 cd "$folder"
 if ! { [ -f "$file" ] && echo "${!pin} *$file" | sha256sum --check --status; }; then
-  curl --fail --silent --show-error --location --retry 5 --retry-all-errors --output "$file" \
+  curl --fail --silent --show-error --location --retry 5 --retry-all-errors "${stalled[@]}" --output "$file" \
     "https://storage.googleapis.com/chrome-for-testing-public/$CHROMIUM_VERSION/$platform/chrome-headless-shell-$platform.zip"
   echo "${!pin} *$file" | sha256sum --check
 fi
