@@ -37,17 +37,18 @@ internal sealed record SmbiosInfo(string? Manufacturer, string? Product);
 internal static class VirtualisationDetector
 {
     /// <summary>
-    /// Detects whether the process is running in a Linux container (<paramref name="hasDockerEnv"/> or a container marker in
+    /// Detects whether the process is running in a Linux container (<paramref name="hasContainerFile"/> or a container marker in
     /// <paramref name="cgroupContent"/>) and otherwise the hypervisor, from SMBIOS manufacturer/product.
     /// </summary>
     /// <param name="smbios">The SMBIOS strings, or <see langword="null"/> when unavailable.</param>
     /// <param name="cgroupContent">The content of <c>/proc/1/cgroup</c>, or <see langword="null"/> (not Linux / unreadable).</param>
-    /// <param name="hasDockerEnv">Whether <c>/.dockerenv</c> exists.</param>
+    /// <param name="hasContainerFile">Whether <c>/.dockerenv</c> (Docker) or <c>/run/.containerenv</c> (Podman) exists.</param>
     /// <returns>The detected kind.</returns>
-    public static VirtualisationKind Detect(SmbiosInfo? smbios, string? cgroupContent, bool hasDockerEnv)
+    public static VirtualisationKind Detect(SmbiosInfo? smbios, string? cgroupContent, bool hasContainerFile)
     {
         // First: a container sees the SMBIOS of its host, which may be a virtual machine.
-        if (hasDockerEnv || (cgroupContent is not null && (cgroupContent.Contains("docker", StringComparison.OrdinalIgnoreCase)
+        if (hasContainerFile || (cgroupContent is not null && (cgroupContent.Contains("docker", StringComparison.OrdinalIgnoreCase)
+                                                            || cgroupContent.Contains("libpod", StringComparison.OrdinalIgnoreCase)
                                                             || cgroupContent.Contains("kubepods", StringComparison.OrdinalIgnoreCase)
                                                             || cgroupContent.Contains("containerd", StringComparison.OrdinalIgnoreCase))))
         {

@@ -53,7 +53,7 @@ internal sealed class WindowsFootprintCollector(IWindowsHardwareInfo hardware) :
     public Result<Footprint> Collect()
     {
         var smbios = hardware.Smbios();
-        var virtualisation = VirtualisationDetector.Detect(smbios, cgroupContent: null, hasDockerEnv: false);
+        var virtualisation = VirtualisationDetector.Detect(smbios, cgroupContent: null, hasContainerFile: false);
 
         var board = hardware.ComputerSystemProductUuid();
         if (!FootprintComponent.TryNormalize(board, out _))

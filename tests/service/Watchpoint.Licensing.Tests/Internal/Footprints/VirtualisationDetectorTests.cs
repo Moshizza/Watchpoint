@@ -45,19 +45,25 @@ public class VirtualisationDetectorTests
     [Fact]
     public void LIC_U_018_Container_detected_from_dockerenv_marker()
     {
-        VirtualisationDetector.Detect(null, null, hasDockerEnv: true).ShouldBe(VirtualisationKind.Container);
+        VirtualisationDetector.Detect(null, null, hasContainerFile: true).ShouldBe(VirtualisationKind.Container);
     }
 
     [Fact]
     public void LIC_U_018_Container_detected_from_cgroup_content()
     {
-        VirtualisationDetector.Detect(null, "12:pids:/docker/abcdef1234567890", hasDockerEnv: false).ShouldBe(VirtualisationKind.Container);
+        VirtualisationDetector.Detect(null, "12:pids:/docker/abcdef1234567890", hasContainerFile: false).ShouldBe(VirtualisationKind.Container);
     }
 
     [Fact]
     public void LIC_U_018_Kubernetes_cgroup_detected_as_container()
     {
-        VirtualisationDetector.Detect(null, "1:name=systemd:/kubepods/besteffort/pod123", hasDockerEnv: false).ShouldBe(VirtualisationKind.Container);
+        VirtualisationDetector.Detect(null, "1:name=systemd:/kubepods/besteffort/pod123", hasContainerFile: false).ShouldBe(VirtualisationKind.Container);
+    }
+
+    [Fact]
+    public void LIC_U_159_Podman_is_recognised_by_its_cgroup()
+    {
+        VirtualisationDetector.Detect(null, "0::/machine.slice/libpod-0123456789abcdef.scope", hasContainerFile: false).ShouldBe(VirtualisationKind.Container);
     }
 
     [Theory]
@@ -67,7 +73,7 @@ public class VirtualisationDetectorTests
     public void LIC_U_157_A_container_on_a_virtual_machine_is_a_container(string manufacturer, string product)
     {
         // A container sees the SMBIOS of its host.
-        VirtualisationDetector.Detect(new SmbiosInfo(manufacturer, product), null, hasDockerEnv: true).ShouldBe(VirtualisationKind.Container);
-        VirtualisationDetector.Detect(new SmbiosInfo(manufacturer, product), "0::/kubepods/besteffort/pod123", hasDockerEnv: false).ShouldBe(VirtualisationKind.Container);
+        VirtualisationDetector.Detect(new SmbiosInfo(manufacturer, product), null, hasContainerFile: true).ShouldBe(VirtualisationKind.Container);
+        VirtualisationDetector.Detect(new SmbiosInfo(manufacturer, product), "0::/kubepods/besteffort/pod123", hasContainerFile: false).ShouldBe(VirtualisationKind.Container);
     }
 }

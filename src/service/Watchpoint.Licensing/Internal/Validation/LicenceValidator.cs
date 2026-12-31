@@ -257,7 +257,6 @@ internal sealed class LicenceValidator : IDisposable
             CachedQuotas = null;
             CachedFeatures = new HashSet<string>(StringComparer.Ordinal);
         }
-
         else
         {
             // Not being readable repairs nothing: what was found before goes on, with its own time.

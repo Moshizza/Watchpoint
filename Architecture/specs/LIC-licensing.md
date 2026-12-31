@@ -104,7 +104,7 @@ the node or appear in logs.
 | `nic` | MAC of the **primary NIC**: physical (not virtual/VPN/loopback/Hyper-V/Docker), Ethernet or Wi-Fi, lowest numeric MAC among those | same rule with `/sys/class/net/*/device` present | |
 
 Context (not matched): OS name/version, Watchpoint version, node role, virtualisation kind
-(`none`, `hyperv`, `vmware`, `kvm`, `xen`, `virtualbox`, `container`; from `/proc/1/cgroup`/`/.dockerenv` first, because a
+(`none`, `hyperv`, `vmware`, `kvm`, `xen`, `virtualbox`, `container`; from `/proc/1/cgroup` and `/.dockerenv` (Docker) or `/run/.containerenv` (Podman) first, because a
 container sees the SMBIOS of its host, then from SMBIOS manufacturer/product).
 
 ### 5.2 Matching
