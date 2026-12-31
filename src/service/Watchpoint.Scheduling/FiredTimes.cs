@@ -41,9 +41,9 @@ internal sealed class FiredTimes(IReadOnlyList<FiredRange> ranges)
     /// <summary>Adds a planned time.</summary>
     /// <param name="planned">The time.</param>
     /// <param name="next">The planned time after another one.</param>
-    /// <param name="now">The time now.</param>
+    /// <param name="handledUpTo">Up to when all is handled.</param>
     /// <returns>The times with it.</returns>
-    public FiredTimes With(DateTimeOffset planned, Func<DateTimeOffset, DateTimeOffset?> next, DateTimeOffset now)
+    public FiredTimes With(DateTimeOffset planned, Func<DateTimeOffset, DateTimeOffset?> next, DateTimeOffset handledUpTo)
     {
         if (Around(planned) is not null)
         {
@@ -61,14 +61,14 @@ internal sealed class FiredTimes(IReadOnlyList<FiredRange> ranges)
             to = after.From;
         }
 
-        return With([new FiredRange(from, to)], now);
+        return With([new FiredRange(from, to)], handledUpTo);
     }
 
     /// <summary>Adds what another one knows.</summary>
     /// <param name="others">Its ranges.</param>
-    /// <param name="now">The time now: no two ranges become one over a time still to come.</param>
+    /// <param name="handledUpTo">Up to when all is handled: no two ranges become one over a time still to come, or one that failed and is still open.</param>
     /// <returns>All of them.</returns>
-    public FiredTimes With(IReadOnlyList<FiredRange> others, DateTimeOffset now)
+    public FiredTimes With(IReadOnlyList<FiredRange> others, DateTimeOffset handledUpTo)
     {
         List<FiredRange> all = [];
         foreach (var range in Ranges.Concat(others).OrderBy(r => r.From))
@@ -83,7 +83,7 @@ internal sealed class FiredTimes(IReadOnlyList<FiredRange> ranges)
             }
         }
 
-        while (all.Count > MostRanges && all[1].From <= now)
+        while (all.Count > MostRanges && all[1].From <= handledUpTo)
         {
             all[1] = new FiredRange(all[0].From, all[1].To);
             all.RemoveAt(0);

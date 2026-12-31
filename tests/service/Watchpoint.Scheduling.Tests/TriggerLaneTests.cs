@@ -20,6 +20,8 @@ public sealed class TriggerLaneTests
     private readonly FakeTimeProvider _time = TestTime.CreateProvider(_start);
     private readonly InMemoryTriggerStateStore _store = new();
 
+    private static readonly TriggerSpec _fives = new TriggerSpec.Cron("*/5 * * * *", "UTC");
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -76,14 +78,21 @@ public sealed class TriggerLaneTests
         open[0].SetResult();
         ran.ShouldBe(["01", "02"]);
 
-        // It never ends, whatever its token says: after ten minutes it counts as failed, is tried again a minute later, and the next follow.
+        // It never ends, whatever its token says: after ten minutes it counts as failed, and the next one follows. It is tried again behind those that wait.
         Minutes(3);
         ran.ShouldBe(["01", "02", "other"], "the other trigger does not wait");
         await PassUntilAsync(() => open.Count == 3);
-        ran.Where(r => r != "other").ShouldBe(["01", "02", "02"]);
-        open[2].SetResult();
-        await PassUntilAsync(() => open.Count == 4);
-        ran[^1].ShouldBe("03");
+        ran.Where(r => r != "other").ShouldBe(["01", "02", "03"]);
+        Minutes(1);
+        for (var next = 2; ran[^1] != "02"; next++)
+        {
+            var count = open.Count;
+            open[next].SetResult();
+            await PassUntilAsync(() => open.Count > count);
+        }
+
+        List<string> order = [.. ran.Where(r => r != "other").Skip(1)];
+        order.ShouldBe(["02", .. Enumerable.Range(3, order.Count - 2).Select(m => m.ToString("00", CultureInfo.InvariantCulture)), "02"]);
     }
 
     [Theory]
@@ -214,9 +223,9 @@ public sealed class TriggerLaneTests
         using var factory = LoggerFactory.Create(b => b.AddProvider(logs));
         using var node = new TimeTriggerService(_time, new CalendarService(NullLogger<CalendarService>.Instance), _store, new DefaultLocationGeoProvider(),
             factory.CreateLogger<TimeTriggerService>(), new InlineTriggerDispatcher());
-        var ends = new Dictionary<string, TaskCompletionSource> { ["last"] = new(), ["once"] = new() };
+        var ends = new Dictionary<string, TaskCompletionSource> { ["last"] = new(), ["skip"] = new(), ["once"] = new() };
         List<TriggerFired> ran = [];
-        foreach (var (key, missed) in new[] { ("last", MissedPolicy.FireLast), ("once", MissedPolicy.FireOnce) })
+        foreach (var (key, missed) in new[] { ("last", MissedPolicy.FireLast), ("skip", MissedPolicy.Skip), ("once", MissedPolicy.FireOnce) })
         {
             node.Register("owner", key, new TriggerSpec.Cron("* * * * *", "UTC"), missed, async (fired, _) =>
             {
@@ -231,13 +240,148 @@ public sealed class TriggerLaneTests
             node.ProcessDue(_start.AddMinutes(minute));
         }
 
-        ran.Count.ShouldBe(2);
+        ran.Count.ShouldBe(3);
         logs.WithEventId(2361).Count().ShouldBe(49);
         ends["last"].SetResult();
+        ends["skip"].SetResult();
+        ran.Count(f => f.Key == "skip").ShouldBe(101);
         ends["once"].SetResult();
-        ran.Count(f => f.Key == "once").ShouldBe(101);
+        ran.Count(f => f.Key == "once").ShouldBe(150, "none of these may be missed");
         var last = ran.Last(f => f.Key == "last");
         (last.ScheduledAt, last.LeftOut, last.LeftOutSince).ShouldBe((_start.AddMinutes(150), 49, _start.AddMinutes(101)));
+    }
+
+    [Theory]
+    [InlineData(MissedPolicy.FireOnce)]
+    [InlineData(MissedPolicy.FireLast)]
+    public async Task SCH_U_071_A_time_that_always_fails_keeps_no_later_one_from_running(MissedPolicy missed)
+    {
+        using var node = Node(new InlineTriggerDispatcher());
+        var (first, tries) = (_start.AddMinutes(5), 0);
+        List<TriggerFired> ran = [];
+        node.Register("owner", "key", _fives, missed, (fired, _) =>
+        {
+            if (fired.ScheduledAt == first)
+            {
+                tries++;
+                throw new InvalidOperationException("always");
+            }
+
+            ran.Add(fired);
+            return ValueTask.CompletedTask;
+        });
+
+        Minutes(5);
+        tries.ShouldBe(1);
+        await PassUntilAsync(() => tries == 2);
+        await PassUntilAsync(() => ran.Count == 3);
+
+        ran.Select(f => f.ScheduledAt).ShouldBe([first.AddMinutes(5), first.AddMinutes(10), first.AddMinutes(15)]);
+        ran.ShouldAllBe(f => f.FiredAt == f.ScheduledAt, "none waited");
+        var state = (await _store.GetAsync("owner", "key", Ct)).ShouldNotBeNull();
+        if (missed == MissedPolicy.FireOnce)
+        {
+            ran.ShouldAllBe(f => f.LeftOut == 0);
+            state.HandledUpTo.ShouldBeLessThan(first, "it is still open");
+            var before = tries;
+            await PassUntilAsync(() => tries > before);
+            return;
+        }
+
+        (ran[0].LeftOut, ran[0].LeftOutSince, ran[1].LeftOut).ShouldBe((1, first, 0), "the next one took it over");
+        state.HandledUpTo.ShouldBe(first.AddMinutes(15));
+        var ended = tries;
+        Minutes(4);
+        tries.ShouldBe(ended, "so it is not tried again");
+    }
+
+    [Fact]
+    public async Task SCH_U_072_A_restart_fires_again_each_time_that_is_still_open_and_no_other()
+    {
+        // Every second one fails: more gaps than ranges are kept.
+        var broken = true;
+        List<TriggerFired> ran = [];
+        ValueTask Callback(TriggerFired fired, CancellationToken ct)
+        {
+            if (broken && fired.ScheduledAt.Minute % 10 == 5)
+            {
+                throw new InvalidOperationException("broken");
+            }
+
+            ran.Add(fired);
+            return ValueTask.CompletedTask;
+        }
+
+        var node = Node(new InlineTriggerDispatcher());
+        node.Register("owner", "key", _fives, MissedPolicy.FireOnce, Callback);
+        Minutes(400);
+        await Eventually.UntilAsync(() => ran.Count == 40, because: "the others run", ct: Ct);
+        node.Dispose();
+        ran.Clear();
+        broken = false;
+        Minutes(12);
+
+        using var next = Node(new InlineTriggerDispatcher());
+        next.Register("owner", "key", _fives, MissedPolicy.FireOnce, Callback);
+        await Eventually.UntilAsync(() => ran.Count >= 41, because: "all are asked for", ct: Ct);
+        ran.Take(40).Select(f => (f.ScheduledAt, f.CatchUp)).ShouldBe([.. Enumerable.Range(0, 40).Select(i => (_start.AddMinutes((10 * i) + 5), false))], "as if it had not failed");
+        (ran[40].ScheduledAt, ran[40].CatchUp, ran.Count).ShouldBe((_start.AddMinutes(405), true, 41), "one for all that no node fired");
+        (await _store.GetAsync("owner", "key", Ct))!.HandledUpTo.ShouldBe(_time.GetUtcNow());
+    }
+
+    [Fact]
+    public async Task SCH_U_073_A_database_that_is_away_for_two_hours_costs_nothing()
+    {
+        var store = new AwayStore(_store);
+        using var node = new TimeTriggerService(_time, new CalendarService(NullLogger<CalendarService>.Instance), store,
+            new DefaultLocationGeoProvider(), NullLogger<TimeTriggerService>.Instance, new InlineTriggerDispatcher());
+        List<DateTimeOffset> ran = [];
+        node.Register("owner", "key", _fives, MissedPolicy.FireOnce, (fired, _) =>
+        {
+            store.Check();
+            ran.Add(fired.ScheduledAt);
+            return ValueTask.CompletedTask;
+        });
+        Minutes(5);
+        store.Away = true;
+        Minutes(120);
+        ran.Count.ShouldBe(1);
+
+        store.Away = false;
+        await PassUntilAsync(() => ran.Count >= 25);
+        ran.Order().Take(25).ShouldBe([.. Enumerable.Range(1, 25).Select(i => _start.AddMinutes(5 * i))]);
+        ran.ShouldBeUnique();
+    }
+
+    [Fact]
+    public async Task SCH_U_074_One_call_for_all_that_were_missed_stays_one_after_another_restart()
+    {
+        await _store.SetAsync("owner", "key", new TriggerState(_start, [], ""), Ct);
+        _time.Advance(TimeSpan.FromMinutes(62));
+        List<TriggerFired> ran = [];
+        var broken = true;
+        ValueTask Callback(TriggerFired fired, CancellationToken ct)
+        {
+            if (broken && fired.CatchUp)
+            {
+                throw new InvalidOperationException("broken");
+            }
+
+            ran.Add(fired);
+            return ValueTask.CompletedTask;
+        }
+
+        var node = Node(new InlineTriggerDispatcher());
+        node.Register("owner", "key", _fives, MissedPolicy.FireOnce, Callback);
+        Minutes(4);
+        ran.ShouldHaveSingleItem().ScheduledAt.ShouldBe(_start.AddMinutes(65));
+        node.Dispose();
+        ran.Clear();
+        broken = false;
+
+        using var next = Node(new InlineTriggerDispatcher());
+        next.Register("owner", "key", _fives, MissedPolicy.FireOnce, Callback);
+        ran.ShouldHaveSingleItem().ScheduledAt.ShouldBe(_start.AddMinutes(60), "the last of them, not all twelve");
     }
 
     private TimeTriggerService Node(ITriggerDispatcher dispatcher) => new(_time, new CalendarService(NullLogger<CalendarService>.Instance), _store,
@@ -306,5 +450,30 @@ public sealed class TriggerLaneTests
         }
 
         public ValueTask SetAsync(string owner, string key, TriggerState state, CancellationToken ct) => inner.SetAsync(owner, key, state, ct);
+    }
+
+    private sealed class AwayStore(ITriggerStateStore inner) : ITriggerStateStore
+    {
+        public bool Away { get; set; }
+
+        public void Check()
+        {
+            if (Away)
+            {
+                throw new InvalidOperationException("The database does not answer.");
+            }
+        }
+
+        public ValueTask<TriggerState?> GetAsync(string owner, string key, CancellationToken ct)
+        {
+            Check();
+            return inner.GetAsync(owner, key, ct);
+        }
+
+        public ValueTask SetAsync(string owner, string key, TriggerState state, CancellationToken ct)
+        {
+            Check();
+            return inner.SetAsync(owner, key, state, ct);
+        }
     }
 }

@@ -55,10 +55,10 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
     /// <summary>How long a callback may take; then its token is cancelled, and it counts as failed.</summary>
     public static readonly TimeSpan CallbackLimit = TimeSpan.FromMinutes(10);
 
-    // So many wait for the callback before them; it is a fault when there are more.
+    // So many wait for the callback before them; it is a fault when there are more. Of a FireOnce trigger none may get lost while the database is away for hours.
     private const int MostWaiting = 100;
 
-    // So many missed occurrences are counted; of a longer time only the last day is gone through.
+    // So many missed occurrences are counted; of a longer time only the last day is gone through. So many of a FireOnce trigger wait at most.
     private const int CountedInFull = 10_000;
 
     // Timers take at most about 49 days: a longer wait goes in steps.
@@ -227,6 +227,8 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
                 entry.Loaded = false;
                 entry.IsDone = false;
                 entry.Lane.Fired = entry.Lane.Handled;
+                entry.Lane.Open.Clear();
+                entry.Lane.Retrying.Clear();
             }
 
             RebuildHeapLocked(now);
@@ -291,7 +293,7 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
     /// </summary>
     public DateTimeOffset? ProcessDue(DateTimeOffset now)
     {
-        List<(TriggerEntry Entry, Occurrence Occurrence)> due = [];
+        List<Item> due = [];
 
         lock (_gate)
         {
@@ -324,17 +326,17 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
                 // The machine may have stood still over several of them.
                 var occurrence = entry is { Missed: MissedPolicy.FireLast, Spec: not TriggerSpec.At }
                     ? LastUpTo(entry, new Occurrence(fireTime), now) : new Occurrence(fireTime);
+                due.Add(new Item(entry, FiredOf(entry, occurrence, now, catchUp: false), OpenFrom(entry, occurrence, now), _lost));
                 MarkFired(entry, occurrence.At);
-                due.Add((entry, occurrence));
                 ComputeNext(entry, now);
             }
 
             RescheduleTimerLocked();
         }
 
-        foreach (var (entry, occurrence) in due)
+        foreach (var item in due)
         {
-            Fire(entry, occurrence, now, catchUp: false);
+            Fire(item);
         }
 
         lock (_gate)
@@ -359,7 +361,7 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
 
             var stored = await _stateStore.GetAsync(entry.Owner, entry.Key, CancellationToken.None).ConfigureAwait(false);
             DateTimeOffset now;
-            Occurrence? missed;
+            List<Item> missed;
             lock (_gate)
             {
                 now = _clock.GetUtcNow();
@@ -369,24 +371,28 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
                 }
 
                 entry.Loaded = true;
-                entry.Lane.Handled = entry.Lane.Handled.With(stored?.FiredFor(entry.Lane.Definition).Ranges ?? [], now);
-                entry.Lane.Fired = entry.Lane.Fired.With(entry.Lane.Handled.Ranges, now);
-                missed = MissedLocked(entry, stored?.HandledUpTo ?? entry.RegisteredAt, now);
-                if (missed is { } late)
+                var handled = stored?.HandledUpTo ?? entry.RegisteredAt;
+                entry.Lane.Handled = entry.Lane.Handled.With(stored?.FiredFor(entry.Lane.Definition).Ranges ?? [], handled < now ? handled : now);
+                entry.Lane.Fired = entry.Lane.Fired.With(entry.Lane.Handled.Ranges, handled < now ? handled : now);
+                missed = MissedLocked(entry, stored, handled, now);
+
+                // Only now: with each one that is marked, old ranges can become one, over others that are open.
+                foreach (var item in missed)
                 {
-                    MarkFired(entry, late.At);
+                    MarkFired(entry, item.Fired.ScheduledAt);
                 }
 
                 ComputeNext(entry, now);
                 RescheduleTimerLocked();
             }
 
-            if (missed is { } occurrence)
+            foreach (var item in missed)
             {
-                SchedulingLog.CatchUpFired(_logger, entry.Owner, entry.Key, occurrence.At);
-                Fire(entry, occurrence, now, catchUp: true);
+                SchedulingLog.CatchUpFired(_logger, entry.Owner, entry.Key, item.Fired.ScheduledAt);
+                Fire(item);
             }
-            else if (stored is null && entry.Spec is not TriggerSpec.At)
+
+            if (missed.Count == 0 && stored is null && entry.Spec is not TriggerSpec.At)
             {
                 // New: what comes from now on counts, also when the node is down before the first occurrence.
                 await StoreAsync(entry, now, null).ConfigureAwait(false);
@@ -400,18 +406,23 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
         }
     }
 
-    private Occurrence? MissedLocked(TriggerEntry entry, DateTimeOffset handled, DateTimeOffset now)
+    /// <summary>What did not fire up to now, or fired and did not succeed.</summary>
+    private List<Item> MissedLocked(TriggerEntry entry, TriggerState? stored, DateTimeOffset handled, DateTimeOffset now)
     {
+        List<Item> missed = [];
         if (entry.Spec is TriggerSpec.At at)
         {
             entry.IsDone = entry.Lane.Fired.Around(at.Utc) is not null;
-            if (entry.IsDone || at.Utc > now)
+            if (!entry.IsDone && at.Utc <= now)
             {
-                return null;
+                entry.IsDone = true;
+                if (entry.Missed != MissedPolicy.Skip || now - at.Utc <= SkipGrace)
+                {
+                    Add(new Occurrence(at.Utc), catchUp: true);
+                }
             }
 
-            entry.IsDone = true;
-            return entry.Missed != MissedPolicy.Skip || now - at.Utc <= SkipGrace ? new Occurrence(at.Utc) : null;
+            return missed;
         }
 
         // A time ahead of the clock was written while the clock was wrong.
@@ -421,13 +432,39 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
             from = now - SkipGrace;
         }
 
-        if (NextUnfired(entry, from) is not { } occurrence || occurrence > now)
+        // Later ones succeeded: these had failed and were still open. Each counts for itself, as it did before.
+        if (entry.Missed == MissedPolicy.FireOnce && stored?.Definition == entry.Lane.Definition
+            && stored.Fired.LastOrDefault(f => f.From <= now) is { } last)
         {
-            return null;
+            while (missed.Count < CountedInFull && NextUnfired(entry, from) is { } open && open < last.To && open <= now)
+            {
+                Add(new Occurrence(open), catchUp: false);
+                from = open;
+            }
+
+            from = last.To > now ? now : last.To > from ? last.To : from;
         }
 
-        return entry.Missed == MissedPolicy.FireLast ? LastUpTo(entry, new Occurrence(occurrence), now) : new Occurrence(occurrence);
+        if (NextUnfired(entry, from) is { } occurrence && occurrence <= now)
+        {
+            Add(entry.Missed == MissedPolicy.FireLast ? LastUpTo(entry, new Occurrence(occurrence), now) : new Occurrence(occurrence), catchUp: true);
+        }
+
+        return missed;
+
+        void Add(Occurrence planned, bool catchUp) =>
+            missed.Add(new Item(entry, FiredOf(entry, planned, now, catchUp), catchUp ? OpenFrom(entry, planned, now) : planned.At, _lost));
     }
+
+    private static TriggerFired FiredOf(TriggerEntry entry, Occurrence occurrence, DateTimeOffset now, bool catchUp) =>
+        new(entry.Owner, entry.Key, occurrence.At, now, catchUp, occurrence.LeftOut, occurrence.Since);
+
+    /// <summary>
+    /// From when on an occurrence is open until its callback succeeds. One call of a <see cref="MissedPolicy.FireOnce"/> trigger stands for all up to now:
+    /// if it is lost after later ones succeeded, the last of them is asked for, not each.
+    /// </summary>
+    private DateTimeOffset OpenFrom(TriggerEntry entry, Occurrence occurrence, DateTimeOffset now) =>
+        entry.Missed == MissedPolicy.FireOnce ? LastUpTo(entry, occurrence, now).At : occurrence.Since ?? occurrence.At;
 
     /// <summary>The last occurrence up to a time, and how many there are before it.</summary>
     private Occurrence LastUpTo(TriggerEntry entry, Occurrence first, DateTimeOffset now)
@@ -483,44 +520,76 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
     }
 
     /// <summary>Puts an occurrence into the lane of its trigger, which runs them one after the other.</summary>
-    private void Fire(TriggerEntry entry, Occurrence occurrence, DateTimeOffset firedAt, bool catchUp)
+    private void Fire(Item item)
     {
-        SchedulingMetrics.TriggerLateness.Record(Math.Max(0, (firedAt - occurrence.At).TotalMilliseconds));
-        var fired = new TriggerFired(entry.Owner, entry.Key, occurrence.At, firedAt, catchUp, occurrence.LeftOut, occurrence.Since);
+        var (entry, fired) = (item.Entry, item.Fired);
+        SchedulingMetrics.TriggerLateness.Record(Math.Max(0, (fired.FiredAt - fired.ScheduledAt).TotalMilliseconds));
         lock (_gate)
         {
             var lane = entry.Lane;
-            if (lane.Waiting.Count >= MostWaiting && entry.Missed == MissedPolicy.FireLast)
+            if (entry.Missed == MissedPolicy.FireLast)
             {
-                var before = lane.Waiting.Last!.Value.Fired;
-                fired = fired with { LeftOut = before.LeftOut + fired.LeftOut + 1, LeftOutSince = before.LeftOutSince ?? before.ScheduledAt };
-                lane.Waiting.RemoveLast();
+                // The last one counts: it takes over those that failed, and what is too much.
+                foreach (var failed in lane.Retrying)
+                {
+                    MergeLocked(failed, item);
+                }
+
+                lane.Retrying.Clear();
+                if (lane.Waiting.Count >= MostWaiting)
+                {
+                    MergeLocked(lane.Waiting.Last!.Value, item);
+                    lane.Waiting.RemoveLast();
+                }
             }
-            else if (lane.Waiting.Count >= MostWaiting)
+            else if (lane.Waiting.Count >= (entry.Missed == MissedPolicy.FireOnce ? CountedInFull : MostWaiting))
             {
-                SchedulingLog.TriggerLeftOut(_logger, entry.Owner, entry.Key, occurrence.At);
+                SchedulingLog.TriggerLeftOut(_logger, entry.Owner, entry.Key, fired.ScheduledAt);
                 return;
             }
 
-            lane.Waiting.AddLast((entry, fired, _lost));
-            if (lane.Runs)
+            lane.Open.Add(item);
+            if (!EnqueueLocked(lane, item))
             {
                 return;
             }
-
-            lane.Runs = true;
         }
 
         _ = RunLaneAsync(entry.Lane);
+    }
+
+    /// <summary>Puts an occurrence behind those that wait.</summary>
+    /// <returns>Whether the lane has to be started.</returns>
+    private static bool EnqueueLocked(Lane lane, Item item)
+    {
+        lane.Waiting.AddLast(item);
+        if (lane.Runs)
+        {
+            return false;
+        }
+
+        lane.Runs = true;
+        return true;
+    }
+
+    /// <summary>An occurrence of a <see cref="MissedPolicy.FireLast"/> trigger goes into a later one, which says so.</summary>
+    private static void MergeLocked(Item earlier, Item later)
+    {
+        var since = earlier.Fired.LeftOutSince ?? earlier.Fired.ScheduledAt;
+        later.Fired = later.Fired with
+        {
+            LeftOut = later.Fired.LeftOut + earlier.Fired.LeftOut + 1,
+            LeftOutSince = later.Fired.LeftOutSince < since ? later.Fired.LeftOutSince : since,
+        };
+        later.OpenFrom = later.OpenFrom < earlier.OpenFrom ? later.OpenFrom : earlier.OpenFrom;
+        earlier.Entry.Lane.Open.Remove(earlier);
     }
 
     private async Task RunLaneAsync(Lane lane)
     {
         while (true)
         {
-            TriggerEntry entry;
-            TriggerFired fired;
-            CancellationToken lost;
+            Item item;
             var over = new TaskCompletionSource();
             lock (_gate)
             {
@@ -531,13 +600,18 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
                     return;
                 }
 
-                (entry, fired, lost) = first.Value;
+                item = first.Value;
                 lane.Waiting.RemoveFirst();
-                lane.Running = fired.ScheduledAt;
+                if (item.Failed && GiveToNextLocked(lane, item))
+                {
+                    continue;
+                }
+
+                lane.Running = item.Fired.ScheduledAt;
                 _running.Add(over.Task);
             }
 
-            await RunAsync(entry, fired, lost).ConfigureAwait(false);
+            await RunAsync(item).ConfigureAwait(false);
             lock (_gate)
             {
                 lane.Running = null;
@@ -548,10 +622,53 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
         }
     }
 
-    /// <summary>A lane nobody is registered for is needed as long as a callback runs in it.</summary>
+    /// <summary>Whether a later one waits that takes over one that failed.</summary>
+    private static bool GiveToNextLocked(Lane lane, Item failed)
+    {
+        if (failed.Entry.Missed != MissedPolicy.FireLast || lane.Waiting.First is not { } next)
+        {
+            return false;
+        }
+
+        MergeLocked(failed, next.Value);
+        return true;
+    }
+
+    /// <summary>One that failed is tried again a minute later, behind those that wait then: it never keeps them from running.</summary>
+    private async Task RetryAsync(Lane lane, Item item)
+    {
+        try
+        {
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(item.Lost, _closed.Token);
+            await Task.Delay(RetryDelay, _clock, stop.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // It stays open: the next node or the next start fires it.
+            lock (_gate)
+            {
+                lane.Retrying.Remove(item);
+                ForgetLocked(lane);
+            }
+
+            return;
+        }
+
+        lock (_gate)
+        {
+            if (!lane.Retrying.Remove(item) || !EnqueueLocked(lane, item))
+            {
+                return;
+            }
+        }
+
+        await RunLaneAsync(lane).ConfigureAwait(false);
+    }
+
+    /// <summary>A lane nobody is registered for is needed as long as a callback runs in it, or is tried again.</summary>
     private void ForgetLocked(Lane lane)
     {
-        if (!lane.Runs && !_registrations.ContainsKey(lane.Key) && _lanes.TryGetValue(lane.Key, out var kept) && ReferenceEquals(kept, lane))
+        if (!lane.Runs && lane.Retrying.Count == 0 && !_registrations.ContainsKey(lane.Key) && _lanes.TryGetValue(lane.Key, out var kept) && ReferenceEquals(kept, lane))
         {
             _lanes.Remove(lane.Key);
         }
@@ -561,11 +678,17 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
     /// Runs the callback and stores that the occurrence is handled, only then: a node that stops or loses the lease before leaves it to
     /// the next one, which fires it again with the same <see cref="TriggerFired.ScheduledAt"/>.
     /// </summary>
-    private async Task RunAsync(TriggerEntry entry, TriggerFired fired, CancellationToken lost)
+    private async Task RunAsync(Item item)
     {
+        var (entry, fired, lost) = (item.Entry, item.Fired, item.Lost);
         if (entry.Missed == MissedPolicy.Skip && _clock.GetUtcNow() - fired.FiredAt > SkipGrace)
         {
             SchedulingLog.TriggerLeftOut(_logger, entry.Owner, entry.Key, fired.ScheduledAt);
+            lock (_gate)
+            {
+                entry.Lane.Open.Remove(item);
+            }
+
             return;
         }
 
@@ -577,11 +700,17 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
                 // Registered again meanwhile: the new callback counts. Taken back, or the node stops: nothing begins.
                 if (entry.IsCancelled && _registrations.TryGetValue((entry.Owner, entry.Key), out var current) && ReferenceEquals(current.Lane, entry.Lane))
                 {
-                    entry = current;
+                    item.Entry = entry = current;
                 }
 
-                if (entry.IsCancelled || _disposed || _closed.IsCancellationRequested || lost.IsCancellationRequested)
+                if (_disposed || _closed.IsCancellationRequested || lost.IsCancellationRequested)
                 {
+                    return;
+                }
+
+                if (entry.IsCancelled)
+                {
+                    entry.Lane.Open.Remove(item);
                     return;
                 }
             }
@@ -592,14 +721,25 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
                 return;
             }
 
-            // Refused: nothing was tried, so it comes later, as after a restart.
-            var again = end switch
+            if (end == CallEnd.Failed && entry.Missed != MissedPolicy.Skip)
             {
-                CallEnd.Failed => entry.Missed != MissedPolicy.Skip,
-                CallEnd.Refused => entry.Missed != MissedPolicy.Skip || _clock.GetUtcNow() - fired.ScheduledAt < SkipGrace,
-                _ => false,
-            };
-            if (!again)
+                lock (_gate)
+                {
+                    item.Failed = true;
+                    if (GiveToNextLocked(entry.Lane, item))
+                    {
+                        return;
+                    }
+
+                    entry.Lane.Retrying.Add(item);
+                }
+
+                _ = RetryAsync(entry.Lane, item);
+                return;
+            }
+
+            // Refused: nothing was tried, and what waits behind it would be refused too. So it keeps its place and comes later.
+            if (end != CallEnd.Refused || (entry.Missed == MissedPolicy.Skip && _clock.GetUtcNow() - fired.ScheduledAt >= SkipGrace))
             {
                 break;
             }
@@ -618,6 +758,11 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
         if (end != CallEnd.Refused)
         {
             SchedulingMetrics.TriggersFired.Add(1, new KeyValuePair<string, object?>("owner", entry.Owner));
+        }
+
+        lock (_gate)
+        {
+            entry.Lane.Open.Remove(item);
         }
 
         try
@@ -716,9 +861,15 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
         TriggerState state;
         lock (_gate)
         {
+            // Not past what is still open: whoever comes next fires that again. To the millisecond, as the database keeps it.
+            if (entry.Lane.Open.Count > 0 && entry.Lane.Open.Min(o => o.OpenFrom).AddMilliseconds(-1) is var open && open < upTo)
+            {
+                upTo = open;
+            }
+
             if (planned is { } time)
             {
-                entry.Lane.Handled = entry.Lane.Handled.With(time, after => After(entry, after), _clock.GetUtcNow());
+                entry.Lane.Handled = entry.Lane.Handled.With(time, after => After(entry, after), upTo);
             }
 
             state = new TriggerState(upTo, entry.Lane.Handled.Ranges, entry.Lane.Definition);
@@ -1008,6 +1159,21 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
         Cut,
     }
 
+    /// <summary>An occurrence on its way to the callback, with the token of the time this node had the lease.</summary>
+    private sealed class Item(TriggerEntry entry, TriggerFired fired, DateTimeOffset openFrom, CancellationToken lost)
+    {
+        public TriggerEntry Entry { get; set; } = entry;
+
+        public TriggerFired Fired { get; set; } = fired;
+
+        /// <summary>What is stored as handled does not go past this time while it is open.</summary>
+        public DateTimeOffset OpenFrom { get; set; } = openFrom;
+
+        public CancellationToken Lost { get; } = lost;
+
+        public bool Failed { get; set; }
+    }
+
     /// <summary>What fired of a trigger; its occurrences run one after the other. It outlives a registration that is replaced by the same.</summary>
     private sealed class Lane((string, string) key, TriggerSpec spec)
     {
@@ -1016,7 +1182,13 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
         public TriggerSpec Spec { get; } = spec;
 
         /// <summary>What waits for the callback before it, each with the token of the time this node had the lease.</summary>
-        public LinkedList<(TriggerEntry Entry, TriggerFired Fired, CancellationToken Lost)> Waiting { get; } = new();
+        public LinkedList<Item> Waiting { get; } = new();
+
+        /// <summary>What failed and waits for its next try.</summary>
+        public List<Item> Retrying { get; } = [];
+
+        /// <summary>What was fired and has not succeeded yet, wherever it is.</summary>
+        public HashSet<Item> Open { get; } = [];
 
         public bool Runs { get; set; }
 

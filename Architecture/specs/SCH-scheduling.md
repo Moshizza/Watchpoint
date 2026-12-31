@@ -101,20 +101,24 @@ public sealed record TriggerFired(string Owner, string Key, DateTimeOffset Sched
   the side-effect queue, class `Background` (PIP §9), kind `trigger.<owner>`, unless the owner passes its own dispatcher (ALM/AUT post to partitions).
   It holds one of the two workers for at most 1 s; one that takes longer goes on by itself, so six that hang delay what is due next by about 3 s. Nothing
   else uses the class today. (#946)
-  - **The callbacks of one trigger run one after the other**, in the order of their planned times, also when the trigger is registered again meanwhile. Between
+  - **The callbacks of one trigger run one after the other**, in the order of their planned times, except those that failed; also when the trigger is registered again meanwhile. Between
     different triggers there is no order, and none waits for another.
-  - A callback has **10 min**. Then its token is cancelled, it counts as failed (2358) and the next one begins, even if it does not listen to the token.
+  - A callback has **10 min**. Then its token is cancelled, it counts as failed, and the next one begins even if it does not listen to the token.
+  - **A callback that fails** (2358) never keeps the later times of its trigger from running, and no time is lost by it. `Skip`: it is not tried again. `FireOnce`: it goes
+    behind those that wait and is tried again a minute after it failed, until it succeeds. `FireLast`: when a later one waits or comes, that one takes it over (`LeftOut`, `LeftOutSince`);
+    until then it is tried again each minute.
   - When the queue takes nothing more, the callback is asked for again every minute; a `Skip` trigger's until it is 2 min old.
-  - 100 may wait for the one before them. What comes on top is left out with a warning (2361); `FireLast` makes one of it and the last that waits, and says so in
+  - 100 may wait for the one before them, of a `FireOnce` trigger 10,000, for none of these may be missed. What comes on top is left out with a warning (2361); `FireLast` makes one of it and the last that waits, and says so in
     `LeftOut`. A `Skip` that waited longer than 2 min is left out too (2361).
   - **When the node stops** (`TimeTriggers`, HST §5.3) nothing begins any more. A callback that runs has 5 s, then its token is cancelled. What did not end is not
     stored as handled, so the next node or the next start fires it.
 - **Up to when a trigger is handled** is stored in `wp_scheduling.trigger_state` (§6), after its callback has
-  completed (T2.08b). A recurring trigger registered for the first time gets the time of its registration, so what a node
+  completed (T2.08b). It never goes past a time that is still open (waits, runs, or failed): after a restart each of these is fired again by itself, with `CatchUp = false`, also when later ones
+  succeeded; what comes after the last one that succeeded counts as missed. A recurring trigger registered for the first time gets the time of its registration, so what a node
   misses before the first occurrence counts too. At the start, or when a node takes over, occurrences between that time and now are
   missed, and the policy decides:
-  - `FireOnce`: fires once for all of them (`CatchUp = true`), also a one-shot `At` that was never handled. A callback that fails is
-    logged (2358) and tried again every minute.
+  - `FireOnce`: fires once for all of them (`CatchUp = true`), also a one-shot `At` that was never handled. If that call is still open at the next restart although later ones
+    succeeded, the last of them is fired, not each.
   - `FireLast`: as `FireOnce`, with the **last** missed occurrence, how many were left out before it and since when. The same when the machine stood still over
     several occurrences. Up to 10,000 are counted one by one; of a longer time only the last day.
   - `Skip`: only an occurrence at most **2 min** old still fires (a restart or a takeover must not lose the one that falls into it);
@@ -152,6 +156,7 @@ public sealed record TriggerFired(string Owner, string Key, DateTimeOffset Sched
     every node and after an update). The name or the actions of an automation are no part of it. For another one only the first and the last time of each range count as fired, as single times, so that no old range silences a new time.
     Only when the definition changes and the clock is set back too can a time from the middle of a range fire again, if the new plan has it as well.
   - *A row from before the column `fired`*: everything up to its `last_fired_at` counts as fired (the migration writes that), whatever the definition.
+  - *During an update of a cluster* a node of the version before writes `last_fired_at` without ranges: what it fired is not fired again, except when the clock is set back over it.
   - **The change to winter time is not a clock that goes back**: the planned times are instants (UTC), so the local hour that comes twice has two different ones. What a cron
     expression makes of it is for Cronos: a fixed time (`30 2 * * *`) fires once, the first time; an interval (`*/10 * * * *`) goes on through both hours.
 - **The clock is set ahead**: the times in between are missed, and the policy above decides. The node looks at the clock every minute, so it sees it within a minute.
