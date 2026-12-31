@@ -192,7 +192,10 @@
         "scheduleChanged": "Report schedule changed",
         "scheduleDeleted": "Report schedule deleted",
         "scheduleStopped": "Report schedule stopped: its owner lacks the rights",
-        "sentExternal": "Report sent to an external contact"
+        "sentExternal": "Report sent to an external contact",
+        "biPasswordSet": "Access for BI tools switched on",
+        "biPasswordRenewed": "Password for BI tools renewed",
+        "biDisabled": "Access for BI tools switched off"
       },
       "licence": {
         "activated": "Licence imported",
@@ -355,6 +358,12 @@
         "privacy": {
           "label": "Manage privacy",
           "description": "Handle personal data requests (export, erasure)."
+        },
+        "bi": {
+          "manage": {
+            "label": "Manage the access for BI tools",
+            "description": "Set, renew and switch off the password with which BI tools read the views of the database. Whoever has it sees the devices, alarms, events and commands of the whole site."
+          }
         }
       },
       "commands": {
@@ -1503,7 +1512,8 @@
       "reportTemplates": "Report templates",
       "licence": "Licence",
       "notifications": "Notifications",
-      "synoptics": "Plans"
+      "synoptics": "Plans",
+      "biAccess": "Access for BI tools"
     },
     "groups": {
       "integrations": "Integrations",
@@ -5084,6 +5094,36 @@
         "no": "No",
         "nobody": "Nobody chosen"
       }
+    },
+    "biAccess": {
+      "intro": "Tools such as Power BI or Grafana can read prepared views of the database (schema wp_bi). They cannot change anything and see no other table.",
+      "scope": "Whoever has the password sees the devices, locations, alarms, events and commands of the whole site, whatever rights the person has here. Personal data, names of users and texts that people typed are not included.",
+      "on": "The access is on.",
+      "off": "The access is off: nobody can sign in with this user name.",
+      "connect": "To connect",
+      "user": "User name",
+      "server": "Server",
+      "port": "Port",
+      "database": "Database",
+      "serverNote": "This is the address that Watchpoint uses. From another computer it may differ, and the database must accept connections from there.",
+      "connections": "{count, plural, one {# open connection} other {# open connections}}",
+      "enable": "Switch on",
+      "renew": "New password",
+      "disable": "Switch off",
+      "renewTitle": "Make a new password?",
+      "renewText": "The password of now stops working at once, and open connections are ended. Every BI tool needs the new one.",
+      "disableTitle": "Switch the access off?",
+      "disableText": "Nobody can sign in with this user name any more, and open connections are ended.",
+      "passwordTitle": "Password for BI tools",
+      "passwordOnce": "Copy the password now. It is shown only this once and Watchpoint does not keep it.",
+      "copy": "Copy",
+      "copied": "Copied",
+      "notReady": "The views are not made yet. This takes a few seconds after the first start. If it lasts, look at the log of the node.",
+      "unsafe": "The database has a user {role} that can do more than read the views, or owns something. Watchpoint does not give it the views. An administrator of the database has to remove it or take these rights away.",
+      "notAllowed": "The database user of Watchpoint may not make or change users, as is usual for a managed database. An administrator of the database has to run these commands with psql. The user gets the views from Watchpoint by itself, within 10 minutes.",
+      "commandsEnable": "To switch the access on (psql asks for a password of your choice)",
+      "commandsRenew": "To set a new password",
+      "commandsDisable": "To switch the access off"
     }
   },
   "jobs": {

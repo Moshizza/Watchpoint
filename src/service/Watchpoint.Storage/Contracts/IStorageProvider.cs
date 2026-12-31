@@ -97,6 +97,12 @@ public interface IStorageProvider
     /// <param name="db">The database of the configuration store.</param>
     /// <returns>The versions.</returns>
     IVersionStore CreateVersionStore(DatabaseDefinition db);
+
+    /// <summary>Creates the access of BI tools to <paramref name="db"/> (spec RPT §7.1).</summary>
+    /// <param name="db">The database.</param>
+    /// <param name="stores">The stores mapped to it.</param>
+    /// <returns>The access.</returns>
+    IBiAccess CreateBiAccess(DatabaseDefinition db, IReadOnlyCollection<StoreKind> stores);
 }
 
 /// <summary>Connection pool statistics.</summary>

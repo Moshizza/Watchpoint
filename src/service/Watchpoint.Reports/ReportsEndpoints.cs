@@ -13,6 +13,7 @@ using Watchpoint.Kernel.Text;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Reports.Contracts;
 using Watchpoint.Reports.Internal;
+using Watchpoint.Reports.Internal.Bi;
 using Watchpoint.Reports.Internal.Catalogue;
 using Watchpoint.Reports.Internal.Configuration;
 using Watchpoint.Reports.Internal.Model;
@@ -21,6 +22,7 @@ using Watchpoint.Reports.Internal.Rendering;
 using Watchpoint.Reports.Internal.Runs;
 using Watchpoint.Reports.Internal.Schedules;
 using Watchpoint.Reports.Internal.Storage;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Reports;
 
@@ -121,7 +123,29 @@ public static class ReportsEndpoints
             .RequirePermission(ReportPermissions.Operators).WithPaging().Produces<PageDto<ReportPerson>>().WithName("Reports_ListPeopleGroups").WithSummary("The user groups a report can be about: names only; with id only these");
 
         MapSchedules(api);
+        MapBi(api);
         return endpoints;
+    }
+
+    private static void MapBi(RouteGroupBuilder api)
+    {
+        api.MapGet("/reports/bi", async (HttpContext http, [FromServices] BiAccessService bi) =>
+            HttpResults.From(await bi.StateAsync(http.RequestAborted).ConfigureAwait(false), states => ApiResults.Ok(BiAccessDto.Of(states))))
+            .RequirePermission(ReportPermissions.BiManage).ConfigurationEndpoint().Produces<BiAccessDto>().WithName("ReportsBi_Get")
+            .WithSummary("The access of BI tools to the views of the database");
+
+        // Without Idempotency-Key: that would store the answer, and with it the password.
+        api.MapPost("/reports/bi/password", async (HttpContext http, [FromServices] BiAccessService bi) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return HttpResults.From(await bi.SetPasswordAsync(http.CurrentUser(), http.RequestAborted).ConfigureAwait(false), password => ApiResults.Ok(new BiPasswordDto(password)));
+        }).RequirePermission(ReportPermissions.BiManage).ConfigurationEndpoint().Produces<BiPasswordDto>().WithName("ReportsBi_SetPassword")
+            .WithSummary("Makes a new password, shown only in this answer; the one before does not work any more");
+
+        api.MapDelete("/reports/bi/password", async (HttpContext http, [FromServices] BiAccessService bi) =>
+            HttpResults.From(await bi.DisableAsync(http.CurrentUser(), http.RequestAborted).ConfigureAwait(false), _ => Results.NoContent()))
+            .RequirePermission(ReportPermissions.BiManage).ConfigurationEndpoint().Produces(StatusCodes.Status204NoContent).WithName("ReportsBi_Disable")
+            .WithSummary("Switches the access off");
     }
 
     private static async Task<IResult> NamesAsync<T>(HttpContext http, Guid[]? ids, Func<PageRequest, Task<Result<Page<T>>>> list)
@@ -353,3 +377,33 @@ internal sealed record ScheduleDto(Guid Id, string Name, Guid Owner, string Temp
     public static ScheduleDto Of(Schedule s, ScheduleService service) => new(s.Id, s.Document.Name, s.Owner.Value, s.Document.Template, s.Document.Parameters, s.Document.Trigger, s.Document.Formats, s.Document.Culture,
         s.Document.TimeZone, s.Document.Recipients, s.Document.Contacts ?? [], s.Document.Attach, s.Enabled, service.NextOf(s), s.LastRunAt, s.Problem, s.Version);
 }
+
+/// <summary>The access of BI tools.</summary>
+/// <param name="Role">The name to sign in with.</param>
+/// <param name="Enabled">Whether it can sign in to every database of the list.</param>
+/// <param name="Databases">The databases: one, unless the stores of the site are apart.</param>
+internal sealed record BiAccessDto(string Role, bool Enabled, IReadOnlyList<BiDatabaseDto> Databases)
+{
+    public static BiAccessDto Of(IReadOnlyList<(DatabaseDefinition Database, BiAccessState State)> states) => new(states[0].State.Role, states.All(s => s.State.Enabled),
+        [.. states.Select(s => new BiDatabaseDto(s.Database.Host, s.Database.Port, s.Database.Database, s.State.ViewsReady, s.State.RoleExists, s.State.Enabled, s.State.Unsafe, s.State.CanManage,
+            s.State.Connections, s.State.Commands is { } c ? new BiCommandsDto(c.Enable, c.Renew, c.Disable) : null))]);
+}
+
+/// <summary>One database, as the node reaches it.</summary>
+/// <param name="Host">The server.</param>
+/// <param name="Port">Its port.</param>
+/// <param name="Name">The database.</param>
+/// <param name="ViewsReady">Whether the views are there.</param>
+/// <param name="RoleExists">Whether the role is there.</param>
+/// <param name="Enabled">Whether the role can sign in.</param>
+/// <param name="RoleUnsafe">Whether the role can do more than read the views: the node leaves it alone.</param>
+/// <param name="CanManage">Whether the node may make and change the role.</param>
+/// <param name="Connections">How many connections the role has now.</param>
+/// <param name="Commands">Where the node may not: what an administrator of the database has to run.</param>
+internal sealed record BiDatabaseDto(string Host, int Port, string Name, bool ViewsReady, bool RoleExists, bool Enabled, bool RoleUnsafe, bool CanManage, int Connections, BiCommandsDto? Commands);
+
+/// <summary>For an administrator of the database.</summary>
+internal sealed record BiCommandsDto(string Enable, string Renew, string Disable);
+
+/// <summary>The password, once.</summary>
+internal sealed record BiPasswordDto(string Password);

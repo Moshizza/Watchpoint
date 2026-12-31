@@ -7,6 +7,7 @@ using Watchpoint.Kernel.Time;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Reports.Contracts;
 using Watchpoint.Reports.Internal;
+using Watchpoint.Reports.Internal.Bi;
 using Watchpoint.Reports.Internal.Catalogue;
 using Watchpoint.Reports.Internal.Configuration;
 using Watchpoint.Reports.Internal.Execution;
@@ -66,6 +67,9 @@ public static class ReportsModule
         services.AddOptions<PdfOptions>().BindConfiguration(PdfOptions.Section);
         services.TryAddSingleton<PdfBrowser>();
         services.AddHostedService<PdfCheck>();
+        services.TryAddSingleton<BiDatabases>();
+        services.TryAddSingleton<BiAccessService>();
+        services.AddHostedService<BiViews>();
         services.TryAddSingleton<ReportQueue>();
         services.TryAddSingleton<RunStore>();
         services.TryAddSingleton(new ReportsNode(node.Value));

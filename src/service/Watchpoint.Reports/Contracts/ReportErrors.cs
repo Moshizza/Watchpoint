@@ -109,6 +109,22 @@ public static class ReportErrors
     /// <returns>The error.</returns>
     public static Error SchedulesPaused() => Error.Create(ErrorKind.Unavailable, "reports.schedule.paused");
 
+    /// <summary>The database user of the node may not make or change the role for BI tools: an administrator of the database has to.</summary>
+    /// <returns>The error.</returns>
+    public static Error BiNotAllowed() => Error.Conflict("reports.bi.not_allowed");
+
+    /// <summary>The database has a role of the same name that can do more than read the views.</summary>
+    /// <returns>The error.</returns>
+    public static Error BiRoleUnsafe() => Error.Conflict("reports.bi.role_unsafe");
+
+    /// <summary>The views are not made yet.</summary>
+    /// <returns>The error.</returns>
+    public static Error BiNotReady() => Error.Create(ErrorKind.Unavailable, "reports.bi.not_ready");
+
+    /// <summary>The database could not be asked, or did not do it.</summary>
+    /// <returns>The error.</returns>
+    public static Error BiFailed() => Error.Create(ErrorKind.Unavailable, "reports.bi.failed");
+
     /// <summary>The report took too long.</summary>
     /// <param name="seconds">The limit.</param>
     /// <returns>The error.</returns>

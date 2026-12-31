@@ -57,6 +57,8 @@ internal sealed class FakeStorageProvider(string id = "postgres", bool schemas =
     /// <summary>The versions, scripted.</summary>
     public FakeVersionStore Versions { get; } = new();
 
+    public IBiAccess CreateBiAccess(DatabaseDefinition db, IReadOnlyCollection<StoreKind> stores) => throw new NotSupportedException();
+
     public IVersionStore CreateVersionStore(DatabaseDefinition db)
     {
         Versions.Events = Events;

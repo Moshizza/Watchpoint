@@ -1129,6 +1129,12 @@
       "personal_data_external": "Un rapport qui contient des données sensibles ou qui porte sur des personnes n’est pas envoyé aux contacts externes.",
       "too_large": "Les fichiers sont trop volumineux pour un e-mail aux contacts externes. Choisissez une période plus courte ou moins de formats.",
       "not_sent": "Le rapport n’a pas pu être envoyé à tous les contacts externes. Vérifiez que chacun a une adresse e-mail et que l’envoi d’e-mails est configuré."
+    },
+    "bi": {
+      "not_allowed": "L’utilisateur de base de données de Watchpoint ne peut ni créer ni modifier d’utilisateurs. Un administrateur de la base de données doit le faire.",
+      "role_unsafe": "La base de données a un utilisateur de ce nom qui peut faire plus que lire les vues. Rien n’a été modifié.",
+      "not_ready": "Les vues ne sont pas encore créées. Réessayez dans un instant.",
+      "failed": "La base de données est injoignable ou a refusé la modification. Réessayez ; le journal du nœud en donne la raison."
     }
   },
   "aut": {

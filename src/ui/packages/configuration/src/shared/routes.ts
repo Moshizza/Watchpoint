@@ -34,6 +34,7 @@ export const configPermissions = {
   healthView: 'admin.health.view',
   synopticsView: 'config.synoptics.view',
   licence: 'config.licence',
+  biManage: 'admin.bi.manage',
 } as const;
 
 /** True for any `config.*` permission: the side switch shows (UIF §4). */
@@ -111,6 +112,7 @@ export const configSections: readonly ConfigSection[] = [
   { id: 'audit', group: 'audit', path: '/config/audit', visible: holds(configPermissions.auditView) },
   { id: 'health', group: 'system', path: '/config/health', visible: holds(configPermissions.healthView) },
   { id: 'licence', group: 'system', path: '/config/licence', visible: holds(configPermissions.licence) },
+  { id: 'biAccess', group: 'system', path: '/config/bi-access', visible: holds(configPermissions.biManage) },
   {
     id: 'drafts',
     group: 'history',

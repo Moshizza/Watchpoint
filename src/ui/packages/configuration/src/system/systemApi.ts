@@ -233,6 +233,11 @@ export function systemApi(api: ApiClient) {
     },
     verification: () => readWhole<VerificationReport>(api, '/api/v1/audit/verification'),
     verifyNow: async () => (await api.send<JobRecord>('POST', '/api/v1/audit/verification', { body: {} })).body,
+    biAccess: () => get<Schemas['BiAccessDto']>('/api/v1/reports/bi'),
+    setBiPassword: async () => (await api.send<Schemas['BiPasswordDto']>('POST', '/api/v1/reports/bi/password')).body,
+    disableBi: async () => {
+      await api.send('DELETE', '/api/v1/reports/bi/password');
+    },
     job: (id: string) => get<JobRecord>(`/api/v1/jobs/${enc(id)}`),
   };
 }

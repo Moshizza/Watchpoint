@@ -192,7 +192,10 @@
         "scheduleChanged": "Planification de rapport modifiée",
         "scheduleDeleted": "Planification de rapport supprimée",
         "scheduleStopped": "Planification de rapport arrêtée : son propriétaire n’a pas les droits",
-        "sentExternal": "Rapport envoyé à un contact externe"
+        "sentExternal": "Rapport envoyé à un contact externe",
+        "biPasswordSet": "Accès des outils de BI activé",
+        "biPasswordRenewed": "Mot de passe des outils de BI renouvelé",
+        "biDisabled": "Accès des outils de BI désactivé"
       },
       "licence": {
         "activated": "Licence importée",
@@ -355,6 +358,12 @@
         "privacy": {
           "label": "Gérer la confidentialité",
           "description": "Traiter les demandes sur les données personnelles (export, effacement)."
+        },
+        "bi": {
+          "manage": {
+            "label": "Gérer l’accès des outils de BI",
+            "description": "Définir, renouveler et désactiver le mot de passe avec lequel les outils de BI lisent les vues de la base de données. Qui le possède voit les équipements, alarmes, événements et commandes de tout le site."
+          }
         }
       },
       "commands": {
@@ -1503,7 +1512,8 @@
       "reportTemplates": "Modèles de rapport",
       "licence": "Licence",
       "notifications": "Notifications",
-      "synoptics": "Plans"
+      "synoptics": "Plans",
+      "biAccess": "Accès des outils de BI"
     },
     "groups": {
       "integrations": "Intégrations",
@@ -5084,6 +5094,36 @@
         "no": "Non",
         "nobody": "Personne n’est choisi"
       }
+    },
+    "biAccess": {
+      "intro": "Des outils comme Power BI ou Grafana peuvent lire des vues préparées de la base de données (schéma wp_bi). Ils ne peuvent rien modifier et ne voient aucune autre table.",
+      "scope": "Qui possède le mot de passe voit les équipements, emplacements, alarmes, événements et commandes de tout le site, quels que soient ses droits ici. Les données personnelles, les noms des utilisateurs et les textes saisis n’y figurent pas.",
+      "on": "L’accès est activé.",
+      "off": "L’accès est désactivé : personne ne peut se connecter avec ce nom d’utilisateur.",
+      "connect": "Pour se connecter",
+      "user": "Nom d’utilisateur",
+      "server": "Serveur",
+      "port": "Port",
+      "database": "Base de données",
+      "serverNote": "C’est l’adresse que Watchpoint utilise. Depuis un autre ordinateur, elle peut être différente, et la base de données doit accepter les connexions qui en viennent.",
+      "connections": "{count, plural, one {# connexion ouverte} many {# de connexions ouvertes} other {# connexions ouvertes}}",
+      "enable": "Activer",
+      "renew": "Nouveau mot de passe",
+      "disable": "Désactiver",
+      "renewTitle": "Créer un nouveau mot de passe ?",
+      "renewText": "Le mot de passe actuel cesse aussitôt de fonctionner et les connexions ouvertes sont coupées. Chaque outil de BI a besoin du nouveau.",
+      "disableTitle": "Désactiver l’accès ?",
+      "disableText": "Plus personne ne pourra se connecter avec ce nom d’utilisateur, et les connexions ouvertes sont coupées.",
+      "passwordTitle": "Mot de passe des outils de BI",
+      "passwordOnce": "Copiez le mot de passe maintenant. Il n’est affiché que cette fois et Watchpoint ne le conserve pas.",
+      "copy": "Copier",
+      "copied": "Copié",
+      "notReady": "Les vues ne sont pas encore créées. Cela prend quelques secondes après le premier démarrage. Si cela dure, consultez le journal du nœud.",
+      "unsafe": "La base de données a un utilisateur {role} qui peut faire plus que lire les vues, ou qui possède quelque chose. Watchpoint ne lui donne pas les vues. Un administrateur de la base de données doit le supprimer ou lui retirer ces droits.",
+      "notAllowed": "L’utilisateur de base de données de Watchpoint ne peut ni créer ni modifier d’utilisateurs, ce qui est courant avec une base de données gérée. Un administrateur de la base de données doit exécuter ces commandes avec psql. Watchpoint donne ensuite lui-même les vues à l’utilisateur, dans les 10 minutes.",
+      "commandsEnable": "Pour activer l’accès (psql demande un mot de passe de votre choix)",
+      "commandsRenew": "Pour définir un nouveau mot de passe",
+      "commandsDisable": "Pour désactiver l’accès"
     }
   },
   "jobs": {

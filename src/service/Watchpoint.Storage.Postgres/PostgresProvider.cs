@@ -136,6 +136,8 @@ internal sealed class PostgresProvider(PostgresDataSources sources, TimeProvider
 
     public IRevisionStore CreateRevisionStore(DatabaseDefinition db) => new PostgresRevisionStore(sources.Get(db));
 
+    public IBiAccess CreateBiAccess(DatabaseDefinition db, IReadOnlyCollection<StoreKind> stores) => new PostgresBiAccess(sources.Get(db), gate, stores);
+
     public IVersionStore CreateVersionStore(DatabaseDefinition db) => new PostgresVersionStore(sources.Get(db));
 
     /// <summary>The statements of a script without comments after a statement, functions or literals that hold a semicolon.</summary>
