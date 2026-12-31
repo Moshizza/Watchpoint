@@ -15,7 +15,7 @@ Newer facts win over this file: look at the open pull requests, the issues and t
 - **Since 29 December, 18:00 UTC:** the owner wants at most three chats at a time on the architect's own account, one task per chat; a chat is closed after its last merge and a new one is started for the next
   task. They are called `claude-moshi1`, `claude-moshi2`, `claude-moshi3` (the names are used again), report with `send_message` and keep no status file. The ezza chats wait for their limit; the owner says when.
   Running (31 December, 20:50 UTC), four chats:
-  - moshi1 (session_01D9bqiZQ9CNRNXiyGgdEoSn) #938: #940 and #951 merged; #952 (four tests record more) approved at e54ed70b, a draft that rides with the next whole run; only the load run of HST_I_016 is open, then the chat ends.
+  - moshi1 (new, the session titled 'moshi1 · #953') #953 small faults left by other tasks, two pull requests. (#938 is done but for #952, approved at e54ed70b, a draft that rides with the next whole run; its chat is closed.)
   - moshi2 (new, session_01D9bqiY6LMDKMjaT8c9ae8A) #943 reports: A = BI views, B = export folder and three tests. (#946 is done: #948 with #949 merged as 022bc97d.)
   - moshi3 (new, session_01D9bqiY7HuH77hXmnLqoeXn) #944 licensing tests, with test ids nobody has looked for (LPT, HIS, NOT, ALM). (#941 is done: #950 with #951 merged as d4bebdc7.)
   - moshi4 (session_01D9bqiWMAGtu5DWGrgFytz4) #937 the look: plan approved (order a1 = #939, a2+a3, b, d, c in five parts, e); a2+a3 = #942 approved at 0844e09f with two repairs (focus after a nested dialog, busy button). PAUSED since 21:07 UTC at 50 % (594e0f33, three tests of the nested dialog red); resume after the reset at 23:40: popover, ground of a long page, ready; then the six points of #947 (frame, read and approved at 488e21da), then (d). #945 (moshi3) is approved at 82e21deb and rides with #940. #879 (page to drain a node) waits for the shared parts.
@@ -32,7 +32,7 @@ Newer facts win over this file: look at the open pull requests, the issues and t
 - Wish of 31 December (owner): several looks (skins) the client can switch in the configuration. One UI, a skin is only a named set of variables, never own components or layout; part of the plan of moshi4. Decided the same day: all four designs of moshi4 (A to D) become skins, each with a name; the client chooses one in the configurator and can change state colours and the grounds of the parts of a screen there, with a check that they stay readable. Standard: D, or A if D is too slow without a graphics card (architect, until the owner says otherwise).
 - Number of chats (owner, 31 December): four until moshi4 has finished the general look, then three at the same time again; the place of moshi4 is not filled.
 - moshi4 pauses at 50 % of the 5-hour usage in every window and is woken after the reset (owner, 31 December).
-- Small remains seen in #936, not yet an issue: JoinedNodeSecrets writes its certificate files in place without a flush; the first start writes a Site:Id into the tracked watchpoint.dev.json; 5120 (Ping) and 5405 (SNMP) have no message when the trouble is over. Never tested: a power cut, Windows by hand.
+- Small remains of #936, #932, #894, #912, #926, #940 and #941 are now #953 (moshi1). Never tested: a power cut, Windows by hand.
 - Left by #941: `docs/architecture/roadmap.md`, `technology-stack.md` and the pages of `docs/modules` were never compared with the code (one task shortly before #639); the start instructions of the desktop shell were never tried; the seed says only in the log that the simulator package is missing.
 - Planned after the three bugs: a task that finds the causes of the unstable tests (section 4) and shortens the list; (running: #941) a task that brings the documents up to date (`Architecture/architect.md`, `coordination.md`,
   `CLAUDE.md`, `Status` of finished tasks); #877; #879 (the page to drain a node, needs #838).
@@ -68,6 +68,8 @@ Small things, for whoever works near them:
 - Chats write nothing in their own chat (owner, 31 Dec); they report to the architect only.
 - Open issues found by #941: #943 (running), #944 (running), #946 (done). T6.04 must also name SYN-U-077 and 078.
 - Next run: #942 (shared parts, moshi4) with #952.
+- Versions nobody raises by himself: ZAP and its rules in `StackTests.cs`; the codes of nats-server in PIP §5.1 are from 2.15.2, look at them with every upgrade.
+- #944, waits for the owner: does a restricted site stay restricted when the clock is corrected (asked 31 December, 22:37 UTC). If yes: a task of its own later, a signed proof of time from the portal.
 1. You write the task into the status file of an agent. For anything big the agent sends a plan first, you approve it with points.
 2. The agent opens a **draft** pull request. Drafts run only the quick checks, so a red `ci-ok` is normal there. It writes `review <PR> <full head>`.
 3. You read the whole change once and answer `approved <PR> <full head>` with numbered points, or what must change.
