@@ -59,4 +59,15 @@ public class VirtualisationDetectorTests
     {
         VirtualisationDetector.Detect(null, "1:name=systemd:/kubepods/besteffort/pod123", hasDockerEnv: false).ShouldBe(VirtualisationKind.Container);
     }
+
+    [Theory]
+    [InlineData("QEMU", "Standard PC (Q35 + ICH9, 2009)")]
+    [InlineData("Microsoft Corporation", "Virtual Machine")]
+    [InlineData("VMware, Inc.", "VMware Virtual Platform")]
+    public void LIC_U_157_A_container_on_a_virtual_machine_is_a_container(string manufacturer, string product)
+    {
+        // A container sees the SMBIOS of its host.
+        VirtualisationDetector.Detect(new SmbiosInfo(manufacturer, product), null, hasDockerEnv: true).ShouldBe(VirtualisationKind.Container);
+        VirtualisationDetector.Detect(new SmbiosInfo(manufacturer, product), "0::/kubepods/besteffort/pod123", hasDockerEnv: false).ShouldBe(VirtualisationKind.Container);
+    }
 }

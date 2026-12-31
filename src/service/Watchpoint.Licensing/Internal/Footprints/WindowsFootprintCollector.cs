@@ -10,7 +10,11 @@ namespace Watchpoint.Licensing.Internal.Footprints;
 /// <param name="PhysicalAdapter">WMI <c>PhysicalAdapter</c>: <see langword="false"/> excludes virtual/VPN/Hyper-V/Docker adapters.</param>
 /// <param name="AdapterTypeId">WMI <c>AdapterTypeId</c>: 0 = Ethernet 802.3, 9 = Wireless.</param>
 /// <param name="NetConnectionId">The connection name (e.g. <c>Ethernet</c>, <c>Wi-Fi</c>, <c>VPN</c>), for the name-based exclusions.</param>
-internal sealed record WindowsNetworkAdapter(string Mac, bool PhysicalAdapter, int? AdapterTypeId, string? NetConnectionId);
+internal sealed record WindowsNetworkAdapter(string Mac, bool PhysicalAdapter, int? AdapterTypeId, string? NetConnectionId)
+{
+    /// <summary>The type id as WMI gives it: an unsigned 16-bit number.</summary>
+    public static int? TypeId(object? value) => value is ushort id ? id : null;
+}
 
 /// <summary>Raw hardware information sources for <see cref="WindowsFootprintCollector"/>; faked in unit tests (spec LIC §5.1).</summary>
 internal interface IWindowsHardwareInfo
@@ -192,7 +196,7 @@ internal sealed class WmiWindowsHardwareInfo : IWindowsHardwareInfo
             }
 
             var physical = item["PhysicalAdapter"] as bool? ?? false;
-            var adapterTypeId = item["AdapterTypeId"] as int?;
+            var adapterTypeId = WindowsNetworkAdapter.TypeId(item["AdapterTypeId"]);
             var connectionId = item["NetConnectionID"] as string;
             result.Add(new WindowsNetworkAdapter(mac, physical, adapterTypeId, connectionId));
         }

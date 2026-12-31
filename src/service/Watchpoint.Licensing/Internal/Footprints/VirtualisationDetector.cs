@@ -37,9 +37,8 @@ internal sealed record SmbiosInfo(string? Manufacturer, string? Product);
 internal static class VirtualisationDetector
 {
     /// <summary>
-    /// Detects from SMBIOS manufacturer/product (hypervisor signatures) and, when neither matches, whether the
-    /// process is running in a Linux container (<paramref name="hasDockerEnv"/> or a container marker in
-    /// <paramref name="cgroupContent"/>).
+    /// Detects whether the process is running in a Linux container (<paramref name="hasDockerEnv"/> or a container marker in
+    /// <paramref name="cgroupContent"/>) and otherwise the hypervisor, from SMBIOS manufacturer/product.
     /// </summary>
     /// <param name="smbios">The SMBIOS strings, or <see langword="null"/> when unavailable.</param>
     /// <param name="cgroupContent">The content of <c>/proc/1/cgroup</c>, or <see langword="null"/> (not Linux / unreadable).</param>
@@ -47,6 +46,14 @@ internal static class VirtualisationDetector
     /// <returns>The detected kind.</returns>
     public static VirtualisationKind Detect(SmbiosInfo? smbios, string? cgroupContent, bool hasDockerEnv)
     {
+        // First: a container sees the SMBIOS of its host, which may be a virtual machine.
+        if (hasDockerEnv || (cgroupContent is not null && (cgroupContent.Contains("docker", StringComparison.OrdinalIgnoreCase)
+                                                            || cgroupContent.Contains("kubepods", StringComparison.OrdinalIgnoreCase)
+                                                            || cgroupContent.Contains("containerd", StringComparison.OrdinalIgnoreCase))))
+        {
+            return VirtualisationKind.Container;
+        }
+
         if (smbios is not null)
         {
             var manufacturer = smbios.Manufacturer ?? string.Empty;
@@ -75,13 +82,6 @@ internal static class VirtualisationDetector
             {
                 return VirtualisationKind.VirtualBox;
             }
-        }
-
-        if (hasDockerEnv || (cgroupContent is not null && (cgroupContent.Contains("docker", StringComparison.OrdinalIgnoreCase)
-                                                            || cgroupContent.Contains("kubepods", StringComparison.OrdinalIgnoreCase)
-                                                            || cgroupContent.Contains("containerd", StringComparison.OrdinalIgnoreCase))))
-        {
-            return VirtualisationKind.Container;
         }
 
         return VirtualisationKind.None;
