@@ -3,9 +3,11 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Shouldly;
 using Watchpoint.Integration.Abstractions.Context;
+using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integration.Testing;
 using Watchpoint.Integration.Testing.Fakes;
 using Watchpoint.Kernel.Testing;
+using Watchpoint.Kernel.Values;
 using Xunit;
 
 namespace Watchpoint.Integration.Modbus.Tests;
@@ -40,6 +42,28 @@ public sealed class ModbusConformanceTests : ConnectorConformanceTests<ModbusCon
         return JsonDocument.Parse(json).RootElement;
     }
 
+    /// <summary>The register of the second door lies between two of the first, so that one request would read all three.</summary>
+    protected override PolledDevices Polling(IVendorSimulator sim)
+    {
+        var modbus = (ModbusVendorSimulator)sim;
+        File.WriteAllText(modbus.TemplatePath, """
+            {
+              "id": "conf-template",
+              "name": { "en": "Two doors" },
+              "devices": [
+                { "key": "door-0001", "type": "ac.door", "points": [
+                  { "property": "doorPosition.position", "table": "holding", "address": 10, "dataType": "uint16" },
+                  { "property": "state", "table": "holding", "address": 12, "dataType": "uint16" } ] },
+                { "key": "door-0002", "type": "ac.door", "points": [
+                  { "property": "doorPosition.position", "table": "holding", "address": 11, "dataType": "uint16" } ] }
+              ]
+            }
+            """);
+        return new PolledDevices(Door("door-0002"), Door("door-0001"), TimeSpan.FromMilliseconds(500), d => modbus.ReadsOf(d.Key.NativeId == "door-0002" ? 11 : 12));
+
+        static DeviceHandle Door(string id) => new(new DeviceKey("unit-1", id), "ac.door", "1.0.0", new Dictionary<string, WpValue>(), []);
+    }
+
     protected override IReadOnlyDictionary<string, string> CreateSecrets(IVendorSimulator sim)
     {
         return new Dictionary<string, string>();
@@ -52,8 +76,7 @@ public sealed class ModbusConformanceTests : ConnectorConformanceTests<ModbusCon
         SupportsEventCatchUp = false,
         SupportsCommands = true,
         SupportsBatchCommands = false,
-        SupportsPaging = false,
-        SupportsPerDevicePolling = false
+        SupportsPaging = false
     };
 
     protected override JsonElement CreateInvalidSettings(IVendorSimulator sim)
@@ -168,6 +191,8 @@ public sealed class ModbusConformanceTests : ConnectorConformanceTests<ModbusCon
             _server.DiscreteInputs[0] = true;
             _server.Coils[0] = false;
         }
+
+        public long ReadsOf(int register) => _server?.HoldingReads[register] ?? 0;
 
         public ValueTask StartAsync(CancellationToken ct = default)
         {
