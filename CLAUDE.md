@@ -66,8 +66,9 @@ After the last merge the chat ends.
 - **Docker** may be installed but not running: `dockerd` in the background. Integration tests need it;
   without it they run in CI only.
 - **GitHub**: `gh api` (REST) works, `gh pr` does not.
-- **Tests** use Microsoft.Testing.Platform: `dotnet test --solution src/service/Watchpoint.slnx`. A new test
-  project copies an existing one: `<OutputType>Exe</OutputType>`, `xunit.v3`, no `Microsoft.NET.Test.Sdk`.
+- **Tests** use Microsoft.Testing.Platform: `dotnet test --project tests/service/<project>`. All projects at once
+  (`--solution`) need `--max-parallel-test-modules 1`, or they overload the machine and fail. A new test project
+  copies an existing one: `<OutputType>Exe</OutputType>`, `xunit.v3`, no `Microsoft.NET.Test.Sdk`.
 - **Packages**: versions only in `Directory.Packages.props`; commit the lock files, CI restores locked.
 - **New projects** go where [Architecture/README.md §3](Architecture/README.md#3-repository-layout) says,
   and into `Watchpoint.slnx`.
