@@ -10,7 +10,9 @@ using Watchpoint.Reports.Internal.Export;
 using Watchpoint.Reports.Internal.Rendering;
 using Watchpoint.Reports.Internal.Runs;
 using Watchpoint.Reports.Internal.Schedules;
+using Watchpoint.Reports.Internal.Storage;
 using Watchpoint.Testing.Async;
+using Watchpoint.Testing.Identity;
 using Watchpoint.Testing.Time;
 using Xunit;
 using TestIds = Watchpoint.Testing.Ids.TestIds;
@@ -312,7 +314,7 @@ public sealed class ExportTests : IDisposable
         {
             _clock.Advance(TimeSpan.FromMinutes(5));
             return slow.IsCompleted;
-        }, TimeSpan.FromSeconds(10), "the limit ends it");
+        }, TimeSpan.FromSeconds(10), "the limit ends it", ct: R.Ct);
         (await slow).Problem.ShouldBe("reports.export.too_slow");
         _folders.Problems.ShouldContain(("Backup", "reports.export.too_slow"));
 
@@ -322,7 +324,7 @@ public sealed class ExportTests : IDisposable
 
         // It answers after all: what was not wanted any more leaves nothing behind.
         hangs.SetResult(new MemoryStream([1]));
-        await Eventually.UntilAsync(async () => (await _folders.PrepareAsync("Backup", [File("b", "x")], R.Ct)).Files is { } files && files.Count == 1, TimeSpan.FromSeconds(10), "it is used again");
+        await Eventually.UntilAsync(async () => (await _folders.PrepareAsync("Backup", [File("b", "x")], R.Ct)).Files is { } files && files.Count == 1, TimeSpan.FromSeconds(10), "it is used again", ct: R.Ct);
         Directory.GetFiles(PathOf("Backup")).ShouldHaveSingleItem();
     }
 

@@ -93,7 +93,7 @@ public sealed class ReportsNodeFixture(PostgresContainerFixture postgres) : ApiN
 [Trait("layer", "I")]
 [Trait("spec", "RPT")]
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test naming convention")]
-public sealed class ReportsHostTests(ReportsNodeFixture node) : IClassFixture<ReportsNodeFixture>
+public sealed partial class ReportsHostTests(ReportsNodeFixture node) : IClassFixture<ReportsNodeFixture>
 {
     private static readonly string[] _formats = ["html", "xlsx", "csv"];
     private static readonly string[] _pdf = ["pdf"];
