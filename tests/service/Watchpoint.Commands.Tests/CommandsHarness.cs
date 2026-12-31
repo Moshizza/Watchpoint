@@ -894,6 +894,6 @@ internal sealed class FakeOperations(IReadOnlyList<IPartitionOperationHandler> h
             return handlers.Single(h => h.Name == name) is DispatchOperationHandler dispatch
                 ? dispatch.Run(emitter, operation)
                 : handlers.OfType<CommandOperationHandler>().Single().Run(emitter, operation);
-        }, ct) ?? throw new PipelineException(PipelineErrors.OperationNotTaken())).Body;
+        }, ct) ?? throw new PipelineException(PipelineErrors.OperationNotYet())).Body;
     }
 }

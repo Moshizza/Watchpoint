@@ -180,7 +180,7 @@ public sealed class OperationTests : IAsyncDisposable
         await GainAsync(_b, _ownsB, 7);
         _handlerB.NotYet = true;
 
-        (await Should.ThrowAsync<PipelineException>(DoneAsync(AskAsync("closed")))).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotTakenCode);
+        (await Should.ThrowAsync<PipelineException>(DoneAsync(AskAsync("closed")))).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotYetCode);
         _handlerB.Runs.ShouldBeGreaterThan(1);
         _a.Records().ShouldBeEmpty();
         _handlerB.NotYet = false;
@@ -192,7 +192,7 @@ public sealed class OperationTests : IAsyncDisposable
         await using var operations = Operations(single, new SingleNodeWorkOwnership(), handler);
         await single.StartAsync();
         (await Should.ThrowAsync<PipelineException>(operations.InvokeAsync(_p, Handler.Operation, _id, Encoding.UTF8.GetBytes("closed"), Ct)))
-            .Error.Code.Value.ShouldBe(PipelineErrors.OperationNotTakenCode);
+            .Error.Code.Value.ShouldBe(PipelineErrors.OperationNotYetCode);
         handler.NotYet = false;
         (await operations.InvokeAsync(_p, Handler.Operation, _id, Encoding.UTF8.GetBytes("closed"), Ct)).Here.ShouldBeTrue();
     }

@@ -117,7 +117,7 @@ describe('command buttons', () => {
     const server = serverWith([available('openable.open')]);
     const answers = [
       () => problem(503, 'pipeline.operation.not_confirmed'),
-      () => problem(503, 'pipeline.operation.not_taken'),
+      () => problem(503, 'pipeline.operation.not_yet'),
       () => json({ id: 'cmd-1', isGroup: false, state: 'queued', targetCount: 1 }, 202),
     ];
     server.on('POST /api/v1/commands', () => answers[sent(server).length - 1]?.() ?? json({}));
@@ -127,7 +127,7 @@ describe('command buttons', () => {
       await waitFor(() => expect(sent(server)).toHaveLength(i));
       const shown = await screen.findByTestId(i === 3 ? 'command-status' : 'command-error');
       if (i === 2) {
-        expect(shown.textContent).toContain('nothing was changed; try again');
+        expect(shown.textContent).toContain('Nothing was changed; try again in a few seconds');
       }
       cleanup();
     }

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Kernel.Cluster;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Pipeline.Internal.Ingest;
 using Watchpoint.Pipeline.Internal.Partitions;
@@ -75,18 +76,20 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
             var known = await OnceAsync(partition, id, () => RunAloneAsync(partition, handler, id, request)).WaitAsync(ct).ConfigureAwait(false);
             return known.Outcome == OperationOutcome.Done
                 ? new PartitionOperationResult(known.Body, true)
-                : throw new PipelineException(known.Outcome == OperationOutcome.NotTaken ? PipelineErrors.OperationNotTaken() : PipelineErrors.OperationNotConfirmed());
+                : throw new PipelineException(known.Outcome == OperationOutcome.NotTaken ? NotTaken(known.IsNotYet) : PipelineErrors.OperationNotConfirmed());
         }
 
         var operation = new OperationRequest(name, id, _time.GetUtcNow() + Patience - ClockSkew, request);
         var started = _time.GetTimestamp();
         var mayHaveRun = false;
+        var notYet = false;
         while (Patience - _time.GetElapsedTime(started) is var left && left > TimeSpan.Zero)
         {
             var here = _router.RunningWorker(partition) is not null && _ownership.OwnsPartition(partition);
             var reply = here
                 ? await WithinAsync(RunOnceAsync(partition, operation), left, ct).ConfigureAwait(false)
                 : await AskAsync(partition, operation, left < _attemptTimeout ? left : _attemptTimeout, ct).ConfigureAwait(false);
+            notYet |= reply.IsNotYet; // later the owner only says that the time is over
             switch (reply.Outcome)
             {
                 case OperationOutcome.Done:
@@ -102,7 +105,7 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
             await Task.Delay(_retryDelay, _time, ct).ConfigureAwait(false);
         }
 
-        throw new PipelineException(mayHaveRun ? PipelineErrors.OperationNotConfirmed() : PipelineErrors.OperationNotTaken());
+        throw new PipelineException(mayHaveRun ? PipelineErrors.OperationNotConfirmed() : NotTaken(notYet));
     }
 
     public ValueTask DisposeAsync() => _listeners?.DisposeAsync() ?? ValueTask.CompletedTask;
@@ -123,6 +126,8 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
 
         return OperationMessages.Write(await RunOnceAsync(partition, request).ConfigureAwait(false));
     }
+
+    private static Error NotTaken(bool notYet) => notYet ? PipelineErrors.OperationNotYet() : PipelineErrors.OperationNotTaken();
 
     private async Task<OperationReply> AskAsync(int partition, OperationRequest operation, TimeSpan timeout, CancellationToken ct)
     {
@@ -204,7 +209,7 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
                     return ValueTask.FromResult(handler.Run(context, new PartitionOperation(id, request)));
                 },
                 CancellationToken.None).ConfigureAwait(false);
-            return answer is null ? new OperationReply(OperationOutcome.NotTaken, default) : new OperationReply(OperationOutcome.Done, answer.Body);
+            return answer is null ? OperationReply.NotYet : new OperationReply(OperationOutcome.Done, answer.Body);
         }
         catch (Exception ex) when (ex is ChannelClosedException or OperationCanceledException or PipelineException)
         {
@@ -247,7 +252,7 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
                 worker.Stopped).ConfigureAwait(false);
             if (answer is null)
             {
-                return new OperationReply(OperationOutcome.NotTaken, default);
+                return Volatile.Read(ref state) == Running ? OperationReply.NotYet : new OperationReply(OperationOutcome.NotTaken, default);
             }
 
             // The worker appends what was emitted before it takes the next work.

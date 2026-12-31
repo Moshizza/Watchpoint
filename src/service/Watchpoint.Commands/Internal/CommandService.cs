@@ -313,7 +313,7 @@ internal sealed class CommandService(
         }
         catch (TimeoutException)
         {
-            return PipelineErrors.OperationNotTaken();
+            return PipelineErrors.OperationNotYet();
         }
     }
 

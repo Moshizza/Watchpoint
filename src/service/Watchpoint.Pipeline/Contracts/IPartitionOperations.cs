@@ -19,7 +19,8 @@ public interface IPartitionOperations
     /// <param name="ct">Cancels waiting; an operation that already started still completes.</param>
     /// <returns>The answer of the handler.</returns>
     /// <exception cref="PipelineException"><c>pipeline.operation.not_confirmed</c>: it may have run, repeat it with the same id;
-    /// <c>pipeline.operation.not_taken</c>: no node took it, it did not run and will not.</exception>
+    /// <c>pipeline.operation.not_taken</c>: no node took it, it did not run and will not;
+    /// <c>pipeline.operation.not_yet</c>: the same, because the handler answered "not yet".</exception>
     Task<PartitionOperationResult> InvokeAsync(int partition, string name, Guid id, ReadOnlyMemory<byte> request, CancellationToken ct);
 }
 
@@ -42,7 +43,7 @@ public interface IPartitionOperationHandler
     /// <param name="operation">The operation.</param>
     /// <returns>
     /// The answer. <see langword="null"/>: not yet, because this node does not know enough so far; nothing was changed. The operation counts as not taken: it is
-    /// asked again, and in the end the caller gets <c>pipeline.operation.not_taken</c>.
+    /// asked again, and in the end the caller gets <c>pipeline.operation.not_yet</c>.
     /// </returns>
     PartitionOperationAnswer? Run(PartitionContext context, PartitionOperation operation);
 }

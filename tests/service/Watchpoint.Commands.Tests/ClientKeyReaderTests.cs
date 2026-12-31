@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using Shouldly;
 using Watchpoint.Commands.Contracts;
@@ -85,8 +86,8 @@ public sealed class ClientKeyReaderTests : IAsyncDisposable
                 return asked.IsCompleted && group.IsCompleted;
             },
             ct: Ct);
-        (await asked).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotTakenCode);
-        (await group).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotTakenCode);
+        (await asked).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotYetCode);
+        (await group).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotYetCode);
         _b.Log.Count.ShouldBe(before);
         _b.Sys.Records.ShouldBeEmpty();
 
@@ -104,7 +105,7 @@ public sealed class ClientKeyReaderTests : IAsyncDisposable
         await using var asking = new CommandsHarness();
         asking.Operations.Owner = _ => _b;
 
-        (await asking.Service.RequestAsync(asking.Request(key: "once"), Ct)).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotTakenCode);
+        (await asking.Service.RequestAsync(asking.Request(key: "once"), Ct)).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotYetCode);
         _b.Partitions.Appended += asking.Follow;
         asking.Partitions.Owns = _ => false;
         (await asking.Service.RequestAsync(asking.Request(), Ct)).ShouldBeSuccess();
@@ -183,6 +184,58 @@ public sealed class ClientKeyReaderTests : IAsyncDisposable
         _log.Readings.ShouldBe(2);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(10)]
+    public async Task CMD_U_157_The_parts_of_the_log_have_no_hole_and_no_overlap(int commands)
+    {
+        // A command at every sequence, so also on both sides of every seam.
+        for (var i = 0; i < commands; i++)
+        {
+            await _a.AcceptAsync(_a.Request(key: $"key {i}"));
+        }
+
+        _log.Only = CommandRecordKinds.Requested;
+        await _reader.StartAsync(Ct);
+        await _b.Directory.Keys.Complete.WaitAsync(Ct);
+        await PumpAsync(() => _b.Logs.Entries.Any(e => e.EventId == 2449));
+
+        _b.Logs.Entries.Single(e => e.EventId == 2449).RenderedMessage.ShouldContain($"of {commands} commands");
+        _log.Follows.Count.ShouldBe(Math.Min(commands, ClientKeyReader.MaxParts));
+        for (var i = 0; i < commands; i++)
+        {
+            _b.Directory.FindKey(_a.Operator, $"key {i}", _b.Time.GetUtcNow()).ShouldNotBeNull();
+        }
+    }
+
+    [Fact]
+    public async Task CMD_U_158_A_part_that_fails_is_read_again_alone_and_the_keys_wait_for_it()
+    {
+        for (var i = 0; i < 8; i++)
+        {
+            await _a.AcceptAsync(_a.Request(key: $"key {i}"));
+        }
+
+        _log.Only = CommandRecordKinds.Requested;
+        _log.Fails = 5; // the third of the parts 1, 3, 5, 7
+        await _reader.StartAsync(Ct);
+        await PumpAsync(() => _log.Follows.Count(from => from == 5) > 2 && _b.Directory.FindKey(_a.Operator, "key 7", _b.Time.GetUtcNow()) is not null);
+        _b.Directory.Keys.IsComplete.ShouldBeFalse();
+        _b.Directory.FindKey(_a.Operator, "key 4", _b.Time.GetUtcNow()).ShouldBeNull();
+
+        _log.Fails = null;
+        await PumpAsync(() => _b.Directory.Keys.IsComplete);
+        _b.Directory.FindKey(_a.Operator, "key 4", _b.Time.GetUtcNow()).ShouldNotBeNull();
+        _log.Readings.ShouldBe(1);
+        _log.Follows.Where(from => from != 5).Order().ShouldBe([1, 3, 7]);
+        await PumpAsync(() => _b.Logs.Entries.Any(e => e.EventId == 2449));
+        _b.Logs.Entries.Single(e => e.EventId == 2449).RenderedMessage.ShouldContain("of 8 commands");
+    }
+
     private void Restore(long position)
     {
         var commands = new PendingCommandSnapshot(_b.Processor, _b.Time);
@@ -205,8 +258,17 @@ public sealed class ClientKeyReaderTests : IAsyncDisposable
         ct: Ct);
 
     /// <summary>The log of A.</summary>
-    private sealed class KeyLog(Func<IReadOnlyList<LogRecord>> records) : ILogConsumerFactory, IEventLogReader
+    private sealed class KeyLog(Func<IReadOnlyList<LogRecord>> all) : ILogConsumerFactory, IEventLogReader
     {
+        /// <summary>Only the records of this kind are there, numbered from 1 without a gap.</summary>
+        public string? Only { get; set; }
+
+        /// <summary>A reading that begins here fails.</summary>
+        public long? Fails { get; set; }
+
+        /// <summary>Where the readings began.</summary>
+        public ConcurrentQueue<long> Follows { get; } = new();
+
         public bool Unavailable { get; set; }
 
         /// <summary>Called when a reading knows its end.</summary>
@@ -222,7 +284,7 @@ public sealed class ClientKeyReaderTests : IAsyncDisposable
             }
 
             Readings++;
-            var end = records().Select(r => r.Sequence).DefaultIfEmpty(0).Max();
+            var end = Records().Select(r => r.Sequence).DefaultIfEmpty(0).Max();
             if (EndTaken is { } taken)
             {
                 await taken();
@@ -232,16 +294,25 @@ public sealed class ClientKeyReaderTests : IAsyncDisposable
         }
 
         public ValueTask<long?> FindSequenceAsync(LogStream stream, int? partition, DateTimeOffset from, long toSequence, CancellationToken ct) =>
-            ValueTask.FromResult(records().FirstOrDefault(r => r.Envelope.Ts >= from && r.Sequence <= toSequence)?.Sequence);
+            ValueTask.FromResult(Records().FirstOrDefault(r => r.Envelope.Ts >= from && r.Sequence <= toSequence)?.Sequence);
 
         public async IAsyncEnumerable<LogFollowerBatch> FollowAsync(
             LogStream stream, IReadOnlyList<string> kindFilter, long? fromSequence, int maxBatch, TimeSpan pollInterval, [EnumeratorCancellation] CancellationToken ct)
         {
             await Task.Yield();
-            yield return new LogFollowerBatch([], fromSequence!.Value - 1);
-            var all = records();
-            yield return new LogFollowerBatch([.. all.Where(r => r.Sequence >= fromSequence && kindFilter.Contains(r.Envelope.Kind))], all[^1].Sequence);
+            Follows.Enqueue(fromSequence!.Value);
+            yield return new LogFollowerBatch([], fromSequence.Value - 1);
+            if (Fails == fromSequence)
+            {
+                throw new PipelineException(PipelineErrors.LogUnavailable("test"));
+            }
+
+            var there = Records();
+            yield return new LogFollowerBatch([.. there.Where(r => r.Sequence >= fromSequence && kindFilter.Contains(r.Envelope.Kind))], there[^1].Sequence);
         }
+
+        private IReadOnlyList<LogRecord> Records() =>
+            Only is { } kind ? [.. all().Where(r => r.Envelope.Kind == kind).Select((r, i) => r with { Sequence = i + 1 })] : all();
 
         public ILogConsumer CreateDurable(string name, LogStream stream, IReadOnlyList<string> kindFilter, LogConsumerOptions options) => throw new NotSupportedException();
 

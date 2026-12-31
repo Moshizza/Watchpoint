@@ -107,7 +107,7 @@ public sealed class ClientKeyRestartTests(PostgresContainerFixture postgres)
         await a.DisposeAsync();
         await Eventually.UntilAsync(() => b.Owned.Count == Partitioning.PartitionCount, timeout: TimeSpan.FromSeconds(60), because: "B owns all", ct: Ct);
 
-        (await b.Service.RequestAsync(old, Ct)).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotTakenCode);
+        (await b.Service.RequestAsync(old, Ct)).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotYetCode);
         (await b.Service.RequestAsync(b.Harness.Request(), Ct)).ShouldBeSuccess();
         await b.ReadKeysAsync();
 
