@@ -854,7 +854,7 @@ public sealed class ConnectionRuntimeTests
     }
 
     [Fact]
-    public async Task IRT_U_186_A_command_for_a_device_that_was_just_imported_reaches_the_connector()
+    public async Task IRT_U_190_A_command_for_a_device_that_was_just_imported_reaches_the_connector()
     {
         await using var h = new ConnectionHarness();
         var given = new System.Collections.Concurrent.ConcurrentQueue<string>();
@@ -918,7 +918,7 @@ public sealed class ConnectionRuntimeTests
     }
 
     [Fact]
-    public async Task IRT_U_187_A_command_for_a_device_that_is_not_to_be_had_fails_at_once_and_reads_no_devices()
+    public async Task IRT_U_191_A_command_for_a_device_that_is_not_to_be_had_fails_at_once_and_reads_no_devices()
     {
         await using var h = new ConnectionHarness();
         var id = await h.CreateAsync();
