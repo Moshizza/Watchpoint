@@ -5,27 +5,27 @@ what it brings.
 
 ## History archive (spec HIS §11)
 
-| Package | Version | Licence | Copyright |
-|---|---|---|---|
-| [Parquet.Net](https://github.com/aloneguid/parquet-dotnet) | 6.1.0 | MIT | Ivan Gavryliuk |
-| [CommunityToolkit.HighPerformance](https://github.com/CommunityToolkit/dotnet) | 8.4.2 | MIT | .NET Foundation and Contributors |
-| [K4os.Compression.LZ4](https://github.com/MiloszKrajewski/K4os.Compression.LZ4) | 1.3.8 | MIT | 2017 Milosz Krajewski |
-| [Microsoft.IO.RecyclableMemoryStream](https://github.com/microsoft/Microsoft.IO.RecyclableMemoryStream) | 3.0.1 | MIT | 2015-2016 Microsoft |
-| [Snappier](https://github.com/brantburnett/Snappier) | 1.3.1 | BSD-3-Clause | 2011-2024 Google, Inc. and Snappier Authors |
-| [ZstdSharp.Port](https://github.com/oleg-st/ZstdSharp) | 0.8.8 | MIT | 2021 Oleg Stepanischev |
+| Package                                                                                                 | Version | Licence      | Copyright                                   |
+| ------------------------------------------------------------------------------------------------------- | ------- | ------------ | ------------------------------------------- |
+| [Parquet.Net](https://github.com/aloneguid/parquet-dotnet)                                              | 6.1.0   | MIT          | Ivan Gavryliuk                              |
+| [CommunityToolkit.HighPerformance](https://github.com/CommunityToolkit/dotnet)                          | 8.4.2   | MIT          | .NET Foundation and Contributors            |
+| [K4os.Compression.LZ4](https://github.com/MiloszKrajewski/K4os.Compression.LZ4)                         | 1.3.8   | MIT          | 2017 Milosz Krajewski                       |
+| [Microsoft.IO.RecyclableMemoryStream](https://github.com/microsoft/Microsoft.IO.RecyclableMemoryStream) | 3.0.1   | MIT          | 2015-2016 Microsoft                         |
+| [Snappier](https://github.com/brantburnett/Snappier)                                                    | 1.3.1   | BSD-3-Clause | 2011-2024 Google, Inc. and Snappier Authors |
+| [ZstdSharp.Port](https://github.com/oleg-st/ZstdSharp)                                                  | 0.8.8   | MIT          | 2021 Oleg Stepanischev                      |
 
 ## Synoptic backgrounds (spec SYN §6)
 
-| Package | Version | Licence | Copyright |
-|---|---|---|---|
-| [SkiaSharp](https://github.com/mono/SkiaSharp) (with its Win32, macOS and Linux native assets) | 4.159.0 | MIT | 2015-2016 Xamarin, Inc.; 2017-present Microsoft Corporation |
-| [Skia](https://skia.org), in the native assets | as built into SkiaSharp 4.159.0 | BSD-3-Clause | 2011 Google Inc. |
+| Package                                                                                        | Version                         | Licence      | Copyright                                                   |
+| ---------------------------------------------------------------------------------------------- | ------------------------------- | ------------ | ----------------------------------------------------------- |
+| [SkiaSharp](https://github.com/mono/SkiaSharp) (with its Win32, macOS and Linux native assets) | 4.159.0                         | MIT          | 2015-2016 Xamarin, Inc.; 2017-present Microsoft Corporation |
+| [Skia](https://skia.org), in the native assets                                                 | as built into SkiaSharp 4.159.0 | BSD-3-Clause | 2011 Google Inc.                                            |
 
 ## Synoptic viewer (spec SYN §7)
 
-| Package | Version | Licence | Copyright |
-|---|---|---|---|
-| [Konva](https://github.com/konvajs/konva) | 10.14.0 | MIT | 2011-2013 Eric Rowell (KineticJS); 2014-present Anton Lavrenov |
+| Package                                   | Version | Licence | Copyright                                                      |
+| ----------------------------------------- | ------- | ------- | -------------------------------------------------------------- |
+| [Konva](https://github.com/konvajs/konva) | 10.14.0 | MIT     | 2011-2013 Eric Rowell (KineticJS); 2014-present Anton Lavrenov |
 
 ## MIT License
 
@@ -118,16 +118,16 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## GSM modem (spec NOT §9.2)
 
-| Package | Version | Licence | Copyright |
-|---|---|---|---|
-| [System.IO.Ports](https://github.com/dotnet/runtime) | 10.0.16 | MIT | .NET Foundation and Contributors |
+| Package                                              | Version | Licence | Copyright                        |
+| ---------------------------------------------------- | ------- | ------- | -------------------------------- |
+| [System.IO.Ports](https://github.com/dotnet/runtime) | 10.0.16 | MIT     | .NET Foundation and Contributors |
 
 ## Second factor at the sign-in (spec UIO §4.1.1)
 
-| Package | Version | Licence | Copyright |
-|---|---|---|---|
-| [qrcode.react](https://github.com/zpao/qrcode.react) | 4.2.0 | ISC | 2015 Paul O'Shannessy |
-| [QR Code generator](https://www.nayuki.io/page/qr-code-generator-library), in qrcode.react | as built into qrcode.react 4.2.0 | MIT | Project Nayuki |
+| Package                                                                                    | Version                          | Licence | Copyright             |
+| ------------------------------------------------------------------------------------------ | -------------------------------- | ------- | --------------------- |
+| [qrcode.react](https://github.com/zpao/qrcode.react)                                       | 4.2.0                            | ISC     | 2015 Paul O'Shannessy |
+| [QR Code generator](https://www.nayuki.io/page/qr-code-generator-library), in qrcode.react | as built into qrcode.react 4.2.0 | MIT     | Project Nayuki        |
 
 ### ISC License (qrcode.react)
 
@@ -149,24 +149,24 @@ PERFORMANCE OF THIS SOFTWARE.
 
 ## Automation editor (spec AUT §9)
 
-| Package | Version | Licence | Copyright |
-|---|---|---|---|
-| [@xyflow/react](https://github.com/xyflow/xyflow) | 13.1.0 | MIT | 2019-2025 webkid GmbH |
-| [@xyflow/system](https://github.com/xyflow/xyflow) | 1.0.2 | MIT | 2019-2025 webkid GmbH |
-| [@dagrejs/dagre](https://github.com/dagrejs/dagre) | 3.1.5 | MIT | 2012-2014 Chris Pettitt |
-| [@dagrejs/graphlib](https://github.com/dagrejs/graphlib) | 4.1.0 | MIT | 2012-2014 Chris Pettitt |
-| [classcat](https://github.com/jorgebucaran/classcat) | 5.0.5 | MIT | Jorge Bucaran |
-| [zustand](https://github.com/pmndrs/zustand) | 5.1.0 | MIT | 2019 Paul Henschel |
-| [react-compiler-runtime](https://github.com/facebook/react) | 1.0.0 | MIT | Meta Platforms, Inc. and affiliates |
-| [d3-color](https://github.com/d3/d3-color) | 3.1.1 | ISC | 2010-2026 Mike Bostock |
-| [d3-dispatch](https://github.com/d3/d3-dispatch) | 3.0.2 | ISC | 2010-2026 Mike Bostock |
-| [d3-drag](https://github.com/d3/d3-drag) | 3.0.1 | ISC | 2010-2026 Mike Bostock |
-| [d3-interpolate](https://github.com/d3/d3-interpolate) | 3.0.2 | ISC | 2010-2026 Mike Bostock |
-| [d3-selection](https://github.com/d3/d3-selection) | 3.0.1 | ISC | 2010-2026 Mike Bostock |
-| [d3-timer](https://github.com/d3/d3-timer) | 3.0.2 | ISC | 2010-2026 Mike Bostock |
-| [d3-transition](https://github.com/d3/d3-transition) | 3.0.2 | ISC | 2010-2026 Mike Bostock |
-| [d3-zoom](https://github.com/d3/d3-zoom) | 3.0.1 | ISC | 2010-2026 Mike Bostock |
-| [d3-ease](https://github.com/d3/d3-ease) | 3.0.2 | BSD-3-Clause | 2010-2026 Mike Bostock; 2001 Robert Penner |
+| Package                                                     | Version | Licence      | Copyright                                  |
+| ----------------------------------------------------------- | ------- | ------------ | ------------------------------------------ |
+| [@xyflow/react](https://github.com/xyflow/xyflow)           | 13.1.0  | MIT          | 2019-2025 webkid GmbH                      |
+| [@xyflow/system](https://github.com/xyflow/xyflow)          | 1.0.2   | MIT          | 2019-2025 webkid GmbH                      |
+| [@dagrejs/dagre](https://github.com/dagrejs/dagre)          | 3.1.5   | MIT          | 2012-2014 Chris Pettitt                    |
+| [@dagrejs/graphlib](https://github.com/dagrejs/graphlib)    | 4.1.0   | MIT          | 2012-2014 Chris Pettitt                    |
+| [classcat](https://github.com/jorgebucaran/classcat)        | 5.0.5   | MIT          | Jorge Bucaran                              |
+| [zustand](https://github.com/pmndrs/zustand)                | 5.1.0   | MIT          | 2019 Paul Henschel                         |
+| [react-compiler-runtime](https://github.com/facebook/react) | 1.0.0   | MIT          | Meta Platforms, Inc. and affiliates        |
+| [d3-color](https://github.com/d3/d3-color)                  | 3.1.1   | ISC          | 2010-2026 Mike Bostock                     |
+| [d3-dispatch](https://github.com/d3/d3-dispatch)            | 3.0.2   | ISC          | 2010-2026 Mike Bostock                     |
+| [d3-drag](https://github.com/d3/d3-drag)                    | 3.0.1   | ISC          | 2010-2026 Mike Bostock                     |
+| [d3-interpolate](https://github.com/d3/d3-interpolate)      | 3.0.2   | ISC          | 2010-2026 Mike Bostock                     |
+| [d3-selection](https://github.com/d3/d3-selection)          | 3.0.1   | ISC          | 2010-2026 Mike Bostock                     |
+| [d3-timer](https://github.com/d3/d3-timer)                  | 3.0.2   | ISC          | 2010-2026 Mike Bostock                     |
+| [d3-transition](https://github.com/d3/d3-transition)        | 3.0.2   | ISC          | 2010-2026 Mike Bostock                     |
+| [d3-zoom](https://github.com/d3/d3-zoom)                    | 3.0.1   | ISC          | 2010-2026 Mike Bostock                     |
+| [d3-ease](https://github.com/d3/d3-ease)                    | 3.0.2   | BSD-3-Clause | 2010-2026 Mike Bostock; 2001 Robert Penner |
 
 ### ISC License (d3)
 
@@ -221,13 +221,13 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## Pages of a PDF in the synoptic editor (spec SYN §9.3)
 
-| Package | Version | Licence | Copyright |
-|---|---|---|---|
-| [pdfjs-dist](https://github.com/mozilla/pdf.js) | 6.5.438 | Apache-2.0 | Mozilla Foundation and contributors |
-| [Adobe CMap resources](https://github.com/adobe-type-tools/cmap-resources), in pdfjs-dist | as built into pdfjs-dist 6.5.438 | BSD-3-Clause | 1990-2009 Adobe Systems Incorporated |
-| Foxit fonts of [PDFium](https://pdfium.googlesource.com/pdfium/), in pdfjs-dist | as built into pdfjs-dist 6.5.438 | BSD-3-Clause | 2014 PDFium Authors |
-| JBIG2 and fax decoder of [PDFium](https://pdfium.googlesource.com/pdfium/), in pdfjs-dist | as built into pdfjs-dist 6.5.438 | BSD-3-Clause; the build around it Apache-2.0 | 2014 The PDFium Authors; 2026 Mozilla Foundation |
-| [OpenJPEG](https://github.com/uclouvain/openjpeg), in pdfjs-dist | as built into pdfjs-dist 6.5.438 | BSD-2-Clause | Université catholique de Louvain and others, named below; 2024 Mozilla Foundation |
+| Package                                                                                   | Version                          | Licence                                      | Copyright                                                                         |
+| ----------------------------------------------------------------------------------------- | -------------------------------- | -------------------------------------------- | --------------------------------------------------------------------------------- |
+| [pdfjs-dist](https://github.com/mozilla/pdf.js)                                           | 6.5.438                          | Apache-2.0                                   | Mozilla Foundation and contributors                                               |
+| [Adobe CMap resources](https://github.com/adobe-type-tools/cmap-resources), in pdfjs-dist | as built into pdfjs-dist 6.5.438 | BSD-3-Clause                                 | 1990-2009 Adobe Systems Incorporated                                              |
+| Foxit fonts of [PDFium](https://pdfium.googlesource.com/pdfium/), in pdfjs-dist           | as built into pdfjs-dist 6.5.438 | BSD-3-Clause                                 | 2014 PDFium Authors                                                               |
+| JBIG2 and fax decoder of [PDFium](https://pdfium.googlesource.com/pdfium/), in pdfjs-dist | as built into pdfjs-dist 6.5.438 | BSD-3-Clause; the build around it Apache-2.0 | 2014 The PDFium Authors; 2026 Mozilla Foundation                                  |
+| [OpenJPEG](https://github.com/uclouvain/openjpeg), in pdfjs-dist                          | as built into pdfjs-dist 6.5.438 | BSD-2-Clause                                 | Université catholique de Louvain and others, named below; 2024 Mozilla Foundation |
 
 pdfjs-dist also has the Liberation fonts (GPL-2.0 with exceptions): Watchpoint does **not** ship them.
 
@@ -553,4 +553,108 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+## Fonts of the user interface (spec UIC §9.1)
+
+| Package                                                                                           | Version | Licence | Copyright                                                                         |
+| ------------------------------------------------------------------------------------------------- | ------- | ------- | --------------------------------------------------------------------------------- |
+| [Inter](https://github.com/rsms/inter) (`@fontsource-variable/inter`)                             | 6.0.2   | OFL-1.1 | 2020 The Inter Project Authors (https://github.com/rsms/inter)                    |
+| [Noto Sans](https://github.com/notofonts/latin-greek-cyrillic) (`@fontsource-variable/noto-sans`) | 6.0.2   | OFL-1.1 | 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic) |
+| [Noto Sans Arabic](https://github.com/notofonts/arabic) (`@fontsource-variable/noto-sans-arabic`) | 6.0.1   | OFL-1.1 | 2022 The Noto Project Authors (https://github.com/notofonts/arabic)               |
+
+### SIL Open Font License 1.1
+
+```text
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is copied below, and is also available with a FAQ at:
+https://scripts.sil.org/OFL
+
+
+-----------------------------------------------------------
+SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
+-----------------------------------------------------------
+
+PREAMBLE
+The goals of the Open Font License (OFL) are to stimulate worldwide
+development of collaborative font projects, to support the font creation
+efforts of academic and linguistic communities, and to provide a free and
+open framework in which fonts may be shared and improved in partnership
+with others.
+
+The OFL allows the licensed fonts to be used, studied, modified and
+redistributed freely as long as they are not sold by themselves. The
+fonts, including any derivative works, can be bundled, embedded,
+redistributed and/or sold with any software provided that any reserved
+names are not used by derivative works. The fonts and derivatives,
+however, cannot be released under any other type of license. The
+requirement for fonts to remain under this license does not apply
+to any document created using the fonts or their derivatives.
+
+DEFINITIONS
+"Font Software" refers to the set of files released by the Copyright
+Holder(s) under this license and clearly marked as such. This may
+include source files, build scripts and documentation.
+
+"Reserved Font Name" refers to any names specified as such after the
+copyright statement(s).
+
+"Original Version" refers to the collection of Font Software components as
+distributed by the Copyright Holder(s).
+
+"Modified Version" refers to any derivative made by adding to, deleting,
+or substituting -- in part or in whole -- any of the components of the
+Original Version, by changing formats or by porting the Font Software to a
+new environment.
+
+"Author" refers to any designer, engineer, programmer, technical
+writer or other person who contributed to the Font Software.
+
+PERMISSION & CONDITIONS
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Font Software, to use, study, copy, merge, embed, modify,
+redistribute, and sell modified and unmodified copies of the Font
+Software, subject to the following conditions:
+
+1) Neither the Font Software nor any of its individual components,
+in Original or Modified Versions, may be sold by itself.
+
+2) Original or Modified Versions of the Font Software may be bundled,
+redistributed and/or sold with any software, provided that each copy
+contains the above copyright notice and this license. These can be
+included either as stand-alone text files, human-readable headers or
+in the appropriate machine-readable metadata fields within text or
+binary files as long as those fields can be easily viewed by the user.
+
+3) No Modified Version of the Font Software may use the Reserved Font
+Name(s) unless explicit written permission is granted by the corresponding
+Copyright Holder. This restriction only applies to the primary font name as
+presented to the users.
+
+4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
+Software shall not be used to promote, endorse or advertise any
+Modified Version, except to acknowledge the contribution(s) of the
+Copyright Holder(s) and the Author(s) or with their explicit written
+permission.
+
+5) The Font Software, modified or unmodified, in part or in whole,
+must be distributed entirely under this license, and must not be
+distributed under any other license. The requirement for fonts to
+remain under this license does not apply to any document created
+using the Font Software.
+
+TERMINATION
+This license becomes null and void if any of the above conditions are
+not met.
+
+DISCLAIMER
+THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
+OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
+COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
+DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
+OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
