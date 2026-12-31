@@ -114,6 +114,33 @@ public sealed partial class RegistryUnitTests
         In(LocationId.New()).ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task REG_U_126_A_circle_and_a_missing_parent_that_only_the_batch_makes_are_refused(bool backwards)
+    {
+        var (a, b, room) = (Place("A", Root.Id), Place("B", Root.Id), Place("Room", Root.Id));
+        (await ApplyAsync([.. new[] { a, b, room }.Select(l => new RegistryChange.UpsertLocation(l))])).IsSuccess.ShouldBeTrue();
+
+        // Each of the two is allowed alone.
+        RegistryChange[] circle = [new RegistryChange.UpsertLocation(a with { ParentId = b.Id }, 1), new RegistryChange.UpsertLocation(b with { ParentId = a.Id }, 1)];
+        (await ApplyAsync(backwards ? [.. circle.Reverse()] : circle)).Error.Code.Value.ShouldBe("registry.location.cycle");
+
+        // A parent must be there before what is put in it.
+        var building = Place("Building", Root.Id);
+        var early = await ApplyAsync(new RegistryChange.UpsertLocation(Place("Floor", building.Id)), new RegistryChange.UpsertLocation(building));
+        early.Error.ShouldBe(RegistryErrors.LocationNotFound(building.Id.Value.ToString()));
+
+        // One that the batch deletes takes nothing in, and is not deleted once something is in it.
+        RegistryChange[] gone = [new RegistryChange.DeleteLocation(b.Id, null, 1), new RegistryChange.UpsertLocation(room with { ParentId = b.Id }, 1)];
+        (await ApplyAsync(backwards ? [.. gone.Reverse()] : gone)).Error.ShouldBe(backwards
+            ? RegistryErrors.LocationNotEmpty(1, 0)
+            : RegistryErrors.LocationNotFound(b.Id.Value.ToString()));
+
+        _reader.GetLocationTree().Where(l => l.ParentId is not null).ShouldAllBe(l => l.Version == 1 && l.Depth == 1);
+        await PlacedByParentsAsync();
+    }
+
     /// <summary>In memory and in the database: every path and depth is the one of the parent and the own name.</summary>
     private async Task PlacedByParentsAsync()
     {

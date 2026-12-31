@@ -183,7 +183,7 @@ public sealed record DeviceQuery(
 // Sort fields: name (display name in culture), type, location, createdAt. Default name asc.
 // Types match descendants through the type catalog's lineage (exact id without a catalog); Categories and
 // Capabilities need the catalog (no match without one). Within is applied by callers from RGT (M3); M1 passes null.
-// Aligned in T1.19 (the code's ServerQuery/LocationQuery keep their single-value T1.07 shape).
+// Aligned in T1.19 (the code's ServerQuery keeps its single-value T1.07 shape).
 ```
 
 **Pages of devices.** The order of all devices is worked out once for a revision and a sort, and kept with the snapshot (the default one, and at most three
