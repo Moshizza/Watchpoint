@@ -19,8 +19,7 @@ a running Docker.
 
 ```sh
 dotnet build src/service/Watchpoint.slnx
-dotnet test --project tests/service/Watchpoint.Kernel.Tests                       # one project
-dotnet test --solution src/service/Watchpoint.slnx --max-parallel-test-modules 1  # everything: long, needs Docker
+dotnet test --project tests/service/Watchpoint.Kernel.Tests   # one project; CI runs all of them, in parts
 
 pnpm install
 pnpm run typecheck && pnpm run lint && pnpm run test && pnpm run build
