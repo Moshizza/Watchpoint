@@ -68,3 +68,11 @@ static Watchpoint.Kernel.Text.CsvText.Field(string? value) -> string!
 Watchpoint.Kernel.Cluster.VersionCompatibility
 static Watchpoint.Kernel.Cluster.VersionCompatibility.WorkTogether(string? one, string? other) -> bool
 static Watchpoint.Kernel.Cluster.VersionCompatibility.WorkTogether(System.Version! one, System.Version! other) -> bool
+Watchpoint.Kernel.Shutdown.IOutsideWork
+Watchpoint.Kernel.Shutdown.IOutsideWork.BeginNothing() -> void
+Watchpoint.Kernel.Shutdown.IOutsideWork.FinishAsync(System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task!
+Watchpoint.Kernel.Shutdown.IOutsideWork.Name.get -> string!
+Watchpoint.Kernel.Shutdown.OutlastingToken
+Watchpoint.Kernel.Shutdown.OutlastingToken.Dispose() -> void
+Watchpoint.Kernel.Shutdown.OutlastingToken.OutlastingToken(System.TimeSpan by, System.TimeProvider! time, System.Threading.CancellationToken stop) -> void
+Watchpoint.Kernel.Shutdown.OutlastingToken.Token.get -> System.Threading.CancellationToken

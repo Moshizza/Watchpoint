@@ -51,6 +51,9 @@ public sealed class RemoteTransport : IAsyncDisposable
     /// <summary>How long the server has to answer <c>catchUp</c> up to its <c>catchUpDone</c> (C-SIM §7).</summary>
     internal static TimeSpan CatchUpTimeout { get; set; } = TimeSpan.FromSeconds(60);
 
+    /// <summary>How long the server may say nothing: three of its pings (C-SIM §7). Then the session is lost, though the socket looks open.</summary>
+    internal TimeSpan SilenceLimit { get; init; } = TimeSpan.FromSeconds(45);
+
     internal RemoteTransport(IConnectorContext context, SimulatorSettings settings, EventCursor cursor, SimTrace trace)
     {
         _trace = trace;
@@ -203,11 +206,17 @@ public sealed class RemoteTransport : IAsyncDisposable
     /// <summary>Receives until the session ends; the reader of the channel learns why.</summary>
     private async Task ReceiveAllAsync(ChannelWriter<string> messages, CancellationToken ct)
     {
+        using var silence = CancellationTokenSource.CreateLinkedTokenSource(ct);
         try
         {
             while (_webSocket is { State: WebSocketState.Open } socket)
             {
-                if (await ReceiveTextAsync(ct) is not { } json)
+                silence.CancelAfter(SilenceLimit);
+                var text = await ReceiveTextAsync(silence.Token);
+
+                // What the connector does with a message is not the silence of the server.
+                silence.CancelAfter(Timeout.InfiniteTimeSpan);
+                if (text is not { } json)
                 {
                     await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "Closing", ct);
                     break;
@@ -217,6 +226,10 @@ public sealed class RemoteTransport : IAsyncDisposable
             }
 
             messages.TryComplete();
+        }
+        catch (OperationCanceledException) when (silence.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            messages.TryComplete(new TimeoutException($"Nothing from the server for {SilenceLimit.TotalSeconds:0} s"));
         }
 #pragma warning disable CA1031 // Thrown by the reader.
         catch (Exception ex)

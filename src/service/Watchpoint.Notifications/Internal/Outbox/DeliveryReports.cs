@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Shutdown;
 using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Channels;
 using Watchpoint.Notifications.Internal.Channels.Sms;
@@ -21,6 +22,9 @@ internal sealed class DeliveryReports(OutboxStore outbox, NotificationConfigStor
 
     /// <summary>How old the signature of a webhook receiver or a generic provider may be.</summary>
     public static readonly TimeSpan Tolerance = TimeSpan.FromMinutes(5);
+
+    /// <summary>How long what follows a report may take after the provider hung up.</summary>
+    public static readonly TimeSpan AfterRequest = TimeSpan.FromSeconds(10);
 
     /// <summary>Takes a report.</summary>
     /// <param name="provider">The provider in the address.</param>
@@ -70,13 +74,16 @@ internal sealed class DeliveryReports(OutboxStore outbox, NotificationConfigStor
             return Error.NotFound(NotificationErrors.MessageNotFound, ("id", report.MessageId));
         }
 
+        // From here on the provider may hang up: a repeated report changes nothing, so what follows this one happens now.
+        ct.ThrowIfCancellationRequested();
+        using var noting = new OutlastingToken(AfterRequest, time, ct);
         if (report.Delivered == true)
         {
-            await DeliveredAsync(message, ct).ConfigureAwait(false);
+            await DeliveredAsync(message, noting.Token).ConfigureAwait(false);
         }
         else if (report.Delivered == false)
         {
-            await FailedAsync(message, report.Error ?? "not delivered", ct).ConfigureAwait(false);
+            await FailedAsync(message, report.Error ?? "not delivered", noting.Token).ConfigureAwait(false);
         }
 
         return Result.Success();

@@ -35,6 +35,12 @@ public static class Program
     /// <summary>Exit code for elevated execution refusal in production (EX_CONFIG).</summary>
     public const int ExitCodeElevated = 78;
 
+    /// <summary>What the hosted services may need after the shutdown tasks, beside the audit: the web server, the loops of the modules.</summary>
+    private static readonly TimeSpan ServicesStopWithin = TimeSpan.FromSeconds(10);
+
+    /// <summary>How long a whole stop may take: what a service manager has to wait for (spec HST §6.1).</summary>
+    internal static TimeSpan WholeStop(ShutdownSection shutdown, TimeSpan audit) => shutdown.TimeoutDuration + audit + ServicesStopWithin;
+
     /// <summary>Readiness reason while start-up has not passed <c>Edge</c> or the node is draining (HST §6.2).</summary>
     public const string StartupReason = "startup";
 
@@ -336,6 +342,11 @@ public static class Program
 
         builder.Services.AddHealthChecks();
         builder.Services.AddHostedService<StartupOrchestrator>();
+        builder.Services.AddShutdownTask<OutsideWorkShutdownTask>(); // before the modules: first in its phase
+
+        // The whole stop (spec HST §5.3): the shutdown tasks, then the hosted services one after the other. The service manager of Windows waits as long.
+        builder.Services.AddOptions<HostOptions>().Configure<Watchpoint.Audit.Contracts.AuditSettings>((host, audit) =>
+            host.ShutdownTimeout = WholeStop(settings.Shutdown, audit.ShutdownTimeout));
         builder.Services.TryAddSingleton<ISystemdNotifier, SystemdNotifier>();
         builder.Services.AddHostedService<SystemdWatchdog>();
 
@@ -389,7 +400,15 @@ public static class Program
             var readiness = context.RequestServices.GetRequiredService<INodeReadiness>();
             if (!readiness.IsReady)
             {
-                context.Response.StatusCode = (int)HttpStatusCode.ServiceUnavailable;
+                context.Response.Headers.RetryAfter = "5";
+                if (context.Request.Headers.Accept.ToString().Contains("text/html", StringComparison.OrdinalIgnoreCase))
+                {
+                    // A window that opens a page: only an empty answer is a failed load to it, a body would be shown as it is.
+                    context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                    return;
+                }
+
+                await HttpResults.Problem(ApiErrors.NodeNotReady()).ExecuteAsync(context);
                 return;
             }
 

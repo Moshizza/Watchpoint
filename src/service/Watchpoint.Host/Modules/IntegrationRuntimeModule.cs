@@ -2,6 +2,7 @@ using System.Reflection;
 using Watchpoint.Hosting;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Hosting.Contracts;
+using Watchpoint.Kernel.Shutdown;
 using Watchpoint.Model.Documents;
 
 namespace Watchpoint.Host.Modules;
@@ -51,7 +52,7 @@ public sealed class IntegrationRuntimeModule : IWatchpointModule
         services.AddStartupTask<RemoteHostLinkStartupTask>();
         services.AddStartupTask<ConnectionsLoadStartupTask>();
         services.AddStartupTask<ConnectionsStartupTask>();
-        services.AddShutdownTask<ConnectionsShutdownTask>();
+        services.AddSingleton<IOutsideWork, ConnectionsOutsideWork>();
         services.AddShutdownTask<RemoteHostLinkShutdownTask>();
     }
 
@@ -232,18 +233,21 @@ public sealed class ConnectionsStartupTask(IConnectionsLifecycle connections) : 
     public Task ExecuteAsync(CancellationToken ct) => connections.ActivateAsync(ct);
 }
 
-/// <summary>Stops the connectors at shutdown, before the pipeline drains (shutdown runs the phases in reverse order).</summary>
+/// <summary>Stops the connectors at shutdown, before the pipeline drains; the commands they have may end first (IRT §7.2).</summary>
 /// <param name="connections">The connections.</param>
-public sealed class ConnectionsShutdownTask(IConnectionsLifecycle connections) : IShutdownTask
+public sealed class ConnectionsOutsideWork(IConnectionsLifecycle connections) : IOutsideWork
 {
-    /// <inheritdoc />
-    public StartupPhase Phase => StartupPhase.Connections;
-
     /// <inheritdoc />
     public string Name => "ConnectionsStop";
 
     /// <inheritdoc />
-    public Task ExecuteAsync(CancellationToken ct) => connections.StopAllAsync(ct);
+    public void BeginNothing()
+    {
+        // The connectors answer until they stop.
+    }
+
+    /// <inheritdoc />
+    public Task FinishAsync(CancellationToken ct) => connections.StopAllAsync(ct);
 }
 
 /// <summary>Phase <c>Catalogue</c>, order 10: scans the builtin and user package folders, then starts watching (IRT §4.1).</summary>

@@ -225,7 +225,7 @@ WebSocket at `/sim`, JSON text messages `{ "t": "<type>", … }`:
 | C→S | `catchUp` | `{ "afterSeq": n }` → server replays `event` messages then `catchUpDone` |
 | C→S | `command` | `{ "id": "…", "device": "…", "command": "openable.open", "args": {…} }` |
 | S→C | `commandResult` | `{ "id": "…", "outcome": "succeeded|failed", "failure": "…"?, "message": "…"?, "args": {…}? }` |
-| both | `ping`/`pong` | every 15 s; 3 missed pongs → connection considered lost |
+| both | `ping`/`pong` | every 15 s; nothing from the server for 45 s (3 pings) → the connector ends the session (`connection.timeout`) and connects anew (#928) |
 
 The server sends the messages of a session in one order, the order of the site: a change never overtakes an earlier
 change or the snapshot that lacks it, a command's result comes after what the command changed, and no live event

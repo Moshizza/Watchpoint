@@ -405,6 +405,9 @@ the node with the connection queues the commands of all its devices. It asks the
   run a partition: it takes part from the first record or second it follows (T9.03, CMD-U-126).
   A command that was written down as sent and that the runtime then refused because the connection is moving, or that still waited at the request gate of the connector when it moved, was not sent: it goes back into the queue as the next attempt.
   One that the connector had when it stopped is `errors.commands.outcome_unknown`; a handover waits up to 5 s for it (CLU §10).
+- **The node stops** (`Commands`, HST §5.3, #924): nothing is taken from the queue any more; what is `Queued` stays so. The commands that the connectors have end or are interrupted within 5 s (IRT §7.2), and their
+  results are written down before the pipeline and the event log stop, 7 s after the beginning at the latest. One that was written down as sent and not given to the
+  connector goes back into the queue, as when a connection moves.
 - **Clocks.** The 30 s are counted on the clock of the node with the connection alone. The 60 s after which a command is given up (§8) start at the time in the record
   and are counted by the owner, so the clocks of two nodes meet only when the partition gets a new owner. CLU §5 allows 2 s between them. Were the new owner
   ahead of the old one by more than 30 s and the timeout of the command, it could be sent after it is shown as "outcome unknown": once, never twice.

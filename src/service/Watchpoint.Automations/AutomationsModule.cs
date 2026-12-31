@@ -13,6 +13,7 @@ using Watchpoint.Automations.Internal.Storage;
 using Watchpoint.Automations.Internal.Triggers;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.Kernel.Shutdown;
 using Watchpoint.Kernel.Time;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Registry.Contracts;
@@ -77,6 +78,7 @@ public static class AutomationsModule
         services.AddSingleton<MaintenanceTriggers>();
         services.AddSingleton<AutomationService>();
         services.AddHostedService(sp => sp.GetRequiredService<AutomationService>());
+        services.AddSingleton<IOutsideWork>(sp => sp.GetRequiredService<AutomationService>());
 
         // Starts by hand and the end of runs (AUT §7.6), on every node.
         services.AddSingleton<AutomationControl>();

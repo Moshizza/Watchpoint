@@ -1056,6 +1056,54 @@ public sealed class ConnectionRuntimeTests
         (late.Failure, late.Message!.Key).ShouldBe((FailureCategory.InvalidState, CommandNotDone.NotImported), "not a timeout: that would say that nobody knows what became of it");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task IRT_U_193_A_node_that_stops_lets_a_command_under_way_end_for_five_seconds_and_takes_no_other(bool answers)
+    {
+        await using var h = new ConnectionHarness();
+        var id = await h.CreateAsync();
+        h.Registry.AddDevice(h.Registry.AddServer(id, "root"), "d1");
+        await h.Manager.ActivateAsync(Ct);
+        await h.WaitForAsync(id, ConnectionState.Connected);
+        var given = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var answer = new TaskCompletionSource<ConnectorCommandResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Host.Created[^1].OnExecute = async (_, ct) =>
+        {
+            given.TrySetResult();
+            return await answer.Task.WaitAsync(ct);
+        };
+        Task<ConnectorCommandResult> Send() => h.Manager.ExecuteAsync(id, Command("d1", h.Clock.GetUtcNow().AddSeconds(30)), Ct).AsTask();
+        var command = Send();
+        await given.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        var stopping = h.Manager.StopAllAsync(Ct);
+        await h.WaitForAsync(id, ConnectionState.Stopping);
+        (await Send()).Message!.Key.ShouldBe(CommandNotDone.NotGiven, "the next node or the next start sends it");
+        command.IsCompleted.ShouldBeFalse();
+        if (answers)
+        {
+            answer.SetResult(ConnectorCommandResult.Succeeded());
+            (await command.WaitAsync(TimeSpan.FromSeconds(10), Ct)).Outcome.ShouldBe(CommandOutcome.Succeeded);
+        }
+        else
+        {
+            var began = h.Clock.GetUtcNow();
+            await Eventually.UntilAsync(
+                () =>
+                {
+                    h.Clock.Advance(TimeSpan.FromSeconds(1));
+                    return command.IsCompleted;
+                },
+                ct: Ct);
+            (h.Clock.GetUtcNow() - began).ShouldBeGreaterThanOrEqualTo(TimeSpan.FromSeconds(5));
+            (await command).Message!.Key.ShouldBe(CommandNotDone.Interrupted, "it may have reached the system");
+        }
+
+        await stopping.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        (await Send()).Message!.Key.ShouldBe(CommandNotDone.NotGiven);
+    }
+
     [Fact]
     public async Task IRT_U_059_Command_channel_not_connected_returns_ConnectionDown()
     {
