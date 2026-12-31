@@ -564,8 +564,7 @@ internal sealed class FakeTypes : ITypeCatalog
 
 internal sealed class FakeRegistry : IRegistryReader
 {
-    /// <summary>A test adds devices while the dispatcher reads: a plain dictionary that grows hides the ones it has for a moment.</summary>
-    public ConcurrentDictionary<DeviceId, Device> Devices { get; } = [];
+    public Dictionary<DeviceId, Device> Devices { get; } = [];
 
     public Dictionary<ServerId, Server> Servers { get; } = [];
 

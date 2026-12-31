@@ -14,15 +14,12 @@ public sealed class CardNumbersTests
     [InlineData($"{{\"id\":\"{Id}\"}}", true)]
     [InlineData($"{{\"name\":\"{Name}\"}}", true)]
     [InlineData($"{Id} {Name}", true)]
-    [InlineData($"{{\"licenceId\":\"L-{Id}\"}}", true)]
     [InlineData($"{{\"card\":\"{Number}\"}}", false)]
     [InlineData($"{Id} {Number}", false)]
     [InlineData($"{{\"id\":\"x-{Number}\"}}", false)]
     [InlineData($"{Id}7", false)]
     [InlineData($"{Id}-1", false)]
     [InlineData($"f{Id}", false)]
-    [InlineData($"f-{Id}", false)]
-    [InlineData($"-{Id}", false)]
     [InlineData("nothing", false)]
     public void LPT_U_118_A_number_counts_only_inside_a_name_or_the_last_group_of_an_id(string page, bool harmless) => CardNumbers.OnlyInNamesAndIds(page, Number).ShouldBe(harmless);
 

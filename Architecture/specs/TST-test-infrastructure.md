@@ -243,11 +243,6 @@ public sealed record NatsScope(string SubjectPrefix, string StreamPrefix);
 Modules using NATS must accept a subject/stream prefix in their options (see PIP §8), so tests
 run in parallel on one server.
 
-The store of the shared server is **in memory** (a `tmpfs` of the container, like `fsync=off` of the PostgreSQL fixture). JetStream makes and
-deletes streams one after the other: with 60 disk writes a second and 12 tests making streams, a test that uses only a stream in memory waited
-13 s for its answer, and a client gives up after 5 s; with the store in memory it waited 0.01 s (#938). What a slow or full disk does is
-tested on servers of their own (PIP-I-038, HST-I-014 to HST-I-016).
-
 ### 5.4 Docker availability
 
 If Docker is not available locally, container tests are **skipped with an explicit reason**

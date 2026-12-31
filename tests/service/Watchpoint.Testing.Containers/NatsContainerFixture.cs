@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using System.Text;
-using Docker.DotNet.Models;
 using Testcontainers.Nats;
 using Xunit;
 
@@ -13,15 +12,6 @@ namespace Watchpoint.Testing.Containers;
 /// </summary>
 public sealed class NatsContainerFixture : IAsyncLifetime
 {
-    private const string StoreFolder = "/tmp/nats";
-
-    /// <summary>
-    /// The store is in memory, not on the disk of the machine: the server makes and deletes streams one after the other, so with a slow disk
-    /// every test waits for all others (60 writes a second: 13 s for the answer to a stream in memory, 0.01 s like this; a client gives up
-    /// after 5 s). The size is only what the server believes it has: it takes its limit from it.
-    /// </summary>
-    private const string StoreSize = "size=1t";
-
     private readonly ContainerFixtureOptions _options;
     private readonly SemaphoreSlim _startGate = new(1, 1);
     private NatsContainer? _container;
@@ -70,10 +60,7 @@ public sealed class NatsContainerFixture : IAsyncLifetime
                 return;
             }
 
-            var container = new NatsBuilder(ContainerImages.Nats)
-                .WithCommand("-js")
-                .WithCreateParameterModifier(p => (p.HostConfig ??= new HostConfig()).Tmpfs = new Dictionary<string, string>(StringComparer.Ordinal) { [StoreFolder] = StoreSize })
-                .Build();
+            var container = new NatsBuilder(ContainerImages.Nats).WithCommand("-js").Build();
             _container = container;
             await container.StartAsync(ct).ConfigureAwait(false);
             _url = container.GetConnectionString();
