@@ -358,7 +358,7 @@ internal static partial class SecureFiles
     }
 
     /// <summary>A new name survives a power cut only once its folder is flushed too; Windows (NTFS) journals it.</summary>
-    private static void FlushFolder(string folder)
+    public static void FlushFolder(string folder)
     {
         if (OperatingSystem.IsWindows())
         {

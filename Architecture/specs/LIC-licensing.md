@@ -171,7 +171,8 @@ At start (phase `Edge`, before connections start in phase `Connections`, HST §5
 7. Compute `LicenceStatus` (§10) and publish `licensing.statusChanged` on WP_SYS when it changes.
 
 Each evaluation is also stored in a file of the node (`licensing/last-status.json`: state, issues, licence summary, quotas,
-features). Until the first evaluation of a run the node behaves as that file says; without a readable file the state is
+features). It is flushed and then renamed, like the files of the clock guard and the trial, so a power cut leaves the old or the new
+one. Until the first evaluation of a run the node behaves as that file says; without a readable file the state is
 `Unknown`, which refuses nothing. A first evaluation that fails (database away) is logged (3421), does not stop the node,
 and the next one tries again.
 
