@@ -294,7 +294,6 @@ All components: keyboard accessible, `aria-*` labels from translations, visible 
 
 ## 10. Test utilities (`@watchpoint/testing`)
 
-- `mockProblem(status, code, args)`: the body of an error answer.
 - `FakeLiveHub`: in-memory implementation of the hub protocol (snapshot/delta/resync/closing)
   injectable into `LiveClient` via a transport option, to test stores and components without a
   server.
