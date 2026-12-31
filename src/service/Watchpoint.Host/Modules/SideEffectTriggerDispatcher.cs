@@ -11,10 +11,10 @@ namespace Watchpoint.Host.Modules;
 /// <param name="time">The clock.</param>
 public sealed class SideEffectTriggerDispatcher(ISideEffectQueue queue, TimeProvider time) : ITriggerDispatcher
 {
-    /// <summary>How long a callback holds a worker at most.</summary>
-    public static readonly TimeSpan HoldsWorker = TimeSpan.FromSeconds(10);
+    /// <summary>How long a callback holds a worker at most: the class has two of them, and what is due next should not wait long for callbacks that hang.</summary>
+    public static readonly TimeSpan HoldsWorker = TimeSpan.FromSeconds(1);
 
     /// <inheritdoc />
     public bool TryDispatch(string owner, Func<Task> work) => queue.TryEnqueue(new SideEffect(Guid.CreateVersion7(), SideEffectClass.Background, "trigger." + owner,
-        ct => Task.WhenAny(Task.Run(work, CancellationToken.None), Task.Delay(HoldsWorker, time, ct)), HoldsWorker * 2));
+        ct => Task.WhenAny(Task.Delay(HoldsWorker, time, ct), Task.Run(work, CancellationToken.None)), HoldsWorker * 2));
 }

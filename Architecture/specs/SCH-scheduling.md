@@ -99,7 +99,8 @@ public sealed record TriggerFired(string Owner, string Key, DateTimeOffset Sched
 
 - A single timer loop (driven by `TimeProvider`) keeps a min-heap of next fire times. **A callback never runs on the timer's thread**: it goes through
   the side-effect queue, class `Background` (PIP §9), kind `trigger.<owner>`, unless the owner passes its own dispatcher (ALM/AUT post to partitions).
-  It holds a worker of the queue for at most 10 s; one that takes longer goes on by itself. (#946)
+  It holds one of the two workers for at most 1 s; one that takes longer goes on by itself, so six that hang delay what is due next by about 3 s. Nothing
+  else uses the class today. (#946)
   - **The callbacks of one trigger run one after the other**, in the order of their planned times, also when the trigger is registered again meanwhile. Between
     different triggers there is no order, and none waits for another.
   - A callback has **10 min**. Then its token is cancelled, it counts as failed (2358) and the next one begins, even if it does not listen to the token.
@@ -147,7 +148,8 @@ public sealed record TriggerFired(string Owner, string Key, DateTimeOffset Sched
   - *Back by an hour*: the times of that hour that fired do not fire again; what did not fire does.
   - *Ahead and back again*: what fired while the clock was ahead does not fire when its time comes; everything before it does.
   - *Another definition of the trigger, or a change of its calendar* (also a holiday set, or the time zone of the site): the ranges hold for the definition they were made by
-    (`trigger_state.definition`). For another one only the first and the last time of each range count as fired, as single times, so that no old range silences a new time.
+    (`trigger_state.definition`: a readable text of the expression, the time zone, or the calendar with its version; never a hash of the run time, for it has to be the same on
+    every node and after an update). The name or the actions of an automation are no part of it. For another one only the first and the last time of each range count as fired, as single times, so that no old range silences a new time.
     Only when the definition changes and the clock is set back too can a time from the middle of a range fire again, if the new plan has it as well.
   - *A row from before the column `fired`*: everything up to its `last_fired_at` counts as fired (the migration writes that), whatever the definition.
   - **The change to winter time is not a clock that goes back**: the planned times are instants (UTC), so the local hour that comes twice has two different ones. What a cron

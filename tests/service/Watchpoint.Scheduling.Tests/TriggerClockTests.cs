@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using NodaTime;
@@ -189,6 +190,49 @@ public sealed class TriggerClockTests : IDisposable
         Enumerable.Range(5, 35).ShouldAllBe(d => times.Around(_start.AddDays(d).AddHours(12)) == null);
         Enumerable.Range(0, 40).ShouldAllBe(d => times.Around(_start.AddDays(d)) != null);
         times.With(_start.AddDays(40), _ => null, _start.AddDays(41)).Ranges.Count.ShouldBe(FiredTimes.MostRanges, "and later it is short again");
+    }
+
+    [Fact]
+    public async Task SCH_U_070_The_mark_of_a_definition_is_the_same_on_every_node_and_in_every_version()
+    {
+        // Written out: a mark that comes out differently after an update would let go of what fired. Whoever changes one of these takes care of the rows that are there.
+        var calendar = CalendarId.From(new Guid("0190aaaa-0000-7000-8000-000000000001"));
+        var holidays = HolidaySetId.From(new Guid("0190aaaa-0000-7000-8000-000000000002"));
+        _calendars.SiteTimeZone = "Africa/Casablanca";
+        _calendars.UpsertHolidaySet(new HolidaySet(holidays, LocalizedName.Of("Holidays"), null, [], 3));
+        _calendars.Upsert(new Calendar(calendar, "shifts", LocalizedName.Of("Shifts"), null, new Dictionary<IsoDayOfWeek, IReadOnlyList<TimeRange>>
+        {
+            [IsoDayOfWeek.Monday] = [new(new LocalTime(9, 0), new LocalTime(17, 0))],
+        }, [], [new HolidaySetUse(holidays, ExceptionMode.Closed, null)], null, null, 7)).IsSuccess.ShouldBeTrue();
+        (TriggerSpec Spec, string Mark)[] marks =
+        [
+            (new TriggerSpec.At(_start.AddHours(1)), "at 639032004000000000"),
+            (new TriggerSpec.Cron("0 9 * * *", "Europe/Paris"), "cron 0 9 * * * Europe/Paris"),
+            (new TriggerSpec.CalendarEdge("shifts", EdgeKind.Start), "calendar Start shifts 0190aaaa000070008000000000000001/7/Africa/Casablanca/0190aaaa000070008000000000000002:3"),
+            (new TriggerSpec.Every(TimeSpan.FromHours(1), _start), "every 36000000000 639031968000000000"),
+            (new TriggerSpec.Sun(SunEvent.Sunset, TimeSpan.FromMinutes(-10), null, new GeoPoint(33.5731, -7.5898, null)), "sun Sunset -6000000000  33.5731 -7.5898"),
+        ];
+        var culture = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
+        try
+        {
+            var node = Node();
+            foreach (var (spec, mark) in marks)
+            {
+                node.Register("owner", mark, spec, MissedPolicy.FireOnce, (_, _) => ValueTask.CompletedTask);
+            }
+
+            Pass(TimeSpan.FromHours(12));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = culture;
+        }
+
+        foreach (var (_, mark) in marks)
+        {
+            (await _store.GetAsync("owner", mark, Ct)).ShouldNotBeNull().Definition.ShouldBe(mark);
+        }
     }
 
     [Fact]
