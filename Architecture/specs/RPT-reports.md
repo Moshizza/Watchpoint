@@ -217,13 +217,118 @@ Standard templates (keys `std.*`): `std.alarmStatistics`, `std.operatorPerforman
 `std.intrusionSummary` (needs the calendar of the opening hours), `std.commandReport`, `std.shiftReport`, `std.auditReport`: JSON in
 `Internal/Standard`, texts in en, fr, ar, reference documents in the tests.
 
-**The BI views are not built yet (#943).** What they will be:
-a migration creates schema `wp_bi` with views over HIS/AUD tables (`alarms`, `alarm_timeline`,
-`events` without personal-data columns unless `Reports:Bi:IncludePersonalData`, `commands`,
-`devices`, `locations`, `audit` summary), and role `watchpoint_bi` (`USAGE` on `wp_bi`, `SELECT` on
-views only, `statement_timeout` 60 s, `CONNECTION LIMIT 10`). The administrator sets its password
-in *System → Reports → BI access* (stored by PostgreSQL only; shown once). Views are a documented,
-versioned contract (`v1_` prefix; breaking changes create `v2_` views).
+### 7.1 Views for BI tools
+
+Tools such as Power BI or Grafana read the database itself, through the views of the schema `wp_bi` and as the user `watchpoint_bi`.
+
+**The views are a contract.** Their names start with a version: a column is added at the end only, and what breaks a report becomes `v2_` views beside
+these. RPT-I-019 compares this table with the database.
+
+| View | Column | Type | What it is |
+|---|---|---|---|
+| `v1_alarm_timeline` | `id` | uuid | The step |
+| `v1_alarm_timeline` | `time` | timestamp with time zone | When it was |
+| `v1_alarm_timeline` | `alarm_id` | uuid | The alarm, `v1_alarms.id` |
+| `v1_alarm_timeline` | `kind` | text | What happened, such as `alarm.acknowledged` |
+| `v1_alarms` | `id` | uuid | The alarm |
+| `v1_alarms` | `raised_at` | timestamp with time zone | When it was raised |
+| `v1_alarms` | `rule_id` | uuid | Its rule |
+| `v1_alarms` | `rule_key` | text | The key of the rule |
+| `v1_alarms` | `source_kind` | text | `device`, `server`; empty for an alarm of the system |
+| `v1_alarms` | `source_id` | uuid | The device or server |
+| `v1_alarms` | `source_name` | text | Its name at that time |
+| `v1_alarms` | `location_id` | uuid | The location at that time, `v1_locations.id` |
+| `v1_alarms` | `type_id` | text | The type of the device |
+| `v1_alarms` | `state` | text | `active`, `acknowledged`, `activeResolved`, `resolved`, `closed`, `shelved` |
+| `v1_alarms` | `priority_initial` | integer | The priority when it was raised, 1 to 1000 |
+| `v1_alarms` | `priority` | integer | The priority now, or at the end |
+| `v1_alarms` | `occurrences` | integer | How often it occurred |
+| `v1_alarms` | `last_occurrence_at` | timestamp with time zone | The last time |
+| `v1_alarms` | `acknowledged_at` | timestamp with time zone | The first acknowledgement |
+| `v1_alarms` | `resolved_at` | timestamp with time zone | When the cause was gone |
+| `v1_alarms` | `closed_at` | timestamp with time zone | When it was closed |
+| `v1_alarms` | `false_alarm` | boolean | Whether it was closed as a false alarm; empty when nobody said |
+| `v1_alarms` | `escalation_level` | integer | How far it was escalated |
+| `v1_audit` | `id` | bigint | The record |
+| `v1_audit` | `occurred_at` | timestamp with time zone | When it was |
+| `v1_audit` | `action` | text | What was done, such as `identity.signIn` |
+| `v1_audit` | `outcome` | text | `success`, `failure`, `denied` |
+| `v1_audit` | `severity` | text | `normal`, `sensitive`, `critical` |
+| `v1_commands` | `id` | uuid | The command |
+| `v1_commands` | `requested_at` | timestamp with time zone | When it was asked for |
+| `v1_commands` | `group_id` | uuid | The same for the commands that were asked for together |
+| `v1_commands` | `device_id` | uuid | The device |
+| `v1_commands` | `device_name` | text | Its name at that time |
+| `v1_commands` | `command` | text | The command, such as `door.unlock` |
+| `v1_commands` | `issued_by` | text | The kind of who asked: a user, an automation… |
+| `v1_commands` | `risk` | text | `normal`, `sensitive`, `critical` |
+| `v1_commands` | `priority` | text | `critical`, `high`, `normal`, `background` |
+| `v1_commands` | `state` | text | `requested`, `rejected`, `awaitingApproval`, `queued`, `dispatched`, `succeeded`, `failed`, `timedOut`, `expired`, `cancelled`, `verified`, `unverified` |
+| `v1_commands` | `failure` | text | The kind of the failure |
+| `v1_commands` | `queued_at` | timestamp with time zone | When it was queued |
+| `v1_commands` | `dispatched_at` | timestamp with time zone | When it was sent |
+| `v1_commands` | `completed_at` | timestamp with time zone | When it was over |
+| `v1_commands` | `verified_at` | timestamp with time zone | When its effect was seen |
+| `v1_commands` | `attempts` | integer | How often it was sent |
+| `v1_devices` | `id` | uuid | The device |
+| `v1_devices` | `name` | text | Its name |
+| `v1_devices` | `type_id` | text | Its type |
+| `v1_devices` | `server_id` | uuid | The server it belongs to |
+| `v1_devices` | `server_name` | text | The name of that server |
+| `v1_devices` | `parent_id` | uuid | The device it is a part of |
+| `v1_devices` | `location_id` | uuid | Its location, `v1_locations.id` |
+| `v1_devices` | `enabled` | boolean | Whether it is in use |
+| `v1_devices` | `maintenance` | boolean | Whether it is in maintenance |
+| `v1_devices` | `orphaned` | boolean | Whether its server does not know it any more |
+| `v1_devices` | `created_at` | timestamp with time zone | Since when it is known |
+| `v1_events` | `id` | uuid | The event |
+| `v1_events` | `time` | timestamp with time zone | When Watchpoint got it |
+| `v1_events` | `kind` | text | What happened, such as `doorPosition.forced` |
+| `v1_events` | `category` | text | `device`, `health`, `system`, `operator`, `alarm`, `command` |
+| `v1_events` | `severity` | text | `unknown`, `normal`, `normalActive`, `warning`, `offline`, `fault`, `alarm` |
+| `v1_events` | `source_time` | timestamp with time zone | The time the device gave |
+| `v1_events` | `source_kind` | text | `device`, `server`; empty for an event of the system |
+| `v1_events` | `source_id` | uuid | The device or server |
+| `v1_events` | `source_name` | text | Its name at that time |
+| `v1_events` | `server_id` | uuid | Its server |
+| `v1_events` | `location_id` | uuid | Its location at that time |
+| `v1_events` | `type_id` | text | Its type |
+| `v1_events` | `fields` | jsonb | The other values, `{ "name": value }`, without what is personal; empty for a note |
+| `v1_locations` | `id` | uuid | The location |
+| `v1_locations` | `parent_id` | uuid | The one it is a part of |
+| `v1_locations` | `name` | text | Its name in the main language |
+| `v1_locations` | `kind` | text | Its kind, such as `building` |
+| `v1_locations` | `depth` | integer | 0 for the site, 1 below it… |
+
+**No personal data.** The password is shared and no person stands behind it, so nobody's `operate.personalData.view` can be asked, and there is no
+setting that adds the data. The split of HIS §5 decides: what is in `personal` and `person_refs`, the fields that refer to a person and those of
+`wp_history.personal_fields` (HIS §12) are not in the views. Neither are ids of users, texts that people typed (notes, reasons, closing reports) and the
+values of commands. Whoever has the password sees the whole site: permissions of users do not apply. The page says so.
+
+**Who makes them.** A service of the node (`BiViews`) and not a migration: the tables of the history and the audit trail are made after the start, and a
+database that refuses the views must not stop a node. It tries every 10 s until all is there (log 3280), then looks every 10 minutes. A program that is
+older than the database leaves the views as they are (STO §6.3). When the stores are in different databases, each has the views of its own.
+
+**The role**
+- It is made with the first password, so a site without BI has no role. It gets `USAGE` on `wp_bi` and `SELECT` on each view by name, never on "all
+  tables": what a later version adds is not readable. The views run with the rights of their owner (`security_barrier`).
+- 10 connections at most. `statement_timeout` 60 s, 10 minutes idle in a transaction and `default_transaction_read_only` are set for its sessions; who is
+  signed in can change these three.
+- PostgreSQL lets everybody make temporary tables, large objects and, in a database from before version 15, tables in `public`. The first password takes
+  this away from everybody: temporary tables when the node owns the database, large objects when it is a superuser.
+- What is left: like every user of the server it can read the names of tables and columns in the catalogue, and use advisory locks.
+- There is one role for each PostgreSQL server. Two sites on the same server share it and its password.
+- A role `watchpoint_bi` that can do more (a superuser, a member of another role, an owner, a right on a table) gets neither the views nor a password:
+  `reports.bi.role_unsafe`.
+
+**The password** (`System → Access for BI tools`, permission `admin.bi.manage`)
+- The node makes it: 43 letters and digits. It is in one answer (`no-store`, without `Idempotency-Key`, which would store it) and nowhere else. PostgreSQL gets
+  its SCRAM verifier, made by the node, so that its log does not have the password either.
+- A new password and *Switch off* end the open connections. Without a password nobody can sign in with the role.
+- `reports.biPasswordSet`, `reports.biPasswordRenewed` and `reports.biDisabled` are in the audit trail (critical) before anything changes, and once more as a
+  failure when it failed.
+- **The node may not make roles** (a managed database): the page has the commands for an administrator, for `psql`, which sends a verifier only. The node then
+  gives the role its views by itself. Changes that are made so are not in the audit trail of Watchpoint.
 
 ## 8. Schedules and delivery (T5.07)
 

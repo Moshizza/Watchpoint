@@ -2,7 +2,7 @@
 -- Never here: personal, person_refs, ids of users, texts that people typed.
 CREATE OR REPLACE VIEW wp_bi.v1_alarms WITH (security_barrier) AS
 SELECT a.id, a.time AS raised_at, a.rule_id, a.rule_key, (ARRAY['device', 'server'])[a.source_kind + 1] AS source_kind, a.source_id, a.source_name,
-       a.location_id, a.type_id, (ARRAY['active', 'acknowledged', 'activeResolved', 'resolved', 'shelved', 'closed'])[a.state + 1] AS state,
+       a.location_id, a.type_id, (ARRAY['active', 'acknowledged', 'activeResolved', 'resolved', 'closed', 'shelved'])[a.state + 1] AS state,
        a.priority_initial, a.priority_final AS priority, a.count AS occurrences, a.last_occurrence_at, a.acknowledged_at, a.resolved_at, a.closed_at,
        a.false_alarm, a.escalation_level
 FROM wp_history.alarms a;
