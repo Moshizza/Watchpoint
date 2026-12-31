@@ -12,9 +12,10 @@ one always lands in a shard. After the run, "verify" compares the reports of all
                                                                   fails for a scenario file that is in no project
   shards.py verify-dotnet --lists DIR --reports DIR               every .NET test ran exactly once
   shards.py verify-e2e --reports DIR                              every E2E scenario ran exactly once
-  shards.py timings --reports DIR [--e2e DIR] [--write | --blend FILE]
+  shards.py timings --reports DIR [--e2e DIR] [--write | --blend FILE --lists DIR [--red]]
                                                                   new times from the reports of a run; --blend: the average of FILE
-                                                                  (when it exists) and this run, written to FILE
+                                                                  (when it exists) and this run, written to FILE; --red: of a run that
+                                                                  failed, so what has no report keeps its time
 
 Standard library only: it runs on the runner's Python.
 """
@@ -193,13 +194,18 @@ def fail_with(problems, summary):
     print(summary)
 
 
-def verify_dotnet(args):
+def expected_tests(lists):
+    """(assembly, class, method) → number of test cases, from the lists that the build wrote."""
     expected = collections.Counter()
-    lists = sorted(pathlib.Path(args.lists).glob("*.json"))
-    for path in lists:
+    for path in sorted(pathlib.Path(lists).glob("*.json")):
         for test in read_test_list(path):
             if not test["Explicit"]:
                 expected[path.stem, test["Class"], test["Method"]] += 1
+    return expected
+
+
+def verify_dotnet(args):
+    expected = expected_tests(args.lists)
     if not expected:
         raise SystemExit("The list of tests is empty.")
     ran = executed_tests(args.reports)
@@ -213,18 +219,31 @@ def verify_dotnet(args):
         elif sum(ran[key].values()) < expected[key]:
             problems.append(f"{name}: {sum(ran[key].values())} of {expected[key]} test cases ran.")
     problems += [f"{key[1]}.{key[2]} ran but is not in the list of tests." for key in sorted(set(ran) - set(expected))]
-    fail_with(problems, f"All {sum(expected.values())} test cases of {len(lists)} test assemblies ran, each in one job.")
+    fail_with(problems, f"All {sum(expected.values())} test cases of {len({key[0] for key in expected})} test assemblies ran, each in one job.")
+
+
+def expected_scenarios(reports):
+    """Scenario or contract file → number of tests: every E2E shard uploads the same list of all of them."""
+    shard_folders = sorted({path.parent for path in pathlib.Path(reports).rglob("scenarios-list.json")})
+    return e2e_files(shard_folders[0], "list") if shard_folders else {}
 
 
 def verify_e2e(args):
-    shard_folders = sorted({path.parent for path in pathlib.Path(args.reports).rglob("scenarios-list.json")})
-    if not shard_folders:
+    expected = expected_scenarios(args.reports)
+    if not expected:
         raise SystemExit("No E2E shard uploaded its list of scenarios.")
-    expected = e2e_files(shard_folders[0], "list")
     ran = e2e_files(args.reports, "result")
     problems = [f"{file}: {ran[file]} of {expected[file]} scenarios ran." for file in sorted(set(expected) | set(ran))
                 if ran[file] != expected[file]]
     fail_with(problems, f"All {sum(expected.values())} scenarios and UI contract tests ran, each in one job.")
+
+
+def incomplete(lists, reports, e2e):
+    """Classes and scenario files of which not every test ran. Without the list of tests nobody can tell: then it is every class."""
+    expected, ran = expected_tests(lists), {key: sum(files.values()) for key, files in executed_tests(reports).items()}
+    names = {key[1] for key in expected if ran.get(key, 0) < expected[key]} if expected else {key[1] for key in ran}
+    done = e2e_files(e2e, "result")
+    return names | {CONTRACT if file.startswith(CONTRACT + "/") else file for file, count in expected_scenarios(e2e).items() if done[file] < count}
 
 
 def class_seconds(tests):
@@ -249,14 +268,18 @@ def class_seconds(tests):
 
 
 def timings(args):
-    """New contents of test-timings.json from the reports of a run; the slowest tests go to stderr."""
+    """New contents of test-timings.json from the reports of a run; the slowest tests go to stderr.
+
+    A class or a scenario file with a failed or missing test says nothing about its time (it may have waited for a limit): it is not blended in."""
     data = json.loads(TIMINGS.read_text(encoding="utf-8")) if TIMINGS.exists() else {}
     measured = collections.defaultdict(collections.Counter)
     slowest = []
+    failed = set()
     for path in pathlib.Path(args.reports).rglob("*.xml"):
         for assembly in ElementTree.parse(path).getroot().iter("assembly"):
             tests = [t for t in assembly.iter("test") if t.get("result") != "NotRun"]
             slowest += [(float(t.get("time")), t.get("name")) for t in tests]
+            failed |= {t.get("type") for t in tests if t.get("result") == "Fail"}
             kind = SHARDED.get(pathlib.PurePath(assembly.get("name").replace("\\", "/")).stem)
             if kind and tests:
                 zero = datetime.datetime.fromisoformat(assembly.get("start-rtf"))
@@ -274,7 +297,10 @@ def timings(args):
     def walk(suite, file):
         file = suite.get("file") or file
         for spec in suite.get("specs", []):
-            e2e[file] += sum(result["duration"] for test in spec["tests"] for result in test["results"]) / 1000
+            results = [result for test in spec["tests"] for result in test["results"]]
+            e2e[file] += sum(result["duration"] for result in results) / 1000
+            if any(result["status"] not in ("passed", "skipped") for result in results):
+                failed.add(file)
         for child in suite.get("suites", []):
             walk(child, file)
 
@@ -283,16 +309,29 @@ def timings(args):
             walk(suite, None)
     for path in pathlib.Path(args.e2e or args.reports).rglob("contract-result.json"):
         # The whole run: its files start their nodes in beforeAll, which no test duration includes.
-        e2e[CONTRACT] += json.loads(path.read_text(encoding="utf-8"))["stats"]["duration"] / 1000
+        stats = json.loads(path.read_text(encoding="utf-8"))["stats"]
+        e2e[CONTRACT] += stats["duration"] / 1000
+        if stats["unexpected"]:
+            failed.add(CONTRACT)
     if e2e:
         data["e2e"] = {name: round(seconds, 1) for name, seconds in sorted(e2e.items())}
     if args.blend:
         # One slow run must not turn the plan over; half of a change is in the next plan, three quarters in the one after. What did not run keeps its times.
         blended = pathlib.Path(args.blend)
         old = json.loads(blended.read_text(encoding="utf-8")) if blended.exists() else {}
+        failed |= incomplete(args.lists, args.reports, args.e2e or args.reports)
         ran = {*measured, *(["e2e"] if e2e else [])}
-        data = {kind: {name: round((seconds + old.get(kind, {}).get(name, seconds)) / 2, 1) for name, seconds in times.items()}
-                if kind in ran else old.get(kind, times) for kind, times in data.items()}
+
+        def blend(kind, times):
+            before = old.get(kind, {})
+            if kind not in ran:
+                return before or times
+            new = {name: round((seconds + before.get(name, seconds)) / 2, 1) for name, seconds in times.items() if name not in failed}
+            # A green run ran everything, so a name that is not in it is gone.
+            kept = before if args.red else {name: seconds for name, seconds in before.items() if name in failed}
+            return dict(sorted((kept | new).items()))
+
+        data = {kind: blend(kind, times) for kind, times in data.items()}
         blended.parent.mkdir(parents=True, exist_ok=True)
         blended.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     text = json.dumps(data, indent=2) + "\n"
@@ -321,6 +360,8 @@ def main():
     update.add_argument("--e2e")
     update.add_argument("--write", action="store_true")
     update.add_argument("--blend")
+    update.add_argument("--lists")
+    update.add_argument("--red", action="store_true")
     args = parser.parse_args()
     args.action(args)
 

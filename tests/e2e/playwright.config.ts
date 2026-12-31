@@ -17,7 +17,12 @@ export default defineConfig({
   timeout: 5 * 60_000,
   expect: { timeout: 15_000 },
   outputDir: './reports/test-results',
-  reporter: [['list'], ['html', { outputFolder: './reports/html', open: 'never' }], ...jsonReport],
+  reporter: [
+    ['list'],
+    ['html', { outputFolder: './reports/html', open: 'never' }],
+    ['./harness/failure-reporter.ts'],
+    ...jsonReport,
+  ],
   use: { trace: 'retain-on-failure', screenshot: 'only-on-failure' },
   projects: [
     { name: 'desktop', testMatch: /-desktop\.spec\.ts$/ },

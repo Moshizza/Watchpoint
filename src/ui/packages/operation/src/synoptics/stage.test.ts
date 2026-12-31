@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import 'vitest-canvas-mock';
 import type { ApiClient } from '@watchpoint/api-client';
-import { applyTheme, darkTheme, highContrastTheme, lightTheme } from '@watchpoint/ui';
+import { applyTheme, themeOf, type ThemeVariables } from '@watchpoint/ui';
 import type Konva from 'konva';
 import { describe, expect, it, vi } from 'vitest';
 import { readPlan } from './document.ts';
@@ -219,7 +219,8 @@ describe('plan stage', () => {
       fillOf('Door'),
       stage.konva.find<Konva.Circle>('Circle').map((ring) => ring.stroke()),
     ];
-    const as = (theme: typeof darkTheme) => [
+    const [darkTheme, lightTheme, highContrastTheme] = [themeOf('dark'), themeOf('light'), themeOf('high-contrast')];
+    const as = (theme: ThemeVariables) => [
       theme['--wp-text'],
       '#ff0000',
       theme['--wp-text'],

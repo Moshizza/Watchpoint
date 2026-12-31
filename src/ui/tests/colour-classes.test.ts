@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import preset from '../tailwind/preset.ts';
-import { darkTheme, highContrastTheme, lightTheme } from '../packages/ui/src/tokens.ts';
+import { skinNames, themeNames, themeOf } from '../packages/ui/src/tokens.ts';
 import { workspaceRoot } from './workspace-paths.ts';
 
 /** `text-wp-accent`, `ring-wp-state-alarm`…, with an optional opacity (`/15`) which is not part of the name. */
@@ -39,11 +39,11 @@ describe('colour classes', () => {
     expect([...new Set(used.filter((name) => !known.has(name)))]).toEqual([]);
   });
 
-  it('UIC-U-072 every wp variable that is read or mapped is defined by each theme', () => {
+  it('UIC-U-072 every wp variable that is read or mapped is defined by each theme of each skin', () => {
     const mapped = JSON.stringify(preset.theme.extend.colors.wp);
     const used = [...`${contents}\n${mapped}`.matchAll(cssVariable)].map((match) => String(match[1] ?? match[2]));
 
-    for (const theme of [darkTheme, lightTheme, highContrastTheme]) {
+    for (const theme of skinNames.flatMap((skin) => themeNames.map((name) => themeOf(name, skin)))) {
       expect([...new Set(used.filter((name) => !(name in theme)))]).toEqual([]);
     }
   });

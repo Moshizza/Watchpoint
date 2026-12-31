@@ -8,7 +8,8 @@ import { ApiDriver } from './api.ts';
 import { adminLogin, adminPassword } from './index.ts';
 import { compose, createDatabase, dropDatabase, infra } from './infra.ts';
 import { NodeProcess, type RunningNode } from './node.ts';
-import { ctlDll, natsDir, repoRoot, seedsDir, stageDir, stageDll, uiRootDir, workDir } from './paths.ts';
+import { ctlDll, natsDir, nodesDir, repoRoot, seedsDir, stageDir, stageDll, uiRootDir } from './paths.ts';
+import { step, writeScenario } from './steps.ts';
 
 const run = promisify(execFile);
 
@@ -44,7 +45,11 @@ let instance = 0;
 export async function startCluster(options: StartClusterOptions): Promise<RunningCluster> {
   instance += 1;
   const name = `e2e_${process.pid}_c${instance}`;
-  const [host] = await Promise.all([databaseAddress(), createDatabase(name), fetchNatsServer()]);
+  const [host] = await Promise.all([
+    step('address of the database', databaseAddress),
+    step('new database', () => createDatabase(name)),
+    step('event log server', fetchNatsServer),
+  ]);
   const copies = options.oneCopy
     ? { Cluster: { Enabled: true, Replicas: 1 }, Log: { MaxBytes: '1GB', Replicas: 1 } }
     : {};
@@ -79,10 +84,12 @@ export async function startCluster(options: StartClusterOptions): Promise<Runnin
     for (let index = 1; index < options.nodes; index++) {
       const node = await install(name, index, copies);
       nodes.push(node);
-      await joinCluster(node, first.url, await joinToken(admin));
+      await step(`node ${index + 1} joins`, async () => joinCluster(node, first.url, await joinToken(admin)));
       await node.start();
     }
-    await complete(admin, options.nodes, options.nodes >= 3 && !options.oneCopy);
+    await step('every node works and has its copies', () =>
+      complete(admin, options.nodes, options.nodes >= 3 && !options.oneCopy),
+    );
     return { nodes, ca: { pem, fingerprintSha256: new X509Certificate(pem).fingerprint256 }, stop };
   } catch (error) {
     await stop();
@@ -92,9 +99,10 @@ export async function startCluster(options: StartClusterOptions): Promise<Runnin
 
 /** A node as its installer leaves it: the program, its settings and its event log server, never started. */
 async function install(database: string, index: number, settings: Record<string, unknown>): Promise<NodeProcess> {
-  const dataDir = join(workDir, 'nodes', `${database}_${index + 1}`);
+  const dataDir = join(nodesDir, `${database}_${index + 1}`);
   await rm(dataDir, { recursive: true, force: true });
   await mkdir(join(dataDir, 'integrations'), { recursive: true });
+  await writeScenario(dataDir);
   await cp(join(stageDir, 'dev-keys'), join(dataDir, 'integrations', 'dev-keys'), { recursive: true });
   await mkdir(join(dataDir, 'bin'));
   await cp(join(natsDir, 'nats-server'), join(dataDir, 'bin', 'nats-server'));
