@@ -32,7 +32,7 @@ interface Row {
   beside: number;
 }
 
-const rowHeight = 28;
+const rowHeight = 36;
 
 /**
  * A tree that draws only the rows on screen, since a server may have thousands of devices, and scrolls by itself. `onVisible`
@@ -159,7 +159,7 @@ export function NavTree(props: {
       aria-label={props.label}
       tabIndex={0}
       onKeyDown={onKeyDown}
-      className="min-h-0 flex-1 overflow-y-auto text-sm outline-none"
+      className="group min-h-0 flex-1 overflow-y-auto text-sm outline-none"
     >
       <div role="presentation" className="relative" style={{ height: virtualizer.getTotalSize() }}>
         {drawn.map(({ node, depth, place, beside, start }) => (
@@ -174,7 +174,7 @@ export function NavTree(props: {
             {...(node.hasChildren ? { 'aria-expanded': expanded.has(node.id) } : {})}
             tabIndex={-1}
             {...dragsDevice(node.device)}
-            className={`absolute inset-x-0 flex cursor-pointer items-center gap-1 rounded px-1 py-1 hover:bg-wp-surface-raised ${selectedId === node.id ? 'bg-wp-surface-raised font-medium' : ''} ${focused === node.id ? 'ring-1 ring-wp-border' : ''}`}
+            className={`absolute inset-x-0 flex cursor-pointer items-center gap-1 rounded pe-2 ${selectedId === node.id ? 'bg-wp-selected font-semibold' : 'hover:bg-wp-surface-raised'} ${focused === node.id ? 'group-focus-visible:ring-2 group-focus-visible:ring-wp-accent group-focus-visible:ring-inset' : ''}`}
             style={{ height: rowHeight, top: start, paddingInlineStart: `${depth * 1.1 + 0.25}rem` }}
             onClick={() => {
               setFocused(node.id);
@@ -192,20 +192,20 @@ export function NavTree(props: {
                 type="button"
                 tabIndex={-1}
                 aria-label={expanded.has(node.id) ? t('tree.collapse') : t('tree.expand')}
-                className="flex h-4 w-4 items-center justify-center text-wp-text-muted"
+                className="flex size-6 shrink-0 cursor-pointer items-center justify-center text-wp-text-muted"
                 onClick={(event) => {
                   event.stopPropagation();
                   toggle(node);
                 }}
               >
                 {expanded.has(node.id) ? (
-                  <ChevronDown size={14} />
+                  <ChevronDown size={16} />
                 ) : (
-                  <ChevronRight size={14} className="rtl:rotate-180" />
+                  <ChevronRight size={16} className="rtl:rotate-180" />
                 )}
               </button>
             ) : (
-              <span className="h-4 w-4 shrink-0" />
+              <span className="size-6 shrink-0" />
             )}
             <span className="flex-1 truncate">{node.label}</span>
             {expanded.has(node.id) ? lazyChildren?.get(node.id)?.note : null}

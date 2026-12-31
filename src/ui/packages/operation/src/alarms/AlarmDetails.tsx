@@ -1,5 +1,5 @@
 import { useDeviceState } from '@watchpoint/live';
-import { ErrorView, ProblemToast, StateBadge } from '@watchpoint/ui';
+import { ErrorView, ProblemToast, StateBadge, PriorityBars } from '@watchpoint/ui';
 import { X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { StaleNote } from '../shared/StaleNote.tsx';
@@ -8,7 +8,6 @@ import { useLiveStale } from '../shell/useLiveStatus.ts';
 import { DeviceActions } from '../app/DeviceActions.tsx';
 import { DeviceContext } from '../app/DeviceContext.tsx';
 import { useAcknowledge } from './actions.ts';
-import { bandColours } from './AlarmRow.tsx';
 import { useAlarms, useAlarmSource } from './AlarmsContext.tsx';
 import { CloseDialog, CommentBox, ShelveDialog, TransferDialog, type TransferTarget } from './dialogs.tsx';
 import { useSendFiles } from './files.tsx';
@@ -46,7 +45,7 @@ function Summary({ alarm, resolvedAt }: { alarm: AlarmItem; resolvedAt: string |
   return (
     <section aria-label={t('alarms.details.summary')} className="flex flex-col gap-2" data-testid="alarm-summary">
       <div className="flex items-center gap-2">
-        <span aria-hidden="true" className={`h-6 w-1.5 rounded ${bandColours[alarm.band] ?? 'bg-slate-300'}`} />
+        <PriorityBars band={alarm.band} />
         <span className="text-xs font-semibold uppercase" data-testid="details-band">
           {band(alarm.band)}
         </span>

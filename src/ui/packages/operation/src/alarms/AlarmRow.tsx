@@ -1,17 +1,18 @@
-import { Check, ExternalLink } from 'lucide-react';
+import { Button, Checkbox, cn, IconButton, PriorityBars } from '@watchpoint/ui';
+import { Check, ChevronRight, CircleDot } from 'lucide-react';
 import { memo } from 'react';
 import { dragsDevice } from '../shared/dragDevice.ts';
 import { useAlarms, useAlarmSource } from './AlarmsContext.tsx';
 import { isUnacknowledged, type AlarmItem } from './model.ts';
 import { useAlarmText } from './text.ts';
 
-/** Colour stripe of each priority band (UIO §7); site bands outside the defaults use the neutral colour. */
-export const bandColours: Record<string, string> = {
-  critical: 'bg-red-600',
-  high: 'bg-orange-500',
-  medium: 'bg-amber-400',
-  low: 'bg-sky-500',
-  info: 'bg-slate-400',
+/** An alarm that waits for somebody has the colour of its priority on the whole row; a band the site has made itself is neutral. */
+const waiting: Record<string, string> = {
+  critical: 'border-wp-prio-critical bg-wp-prio-critical-bg',
+  high: 'border-wp-prio-high bg-wp-prio-high-bg',
+  medium: 'border-wp-prio-medium bg-wp-prio-medium-bg',
+  low: 'border-wp-prio-low bg-wp-prio-low-bg',
+  info: 'border-wp-prio-info bg-wp-prio-info-bg',
 };
 
 export interface AlarmRowProps {
@@ -38,7 +39,17 @@ function Owner({ alarm }: { alarm: AlarmItem }) {
   return <>{t('alarms.noOwner')}</>;
 }
 
-/** One alarm of the console (UIO §7 row): band stripe, time, source, location, title, state, owner, count, actions. */
+/** The parts of a row; the head of the list has the same. */
+export const parts = {
+  row: 'flex h-full items-center gap-3 px-3',
+  what: 'flex min-w-0 flex-1 items-center gap-3',
+  when: 'flex w-32 shrink-0 flex-col',
+  who: 'flex w-36 shrink-0 flex-col @max-2xl:hidden',
+  count: 'w-10 shrink-0 text-end @max-3xl:hidden',
+  actions: 'flex w-41 shrink-0 items-center justify-end gap-1 @max-xl:w-19',
+};
+
+/** One alarm of the console (UIO §7 row): title with source and location, priority with time, state with owner, count, actions. */
 export const AlarmRow = memo(function AlarmRow(props: AlarmRowProps) {
   const { alarm, index, focused, selected } = props;
   const { t, title, band, state, time } = useAlarmText();
@@ -46,6 +57,10 @@ export const AlarmRow = memo(function AlarmRow(props: AlarmRowProps) {
   const source = useAlarmSource(alarm.device);
   const text = title(alarm);
   const otherZone = siteZone !== undefined && siteZone !== userZone;
+  const waits = isUnacknowledged(alarm);
+  const StateIcon = waits ? CircleDot : Check;
+  // On the ground of a priority only the full text colour can be read.
+  const quiet = waits ? '' : 'text-wp-text-muted';
   return (
     <div
       role="row"
@@ -59,88 +74,103 @@ export const AlarmRow = memo(function AlarmRow(props: AlarmRowProps) {
       {...dragsDevice(alarm.device)}
       onFocus={() => props.onFocus(index)}
       onDoubleClick={() => props.onOpen(alarm.id)}
-      className={`flex items-center gap-2 border-b border-wp-border px-1 text-sm ${
-        focused ? 'bg-wp-surface-raised outline outline-1 outline-wp-accent' : ''
-      } ${isUnacknowledged(alarm) ? 'font-semibold' : ''}`}
-      style={{ height: '100%' }}
+      className={cn(
+        parts.row,
+        'rounded border text-sm',
+        waits ? (waiting[alarm.band] ?? 'border-wp-control bg-wp-surface-raised') : 'border-transparent bg-wp-surface',
+        focused && 'outline-2 -outline-offset-2 outline-wp-accent',
+      )}
     >
-      <span role="gridcell" className="flex h-full items-center gap-1">
-        <span aria-hidden="true" className={`h-full w-1.5 ${bandColours[alarm.band] ?? 'bg-slate-300'}`} />
-        <input
-          type="checkbox"
-          aria-label={t('alarms.select', { title: text })}
-          checked={selected}
-          onChange={(e) => props.onSelect(alarm.id, e.target.checked)}
-        />
-        <span className="w-16 truncate" data-testid="alarm-band">
+      <div className={parts.what}>
+        <span role="gridcell" className="flex items-center">
+          <Checkbox
+            aria-label={t('alarms.select', { title: text })}
+            checked={selected}
+            onChange={(e) => props.onSelect(alarm.id, e.target.checked)}
+          />
+        </span>
+        <PriorityBars band={alarm.band} />
+        <div className="flex min-w-0 flex-col">
+          <span role="gridcell" className={cn('truncate', waits && 'font-bold')} data-testid="alarm-title">
+            {text}
+          </span>
+          <div className={cn('flex min-w-0 gap-1.5 text-xs', quiet)}>
+            <span role="gridcell" className="shrink-0" data-testid="alarm-source">
+              {source.name}
+            </span>
+            <span role="gridcell" className="min-w-0 truncate">
+              {source.path.join(' › ')}
+            </span>
+          </div>
+        </div>
+      </div>
+      <div className={parts.when}>
+        <span role="gridcell" className="truncate font-semibold" data-testid="alarm-band">
           {band(alarm.band)}
         </span>
-      </span>
-      <span role="gridcell" className="w-40 truncate" data-testid="alarm-time">
-        {time(alarm.raisedAt, siteZone)}
-        {otherZone ? (
-          <abbr
-            data-testid="alarm-site-zone"
-            title={t('alarms.siteTime', { zone: siteZone })}
-            className="ms-1 text-xs text-wp-text-muted no-underline"
-          >
-            ⌖
-          </abbr>
-        ) : null}
-      </span>
+        <span role="gridcell" className={cn('truncate text-xs', quiet)} data-testid="alarm-time">
+          {time(alarm.raisedAt, siteZone)}
+          {otherZone ? (
+            <abbr
+              data-testid="alarm-site-zone"
+              title={t('alarms.siteTime', { zone: siteZone })}
+              className="ms-1 no-underline"
+            >
+              ⌖
+            </abbr>
+          ) : null}
+        </span>
+      </div>
       {props.site === undefined ? null : (
         <span role="gridcell" className="w-24 truncate" data-testid="alarm-site">
           {props.site}
         </span>
       )}
-      <span role="gridcell" className="w-40 truncate" data-testid="alarm-source">
-        {source.name}
-      </span>
-      <span role="gridcell" className="w-48 truncate text-wp-text-muted">
-        {source.path.join(' › ')}
-      </span>
-      <span role="gridcell" className="min-w-0 flex-1 truncate" data-testid="alarm-title">
-        {text}
-      </span>
-      <span role="gridcell" className="w-32 truncate" data-testid="alarm-state">
-        {state(alarm.state)}
-      </span>
-      <span role="gridcell" className="w-28 truncate">
-        <Owner alarm={alarm} />
-      </span>
-      <span role="gridcell" className="w-12 text-end" data-testid="alarm-count">
+      <div className={parts.who}>
+        <span role="gridcell" className="flex min-w-0 items-center gap-1.5 font-semibold">
+          <StateIcon className="size-4 shrink-0" aria-hidden="true" />
+          <span className="truncate" data-testid="alarm-state">
+            {state(alarm.state)}
+          </span>
+        </span>
+        <span role="gridcell" className={cn('truncate ps-5.5 text-xs', quiet)}>
+          <Owner alarm={alarm} />
+        </span>
+      </div>
+      <span role="gridcell" className={parts.count} data-testid="alarm-count">
         {alarm.count > 1 ? t('alarms.count', { count: alarm.count }) : ''}
       </span>
-      <span role="gridcell" className="flex gap-1">
-        {isUnacknowledged(alarm) ? (
-          <button
-            type="button"
+      <span role="gridcell" className={parts.actions}>
+        {waits ? (
+          <Button
+            size="sm"
+            variant="primary"
             aria-label={t('alarms.actions.acknowledge')}
             title={t(alarm.mayAcknowledge ? 'alarms.actions.acknowledge' : 'alarms.refused.acknowledge')}
             disabled={!alarm.mayAcknowledge}
             data-testid="alarm-ack"
-            className="rounded p-1 hover:bg-wp-surface-raised disabled:opacity-50 disabled:cursor-not-allowed"
+            icon={<Check aria-hidden="true" className="@xl:hidden" />}
             onClick={(e) => {
               e.stopPropagation();
               props.onAcknowledge(alarm.id);
             }}
           >
-            <Check className="h-4 w-4" aria-hidden="true" />
-          </button>
+            <span className="@max-xl:hidden">{t('alarms.actions.acknowledge')}</span>
+          </Button>
         ) : null}
-        <button
-          type="button"
-          aria-label={t('alarms.actions.open')}
-          title={t('alarms.actions.open')}
+        <IconButton
+          label={t('alarms.actions.open')}
+          size="sm"
+          variant="quiet"
+          className="text-wp-text"
           data-testid="alarm-open"
-          className="rounded p-1 hover:bg-wp-surface-raised"
           onClick={(e) => {
             e.stopPropagation();
             props.onOpen(alarm.id);
           }}
         >
-          <ExternalLink className="h-4 w-4 rtl:-scale-x-100" aria-hidden="true" />
-        </button>
+          <ChevronRight aria-hidden="true" className="rtl:rotate-180" />
+        </IconButton>
       </span>
     </div>
   );

@@ -198,8 +198,8 @@ export function Segmented<T extends string>(props: ChoiceProps<T> & { size?: 'md
         <label
           key={option.value}
           className={cn(
-            'relative flex cursor-pointer items-center justify-center gap-2 rounded-button px-3.5 font-semibold [&>svg]:size-4',
-            props.size === 'sm' ? 'min-h-6.5' : 'min-h-8.5',
+            'relative flex min-w-0 flex-auto cursor-pointer items-center justify-center gap-2 rounded-button font-semibold [&>svg]:size-4',
+            props.size === 'sm' ? 'min-h-6.5 px-2.5' : 'min-h-8.5 px-3.5',
             'has-checked:bg-wp-primary has-checked:text-wp-primary-fg has-disabled:cursor-not-allowed has-disabled:opacity-50',
             'has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-wp-accent',
           )}
@@ -215,7 +215,7 @@ export function Segmented<T extends string>(props: ChoiceProps<T> & { size?: 'md
             className="absolute inset-0 cursor-pointer appearance-none rounded-button outline-none"
           />
           {option.icon}
-          <span>{option.label}</span>
+          <span className="truncate">{option.label}</span>
         </label>
       ))}
     </div>

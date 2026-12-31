@@ -1020,6 +1020,8 @@
     "primaryValue": "Value",
     "lastChange": "Last change",
     "filters": {
+      "open": "Filter",
+      "search": "Search this list",
       "text": "Text",
       "category": "Category",
       "type": "Type",
@@ -1205,6 +1207,7 @@
       "loadMore": "Load more",
       "limited": "The site is restricted: only alarms since {date} are shown. Older ones are kept."
     },
+    "waiting": "{count, plural, =0 {No alarm is waiting} one {1 alarm is waiting} other {# alarms are waiting}}",
     "console": "Alarm console",
     "tab": "Alarms",
     "loading": "Loading alarms…",
@@ -1232,6 +1235,7 @@
       "closed": "Closed"
     },
     "columns": {
+      "select": "Select",
       "priority": "Priority",
       "time": "Time",
       "source": "Source",
@@ -1252,6 +1256,7 @@
     "select": "Select {title}",
     "selected": "{count} selected",
     "filters": {
+      "open": "Filter",
       "label": "Alarm filters",
       "minPriority": "Priority from",
       "maxPriority": "Priority to",

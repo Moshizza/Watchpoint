@@ -1,3 +1,4 @@
+import { Map as MapIcon } from 'lucide-react';
 import type { OperationExtension } from '../app/extensions.ts';
 import { PlanPage } from './PlanPage.tsx';
 import { ShowOnPlan, ShowOnPlanLink } from './ShowOnPlan.tsx';
@@ -15,6 +16,7 @@ export const synopticsExtension: OperationExtension = {
   screens: [
     {
       id: 'synoptics',
+      icon: MapIcon,
       labelKey: 'navigator.synoptics',
       path: '/synoptics',
       permitted: (codes) => codes.includes('operate.devices.view'),

@@ -2,10 +2,14 @@ import { useCulture, useT } from '@watchpoint/i18n';
 import { PanelLeft, PanelRight } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { cn } from '../utils.ts';
+import { IconButton } from './Button.tsx';
 
 export interface AppShellProps {
+  /** Above the navigator: whose site it is, and the search. */
+  brand?: ReactNode;
+  /** The bar above the content. */
   header?: ReactNode;
-  /** Strips under the header, across the whole width; they take space only while they show something. */
+  /** Strips across the whole width, above everything; they take space only while they show something. */
   banner?: ReactNode;
   navigator?: ReactNode;
   children: ReactNode;
@@ -14,13 +18,19 @@ export interface AppShellProps {
   className?: string;
 }
 
-/** On a narrow window the side panels lie over the content, one at a time, and only when asked for. */
-const drawer = 'max-lg:absolute max-lg:inset-y-0 max-lg:z-20 max-lg:max-w-[85vw] max-lg:shadow-xl';
+/** An area of the frame. Its line lies outside it, so that two areas without a gap between them have one line, not two. */
+const area = 'rounded-lg bg-wp-frame ring-1 ring-wp-frame-border shadow';
 
-const sideButton =
-  'shrink-0 rounded p-1 text-wp-text hover:bg-wp-surface-raised focus:outline-none focus:ring-2 focus:ring-wp-accent aria-expanded:bg-wp-surface-raised lg:hidden';
+/**
+ * On a narrow window the side panels lie over the content, one at a time, and only when asked for. They are not see-through there, and
+ * they leave the bar with the button that opened them free.
+ */
+const drawer =
+  'max-lg:absolute max-lg:top-[calc(3.5rem+2*var(--wp-gap))] max-lg:bottom-(--wp-gap) max-lg:z-20 max-lg:max-w-[85vw] max-lg:rounded-lg ' +
+  'max-lg:bg-wp-surface max-lg:shadow-xl max-lg:ring-1 max-lg:ring-wp-control';
 
-export function AppShell({ header, banner, navigator, children, contextPanel, bottomPanel, className }: AppShellProps) {
+export function AppShell(props: AppShellProps) {
+  const { brand, header, banner, navigator, children, contextPanel, bottomPanel, className } = props;
   const { dir } = useCulture();
   const t = useT('app');
   const [open, setOpen] = useState<'navigator' | 'context'>();
@@ -28,88 +38,102 @@ export function AppShell({ header, banner, navigator, children, contextPanel, bo
     setOpen((now) => (now === side ? undefined : side));
   };
 
+  const side = brand !== undefined || navigator !== undefined;
   return (
     <div
       dir={dir}
       data-testid="app-shell"
-      className={cn('flex flex-col h-screen w-screen overflow-hidden bg-wp-bg text-wp-text', className)}
-    >
-      {header && (
-        <header
-          data-testid="app-shell-header"
-          className="h-14 border-b border-wp-border bg-wp-surface flex items-center gap-2 px-4 shrink-0"
-        >
-          {navigator && (
-            <button
-              type="button"
-              className={sideButton}
-              aria-label={t('shell.toggleNavigator')}
-              aria-expanded={open === 'navigator'}
-              onClick={toggle('navigator')}
-            >
-              <PanelLeft size={18} aria-hidden="true" className="rtl:rotate-180" />
-            </button>
-          )}
-          <div className="min-w-0 flex-1">{header}</div>
-          {contextPanel && (
-            <button
-              type="button"
-              className={sideButton}
-              aria-label={t('shell.toggleContext')}
-              aria-expanded={open === 'context'}
-              onClick={toggle('context')}
-            >
-              <PanelRight size={18} aria-hidden="true" className="rtl:rotate-180" />
-            </button>
-          )}
-        </header>
+      className={cn(
+        'flex h-screen w-screen flex-col overflow-hidden text-wp-text [background:var(--wp-ground)]',
+        className,
       )}
-
+    >
       {banner}
 
-      <div className="relative flex flex-1 min-h-0 overflow-hidden">
-        {navigator && (
-          <aside
-            data-testid="app-shell-navigator"
-            aria-label={t('nav.devices')}
-            className={cn(
-              'w-64 border-e border-wp-border bg-wp-surface flex flex-col shrink-0 overflow-y-auto max-lg:start-0',
-              drawer,
-              open !== 'navigator' && 'max-lg:hidden',
-            )}
-          >
-            {navigator}
-          </aside>
-        )}
-
-        <main data-testid="app-shell-main" className="flex-1 flex flex-col min-w-0 overflow-hidden bg-wp-bg">
-          {/* The content scrolls on its own, so a long list never pushes the docked bottom panel out of view. */}
-          <div data-testid="app-shell-content" className="min-h-0 flex-1 overflow-y-auto p-4">
-            {children}
-          </div>
-          {bottomPanel && (
-            <div
-              data-testid="app-shell-bottom-panel"
-              className="border-t border-wp-border bg-wp-surface h-2/5 min-h-[160px] overflow-y-auto p-2 shrink-0"
-            >
-              {bottomPanel}
+      <div className="relative flex min-h-0 flex-1 flex-col gap-(--wp-gap) p-(--wp-gap) lg:flex-row">
+        {/* On a wide window one column; on a narrow one the brand is a bar and the navigator a drawer. */}
+        {side && (
+          <div className={cn('max-lg:contents lg:flex lg:w-72 lg:shrink-0 lg:flex-col', area)}>
+            <div className="flex shrink-0 items-center gap-2 max-lg:h-14 lg:flex-col lg:items-stretch lg:px-3 lg:pt-3">
+              {navigator && (
+                <IconButton
+                  label={t('shell.toggleNavigator')}
+                  className="lg:hidden"
+                  aria-expanded={open === 'navigator'}
+                  onClick={toggle('navigator')}
+                >
+                  <PanelLeft aria-hidden="true" className="rtl:rotate-180" />
+                </IconButton>
+              )}
+              {brand}
+              {contextPanel && (
+                <IconButton
+                  label={t('shell.toggleContext')}
+                  className="ms-auto lg:hidden"
+                  aria-expanded={open === 'context'}
+                  onClick={toggle('context')}
+                >
+                  <PanelRight aria-hidden="true" className="rtl:rotate-180" />
+                </IconButton>
+              )}
             </div>
-          )}
-        </main>
-
-        {contextPanel && (
-          <aside
-            data-testid="app-shell-context-panel"
-            aria-label={t('nav.settings')}
-            className={cn(
-              'w-80 border-s border-wp-border bg-wp-surface flex flex-col shrink-0 overflow-y-auto max-lg:end-0',
-              drawer,
-              open !== 'context' && 'max-lg:hidden',
+            {navigator && (
+              <aside
+                data-testid="app-shell-navigator"
+                aria-label={t('nav.devices')}
+                className={cn(
+                  'flex min-h-0 flex-col overflow-y-auto max-lg:start-(--wp-gap) max-lg:w-72 lg:flex-1',
+                  drawer,
+                  open !== 'navigator' && 'max-lg:hidden',
+                )}
+              >
+                {navigator}
+              </aside>
             )}
-          >
-            {contextPanel}
-          </aside>
+          </div>
         )}
+
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-(--wp-gap)">
+          {header && (
+            <header
+              data-testid="app-shell-header"
+              className={cn('flex min-h-14 shrink-0 items-center px-3 py-1.5', area)}
+            >
+              {header}
+            </header>
+          )}
+          <div className="flex min-h-0 flex-1 gap-(--wp-gap)">
+            <main data-testid="app-shell-main" className="flex min-w-0 flex-1 flex-col gap-(--wp-gap)">
+              {/* The content scrolls on its own, so a long list never pushes the docked bottom panel out of view. */}
+              <div data-testid="app-shell-content" className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
+                {children}
+              </div>
+              {bottomPanel && (
+                <div
+                  data-testid="app-shell-bottom-panel"
+                  className={cn('h-2/5 min-h-40 shrink-0 overflow-y-auto p-3', area)}
+                >
+                  {bottomPanel}
+                </div>
+              )}
+            </main>
+
+            {contextPanel && (
+              <aside
+                data-testid="app-shell-context-panel"
+                aria-label={t('nav.settings')}
+                className={cn(
+                  'flex w-80 shrink-0 flex-col overflow-y-auto max-lg:end-(--wp-gap)',
+                  area,
+                  drawer,
+                  open !== 'context' && 'max-lg:hidden',
+                )}
+              >
+                {contextPanel}
+              </aside>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );

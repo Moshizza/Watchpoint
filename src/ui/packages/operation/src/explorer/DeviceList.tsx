@@ -1,10 +1,23 @@
 import { useCulture, useT } from '@watchpoint/i18n';
 import { displayName, formatWpValue } from '@watchpoint/model';
 import { useDeviceState, useDeviceStates } from '@watchpoint/live';
-import { DataGrid, ErrorView, PropertyValue, StateBadge, type DataGridColumn, type SortingState } from '@watchpoint/ui';
-import { Star } from 'lucide-react';
+import {
+  DataGrid,
+  ErrorView,
+  PropertyValue,
+  StateBadge,
+  type DataGridColumn,
+  type SortingState,
+  Badge,
+  Button,
+  Checkbox,
+  Field,
+  IconButton,
+  Popover,
+  TextInput,
+} from '@watchpoint/ui';
+import { Search, SlidersHorizontal, Star } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { inputClass } from '../auth/styles.ts';
 import { dragsDevice } from '../shared/dragDevice.ts';
 import { useErrorText } from '../shared/errors.ts';
 import { deviceTitle, useTypeName, type DeviceRow } from '../shared/names.ts';
@@ -149,18 +162,20 @@ export function DeviceList(props: { scope: Pick<DeviceListQuery, 'location' | 's
           const device = row.original;
           const on = favourites.has(device.id);
           return (
-            <button
-              type="button"
-              aria-pressed={on}
-              aria-label={t(on ? 'deviceList.removeFavourite' : 'deviceList.addFavourite', {
+            <IconButton
+              label={t(on ? 'deviceList.removeFavourite' : 'deviceList.addFavourite', {
                 name: deviceTitle(device, culture),
               })}
+              variant="quiet"
+              size="sm"
+              className="-my-1"
+              aria-pressed={on}
               onClick={() => {
                 favourites.toggle({ id: device.id, label: deviceTitle(device, culture) });
               }}
             >
-              <Star size={14} className={on ? 'fill-current' : ''} />
-            </button>
+              <Star aria-hidden="true" className={on ? 'fill-current' : 'text-wp-text-muted'} />
+            </IconButton>
           );
         },
       },
@@ -221,86 +236,87 @@ export function DeviceList(props: { scope: Pick<DeviceListQuery, 'location' | 's
     setSort(first === undefined || field === undefined ? '' : `${first.desc ? '-' : ''}${field}`);
   };
 
-  const label = (name: string) => <span className="text-xs text-wp-text-muted">{name}</span>;
+  // What is hidden behind the button must not be forgotten: it says how many are set.
+  const set =
+    [category, type, tag].filter((value) => value !== '').length +
+    states.length +
+    [maintenance, disabled].filter(Boolean).length;
   return (
-    <section aria-label={t('deviceList.title')} className="flex h-full flex-col gap-2">
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="flex flex-col">
-          {label(t('deviceList.filters.text'))}
-          <input
-            type="search"
-            className={inputClass}
-            value={text}
-            onChange={(e) => {
-              setText(e.target.value);
-            }}
-          />
-        </label>
-        <label className="flex flex-col">
-          {label(t('deviceList.filters.category'))}
-          <input
-            className={inputClass}
-            value={category}
-            onChange={(e) => {
-              setCategory(e.target.value);
-            }}
-          />
-        </label>
-        <label className="flex flex-col">
-          {label(t('deviceList.filters.type'))}
-          <input
-            className={inputClass}
-            value={type}
-            onChange={(e) => {
-              setType(e.target.value);
-            }}
-          />
-        </label>
-        <label className="flex flex-col">
-          {label(t('deviceList.filters.tag'))}
-          <input
-            className={inputClass}
-            value={tag}
-            onChange={(e) => {
-              setTag(e.target.value);
-            }}
-          />
-        </label>
-        <fieldset className="flex gap-2">
-          <legend className="text-xs text-wp-text-muted">{t('deviceList.filters.state')}</legend>
-          {stateFilters.map((state) => (
-            <label key={state} className="flex items-center gap-1 text-sm">
-              <input
-                type="checkbox"
-                checked={states.includes(state)}
-                onChange={(e) => {
-                  setStates((current) => (e.target.checked ? [...current, state] : current.filter((s) => s !== state)));
-                }}
-              />
-              {t(`deviceList.filters.states.${state}`)}
-            </label>
-          ))}
-        </fieldset>
-        <label className="flex items-center gap-1 text-sm">
-          <input
-            type="checkbox"
-            checked={maintenance}
-            onChange={(e) => {
-              setMaintenance(e.target.checked);
-            }}
-          />
-          {t('deviceList.filters.maintenance')}
-        </label>
-        <label className="flex items-center gap-1 text-sm">
-          <input
-            type="checkbox"
-            checked={disabled}
-            onChange={(e) => {
-              setDisabled(e.target.checked);
-            }}
-          />
-          {t('deviceList.filters.disabled')}
-        </label>
+    <section aria-label={t('deviceList.title')} className="flex h-full flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <TextInput
+          type="search"
+          className="w-72! max-w-full"
+          aria-label={t('deviceList.filters.text')}
+          placeholder={t('deviceList.filters.search')}
+          before={<Search aria-hidden="true" />}
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value);
+          }}
+        />
+        <Popover
+          label={t('deviceList.filters.open')}
+          trigger={
+            <Button icon={<SlidersHorizontal aria-hidden="true" />}>
+              {t('deviceList.filters.open')}
+              {set > 0 && <Badge>{set}</Badge>}
+            </Button>
+          }
+        >
+          <div className="flex w-72 max-w-full flex-col gap-4">
+            <fieldset>
+              <legend className="mb-1 text-sm font-semibold">{t('deviceList.filters.state')}</legend>
+              <div className="grid grid-cols-2">
+                {stateFilters.map((state) => (
+                  <Checkbox
+                    key={state}
+                    checked={states.includes(state)}
+                    onChange={(e) => {
+                      setStates((current) =>
+                        e.target.checked ? [...current, state] : current.filter((s) => s !== state),
+                      );
+                    }}
+                  >
+                    {t(`deviceList.filters.states.${state}`)}
+                  </Checkbox>
+                ))}
+                <Checkbox
+                  checked={maintenance}
+                  onChange={(e) => {
+                    setMaintenance(e.target.checked);
+                  }}
+                >
+                  {t('deviceList.filters.maintenance')}
+                </Checkbox>
+                <Checkbox
+                  checked={disabled}
+                  onChange={(e) => {
+                    setDisabled(e.target.checked);
+                  }}
+                >
+                  {t('deviceList.filters.disabled')}
+                </Checkbox>
+              </div>
+            </fieldset>
+            {(
+              [
+                ['category', category, setCategory],
+                ['type', type, setType],
+                ['tag', tag, setTag],
+              ] as const
+            ).map(([name, value, change]) => (
+              <Field key={name} label={t(`deviceList.filters.${name}`)}>
+                <TextInput
+                  value={value}
+                  onChange={(e) => {
+                    change(e.target.value);
+                  }}
+                />
+              </Field>
+            ))}
+          </div>
+        </Popover>
       </div>
       {outdated ? <StaleNote /> : null}
       {list.error !== null ? (
