@@ -42,6 +42,9 @@ public sealed class RemoteTransport : IAsyncDisposable
     /// <summary>Whether the session is open (the server answered <c>welcome</c> and the socket is still connected).</summary>
     public bool IsConnected => _webSocket?.State == WebSocketState.Open;
 
+    /// <summary>Gets or sets what is told after each message of the server, its <c>ping</c> every 15 s included.</summary>
+    internal Action? Alive { get; set; }
+
     /// <summary>How long the server has to answer <c>hello</c> with <c>welcome</c> (C-SIM §7).</summary>
     internal static TimeSpan HandshakeTimeout { get; set; } = TimeSpan.FromSeconds(10);
 
@@ -173,6 +176,7 @@ public sealed class RemoteTransport : IAsyncDisposable
                     while (_reported.Count < MaxReported && messages.Reader.TryRead(out var json))
                     {
                         HandleMessage(json);
+                        Alive?.Invoke();
                     }
                 }
                 finally

@@ -69,11 +69,11 @@ public sealed partial class SimulatorConnector : ConnectorBase,
 
         if (string.Equals(_settings.Mode, "embedded", StringComparison.OrdinalIgnoreCase))
         {
-            _embeddedTransport = new EmbeddedTransport(Context, _settings, _preconfiguredSite) { Trace = _trace };
+            _embeddedTransport = new EmbeddedTransport(Context, _settings, _preconfiguredSite) { Trace = _trace, Alive = () => ReportAlive() };
         }
         else
         {
-            _remoteTransport = new RemoteTransport(Context, _settings, _cursor, _trace);
+            _remoteTransport = new RemoteTransport(Context, _settings, _cursor, _trace) { Alive = () => ReportAlive() };
         }
 
         return Result.Success();

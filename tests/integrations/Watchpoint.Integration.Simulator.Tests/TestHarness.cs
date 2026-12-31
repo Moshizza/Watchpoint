@@ -234,8 +234,18 @@ internal sealed class TestConnectionHealth : IConnectionHealth
     public ConnectionStatus Status { get; private set; } = ConnectionStatus.Connecting;
     public ConnectorMessage? Reason { get; private set; }
 
+    /// <summary>Gets how often the connection was reported as connected.</summary>
+    public int Connected => Volatile.Read(ref _connected);
+
+    private int _connected;
+
     public void Report(ConnectionStatus status, ConnectorMessage? reason = null)
     {
+        if (status == ConnectionStatus.Connected)
+        {
+            Interlocked.Increment(ref _connected);
+        }
+
         Status = status;
         Reason = reason;
     }

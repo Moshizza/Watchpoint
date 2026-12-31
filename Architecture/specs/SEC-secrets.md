@@ -165,6 +165,15 @@ internal sealed class MasterKey : IDisposable { public string KeyId { get; } pub
 | `file` | Default on Linux | `<Data>/secrets/master.key` raw 32 bytes, mode 0400, owner service account | Warn (2203) if permissions are wider |
 | `environment` | Containers: `Secrets:MasterKeyProvider=environment` | `WATCHPOINT_MASTER_KEY` (base64, 32 bytes) or `WATCHPOINT_MASTER_KEY_FILE` (path) | Never created automatically |
 
+The file of `file` and `dpapi` is there completely or not at all, whenever the process or the power ends, also when the
+key of a cluster is taken over (§6.4): the key is written to `<name>.<random>.tmp` beside it (mode 0400 from its creation
+on), flushed, and given its name in one step that fails when the name is taken; on Linux the folder is flushed too. A key
+that exists is never replaced: of two processes that start at once, both use the key of the faster one. A `.tmp` file that
+was left is removed at the next start, once there is a key; one that is still written is left alone. A key file that
+cannot be used (another size than 32 bytes, DPAPI refuses it) stops the start with `secrets.master_key.unavailable`; the
+reason names the file and says that it may be deleted only on a node that never ran. File systems without hard links
+(FAT, some shares): the last step looks first and renames then, so two *first* starts at once are not covered there.
+
 Settings `Secrets:MasterKeyProvider` overrides the default. The vault holds a key ring: the
 current master key plus retired keys still able to unwrap data keys until `RewrapAllAsync` has
 run (each stored item records the `key_id` that wraps it). Changing provider is done by

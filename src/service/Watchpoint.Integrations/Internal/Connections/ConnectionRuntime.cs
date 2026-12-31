@@ -164,15 +164,23 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
     private DateTimeOffset? LastConnected => Interlocked.Read(ref _lastConnectedTicks) is var ticks and > 0 ? new DateTimeOffset(ticks, TimeSpan.Zero) : null;
 
-    public ConnectionStatus Status =>
-        Volatile.Read(ref _status) with
+    public ConnectionStatus Status
+    {
+        get
         {
-            RestartCount = Volatile.Read(ref _restartCount),
-            LastConnectedAt = LastConnected,
-            Counters = Counters.Snapshot(),
-            Inventory = Volatile.Read(ref _inventory),
-            Losses = Counters.Losses,
-        };
+            var status = Volatile.Read(ref _status);
+            return status with
+            {
+                RestartCount = Volatile.Read(ref _restartCount),
+                LastConnectedAt = LastConnected,
+                Counters = Counters.Snapshot(),
+                Inventory = Volatile.Read(ref _inventory),
+                Losses = Counters.Losses,
+                Flooding = Volatile.Read(ref _flooding),
+                Silent = status.State == ConnectionState.Connected && Running is { } instance && SilentFor(instance) is not null,
+            };
+        }
+    }
 
     /// <summary>Gets the instance that accepts commands and inventory calls (state <c>Connected</c> or <c>Degraded</c>), if any.</summary>
     internal Instance? Running => Volatile.Read(ref _running);
@@ -542,7 +550,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     public void OnFlooding(bool flooding, int pending) => Post("flooding", () =>
     {
         IntegrationLog.Flooding(_logger, _connection.Id.Value, flooding, pending);
-        _flooding = flooding;
+        Volatile.Write(ref _flooding, flooding);
         var sink = _instance?.Services?.Sink;
         if (sink is not null)
         {
@@ -592,20 +600,15 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             return;
         }
 
-        if (_state == ConnectionState.Connected && instance.Services is { } services)
+        if (_state == ConnectionState.Connected)
         {
-            var last = Math.Max(Interlocked.Read(ref instance.LastActivity), services.Sink.LastReport);
-            var silence = _time.GetElapsedTime(last);
-            var silenceLimit = instance.Hosted?.Limits?.SilenceTimeout ?? _options.SilenceTimeout;
-            if (silence < silenceLimit)
+            var silence = SilentFor(instance);
+            if (silence is { } silent && !instance.SilenceWarned)
             {
-                instance.SilenceWarned = false;
+                IntegrationLog.SilentConnector(_logger, _connection.Id.Value, silent);
             }
-            else if (!instance.SilenceWarned)
-            {
-                instance.SilenceWarned = true;
-                IntegrationLog.SilentConnector(_logger, _connection.Id.Value, silence);
-            }
+
+            instance.SilenceWarned = silence is not null;
         }
 
         if (_state is ConnectionState.Connected or ConnectionState.Degraded && _describedOnce && now - _lastDescribe >= _connection.DescribeInterval)
@@ -613,6 +616,18 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             TriggerReconcile(instance, null);
         }
     });
+
+    /// <summary>How long nothing came from the connector, once that is longer than its limit (spec IRT §7.3); read from any thread.</summary>
+    private TimeSpan? SilentFor(Instance instance)
+    {
+        if (instance.Services is not { } services)
+        {
+            return null;
+        }
+
+        var silence = _time.GetElapsedTime(Math.Max(Interlocked.Read(ref instance.LastActivity), services.Sink.LastReport));
+        return silence >= (instance.Hosted?.Limits?.SilenceTimeout ?? _options.SilenceTimeout) ? silence : null;
+    }
 
     // ---- Calls on the running connector ----
 

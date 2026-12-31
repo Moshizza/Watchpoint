@@ -614,6 +614,9 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
             }
 
             completed = true;
+
+            // An agent that stays unreachable is said once; the connector works all the same, and the next poll can be an hour away.
+            ReportAlive(runtime.Agent.Interval);
         }
         finally
         {

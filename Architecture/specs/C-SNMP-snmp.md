@@ -176,6 +176,8 @@ manifest schema). A missing secret makes that agent `configError` (Degraded, rea
 - One poll per agent at a time. A scheduled poll that finds one running is skipped (5405); a refresh waits for it and then
   polls once more, because the running poll may have read a value before it changed (refreshes waiting together share that
   poll). Stopping ends the 2 s inventory debounce, also when a refresh polled before the connection was up.
+- An agent that stays unreachable is reported once. Each finished poll, a failed one too, is a proof that the connector works; it holds until the next one
+  (`ReportAlive(interval)`, INT §9). A poll that does not end, or is skipped, gives none.
 - v3 engine discovery and time synchronisation per agent; engine boots/time cached in
   `IConnectionStore`.
 
