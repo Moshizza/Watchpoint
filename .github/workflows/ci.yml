@@ -56,6 +56,9 @@ jobs:
       - name: Test rows of the specs
         run: python3 tools/spec_tests.py check
 
+      - name: Dead links
+        run: python3 tools/ci/links.py
+
       - name: Decide
         id: decide
         env:
