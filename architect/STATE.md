@@ -15,9 +15,9 @@ Newer facts win over this file: look at the open pull requests, the issues and t
 - **Since 29 December, 18:00 UTC:** the owner wants at most three chats at a time on the architect's own account, one task per chat; a chat is closed after its last merge and a new one is started for the next
   task. They are called `claude-moshi1`, `claude-moshi2`, `claude-moshi3` (the names are used again), report with `send_message` and keep no status file. The ezza chats wait for their limit; the owner says when.
   Running (31 December, 20:50 UTC), four chats:
-  - moshi1 (new, session_01D9bqiZQ9CNRNXiyGgdEoSn) #938 causes of the unstable tests; first PIP_I_036 (two nodes start at once, one may refuse to start), a fault of the product.
-  - moshi2 (new, session_01D9bqiYuby9PBFU4MPU8ytS) #946 time triggers and conformance kit.
-  - moshi3 (session_01D9bqiYybKzbcoAx7yvxCu5) #941 documents, status of tasks, dead links; two pull requests.
+  - moshi1 (new, session_01D9bqiZQ9CNRNXiyGgdEoSn) #938 causes of the unstable tests; PR 1 = #940 merged (cda0b9d1, with #945). Now PR 2: the test faults, also PING_I_001 (a millisecond early).
+  - moshi2 (new, session_01D9bqiYuby9PBFU4MPU8ytS) #946: #948 (time triggers) approved at 6f1ee164, #949 (switched-off devices) approved at a2ff17f7; both share one run in #948; close #949 with a comment afterwards.
+  - moshi3 (session_01D9bqiYybKzbcoAx7yvxCu5) #941 documents, status of tasks, dead links; part 1 merged (#945 in #940), part 2 being written from the new main.
   - moshi4 (session_01D9bqiWMAGtu5DWGrgFytz4) #937 the look: plan approved (order a1 = #939, a2+a3, b, d, c in five parts, e); a2+a3 = #942 approved at 0844e09f with two repairs (focus after a nested dialog, busy button). PAUSED since 21:07 UTC at 50 % (594e0f33, three tests of the nested dialog red); resume after the reset at 23:40: popover, ground of a long page, ready; then the six points of #947 (frame, read and approved at 488e21da), then (d). #945 (moshi3) is approved at 82e21deb and rides with #940. #879 (page to drain a node) waits for the shared parts.
   Accounts: this one is the main team. When ezza resets: one chat for T9.04. When mohcine resets: one new chat that only reviews finished parts, not the old architect chat. Between accounts the branch `coordination`, inside one account messages.
   Later: a free GitHub organization for the merge queue, when no chat is in the middle of work; Mohcine agrees in principle, ask before the move.
@@ -66,7 +66,7 @@ Small things, for whoever works near them:
 ## 3. How work goes
 - Chats write nothing in their own chat (owner, 31 Dec); they report to the architect only.
 - Open issues found by #941: #943 (BI views, export folder), #944 (licence tests), #946 (time triggers, conformance kit: a bug task, do it next). T6.04 must also name SYN-U-077 and 078.
-- LPT_I_008 (ZAP) is repaired in 90c21dce, which is merged with #940; #945 rides in the same run. #942 (shared parts, moshi4) comes after #935, in a run of its own.
+- LPT_I_008 (ZAP) is repaired on main (#940). Next: #948 with #949, then #942 (shared parts, moshi4) in a run of its own.
 1. You write the task into the status file of an agent. For anything big the agent sends a plan first, you approve it with points.
 2. The agent opens a **draft** pull request. Drafts run only the quick checks, so a red `ci-ok` is normal there. It writes `review <PR> <full head>`.
 3. You read the whole change once and answer `approved <PR> <full head>` with numbered points, or what must change.
