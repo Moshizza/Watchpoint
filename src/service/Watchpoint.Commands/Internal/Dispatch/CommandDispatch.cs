@@ -78,10 +78,12 @@ internal sealed class CommandDispatch : ICommandQueueSink, IOutsideWork, IAsyncD
     }
 
     /// <summary>Waits until every command that was sent has its outcome in the pipeline.</summary>
-    public Task FinishAsync(CancellationToken ct)
+    public async Task FinishAsync(CancellationToken ct)
     {
         BeginNothing(); // also one that was made just now
-        return Task.WhenAll(_dispatchers.Values.Select(d => d.IdleAsync(ct))).WaitAsync(FinishWithin, _s.Time, ct);
+        using var over = new CancellationTokenSource(FinishWithin, _s.Time);
+        using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, over.Token);
+        await Task.WhenAll(_dispatchers.Values.Select(d => d.IdleAsync(either.Token))).ConfigureAwait(false);
     }
 
     /// <summary>The dispatcher of a connection, if it has one yet.</summary>

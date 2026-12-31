@@ -27,7 +27,14 @@ public sealed class OutsideWorkShutdownTask(IEnumerable<IOutsideWork> work, IOpt
         var all = work.ToList();
         foreach (var one in all)
         {
-            one.BeginNothing();
+            try
+            {
+                one.BeginNothing();
+            }
+            catch (Exception ex)
+            {
+                HostingLog.LogShutdownTaskFailed(logger, one.Name, ex); // it and the others still finish
+            }
         }
 
         var limit = settings.Value.Shutdown.TimeoutDuration / 2;

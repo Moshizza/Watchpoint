@@ -94,7 +94,7 @@ public sealed class DispatchTests : IAsyncDisposable
         _h.Time.Advance(CommandDispatch.FinishWithin - TimeSpan.FromMilliseconds(1));
         hangs.IsCompleted.ShouldBeFalse();
         _h.Time.Advance(TimeSpan.FromMilliseconds(1));
-        await Should.ThrowAsync<TimeoutException>(() => hangs);
+        await Should.ThrowAsync<OperationCanceledException>(() => hangs.WaitAsync(TestTimeouts.Default, Ct)); // and with it the loops that waited
 
         using var over = new CancellationTokenSource();
         var cancelled = _h.Dispatch.FinishAsync(over.Token);

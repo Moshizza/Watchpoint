@@ -40,12 +40,13 @@ public sealed class OutsideWorkTests : IDisposable
     {
         var hangs = new Work("Hangs", _steps, _ => new TaskCompletionSource().Task);
         var fails = new Work("Fails", _steps, _ => throw new InvalidOperationException("x"));
+        var refuses = new Work("Refuses", _steps, _ => Task.CompletedTask, begins: () => throw new InvalidOperationException("x"));
         var good = new Work("Good", _steps, _ => Task.CompletedTask);
         var after = new Work("After", _steps, _ => Task.CompletedTask);
 
-        var stopping = Orchestrator([hangs, fails, good], after).StoppingAsync(CancellationToken.None);
+        var stopping = Orchestrator([hangs, fails, refuses, good], after).StoppingAsync(CancellationToken.None);
         await Eventually.UntilAsync(() => Tasks(HostingLog.ShutdownTaskCompleted).Contains("Good"), because: "it does not wait for the others", ct: Ct);
-        _steps[..3].ShouldBe(["Hangs begins nothing", "Fails begins nothing", "Good begins nothing"]);
+        _steps[..4].ShouldBe(["Hangs begins nothing", "Fails begins nothing", "Refuses begins nothing", "Good begins nothing"]);
         _steps.ShouldNotContain("After ends");
 
         // Half of the 20 s, then the rest of the stop.
@@ -55,8 +56,8 @@ public sealed class OutsideWorkTests : IDisposable
         await stopping.WaitAsync(TimeSpan.FromSeconds(10), Ct);
         _steps[^1].ShouldBe("After ends");
         Tasks(HostingLog.ShutdownTaskAbandoned).ShouldBe(["Hangs"]);
-        Tasks(HostingLog.ShutdownTaskFailed).ShouldBe(["Fails"]);
-        Tasks(HostingLog.ShutdownTaskCompleted).ShouldBe(["Good", "OutsideWork", "After"]);
+        Tasks(HostingLog.ShutdownTaskFailed).ShouldBe(["Refuses", "Fails"]);
+        Tasks(HostingLog.ShutdownTaskCompleted).ShouldBe(["Refuses", "Good", "OutsideWork", "After"], ignoreOrder: true);
     }
 
     [Fact]
@@ -102,11 +103,15 @@ public sealed class OutsideWorkTests : IDisposable
 
     private List<object?> Tasks(EventId id) => [.. _logs.WithEventId(id.Id).Select(e => e.Properties["Task"])];
 
-    private sealed class Work(string name, List<string> steps, Func<CancellationToken, Task> finish) : IOutsideWork
+    private sealed class Work(string name, List<string> steps, Func<CancellationToken, Task> finish, Action? begins = null) : IOutsideWork
     {
         public string Name => name;
 
-        public void BeginNothing() => Add("begins nothing");
+        public void BeginNothing()
+        {
+            Add("begins nothing");
+            begins?.Invoke();
+        }
 
         public Task FinishAsync(CancellationToken ct)
         {
