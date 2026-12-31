@@ -460,7 +460,7 @@ signer sends nothing.
 | LPT-I-005 | Online-validated check-ins and duplicate detection |
 | LPT-I-006 | Signer unreachable → issuance fails cleanly, request stays approved-not-issued, retry |
 | LPT-I-007 | Renewal issuance and site auto-download |
-| LPT-I-008 | Security: OWASP ZAP baseline scan (free) on the UI/API, no finding of risk medium or high |
+| LPT-I-008 | Security: OWASP ZAP baseline scan (free) on the UI/API, no finding of risk medium or high. ZAP and its rules have fixed versions: it does not bring itself up to date (`-silent`); a newer version is taken by a change here |
 | LPT-I-009 | Database, keys and signature file come back from copies on new volumes, with the commands of the operator's page; no number is used twice |
 | LPT-I-010 | Load: 1,000 check-ins/min |
 
