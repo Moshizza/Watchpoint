@@ -9,7 +9,7 @@ the scripts are on the branch `coordination`: read `architect/STATE.md` there fi
    [`tasks/`](tasks.md); `python3 tools/next-task.py --list` shows which can start. New work is an issue alone.
 2. **Write the task as a GitHub issue**: what must hold afterwards, the spec sections, what must not break,
    and what does not belong to it. A bug names how it was seen.
-3. **Start one new chat for each task.** Its first message gives the name, the issue, the rules that differ
+3. **Start one new chat for each task**, with the text of `architect/NEW-AGENT.md` (branch `coordination`). It gives the name, the issue, the rules that differ
    from [`CLAUDE.md`](../CLAUDE.md), and who works on which files. Two chats do not work on the same module.
    Agents on the architect's own account report by message, agents on other accounts through
    [`coordination.md`](coordination.md).
