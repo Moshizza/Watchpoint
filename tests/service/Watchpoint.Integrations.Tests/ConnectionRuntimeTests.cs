@@ -854,6 +854,85 @@ public sealed class ConnectionRuntimeTests
     }
 
     [Fact]
+    public async Task IRT_U_186_A_command_for_a_device_that_was_just_imported_reaches_the_connector()
+    {
+        await using var h = new ConnectionHarness();
+        var given = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        h.Host.Configure = c => c.OnExecute = (command, _) =>
+        {
+            given.Enqueue(command.Target.Key.NativeId);
+            return ValueTask.FromResult(ConnectorCommandResult.Succeeded());
+        };
+        var id = await h.CreateAsync();
+        var server = h.Registry.AddServer(id, "root");
+        h.Registry.AddDevice(server, "d1");
+        await h.Manager.ActivateAsync(Ct);
+        await h.WaitForAsync(id, ConnectionState.Connected);
+        var devices = (Watchpoint.Integrations.Internal.Context.DeviceMap)h.Host.Created.Single().Context.Devices;
+        await Eventually.UntilAsync(() => devices.Ready, because: "the map is loaded after the connect", ct: Ct);
+
+        // The registry has the device, so a person can send it a command; the connection has not heard of it yet.
+        h.Registry.AddDevice(server, "d2");
+        devices.All.Count.ShouldBe(1);
+        (await h.Manager.ExecuteAsync(id, Command("d2", h.Clock.GetUtcNow().AddSeconds(5)), Ct)).Outcome.ShouldBe(CommandOutcome.Succeeded);
+        devices.All.Count.ShouldBe(2, "the connector knows the device before it gets the command");
+
+        // The same for several at once.
+        h.Registry.AddDevice(server, "d3");
+        h.Registry.AddDevice(server, "d4");
+        (await h.Manager.ExecuteBatchAsync(id, [Command("d3", h.Clock.GetUtcNow().AddSeconds(5)), Command("d4", h.Clock.GetUtcNow().AddSeconds(5))], Ct))
+            .ShouldAllBe(r => r.Outcome == CommandOutcome.Succeeded);
+        given.ShouldBe(["d2", "d3", "d4"]);
+    }
+
+    [Fact]
+    public async Task IRT_U_187_A_command_for_a_device_that_is_not_to_be_had_fails_at_once_and_reads_no_devices()
+    {
+        await using var h = new ConnectionHarness();
+        var id = await h.CreateAsync();
+        var server = h.Registry.AddServer(id, "root");
+        h.Registry.AddDevice(server, "off", enabled: false);
+        h.Registry.AddDevice(server, "orphan", orphaned: true);
+        await h.Manager.ActivateAsync(Ct);
+        await h.WaitForAsync(id, ConnectionState.Connected);
+        var devices = (Watchpoint.Integrations.Internal.Context.DeviceMap)h.Host.Created.Single().Context.Devices;
+        await Eventually.UntilAsync(() => devices.Ready, because: "the map is loaded after the connect", ct: Ct);
+        var reads = 0;
+        h.Registry.OnQueried = () => Interlocked.Increment(ref reads);
+
+        foreach (var device in new[] { "off", "orphan", "nowhere" })
+        {
+            (await h.Manager.ExecuteAsync(id, Command(device, h.Clock.GetUtcNow().AddSeconds(5)), Ct)).Failure.ShouldBe(FailureCategory.InvalidState, device);
+        }
+
+        reads.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task IRT_U_188_A_command_that_waits_for_the_device_map_ends_at_its_deadline_and_with_a_failed_reload()
+    {
+        await using var h = new ConnectionHarness();
+        var id = await h.CreateAsync();
+        var server = h.Registry.AddServer(id, "root");
+        h.Registry.AddDevice(server, "d1");
+        await h.Manager.ActivateAsync(Ct);
+        await h.WaitForAsync(id, ConnectionState.Connected);
+        var devices = (Watchpoint.Integrations.Internal.Context.DeviceMap)h.Host.Created.Single().Context.Devices;
+        await Eventually.UntilAsync(() => devices.Ready, because: "the map is loaded after the connect", ct: Ct);
+
+        h.Registry.AddDevice(server, "d2");
+        h.Registry.OnQueried = () => throw new InvalidOperationException("registry away");
+        (await h.Manager.ExecuteAsync(id, Command("d2", h.Clock.GetUtcNow().AddSeconds(5)), Ct)).Failure.ShouldBe(FailureCategory.InvalidState, "the reload failed, the device is still unknown");
+
+        using var slow = new ManualResetEventSlim();
+        h.Registry.OnQueried = () => slow.Wait(Ct);
+        var waiting = h.Manager.ExecuteAsync(id, Command("d2", h.Clock.GetUtcNow().AddSeconds(5)), Ct).AsTask();
+        await h.AdvanceUntilAsync(() => waiting.IsCompleted, TimeSpan.FromSeconds(1), "it ends at the deadline");
+        slow.Set();
+        (await waiting).Failure.ShouldBe(FailureCategory.Timeout);
+    }
+
+    [Fact]
     public async Task IRT_U_059_Command_channel_not_connected_returns_ConnectionDown()
     {
         await using var h = new ConnectionHarness();

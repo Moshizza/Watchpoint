@@ -151,6 +151,28 @@ public sealed class OutboxTests : IDisposable
     }
 
     [Fact]
+    public async Task NOT_U_126_A_node_that_stops_while_it_sends_notes_the_message_as_sent()
+    {
+        var user = await ReadyAsync();
+        await SendAsync(user);
+        await SendAsync(user);
+
+        // The node is told to stop while the provider has the first message.
+        using var stop = new CancellationTokenSource();
+        _h.WhileSending = _ => stop.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => _h.Worker.RunOnceAsync("email-default", stop.Token));
+        _h.Delivered.Count.ShouldBe(1, "a node that stops begins no other message");
+        var first = _h.Delivered.Single().Message.MessageId;
+        (await _h.MessagesAsync()).Single(m => m.Id == first).Status.ShouldBe((short)MessageStatus.Sent);
+
+        // The next start sends the other one, when the claim ended, and not the first again.
+        _h.WhileSending = null;
+        _h.Clock.Advance(TimeSpan.FromMinutes(3));
+        await _h.Worker.RunOnceAsync("email-default", Ct);
+        _h.Delivered.GroupBy(d => d.Message.MessageId).Select(g => g.Count()).ShouldBe([1, 1]);
+    }
+
+    [Fact]
     public async Task NOT_U_017_Retry_delays_and_permanent_vs_transient_classification()
     {
         var policy = new RetryPolicy([TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(30)], 3);
