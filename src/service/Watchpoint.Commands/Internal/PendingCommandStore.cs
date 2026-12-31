@@ -19,6 +19,9 @@ internal sealed class PendingCommandStore
     /// <summary>The last sequence applied to the store.</summary>
     public long Sequence { get; set; }
 
+    /// <summary>Up to where this node knows the client keys of the partition: it applied the records, or they were or will be read (CMD §8.2).</summary>
+    public long KeysUpTo { get; set; }
+
     /// <summary>Commands whose approval-expiry rejection was emitted but not applied yet.</summary>
     public HashSet<CommandId> Expiring { get; } = [];
 

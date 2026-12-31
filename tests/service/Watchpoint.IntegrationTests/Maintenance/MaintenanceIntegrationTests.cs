@@ -506,6 +506,8 @@ public sealed class MaintenanceIntegrationTests(PostgresContainerFixture postgre
 
     private sealed class RecordingLiveHubControl : ILiveHubControl
     {
+        public int ConnectedSessions => 0;
+
         public int MaintenanceStartedCalls { get; private set; }
 
         public void RightsChanged(UserId user)

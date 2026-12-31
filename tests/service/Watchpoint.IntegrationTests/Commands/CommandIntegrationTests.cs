@@ -450,7 +450,7 @@ public sealed class CommandIntegrationTests(PostgresContainerFixture postgres)
     }
 
     /// <summary>Every command allowed under no constraint, raising to critical included (RGT arrives in M3).</summary>
-    private sealed class AllowAll : ICommandAuthorizer
+    internal sealed class AllowAll : ICommandAuthorizer
     {
         public CommandAuthorization Authorize(CommandIssuer issuer, Device device, CommandDefinition command, Risk effectiveRisk,
             IReadOnlyDictionary<string, WpValue> arguments, DateTimeOffset now) => CommandAuthorization.Allow(new CommandConstraints(MayRaiseToCritical: true));
@@ -458,7 +458,7 @@ public sealed class CommandIntegrationTests(PostgresContainerFixture postgres)
         public bool CanApprove(UserId approver, Command command, DateTimeOffset now) => true;
     }
 
-    private sealed class NoStepUp : IStepUpValidator
+    internal sealed class NoStepUp : IStepUpValidator
     {
         public Result Validate(string stepUpToken, SessionId session) => Result.Success();
     }

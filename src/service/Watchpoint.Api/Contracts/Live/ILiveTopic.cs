@@ -142,6 +142,9 @@ public interface ILiveSystemPublisher
 /// <summary>Tells the hub about events that concern open connections (spec API §8.6).</summary>
 public interface ILiveHubControl
 {
+    /// <summary>Gets how many client sessions are connected to this node now: each once, however many windows or tabs it has open.</summary>
+    int ConnectedSessions { get; }
+
     /// <summary>The effective rights of <paramref name="user"/> changed (<c>rights.changed</c>): their subscriptions resync.</summary>
     /// <param name="user">The user.</param>
     void RightsChanged(UserId user);

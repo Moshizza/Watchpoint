@@ -67,6 +67,7 @@ internal sealed class CommandProcessor
         var live = recovering ? null : emitter;
         foreach (var record in records)
         {
+            store.KeysUpTo = Math.Max(store.KeysUpTo, record.Sequence);
             store.Sequence = Math.Max(store.Sequence, record.Sequence); // a record of a device that was unknown comes later (PIP §7.6)
             try
             {

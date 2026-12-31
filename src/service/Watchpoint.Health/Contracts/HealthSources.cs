@@ -24,7 +24,7 @@ public sealed record NodeResourceSample(double CpuPercent, long WorkingSetBytes,
 /// <param name="Devices">Devices of the connections it owns.</param>
 /// <param name="Connections">Connections it owns.</param>
 /// <param name="Partitions">Pipeline partitions it owns.</param>
-/// <param name="WebSessions">Client sessions it serves.</param>
+/// <param name="WebSessions">Client sessions connected to it, each once.</param>
 public sealed record NodeLoadSample(int Devices, int Connections, int Partitions, int WebSessions);
 
 /// <summary>Reads the work this node carries.</summary>

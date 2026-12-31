@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Cluster.Contracts;
 using Watchpoint.Commands.Contracts;
@@ -36,7 +37,7 @@ public sealed class HealthModule : IWatchpointModule
         var self = new HealthNode(node.Node.Id, node.Node.Name, [.. node.Node.Roles.Select(Camel)]);
         var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "1.0.0";
         services.AddSingleton<IHealthEnvironment>(sp => new HostHealthEnvironment(self, node.Site.Id, version, sp.GetService<IClusterMembership>()));
-        services.AddSingleton<INodeLoadSource>(sp => new ClusterLoadSource(sp.GetService<IClusterMembership>()));
+        services.AddSingleton<INodeLoadSource>(sp => new ClusterLoadSource(sp.GetService<IClusterMembership>(), sp.GetRequiredService<ILiveHubControl>()));
         services.AddSingleton<IIntegrationHealthSource>(sp => new IntegrationSource(sp.GetService<IConnectionManager>(), sp.GetService<IHostRegistry>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IClockOffsetSource>(sp => new ClockSource(sp.GetService<IClusterClocks>()));
         services.AddSingleton<IClusterHealthSource>(sp => new ClusterSource(
@@ -118,13 +119,13 @@ public sealed class HealthModule : IWatchpointModule
         public string Version => version;
     }
 
-    /// <summary>The devices, connections and partitions this node owns (cluster heartbeat load).</summary>
-    private sealed class ClusterLoadSource(IClusterMembership? membership) : INodeLoadSource
+    /// <summary>The devices, connections and partitions this node owns (cluster heartbeat load) and the client sessions connected to it.</summary>
+    private sealed class ClusterLoadSource(IClusterMembership? membership, ILiveHubControl live) : INodeLoadSource
     {
         public NodeLoadSample Sample()
         {
             var load = membership?.Members.FirstOrDefault(m => m.Id == membership.Self)?.Load ?? NodeLoad.Empty;
-            return new NodeLoadSample(load.Devices, load.Connections, load.Partitions, 0);
+            return new NodeLoadSample(load.Devices, load.Connections, load.Partitions, live.ConnectedSessions);
         }
     }
 

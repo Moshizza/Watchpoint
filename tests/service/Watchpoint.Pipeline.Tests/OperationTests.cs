@@ -174,6 +174,30 @@ public sealed class OperationTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task PIP_U_160_A_handler_that_cannot_answer_yet_is_asked_again_and_in_the_end_nothing_happened()
+    {
+        await StartAsync();
+        await GainAsync(_b, _ownsB, 7);
+        _handlerB.NotYet = true;
+
+        (await Should.ThrowAsync<PipelineException>(DoneAsync(AskAsync("closed")))).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotYetCode);
+        _handlerB.Runs.ShouldBeGreaterThan(1);
+        _a.Records().ShouldBeEmpty();
+        _handlerB.NotYet = false;
+        (await DoneAsync(AskAsync("closed"))).Answer.ShouldBe("ran closed");
+
+        // A single node says it at once.
+        await using var single = new IngestHarness();
+        var handler = new Handler(single) { NotYet = true };
+        await using var operations = Operations(single, new SingleNodeWorkOwnership(), handler);
+        await single.StartAsync();
+        (await Should.ThrowAsync<PipelineException>(operations.InvokeAsync(_p, Handler.Operation, _id, Encoding.UTF8.GetBytes("closed"), Ct)))
+            .Error.Code.Value.ShouldBe(PipelineErrors.OperationNotYetCode);
+        handler.NotYet = false;
+        (await operations.InvokeAsync(_p, Handler.Operation, _id, Encoding.UTF8.GetBytes("closed"), Ct)).Here.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task PIP_U_109_What_the_log_did_not_take_is_not_confirmed()
     {
         await StartAsync();
@@ -325,9 +349,17 @@ public sealed class OperationTests : IAsyncDisposable
 
         public Task<bool>? Written { get; set; }
 
-        public PartitionOperationAnswer Run(PartitionContext context, PartitionOperation operation)
+        /// <summary>It does not know enough yet.</summary>
+        public bool NotYet { get; set; }
+
+        public PartitionOperationAnswer? Run(PartitionContext context, PartitionOperation operation)
         {
             Interlocked.Increment(ref _runs);
+            if (NotYet)
+            {
+                return null;
+            }
+
             if (Failure is not null)
             {
                 throw Failure;
