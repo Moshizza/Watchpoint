@@ -114,7 +114,12 @@ public sealed class FullDiskTests
 
             // Each copy fills its own disk: with two of three full nobody writes any more. The log has no leader now, and it can
             // be that nobody answers a question about it (HST §7.5, #917): none is asked before it writes again.
-            await nodes[0].FillAsync(Ct);
+            // One disk can be full before the others, and then these two go on: written is until two servers say that they cannot.
+            await Eventually.UntilAsync(async () =>
+            {
+                await nodes[0].FillAsync(Ct);
+                return (await Task.WhenAll(nodes.Select(n => n.CannotWriteAsync(Ct)))).Count(cannot => cannot) >= 2;
+            }, timeout: _limit, because: "two disks are full", ct: Ct);
             var acknowledged = nodes[0].Acknowledged;
 
             var now = DateTimeOffset.UtcNow;
@@ -176,6 +181,7 @@ internal sealed class FullDiskNode : IAsyncDisposable
     private readonly ILoggerFactory _loggers;
     private readonly Supervisor _supervisor;
     private readonly NatsConnection _connection;
+    private readonly EventLogDisk _disk;
 
     private FullDiskNode(string data, NodeSettings settings, LogCollector logs)
     {
@@ -185,7 +191,8 @@ internal sealed class FullDiskNode : IAsyncDisposable
         var paths = new NodePaths(data, Path.Combine(data, "logs"), Path.Combine(data, "integrations"), Path.Combine(data, "bin"));
         Factory = new NatsProcessSpecFactory(settings, paths);
         _supervisor = new Supervisor(new SupervisorOptions { RunDirectory = Path.Combine(data, "run") }, _loggers);
-        Guard = new EventLogDiskGuard(new EventLogDisk(Factory, settings, _supervisor, Time), Time, _loggers.CreateLogger<EventLogDiskGuard>());
+        _disk = new EventLogDisk(Factory, settings, _supervisor, Time);
+        Guard = new EventLogDiskGuard(_disk, Time, _loggers.CreateLogger<EventLogDiskGuard>());
         var endpoint = Factory.Endpoint();
         _connection = new NatsConnection(NatsOpts.Default with
         {
@@ -224,6 +231,9 @@ internal sealed class FullDiskNode : IAsyncDisposable
         await NatsClientCheck.WaitUntilUsableAsync(node.Factory.Endpoint(), TimeSpan.FromSeconds(30), TimeProvider.System, ct);
         return node;
     }
+
+    /// <summary>Whether the server says that it cannot write.</summary>
+    public async Task<bool> CannotWriteAsync(CancellationToken ct) => (await _disk.AskAsync(ct)).WriteError is not null;
 
     public Task LookAsync(CancellationToken ct) => Guard.LookAsync(ct);
 
