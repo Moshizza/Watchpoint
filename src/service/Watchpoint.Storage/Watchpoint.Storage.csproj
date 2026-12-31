@@ -3,6 +3,7 @@
   <PropertyGroup>
     <RootNamespace>Watchpoint.Storage</RootNamespace>
     <Description>Storage of Watchpoint: store model, provider contract, connections, migrations, health (spec STO).</Description>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks> <!-- LibraryImport: link, renameat2 and fsync (NewFile) -->
   </PropertyGroup>
 
   <ItemGroup>

@@ -34,7 +34,24 @@ public sealed class MasterKeyAndBootstrapTests : IDisposable
         var certificates = new JoinedNodeCertificates(own.GetCaCertificate().ExportCertificatePem(), server.ExportCertificatePem(), serverKey, node.ExportCertificatePem(), nodeKey);
 
         using var second = new SecretsHarness();
+
+        // SEC-U-030: an earlier try was cut. Its files are replaced in one step, never written over: who has one open reads what it was.
+        Directory.CreateDirectory(second.Options.CertificatesDirectory);
+        string[] files = ["site-ca.crt", "node.crt", "node-link.crt"];
+        var opened = files.Select(f =>
+        {
+            var path = Path.Combine(second.Options.CertificatesDirectory, f);
+            File.WriteAllText(path, "half");
+            return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        }).ToList();
         JoinedNodeSecrets.Write(second.Options, bytes, certificates, NullLoggerFactory.Instance).IsSuccess.ShouldBeTrue();
+        foreach (var stream in opened)
+        {
+            using var reader = new StreamReader(stream);
+            (await reader.ReadToEndAsync(TestContext.Current.CancellationToken)).ShouldBe("half");
+        }
+
+        Directory.GetFiles(second.Options.CertificatesDirectory).Select(Path.GetFileName).ShouldBe(files, ignoreOrder: true);
         second.Keys.Ring.Current.KeyId.ShouldBe(first.Keys.Ring.Current.KeyId);
         using var password = second.Bootstrap.Read("database.default").Value;
         password.UseAsString(p => p).ShouldBe("db-password");
