@@ -162,12 +162,17 @@ public sealed class StackTests(StackFixture stack) : IClassFixture<StackFixture>
         var cookie = viewer.Cookies.GetCookieHeader(new Uri(PortalHarness.Address));
         var hook = Path.Combine(AppContext.BaseDirectory, "Stack", "zap_hook.py");
 
-        // Left alone, ZAP draws a port that a connection may hold, and takes it only when its add-ons are loaded.
+        const string ZapRules = "pscanrulesBeta-beta-50.zap";
+        // Left alone, ZAP draws a port that a connection may hold, and takes it only when its add-ons are loaded. And it brings its add-ons up to date at every
+        // start: a new "network" was put in its place while ZAP ran, and it listened on 8080 from then on (#938). With -silent it takes nothing from the network,
+        // so the rules that it would add to those of the image are given to it, at a fixed version.
         await stack.BashAsync($"""
             mkdir -p zap; chmod 777 zap; cp "{hook}" zap/hook.py
-            docker run --rm --network host --add-host licensing.example.com:127.0.0.1 --env "PORTAL_COOKIE={cookie}" --volume "$PWD/zap:/zap/wrk" \
+            curl --silent --show-error --fail --location --output zap/{ZapRules} https://github.com/zaproxy/zap-extensions/releases/download/pscanrulesBeta-v50/{ZapRules}
+            echo "a979f7cd5d8be10e0338b417e006ec1e2f6ec79101010d570ddb5199892e921b  zap/{ZapRules}" | sha256sum --check --quiet
+            docker run --rm --network host --add-host licensing.example.com:127.0.0.1 --env "PORTAL_COOKIE={cookie}" --volume "$PWD/zap:/zap/wrk" --volume "$PWD/zap/{ZapRules}:/zap/plugin/{ZapRules}:ro" \
               ghcr.io/zaproxy/zaproxy:stable@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c \
-              zap-baseline.py -I -m 1 -P {StackFixture.LastingPort()} -t https://licensing.example.com:{stack.WebPort}/ --hook=/zap/wrk/hook.py -J report.json
+              zap-baseline.py -I -m 1 -P {StackFixture.LastingPort()} -t https://licensing.example.com:{stack.WebPort}/ --hook=/zap/wrk/hook.py -z -silent -J report.json
             """);
         using var report = JsonDocument.Parse(await stack.BashAsync("cat zap/report.json"));
         var alerts = report.RootElement.GetProperty("site").EnumerateArray().SelectMany(s => s.GetProperty("alerts").EnumerateArray()).ToList();
