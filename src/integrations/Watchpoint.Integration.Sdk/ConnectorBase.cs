@@ -156,10 +156,12 @@ public abstract class ConnectorBase : IConnector
         }
     }
 
+    /// <summary>Reports the connection as connected, in one step with what is remembered of it: else a report between the two is forgotten.</summary>
     private void BeginAlive()
     {
         lock (_aliveLock)
         {
+            Context.Health.Report(ConnectionStatus.Connected);
             _connected = true;
             _degraded = _lost = false;
             _aliveReported = _aliveSince = Context.Time.GetTimestamp();
@@ -248,7 +250,6 @@ public abstract class ConnectorBase : IConnector
 
                 // Successfully connected
                 attempt = 0;
-                Context.Health.Report(ConnectionStatus.Connected);
                 BeginAlive();
 
                 // Undo the base class's own Unknown of the last loss (INT §9); the first connect leaves server health

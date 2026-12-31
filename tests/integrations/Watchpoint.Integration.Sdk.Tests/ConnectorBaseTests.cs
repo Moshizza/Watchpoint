@@ -61,12 +61,17 @@ public sealed class ConnectorBaseTests
     {
         public List<(ConnectionStatus Status, ConnectorMessage? Reason)> Reports { get; } = [];
 
+        /// <summary>Called after a report is recorded, on the reporting thread.</summary>
+        public Action<ConnectionStatus>? Reported { get; set; }
+
         public void Report(ConnectionStatus status, ConnectorMessage? reason = null)
         {
             lock (Reports)
             {
                 Reports.Add((status, reason));
             }
+
+            Reported?.Invoke(status);
         }
     }
 
@@ -512,5 +517,32 @@ public sealed class ConnectorBaseTests
         var count = Statuses(context).Length;
         connector.Alive();
         Statuses(context).Length.ShouldBe(count, "stopped");
+    }
+
+    [Fact]
+    public async Task INT_U_052_A_connection_that_is_degraded_while_it_reports_that_it_connected_stays_degraded()
+    {
+        var clock = TestTime.CreateProvider();
+        var context = new FakeConnectorContext { Time = clock };
+        await using var connector = new TestConnector();
+        await connector.InitializeAsync(context, TestContext.Current.CancellationToken);
+        var degraded = Task.CompletedTask;
+        context.FakeHealth.Reported = status =>
+        {
+            if (status == ConnectionStatus.Connected && degraded.IsCompleted && Statuses(context).Length == 2)
+            {
+                // Another thread, which may have to wait until the connection is entered as connected.
+                degraded = Task.Run(connector.Degraded);
+                Task.WaitAny([degraded], TimeSpan.FromMilliseconds(300));
+            }
+        };
+
+        await connector.StartAsync(TestContext.Current.CancellationToken);
+        await connector.ConnectedTcs.Task.WaitAsync(TimeSpan.FromSeconds(30), TimeProvider.System, TestContext.Current.CancellationToken);
+        await degraded;
+        clock.Advance(TimeSpan.FromMinutes(2));
+        connector.Alive();
+
+        Statuses(context).ShouldBe([ConnectionStatus.Connecting, ConnectionStatus.Connected, ConnectionStatus.Degraded]);
     }
 }
