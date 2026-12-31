@@ -28,7 +28,7 @@ Newer facts win over this file: look at the open pull requests, the issues and t
 
 - Decided on 29 December: the test on real machines comes only at the end, no early trial (owner). A fresh chat that did not build it reviews each big block when it is finished (architect); #639 stays.
 - Decided on 31 December (owner): free libraries and tools may be used when they are good for the project, the fonts Noto Sans, Noto Sans Arabic and Inter (OFL) included; anything paid only after asking the owner. The architect still asks about a free licence that could oblige us to publish our own code.
-- Wish of 31 December (owner): several looks (skins) the client can switch in the configuration. One UI, a skin is only a named set of variables, never own components or layout; part of the plan of moshi4.
+- Wish of 31 December (owner): several looks (skins) the client can switch in the configuration. One UI, a skin is only a named set of variables, never own components or layout; part of the plan of moshi4. Decided the same day: all four designs of moshi4 (A to D) become skins, each with a name; the client chooses one in the configurator and can change state colours and the grounds of the parts of a screen there, with a check that they stay readable. Standard: D, or A if D is too slow without a graphics card (architect, until the owner says otherwise).
 - Planned after the three bugs: a task that finds the causes of the unstable tests (section 4) and shortens the list; a task that brings the documents up to date (`Architecture/architect.md`, `coordination.md`,
   `CLAUDE.md`, `Status` of finished tasks); #877; #879 (the page to drain a node, needs #838).
 
