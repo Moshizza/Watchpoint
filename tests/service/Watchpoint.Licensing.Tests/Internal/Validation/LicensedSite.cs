@@ -1,0 +1,287 @@
+using System.Globalization;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using Shouldly;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Testing;
+using Watchpoint.Licensing.Contracts;
+using Watchpoint.Licensing.Format;
+using Watchpoint.Licensing.Internal.Activation;
+using Watchpoint.Licensing.Internal.Enforcement;
+using Watchpoint.Licensing.Internal.Footprints;
+using Watchpoint.Licensing.Internal.Requests;
+using Watchpoint.Licensing.Internal.Storage;
+using Watchpoint.Licensing.Internal.UsageCalculation;
+using Watchpoint.Licensing.Internal.Validation;
+using Watchpoint.Licensing.Tests.Internal.Activation;
+using Watchpoint.Licensing.Tests.Internal.Requests;
+using Watchpoint.Licensing.Tests.Internal.UsageCalculation;
+using Watchpoint.Model.Contracts;
+using Watchpoint.Model.Documents;
+using Xunit;
+
+namespace Watchpoint.Licensing.Tests.Internal.Validation;
+
+/// <summary>
+/// One reason for which a site is restricted when it lasts (the table of spec LIC §10): how it begins, how it is repaired and
+/// how long its time of grace is.
+/// </summary>
+internal sealed record Reason(LicenceIssueKind Kind, int Days, Func<SiteNode, Task> BeginAsync, Func<SiteNode, Task> RepairAsync)
+{
+    /// <summary>The finding is about one node, not about the site.</summary>
+    public bool OfNode { get; init; }
+
+    /// <summary>The licence is a subscription, or checked online: only then the reason exists.</summary>
+    public bool Subscription { get; init; }
+
+    public bool Online { get; init; }
+
+    public bool Cluster { get; init; }
+
+    public static readonly IReadOnlyList<Reason> All =
+    [
+        new(LicenceIssueKind.TemporaryOveruse, 30, n => n.Site.UseAsync(LicensedSite.Units + 1), n => n.Site.UseAsync(LicensedSite.Units)),
+        new(LicenceIssueKind.TermExpired, 30, n => n.Site.PassAsync(n.Site.TermEnd - n.Site.Time.GetUtcNow() + TimeSpan.FromSeconds(1)), n => n.RenewAsync()) { Subscription = true },
+
+        // Counted from the last check-in: announced on day 23, restricted after day 30.
+        new(LicenceIssueKind.OnlineValidationOverdue, 7, n => n.Site.PassAsync(n.Site.LastCheckIn.AddDays(23) - n.Site.Time.GetUtcNow()), n => n.Site.CheckInAsync()) { Online = true },
+        new(LicenceIssueKind.FootprintMismatch, 14, n => n.MoveAsync(FakeFootprintCollector.NonMatchingFootprint), n => n.MoveAsync(FakeFootprintCollector.MatchingFootprint)) { OfNode = true },
+        new(LicenceIssueKind.NodeNotLicensed, 14, n => n.MoveAsync(FakeFootprintCollector.NonMatchingFootprint), n => n.MoveAsync(FakeFootprintCollector.MatchingFootprint)) { OfNode = true, Cluster = true },
+        new(LicenceIssueKind.ClockRollback, 3, n => n.WrongClockAsync(TimeSpan.FromDays(100)), n => n.RenewAsync()) { OfNode = true },
+        new(LicenceIssueKind.Tampered, 3, n => n.Site.ReplaceInLicenceAsync("watchpoint-licence/1", ""), n => n.RenewAsync()),
+        new(LicenceIssueKind.Unverifiable, 14, n => n.Site.ReplaceInLicenceAsync(LicenceDbFixtures.KeyId, "lic-other"), n => n.Site.ReplaceInLicenceAsync("lic-other", LicenceDbFixtures.KeyId)),
+    ];
+
+    public static Reason Of(LicenceIssueKind kind) => All.Single(r => r.Kind == kind);
+}
+
+/// <summary>A licensed site: what its nodes share, and a true time that the clock of a node may differ from.</summary>
+internal sealed class LicensedSite : IDisposable
+{
+    public const int Units = 10;
+
+    private static readonly TypeRef _door = new(TypeId.FromTrusted("ac.door"), new SemVersion(1, 0, 0));
+
+    private readonly List<SiteNode> _nodes = [];
+    private int _version;
+
+    private LicensedSite(bool subscription, bool online, bool cluster)
+    {
+        (Subscription, Online) = (subscription, online);
+        Database = new TestLicensingDbContextFactory(Time);
+        Classes.Classes[_door] = LicenceClass.Full;
+        Members = cluster ? new FakeMembership("a", "b") : null;
+        TermEnd = Time.GetUtcNow().AddDays(60);
+    }
+
+    public FakeTimeProvider Time { get; } = TestTime.CreateProvider();
+
+    public TestLicensingDbContextFactory Database { get; }
+
+    public FakeRegistryReader Registry { get; } = new();
+
+    public FakeLicenceClassResolver Classes { get; } = new();
+
+    public FakeMembership? Members { get; }
+
+    public DateTimeOffset TermEnd { get; private set; }
+
+    /// <summary>The last check-in, or the import of the licence.</summary>
+    public DateTimeOffset LastCheckIn { get; private set; }
+
+    private bool Subscription { get; }
+
+    private bool Online { get; }
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    /// <summary>A site in which each of the reasons can happen, with its first node; nothing is wrong yet.</summary>
+    public static async Task<(LicensedSite Site, SiteNode Node)> CreateAsync(params Reason[] reasons)
+    {
+        var site = new LicensedSite(reasons.Any(r => r.Subscription), reasons.Any(r => r.Online), reasons.Any(r => r.Cluster));
+        await site.UseAsync(Units);
+        var node = await site.AddNodeAsync(0);
+        await node.RenewAsync();
+        if (site.Members is not null)
+        {
+            await site.AddNodeAsync(1);
+        }
+
+        (await node.EvaluateAsync()).ShouldSatisfyAllConditions(s => s.State.ShouldBe(LicenceState.Licensed), s => s.Issues.ShouldBeEmpty());
+        return (site, node);
+    }
+
+    public async Task<SiteNode> AddNodeAsync(int index)
+    {
+        var node = new SiteNode(this, Members?.Ids[index] ?? "node-" + index.ToString(CultureInfo.InvariantCulture));
+        _nodes.Add(node);
+        await node.MoveAsync(FakeFootprintCollector.MatchingFootprint);
+        return node;
+    }
+
+    public Task PassAsync(TimeSpan time)
+    {
+        Time.Advance(time);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>The site has so many device units.</summary>
+    public Task UseAsync(int units)
+    {
+        Registry.Devices.Clear();
+        Registry.Devices.AddRange(Enumerable.Range(0, units).Select(_ => FakeRegistryReader.MakeDevice(type: _door)));
+        return Task.CompletedTask;
+    }
+
+    /// <summary>The next version of the licence, issued now; a subscription has a new term.</summary>
+    public string NextLicence()
+    {
+        static string Text(DateTimeOffset at) => at.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
+        if (TermEnd < Time.GetUtcNow())
+        {
+            TermEnd = Time.GetUtcNow().AddDays(60);
+        }
+
+        LastCheckIn = Time.GetUtcNow();
+        return LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(
+            issuedAt: Text(Time.GetUtcNow()),
+            type: Online ? "onlineValidated" : "hardwareBound",
+            installationId: ImportHarness.Site.ToString(),
+            modelJson: Subscription ? $$"""{"kind":"subscription","termEnd":"{{Text(TermEnd)}}"}""" : """{"kind":"perpetual"}""",
+            quotasJson: $$"""{"deviceUnits":{{Units}},"nodes":2}""",
+            version: ++_version));
+    }
+
+    public async Task ReplaceInLicenceAsync(string from, string to)
+    {
+        await using var db = Database.CreateDbContext();
+        var row = await db.Licences.AsTracking().SingleAsync(l => l.Current, Ct);
+        row.Document.ShouldContain(from);
+        row.Document = row.Document.Replace(from, to, StringComparison.Ordinal);
+        await db.SaveChangesAsync(Ct);
+    }
+
+    public async Task CheckInAsync()
+    {
+        await using var db = Database.CreateDbContext();
+        var row = await db.CheckIns.AsTracking().SingleOrDefaultAsync(Ct);
+        if (row is null)
+        {
+            row = new CheckInRecord { Id = 1, LicenceId = "LIC-2026-000123" };
+            db.CheckIns.Add(row);
+        }
+
+        row.LastSuccessAt = LastCheckIn = Time.GetUtcNow();
+        await db.SaveChangesAsync(Ct);
+    }
+
+    public void Dispose()
+    {
+        foreach (var node in _nodes)
+        {
+            node.Dispose();
+        }
+
+        Database.Dispose();
+    }
+}
+
+/// <summary>A node of a <see cref="LicensedSite"/>: its hardware, its clock, its files and what it knows since its start.</summary>
+internal sealed class SiteNode : IDisposable
+{
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "wp-lic-site-" + Guid.NewGuid().ToString("N"));
+    private readonly string _id;
+    private readonly Hardware _hardware = new();
+    private readonly NodeFootprints _footprints;
+    private ClockGuard _guard = null!;
+    private LicenceImporter _importer = null!;
+
+    public SiteNode(LicensedSite site, string id)
+    {
+        (Site, _id, Clock) = (site, id, new NodeClock(site.Time));
+        Directory.CreateDirectory(_folder);
+        _footprints = new NodeFootprints(site.Database, _hardware, Clock, new LicensingOptions { NodeId = id });
+        Restart();
+    }
+
+    public LicensedSite Site { get; }
+
+    public NodeClock Clock { get; }
+
+    public LicenceValidator Validator { get; private set; } = null!;
+
+    public LicenceGuard Guard { get; private set; } = null!;
+
+    public UsageCalculator Usage { get; private set; } = null!;
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    /// <summary>The node stops and starts: only its files and the database are left.</summary>
+    public void Restart(IDbContextFactory<LicensingDbContext>? database = null)
+    {
+        Stop();
+        database ??= Site.Database;
+        _guard = new ClockGuard(database, Path.Combine(_folder, "clock-guard.json"), Clock);
+        Usage = new UsageCalculator(Site.Registry, Site.Classes, new FakeSessionRegistry(), new FakeMobileUserSightings(), new FakeRemoteHostsSource(),
+            new FakeFeatureUsageSource(), Clock, cluster: Site.Members);
+        Validator = new LicenceValidator(database, _hardware, _guard, Usage, new InstallationIdProvider(ImportHarness.Site, Path.Combine(_folder, "installation-id")),
+            new LongAgo(), Clock, NullLogger<LicenceValidator>.Instance, new LastKnownStatus(Path.Combine(_folder, "last-status.json"), NullLogger.Instance),
+            LicenceDbFixtures.Trusted, options: new LicensingOptions { NodeId = _id }, footprints: _footprints, cluster: Site.Members);
+        Guard = new LicenceGuard(Validator);
+        _importer = new LicenceImporter(database, Validator, _guard, LicenceDbFixtures.Trusted, new RecordingAudit(), Clock, NullLogger<LicenceImporter>.Instance);
+    }
+
+    public Task<LicenceStatus> EvaluateAsync() => Validator.ValidateAsync(Ct);
+
+    /// <summary>The node has other hardware and says so to the others, as it does before each evaluation.</summary>
+    public Task MoveAsync(Footprint hardware)
+    {
+        _hardware.Now = hardware;
+        return _footprints.RecordAsync(Ct);
+    }
+
+    /// <summary>The clock was ahead by so much when the node last looked, and is right again.</summary>
+    public async Task WrongClockAsync(TimeSpan ahead)
+    {
+        Clock.Ahead = ahead;
+        await EvaluateAsync();
+        Clock.Ahead = TimeSpan.Zero;
+    }
+
+    public async Task RenewAsync() => (await _importer.ImportAsync(Site.NextLicence(), UserId.New(), Ct)).ShouldBeSuccess();
+
+    public void Dispose()
+    {
+        Stop();
+        Directory.Delete(_folder, recursive: true);
+    }
+
+    private void Stop()
+    {
+        _importer?.Dispose();
+        Validator?.Dispose();
+        _guard?.Dispose();
+    }
+
+    private sealed class Hardware : IFootprintCollector
+    {
+        public Footprint Now { get; set; } = FakeFootprintCollector.MatchingFootprint;
+
+        public Result<Footprint> Collect() => Now;
+    }
+
+    private sealed class LongAgo : IReleaseDateProvider
+    {
+        public DateOnly GetReleaseDate() => new(2026, 1, 1);
+    }
+}
+
+/// <summary>The clock of one node: the true time, or ahead of it.</summary>
+internal sealed class NodeClock(TimeProvider time) : TimeProvider
+{
+    public TimeSpan Ahead { get; set; }
+
+    public override DateTimeOffset GetUtcNow() => time.GetUtcNow() + Ahead;
+}

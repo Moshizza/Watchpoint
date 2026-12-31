@@ -42,6 +42,13 @@ internal sealed class LicenceValidator : IDisposable
         [LicenceIssueKind.Unverifiable] = TimeSpan.FromDays(14),
     };
 
+    // What only a licence that can be read says, or no longer says.
+    private static readonly LicenceIssueKind[] _saidByTheLicence =
+    [
+        LicenceIssueKind.TemporaryOveruse, LicenceIssueKind.TermExpired, LicenceIssueKind.OnlineValidationOverdue, LicenceIssueKind.FootprintMismatch,
+        LicenceIssueKind.NodeNotLicensed, LicenceIssueKind.Unverifiable,
+    ];
+
     private readonly IDbContextFactory<LicensingDbContext> _dbFactory;
     private readonly IFootprintCollector _footprintCollector;
     private readonly ClockGuard _clockGuard;
@@ -249,6 +256,17 @@ internal sealed class LicenceValidator : IDisposable
         {
             CachedQuotas = null;
             CachedFeatures = new HashSet<string>(StringComparer.Ordinal);
+        }
+
+        else
+        {
+            // Not being readable repairs nothing: what was found before goes on, with its own time.
+            foreach (var kind in _saidByTheLicence.Where(k => open.ContainsKey(k) && issues.All(i => i.Kind != k)))
+            {
+                var begun = previous[kind];
+                var grace = kind == LicenceIssueKind.OnlineValidationOverdue ? _grace[kind] - CheckInNotice : _grace[kind];
+                issues.Add(new LicenceIssue(kind, begun, begun + grace, new Dictionary<string, object?>(StringComparer.Ordinal)));
+            }
         }
 
         // A licence that is stored and cannot be read keeps the limits last known during its grace (none known: nothing
