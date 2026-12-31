@@ -1,0 +1,10 @@
+@import 'tailwindcss';
+@config '../../../tailwind/preset.ts';
+@source '../../../packages/ui';
+
+body {
+  background: var(--wp-ground);
+  /* Of its own: behind a value of several layers it would count for the last one only. */
+  background-attachment: fixed;
+  color: var(--wp-text);
+}

@@ -387,6 +387,22 @@ jobs:
       - name: Build
         run: pnpm run build
 
+      # The shared parts in a browser: pictures of every skin and theme, keyboard, names, zoom (spec UIC §9.3). The runner has the libraries.
+      - name: Browser of the picture tests
+        run: pnpm --filter @watchpoint/showcase exec playwright install --only-shell chromium
+
+      - name: Pictures of the shared parts
+        run: pnpm --filter @watchpoint/showcase run pictures
+
+      - name: Pictures that differ
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: showcase-pictures
+          path: src/ui/apps/showcase/out
+          if-no-files-found: ignore
+          retention-days: 7
+
   secret-scan:
     name: Secret scan (gitleaks)
     runs-on: ubuntu-latest
