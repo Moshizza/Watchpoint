@@ -21,6 +21,10 @@ public static class CommandErrors
     /// <returns>The error.</returns>
     public static Error TargetOrphaned(DeviceId id) => Error.Unprocessable("commands.target.orphaned", ("deviceId", id.Value));
 
+    /// <summary><c>commands.target.not_ready</c>: the connection does not have the device, or not yet; the command was not sent (CMD §7 step 5).</summary>
+    /// <returns>The error.</returns>
+    public static Error TargetNotReady() => Error.Unprocessable("commands.target.not_ready");
+
     /// <summary><c>commands.not_supported</c>: the command's capability is unsupported by this device.</summary>
     /// <param name="path">The command path.</param>
     /// <returns>The error.</returns>

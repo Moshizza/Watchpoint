@@ -151,6 +151,69 @@ public sealed class OutboxTests : IDisposable
     }
 
     [Fact]
+    public async Task NOT_U_126_A_node_that_stops_while_it_sends_notes_the_message_as_sent()
+    {
+        var user = await ReadyAsync();
+        await SendAsync(user);
+        await SendAsync(user);
+
+        // The node is told to stop while the provider has the first message.
+        using var stop = new CancellationTokenSource();
+        _h.WhileSending = _ => stop.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => _h.Worker.RunOnceAsync("email-default", stop.Token));
+        _h.Delivered.Count.ShouldBe(1, "a node that stops begins no other message");
+        var first = _h.Delivered.Single().Message.MessageId;
+        (await _h.MessagesAsync()).Single(m => m.Id == first).Status.ShouldBe((short)MessageStatus.Sent);
+
+        // The next start sends the other one, when the claim ended, and not the first again.
+        _h.WhileSending = null;
+        _h.Clock.Advance(TimeSpan.FromMinutes(3));
+        await _h.Worker.RunOnceAsync("email-default", Ct);
+        _h.Delivered.GroupBy(d => d.Message.MessageId).Select(g => g.Count()).ShouldBe([1, 1]);
+    }
+
+    [Fact]
+    public async Task NOT_U_127_A_provider_that_hangs_holds_a_stop_for_a_few_seconds_only()
+    {
+        var user = await ReadyAsync();
+        await SendAsync(user);
+        using var stop = new CancellationTokenSource();
+        var begun = new TaskCompletionSource();
+        _h.WhileSending = _ =>
+        {
+            begun.TrySetResult();
+            return new TaskCompletionSource().Task.WaitAsync(_h.Sending);
+        };
+        var run = _h.Worker.RunOnceAsync("email-default", stop.Token);
+        await begun.Task;
+        await stop.CancelAsync();
+
+        _h.Clock.Advance(DeliveryWorker.SendAfterStop - TimeSpan.FromSeconds(1));
+        _h.Sending.IsCancellationRequested.ShouldBeFalse("the provider may still answer");
+        _h.Clock.Advance(TimeSpan.FromSeconds(1));
+        await Should.ThrowAsync<OperationCanceledException>(() => run);
+        (await _h.MessagesAsync()).Single().Status.ShouldBe((short)MessageStatus.Sending, "nobody knows whether it was sent: it is sent again");
+    }
+
+    [Fact]
+    public async Task NOT_U_128_A_send_that_fails_during_the_stop_is_tried_again_by_the_next_node()
+    {
+        var user = await ReadyAsync();
+        await SendAsync(user);
+        using var stop = new CancellationTokenSource();
+        _h.WhileSending = _ => stop.CancelAsync();
+        _h.Outcome = (_, _) => DeliveryResult.Permanent("refused");
+        await _h.Worker.RunOnceAsync("email-default", stop.Token);
+        var message = (await _h.MessagesAsync()).Single();
+        (message.Status, message.Attempts).ShouldBe(((short)MessageStatus.Sending, 0));
+
+        (_h.WhileSending, _h.Outcome) = (null, (_, _) => DeliveryResult.Sent("provider-1"));
+        _h.Clock.Advance(TimeSpan.FromMinutes(3));
+        await _h.Worker.RunOnceAsync("email-default", Ct);
+        (await _h.MessagesAsync()).Single().Status.ShouldBe((short)MessageStatus.Sent);
+    }
+
+    [Fact]
     public async Task NOT_U_017_Retry_delays_and_permanent_vs_transient_classification()
     {
         var policy = new RetryPolicy([TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(30)], 3);

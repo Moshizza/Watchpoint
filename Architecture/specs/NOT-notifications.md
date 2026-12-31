@@ -240,10 +240,15 @@ rendered subject/body per culture with real data.
 - Claims are leases (`claimed_until`, default 2 min): a message claimed by a worker that stopped is
   claimed again after the lease (delivered once after a restart). Webhook requests carry
   `X-Watchpoint-Message-Id` so receivers can deduplicate a retried delivery.
+- **A node that stops** (#920) begins no other message. The one that each channel instance is sending has 5 s more, and the note of what became of it 2 s
+  after that; all instances at the same time, so 7 s together. That is part of the 30 s that .NET gives the whole stop (`HostOptions.ShutdownTimeout`, not set by us):
+  the shutdown tasks run before it (HST §5.3, up to `Shutdown:Timeout`), the other services beside it (the audit up to 10 s). When those used up the
+  time, nothing is left for a message. One that was sent is noted as sent. One that failed is not noted: it is tried again when its claim ends, by a
+  node that has the time for what follows a failure (another channel, the next call).
 - A worker sends the messages of its batch one after the other and renews the claim of each right before sending it; a message whose claim
   another worker has meanwhile is left to that one (T5.05). The outcome is written only by the worker that holds the claim; a success of the
-  former holder still counts while the message is not finished, a late failure does not. What remains: a node that dies, or a send that takes longer than the lease, after the
-  provider said yes and before the outcome is written → sent twice. Twice rather than never.
+  former holder still counts while the message is not finished, a late failure does not. What remains: a node that dies, a send that is still
+  running when the time of a stop is over, or one that takes longer than the lease, after the provider said yes and before the outcome is written → sent twice. Twice rather than never.
 - **Nobody reached** (T5.05): a message about an alarm (kinds `alarm.*`) that nobody gets never disappears silently. It is so when the
   request has no recipient (`noRecipient`: empty group or roster, nobody who may see the alarm), no usable address (`noAddress`), no channel
   that could send it (`noChannel`), or when its last message failed for good and none was sent (`notDelivered`). What the site chose does not

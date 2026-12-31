@@ -359,7 +359,7 @@ internal sealed class CommandProcessor
         {
             case CommandRecordKinds.Failed:
                 var failure = _codec.Body<CommandFailedBody>(record).Failure;
-                CommandsLog.Failed(_logger, command.Id.Value, failure.Category.ToString(), failure.VendorCode);
+                CommandsLog.Failed(_logger, command.Id.Value, failure.Category.ToString(), failure.MessageKey, failure.VendorCode);
                 break;
             case CommandRecordKinds.TimedOut:
                 CommandsLog.TimedOut(_logger, command.Id.Value, (long)command.Timeout.TotalMilliseconds);

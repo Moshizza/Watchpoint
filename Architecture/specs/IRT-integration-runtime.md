@@ -585,7 +585,10 @@ time of the last sign of life, without a change of state, a record or an entry i
 
 - Resolves the device handle; rejects if the connection is not `Connected`/`Degraded`
   (`FailureCategory.ConnectionDown`) or the connector lacks `ICommandExecutor`
-  (`NotSupported`); a device not in the device map → `Failed(InvalidState)`. A batch goes to `IBatchCommandExecutor` (deadline =
+  (`NotSupported`). The device map follows the registry a moment later: for a device that the registry has (enabled, not orphaned) and the map
+  not, the command waits for a reload of the map that begins after it came; all that wait share it (#920). It waits for half of the time to its deadline
+  at most. Any other device, a reload that fails and one that is too slow → `Failed(InvalidState)` with the message `deviceNotImported`: the command was not
+  given to the connector, so it never ends as timed out for this. A batch goes to `IBatchCommandExecutor` (deadline =
   earliest of the batch) when the connector has it and every target resolves, one by one otherwise.
 - Calls the connector through `RequestGate.RunAsync(priority from command)` with a
   cancellation token cancelled at `Deadline`; maps exceptions: `OperationCanceledException` at

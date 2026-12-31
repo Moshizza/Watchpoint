@@ -194,6 +194,9 @@ internal sealed class NotificationsHarness : IDisposable
     /// <summary>What happens while a fake channel sends a message.</summary>
     public Func<ChannelMessage, Task>? WhileSending { get; set; }
 
+    /// <summary>Gets the token the fake channel got with its last message.</summary>
+    public CancellationToken Sending { get; private set; }
+
     public static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public IEnumerable<LocationId> Ancestors(LocationId location) => [location, .. Parents.GetValueOrDefault(location) ?? []];
@@ -288,6 +291,7 @@ internal sealed class NotificationsHarness : IDisposable
         public async ValueTask<DeliveryResult> SendAsync(ChannelMessage message, CancellationToken ct)
         {
             harness.Delivered.Add((instance, message));
+            harness.Sending = ct;
             if (harness.WhileSending is { } meanwhile)
             {
                 await meanwhile(message);
