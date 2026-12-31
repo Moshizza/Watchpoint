@@ -168,7 +168,8 @@ public sealed class StackTests(StackFixture stack) : IClassFixture<StackFixture>
         // so the rules that it would add to those of the image are given to it, at a fixed version.
         await stack.BashAsync($"""
             mkdir -p zap; chmod 777 zap; cp "{hook}" zap/hook.py
-            curl --silent --show-error --fail --location --output zap/{ZapRules} https://github.com/zaproxy/zap-extensions/releases/download/pscanrulesBeta-v50/{ZapRules}
+            curl --silent --show-error --fail --location --retry 5 --retry-all-errors --connect-timeout 15 --speed-limit 10000 --speed-time 20 --output zap/{ZapRules} \
+              https://github.com/zaproxy/zap-extensions/releases/download/pscanrulesBeta-v50/{ZapRules}
             echo "a979f7cd5d8be10e0338b417e006ec1e2f6ec79101010d570ddb5199892e921b  zap/{ZapRules}" | sha256sum --check --quiet
             docker run --rm --network host --add-host licensing.example.com:127.0.0.1 --env "PORTAL_COOKIE={cookie}" --volume "$PWD/zap:/zap/wrk" --volume "$PWD/zap/{ZapRules}:/zap/plugin/{ZapRules}:ro" \
               ghcr.io/zaproxy/zaproxy:stable@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c \
