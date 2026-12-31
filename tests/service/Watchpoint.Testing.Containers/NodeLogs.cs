@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Reflection;
+using Watchpoint.Health.Internal.Bundle;
 using Watchpoint.Testing.Logging;
 using Xunit;
 using Xunit.Sdk;
@@ -67,6 +68,16 @@ public sealed class ShowNodeLogsAttribute : BeforeAfterTestAttribute
 {
     private const int Lines = 150;
 
+    /// <summary>What the log of a CI job may show, which everybody can read: without passwords, tokens and connection strings, as in a diagnostic bundle.</summary>
+    /// <param name="log">The log.</param>
+    /// <param name="count">How many entries at most.</param>
+    /// <returns>The lines.</returns>
+    public static IReadOnlyList<string> Printable(INodeLog log, int count)
+    {
+        ArgumentNullException.ThrowIfNull(log);
+        return Redactor.MaskSecrets(string.Join('\n', log.LastLines(count))).Split('\n');
+    }
+
     /// <inheritdoc />
     public override void After(MethodInfo methodUnderTest, IXunitTest test)
     {
@@ -78,7 +89,7 @@ public sealed class ShowNodeLogsAttribute : BeforeAfterTestAttribute
 
         for (var i = 0; i < logs.Count; i++)
         {
-            var lines = logs[i].LastLines(Lines);
+            var lines = Printable(logs[i], Lines);
             output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"--- Node {i + 1} of {logs.Count}, {logs[i].LogName}: its last {lines.Count} lines ---"));
             output.WriteLine(string.Join(Environment.NewLine, lines));
         }

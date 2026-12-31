@@ -1,6 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { FullConfig, Reporter, Suite, TestCase, TestResult, TestStep } from '@playwright/test/reporter';
+import { maskSecrets } from './mask.ts';
 import { nodesDir } from './paths.ts';
 import { harnessStep, scenarioFile } from './steps.ts';
 
@@ -52,7 +53,7 @@ async function printNodes(title: string, file: string): Promise<void> {
     }
     const lines = (await readFile(join(folder, 'node.log'), 'utf8').catch(() => '')).trimEnd().split('\n');
     console.log(
-      `--- ${title}: node ${name}, last ${Math.min(tail, lines.length)} of ${lines.length} lines ---\n${lines.slice(-tail).join('\n')}`,
+      `--- ${title}: node ${name}, last ${Math.min(tail, lines.length)} of ${lines.length} lines ---\n${maskSecrets(lines.slice(-tail).join('\n'))}`,
     );
   }
 }

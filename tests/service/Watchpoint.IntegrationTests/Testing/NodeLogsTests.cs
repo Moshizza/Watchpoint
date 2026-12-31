@@ -28,4 +28,30 @@ public sealed class NodeLogsTests(NodeLogsFixture fixture) : IClassFixture<NodeL
         NodeLogs.Take(test).ShouldBe([.. own, fixture.Logs], "not those of the other tests, which run at the same time");
         NodeLogs.Take(test).ShouldBe([fixture.Logs], "those of a test are let go with it");
     }
+
+    [Fact]
+    public void TST_I_013_What_a_failed_test_prints_of_a_node_holds_no_secret()
+    {
+        var log = new Lines(
+        [
+            "Database Host=db;Username=wp;Password=Hidden-1;Port=5432",
+            "Request with Authorization: Bearer Hidden-2",
+            """Camera rtsp://admin:Hidden-3@camera/1, {"clientSecret":"Hidden-4","name":"kept"}""",
+            "InvalidOperationException: token=Hidden-5 refused",
+        ]);
+
+        var printed = string.Join('\n', ShowNodeLogsAttribute.Printable(log, 10));
+
+        printed.ShouldNotContain("Hidden");
+        printed.ShouldContain("Host=db;Username=wp;Password=***;Port=5432");
+        printed.ShouldContain("\"name\":\"kept\"");
+        printed.ShouldContain("refused");
+    }
+
+    private sealed class Lines(string[] lines) : INodeLog
+    {
+        public string LogName => "node";
+
+        public IReadOnlyList<string> LastLines(int count) => lines;
+    }
 }
