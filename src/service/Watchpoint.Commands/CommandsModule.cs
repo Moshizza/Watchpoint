@@ -50,6 +50,7 @@ public static class CommandsModule
         services.AddSingleton<GroupCommandCoordinator>();
         services.AddSingleton<GroupClientKeys>();
         services.AddHostedService<GroupFollower>();
+        services.AddHostedService<ClientKeyReader>();
         services.AddSingleton<PendingCommandSnapshot>();
         services.AddSingleton<CommandRights>();
         services.AddSingleton<DispatchServices>();

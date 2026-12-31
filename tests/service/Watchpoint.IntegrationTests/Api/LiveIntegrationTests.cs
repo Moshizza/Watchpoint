@@ -79,6 +79,37 @@ public sealed class LiveIntegrationTests(LiveNodeFixture node) : IClassFixture<L
     }
 
     [Fact]
+    public async Task HLT_I_012_Health_counts_each_connected_client_session_of_the_node_once()
+    {
+        using var admin = node.Client(node.AdminToken);
+        await WaitSessionsAsync(0);
+        var two = await node.SignInAsync("desktop", Ct);
+        await using (await LiveClient.StartAsync(node.BaseAddress, two, HttpTransportType.WebSockets, Ct))
+        await using (await LiveClient.StartAsync(node.BaseAddress, two, HttpTransportType.WebSockets, Ct))
+        await using (await ConnectAsync(kind: "desktop"))
+        {
+            await WaitSessionsAsync(2);
+        }
+
+        await WaitSessionsAsync(0);
+
+        async Task WaitSessionsAsync(int expected) =>
+            await Eventually.UntilAsync(async () =>
+            {
+                var load = Items(JsonNode.Parse(await admin.GetStringAsync("api/v1/health", Ct))).Single(i => i["id"]!.GetValue<string>().EndsWith(".load", StringComparison.Ordinal));
+                return load["metrics"]!.AsArray().Single(m => m!["name"]!.GetValue<string>() == "node.webSessions")!["value"]!.GetValue<int>() == expected;
+            }, TimeSpan.FromSeconds(60), $"health counts {expected} sessions", ct: Ct);
+
+        static IEnumerable<JsonObject> Items(JsonNode? json) => json switch
+        {
+            JsonObject o when o["id"] is JsonValue && o["metrics"] is not null => [o],
+            JsonObject o => o.SelectMany(p => Items(p.Value)),
+            JsonArray a => a.SelectMany(Items),
+            _ => [],
+        };
+    }
+
+    [Fact]
     public async Task API_I_017_WebSocket_blocked_Server_Sent_Events_fallback_works()
     {
         // SSE cannot carry a binary protocol, so a client confined to it must negotiate JSON (spec API §8.1);

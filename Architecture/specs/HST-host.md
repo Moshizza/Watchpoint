@@ -71,8 +71,11 @@ reason the builder's `appsettings.json` sources are not reloaded.
 
 A changed file that cannot be read (missing, empty, half written, not JSON) changes nothing: the last good settings stay, log
 1106, and the next change is read again (T0.30, #452). At the start such a file ends the start. The node writes its generated
-ids into a temporary file beside `watchpoint.json` and then replaces it in one step (access rights and links are kept); only
-where the folder does not allow that, it writes in place. Without any `Database:Databases` entry the node uses the default
+ids into a temporary file beside `watchpoint.json` and then replaces it in one step (access rights and links are kept, a new
+file is readable by the account of the service only). Only a file that cannot be exchanged (mounted by itself, in a read-only
+folder; Windows: open in another program) is written in place: the room is taken first, so a full disk is found before anything
+is lost; only a power cut during that one write can leave a mixture. After any other failure, a full disk above all, the old
+file is unchanged and log 1105 says it (#927). Without any `Database:Databases` entry the node uses the default
 database (STO §8) and says so (log 1107); it does not refuse, because the default is a valid single-machine set-up.
 
 | Key | Type | Default | Validation |

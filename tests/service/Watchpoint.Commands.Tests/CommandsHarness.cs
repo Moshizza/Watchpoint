@@ -51,7 +51,7 @@ internal sealed class CommandsHarness : IDisposable, IAsyncDisposable
     private int _groupsRead;
 
     public CommandsHarness(Action<CommandsOptions>? configure = null, ICommandAuthorizer? authorizer = null, bool dispatch = false,
-        IWorkOwnership? ownership = null, FakeSys? sys = null, int auditCapacity = 10_000)
+        IWorkOwnership? ownership = null, FakeSys? sys = null, int auditCapacity = 10_000, bool keysRead = true)
     {
         Sys = sys ?? new FakeSys();
         configure?.Invoke(Options);
@@ -69,6 +69,11 @@ internal sealed class CommandsHarness : IDisposable, IAsyncDisposable
         AuditTrail = new CommandAudit(Time, _loggerFactory.CreateLogger<CommandAudit>(), Audit, Names, auditCapacity);
         Codec = new CommandRecordCodec(_shared.Value.Records);
         Directory = new CommandDirectory(Options);
+        if (keysRead)
+        {
+            Directory.Keys.End(Directory.Keys.Begin().Stream, 0); // nothing in the log
+        }
+
         var waiters = new CommandWaiters();
         Processor = new CommandProcessor(Directory, Codec, waiters, Metrics, _loggerFactory.CreateLogger<CommandProcessor>(), State, AuditTrail);
         Partitions = new FakePartitions(Processor, Time);
@@ -889,6 +894,6 @@ internal sealed class FakeOperations(IReadOnlyList<IPartitionOperationHandler> h
             return handlers.Single(h => h.Name == name) is DispatchOperationHandler dispatch
                 ? dispatch.Run(emitter, operation)
                 : handlers.OfType<CommandOperationHandler>().Single().Run(emitter, operation);
-        }, ct)).Body;
+        }, ct) ?? throw new PipelineException(PipelineErrors.OperationNotYet())).Body;
     }
 }

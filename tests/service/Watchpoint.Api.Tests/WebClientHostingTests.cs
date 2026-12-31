@@ -219,6 +219,8 @@ public sealed class WebClientHostingTests : IDisposable
     {
         public List<(SessionId Session, string Reason)> All { get; } = [];
 
+        public int ConnectedSessions => throw new NotSupportedException();
+
         public void RightsChanged(UserId user) => throw new NotSupportedException();
 
         public void SessionRevoked(SessionId session) => throw new NotSupportedException();

@@ -546,7 +546,8 @@
     },
     "operation": {
       "not_confirmed": "The action could not be confirmed. Repeat it: it is not done twice.",
-      "not_taken": "No node could do this at the moment, nothing was changed; try again."
+      "not_taken": "No node could do this at the moment, nothing was changed; try again.",
+      "not_yet": "The system has just started and is not ready for this yet. Nothing was changed; try again in a few seconds."
     },
     "partition": {
       "not_owned": "Partition {partition} is handled by another node; try again on that node."

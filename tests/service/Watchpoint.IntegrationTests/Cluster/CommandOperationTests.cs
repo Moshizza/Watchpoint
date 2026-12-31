@@ -259,17 +259,19 @@ public sealed class CommandOperationTests
         private readonly ClusterTestNode _cluster;
         private readonly CommandDispatch? _dispatch;
         private readonly GroupFollower _groups;
+        private readonly ClientKeyReader _keys;
+        private bool _disposed;
 
         private Node(ClusterTestNode cluster, bool dispatch)
         {
             _cluster = cluster;
             var services = cluster.Services;
-            var registry = services.GetRequiredService<ILogRecordTypeRegistry>();
             _groups = services.GetRequiredService<GroupFollower>();
+            _keys = services.GetRequiredService<ClientKeyReader>();
             Service = new CommandService(Harness.Validator, services.GetRequiredService<CommandProcessor>(), services.GetRequiredService<CommandDirectory>(),
                 services.GetRequiredService<IPartitionOperations>(), services.GetRequiredService<CommandWaiters>(), Harness.Registry, Harness.Types, CommandsHarness.Values,
                 Harness.Authorizer, Harness.StepUpGuard, TimeProvider.System, Harness.Metrics, services.GetRequiredService<GroupCommandCoordinator>(),
-                new GroupClientKeys(services.GetRequiredService<ICommandSysRecords>(), registry, Harness.Options, TimeProvider.System),
+                services.GetRequiredService<GroupClientKeys>(),
                 new CommandRights(Harness.Authorizer, Harness.Registry, Harness.Types), Harness.AuditTrail);
             if (dispatch)
             {
@@ -296,9 +298,16 @@ public sealed class CommandOperationTests
         public bool HasConnection => _cluster.Ownership.OwnsConnection(Harness.Connection);
 
         public static async Task<Node> StartAsync(
-            string url, IReadOnlyDictionary<string, string?> settings, PipelineOptions pipeline, bool provision, bool dispatch = false, Func<ILogBroker, ILogBroker>? broker = null)
+            string url, IReadOnlyDictionary<string, string?> settings, PipelineOptions pipeline, bool provision, bool dispatch = false, Func<ILogBroker, ILogBroker>? broker = null,
+            Action<IServiceProvider>? restore = null, bool readsKeys = true)
         {
             var node = new Node(await ClusterTestNode.StartAsync(url, settings, pipeline, Ct, provision, Register, broker), dispatch);
+            restore?.Invoke(node._cluster.Services);
+            if (readsKeys)
+            {
+                await node._keys.StartAsync(Ct);
+            }
+
             await node._cluster.Services.GetRequiredService<IPipelineLifecycle>().StartAsync(Ct);
             await node._groups.StartAsync(Ct);
             return node;
@@ -329,6 +338,9 @@ public sealed class CommandOperationTests
             return ends;
         }
 
+        /// <summary>Lets the node read the client keys (<c>readsKeys: false</c>).</summary>
+        public Task ReadKeysAsync() => _keys.StartAsync(Ct);
+
         public CommandState StateOf(CommandId id) => Service.Get(id).ShouldBeSuccess().State;
 
         /// <summary>The kinds of the records of a device in the log.</summary>
@@ -348,11 +360,18 @@ public sealed class CommandOperationTests
 
         public async ValueTask DisposeAsync()
         {
+            if (_disposed)
+            {
+                return; // a test stopped it
+            }
+
+            _disposed = true;
             if (_dispatch is not null)
             {
                 await _dispatch.DisposeAsync();
             }
 
+            await _keys.StopAsync(CancellationToken.None);
             await _groups.StopAsync(CancellationToken.None);
             await Harness.DisposeAsync();
             await _cluster.DisposeAsync();
@@ -366,9 +385,12 @@ public sealed class CommandOperationTests
             services.AddSingleton<CommandWaiters>();
             services.AddSingleton(_ => new CommandMetrics());
             services.AddSingleton<CommandProcessor>();
+            services.AddSingleton<PendingCommandSnapshot>();
             services.AddSingleton<ICommandSysRecords, LogSysRecords>();
             services.AddSingleton<GroupCommandCoordinator>();
             services.AddSingleton<GroupFollower>();
+            services.AddSingleton<GroupClientKeys>();
+            services.AddSingleton<ClientKeyReader>();
             services.AddSingleton<IPartitionSubscriber, CommandSubscriber>();
             services.AddSingleton<IPartitionOperationHandler, CommandOperationHandler>();
             services.AddSingleton<IPartitionOperationHandler, DispatchOperationHandler>();

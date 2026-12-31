@@ -41,6 +41,9 @@ internal sealed class CommandService(
     /// <summary>How long an answer waits until this node has read what another node wrote.</summary>
     internal static readonly TimeSpan ShownWithin = TimeSpan.FromSeconds(2);
 
+    /// <summary>How long a request with a client key waits for the keys of earlier commands, as long as for the owner of a partition.</summary>
+    internal static readonly TimeSpan KeysWithin = TimeSpan.FromSeconds(5);
+
     /// <summary>The children of a group in one operation: at most this many, and about this many bytes.</summary>
     internal const int MaxChildrenPerOperation = 100;
     private const int MaxOperationBytes = 512 * 1024;
@@ -246,10 +249,26 @@ internal sealed class CommandService(
         // Step 1: an idempotent repeat returns the existing command and writes nothing; the key with another content is refused.
         var key = request.ClientCommandId;
         var content = key is null ? null : Groups.GroupClientKeys.ContentOf(request);
-        if (key is not null && Duplicate(request.Issuer.Identity, key, content!, now) is { } existing)
+        if (key is not null)
         {
-            metrics.Request(path, existing.IsSuccess ? "duplicate" : "rejected");
-            return existing;
+            var existing = Duplicate(request.Issuer.Identity, key, content!, now);
+            if (existing is null && !directory.Keys.IsComplete)
+            {
+                if (await KeysReadAsync(ct).ConfigureAwait(false) is { } unread)
+                {
+                    metrics.Request(path, "rejected");
+                    return unread;
+                }
+
+                now = time.UtcNowMs();
+                existing = Duplicate(request.Issuer.Identity, key, content!, now);
+            }
+
+            if (existing is { } known)
+            {
+                metrics.Request(path, known.IsSuccess ? "duplicate" : "rejected");
+                return known;
+            }
         }
 
         var (verb, item, refusal) = Prepare(request, target, null, now);
@@ -281,6 +300,21 @@ internal sealed class CommandService(
         var command = item.Command!;
         Accept(done.Known ?? command with { State = done.State, QueuedAt = done.State == CommandState.Queued ? command.RequestedAt : null });
         return new CommandAccepted(item.Id, false, done.State, 1);
+    }
+
+    /// <summary>Waits until this node knows the client keys of earlier commands (CMD §8.2).</summary>
+    /// <returns>The refusal when that takes too long: nothing was done.</returns>
+    private async Task<Error?> KeysReadAsync(CancellationToken ct)
+    {
+        try
+        {
+            await directory.Keys.Complete.WaitAsync(KeysWithin, time, ct).ConfigureAwait(false);
+            return null;
+        }
+        catch (TimeoutException)
+        {
+            return PipelineErrors.OperationNotYet();
+        }
     }
 
     /// <summary>Whoever got the id can ask for the command, also when this node has not read its records yet (CMD §8.1).</summary>
@@ -401,6 +435,12 @@ internal sealed class CommandService(
                 // The first attempt was recorded and then failed: this one goes on with it.
                 _unstarted.TryRemove((request.Issuer.Identity, key), out _);
                 return await RequestChildrenAsync(unstarted, request, recorded.Targets, now).ConfigureAwait(false);
+            }
+
+            if (entry is null && await KeysReadAsync(ct).ConfigureAwait(false) is { } unread)
+            {
+                metrics.Request(path, "rejected");
+                return unread;
             }
 
             if (Known(request.Issuer.Identity, key, content, now) is { } known)

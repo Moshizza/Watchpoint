@@ -94,14 +94,19 @@ internal sealed class CommandOperationHandler(CommandProcessor processor, Comman
 
     public string Name => OperationName;
 
-    public PartitionOperationAnswer Run(PartitionContext context, PartitionOperation operation) => Run(new PartitionEmitter(context), operation);
+    public PartitionOperationAnswer? Run(PartitionContext context, PartitionOperation operation) => Run(new PartitionEmitter(context), operation);
 
     /// <summary>The last record an operation writes for a command when it is done.</summary>
     internal static Guid LastRecord(Guid operation, CommandOperationVerb verb, CommandId id) => PartitionOperation.RecordId(operation, id.Value, verb == CommandOperationVerb.Request ? 1 : 0);
 
-    internal PartitionOperationAnswer Run(ICommandEmitter emitter, PartitionOperation operation)
+    internal PartitionOperationAnswer? Run(ICommandEmitter emitter, PartitionOperation operation)
     {
         var asked = JsonSerializer.Deserialize(operation.Request.Span, CommandRecordCodec.Info<CommandOperation>())!;
+        if (asked.Verb == CommandOperationVerb.Request && !directory.Keys.IsComplete && asked.Items.Any(item => MayBeRepeated(emitter, operation, item.Command!)))
+        {
+            return null; // not before the keys are read (CMD §8.2)
+        }
+
         var results = asked.Items.Select(item => asked.Verb switch
         {
             CommandOperationVerb.Request => Request(emitter, operation, item.Command!),
@@ -111,6 +116,11 @@ internal sealed class CommandOperationHandler(CommandProcessor processor, Comman
         }).ToList();
         return new PartitionOperationAnswer(JsonSerializer.SerializeToUtf8Bytes(new CommandOperationOutcome(results), CommandRecordCodec.Info<CommandOperationOutcome>()));
     }
+
+    /// <summary>Whether the command has a key and this node knows nothing of either.</summary>
+    private bool MayBeRepeated(ICommandEmitter emitter, PartitionOperation operation, Command command) =>
+        command.ClientCommandId is { } key && directory.FindKey(command.Issuer.Identity, key, emitter.Now) is null
+        && !Recorded(operation, command.Id) && processor.Find(emitter.Partition, command.Id) is null;
 
     private CommandOperationResult Request(ICommandEmitter emitter, PartitionOperation operation, Command command)
     {
