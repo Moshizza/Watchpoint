@@ -14,7 +14,7 @@ using Xunit;
 
 namespace Watchpoint.IntegrationTests.Configuration;
 
-public sealed partial class ModuleConfigIntegrationTests
+public sealed partial class AutomationConfigIntegrationTests
 {
     [Fact]
     [Trait("spec", "AUT")]

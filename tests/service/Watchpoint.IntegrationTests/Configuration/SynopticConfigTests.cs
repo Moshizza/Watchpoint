@@ -5,11 +5,15 @@ using Watchpoint.Files.Contracts;
 using Watchpoint.Host.Modules;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Synoptics.Internal.Reading;
+using Watchpoint.Testing.Containers;
 using Xunit;
 
 namespace Watchpoint.IntegrationTests.Configuration;
 
-public sealed partial class ModuleConfigIntegrationTests
+/// <summary>Synoptics and the files that documents name, end to end (spec CFG §13, SYN): published, read, and taken along in a bundle.</summary>
+[Trait("layer", "I")]
+[Trait("spec", "CFG")]
+public sealed partial class SynopticConfigIntegrationTests(PostgresContainerFixture postgres) : ModuleConfigTestBase(postgres)
 {
     [Fact]
     [Trait("spec", "SYN")]
@@ -75,11 +79,5 @@ public sealed partial class ModuleConfigIntegrationTests
                 [Ref(ids[1])] = new("Floor 1 (fr)", false),
                 [Ref(ids[2])] = new("Roof (fr)", true),
             }, ignoreOrder: true);
-    }
-
-    private sealed class SeesAll : ISights
-    {
-        public ISight Of(UserId user, Watchpoint.Identity.Contracts.ClientKind? client = null, bool administrator = false) =>
-            new RightsSights(null!, TimeProvider.System).Of(user, administrator: true);
     }
 }
