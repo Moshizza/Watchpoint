@@ -20,7 +20,8 @@ public interface IConfigurationWriter
     /// <param name="ct">Cancellation.</param>
     /// <returns>
     /// The answer of <paramref name="write"/>; <c>storage.unavailable</c> when this node cannot read what another one wrote;
-    /// <c>common.version.conflict</c> (409) when another node came first every time.
+    /// <c>common.version.conflict</c> (409) when another node came first every time; <c>storage.write.busy</c> (409) when the database ended the
+    /// transaction because of another one (<see cref="WriteCollision"/>).
     /// </returns>
     Task<Result<T>> WriteAsync<T>(string part, Func<IConfigurationWrite, CancellationToken, Task<Result<T>>> write, CancellationToken ct);
 }

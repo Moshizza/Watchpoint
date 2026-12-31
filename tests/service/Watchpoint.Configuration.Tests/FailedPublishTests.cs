@@ -52,6 +52,21 @@ public sealed class FailedPublishTests : IDisposable
     }
 
     [Fact]
+    public async Task CFG_U_180_A_publish_that_met_another_write_says_so_and_leaves_the_draft_open()
+    {
+        var draft = await DraftAsync(1);
+        _h.Appliers["Registry"].DuringPrepare = () => throw new InvalidOperationException("the save failed", new CollisionException());
+
+        (await PublishAsync(draft)).ShouldFailWith("storage.write.busy").Kind.ShouldBe(ErrorKind.Conflict);
+
+        var open = await OpenAgainAsync(draft, "storage.write.busy");
+        _h.Store.Versions.ShouldBeEmpty();
+        _h.Appliers["Registry"].DuringPrepare = null;
+        (await PublishAsync(open)).ShouldBeSuccess().Status.ShouldBe(DraftStatus.Published);
+        _h.Store.Versions.Count.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task CFG_U_165_A_draft_that_cannot_be_opened_again_yet_is_opened_when_the_database_is_back()
     {
         var draft = await DraftAsync(1);

@@ -223,6 +223,63 @@ public sealed class RegistryTwoNodesTests(PostgresContainerFixture postgres) : I
         second.Reader.GetDevice(_door).Value.Enabled.ShouldBeFalse();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task REG_I_032_A_write_that_the_database_ended_in_the_middle_is_a_conflict_with_nothing_written(bool publish)
+    {
+        var (first, second) = await TwoNodesAsync($"REG_I_032_{publish}");
+        var told = second.Listen();
+        var change = new RegistryChangeBatch([new RegistryChange.PatchDevice(_door, new DevicePatch { Enabled = new Optional<bool>(false) })]);
+        await using var connection = new NpgsqlConnection(first.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var other = await connection.BeginTransactionAsync(Ct);
+
+        // This one survives: the write is the one that finds out that both wait.
+        await using (var hold = new NpgsqlCommand($"SET LOCAL deadlock_timeout = '1min'; SELECT id FROM wp_registry.devices WHERE id = '{_door.Value}' FOR UPDATE", connection, other))
+        {
+            await hold.ExecuteNonQueryAsync(Ct);
+        }
+
+        // It has the revision and waits for the device; the other has the device and waits for the revision.
+        var writing = publish ? PrepareAsync(second, change) : second.Writer.ApplyAsync(change, _context, Ct);
+        await using (var waits = new NpgsqlConnection(first.ConnectionString))
+        {
+            await waits.OpenAsync(Ct);
+            await using var question = new NpgsqlCommand("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'", waits);
+            await Eventually.UntilAsync(async () => (long)(await question.ExecuteScalarAsync(Ct))! == 1, TimeSpan.FromSeconds(20), "the write waits for the device", ct: Ct);
+        }
+
+        await using (var revision = new NpgsqlCommand("SELECT value FROM wp_registry.revision FOR UPDATE", connection, other))
+        {
+            (await revision.ExecuteScalarAsync(Ct)).ShouldBe(1L, "nothing of the write is there");
+        }
+
+        var refused = await writing;
+        (refused.Error.Code.Value, refused.Error.Kind).ShouldBe(("registry.write.busy", ErrorKind.Conflict));
+        second.Reader.GetDevice(_door).Value.Enabled.ShouldBeTrue();
+        told.ShouldBeEmpty();
+        await other.RollbackAsync(Ct);
+
+        // The same again goes through, once.
+        (await second.Writer.ApplyAsync(change, _context, Ct)).IsSuccess.ShouldBeTrue();
+        told.Count.ShouldBe(1);
+        await using var records = new NpgsqlCommand("SELECT count(*) FROM wp_registry.outbox", connection);
+        (await records.ExecuteScalarAsync(Ct)).ShouldBe(2L, "the first write of the site and this one");
+        await first.CatchUpAsync();
+        await SameAsync(first, second);
+    }
+
+    /// <summary>The write as a part of a publish, in the transaction of that.</summary>
+    private static async Task<Result> PrepareAsync(Node node, RegistryChangeBatch change)
+    {
+        await using var connection = new NpgsqlConnection(node.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var transaction = await connection.BeginTransactionAsync(Ct);
+        var prepared = await node.Services.GetRequiredService<RegistryWriter>().PrepareAsync(change, _context, connection, transaction, Ct);
+        return prepared.IsSuccess ? Result.Success() : prepared.Error;
+    }
+
     [Fact]
     public async Task REG_I_027_Two_nodes_that_write_at_the_same_time_lose_nothing()
     {
