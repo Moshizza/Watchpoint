@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Watchpoint.Kernel.Shutdown;
 using Watchpoint.Notifications.Internal.Channels;
 using Watchpoint.Notifications.Internal.Storage;
 
@@ -20,10 +21,19 @@ internal sealed class DeliveryService(
     IOptions<NotificationsOptions> options,
     TimeProvider time,
     ILogger<DeliveryService> logger,
-    NotificationsReady ready) : BackgroundService
+    NotificationsReady ready) : BackgroundService, IOutsideWork
 {
     private readonly Dictionary<string, Task> _loops = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _changed = new(0, 1);
+
+    public string Name => "Deliveries";
+
+    public void BeginNothing()
+    {
+        // FinishAsync stops at once: the messages that wait are in the database.
+    }
+
+    public Task FinishAsync(CancellationToken ct) => StopAsync(ct);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {

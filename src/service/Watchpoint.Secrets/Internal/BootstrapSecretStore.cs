@@ -8,7 +8,7 @@ namespace Watchpoint.Secrets.Internal;
 
 /// <summary>
 /// <c>&lt;Data&gt;/secrets/bootstrap.json</c> (spec SEC §6.3): items sealed with the master key (AAD <c>wp-bootstrap|name</c>),
-/// written atomically (temp file, flush, rename).
+/// written atomically (temp file, flush, rename, flush of the folder).
 /// </summary>
 internal sealed class BootstrapSecretStore(SecretsOptions options, MasterKeyAccessor keys, ILogger<BootstrapSecretStore> logger) : IBootstrapSecretStore
 {
@@ -183,6 +183,7 @@ internal sealed class BootstrapSecretStore(SecretsOptions options, MasterKeyAcce
 
         AfterTempWrite?.Invoke();
         File.Move(temp, FilePath, overwrite: true);
+        SecureFiles.FlushFolder(options.SecretsDirectory);
     }
 
     private sealed record Item(string KeyId, byte[] Nonce, byte[] Ciphertext);

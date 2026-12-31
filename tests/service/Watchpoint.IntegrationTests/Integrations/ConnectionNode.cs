@@ -152,6 +152,17 @@ internal sealed class ConnectionNode : IAsyncDisposable
         .TakeLast(40)
         .Select(e => $"{e.Level} {e.EventId} {e.Category}: {e.RenderedMessage} {e.Exception?.GetType().Name} {e.Exception?.GetBaseException().Message}"));
 
+    /// <summary>
+    /// The warnings and errors that name <paramref name="word"/>. Not 1646, a subscriber over its budget of 5 ms: it says how busy the machine is,
+    /// and names every subscriber.
+    /// </summary>
+    public IReadOnlyList<string> ProblemsNaming(string word) =>
+    [
+        .. Logs.Entries.Where(e => e.Level >= LogLevel.Warning && e.EventId != 1646)
+            .Select(e => $"{e.Level} {e.EventId} {e.Category}: {e.RenderedMessage} {e.Exception?.GetBaseException().Message}")
+            .Where(line => line.Contains(word, StringComparison.OrdinalIgnoreCase)),
+    ];
+
     /// <summary>Reads every record of the log (all partitions, to the end).</summary>
     public async Task<IReadOnlyList<LogRecord>> ReadLogAsync(CancellationToken ct)
     {

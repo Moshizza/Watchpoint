@@ -72,6 +72,20 @@ Watchpoint.Integration.Modbus/
 - Timeouts: `requestTimeout` per request; 3 consecutive timeouts on a unit → that unit's devices
   offline (others unaffected); TCP errors → reconnect loop (`ConnectorBase` backoff), all devices
   `unknown`/offline with reason.
+- **A gateway that is gone without a word** (power, cable; #928) leaves a link that looks open. After **10 requests in a row without an answer, a
+  whole round of polls among them**, the link is made anew (log 5231; for each further link without an answer 5232, until something answers). When that works, nothing is said and polling goes on; when it does not, the
+  connection is `Disconnected` with the reason, and `ConnectorBase` tries again.
+  - The server `gateway` is `Unknown` from the loss of the link until the next one, then `Online`.
+  - Why ten requests: a request waits `requestTimeout` (1 s), the pause between two rounds is 0.5 s. One unit with one block is asked ten times in
+    15 s: longer than a device that is busy for a moment or a packet that TCP sends again, and with the 5 s for the new link the loss is said after about 20 s.
+    A number of rounds would be too short there (3 rounds are 4.5 s) and too long for many units (3 rounds of 50 units are 2.5 min).
+  - Why a whole round: a unit that is off can leave ten requests of its own without an answer. As long as one unit answers, the link stays.
+    A gateway with many blocks is noticed after at most two rounds: blocks × `requestTimeout` each.
+  - Every answer counts, also an exception (0A/0B: the gateway is there, the unit is not) and the answer to a command.
+  - A gateway that takes the new link but answers nothing stays `Connected` without a sign of life; the link is made anew every ten requests, and
+    after 30 min health warns (§7.3).
+  - Where nothing is read there is no request: TCP keep-alive looks after 30 s and ends the link after three probes, 5 s apart (45 s). A link
+    that the gateway closes ends at once.
 - Addresses in settings are **zero-based protocol addresses**; templates may use the
   traditional 1-based "40001" notation through `addressStyle: modicon` (converted:
   40001 → holding 0, 30001 → input 0, 10001 → discrete 0, 00001 → coil 0).
@@ -171,7 +185,8 @@ unit (native id = units[].id) → devices from template instances (native id
 For each (unit, table, interval): sort point addresses, merge into blocks when the gap ≤
 `maxGap` and the block size ≤ max per read; points spanning several registers (32/64-bit,
 strings) are never split across blocks. Plans are rebuilt when settings or the device map
-change. Unsupported points (exception 01/02) are removed from plans and retried every 10 min.
+change. Points of a device that is switched off are left out, and then blocks are merged without any gap, so that its registers are not read between two others
+(INT §7.2). Unsupported points (exception 01/02) are removed from plans and retried every 10 min.
 
 ### 7.3 Polling and reporting
 
@@ -183,7 +198,7 @@ change. Unsupported points (exception 01/02) are removed from plans and retried 
   on read failure of a block: its points' quality `Uncertain` for 1 failure, `Bad` after 3
   (values kept), device health from unit status.
 - Each answer of a unit, an exception too, is a proof that the gateway is there (`ReportAlive`, INT §9); where no unit has anything to read, the open link is. When no
-  unit answers there is none, and after 30 min the health warns of a silent connector.
+  unit answers there is none: §4 says when the link is made anew. After 30 min without a sign the health warns of a silent connector.
 - Enum mapping failures (raw value not in map) → property quality Bad with `lastError`
   diagnostic, warning logged once per point per hour.
 
@@ -225,9 +240,13 @@ address 40001 — check the address style (zero-based vs 4xxxx)").
 | 5200 | Information | Modbus connection to {Host}:{Port} ({Framing}) established |
 | 5201 | Warning | Modbus connection lost: {Reason} |
 | 5210 | Warning | Unit {UnitId} exception {Code} for {Table} {Address} (point disabled for 10 min) |
-| 5211 | Warning | Unit {UnitId} not responding ({Timeouts} timeouts) |
+| 5202 | Warning | Modbus unit {UnitId} timed out or offline: {Reason}. Once, after the first round in which a request to it got no value |
+| 5233 | Information | Modbus unit {UnitId} answers again: a whole round of its requests did |
+| 5234 | Debug | Modbus unit {UnitId} still timed out or offline: {Reason} |
 | 5220 | Information | Read plan: {Blocks} blocks, {RequestsPerSecond} requests/s |
 | 5230 | Warning | Pulse second write pending for {Device} |
+| 5231 | Warning | Modbus gateway {Host}:{Port} left {Requests} requests in a row without an answer: the link is made anew |
+| 5232 | Debug | Modbus gateway {Host}:{Port} still answers nothing after {Requests} more requests: the link is made anew |
 
 Protocol trace (IRT §8.1, INT §10): one line per request and per response or failure, e.g.
 `SENT: unit 1 function 3 address 10, 5 bytes: 03000A0001` — unit, function, address, PDU size and at most 64 PDU bytes in

@@ -15,13 +15,28 @@ const popup = (solid: boolean) =>
     solid ? 'bg-wp-surface' : 'bg-wp-menu [backdrop-filter:var(--wp-blur)]',
   );
 
-/** Where the focus goes when a dialog closes: to where it was, else to the title of the page, never nowhere. */
-export function giveBackFocus(event: Event, origin: Element | null | undefined) {
-  const home = origin?.isConnected === true ? (origin.closest<HTMLElement>('[role="dialog"]') ?? origin) : null;
+/** What had the focus when a dialog opened, and the dialog or popover around it: that can still be there when the button is gone. */
+export interface Origin {
+  readonly element: Element | null;
+  readonly around: Element | null;
+}
+
+export const originOf = (element: Element | null | undefined): Origin => ({
+  // The page itself has the focus when nothing has it.
+  element: element === document.body ? null : (element ?? null),
+  around: element?.closest('[role="dialog"]') ?? null,
+});
+
+/** Where the focus goes when a dialog closes: to the button that opened it, else to the dialog around that, else to the title of the page. */
+export function giveBackFocus(event: Event, { element, around }: Origin) {
   event.preventDefault();
-  (home as HTMLElement | null)?.focus();
-  if (document.activeElement === null || document.activeElement === document.body) {
-    document.querySelector<HTMLElement>('[data-page-title]')?.focus();
+  for (const target of [element, around, document.querySelector('[data-page-title]')]) {
+    if (target instanceof HTMLElement && target.isConnected && !target.matches(':disabled')) {
+      target.focus();
+      if (document.activeElement === target) {
+        return;
+      }
+    }
   }
 }
 
@@ -44,7 +59,7 @@ export interface DialogProps {
 export function Dialog({ title, onClose, children, footer, wide = false, testId, returnFocusTo }: DialogProps) {
   const t = useT('app');
   const { dir } = useCulture();
-  const origin = useRef<Element | null>(null);
+  const origin = useRef<Origin>(originOf(null));
   return (
     <RadixDialog.Root open onOpenChange={(open) => !open && onClose()}>
       <RadixDialog.Portal>
@@ -54,7 +69,7 @@ export function Dialog({ title, onClose, children, footer, wide = false, testId,
           data-testid={testId}
           aria-describedby={undefined}
           onOpenAutoFocus={(event) => {
-            origin.current = document.activeElement;
+            origin.current = originOf(document.activeElement);
             const panel = event.currentTarget as HTMLElement;
             const first = panel.querySelector<HTMLElement>(
               ':is(input, textarea, select, button:not([data-close])):not(:disabled)',
@@ -64,7 +79,10 @@ export function Dialog({ title, onClose, children, footer, wide = false, testId,
               first.focus();
             }
           }}
-          onCloseAutoFocus={(event) => giveBackFocus(event, returnFocusTo?.() ?? origin.current)}
+          onCloseAutoFocus={(event) => {
+            const wanted = returnFocusTo?.();
+            giveBackFocus(event, wanted == null ? origin.current : originOf(wanted));
+          }}
           onInteractOutside={(event) => event.preventDefault()}
           className={cn(
             'fixed inset-0 z-50 m-auto flex h-fit max-h-[90dvh] w-[calc(100%-2rem)] flex-col gap-4 overflow-auto p-5 outline-none',

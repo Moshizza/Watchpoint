@@ -234,10 +234,10 @@ public sealed class NodeSettings : IValidatableObject
             results.Add(new ValidationResult($"Telemetry:Otlp:Endpoint contains invalid URL '{Telemetry.Otlp.Endpoint}'.", [nameof(Telemetry), nameof(Telemetry.Otlp)]));
         }
 
-        // Shutdown timeout: PT5S to PT5M
-        if (Shutdown.TimeoutDuration < TimeSpan.FromSeconds(5) || Shutdown.TimeoutDuration > TimeSpan.FromMinutes(5))
+        // Half of it is for what is under way outside, which takes up to 7 s (spec HST §5.3).
+        if (Shutdown.TimeoutDuration < TimeSpan.FromSeconds(20) || Shutdown.TimeoutDuration > TimeSpan.FromMinutes(5))
         {
-            results.Add(new ValidationResult($"Shutdown:Timeout must be between PT5S and PT5M, got {Shutdown.Timeout}.", [nameof(Shutdown), nameof(Shutdown.Timeout)]));
+            results.Add(new ValidationResult($"Shutdown:Timeout must be between PT20S and PT5M, got {Shutdown.Timeout}.", [nameof(Shutdown), nameof(Shutdown.Timeout)]));
         }
 
         return results;

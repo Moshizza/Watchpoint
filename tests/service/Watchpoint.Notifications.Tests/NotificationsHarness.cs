@@ -561,16 +561,23 @@ internal sealed class RecordingLog : IEventLogWriter
 {
     public List<(LogStream? Stream, LogEnvelope Envelope)> Records { get; } = [];
 
-    public ValueTask<IReadOnlyList<long>> AppendAsync(IReadOnlyList<LogEnvelope> records, CancellationToken ct)
+    /// <summary>Gets or sets what happens while the log takes a record.</summary>
+    public Func<Task>? Meanwhile { get; set; }
+
+    public async ValueTask<IReadOnlyList<long>> AppendAsync(IReadOnlyList<LogEnvelope> records, CancellationToken ct)
     {
+        await (Meanwhile?.Invoke() ?? Task.CompletedTask);
+        ct.ThrowIfCancellationRequested();
         Records.AddRange(records.Select(r => ((LogStream?)null, r)));
-        return ValueTask.FromResult<IReadOnlyList<long>>([.. records.Select((_, i) => (long)i)]);
+        return [.. records.Select((_, i) => (long)i)];
     }
 
-    public ValueTask<long> AppendGlobalAsync(LogStream stream, LogEnvelope record, CancellationToken ct)
+    public async ValueTask<long> AppendGlobalAsync(LogStream stream, LogEnvelope record, CancellationToken ct)
     {
+        await (Meanwhile?.Invoke() ?? Task.CompletedTask);
+        ct.ThrowIfCancellationRequested();
         Records.Add((stream, record));
-        return ValueTask.FromResult(1L);
+        return 1L;
     }
 }
 

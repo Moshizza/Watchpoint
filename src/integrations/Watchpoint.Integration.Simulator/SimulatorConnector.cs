@@ -32,6 +32,9 @@ public sealed partial class SimulatorConnector : ConnectorBase,
     private SimTrace _trace = null!;
     private EventCursor _cursor = null!;
 
+    /// <summary>How long the simulator server may say nothing (C-SIM §7).</summary>
+    internal TimeSpan SilenceLimit { get; init; } = TimeSpan.FromSeconds(45);
+
     public SimulatedSite? EmbeddedSite => _embeddedTransport?.Site;
 
     public SimulatorConnector() : this(null)
@@ -73,7 +76,7 @@ public sealed partial class SimulatorConnector : ConnectorBase,
         }
         else
         {
-            _remoteTransport = new RemoteTransport(Context, _settings, _cursor, _trace) { Alive = () => ReportAlive() };
+            _remoteTransport = new RemoteTransport(Context, _settings, _cursor, _trace) { Alive = () => ReportAlive(), SilenceLimit = SilenceLimit };
         }
 
         return Result.Success();

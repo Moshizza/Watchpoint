@@ -56,13 +56,16 @@ internal sealed class PingCheckSet
 /// <summary>The runtime state of one target.</summary>
 internal sealed class TargetRuntime(PingTarget target, int position)
 {
+    private readonly Lock _skipLock = new();
     private int _running;
+    private bool _onTime;
+    private bool _skipping;
 
     public PingTarget Target { get; } = target;
 
     public int Position { get; } = position;
 
-    public TargetEvaluator Evaluator { get; } = new(target);
+    public TargetEvaluator Evaluator { get; private set; } = new(target);
 
     public List<TargetRuntime> Children { get; } = [];
 
@@ -72,9 +75,35 @@ internal sealed class TargetRuntime(PingTarget target, int position)
 
     public DeviceKey Key => new(PingConnector.ServerNativeId, Target.Id);
 
+    /// <summary>Nothing is known of the target any more.</summary>
+    public void Forget() => Evaluator = new(Target);
+
     public bool TryEnter() => Interlocked.CompareExchange(ref _running, 1, 0) == 0;
 
     public void Exit() => Volatile.Write(ref _running, 0);
+
+    /// <summary>A scheduled round begins. Two in a row without a skip between them end the trouble <see cref="Skipped"/> speaks of.</summary>
+    public void OnTime()
+    {
+        lock (_skipLock)
+        {
+            _skipping = _skipping && !_onTime;
+            _onTime = true;
+        }
+    }
+
+    /// <summary>A scheduled round was skipped.</summary>
+    /// <returns>Whether that is news: the first skip since the rounds were on time.</returns>
+    public bool Skipped()
+    {
+        lock (_skipLock)
+        {
+            var news = !_skipping;
+            _skipping = true;
+            _onTime = false;
+            return news;
+        }
+    }
 
     /// <summary>Whether this target or an ancestor is down (the target is then masked as unknown, reason parentDown).</summary>
     public bool ParentDown()
@@ -128,6 +157,9 @@ public sealed partial class PingConnector : ConnectorBase, IStateRefresh, IComma
     }
 
     internal PingConnector(Func<IConnectorContext, PingCheckSet> checkFactory) => _checkFactory = checkFactory;
+
+    /// <inheritdoc />
+    protected override string RootServerNativeId => ServerNativeId;
 
     internal PingSettings Settings => _settings;
 
@@ -334,14 +366,29 @@ public sealed partial class PingConnector : ConnectorBase, IStateRefresh, IComma
                 await Task.Delay(offset, Context.Time, ct).ConfigureAwait(false);
             }
 
+            if (SwitchedOff(runtime))
+            {
+                ReportAlive(runtime.Target.Interval);
+                return;
+            }
+
             if (!runtime.TryEnter())
             {
                 var skipped = Interlocked.Increment(ref _skipped);
-                PingLog.RoundSkipped(Logger, runtime.Target.Id);
+                if (runtime.Skipped())
+                {
+                    PingLog.RoundSkipped(Logger, runtime.Target.Id);
+                }
+                else
+                {
+                    PingLog.RoundSkippedAgain(Logger, runtime.Target.Id);
+                }
+
                 Context.Metrics.SetGauge("rounds_skipped", skipped);
                 return;
             }
 
+            runtime.OnTime();
             try
             {
                 var result = await RunCheckAsync(runtime.Target, CommandPriority.Background, ct).ConfigureAwait(false);
@@ -421,6 +468,34 @@ public sealed partial class PingConnector : ConnectorBase, IStateRefresh, IComma
     }
 
     private static string Kind(PingTarget target) => target.Kind.ToString().ToLowerInvariant();
+
+    /// <summary>
+    /// Whether the device of a target is switched off (INT §7.2): it is not contacted. Its last state does not count any more, so that
+    /// what depends on it is not masked for ever, and that it is reported anew when it is switched on again.
+    /// </summary>
+    private bool SwitchedOff(TargetRuntime runtime)
+    {
+        if (!Context.Devices.Disabled.Contains(runtime.Key))
+        {
+            return false;
+        }
+
+        lock (_stateLock)
+        {
+            if (runtime.Evaluator.Reported.Status == TargetStatus.Down)
+            {
+                Context.Metrics.SetGauge("targets_down", --_down);
+            }
+
+            runtime.Forget();
+            foreach (var child in runtime.Children)
+            {
+                UpdateEffective(child);
+            }
+        }
+
+        return true;
+    }
 
     // ------------------------------------------------------------------ evaluation and reports
 
@@ -605,7 +680,7 @@ public sealed partial class PingConnector : ConnectorBase, IStateRefresh, IComma
     /// <summary>Runs an immediate check of a target; a check already running for it counts as the immediate check.</summary>
     private async ValueTask CheckNowAsync(TargetRuntime runtime, CommandPriority priority, CancellationToken ct)
     {
-        if (!runtime.TryEnter())
+        if (SwitchedOff(runtime) || !runtime.TryEnter())
         {
             return;
         }

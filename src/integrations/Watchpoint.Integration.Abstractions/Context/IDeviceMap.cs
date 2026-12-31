@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Diagnostics.CodeAnalysis;
 using Watchpoint.Integration.Abstractions.Model;
 
@@ -14,6 +15,12 @@ public interface IDeviceMap
     /// <param name="handle">The device, when found.</param>
     /// <returns><see langword="true"/> when the device is imported and enabled.</returns>
     bool TryGet(DeviceKey key, [NotNullWhen(true)] out DeviceHandle? handle);
+
+    /// <summary>
+    /// Gets the imported devices that are switched off. A connector that polls contacts none of them any more; what the vendor
+    /// has besides, not imported, is in neither list.
+    /// </summary>
+    IReadOnlySet<DeviceKey> Disabled => FrozenSet<DeviceKey>.Empty;
 
     /// <summary>Raised on imports, deletions, enable/disable and attribute edits.</summary>
     event EventHandler<DeviceMapChangedEventArgs>? Changed;

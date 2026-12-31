@@ -13,11 +13,15 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Maintenance.Contracts;
 using Watchpoint.Rights.Contracts;
 using Watchpoint.Testing.Async;
+using Watchpoint.Testing.Containers;
 using Xunit;
 
 namespace Watchpoint.IntegrationTests.Configuration;
 
-public sealed partial class ModuleConfigIntegrationTests
+/// <summary>The runs of automations end to end (spec AUT): started, paused, asked, ended, and what they do to alarms and to each other.</summary>
+[Trait("layer", "I")]
+[Trait("spec", "CFG")]
+public sealed partial class AutomationRunIntegrationTests(PostgresContainerFixture postgres) : ModuleConfigTestBase(postgres)
 {
     [Fact]
     [Trait("spec", "AUT")]
@@ -85,6 +89,6 @@ public sealed partial class ModuleConfigIntegrationTests
         (await maintenance.EndAsync(period.Id, admin, Ct)).IsSuccess.ShouldBeTrue();
         await UntilAsync(second, "succeeded");
         await UntilAsync(await BeginAsync(), "succeeded");
-        node.Problems().Split(Environment.NewLine).Where(l => l.Contains("Automations", StringComparison.OrdinalIgnoreCase)).ShouldBeEmpty();
+        node.ProblemsNaming("Automations").ShouldBeEmpty();
     }
 }

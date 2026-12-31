@@ -362,6 +362,56 @@ public sealed class OnlineTests : IDisposable
     }
 
     [Fact]
+    public async Task LIC_U_153_A_check_in_under_way_when_the_node_stops_is_saved_with_its_licence()
+    {
+        await ImportAsync(Licence("onlineValidated"));
+        Answers(new { licence = Licence("onlineValidated", version: 2) });
+        using var stop = new CancellationTokenSource();
+        _portal.Meanwhile = stop.CancelAsync;
+
+        await _checkIn.RunDueAsync(stop.Token);
+
+        await using (var db = _node.Database.CreateDbContext())
+        {
+            (await db.CheckIns.SingleAsync(Ct)).LastSuccessAt.ShouldBe(_node.Time.GetUtcNow());
+            (await db.Licences.SingleAsync(l => l.Current, Ct)).Version.ShouldBe(2);
+        }
+
+        // The next start does not send it again; a node that stops begins none.
+        await _checkIn.RunDueAsync(Ct);
+        _portal.Calls.ShouldHaveSingleItem();
+        _node.Time.Advance(TimeSpan.FromDays(2));
+        await Should.ThrowAsync<OperationCanceledException>(() => _checkIn.RunDueAsync(stop.Token));
+        _portal.Calls.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task LIC_U_156_What_was_planned_while_the_clock_was_far_ahead_is_not_waited_for()
+    {
+        await SubmittedAsync();
+        await ImportAsync(Licence("onlineValidated"));
+        await _checkIn.RunDueAsync(Ct);
+        _portal.Calls.Clear();
+        async Task PlanAsync(TimeSpan checkIn, TimeSpan poll)
+        {
+            await using var db = _node.Database.CreateDbContext();
+            await db.CheckIns.ExecuteUpdateAsync(c => c.SetProperty(x => x.NextAt, _node.Time.GetUtcNow() + checkIn), Ct);
+            await db.Requests.ExecuteUpdateAsync(r => r.SetProperty(x => x.NextPollAt, _node.Time.GetUtcNow() + poll), Ct);
+        }
+
+        // The longest that is ever waited is a day and a tenth, and four hours and a tenth.
+        await PlanAsync(TimeSpan.FromHours(26), TimeSpan.FromHours(4.3));
+        await _checkIn.RunDueAsync(Ct);
+        await _online.PollDueAsync(Ct);
+        _portal.Calls.ShouldBeEmpty();
+
+        await PlanAsync(TimeSpan.FromDays(100), TimeSpan.FromDays(100));
+        await _checkIn.RunDueAsync(Ct);
+        await _online.PollDueAsync(Ct);
+        _portal.Calls.Count.ShouldBe(2);
+    }
+
+    [Fact]
     public async Task LIC_U_056_A_hardware_bound_licence_never_checks_in()
     {
         await ImportAsync(Licence());

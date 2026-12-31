@@ -64,6 +64,16 @@ public sealed class HealthDerivationTests
     }
 
     [Fact]
+    public void EVT_U_050_A_server_nobody_asks_any_more_because_its_devices_are_switched_off_raises_no_event()
+    {
+        var emitted = Run(Deriver(),
+            T.Health(_registry, null, T.Server, Connectivity.Online, minute: 0),
+            T.Health(_registry, null, T.Server, Connectivity.Unknown, reason: "devicesDisabled", minute: 1));
+
+        emitted.ShouldHaveSingleItem().Ts.ShouldBe(T.Now, "only that it came online at the start");
+    }
+
+    [Fact]
     public void EVT_U_002_Offline_transition_derives_wentOffline_once()
     {
         var deriver = Deriver();

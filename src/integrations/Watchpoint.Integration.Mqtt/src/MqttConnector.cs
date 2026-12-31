@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
@@ -24,8 +25,17 @@ namespace Watchpoint.Integration.Mqtt;
 [Connector("mqtt.broker")]
 public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDiagnostics
 {
+    /// <summary>The connection's single server.</summary>
+    private const string BrokerNativeId = "broker";
+
+    /// <summary>After so many pings in a row without an answer, a minute apart, the link counts as lost (C-MQTT §6.3).</summary>
+    private const int UnansweredPings = 3;
+
     /// <summary>How long the broker has to answer a ping.</summary>
-    private static readonly TimeSpan _answerTime = TimeSpan.FromSeconds(10);
+    internal TimeSpan AnswerTime { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>Whether a message came since the last look.</summary>
+    private volatile bool _received;
 
     private MqttSettings _settings = null!;
     private readonly List<MappingRule> _rules = new();
@@ -38,6 +48,12 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
     private DateTimeOffset _heldAckLogged = DateTimeOffset.MinValue;
     private DateTimeOffset _queueFullLogged = DateTimeOffset.MinValue;
     private DateTimeOffset _tooLargeLogged = DateTimeOffset.MinValue;
+    private DateTimeOffset _limitedLogged = DateTimeOffset.MinValue;
+    private DateTimeOffset _floodingLogged = DateTimeOffset.MinValue;
+    private DateTimeOffset _maxDevicesLogged = DateTimeOffset.MinValue;
+
+    /// <summary>By rule: one with bad payloads must not hide another.</summary>
+    private readonly Dictionary<string, DateTimeOffset> _decodeLogged = new(StringComparer.Ordinal);
     private IncomingQueue _incoming = null!;
     private volatile bool _leaving;
     private MqttTrace _trace = null!;
@@ -199,6 +215,12 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
         return null;
     }
 
+    /// <summary>
+    /// None for the base class: the connector reports the broker itself, because the base class would say <c>Online</c> after what the
+    /// broker says of its gateway, and so over it.
+    /// </summary>
+    protected override string RootServerNativeId => string.Empty;
+
     protected override async ValueTask ConnectOnceAsync(CancellationToken ct)
     {
         var clientId = _settings.ClientId ?? $"watchpoint-{Context.Connection.Id:N}";
@@ -228,6 +250,24 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
             MqttLog.MqttSessionShortened(Logger, granted, options.SessionExpiryInterval);
         }
 
+        // Before the subscriptions: what the broker then says of its gateway (`availability`) comes after it, and stays.
+        _inventory.ReportBrokerServer(BrokerNativeId, _settings.Host, _settings.Port);
+        Context.Sink.ReportServerHealth(BrokerNativeId, Connectivity.Online);
+        try
+        {
+            await SubscribeAsync(_session.Client, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            ReportBrokerLost();
+            throw;
+        }
+    }
+
+    private void ReportBrokerLost() => Context.Sink.ReportServerHealth(BrokerNativeId, Connectivity.Unknown, reason: "connectionLost");
+
+    private async Task SubscribeAsync(IMqttClient client, CancellationToken ct)
+    {
         var filters = _rules.Select(r => new MqttTopicFilter
         {
             Topic = r.Pattern.SubscriptionFilter,
@@ -249,13 +289,10 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
             {
                 TopicFilters = filters,
             };
-            await _trace.SubscribeAsync(_session.Client, subOptions, ct).ConfigureAwait(false);
+            await _trace.SubscribeAsync(client, subOptions, ct).ConfigureAwait(false);
             var topicSummary = filters.Count.ToString(CultureInfo.InvariantCulture);
             MqttLog.MqttSubscribed(Logger, topicSummary);
         }
-
-        _inventory.ReportBrokerServer("broker", _settings.Host, _settings.Port);
-        Context.Sink.ReportServerHealth("broker", Connectivity.Online);
     }
 
     protected override async ValueTask RunConnectedAsync(CancellationToken ct)
@@ -269,16 +306,35 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
         try
         {
             var looked = Context.Time.GetTimestamp();
+            var unanswered = 0;
             while (!ct.IsCancellationRequested && _session!.Client.IsConnected)
             {
                 await Task.Delay(TimeSpan.FromMilliseconds(500), Context.Time, ct).ConfigureAwait(false);
                 if (Context.Time.GetElapsedTime(looked) >= AliveInterval)
                 {
                     looked = Context.Time.GetTimestamp();
-                    if (_incoming.MovesOn() && await BrokerIsThereAsync(_session.Client, ct).ConfigureAwait(false))
+                    if (!_incoming.MovesOn())
                     {
+                        continue;
+                    }
+
+                    _received = false;
+                    if (await BrokerIsThereAsync(_session.Client, ct).ConfigureAwait(false))
+                    {
+                        unanswered = 0;
                         ReportAlive();
                     }
+                    else if (!_received && ++unanswered >= UnansweredPings)
+                    {
+                        await EndLinkAsync(_session.Client).ConfigureAwait(false);
+                        throw new TimeoutException($"No answer from the broker to {unanswered} pings");
+                    }
+                }
+
+                if (_received)
+                {
+                    // It sends: it is there, though it does not answer pings.
+                    unanswered = 0;
                 }
             }
         }
@@ -288,7 +344,7 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
         finally
         {
             timer.Dispose();
-            Context.Sink.ReportServerHealth("broker", Connectivity.Unknown);
+            ReportBrokerLost();
         }
     }
 
@@ -347,7 +403,7 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
         }
 
         using var patience = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        patience.CancelAfter(_answerTime);
+        patience.CancelAfter(AnswerTime);
         try
         {
             await client.PingAsync(patience.Token).ConfigureAwait(false);
@@ -356,6 +412,20 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
         catch (Exception ex) when (!ct.IsCancellationRequested && (ex is OperationCanceledException || LinkIsGone(ex)))
         {
             return false;
+        }
+    }
+
+    /// <summary>Closes a link on which nobody answers, so that a new one can be made; nobody has to read the goodbye.</summary>
+    private async Task EndLinkAsync(IMqttClient client)
+    {
+        using var bounded = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        try
+        {
+            await _trace.DisconnectAsync(client, bounded.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException || LinkIsGone(ex))
+        {
+            // It is closed all the same.
         }
     }
 
@@ -389,6 +459,7 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
             return;
         }
 
+        _received = true;
         _trace.Message("RECEIVED", e.ApplicationMessage);
         if (e.ApplicationMessage.PayloadSegment.Count <= _settings.MaxPacketBytes)
         {
@@ -397,10 +468,8 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
         }
 
         _counters.TooLarge();
-        var now = Context.Time.GetUtcNow();
-        if (now - _tooLargeLogged >= TimeSpan.FromMinutes(1))
+        if (OnceAMinute(ref _tooLargeLogged))
         {
-            _tooLargeLogged = now;
             MqttLog.MqttMessageTooLarge(Logger, e.ApplicationMessage.Topic, _settings.MaxPacketBytes);
         }
 
@@ -411,13 +480,24 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
         }
     }
 
+    /// <summary>What can come with every message is warned of once a minute.</summary>
+    private bool OnceAMinute(ref DateTimeOffset logged)
+    {
+        var now = Context.Time.GetUtcNow();
+        if (now - logged < TimeSpan.FromMinutes(1))
+        {
+            return false;
+        }
+
+        logged = now;
+        return true;
+    }
+
     private void OnQueueFull()
     {
         _counters.DroppedFromQueue();
-        var now = Context.Time.GetUtcNow();
-        if (now - _queueFullLogged >= TimeSpan.FromMinutes(1))
+        if (OnceAMinute(ref _queueFullLogged))
         {
-            _queueFullLogged = now;
             MqttLog.MqttQueueFull(Logger);
         }
     }
@@ -447,11 +527,11 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
             var text = System.Text.Encoding.UTF8.GetString(payloadBytes).Trim();
             if (string.Equals(text, _settings.Availability.OnlinePayload, StringComparison.OrdinalIgnoreCase))
             {
-                Context.Sink.ReportServerHealth("broker", Connectivity.Online);
+                Context.Sink.ReportServerHealth(BrokerNativeId, Connectivity.Online);
             }
             else if (string.Equals(text, _settings.Availability.OfflinePayload, StringComparison.OrdinalIgnoreCase))
             {
-                Context.Sink.ReportServerHealth("broker", Connectivity.Unknown, reason: "MQTT availability offline payload received");
+                Context.Sink.ReportServerHealth(BrokerNativeId, Connectivity.Unknown, reason: "MQTT availability offline payload received");
             }
 
             await FlushAndAckAsync(e).ConfigureAwait(false);
@@ -480,7 +560,11 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
         var limited = !CheckRateLimit(topic, now);
         if (limited)
         {
-            MqttLog.MqttRateLimitExceeded(Logger, topic);
+            if (OnceAMinute(ref _limitedLogged))
+            {
+                MqttLog.MqttRateLimitExceeded(Logger, topic);
+            }
+
             var kept = false;
 
             foreach (var rule in matchingRules)
@@ -522,18 +606,26 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
             }
             else if (devItem == null)
             {
-                MqttLog.MqttMaxDevicesExceeded(Logger, nativeId);
+                if (OnceAMinute(ref _maxDevicesLogged))
+                {
+                    MqttLog.MqttMaxDevicesExceeded(Logger, nativeId);
+                }
+
                 continue;
             }
 
-            var devKey = new DeviceKey("broker", nativeId);
+            var devKey = new DeviceKey(BrokerNativeId, nativeId);
             _lastMessageTime[nativeId] = now;
 
             if (!PayloadDecoder.TryDecode(payloadBytes, rule, out var val, out var sourceTime, out var evtPayload, out var decodeError))
             {
                 // The error quotes the payload, where a device may echo a secret.
                 var error = _traceMask.Apply(decodeError ?? "Decode failed");
-                MqttLog.MqttPayloadDecodeFailed(Logger, topic, error);
+                if (OnceAMinute(ref CollectionsMarshal.GetValueRefOrAddDefault(_decodeLogged, rule.Id, out _)))
+                {
+                    MqttLog.MqttPayloadDecodeFailed(Logger, topic, error);
+                }
+
                 _counters.DecodeFailed(rule.Id, error);
                 continue;
             }
@@ -612,10 +704,8 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
             }
 
             _ = held.ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
-            var now = Context.Time.GetUtcNow();
-            if (now - _heldAckLogged >= TimeSpan.FromMinutes(1))
+            if (OnceAMinute(ref _heldAckLogged))
             {
-                _heldAckLogged = now;
                 MqttLog.MqttAcknowledgedWhileHeld(Logger, e.ApplicationMessage.Topic);
             }
         }
@@ -653,7 +743,11 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
         _burstCount++;
         if (_burstCount > _settings.MaxMessagesPerSecond * 3)
         {
-            MqttLog.MqttFlooding(Logger, topic);
+            if (OnceAMinute(ref _floodingLogged))
+            {
+                MqttLog.MqttFlooding(Logger, topic);
+            }
+
             ReportDegraded(ConnectorMessage.Of("mqtt.flood_detected", ("topic", topic)));
             return false;
         }
@@ -699,7 +793,7 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
     }
 
     private void Report((string NativeId, string Path) key, PropertyValue value, Quality quality) =>
-        Context.Sink.ReportProperty(new DeviceKey("broker", key.NativeId), key.Path, value.Value, quality, value.Time, value.Unit);
+        Context.Sink.ReportProperty(new DeviceKey(BrokerNativeId, key.NativeId), key.Path, value.Value, quality, value.Time, value.Unit);
 
     private void FlushCoalescedProperties()
     {
@@ -734,7 +828,7 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
             {
                 if (now - kvp.Value > _settings.DeviceOfflineAfter.Value)
                 {
-                    var devKey = new DeviceKey("broker", kvp.Key);
+                    var devKey = new DeviceKey(BrokerNativeId, kvp.Key);
                     Context.Sink.ReportDeviceHealth(devKey, Connectivity.Offline, reason: "Device offline timeout exceeded");
                 }
             }

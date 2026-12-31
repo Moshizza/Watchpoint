@@ -3,9 +3,11 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using Shouldly;
+using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integration.Testing;
 using Watchpoint.Integration.Testing.Fakes;
 using Watchpoint.Kernel.Testing;
+using Watchpoint.Kernel.Values;
 using Watchpoint.Testing.Net;
 
 namespace Watchpoint.Integration.Ping.Tests;
@@ -21,6 +23,8 @@ public sealed class PingTargetSimulator : IVendorSimulator
     private CancellationTokenSource? _cts;
     private Task? _accepting;
     private long _requests;
+    private long _connects;
+    private long _http;
 
     public int Port { get; } = TestPorts.Free();
 
@@ -95,6 +99,12 @@ public sealed class PingTargetSimulator : IVendorSimulator
 
     public ValueTask RenameDeviceAsync(string nativeId, string newDisplayName, CancellationToken ct = default) => ValueTask.CompletedTask;
 
+    /// <summary>The TCP checks: connected and closed without a word.</summary>
+    public long Connects => Interlocked.Read(ref _connects);
+
+    /// <summary>The HTTP checks.</summary>
+    public long HttpRequests => Interlocked.Read(ref _http);
+
     public long GetRequestCount() => Interlocked.Read(ref _requests);
 
     public void ResetRequestCount() => Interlocked.Exchange(ref _requests, 0);
@@ -125,12 +135,14 @@ public sealed class PingTargetSimulator : IVendorSimulator
                     var read = await stream.ReadAsync(buffer, ct);
                     if (read == 0)
                     {
+                        Interlocked.Increment(ref _connects);
                         return; // A TCP check: connected and closed.
                     }
 
                     request.Append(Encoding.ASCII.GetString(buffer, 0, read));
                 }
 
+                Interlocked.Increment(ref _http);
                 if (Delay > TimeSpan.Zero)
                 {
                     await Task.Delay(Delay, TimeProvider.System, ct);
@@ -183,6 +195,11 @@ public sealed class PingConformanceTests : ConnectorConformanceTests<PingConnect
         });
     }
 
+    protected override PolledDevices Polling(IVendorSimulator sim) => new(Target("svc", "net.tcp-service"), Target("web", "net.http-service"), TimeSpan.FromSeconds(5),
+        d => d.Key.NativeId == "svc" ? ((PingTargetSimulator)sim).Connects : ((PingTargetSimulator)sim).HttpRequests);
+
+    private static DeviceHandle Target(string id, string type) => new(new DeviceKey(PingConnector.ServerNativeId, id), type, "1.0.0", new Dictionary<string, WpValue>(), []);
+
     protected override JsonElement CreateInvalidSettings(IVendorSimulator sim) =>
         JsonSerializer.SerializeToElement(new { targets = new object[] { new { id = "a", address = "10.0.0.1" }, new { id = "a", address = "10.0.0.2" } } });
 
@@ -197,7 +214,6 @@ public sealed class PingConformanceTests : ConnectorConformanceTests<PingConnect
         SupportsCommands = false,
         SupportsBatchCommands = false,
         SupportsPaging = false,
-        SupportsPerDevicePolling = true,
         DeclaredLatency = TimeSpan.FromSeconds(5),
         TestTimeout = TimeSpan.FromSeconds(10),
         StartTimeout = TimeSpan.FromSeconds(5),

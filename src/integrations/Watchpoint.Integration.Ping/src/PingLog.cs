@@ -19,4 +19,7 @@ internal static partial class PingLog
 
     [LoggerMessage(EventId = 5120, Level = LogLevel.Warning, Message = "Round for {TargetId} skipped (previous still running)")]
     public static partial void RoundSkipped(ILogger logger, string targetId);
+
+    [LoggerMessage(EventId = 5121, Level = LogLevel.Debug, Message = "Round for {TargetId} skipped again (previous still running)")]
+    public static partial void RoundSkippedAgain(ILogger logger, string targetId);
 }

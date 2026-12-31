@@ -19,8 +19,8 @@ public static partial class HostingLog
     /// <summary>1104: Privileged process allowed in Production by <c>--allow-elevated</c>.</summary>
     public static readonly EventId ElevatedAllowed = new(1104, nameof(ElevatedAllowed));
 
-    /// <summary>1105: The generated node id could not be written to <c>watchpoint.json</c>.</summary>
-    public static readonly EventId NodeIdPersistFailed = new(1105, nameof(NodeIdPersistFailed));
+    /// <summary>1105: Generated ids could not be written to <c>watchpoint.json</c>; the node does not start.</summary>
+    public static readonly EventId IdsNotSaved = new(1105, nameof(IdsNotSaved));
 
     /// <summary>1106: A change of <c>watchpoint.json</c> could not be read; the last good settings stay.</summary>
     public static readonly EventId SettingsReloadFailed = new(1106, nameof(SettingsReloadFailed));
@@ -106,8 +106,8 @@ public static partial class HostingLog
     [LoggerMessage(EventId = 1104, Level = LogLevel.Warning, Message = "Running as a privileged process (root/Administrator) in Production (--allow-elevated)")]
     public static partial void LogElevatedAllowed(ILogger logger);
 
-    [LoggerMessage(EventId = 1105, Level = LogLevel.Warning, Message = "Could not persist Node:Id to {Path}")]
-    public static partial void LogNodeIdPersistFailed(ILogger logger, string path, Exception exception);
+    [LoggerMessage(EventId = 1105, Level = LogLevel.Critical, Message = "Not started: no {Settings} is set, and a generated one cannot be saved in {Path} ({Reason}). It would be another one after each restart. Make the file writable for the service, or set in the file or in the environment: {Values}")]
+    public static partial void LogIdsNotSaved(ILogger logger, string settings, string path, string reason, string values);
 
     [LoggerMessage(EventId = 1106, Level = LogLevel.Warning, Message = "The changed {Path} cannot be read, the last good settings stay in use: {Reason}")]
     public static partial void LogSettingsReloadFailed(ILogger logger, string path, string reason);

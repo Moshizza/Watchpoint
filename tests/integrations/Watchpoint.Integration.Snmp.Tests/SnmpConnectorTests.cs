@@ -50,6 +50,35 @@ public sealed class SnmpConnectorTests
     }
 
     [Fact]
+    public async Task SNMP_U_032_An_agent_is_asked_as_long_as_one_of_its_devices_is_on()
+    {
+        await using var agent = new TestAgent();
+        SnmpPollingTests.Switch(agent, (1, 6), (2, 6));
+        await using var h = await SnmpHarness.CreateAsync(Settings(SnmpHarness.Agent(agent)));
+        h.Context.Devices.Add(Port("if1"));
+        h.Context.Devices.Disable(Port("if2").Key);
+        await h.StartAsync();
+        await h.PollAsync();
+        agent.Requests.ShouldBeGreaterThan(0);
+
+        h.Context.Devices.Disable(Port("if1").Key);
+        await h.PollAsync(); // waits for a poll that runs
+        var asked = agent.Requests;
+        await h.PollAsync();
+        agent.Requests.ShouldBe(asked);
+        h.Context.Sink.ServerHealths[^1].Connectivity.ShouldBe(Connectivity.Unknown, "nobody knows whether it is there");
+        h.Context.Sink.ServerHealths.ShouldNotContain(s => s.Connectivity == Connectivity.Offline);
+        h.Context.Sink.DeviceHealths.ShouldNotContain(d => d.Connectivity == Connectivity.Offline);
+
+        var reports = h.Context.Sink.DeviceHealths.Count;
+        h.Context.Devices.Add(Port("if1"));
+        await SnmpHarness.Eventually(() => h.Context.Sink.DeviceHealths.Skip(reports).Any(d => d.Device.NativeId == "if1" && d.Connectivity == Connectivity.Online));
+        h.Context.Sink.ServerHealths[^1].Connectivity.ShouldBe(Connectivity.Online);
+
+        static DeviceHandle Port(string id) => new(new DeviceKey("sw1", id), "net.switch-port", "1.0.0", new Dictionary<string, WpValue>(), []);
+    }
+
+    [Fact]
     public async Task SNMP_U_008_Rows_become_devices_removals_are_debounced_and_the_inventory_is_persisted()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -335,6 +364,41 @@ public sealed class SnmpConnectorTests
         runtime.Enter(asked, out _).ShouldBe(PollTurn.Started, "the second was cancelled");
         runtime.Exit(completed: true);
         runtime.Enter(asked, out _).ShouldBe(PollTurn.Done, "a slow waiter does not poll once more");
+    }
+
+    [Fact]
+    public async Task SNMP_U_031_Polls_that_are_skipped_again_and_again_are_warned_of_once()
+    {
+        await using var agent = new TestAgent();
+        SnmpPollingTests.Switch(agent);
+        await using var h = await SnmpHarness.CreateAsync(new { agents = new[] { SnmpHarness.Agent(agent) } });
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Client.HoldResponses = hold.Task;
+        await h.StartAsync();
+        await SnmpHarness.Eventually(() => h.Client.Answered == 1);
+
+        for (var skipped = 1; skipped <= 3; skipped++)
+        {
+            await h.RoundAsync(TimeSpan.FromHours(1));
+            await SnmpHarness.Eventually(() => h.Connector.SkippedPolls == skipped);
+        }
+
+        h.Logs.WithEventId(5405).ShouldHaveSingleItem();
+        h.Logs.WithEventId(5441).Count().ShouldBe(2);
+        hold.SetResult();
+    }
+
+    [Fact]
+    public void SNMP_U_031_A_skip_is_news_again_after_two_polls_on_time()
+    {
+        var runtime = new AgentRuntime(SnmpTransportTests.Agent(161, SnmpVersionCode.V2c), 0, [], SnmpPollingTests.Mibs);
+        runtime.OnTime();
+        runtime.Skipped().ShouldBeTrue();
+        runtime.OnTime();
+        runtime.Skipped().ShouldBeFalse("every other poll is skipped: the same trouble");
+        runtime.OnTime();
+        runtime.OnTime();
+        runtime.Skipped().ShouldBeTrue();
     }
 
     [Fact]

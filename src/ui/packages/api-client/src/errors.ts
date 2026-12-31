@@ -64,6 +64,11 @@ function asArgs(value: unknown): Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
+/** A fault without a code comes from something between, e.g. a proxy: nobody knows whether the node did what was asked. */
+function codeWithoutProblem(status: number): string {
+  return status >= 500 ? 'common.no_answer' : `http.${status}`;
+}
+
 /** Builds an {@link ApiError} from a problem-details body; tolerates bodies that are not problem details. */
 export function apiErrorFromProblem(status: number, body: unknown): ApiError {
   const problem = asRecord(body);
@@ -71,7 +76,7 @@ export function apiErrorFromProblem(status: number, body: unknown): ApiError {
   return new ApiError({
     status,
     body,
-    code: typeof problem.code === 'string' ? problem.code : `http.${status}`,
+    code: typeof problem.code === 'string' ? problem.code : codeWithoutProblem(status),
     ...(typeof problem.messageKey === 'string' ? { messageKey: problem.messageKey } : {}),
     args: asArgs(problem.args),
     fieldErrors: errors.map((entry) => {

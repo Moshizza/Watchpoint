@@ -69,6 +69,7 @@
   },
   "common": {
     "network_error": "Network request failed. Please check your connection.",
+    "no_answer": "The server did not answer as expected. Check whether your last action was done before you try again.",
     "version": {
       "conflict": "The resource was modified concurrently.",
       "required": "The version of the item is missing; reload it and try again."
@@ -287,6 +288,9 @@
     },
     "job": {
       "not_found": "The operation {id} was not found."
+    },
+    "node": {
+      "not_ready": "The server is starting or stopping. Nothing was done; try again in a moment."
     },
     "request": {
       "invalid": "The request could not be read.",

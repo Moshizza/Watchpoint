@@ -63,6 +63,9 @@ internal sealed class SchedulerRunner(
                     await Task.Delay(OwnerInterval, time, either.Token).ConfigureAwait(false);
                     await RegisterAsync(either.Token).ConfigureAwait(false);
                     await triggers.RefreshAsync().ConfigureAwait(false);
+
+                    // The timer counts the time that passes: only a look tells that the clock was set.
+                    triggers.ProcessDue(time.GetUtcNow());
                 }
             }
             catch (OperationCanceledException)

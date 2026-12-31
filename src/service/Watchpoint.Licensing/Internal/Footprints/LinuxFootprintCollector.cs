@@ -20,8 +20,8 @@ internal sealed class LinuxFootprintCollector(string root = "/", string? rootBlo
     {
         var smbios = ReadSmbios();
         var cgroup = TryReadAllText(Combine("proc", "1", "cgroup"));
-        var hasDockerEnv = File.Exists(Combine(".dockerenv"));
-        var virtualisation = VirtualisationDetector.Detect(smbios, cgroup, hasDockerEnv);
+        var hasContainerFile = File.Exists(Combine(".dockerenv")) || File.Exists(Combine("run", ".containerenv"));
+        var virtualisation = VirtualisationDetector.Detect(smbios, cgroup, hasContainerFile);
 
         var cpuHash = FootprintComponent.NormalizeAndHash(FootprintComponentKind.Cpu, ReadCpu());
 

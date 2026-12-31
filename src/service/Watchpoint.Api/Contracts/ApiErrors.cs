@@ -36,6 +36,10 @@ public static class ApiErrors
     /// <returns>The error.</returns>
     public static Error JobNotFound(string id) => Error.NotFound("api.job.not_found", ("id", id));
 
+    /// <summary><c>api.node.not_ready</c> (503): the node starts or stops and took nothing of the request (spec HST §6.1).</summary>
+    /// <returns>The error.</returns>
+    public static Error NodeNotReady() => Error.Unavailable("api.node.not_ready");
+
     /// <summary><c>api.request.invalid</c> (400): the body or a parameter could not be read (malformed JSON, depth &gt; 32, wrong type).</summary>
     /// <returns>The error.</returns>
     public static Error RequestInvalid() => Error.Create(ErrorKind.Validation, "api.request.invalid");

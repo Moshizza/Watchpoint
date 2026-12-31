@@ -140,7 +140,7 @@ public sealed class TriggerHandoverTests : IDisposable
         }
 
         await Eventually.UntilAsync(() => calls == expected, because: "tried again until it succeeds", ct: Ct);
-        (await _store.GetLastFiredAsync("owner", "key", Ct)).ShouldBe(_start.AddMinutes(1));
+        await Eventually.UntilAsync(async () => (await _store.GetAsync("owner", "key", Ct))?.HandledUpTo == _start.AddMinutes(1), because: "handled", ct: Ct);
     }
 
     [Fact]
@@ -197,6 +197,30 @@ public sealed class TriggerHandoverTests : IDisposable
         var asked = owner.Asked;
         _time.Advance(TimeSpan.FromMinutes(5));
         owner.Asked.ShouldBe(asked);
+    }
+
+    [Fact]
+    public async Task SCH_U_058_A_clock_that_is_set_ahead_is_seen_within_a_minute()
+    {
+        var node = Node(active: false);
+        using var gate = new Gate();
+        await using var runner = new SchedulerRunner(node, gate, () => [], _time, NullLogger<SchedulerRunner>.Instance);
+        Register(node, new TriggerSpec.At(_start.AddHours(3)), MissedPolicy.FireOnce);
+        node.Register("owner", "hourly", new TriggerSpec.Cron("0 * * * *", "UTC"), MissedPolicy.Skip, (_, _) => ValueTask.CompletedTask);
+        runner.Start();
+        gate.Grant();
+        await Eventually.UntilAsync(async () => await _store.GetAsync("owner", "hourly", Ct) is not null, because: "it fires the triggers", ct: Ct);
+
+        // The timer waits three hours of the time that passes, and the clock is there already.
+        _time.AdjustTime(_start.AddHours(3));
+        var passed = 0;
+        await Eventually.UntilAsync(() =>
+        {
+            _time.Advance(TimeSpan.FromSeconds(1));
+            passed++;
+            return _fired.Count == 1;
+        }, because: "seen", ct: Ct);
+        passed.ShouldBeLessThan(3600);
     }
 
     [Fact]
@@ -266,7 +290,7 @@ public sealed class TriggerHandoverTests : IDisposable
     private TimeTriggerService Node(bool active = true)
     {
         var node = new TimeTriggerService(_time, new CalendarService(NullLogger<CalendarService>.Instance), _store, new DefaultLocationGeoProvider(),
-            NullLogger<TimeTriggerService>.Instance, active: active);
+            NullLogger<TimeTriggerService>.Instance, new InlineTriggerDispatcher(), active);
         _nodes.Add(node);
         return node;
     }

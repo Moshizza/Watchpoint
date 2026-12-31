@@ -84,7 +84,8 @@ export interface ApiClient {
   idempotent in the OpenAPI document (`x-wp-idempotent`). After `NetworkError` or `pipeline.operation.not_confirmed` the
   same request again within 10 min has the same key, so an action the user repeats is done once.
 - Errors: non-2xx with problem details → thrown `ApiError` (`status`, `code`, `messageKey`,
-  `args`, `fieldErrors`, `traceId`); network errors → `NetworkError`.
+  `args`, `fieldErrors`, `traceId`); network errors → `NetworkError`. A 5xx without a code does not come from a node but
+  from something between, e.g. a proxy: its code is `common.no_answer`, and its text does not claim that nothing was done.
 - Lists (issue #869): what a choice or a check needs as a whole is read with `readWhole(api, path, query)`, page after page
   (1,000 each) to the end; nobody asks for one page and takes it for all. What can be too long for that is searched on the
   server, and a list of matches that stops before the last one says so (`MoreFound` of the operation package). A journal or
@@ -306,15 +307,10 @@ and right to left, and check once for all pages: names and contrast (axe), the k
 
 ## 10. Test utilities (`@watchpoint/testing`)
 
-- `renderWithProviders(ui, { culture, theme, session, apiHandlers, live })` wraps i18n, Query
-  client, theme, auth.
-- MSW handlers generated from the OpenAPI document for success/error responses; helpers
-  `mockProblem(status, code, args)`.
 - `FakeLiveHub`: in-memory implementation of the hub protocol (snapshot/delta/resync/closing)
   injectable into `LiveClient` via a transport option, to test stores and components without a
   server.
-- Fixtures: generated devices/types/locations; pseudo-locale rendering helper
-  `expectNoUntranslatedText(container)`.
+- `expectNoUntranslatedText(container)`: fails on the mark of a missing text.
 
 ## 11. Tests
 

@@ -107,8 +107,10 @@ number is written in decimal digits (`Device(42)` → `…-000000000042`) so tes
 ### 4.3 `LogCollector`
 
 ```csharp
-public sealed class LogCollector : ILoggerProvider
+public sealed class LogCollector : ILoggerProvider, INodeLog
 {
+    public static event Action<INodeLog>? Created;               // for §5.5
+    public IReadOnlyList<string> LastLines(int count);           // Information and above
     public IReadOnlyList<CapturedLog> Entries { get; }
     public IEnumerable<CapturedLog> WithEventId(int id);
     public void Clear();
@@ -184,6 +186,13 @@ configuration, a server that comes back on the same port, a port nobody listens 
 and UDP, handed out once per process, from 20000 to 32767. A port looked up with "bind 0, read, release" is in
 the range of outgoing connections (Linux: from 32768 up), so any connection can take it before the server binds it.
 
+### 4.9 `MachineWatch`
+
+What a red timing test needs to tell a slow product from a machine that had no time for it. It watches while the time is measured, on a thread of its own, and
+`Describe()` gives one line for the output of the test: how long work waited at most for the thread pool, how late a sleeping thread woke, how long garbage
+collection stopped the process, the processor time used and the load of the machine. REG-I-009 and API-I-013 write it, with the parts of their time
+(queries, rows, snapshot; answer began, answer read). It changes no limit.
+
 ## 5. Containers (`Watchpoint.Testing.Containers`)
 
 ### 5.1 Images (pinned)
@@ -243,12 +252,28 @@ public sealed record NatsScope(string SubjectPrefix, string StreamPrefix);
 Modules using NATS must accept a subject/stream prefix in their options (see PIP §8), so tests
 run in parallel on one server.
 
+The store of the shared server is **in memory** (a `tmpfs` of the container, like `fsync=off` of the PostgreSQL fixture). JetStream makes and
+deletes streams one after the other: with 60 disk writes a second and 12 tests making streams, a test that uses only a stream in memory waited
+13 s for its answer, and a client gives up after 5 s; with the store in memory it waited 0.01 s (#938). What a slow or full disk does is
+tested on servers of their own (PIP-I-038, HST-I-014 to HST-I-016).
+
 ### 5.4 Docker availability
 
 If Docker is not available locally, container tests are **skipped with an explicit reason**
 (`Assert.Skip("Docker not available")`) locally, but CI sets
 `WATCHPOINT_REQUIRE_CONTAINERS=1`, which turns the skip into a failure. Tests simulate both cases with
 `ContainerFixtureOptions { DockerProbe, RequireContainers }` (TST-I-007).
+
+### 5.5 Logs of the nodes of a failed test
+
+A test of `Watchpoint.IntegrationTests` or `Watchpoint.ContractTests` that fails shows the last 150 lines of each of its nodes in its
+output, which the runner prints in the log of the job: nobody has to download a report. `NodeLogs` (`Watchpoint.Testing.Containers`) knows
+them: every `LogCollector`, `HostProcess` and `RemoteHostProcess` that the test or a fixture of its class made. Another kind of node
+implements `INodeLog` and calls `NodeLogs.Add`. A test that must say why the shared NATS server was not
+there calls `NatsContainerFixture.ShowServer()`: its log without the line for every message, and whether its port answered when the test ended (PIP-I-028). Not shown: a node of a fixture that fails itself, and a failure while the test class is
+disposed. Everybody can read the log of a job: passwords, tokens, private keys and connection strings are masked first, by the rules of the
+diagnostic bundle (HLT §8). For the scenarios `tests/e2e/harness/failure-reporter.ts` does the same, and says which step of the harness
+took how long.
 
 ## 6. Architecture tests (`Watchpoint.ArchitectureTests`)
 
@@ -323,9 +348,9 @@ CI runs `Watchpoint.IntegrationTests` and `Watchpoint.ContractTests` (together) 
 - The unit of a shard is a **test class** (E2E: a scenario file; the UI contract tests count as one file). Classes go, longest first, to the shard with
   the least measured time. A shard may hold classes of both .NET assemblies; the second one costs it the start of its containers.
   Every shard computes the same plan from the list of tests and the times that the build job wrote.
-- **The times keep themselves up to date** (T0.36). Every green full run of `main`, at the latest the nightly one, blends its times half
-  and half into those before and keeps them in the Actions cache (`test-timings-*`); the build job of each run takes the newest. So a new class
-  or one that got slower changes the plan the next day, without a pull request. `tools/ci/test-timings.json` is used when that cache is
+- **The times keep themselves up to date** (T0.36). Every full run of `main`, at the latest the nightly one, blends its times half
+  and half into those before and keeps them in the Actions cache (`test-timings-*`); the build job of each run takes the newest. A red run
+  does it too, but a class with a failed or missing test keeps its time. So a new class or one that got slower changes the plan the next day, without a pull request. `tools/ci/test-timings.json` is used when that cache is
   missing or cannot be read, and for a class that `main` has not measured yet (a pull request that adds a long class writes its time there).
 - Classes that only prove something when they run **at the same time** (`TOGETHER` in `shards.py`: the eight of TST-I-010) stay in one shard.
 - A **new or renamed class** needs no change: without a measured time it is planned with the average, and it always lands in a shard.
@@ -333,7 +358,9 @@ CI runs `Watchpoint.IntegrationTests` and `Watchpoint.ContractTests` (together) 
   theory with missing cases, fails CI.
 - The step "Measured times" of `ci-ok` prints the times of each run. To renew the committed file from the artifacts `reports-*` and
   `e2e-results-*` of a green run: `python3 tools/ci/shards.py timings --reports <folder> --write`.
-- One class cannot be split, so keep a class well under the length of a shard (about 3 minutes); split a longer one by topic.
+- One class cannot be split, so keep a class well under the length of a shard (about 3 minutes); split a longer one by topic, into
+  few parts: the classes of a shard all start at once, each with its nodes. Seventeen more of them at once kept password hashes waiting for
+  more than their 5 s, and accounts could not be made (`common.rate_limited`).
 - A **single test** too long for that is explicit (`[Fact(Explicit = true)]`): no pull request runs it, and `ci-ok` does not expect it. The workflow
   `cluster-nightly` runs every explicit test of `Watchpoint.ContractTests` on `main` each night; today that is CLU-I-015. It fails like any
   scheduled workflow, and also when it finds no test.

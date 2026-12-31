@@ -60,9 +60,9 @@ in parallel when their dependencies are done (see [tasks.md](tasks.md)).
 | PSH | Push relay (company side) | [specs/PSH-push-relay.md](specs/PSH-push-relay.md) | M10 |
 | STO-MS | SQL Server storage provider and store migration | [specs/STO-MS-sqlserver.md](specs/STO-MS-sqlserver.md) | M11 |
 | DEP | Installers, deployment, wpctl, updates | [specs/DEP-deployment.md](specs/DEP-deployment.md) | M11 |
-| C-SALTO | Salto Space connector | `specs/C-SALTO-salto-space.md` — pending vendor documentation (D.06) | M12 |
-| C-MILE | Milestone XProtect connector | `specs/C-MILE-milestone.md` — pending vendor documentation (D.06) | M12 |
-| C-SPC | Vanderbilt SPC connector | `specs/C-SPC-vanderbilt-spc.md` — pending vendor documentation (D.06) | M12 |
+| C-SALTO | Salto Space connector | `specs/C-SALTO-salto-space.md` — pending vendor documentation | M12 |
+| C-MILE | Milestone XProtect connector | `specs/C-MILE-milestone.md` — pending vendor documentation | M12 |
+| C-SPC | Vanderbilt SPC connector | `specs/C-SPC-vanderbilt-spc.md` — pending vendor documentation | M12 |
 
 Cross-module tests: [tests/integration-matrix.md](tests/integration-matrix.md) (contracts
 between modules) and [tests/e2e-scenarios.md](tests/e2e-scenarios.md) (end-to-end).
@@ -157,9 +157,6 @@ them change live in the desktop client.
 
 **Exit criteria**: e2e scenarios E-001…E-004 pass (see [tests/e2e-scenarios.md](tests/e2e-scenarios.md)).
 
-**Critical path (2026-11 review)**: T1.07c (registry code aligned to REG §5–§6, §9) → T1.11 →
-**T1.16 next** (integration runtime: T1.17b, T1.19 → T1.23 → T1.24 → T1.25 all wait on it).
-
 ### M2 — Act and react
 
 **Goal**: commands with results, events, alarms with lifecycle, history of what happened.
@@ -241,9 +238,6 @@ restarted automatically, devices stale then back.
 plan pulses, camera live in the alarm details, same in a browser.
 
 **Exit criteria**: E-050…E-056.
-
-**Prerequisite**: spike T0.10 (go2rtc in Electron), listed in M0 but `blocked` until M6 opens;
-T6.05 depends on it.
 
 ### M7 — Licensing
 

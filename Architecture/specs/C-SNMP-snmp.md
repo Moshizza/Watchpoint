@@ -176,6 +176,8 @@ manifest schema). A missing secret makes that agent `configError` (Degraded, rea
 - One poll per agent at a time. A scheduled poll that finds one running is skipped (5405); a refresh waits for it and then
   polls once more, because the running poll may have read a value before it changed (refreshes waiting together share that
   poll). Stopping ends the 2 s inventory debounce, also when a refresh polled before the connection was up.
+- An agent of which devices are switched off and none is on is not polled (INT §7.2); its server is then `Unknown` with the reason `devicesDisabled`. As long as one of its devices
+  is on, it is polled as a whole: one request reads all its ports. An agent of which nothing was imported yet is polled.
 - An agent that stays unreachable is reported once. Each finished poll, a failed one too, is a proof that the connector works; it holds until the next one
   (`ReportAlive(interval)`, INT §9). A poll that does not end, or is skipped, gives none.
 - v3 engine discovery and time synchronisation per agent; engine boots/time cached in
@@ -251,7 +253,7 @@ encrypted" warning; trap port binding test ("UDP 162 available" or "in use by an
 | 5402 | Warning | Agent {AgentId} authentication failed ({Report}) |
 | 5403 | Information | Agent {AgentId} reachable again |
 | 5404 | Debug | Agent {AgentId} mapping problem: {Problem} |
-| 5405 | Warning | Poll of agent {AgentId} skipped (previous still running) |
+| 5405 | Warning | Poll of agent {AgentId} skipped (previous still running). Once, until two scheduled polls in a row were on time |
 | 5406 | Warning | {Count} datagrams that answer no request dropped, the last from {Source} |
 | 5410 | Information | MIB {Module} imported ({Objects} objects, {Problems} problems) |
 | 5420 | Debug | Trap {Oid} from {Source} mapped to {Device} |
@@ -260,6 +262,7 @@ encrypted" warning; trap port binding test ("UDP 162 available" or "in use by an
 | 5423 | Warning | More than {Count} informs within the duplicate window: the oldest are forgotten |
 | 5430 | Warning | UDP port {Port} unavailable: {Error} |
 | 5440 | Warning | Diagnostics SET on agent {AgentId}: {Oid} ({Type}) = {Value} |
+| 5441 | Debug | Poll of agent {AgentId} skipped again (previous still running) |
 
 **Protocol trace** (INT §10): requests, responses, engine discovery, traps, informs and their responses, with peer, request id, datagram size and up to 256 characters of variable bindings. Never the datagram bytes (they carry the community); communities and v3 passwords are masked in what a peer echoes.
 

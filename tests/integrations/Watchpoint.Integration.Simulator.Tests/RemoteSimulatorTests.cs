@@ -626,4 +626,28 @@ public sealed class RemoteSimulatorTests
         health.Connected.ShouldBe(before);
         health.Status.ShouldBe(ConnectionStatus.Connected);
     }
+
+    [Fact]
+    public async Task SIM_I_016_A_server_that_says_nothing_any_more_is_disconnected_and_connected_anew()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var server = new QuietServer();
+        await server.StartAsync(ct);
+        var time = new FakeTimeProvider();
+        var context = new TestConnectorContext(JsonSerializer.SerializeToElement(new { mode = "remote", url = server.Url }), time);
+        await using var connector = new SimulatorConnector { SilenceLimit = TimeSpan.FromSeconds(1) };
+        await connector.InitializeAsync(context, ct);
+        await connector.StartAsync(ct);
+        var health = (TestConnectionHealth)context.Health;
+        await Eventually.UntilAsync(() => health.Connected == 1, because: "connected", ct: ct);
+
+        // The socket stays open, and no ping comes.
+        await Eventually.UntilAsync(() => health.Status == ConnectionStatus.Disconnected, because: "the loss is said", ct: ct);
+        health.Reason!.Key.ShouldBe("connection.timeout");
+        await Eventually.UntilAsync(() =>
+        {
+            time.Advance(TimeSpan.FromSeconds(2));
+            return health.Connected == 2;
+        }, because: "connected anew", ct: ct);
+    }
 }

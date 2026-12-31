@@ -708,6 +708,27 @@ public sealed class ConnectionRuntimeTests
     }
 
     [Fact]
+    public async Task IRT_U_195_A_running_connector_knows_a_device_is_switched_off_when_that_is_saved()
+    {
+        await using var h = new ConnectionHarness();
+        var id = await h.CreateAsync();
+        var server = h.Registry.AddServer(id, "root");
+        var door = h.Registry.AddDevice(server, "d1");
+        await h.Manager.ActivateAsync(Ct);
+        await h.WaitForAsync(id, ConnectionState.Connected);
+        var devices = h.Host.Created.Single().Context.Devices;
+        devices.Disabled.ShouldBeEmpty();
+
+        h.Registry.SwitchDevice(door, enabled: false);
+        await Eventually.UntilAsync(() => devices.Disabled.Contains(new DeviceKey("root", "d1")), because: "it is off", ct: Ct);
+        devices.All.ShouldBeEmpty();
+
+        h.Registry.SwitchDevice(door, enabled: true);
+        await Eventually.UntilAsync(() => devices.Disabled.Count == 0 && devices.All.Count == 1, because: "it is on again", ct: Ct);
+        h.Host.Created.Count.ShouldBe(1, "the connector was not started again");
+    }
+
+    [Fact]
     public async Task IRT_U_153_A_long_import_ends_when_the_connection_stops_and_goes_on_after_the_next_start()
     {
         await using var h = new ConnectionHarness();
@@ -1054,6 +1075,54 @@ public sealed class ConnectionRuntimeTests
         var late = await waiting.WaitAsync(TimeSpan.FromSeconds(30), Ct); // 2 s before the deadline
         slow.Set();
         (late.Failure, late.Message!.Key).ShouldBe((FailureCategory.InvalidState, CommandNotDone.NotImported), "not a timeout: that would say that nobody knows what became of it");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task IRT_U_193_A_node_that_stops_lets_a_command_under_way_end_for_five_seconds_and_takes_no_other(bool answers)
+    {
+        await using var h = new ConnectionHarness();
+        var id = await h.CreateAsync();
+        h.Registry.AddDevice(h.Registry.AddServer(id, "root"), "d1");
+        await h.Manager.ActivateAsync(Ct);
+        await h.WaitForAsync(id, ConnectionState.Connected);
+        var given = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var answer = new TaskCompletionSource<ConnectorCommandResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Host.Created[^1].OnExecute = async (_, ct) =>
+        {
+            given.TrySetResult();
+            return await answer.Task.WaitAsync(ct);
+        };
+        Task<ConnectorCommandResult> Send() => h.Manager.ExecuteAsync(id, Command("d1", h.Clock.GetUtcNow().AddSeconds(30)), Ct).AsTask();
+        var command = Send();
+        await given.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        var stopping = h.Manager.StopAllAsync(Ct);
+        await h.WaitForAsync(id, ConnectionState.Stopping);
+        (await Send()).Message!.Key.ShouldBe(CommandNotDone.NotGiven, "the next node or the next start sends it");
+        command.IsCompleted.ShouldBeFalse();
+        if (answers)
+        {
+            answer.SetResult(ConnectorCommandResult.Succeeded());
+            (await command.WaitAsync(TimeSpan.FromSeconds(10), Ct)).Outcome.ShouldBe(CommandOutcome.Succeeded);
+        }
+        else
+        {
+            var began = h.Clock.GetUtcNow();
+            await Eventually.UntilAsync(
+                () =>
+                {
+                    h.Clock.Advance(TimeSpan.FromSeconds(1));
+                    return command.IsCompleted;
+                },
+                ct: Ct);
+            (h.Clock.GetUtcNow() - began).ShouldBeGreaterThanOrEqualTo(TimeSpan.FromSeconds(5));
+            (await command).Message!.Key.ShouldBe(CommandNotDone.Interrupted, "it may have reached the system");
+        }
+
+        await stopping.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        (await Send()).Message!.Key.ShouldBe(CommandNotDone.NotGiven);
     }
 
     [Fact]

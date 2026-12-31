@@ -17,6 +17,7 @@ sys.path[:0] = [str(pathlib.Path(__file__).parent), str(pathlib.Path(__file__).p
 import audit  # noqa: E402
 import changes  # noqa: E402
 import ci_ok  # noqa: E402
+import links  # noqa: E402
 import proof  # noqa: E402
 import shards  # noqa: E402
 import spec_tests  # noqa: E402
@@ -95,12 +96,41 @@ class Plan(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
             root = pathlib.Path(folder)
             (root / "r.xml").write_text(report, encoding="utf-8")
+            (root / "lists").mkdir()
+            (root / "lists" / "Watchpoint.ContractTests.json").write_text(json.dumps([{"Class": c, "Method": "M", "Explicit": False} for c in "AN"]), encoding="utf-8")
             times = root / "out" / "t.json"
             for expected in ({"A": 8.0, "N": 2.0}, {"A": 6.0, "N": 2.0}):
-                shards.timings(argparse.Namespace(reports=root, e2e=root, write=False, blend=times))
+                shards.timings(argparse.Namespace(reports=root, e2e=root, lists=root / "lists", write=False, blend=times, red=False))
                 self.assertEqual(expected, json.loads(times.read_text(encoding="utf-8"))["contract"])
                 times.write_text(json.dumps({"contract": {"A": 4.0, "Gone": 9.0}, "e2e": {"not run": 5.0}}), encoding="utf-8")
             self.assertEqual({"not run": 5.0}, json.loads(times.read_text(encoding="utf-8"))["e2e"])
+
+    def test_a_red_run_renews_all_but_what_failed_or_is_missing(self):
+        report = """<assemblies><assembly name="/x/Watchpoint.ContractTests.dll" start-rtf="2026-12-24T10:00:00+00:00"><collection>
+            <test type="A" method="M" name="A.M" result="Pass" time="8" start-rtf="2026-12-24T10:00:00+00:00" finish-rtf="2026-12-24T10:00:08+00:00"/>
+            <test type="F" method="M" name="F.M" result="Fail" time="60" start-rtf="2026-12-24T10:00:08+00:00" finish-rtf="2026-12-24T10:01:08+00:00"/>
+            <test type="Half" method="M" name="Half.M" result="Pass" time="2" start-rtf="2026-12-24T10:01:08+00:00" finish-rtf="2026-12-24T10:01:10+00:00"/>
+            </collection></assembly></assemblies>"""
+        tests = [{"Class": name, "Method": method, "Explicit": False} for name, method in (("A", "M"), ("F", "M"), ("Half", "M"), ("Half", "N"))]
+
+        def scenario(file, status, seconds):
+            return {"file": file, "specs": [{"tests": [{"results": [{"duration": seconds * 1000, "status": status}]}]}]}
+
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            root = pathlib.Path(folder)
+            (root / "r.xml").write_text(report, encoding="utf-8")
+            (root / "lists").mkdir()
+            (root / "lists" / "Watchpoint.ContractTests.json").write_text(json.dumps(tests), encoding="utf-8")
+            half = scenario("half", "passed", 1)
+            (root / "scenarios-result.json").write_text(json.dumps({"suites": [scenario("a", "passed", 8), scenario("f", "timedOut", 300), half]}), encoding="utf-8")
+            (root / "scenarios-list.json").write_text(json.dumps({"suites": [scenario("a", "", 0), scenario("f", "", 0), half, half]}), encoding="utf-8")
+            (root / "contract-result.json").write_text(json.dumps({"stats": {"duration": 9000, "unexpected": 1}, "suites": []}), encoding="utf-8")
+            times = root / "t.json"
+            times.write_text(json.dumps({"contract": {"A": 4.0, "F": 5.0, "Half": 6.0, "Lost": 9.0}, "e2e": {"a": 4.0, "f": 6.0, "half": 5.0, "lost": 7.0, "ui-contract": 3.0}}), encoding="utf-8")
+            shards.timings(argparse.Namespace(reports=root, e2e=root, lists=root / "lists", write=False, blend=times, red=True))
+            new = json.loads(times.read_text(encoding="utf-8"))
+        self.assertEqual({"A": 6.0, "F": 5.0, "Half": 6.0, "Lost": 9.0}, new["contract"])
+        self.assertEqual({"a": 6.0, "f": 6.0, "half": 5.0, "lost": 7.0, "ui-contract": 3.0}, new["e2e"])
 
     def test_unmeasured_name_gets_the_average(self):
         with contextlib.redirect_stderr(io.StringIO()):
@@ -433,6 +463,37 @@ class SpecRows(unittest.TestCase):
 
     def test_the_specs_have_no_id_defined_twice(self):
         self.assertEqual([], spec_tests.problems(None)[1])
+
+
+class Links(unittest.TestCase):
+    def dead(self, text, **others):
+        """The dead links of docs/a.md, as (line, target)."""
+        files = {"docs/a.md": text, "docs/b.md": "# One\n\n## Two words\n", "src/x.cs": "", **others}
+        return [re.match(r"::error file=docs/a.md,line=(\d+)::(.*?): ", m).groups() for m in links.dead(set(files), files.get)]
+
+    def test_files_and_folders_from_the_place_of_the_document_or_the_root(self):
+        self.assertEqual([], self.dead("[b](b.md) [c](../src/x.cs#L3) [d](../src/) [e](/docs/b.md) ![f](<b.md> \"title\") [top](..)"))
+        self.assertEqual([("1", "c.md"), ("3", "../../b.md"), ("3", "../src/X.cs")], sorted(self.dead("[c](c.md)\n\n[x](../src/X.cs) [y](../../b.md)")))
+
+    def test_anchors_here_and_in_another_document(self):
+        self.assertEqual([], self.dead("# Here\n[a](#here) [b](b.md#two-words)"))
+        self.assertEqual([("2", "#Here"), ("2", "b.md#two")], self.dead("# Here\n[a](#Here) [b](b.md#two)"))
+
+    def test_every_way_to_write_a_link(self):
+        text = "[a][r]\n\n[r]: gone1.md\n<a href=\"gone2.md\">x</a> <img alt='' src='gone3.png'>\n[![p](gone4.png)](gone5.md) [q](gone6(1).md)"
+        self.assertEqual([f"gone{n}" for n in range(1, 7)], sorted(target[:5] for _, target in self.dead(text)))
+
+    def test_code_comments_and_other_sites_are_not_links(self):
+        text = "```\n[a](gone.md)\n```\n`[a](gone.md)` <!-- [a](gone.md) -->\n[w](https://example.com/gone.md) [m](mailto:a) [h](//example.com)"
+        self.assertEqual([], self.dead(text))
+
+    def test_a_lone_backtick_hides_no_link_of_the_next_paragraph(self):
+        self.assertEqual([("3", "gone.md")], self.dead("one ` here\n\n[a](gone.md) and ` there"))
+
+    def test_the_anchors_are_those_of_github(self):
+        text = ("# 4.1 `Foo.Bar` & *more* — über_all\n## Same\n## Same\n### [Linked](x.md) ##\n<a id=\"own\"></a>\n"
+                "```\n# code\n```\n## `a_b` _c_\n")
+        self.assertEqual({"41-foobar--more--über_all", "same", "same-1", "linked", "own", "a_b-c"}, links.anchors(text))
 
 
 if __name__ == "__main__":

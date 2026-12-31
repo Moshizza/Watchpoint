@@ -14,7 +14,7 @@ for implementation, and the discrepancy must be reported (issue labelled `docs-m
 |---|---|
 | [README.md](README.md) (this file) | Conventions: repository layout, versions, coding rules, errors, logging, testing, CI, Git workflow, definition of done |
 | [build-order.md](build-order.md) | Milestones in build order; each ends with something runnable |
-| [tasks.md](tasks.md) | Task sheet: how to take a task; one file per task in `tasks/` (dependencies, specs, tests, owner, status), one per agent in `agents/` |
+| [tasks.md](tasks.md) | Task sheet: one file per planned task in `tasks/` (dependencies, specs, tests, owner, status), one per agent in `agents/` |
 | [specs/](specs/) | One specification per module or connector |
 | [tests/](tests/) | Cross-module test specifications: [integration matrix](tests/integration-matrix.md), [end-to-end scenarios](tests/e2e-scenarios.md), [performance tests](tests/performance-tests.md), [security tests](tests/security-tests.md), [what only a real machine can show](tests/real-machines.md) |
 
@@ -60,58 +60,57 @@ a documented reason), **may** (optional).
 ├── Architecture/                   implementation specs (this folder)
 ├── docs/                           product and design documentation
 ├── global.json, Directory.Build.props, Directory.Packages.props   .NET SDK pin, shared build settings, central package versions (root, so tests/ and tools/ inherit them)
-├── package.json, pnpm-workspace.yaml, .npmrc, .nvmrc            pnpm workspace root (src/ui and src/mobile), Node pin
-├── .editorconfig, .gitattributes, .gitignore, CLAUDE.md          style, line endings, ignores, rules for AI agents
+├── package.json, pnpm-workspace.yaml, .npmrc, .nvmrc            pnpm workspace root, Node pin
+├── .editorconfig, .gitattributes, .gitignore, CLAUDE.md, AGENTS.md  style, line endings, ignores, rules for AI agents
 ├── src/
 │   ├── service/                    the node (.NET)
 │   │   ├── Watchpoint.slnx         solution (XML solution format)
-│   │   ├── Watchpoint.Kernel/      shared primitives (ids, results, errors, clock, paging)
-│   │   ├── Watchpoint.Kernel.Testing/  test helpers for Kernel types (result assertions, test ids, time)
-│   │   ├── Watchpoint.<Module>/    one project per module (e.g. Watchpoint.Registry, Watchpoint.Pipeline)
-│   │   ├── Watchpoint.<Module>.Abstractions/  public contract when other processes need it
+│   │   ├── Watchpoint.Kernel/      shared primitives (ids, results, errors, clock, paging); Kernel.Protobuf, Kernel.Testing (test helpers)
+│   │   ├── Watchpoint.<Module>/    one project per module (e.g. Watchpoint.Registry); its public contract is the folder Contracts/
+│   │   ├── Watchpoint.<Module>.<Part>/  a part with other dependencies (Audit.Contracts, Licensing.Format, Integrations.Loading, …)
 │   │   ├── Watchpoint.Model.Documents/  type, capability and manifest documents and their reader (MOD, wptypes)
 │   │   ├── Watchpoint.Storage.Postgres/ PostgreSQL storage provider
 │   │   ├── Watchpoint.Hosting/     host infrastructure (module contract, start-up/shutdown tasks, node settings, process supervision)
 │   │   ├── Watchpoint.Host/        the service executable (module catalogue)
 │   │   ├── Watchpoint.Analyzers/, Watchpoint.Analyzers.CodeFixes/  Roslyn analyzers WP0001… (TST §7)
-│   │   ├── Watchpoint.IntegrationHost/  isolated integration host executable (M4, T4.01)
-│   │   ├── Watchpoint.ScriptHost/  script sandbox executable (M8, T8.03)
-│   │   └── Watchpoint.Ctl/         wpctl command-line tool (M11, T11.02/T11.05)
+│   │   ├── Watchpoint.IntegrationHost/  isolated integration host executable
+│   │   ├── Watchpoint.ScriptHost/  script sandbox executable
+│   │   └── Watchpoint.Ctl/         wpctl command-line tool
 │   ├── integrations/
 │   │   ├── Watchpoint.Integration.Abstractions/  connector contract (published)
 │   │   ├── Watchpoint.Integration.Sdk/           helpers for connectors
-│   │   ├── Watchpoint.Integration.Testing/       conformance suite + simulator base
+│   │   ├── Watchpoint.Integration.Testing/       conformance suite and simulator base
 │   │   ├── Watchpoint.Integration.Simulator.Engine/  simulation engine shared by the simulator connector and wpsim
 │   │   └── Watchpoint.Integration.<Name>/        one project per integration package
-│   ├── ui/                         TypeScript monorepo (pnpm workspace)
-│   │   ├── packages/<name>/        @watchpoint/<name> libraries
+│   ├── ui/                         TypeScript
+│   │   ├── packages/<name>/        @watchpoint/<name> libraries (operation and configuration hold the pages)
 │   │   └── apps/
-│   │       ├── desktop/            Electron app
+│   │       ├── desktop/            Electron shell
+│   │       ├── desktop-ui/         the UI the node serves to the shell (operation and configuration)
 │   │       └── web/                web client (operation only)
-│   ├── mobile/                     React Native + Expo app
-├── schemas/                        JSON Schemas (device types, capabilities, manifest, synoptic, automation…)
-├── types/                          standard device type and capability library (JSON documents)
-│   └── portal/                     licensing portal of the company (LPT): a product of its own with its own solution `Portal.slnx`, never shipped to a site
+│   ├── portal/                     licensing portal of the company (LPT): a product of its own with its own solution `Portal.slnx`, never shipped to a site
+│   └── mobile/                     React Native + Expo app (planned, M10)
+├── schemas/                        JSON Schemas (device types, capabilities, manifest, synoptic…), gRPC definitions in proto/
+├── types/                          standard library: capabilities, device types, default alarm rules, symbols, texts (JSON documents)
 ├── tests/
-│   ├── portal/                     tests of the licensing portal
-│   ├── service/                    Watchpoint.<Module>.Tests (unit), Watchpoint.IntegrationTests, Watchpoint.ArchitectureTests,
+│   ├── service/                    Watchpoint.<Module>.Tests (unit), Watchpoint.IntegrationTests, Watchpoint.ContractTests, Watchpoint.ArchitectureTests,
 │   │                               helpers Watchpoint.Testing, Watchpoint.Testing.Api, Watchpoint.Testing.Containers, Watchpoint.Integrations.Testing,
 │   │                               Watchpoint.Storage.Certification (provider certification suite)
 │   ├── integrations/               connector tests
+│   ├── portal/                     tests of the licensing portal
 │   ├── tools/                      tests of tools/
-│   ├── e2e/                        end-to-end scenarios (Playwright + test harness; M1, T1.25)
-│   ├── ui/contract/                TypeScript contract tests against a harness node (integration matrix §2.12; T1.25b)
-│   └── perf/                       k6 scripts, load scenarios and perf orchestrator (M9, T9.08)
-├── tools/                          wptypes (type validator), wpsim (simulator CLI), tasks.py and next-task.py (task sheet), semgrep rules, spikes;
-│                                   wppack (package builder) and code generators later
-├── deploy/                         docker compose, Helm chart, installer definitions
+│   ├── e2e/                        end-to-end scenarios: scenarios/, harness/, bench/ (measurements of the plan screen), stage/ (signs the simulator package)
+│   ├── ui/contract/                TypeScript contract tests against a harness node (integration matrix §2.12)
+│   └── expressions/, vectors/      test vectors read by both the C# and the TypeScript tests
+├── tools/                          wptypes (type validator), wpsim (simulator CLI), wphostid, export-openapi, answer-types, task sheet scripts, ci/, semgrep rules, spikes
+├── deploy/                         development stack (dev/) and pinned versions (versions.env); installers and charts later (M11)
 └── .github/                        workflows, issue and pull-request templates
 ```
 
 Rules:
 
 - A module project may reference `Watchpoint.Kernel`, other modules' **public contract**
-  (interfaces in a `Contracts` folder/namespace or an `.Abstractions` project), never their
+  (a `Contracts` folder/namespace, or a `.Contracts` or `.Abstractions` project), never their
   internals. This is enforced by an architecture test (see §9.4).
 - `Watchpoint.Host` composes all modules; it is the only project that references them all.
 - No project references `Watchpoint.Host`.
@@ -122,7 +121,7 @@ Rules:
 |---|---|
 | .NET SDK | **.NET 10 (LTS)**, C# latest stable; `global.json` pins the SDK feature band |
 | Node.js | **Node 24 LTS** (`.nvmrc`), **pnpm 10** (`packageManager` field) |
-| TypeScript | Latest stable 5.x at project start, pinned; `strict: true` |
+| TypeScript | 6.x, pinned; `strict: true` |
 | React | 19.x |
 | Electron | Latest stable at project start, pinned; upgraded each quarter |
 | React Native / Expo | Latest Expo SDK at project start, pinned |
@@ -295,10 +294,9 @@ Each spec states its range in §3; a module never logs outside it.
 | Unit | `U` | One class or function, no I/O (fakes for dependencies) | `tests/service/Watchpoint.<Module>.Tests`, `*.test.ts` | Every push |
 | Integration | `I` | A module with its real infrastructure (PostgreSQL, NATS via Testcontainers) | `tests/service/Watchpoint.IntegrationTests/<Module>` | Every push |
 | Contract | `C` | The agreement between two modules or processes (interface behaviour, API schema, gRPC messages), run against the real provider | `tests/service/Watchpoint.ContractTests`; TypeScript clients in `tests/ui/contract` | Every push |
-| End-to-end | `E` | Full node + client scenarios | `tests/e2e` | Nightly and before merge of milestone branches |
-| Performance | `P` | Throughput, latency, capacity ([P-001…P-012](tests/performance-tests.md)) | `tests/perf` | Weekly and before releases on reference hardware |
-| Security | `S` | Hardening and security checks ([S-001…S-030](tests/security-tests.md)) | `tests/security` + CI scanners | Every push (scanners), before releases (full) |
-| Security | `S` | Authorisation, injection, secrets in logs | Mixed | Every push (automated parts) |
+| End-to-end | `E` | Full node + client scenarios | `tests/e2e` | Every push |
+| Performance | `P` | Throughput, latency, capacity ([P-001…P-012](tests/performance-tests.md)) | `tests/perf` (planned, T9.08); the plan screen: `tests/e2e/bench` | Before releases on reference hardware; the plan screen nightly |
+| Security | `S` | Hardening, authorisation, injection, secrets in logs ([S-001…S-030](tests/security-tests.md)) | In the test projects above; scanners in `ci.yml`; the whole list with T11.06 | Every push; the whole list before releases |
 
 ### 9.2 Test ids
 
@@ -336,29 +334,31 @@ Workflows in `.github/workflows/`:
 | Workflow | Trigger | Jobs |
 |---|---|---|
 | `ci.yml` | Every pull request; pushes to `main`; nightly; by hand | See §10.1: one .NET build shared by unit, service (integration and contract tests, shards) and E2E (shards) jobs; UI lint, type-check, unit tests, build; Windows-only tests; secret scan; Semgrep; `ci-ok` |
-| `e2e.yml` | Nightly, manual, PRs labelled `e2e` | Build images, start compose stack, run Playwright scenarios |
 | `web-nightly.yml` | Nightly, manual; a pull request that changes it | The scenarios of the web client in Firefox and WebKit (WEB-U-020); in Chrome they run with every pull request |
 | `cluster-nightly.yml` | Nightly, manual | The contract tests too long for a pull request ([TST §8.1](specs/TST-test-infrastructure.md#81-test-shards-in-ci)): failovers of complete nodes back and forth |
-| `perf.yml` | Nightly (self-hosted reference runner when available) | k6 scenarios, publish results |
-| `release.yml` | Tags `v*` | Build installers and images, SBOM, sign, publish |
+| `storage-matrix.yml` | Nightly, manual | The storage contract tests on every supported PostgreSQL version |
+| `ui-bench.yml` | Nightly, manual | Measurements of the plan screen ([SYN §14](specs/SYN-synoptics.md)) |
 
-The repository is public: standard GitHub-hosted runners are free. Windows/macOS builds of
-the desktop client still run on release and nightly only, for duration, not cost.
+Workflows for load tests (T9.08) and releases (M11) come with their tasks.
+
+The repository is public: standard GitHub-hosted runners are free.
 
 ### 10.1 How `ci.yml` is split
 
 Target: the whole workflow in **8 minutes or less**, with every test running once.
+Measured on 2026-12-31: **16.5 minutes**, with the integration tests in nine parts (the longest 11.3) and the scenarios in six (the longest
+10.8) at the same time, after the build. The longest part decides. That is up to 19 jobs at once of the 20 that the account runs.
 
 | Job | Runs | Notes |
 |---|---|---|
-| `changes` | Always | `tools/ci/changes.py` decides what the pull request needs; also runs the tests of the CI helpers and checks the task files (`tools/tasks.py check`) |
-| `build` | Code changes | Restore, build (warnings as errors), list of all tests; `bin/Release` of every project becomes the artifact `dotnet-output` |
+| `changes` | Always | `tools/ci/changes.py` decides what the pull request needs; also runs the tests of the CI helpers and checks the task files (`tools/tasks.py check`), the test rows of the specs and dead links (`tools/ci/links.py`) |
+| `build` | Code changes | Restore, build (warnings as errors), list of all tests; `bin/Release` of every project becomes the artifact `dotnet-output`, without the native libraries of other systems and processors |
 | `unit` | Code changes | Every test assembly except the two below; type library validation |
 | `service` | Code changes, not on a draft | `Watchpoint.IntegrationTests` and `Watchpoint.ContractTests` together in shards, one runner each ([TST §8.1](specs/TST-test-infrastructure.md#81-test-shards-in-ci)) |
 | `e2e` | Changes to the product, the harness or the build, not on a draft | E2E scenarios and UI contract tests in shards, on the output of `build` |
 | `specs` | Documentation-only changes under `Architecture/specs/` | The architecture tests that read the specs (ARCH-9 to ARCH-11) |
 | `portal` | Changes to `src/portal`, `tests/portal`, `Watchpoint.Licensing.Format`, the kernel, the analyzers or the build | The licensing portal ([LPT §3](specs/LPT-licensing-portal.md)): own solution, own tests; a change of nothing else runs none of the product's jobs |
-| `ui` | Code changes | Independent of `build` |
+| `ui` | Code changes | Independent of `build`. The advisories (§10.2) come last and also after a failure, so that neither hides the other |
 | `dotnet-windows` | Code changes, not on a draft | Independent of `build` |
 | `secret-scan`, `semgrep` | Always | |
 | `ci-ok` | Always | The one required check |
@@ -382,7 +382,8 @@ Target: the whole workflow in **8 minutes or less**, with every test running onc
   a job, a run of a fork, or an error is no proof.
 - **Every night** `main` runs in full, whatever was tested before.
 - **Downloads** from GitHub releases are cached by version and checksum, and the checksum is verified on every use: nats-server
-  (`tools/ci/fetch-nats-server.sh`, pins in `deploy/versions.env`) and Electron (its installer, checksums in its package).
+  (`tools/ci/fetch-nats-server.sh`, pins in `deploy/versions.env`) and Electron (its installer, checksums in its package). A download that
+  stalls is given up and tried again, also that of `dotnet-output`; a test never is.
 - Tests are never retried.
 
 ### 10.2 Packages with known security holes
@@ -403,25 +404,17 @@ To accept one advisory for a limited time, add `{"id": "GHSA-…", "reason": "wh
 - `main` is the reference branch; it must always build and pass `ci.yml`.
 - Branch protection on `main` (the repository is public): the `ci-ok` check is required before merging
   and force pushes and branch deletion are blocked. Changes reach `main` only through pull requests.
-- **One branch per task**: `<owner>/<task-id>-<short-slug>`, where `<owner>` is the agent name
-  (agent registry in [tasks.md](tasks.md#agent-registry)) or the GitHub username, e.g.
-  `claude-atlas/T1.04-registry-core`. The task's **Owner** field holds that branch name.
-- AI agents follow [`CLAUDE.md`](../CLAUDE.md): commit after every logical step, push when ready for review, update the pull
-  request checklist only when opening, half way and ready for review, one task per session,
-  never merge without approval of the person responsible.
-- Commit messages: Conventional Commits (`feat(registry): …`, `fix(pipeline): …`,
-  `test(…)`, `docs(…)`, `wip(…)` for unfinished steps), body explaining why, reference the
-  task id; agents add `Agent: <agent-name>`.
-- Pull request per task: title `<task-id> <title>`; description lists implemented test ids;
-  at least **one approval** from another team member and green CI before merge; **squash
-  merge**; delete the branch after merge.
+- **How a change goes from the branch to the merge** is in [`CLAUDE.md`](../CLAUDE.md): one branch and one pull request
+  per task, approval and green CI before the squash merge. People work the same way, with their GitHub username in
+  the branch name.
+- Commit messages: Conventional Commits (`feat(#941): …`, `fix(…)`, `test(…)`, `docs(…)`, `wip(…)` for unfinished
+  steps); the body says why.
 - Specs change in the same pull request as the code when behaviour changes.
-- During the documentation phase only, the documentation author commits directly to `main`.
 
 ## 12. Definition of done (every task)
 
 1. Code implements the spec sections listed in the task.
-2. All test cases listed in the task exist, pass, and carry their ids. A range of test ids (`REG-U-001…REG-U-030`)
+2. All test cases the task names exist, pass, and carry their ids. A range of test ids (`REG-U-001…REG-U-030`)
    never crosses the kind letter (U, I, C, E): write one range per kind.
 3. CI green; no new warnings; no `TODO` without an issue reference.
 4. Public contract documented (XML docs / TSDoc).
@@ -429,5 +422,5 @@ To accept one advisory for a limited time, add `{"id": "GHSA-…", "reason": "wh
    emits is listed in the spec (ARCH-9, ARCH-10 check it).
 6. User-visible strings have translation keys in `en`, `fr`, `ar` (machine translation
    allowed for `fr`/`ar` until reviewed; marked `needs-review` in Weblate).
-7. Spec updated if anything changed; status in the [task's file](tasks.md#2-tasks) set to *done*.
-8. Reviewed and approved by another team member.
+7. Spec updated if anything changed; status in the [task's file](tasks.md#1-a-task-file), if it has one, set to *done*.
+8. Reviewed and approved by the architect.

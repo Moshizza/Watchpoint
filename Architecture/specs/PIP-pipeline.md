@@ -126,6 +126,18 @@ phase `Infrastructure`, order 20) creates or updates the streams idempotently, `
   space is there again, until the server is restarted: the node does that by itself for the bundled server (HST §7.5). Every acknowledged record is kept. Health warns long before: free space of the
   data, log and event-log folders below 15 % or 20 GB is a warning, 5 % or 5 GB an error (HLT);
 - NATS not reachable → retried for `Log:AppendTimeout` (log 1602), then `pipeline.log.unavailable`;
+- **the server cannot write its store** (a full disk, an error of the disk): JetStream answers the creation of a stream with `10049 error creating
+  store for stream` and says why only in its own log. That is no conflict of settings: it is treated like NATS not reachable. 10049 with another text is a refusal.
+  The same holds for what the server says about itself: `10008` and `10009` (no leader, or not the leader), `10039` and `10076` (JetStream not running yet), `10118`
+  and `10194` (the stream is offline);
+- **the name is in use** (`10058`): says nothing about the settings. A cluster refuses a name as soon as another node's creation of it is proposed, but a read
+  still answers "not found", or nothing, until the stream is made (measured, 2.15.2: after 28 of 301 refusals). So the node reads the stream, and creates again
+  when it is gone, with a growing delay for `Log:AppendTimeout` (log 1602), then `pipeline.log.unavailable` with the text of the server. Only a stream that **was read** and
+  differs in a setting that cannot change is `pipeline.stream.incompatible`. A full server says `10047` before `10058`: a node that wants the turn takes the
+  lack of storage as final only when nobody holds the turn at three looks, 2 s apart;
+- **where the codes come from**: from the source of `nats-server` 2.15.2, the pinned version (`server/jetstream_errors_generated.go`; that a name is refused before the
+  stream can be read: `jsClusteredStreamRequest` and `jsStreamInfoRequest`). An upgrade of the server checks them again. A code that is not named here is refused
+  at once, and the error carries its number and the words of the server. A wait is logged when it begins, with the reason (1602), and when it is over (1687); a stop ends it at once;
 - **cluster still forming** (CLU §5): JetStream answers `10005 no suitable peers for placement` to
   the creation or update of a stream until the meta leader has heard from enough peers. The node
   waits, with a delay doubling up to 5 s (log 1616, at most once per 5 s), for **5 minutes**
@@ -1172,6 +1184,7 @@ contracts return values, not `Result`.
 | 1684 | Information | No record waits for the registry any more; {Dropped} older values were given up since the node started |
 | 1685 | Warning | The registry could not be compared with the database before partitions were read again: records of a device created meanwhile may be missed |
 | 1686 | Warning | The empty stream {Stream} of the start could not be deleted; the next start does it (§5.1) |
+| 1687 | Information | The event log answers again after {DurationMs} ms; the preparation of the streams goes on (§5.1) |
 | 1682 | Error | Operation {Name} ({OperationId}) failed on partition {Partition} (§8.3) |
 
 Closing never fails a stop: a client that cannot write its last messages (the server does not keep up, or is gone,

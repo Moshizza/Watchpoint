@@ -240,11 +240,12 @@ rendered subject/body per culture with real data.
 - Claims are leases (`claimed_until`, default 2 min): a message claimed by a worker that stopped is
   claimed again after the lease (delivered once after a restart). Webhook requests carry
   `X-Watchpoint-Message-Id` so receivers can deduplicate a retried delivery.
-- **A node that stops** (#920) begins no other message. The one that each channel instance is sending has 5 s more, and the note of what became of it 2 s
-  after that; all instances at the same time, so 7 s together. That is part of the 30 s that .NET gives the whole stop (`HostOptions.ShutdownTimeout`, not set by us):
-  the shutdown tasks run before it (HST §5.3, up to `Shutdown:Timeout`), the other services beside it (the audit up to 10 s). When those used up the
-  time, nothing is left for a message. One that was sent is noted as sent. One that failed is not noted: it is tried again when its claim ends, by a
-  node that has the time for what follows a failure (another channel, the next call).
+- **A node that stops** (#920, #924) begins no other message. The one that each channel instance is sending has 5 s more, and the note of what became of it 2 s
+  after that; all instances at the same time, so 7 s together. This is work outside in the sense of HST §5.3 (`Deliveries`): it runs at the beginning of the stop, with
+  the event log still there, also the server that belongs to the node, so the alarm gets its line. One that was sent is noted as sent.
+  One that failed is not noted: it is tried again when its claim ends, by a node that has the time for what follows a failure (another channel, the next call).
+- **A provider that hangs up** while its report is being taken (§9) stops nothing (#924): from the moment the message is found, noting the report and what follows it (another channel, the
+  next call) has 10 s of its own. The same report again would change nothing, so nobody else would do it.
 - A worker sends the messages of its batch one after the other and renews the claim of each right before sending it; a message whose claim
   another worker has meanwhile is left to that one (T5.05). The outcome is written only by the worker that holds the claim; a success of the
   former holder still counts while the message is not finished, a late failure does not. What remains: a node that dies, a send that is still
@@ -593,7 +594,7 @@ Metrics: `watchpoint.notifications.messages` (counter: channel, outcome),
 | NOT-U-058 | Quotas per channel per hour/day |
 | NOT-U-059 | Per-recipient quota; Critical exceeds recipient quota only |
 | NOT-U-060 | Quota reached system event once per hour |
-| NOT-U-061…070 | Subscriptions API for self and for others, permission checks, filters UI contract (JSON schema), time-zone edge cases for quiet hours (DST), delayed delivery at end of quiet period |
+| NOT-U-061…070 | Subscriptions API for self and for others, permission checks (061…063), filters UI contract (JSON) (064), time-zone edge cases for quiet hours (DST) (065), delayed delivery at end of quiet period (066), quiet hours of one subscription (067). 068…070 are free |
 | NOT-U-071 | Quiet hours need a calendar that exists and report it, for subscriptions and user settings, without deleted accounts; the user is told when it is gone (T3.02f) |
 | NOT-U-072 | Concurrent uses of an instance share one channel; nothing is closed (T5.04b) |
 | NOT-U-073 | Instance changed during a send: the send ends on the old channel, which is closed after its last use; the next use has the new settings (T5.04b) |

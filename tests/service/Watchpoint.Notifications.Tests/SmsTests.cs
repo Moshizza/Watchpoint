@@ -289,6 +289,23 @@ public sealed class SmsTests : IDisposable
     }
 
     [Fact]
+    public async Task NOT_U_129_A_provider_that_hangs_up_during_its_report_does_not_stop_the_other_channel()
+    {
+        var (alarm, message) = await SentAsync(NotificationPriority.Critical);
+        using var request = new CancellationTokenSource();
+        _h.Log.Meanwhile = request.CancelAsync;
+
+        (await ReportAsync(message, "undelivered", ct: request.Token)).ShouldBeTrue();
+
+        // The same report again changes nothing, so what the first one began is all there is.
+        request.IsCancellationRequested.ShouldBeTrue();
+        _h.Log.Meanwhile = null;
+        (await ReportAsync(message, "undelivered")).ShouldBeTrue();
+        await _h.Worker.RunOnceAsync("email-default", Ct);
+        Timeline(alarm).ShouldBe([("sms", "sent", null), ("sms", "failed", "twilio 30003"), ("email", "sent", null)]);
+    }
+
+    [Fact]
     public async Task NOT_U_110_A_late_report_still_calls_the_next_of_a_roster()
     {
         await ChannelsAsync();
@@ -527,10 +544,10 @@ public sealed class SmsTests : IDisposable
         return (alarm, (await _h.MessagesAsync()).Single(m => m.AlarmId == alarm.Value && m.Channel == (short)ChannelKind.Sms).Id);
     }
 
-    private async Task<bool> ReportAsync(Guid message, string status, string token = Token)
+    private async Task<bool> ReportAsync(Guid message, string status, string token = Token, CancellationToken? ct = null)
     {
         var body = $"MessageStatus={status}&ErrorCode=30003";
-        return (await _h.Reports.TakeAsync("twilio", "sms", message, body, Signed(Address("sms", message), body, token), Ct)).IsSuccess;
+        return (await _h.Reports.TakeAsync("twilio", "sms", message, body, Signed(Address("sms", message), body, token), ct ?? Ct)).IsSuccess;
     }
 
     private static string Address(string instance, Guid message) => $"https://wp.example.com/api/v1/notifications/callbacks/twilio?instance={instance}&message={message}";

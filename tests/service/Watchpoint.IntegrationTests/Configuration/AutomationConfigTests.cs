@@ -8,18 +8,20 @@ using Watchpoint.Configuration.Contracts;
 using Watchpoint.Host.Modules;
 using Watchpoint.IntegrationTests.Integrations;
 using Watchpoint.Kernel.Ids;
-using Watchpoint.Model.Documents;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Pipeline.Contracts;
-using Watchpoint.Registry.Contracts;
 using Watchpoint.Rights.Contracts;
 using Watchpoint.Testing.Async;
+using Watchpoint.Testing.Containers;
 using Xunit;
 
 namespace Watchpoint.IntegrationTests.Configuration;
 
-public sealed partial class ModuleConfigIntegrationTests
+/// <summary>Automations as documents end to end (spec AUT): published, tried out, and started by the clock and by other systems.</summary>
+[Trait("layer", "I")]
+[Trait("spec", "CFG")]
+public sealed partial class AutomationConfigIntegrationTests(PostgresContainerFixture postgres) : ModuleConfigTestBase(postgres)
 {
     private static readonly string[] _flowPermissions = ["config.automations.view", "config.automations.edit", "config.publish"];
 
@@ -184,19 +186,5 @@ public sealed partial class ModuleConfigIntegrationTests
         (await store.FindVersionAsync(flow, 1, Ct)).ShouldNotBeNull().ShouldContain("First");
         await store.PruneVersionsAsync(DateTimeOffset.UtcNow.AddHours(1), [], Ct);
         (await node.ScalarAsync<long>("SELECT sum(version)::bigint FROM wp_automations.versions", Ct)).ShouldBe(2, "only the one in force");
-    }
-
-    private static async Task<DeviceId> DoorAsync(ConnectionNode node, ConnectionId? connection = null)
-    {
-        var server = ServerId.New();
-        var door = DeviceId.New();
-        (await node.Services.GetRequiredService<IRegistryWriter>().ApplyAsync(new RegistryChangeBatch(
-        [
-            new RegistryChange.UpsertServer(new Server(server, new TypeRef(TypeId.FromTrusted("generic.server"), SemVersion.Parse("1.0.0").Value), connection ?? ConnectionId.New(), null, "srv-1", null, "Server",
-                node.Root, [], new Dictionary<string, WpValue>(), true, false, 0)),
-            new RegistryChange.UpsertDevice(new Device(door, new TypeRef(TypeId.FromTrusted("ac.door"), SemVersion.Parse("1.0.0").Value), server, null, "door-1", null, "Door 1", node.Root, [],
-                new Dictionary<string, WpValue>(), new Dictionary<CustomFieldId, WpValue>(), new HashSet<CapabilityId>(), null, true, false, false, default, 0)),
-        ]), new Watchpoint.Registry.Contracts.ChangeContext(null, "test"), Ct)).IsSuccess.ShouldBeTrue();
-        return door;
     }
 }

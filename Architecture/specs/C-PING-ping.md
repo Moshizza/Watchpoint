@@ -148,6 +148,8 @@ on connect when a stored hash exists and differs.
   is skipped and counted (`ping.round.skipped`).
 - Each finished check, whatever it found, is a proof that the connector works; it holds until the next one (`ReportAlive(interval)`, INT §9), which can be an hour away.
   A check that does not end gives none.
+- A target whose device is switched off is not checked, neither by a round nor by a refresh (INT §7.2). Its last state is forgotten: what has it as `parent` counts for
+  itself again, and once it is on its state is reported anew.
 - `health.refresh` command on a device → immediate check of that target (priority Normal).
 
 ### 6.3 Checks
@@ -224,7 +226,8 @@ and docs in en/fr/ar (key coverage test PING-U-020).
 | 5101 | Warning | ICMP not permitted on this host; falling back to ping utility / failing |
 | 5110 | Debug | Target {TargetId} {Kind} round: {Result} in {ElapsedMs} ms |
 | 5111 | Information | Target {TargetId} state {From} → {To} |
-| 5120 | Warning | Round for {TargetId} skipped (previous still running) |
+| 5120 | Warning | Round for {TargetId} skipped (previous still running). Once, until two rounds in a row were on time |
+| 5121 | Debug | Round for {TargetId} skipped again (previous still running) |
 
 Connector metrics: `checks` and `check_duration` both via `CountRequest("check.<kind>", success,
 duration)`, `targets_down` (gauge), `rounds_skipped` (gauge).

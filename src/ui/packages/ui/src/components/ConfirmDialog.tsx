@@ -1,9 +1,9 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { useCulture, useT } from '@watchpoint/i18n';
 import { AlertTriangle } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { Button } from './Button.tsx';
-import { giveBackFocus } from './Popups.tsx';
+import { giveBackFocus, originOf, type Origin } from './Popups.tsx';
 
 export interface ConfirmDialogProps {
   open: boolean;
@@ -41,6 +41,7 @@ export function ConfirmDialog({
 }: ConfirmDialogProps) {
   const { dir } = useCulture();
   const t = useT('app');
+  const origin = useRef<Origin>(originOf(null));
 
   const cLabel = confirmLabel ?? t('dialog.confirm');
   const canLabel = cancelLabel ?? t('dialog.cancel');
@@ -52,11 +53,12 @@ export function ConfirmDialog({
         <Dialog.Content
           dir={dir}
           data-testid="confirm-dialog"
+          onOpenAutoFocus={() => {
+            origin.current = originOf(document.activeElement);
+          }}
           onCloseAutoFocus={(event) => {
-            const origin = returnFocusTo?.();
-            if (origin?.isConnected === true) {
-              giveBackFocus(event, origin);
-            }
+            const wanted = returnFocusTo?.();
+            giveBackFocus(event, wanted == null ? origin.current : originOf(wanted));
           }}
           className="fixed inset-0 z-50 m-auto flex h-fit max-h-[90dvh] w-[calc(100%-2rem)] max-w-md flex-col gap-4 overflow-auto rounded-lg border border-wp-control bg-wp-surface p-6 text-wp-text shadow-lg outline-none"
         >

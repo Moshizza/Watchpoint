@@ -3,12 +3,13 @@ using System.Globalization;
 using System.Text.Json.Nodes;
 using Npgsql;
 using Watchpoint.Testing.Containers;
+using Watchpoint.Testing.Logging;
 using Watchpoint.Testing.Net;
 
 namespace Watchpoint.IntegrationTests.Host;
 
 /// <summary>A <c>Watchpoint.Host</c> process started with its own settings file, data folder and free ports.</summary>
-internal sealed class HostProcess : IAsyncDisposable
+internal sealed class HostProcess : IAsyncDisposable, INodeLog
 {
     private readonly Process _process;
     private readonly string _tempDir;
@@ -23,7 +24,10 @@ internal sealed class HostProcess : IAsyncDisposable
         _keepData = keepData;
         MainPort = mainPort;
         ManagementPort = managementPort;
+        NodeLogs.Add(this);
     }
+
+    public string LogName { get; private init; } = "";
 
     public int MainPort { get; }
 
@@ -37,8 +41,20 @@ internal sealed class HostProcess : IAsyncDisposable
 
     public bool HasExited => _process.HasExited;
 
+    /// <summary>How long the host kept the processors busy since it started.</summary>
+    public TimeSpan ProcessorTime
+    {
+        get
+        {
+            _process.Refresh();
+            return _process.TotalProcessorTime;
+        }
+    }
+
     /// <summary>Gets the last lines (at most 200) the host wrote to its standard output and error, for diagnostics.</summary>
     public string Output => _output.ToString();
+
+    public IReadOnlyList<string> LastLines(int count) => _output.Tail(count);
 
     public int ExitCode => _process.ExitCode;
 
@@ -151,8 +167,8 @@ internal sealed class HostProcess : IAsyncDisposable
 
         var configPath = Path.Combine(tempDir, "watchpoint.json");
 
-        // A restart on an existing data directory (RestartHostAsync): the previous boot's Program.EnsureNodeId /
-        // EnsureSiteId generated and persisted Node:Id and Site:Id into this same file (they're meant to be stable
+        // A restart on an existing data directory (RestartHostAsync): the previous boot's Program.EnsureIds
+        // generated and persisted Node:Id and Site:Id into this same file (they're meant to be stable
         // across restarts, HST §4, IDN §6.2). The config built above never carries those ids (sections never sets
         // them), so without this, each restart would regenerate a fresh Site:Id that no longer matches the one
         // already stored in the registry database the restart reuses, and the registry-site health check would
@@ -210,7 +226,7 @@ internal sealed class HostProcess : IAsyncDisposable
         process.Start();
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
-        return new HostProcess(process, tempDir, keepData, mainPort, managementPort) { _output = output };
+        return new HostProcess(process, tempDir, keepData, mainPort, managementPort) { _output = output, LogName = Path.GetFileName(tempDir) };
     }
 
     /// <summary>Kills the host process only (not its children), as a crash or <c>kill -9</c> would.</summary>
@@ -304,6 +320,14 @@ internal sealed class HostProcess : IAsyncDisposable
                     _last.Dequeue();
                     _leftOut++;
                 }
+            }
+        }
+
+        public IReadOnlyList<string> Tail(int count)
+        {
+            lock (_gate)
+            {
+                return [.. _first.Concat(_last).TakeLast(count)];
             }
         }
 

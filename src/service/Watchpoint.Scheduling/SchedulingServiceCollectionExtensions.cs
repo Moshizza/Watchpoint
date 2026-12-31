@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.Kernel.Shutdown;
 using Watchpoint.Kernel.Time;
 using Watchpoint.Scheduling.Contracts;
 using Watchpoint.Scheduling.Internal;
@@ -26,34 +27,33 @@ public sealed class DbTriggerStateStore : ITriggerStateStore
     }
 
     /// <inheritdoc/>
-    public async ValueTask<DateTimeOffset?> GetLastFiredAsync(string owner, string key, CancellationToken ct = default)
+    public async ValueTask<TriggerState?> GetAsync(string owner, string key, CancellationToken ct)
     {
         await using var db = await _factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var entity = await db.TriggerStates.FindAsync([owner, key], ct).ConfigureAwait(false);
-        return entity?.LastFiredAt;
+        return entity is null ? null : StateOf(entity);
     }
 
     /// <inheritdoc/>
-    public async ValueTask SetLastFiredAsync(string owner, string key, DateTimeOffset firedAt, CancellationToken ct = default)
+    public async ValueTask SetAsync(string owner, string key, TriggerState state, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(state);
         await using var db = await _factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var entity = await db.TriggerStates.AsTracking().FirstOrDefaultAsync(t => t.Owner == owner && t.Key == key, ct).ConfigureAwait(false);
         if (entity is null)
         {
-            db.TriggerStates.Add(new TriggerStateEntity
-            {
-                Owner = owner,
-                Key = key,
-                LastFiredAt = firedAt,
-            });
-        }
-        else
-        {
-            entity.LastFiredAt = firedAt;
+            entity = new TriggerStateEntity { Owner = owner, Key = key };
+            db.TriggerStates.Add(entity);
         }
 
+        var next = state.After(StateOf(entity));
+        entity.LastFiredAt = next.HandledUpTo;
+        entity.FiredJson = new FiredTimes(next.Fired).ToJson();
+        entity.Definition = next.Definition;
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
+
+    private static TriggerState StateOf(TriggerStateEntity entity) => new(entity.LastFiredAt, FiredTimes.Parse(entity.FiredJson).Ranges, entity.Definition);
 }
 
 /// <summary>
@@ -73,7 +73,7 @@ public static class SchedulingServiceCollectionExtensions
         services.AddSingleton<ICalendarFaults>(sp => sp.GetRequiredService<CalendarUses>());
         services.AddSingleton<ITriggerStateStore, InMemoryTriggerStateStore>();
         services.AddSingleton<ILocationGeoProvider, DefaultLocationGeoProvider>();
-        services.AddSingleton<ITriggerDispatcher, DefaultTriggerDispatcher>();
+        services.AddSingleton<ITriggerDispatcher, PoolTriggerDispatcher>();
         services.AddSingleton<ITimeTriggerService, TimeTriggerService>();
 
         return services;
@@ -103,6 +103,7 @@ public static class SchedulingServiceCollectionExtensions
             sp.GetRequiredService<ITriggerStateStore>(), sp.GetRequiredService<ILocationGeoProvider>(), sp.GetRequiredService<ILogger<TimeTriggerService>>(),
             sp.GetRequiredService<ITriggerDispatcher>(), active: false));
         services.Replace(ServiceDescriptor.Singleton<ITimeTriggerService>(sp => sp.GetRequiredService<TimeTriggerService>()));
+        services.AddSingleton<IOutsideWork, TriggersOutsideWork>();
         services.AddSingleton(sp => new SchedulerRunner(sp.GetRequiredService<TimeTriggerService>(), sp.GetRequiredService<ILeaseGate>(),
             sp.GetServices<ITriggerOwner>, sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<SchedulerRunner>>()));
         return services;

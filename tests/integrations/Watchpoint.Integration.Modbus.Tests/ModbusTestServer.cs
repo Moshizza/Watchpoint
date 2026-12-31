@@ -23,8 +23,23 @@ public sealed class ModbusTestServer : IAsyncDisposable
     public bool[] DiscreteInputs { get; } = new bool[65536];
 
     public int RequestCount { get; private set; }
+
+    /// <summary>How many times each holding register was read.</summary>
+    public int[] HoldingReads { get; } = new int[65536];
     public TimeSpan InjectedDelay { get; set; } = TimeSpan.Zero;
     public byte? InjectedExceptionCode { get; set; }
+
+    /// <summary>Whether a request gets an answer, by the number of the link (1, 2, …) and the unit; without one the link stays open.</summary>
+    public Func<int, byte, bool> Answers { get; set; } = (_, _) => true;
+
+    /// <summary>The exception code a unit answers every request with.</summary>
+    public Func<byte, byte?> ExceptionOf { get; set; } = _ => null;
+
+    /// <summary>The links accepted so far.</summary>
+    public int Links { get; private set; }
+
+    /// <summary>Accepts no new link and keeps those that are open.</summary>
+    public void StopListening() => _listener.Stop();
 
     /// <param name="rtuOverTcp">RTU-over-TCP framing instead of MBAP.</param>
     /// <param name="timeProvider">The clock of <see cref="InjectedDelay"/>.</param>
@@ -48,7 +63,8 @@ public sealed class ModbusTestServer : IAsyncDisposable
             while (!_cts.Token.IsCancellationRequested)
             {
                 var client = await _listener.AcceptTcpClientAsync(_cts.Token).ConfigureAwait(false);
-                _clients.Add(Task.Run(() => HandleClientAsync(client, _cts.Token)));
+                var link = ++Links;
+                _clients.Add(Task.Run(() => HandleClientAsync(client, link, _cts.Token)));
             }
         }
         catch (OperationCanceledException)
@@ -57,9 +73,13 @@ public sealed class ModbusTestServer : IAsyncDisposable
         catch (ObjectDisposedException)
         {
         }
+        catch (SocketException)
+        {
+            // No longer listening.
+        }
     }
 
-    private async Task HandleClientAsync(TcpClient client, CancellationToken ct)
+    private async Task HandleClientAsync(TcpClient client, int link, CancellationToken ct)
     {
         using (client)
         await using (var stream = client.GetStream())
@@ -126,6 +146,16 @@ public sealed class ModbusTestServer : IAsyncDisposable
                         offset -= consumed;
 
                         var responsePdu = ProcessPdu(pdu);
+                        if (!Answers(link, uid))
+                        {
+                            continue;
+                        }
+
+                        if (ExceptionOf(uid) is { } code)
+                        {
+                            responsePdu = new ModbusPdu((byte)(pdu.FunctionCode | 0x80), new byte[] { code });
+                        }
+
                         if (InjectedDelay > TimeSpan.Zero)
                         {
                             await Task.Delay(InjectedDelay, _timeProvider, ct).ConfigureAwait(false);
@@ -197,6 +227,7 @@ public sealed class ModbusTestServer : IAsyncDisposable
                         res[0] = (byte)(qty * 2);
                         for (var i = 0; i < qty; i++)
                         {
+                            HoldingReads[addr + i]++;
                             BinaryPrimitives.WriteUInt16BigEndian(res.AsSpan(1 + (i * 2), 2), HoldingRegisters[addr + i]);
                         }
                         return new ModbusPdu(req.FunctionCode, res);

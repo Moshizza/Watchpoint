@@ -48,6 +48,8 @@ internal sealed class AgentRuntime(SnmpAgent agent, int position, IReadOnlyList<
     private TaskCompletionSource? _running;
     private long _started;
     private long _lastCompleted;
+    private bool _onTime;
+    private bool _skipping;
 
     public SnmpAgent Agent { get; } = agent;
 
@@ -128,6 +130,29 @@ internal sealed class AgentRuntime(SnmpAgent agent, int position, IReadOnlyList<
             _started++;
             _running = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             return PollTurn.Started;
+        }
+    }
+
+    /// <summary>A scheduled poll begins. Two in a row without a skip between them end the trouble <see cref="Skipped"/> speaks of.</summary>
+    public void OnTime()
+    {
+        lock (_pollLock)
+        {
+            _skipping = _skipping && !_onTime;
+            _onTime = true;
+        }
+    }
+
+    /// <summary>A scheduled poll was skipped.</summary>
+    /// <returns>Whether that is news: the first skip since the polls were on time.</returns>
+    public bool Skipped()
+    {
+        lock (_pollLock)
+        {
+            var news = !_skipping;
+            _skipping = true;
+            _onTime = false;
+            return news;
         }
     }
 

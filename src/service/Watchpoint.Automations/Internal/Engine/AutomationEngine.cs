@@ -10,6 +10,7 @@ using Watchpoint.Automations.Internal.Triggers;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Shutdown;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Registry.Contracts;
@@ -94,6 +95,12 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
     private readonly TimeProvider _time = time;
     private readonly ILogger<AutomationEngine> _logger = logger;
 
+    /// <summary>How long a camera that was asked when the engine stops may still take (spec AUT §7.9).</summary>
+    internal static readonly TimeSpan CameraAfterStop = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long the note of its step may take after that.</summary>
+    internal static readonly TimeSpan NoteAfterStop = TimeSpan.FromSeconds(2);
+
     /// <summary>Runs the automations until the lease is lost or something makes the engine start again.</summary>
     /// <param name="ct">Cancelled when the lease is lost or the node stops.</param>
     /// <returns>A task.</returns>
@@ -103,7 +110,9 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
         var generations = (_log.Generation(LogStream.Log), _log.Generation(LogStream.Aut));
         await _journal.CatchUpAsync(ct).ConfigureAwait(false);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var session = new Session(this, new CommandResults(), generations, stop.Token);
+        using var cameras = new OutlastingToken(CameraAfterStop, _time, stop.Token);
+        using var noting = new OutlastingToken(CameraAfterStop + NoteAfterStop, _time, stop.Token);
+        var session = new Session(this, new CommandResults(), generations, cameras.Token, noting.Token, stop.Token);
         _store.Changed += session.Results.Pulse;
         _store.Changed += session.Look;
         try
@@ -147,7 +156,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
     }
 
     /// <summary>The time this node holds the lease, or a part of it.</summary>
-    private sealed class Session(AutomationEngine engine, CommandResults results, (int Log, int Runs) generations, CancellationToken ct)
+    private sealed class Session(AutomationEngine engine, CommandResults results, (int Log, int Runs) generations, CancellationToken cameras, CancellationToken noting, CancellationToken ct)
     {
         private readonly Channel<Work> _work = Channel.CreateUnbounded<Work>(new UnboundedChannelOptions { SingleReader = true });
         private readonly ConcurrentDictionary<AutomationRunId, Task> _driven = new();
@@ -559,7 +568,8 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                // The next engine goes on with it.
+                // The next engine goes on with it. It cannot know what a camera did: that is noted here.
+                await NoteCamerasAsync(sending).ConfigureAwait(false);
                 return;
             }
 #pragma warning disable CA1031 // Nobody waits for this task: the engine starts again and takes the run up from the log.
@@ -583,6 +593,41 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                 _work.Writer.TryWrite(new Work.Ended(ended.Automation, ended.Key));
             }
         }
+
+        /// <summary>The steps with a camera that was asked before the stop: it has a few seconds to answer, and what it did is written down.</summary>
+        private async Task NoteCamerasAsync(List<Sending> sending)
+        {
+            foreach (var asked in sending.Where(x => x.Of is Step.Snapshot or Step.Bookmark))
+            {
+                try
+                {
+                    if (await asked.Result.ConfigureAwait(false) is not { } result || At(asked.Step) is null || Store.Find(asked.Step.Run) is not { } run
+                        || await engine._catalog.FindAsync(run.Automation, run.Version, noting).ConfigureAwait(false) is not { } compiled)
+                    {
+                        continue;
+                    }
+
+                    // A run that ends with it is ended by the next engine, which can also raise the alarm of the failure policy.
+                    if (RunLogic.Done(compiled, run, asked.Step.Strand, asked.Of, result) is RunEvent.StepCompleted completed)
+                    {
+                        await CompletedAsync(run, completed, noting).ConfigureAwait(false);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    // The camera did not answer in time: the next engine says that nobody knows.
+                }
+#pragma warning disable CA1031 // The engine stops; a note that fails must not keep the others from being written.
+                catch (Exception ex)
+#pragma warning restore CA1031
+                {
+                    AutomationsLog.EngineFailed(engine._logger, ex);
+                }
+            }
+        }
+
+        private Task<Guid> CompletedAsync(RunState run, RunEvent.StepCompleted e, CancellationToken token) => engine._journal.AppendAsync(AutomationRecords.StepCompleted,
+            new StepCompletedBody(run.Id, e.Number, e.Step, e.Next, e.Branch, e.Error, e.Vars, e.Results, StrandOf(e.Strand), e.Stopped.Count == 0 ? null : e.Stopped, e.Cause), run.Automation, run.Id, token);
 
         /// <summary>One thing that happens in a run, or the wait for it.</summary>
         /// <param name="id">The run.</param>
@@ -783,8 +828,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
             RunEvent.StepStarted e => AppendAsync(AutomationRecords.StepStarted,
                 new StepStartedBody(run.Id, e.Number, e.Step, e.Log, e.System, StrandOf(e.Strand), e.Until, e.Opens.Count == 0 ? null : e.Opens, e.Question), run.Automation, run.Id),
             RunEvent.RoundStarted e => AppendAsync(AutomationRecords.RoundStarted, new RoundStartedBody(run.Id, e.Strand, e.Round, e.First), run.Automation, run.Id),
-            RunEvent.StepCompleted e => AppendAsync(AutomationRecords.StepCompleted,
-                new StepCompletedBody(run.Id, e.Number, e.Step, e.Next, e.Branch, e.Error, e.Vars, e.Results, StrandOf(e.Strand), e.Stopped.Count == 0 ? null : e.Stopped, e.Cause), run.Automation, run.Id),
+            RunEvent.StepCompleted e => CompletedAsync(run, e, ct),
             _ => throw new InvalidOperationException($"{happens.GetType().Name} has no record."),
         };
 
@@ -826,7 +870,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
 
             if (acts.Effects is [EffectRequest.OnCameras films])
             {
-                return await engine._cameras.DoAsync(compiled.Automation, step.Run, step.Current, films, inherited, ct).ConfigureAwait(false);
+                return await engine._cameras.DoAsync(compiled.Automation, step.Run, step.Current, films, inherited, cameras).ConfigureAwait(false);
             }
 
             var last = new StepResult(0, 0, null);

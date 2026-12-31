@@ -72,6 +72,56 @@ public sealed class PingConnectorTests
     }
 
     [Fact]
+    public async Task PING_U_033_Rounds_that_are_skipped_again_and_again_are_warned_of_once()
+    {
+        await using var h = await PingHarness.CreateAsync(Targets(new { id = "a", address = "10.0.0.1" }));
+        await h.StartAsync();
+
+        // Each check takes longer than the interval, so every other round is skipped.
+        for (var i = 1; i <= 3; i++)
+        {
+            await BusyRoundAsync(i);
+        }
+
+        h.Logs.WithEventId(5120).ShouldHaveSingleItem();
+        h.Logs.WithEventId(5121).Count().ShouldBe(2);
+
+        // Two rounds in a row on time: over. The next skip is news again.
+        await QuickRoundAsync(4);
+        await QuickRoundAsync(5);
+        await BusyRoundAsync(4);
+        h.Logs.WithEventId(5120).Count().ShouldBe(2);
+
+        async Task QuickRoundAsync(int measured)
+        {
+            await h.RoundAsync(_round);
+            await MeasuredAsync(measured);
+        }
+
+        async Task BusyRoundAsync(int skipped)
+        {
+            var block = h.Check.Block = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var (calls, measured) = (h.Check.Calls.Count, h.Values("a", "net.reachability.rtt").Count);
+            await h.RoundAsync(_round);
+            await PingHarness.Eventually(() => h.Check.Calls.Count == calls + 1);
+            await h.RoundAsync(_round);
+            await PingHarness.Eventually(() => h.Connector.SkippedRounds == skipped);
+            h.Check.Block = null;
+            block.SetResult();
+            await MeasuredAsync(measured + 1);
+        }
+
+        // Reported, and the round is over: else the next one could be skipped because of it.
+        async Task MeasuredAsync(int count)
+        {
+            var target = h.Connector.Targets.Single();
+            await PingHarness.Eventually(() => h.Values("a", "net.reachability.rtt").Count == count);
+            await PingHarness.Eventually(target.TryEnter);
+            target.Exit();
+        }
+    }
+
+    [Fact]
     public async Task PING_U_006_Request_gate_concurrency_is_respected()
     {
         var targets = Enumerable.Range(0, 8).Select(i => (object)new { id = "t" + i, address = "10.0.0." + (i + 1) }).ToArray();
@@ -140,6 +190,37 @@ public sealed class PingConnectorTests
         await h.RoundAsync(TimeSpan.FromSeconds(15));
         await PingHarness.Eventually(() => h.Context.Sink.DeviceHealths.Last(d => d.Device.NativeId == "cam").Connectivity == Connectivity.Offline);
         h.Context.Sink.DeviceHealths.Last(d => d.Device.NativeId == "cam").Reason.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task PING_U_034_A_target_that_is_switched_off_is_not_checked_and_masks_nothing()
+    {
+        await using var h = await PingHarness.CreateAsync(new
+        {
+            defaults = new { downAfter = 1, upAfter = 1 },
+            targets = new object[] { new { id = "sw", address = "10.0.0.1" }, new { id = "cam", address = "10.0.0.2", parent = "sw" } },
+        });
+        await h.StartAsync();
+        h.Check.Enqueue("sw", ScriptedCheck.Fail());
+        await h.RoundAsync(TimeSpan.Zero);
+        h.Advance(TimeSpan.FromSeconds(15));
+        await PingHarness.Eventually(() => h.Context.Sink.DeviceHealths.Any(d => d.Device.NativeId == "cam" && d.Reason == "parentDown"));
+
+        // The switch is down for good, and somebody switches it off: the camera behind it counts for itself.
+        var sw = new DeviceKey(PingConnector.ServerNativeId, "sw");
+        h.Context.Devices.Disable(sw);
+        await h.RoundAsync(TimeSpan.FromSeconds(15));
+        await PingHarness.Eventually(() => h.Context.Sink.DeviceHealths.Last(d => d.Device.NativeId == "cam").Connectivity == Connectivity.Online);
+        await h.Connector.RefreshAsync(new RefreshScope([Handle(sw)], IncludeServers: false), TestContext.Current.CancellationToken);
+        h.Check.Calls.Count(c => c == "sw").ShouldBe(1, "neither the round nor a refresh asks it");
+
+        // On again: its state is reported anew.
+        var before = h.Context.Sink.DeviceHealths.Count(d => d.Device == sw);
+        h.Context.Devices.Add(Handle(sw));
+        await PingHarness.Eventually(() => h.Context.Sink.DeviceHealths.Count(d => d.Device == sw) > before);
+        h.Context.Sink.DeviceHealths.Last(d => d.Device == sw).Connectivity.ShouldBe(Connectivity.Online);
+
+        static DeviceHandle Handle(DeviceKey key) => new(key, "net.host", "1.0.0", new Dictionary<string, WpValue>(), []);
     }
 
     [Fact]

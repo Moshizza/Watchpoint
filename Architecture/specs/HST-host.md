@@ -75,7 +75,16 @@ ids into a temporary file beside `watchpoint.json` and then replaces it in one s
 file is readable by the account of the service only). Only a file that cannot be exchanged (mounted by itself, in a read-only
 folder; Windows: open in another program) is written in place: the room is taken first, so a full disk is found before anything
 is lost; only a power cut during that one write can leave a mixture. After any other failure, a full disk above all, the old
-file is unchanged and log 1105 says it (#927). Without any `Database:Databases` entry the node uses the default
+file is unchanged (#927).
+
+**A node whose ids cannot be saved does not start** (#931): log 1105, exit 78, before anything else is made. With an id for this
+run only, the next start would be another node: a new `Site:Id` no longer fits the registry (REG R1), a new `Node:Id` not the
+secrets of the node. The log names the file, the reason and the missing settings with the values just made, also as environment
+variables. This holds only for an id that is missing: a node that has both starts with a file it can only read. A file with
+comments is read, but not written (they would be lost): there the ids are added by hand. A node that joins an existing site
+takes the `Site:Id` of that site, never a new one; the log says so when `Site:Id` is missing.
+
+Without any `Database:Databases` entry the node uses the default
 database (STO §8) and says so (log 1107); it does not refuse, because the default is a valid single-machine set-up.
 
 | Key | Type | Default | Validation |
@@ -85,7 +94,7 @@ database (STO §8) and says so (log 1107); it does not refuse, because the defau
 | `Node:Roles` | list | `["front","integration","pipeline","history","media"]` | subset of CLU roles |
 | `Node:Environment` | enum | `Production` | `Production`, `Development` (refused when running as a service or with the production `Paths:Data`, §12) |
 | `Site:Id` | uuid | generated at first start and written back to `watchpoint.json` (T1.18s) | v7 uuid; names the installation as a whole: shared by every node of a site (copied by `wpctl cluster join`, M9), forms the access token issuer (IDN §6.2) |
-| `Paths:Data` | path | Windows `C:\ProgramData\Watchpoint`, Linux `/var/lib/watchpoint`, container `/var/lib/watchpoint` | writable at start |
+| `Paths:Data` | path | Windows `C:\ProgramData\Watchpoint`, Linux `/var/lib/watchpoint`, container `/var/lib/watchpoint` | writable at start. In all `Paths:*` a relative path counts from the folder the node was started in |
 | `Paths:Logs` | path | `<Data>/logs` (Linux: `/var/log/watchpoint`) | writable |
 | `Paths:Packages` | path | `<Data>/integrations` | |
 | `Paths:Files` | path | `<Data>/files` | File store blobs (FIL §5) |
@@ -109,7 +118,7 @@ database (STO §8) and says so (log 1107); it does not refuse, because the defau
 | `Logging:RetainedFileCount` | int | 31 | 1–365 |
 | `Telemetry:Otlp:Endpoint` | url | empty (disabled) | |
 | `Dev:SeedFile` | path | empty | only honoured when `Node:Environment = Development` |
-| `Shutdown:Timeout` | duration | `PT30S` | PT5S–PT5M |
+| `Shutdown:Timeout` | duration | `PT30S` | PT20S–PT5M; less does not hold what §5.3 needs: refused, exit 78 |
 
 A list set in configuration (`Node:Roles`, `Http:Urls`, `Management:Urls`) replaces its default; it is never merged with it (`NodeSettings.Bind`: the configuration binder alone would append the configured items to the default list, T1.01b).
 
@@ -222,7 +231,31 @@ Storage (`StorageModule`, first module in the catalogue): `Infrastructure` task 
 
 Shutdown (`StoppingAsync`): run `IShutdownTask`s in descending phase order, each with the
 remaining budget of `Shutdown:Timeout`; a task still running when its budget ends is abandoned
-with `HST1131` and the next tasks still run (with a cancelled token once the budget is spent).
+with `HST1131` and the next tasks still run (with a cancelled token once the budget is spent). The same holds when the host itself ends the
+stop: no task is left out. A second signal changes nothing.
+
+**What is under way outside** (#924). While a node stops, a door may answer, a camera may take a picture, a provider may take a message. Whoever has such
+work implements `IOutsideWork` (K §6.3) and registers it; `OutsideWorkShutdownTask` runs it as the first task of phase `Connections`, with the event log
+and the pipeline still there. The host only gives the order, the modules know what is to be done:
+
+1. From the first moment nothing new begins: the HTTP barrier answers 503 with the first line of the stop, then `BeginNothing` is called on all of them.
+   A person who sends a command in these seconds hears that it was not taken. What was taken and has not begun stays open for the next owner or start.
+2. `FinishAsync` of all at the same time, for **half of `Shutdown:Timeout`** together. One that hangs or fails holds up none of the others (logs 1130–1132 with its name).
+
+| Name | What ends | At most | Spec |
+|---|---|---|---|
+| `ConnectionsStop` | The connectors; first the commands they have | 5 s for the commands | IRT §7.2 |
+| `Commands` | The results of these commands are written down | 7 s | CMD §7 |
+| `Automations` | Pictures and bookmarks that were asked for | 5 s + 2 s for the note | AUT §7.9 |
+| `TimeTriggers` | The callbacks of the time triggers that run | 5 s, then their token is cancelled | SCH §5 |
+| `Deliveries` | The message each channel instance is sending | 5 s + 2 s for the note | NOT §7 |
+
+The other half is for the pipeline (10 s, and 10 s for side effects), the snapshot, the cluster and the event log server. That gives the least value of 20 s.
+With nothing under way none of this waits.
+
+**The whole stop.** After the shutdown tasks the hosted services stop, one after the other in reverse order of their registration: the web server, the loops of
+the modules (a licence check-in has up to 7 s: LIC §9), the audit (`Audit:ShutdownTimeout`, 10 s). `HostOptions.ShutdownTimeout` is
+`Shutdown:Timeout` + `Audit:ShutdownTimeout` + 10 s, so **50 s** by default. Then the process ends.
 
 ## 6. Hosting and endpoints
 
@@ -241,7 +274,9 @@ with `HST1131` and the next tasks still run (with a cancelled token once the bud
   - Kestrel on `Http:Urls` (HTTP/1.1 + HTTP/2; HTTP/3 off in v1), max request body 10 MB
     (larger uploads use dedicated endpoints with their own limits), request header timeout
     30 s.
-  - Until `Edge` phase is reached, non-health endpoints return 503 (`Service Unavailable`),
+  - Until `Edge` phase is reached, and from the first moment of a stop, non-health endpoints return 503 as a
+    problem body (API §5.4) with the code `api.node.not_ready` and `Retry-After: 5`: nothing of the request was taken
+    (the opening of a page, `Accept: text/html`, gets no body, so that a browser or desktop window sees a failed load),
     while `/health/live` returns 200 and `/health/ready` returns 503 with reasons.
   - Management endpoints on `Management:Urls` through a second Kestrel endpoint filtered
     with `RequireHost` (only `/health/*` and `/metrics` respond there).
@@ -250,7 +285,15 @@ with `HST1131` and the next tasks still run (with a cancelled token once the bud
   `Http:Urls` or `Management:Urls` is in use by another process (log 1113). A failed start never ends in an unhandled
   exception, and what had already started is stopped in order.
 - Windows service recovery actions (set by the installer, DEP): restart after 10 s, 30 s,
-  60 s. systemd unit: `Restart=always`, `RestartSec=5`, `WatchdogSec=60`.
+  60 s. systemd unit: `Restart=always`, `RestartSec=5`, `WatchdogSec=60`, `TimeoutStopSec=90`.
+- **How long the service manager waits** must be longer than the whole stop (§5.3), else it kills the service in the middle:
+  - systemd: `TimeoutStopSec` ≥ `Shutdown:Timeout` + `Audit:ShutdownTimeout` + 20 s. The 90 s of the unit (also the default of systemd) hold for a
+    `Shutdown:Timeout` up to 60 s; who sets more raises it in a drop-in file (5 min → 330 s).
+  - Windows, stopping the service: the lifetime of .NET asks for the time of `HostOptions.ShutdownTimeout`, nothing to set.
+  - **Windows, shutting the computer down**: Windows gives all services about 20 s together (`WaitToKillServiceTimeout`), whatever we ask for, and then
+    ends the process. Not changed by us: it is a setting of the whole computer. The first part of the stop ends within 7 s, so that
+    the results of commands, pictures and messages are written by then; a pipeline that needs its full time may be cut off. That is a crash like
+    any other: the next start reads the event log again (tried on a real machine: Architecture/tests/real-machines.md).
 
 ### 6.2 Health
 
@@ -462,6 +505,11 @@ space again**, until the server is restarted. Every acknowledged record is kept,
 - **Another write error** (a broken disk, a read-only file system): no restart, log 1177 with the words of the server. The sentence about the sequence with
   enough room can be both: three restarts, then none.
 - **A start on a full disk** gives the margin back first, so that the server can start.
+- **A cluster whose disks are full has no leader of the log, and can give no answer about it** (measured and read in the source of 2.15.2, #917). After a
+  write error each copy steps down and never leads again until its server is restarted. In the first 10 s after the stream was made only one server, chosen
+  by chance, answers a question about a stream without a leader; a server that switched its store off for want of room drops every question. When it is the same
+  one, nobody answers (`STREAM.INFO` runs into its time limit). After the first restart of a server it was silent for up to 15 s. Nothing is lost by it: the log
+  takes no record in that time anyway, and the guard asks each server for itself (`HEALTHZ`), not the stream.
 - **What is said** (`EventLogWritingWatch`): an event would go through the log that does not write, so everything comes from memory.
   - The line on every screen of the node (`system` topic, `eventLogFull` / `eventLogNotWriting`, API §8) when its server cannot write and no other goes on,
     or when a stream took nothing for `Log:AppendTimeout` (PIP §7.3). One full disk of several is said in health only: the others take the records.
@@ -501,8 +549,8 @@ Developers run: `docker compose -f deploy/dev/compose.yml up -d` then
 
 Images are pinned by digest; the pins (with the nats-server release checksums used by the tests) are listed in
 `deploy/versions.env` and must equal those of the test fixtures (HST-I-010). Ports are published on loopback
-only: the credentials above are development defaults, not secrets. `watchpoint.dev.json` has a fixed `Node:Id`
-(nothing is written back to the tracked file) and keeps its data in `.watchpoint-dev/` (git-ignored).
+only: the credentials above are development defaults, not secrets. `watchpoint.dev.json` has a fixed `Node:Id`;
+the first start writes a `Site:Id` into it (do not commit that). It keeps its data in `.watchpoint-dev/` (git-ignored).
 
 The development credentials are refused outside Development (fail closed, HST-U-044): `Nats:Token = devtoken`
 fails settings validation (exit 78), `PasswordDev` fails storage settings validation (STO §9, exit 78), the seed
@@ -584,7 +632,7 @@ Every step is idempotent: applying the seed again creates nothing twice.
 | 1102 | Information (Warning in Development, §12) | Node {NodeId} ({NodeName}) starting, version {Version}, environment {Environment} |
 | 1103 | Critical | Refusing to start as a privileged process (root/Administrator) in Production without --allow-elevated |
 | 1104 | Warning | Running as a privileged process (root/Administrator) in Production (--allow-elevated) |
-| 1105 | Warning | Could not persist Node:Id to {Path} |
+| 1105 | Critical | Not started: no {Settings} is set, and a generated one cannot be saved in {Path} ({Reason}). … set in the file or in the environment: {Values} (§4, exit 78) |
 | 1106 | Warning | The changed {Path} cannot be read, the last good settings stay in use: {Reason} |
 | 1107 | Warning | No database is configured (`Database:Databases` in {Path} or the environment): the node uses the default localhost:5432/watchpoint |
 | 1108 | Critical | This node was let into a cluster but the join is not finished ({Folder}) (CLU §4.5) |
@@ -767,7 +815,7 @@ above also covers the watchdog end to end.
 | T1.10c | §5.3 (no synchronous database access at start-up) | HST-I-011, HST-I-012 |
 | T0.29 | §6.1 (failed start) | HST-I-013 |
 | T0.30 | §4 (reload and writing of `watchpoint.json`) | HST-U-055…HST-U-057 |
-| HST-I-012 | I | Requests refused until the sessions are loaded | `wp_identity.sessions` locked during the start → API with a token and `/health/ready` answer 503; lock released → ready, the token is refused with 401 |
+| HST-I-012 | I | Requests refused until the sessions are loaded | `wp_identity.sessions` locked during the start → API with a token (`api.node.not_ready`, `Retry-After: 5`; the opening of a page: no body) and `/health/ready` answer 503; lock released → ready, the token is refused with 401 |
 
 Note: HST-I-008 needs IRT, C-SIM and IDN; it is implemented in T1.02 but enabled when those
 tasks are merged (marked `[Trait("requires","T1.16,T1.17,T1.18")]`). T1.17 and T1.18 are merged; what is
