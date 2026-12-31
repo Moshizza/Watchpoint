@@ -6,7 +6,6 @@ using Watchpoint.Audit.Contracts;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Integrations.Contracts;
-using Watchpoint.Kernel.Shutdown;
 using Watchpoint.Kernel.Time;
 using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Format;
@@ -93,9 +92,14 @@ public static class LicensingModule
             PortalClient.CreateHandler(sp.GetRequiredService<LicensingOptions>().PortalKeyPin)));
         services.TryAddSingleton(sp => ActivatorUtilities.CreateInstance<OnlineRequests>(sp));
         services.TryAddSingleton(sp => ActivatorUtilities.CreateInstance<CheckInService>(sp, TrustedKeys.Embedded));
-        services.TryAddSingleton<PortalWorker>();
-        services.AddHostedService(sp => sp.GetRequiredService<PortalWorker>());
-        services.AddSingleton<IOutsideWork>(sp => sp.GetRequiredService<PortalWorker>());
+        services.AddHostedService<PortalWorker>();
+
+        // The portal (spec LIC §8, §9): nothing is called unless an address is configured.
+        services.TryAddSingleton(sp => new PortalClient(PortalClient.Address(sp.GetRequiredService<LicensingOptions>().PortalUrl),
+            PortalClient.CreateHandler(sp.GetRequiredService<LicensingOptions>().PortalKeyPin)));
+        services.TryAddSingleton(sp => ActivatorUtilities.CreateInstance<OnlineRequests>(sp));
+        services.TryAddSingleton(sp => ActivatorUtilities.CreateInstance<CheckInService>(sp, TrustedKeys.Embedded));
+        services.AddHostedService<PortalWorker>();
 
         // The gates (spec LIC §10).
         services.TryAddSingleton<LicenceGuard>();

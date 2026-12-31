@@ -2,6 +2,7 @@ using Shouldly;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Commands.Internal;
+using Watchpoint.Commands.Internal.Dispatch;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Kernel.Ids;
@@ -40,6 +41,65 @@ public sealed class DispatchTests : IAsyncDisposable
         await CompleteInTurnAsync(blocker, critical, high, normal, background);
 
         CalledIds().ShouldBe([blocker, critical, high, normal, background]);
+    }
+
+    [Fact]
+    public async Task CMD_U_159_A_node_that_stops_notes_what_the_device_answered_and_leaves_the_others_in_the_queue()
+    {
+        var sent = await QueueAsync(_h.Door);
+        await UntilCallsAsync(1);
+        var waiting = await QueueAsync(_h.Door);
+
+        _h.Dispatch!.BeginNothing();
+        var stopped = _h.Dispatch.FinishAsync(Ct);
+        _h.Connections.Set(_h.Connection, ConnectionState.Reconnecting); // the connection stops with the node
+        stopped.IsCompleted.ShouldBeFalse("the device has not answered");
+        _h.Channel.Complete(sent.Value, ConnectorCommandResult.Succeeded());
+        await stopped.WaitAsync(TestTimeouts.Default, Ct);
+
+        // At this moment, before the pipeline and the event log end.
+        _h.RecordsOf(sent)[^1].Envelope.Kind.ShouldBe(CommandRecordKinds.Succeeded);
+        _h.Command(waiting).State.ShouldBe(CommandState.Queued, "it did not begin: the next start sends it");
+        CalledIds().ShouldBe([sent]);
+    }
+
+    [Fact]
+    public async Task CMD_U_160_A_command_written_down_as_sent_when_the_node_stops_goes_back_into_the_queue()
+    {
+        var way = new TaskCompletionSource();
+        var id = await RequestedOnTheWayAsync(way.Task);
+
+        _h.Dispatch!.BeginNothing();
+        var stopped = _h.Dispatch.FinishAsync(Ct);
+        way.SetResult();
+        await stopped.WaitAsync(TestTimeouts.Default, Ct);
+
+        _h.Channel.Calls.ShouldBeEmpty();
+        _h.RecordsOf(id).Select(r => r.Envelope.Kind).TakeLast(2).ShouldBe([CommandRecordKinds.Dispatched, CommandRecordKinds.Queued]);
+        (_h.Command(id).State, _h.Command(id).Attempt).ShouldBe((CommandState.Queued, 2));
+    }
+
+    [Fact]
+    public async Task CMD_U_161_A_stop_with_nothing_under_way_does_not_wait_and_one_that_hangs_ends_in_time()
+    {
+        _h.Channel.Handler = _ => ConnectorCommandResult.Succeeded();
+        await UntilStateAsync(await QueueAsync(Door(2)), CommandState.Succeeded);
+        await _h.Dispatch!.Of(_h.Connection)!.IdleAsync(Ct).WaitAsync(TestTimeouts.Default, Ct);
+
+        (_h.Channel.Handler, _h.Channel.IgnoreCancellation) = (null, true);
+        await QueueAsync(_h.Door);
+        await UntilCallsAsync(2);
+        _h.Dispatch.BeginNothing();
+        var hangs = _h.Dispatch.FinishAsync(Ct);
+        _h.Time.Advance(CommandDispatch.FinishWithin - TimeSpan.FromMilliseconds(1));
+        hangs.IsCompleted.ShouldBeFalse();
+        _h.Time.Advance(TimeSpan.FromMilliseconds(1));
+        await Should.ThrowAsync<TimeoutException>(() => hangs);
+
+        using var over = new CancellationTokenSource();
+        var cancelled = _h.Dispatch.FinishAsync(over.Token);
+        await over.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => cancelled);
     }
 
     [Fact]
@@ -627,6 +687,23 @@ public sealed class DispatchTests : IAsyncDisposable
     {
         _h.Time.Advance(by);
         return then();
+    }
+
+    /// <summary>A command whose partition is asked whether it may be sent, and answers when <paramref name="way"/> ends.</summary>
+    private async Task<CommandId> RequestedOnTheWayAsync(Task way)
+    {
+        // The connection comes up after the request, so that only the question of the dispatch is held up.
+        _h.Connections.Set(_h.Connection, ConnectionState.Starting);
+        var id = await QueueAsync(_h.Door);
+        var asked = new TaskCompletionSource();
+        _h.Operations.OnTheWay = _ =>
+        {
+            asked.TrySetResult();
+            return way;
+        };
+        _h.Connections.Set(_h.Connection, ConnectionState.Connected);
+        await asked.Task.WaitAsync(TestTimeouts.Default, Ct);
+        return id;
     }
 
     private void Nudge() => _h.Dispatch!.Of(_h.Connection)?.Signal();

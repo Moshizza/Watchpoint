@@ -293,6 +293,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     public Task ActivateAsync() => Invoke(() =>
     {
         _activated = true;
+        Volatile.Write(ref _shutdown, false);
         Converge();
     });
 
