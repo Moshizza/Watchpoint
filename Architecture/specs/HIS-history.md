@@ -727,7 +727,7 @@ shows the size of the history, which grows while an archive waits.
 | HIS-I-018 | I | Retention change updates policies |
 | HIS-I-019 | I | Size metrics reported |
 | HIS-I-020 | I | Statement timeout enforced |
-| HIS-I-021 | I | Several nodes apply retention together without a failure; an unchanged policy keeps its job |
+| HIS-I-021 | I | Several nodes apply retention together without a collision (a node that waits 2 s for a lock does its pass again); an unchanged policy keeps its job |
 | HIS-I-022 | I | A node start does not wait for a running compression job, also when the parameters changed; writes go on |
 | HIS-I-023 | I | A node that starts with changed compression parameters records while a compression job runs, and applies them afterwards |
 | HIS-I-024 | I | A node starts and records while another node holds the locks of the compression and retention passes, and applies both afterwards |

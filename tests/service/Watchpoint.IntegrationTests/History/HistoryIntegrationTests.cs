@@ -1211,7 +1211,25 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
         async Task<Dictionary<string, string>> ApplyOnFourNodesAsync(int days)
         {
             var retention = tables.ToDictionary(t => t, _ => TimeSpan.FromDays(days));
-            await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => store.ApplyRetentionAsync(retention, Now(), _noArchive, Ct)));
+
+            // A pass gives a table up when another node has it for longer than two seconds, and the node does the pass again (HIS §8). Every other failure is a collision.
+            async Task ApplyAsync()
+            {
+                while (true)
+                {
+                    try
+                    {
+                        await store.ApplyRetentionAsync(retention, Now(), _noArchive, Ct);
+                        return;
+                    }
+                    catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.LockNotAvailable)
+                    {
+                        TestContext.Current.TestOutputHelper?.WriteLine("A node waited two seconds for another one and applies again.");
+                    }
+                }
+            }
+
+            await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => ApplyAsync()));
             (await ScalarAsync<int>(
                 db.ConnectionString,
                 $"SELECT count(*) FROM timescaledb_information.jobs WHERE proc_name = 'policy_retention' AND (config->>'drop_after')::interval = INTERVAL '{days} days'")).ShouldBe(tables.Length);
