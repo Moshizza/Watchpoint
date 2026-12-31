@@ -352,13 +352,13 @@ Target: the whole workflow in **8 minutes or less**, with every test running onc
 | Job | Runs | Notes |
 |---|---|---|
 | `changes` | Always | `tools/ci/changes.py` decides what the pull request needs; also runs the tests of the CI helpers and checks the task files (`tools/tasks.py check`) |
-| `build` | Code changes | Restore, build (warnings as errors), list of all tests; `bin/Release` of every project becomes the artifact `dotnet-output` |
+| `build` | Code changes | Restore, build (warnings as errors), list of all tests; `bin/Release` of every project becomes the artifact `dotnet-output`, without the native libraries of other systems and processors |
 | `unit` | Code changes | Every test assembly except the two below; type library validation |
 | `service` | Code changes, not on a draft | `Watchpoint.IntegrationTests` and `Watchpoint.ContractTests` together in shards, one runner each ([TST §8.1](specs/TST-test-infrastructure.md#81-test-shards-in-ci)) |
 | `e2e` | Changes to the product, the harness or the build, not on a draft | E2E scenarios and UI contract tests in shards, on the output of `build` |
 | `specs` | Documentation-only changes under `Architecture/specs/` | The architecture tests that read the specs (ARCH-9 to ARCH-11) |
 | `portal` | Changes to `src/portal`, `tests/portal`, `Watchpoint.Licensing.Format`, the kernel, the analyzers or the build | The licensing portal ([LPT §3](specs/LPT-licensing-portal.md)): own solution, own tests; a change of nothing else runs none of the product's jobs |
-| `ui` | Code changes | Independent of `build` |
+| `ui` | Code changes | Independent of `build`. The advisories (§10.2) come last and also after a failure, so that neither hides the other |
 | `dotnet-windows` | Code changes, not on a draft | Independent of `build` |
 | `secret-scan`, `semgrep` | Always | |
 | `ci-ok` | Always | The one required check |
@@ -382,7 +382,8 @@ Target: the whole workflow in **8 minutes or less**, with every test running onc
   a job, a run of a fork, or an error is no proof.
 - **Every night** `main` runs in full, whatever was tested before.
 - **Downloads** from GitHub releases are cached by version and checksum, and the checksum is verified on every use: nats-server
-  (`tools/ci/fetch-nats-server.sh`, pins in `deploy/versions.env`) and Electron (its installer, checksums in its package).
+  (`tools/ci/fetch-nats-server.sh`, pins in `deploy/versions.env`) and Electron (its installer, checksums in its package). A download that
+  stalls is given up and tried again, also that of `dotnet-output`; a test never is.
 - Tests are never retried.
 
 ### 10.2 Packages with known security holes

@@ -107,8 +107,10 @@ number is written in decimal digits (`Device(42)` → `…-000000000042`) so tes
 ### 4.3 `LogCollector`
 
 ```csharp
-public sealed class LogCollector : ILoggerProvider
+public sealed class LogCollector : ILoggerProvider, INodeLog
 {
+    public static event Action<INodeLog>? Created;               // for §5.5
+    public IReadOnlyList<string> LastLines(int count);           // Information and above
     public IReadOnlyList<CapturedLog> Entries { get; }
     public IEnumerable<CapturedLog> WithEventId(int id);
     public void Clear();
@@ -250,6 +252,14 @@ If Docker is not available locally, container tests are **skipped with an explic
 `WATCHPOINT_REQUIRE_CONTAINERS=1`, which turns the skip into a failure. Tests simulate both cases with
 `ContainerFixtureOptions { DockerProbe, RequireContainers }` (TST-I-007).
 
+### 5.5 Logs of the nodes of a failed test
+
+A test of `Watchpoint.IntegrationTests` or `Watchpoint.ContractTests` that fails shows the last 150 lines of each of its nodes in its
+output, which the runner prints in the log of the job: nobody has to download a report. `NodeLogs` (`Watchpoint.Testing.Containers`) knows
+them: every `LogCollector`, `HostProcess` and `RemoteHostProcess` that the test or a fixture of its class made. Another kind of node
+implements `INodeLog` and calls `NodeLogs.Add`. Not shown: a node of a fixture that fails itself, and a failure while the test class is
+disposed. For the scenarios `tests/e2e/harness/failure-reporter.ts` does the same, and says which step of the harness took how long.
+
 ## 6. Architecture tests (`Watchpoint.ArchitectureTests`)
 
 Rules, each a test. Type rules (ARCH-4, ARCH-8) use NetArchTest; reference rules read assembly metadata
@@ -323,8 +333,9 @@ CI runs `Watchpoint.IntegrationTests` and `Watchpoint.ContractTests` (together) 
 - The unit of a shard is a **test class** (E2E: a scenario file; the UI contract tests count as one file). Classes go, longest first, to the shard with
   the least measured time. A shard may hold classes of both .NET assemblies; the second one costs it the start of its containers.
   Every shard computes the same plan from the list of tests and the times that the build job wrote.
-- **The times keep themselves up to date** (T0.36). Every green full run of `main`, at the latest the nightly one, blends its times half
-  and half into those before and keeps them in the Actions cache (`test-timings-*`); the build job of each run takes the newest. So a new class
+- **The times keep themselves up to date** (T0.36). Every full run of `main`, at the latest the nightly one, blends its times half
+  and half into those before and keeps them in the Actions cache (`test-timings-*`); the build job of each run takes the newest. A red run
+  does it too, but a class with a failed test or without a report keeps its time. So a new class
   or one that got slower changes the plan the next day, without a pull request. `tools/ci/test-timings.json` is used when that cache is
   missing or cannot be read, and for a class that `main` has not measured yet (a pull request that adds a long class writes its time there).
 - Classes that only prove something when they run **at the same time** (`TOGETHER` in `shards.py`: the eight of TST-I-010) stay in one shard.

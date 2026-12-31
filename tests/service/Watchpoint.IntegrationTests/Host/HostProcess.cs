@@ -3,12 +3,13 @@ using System.Globalization;
 using System.Text.Json.Nodes;
 using Npgsql;
 using Watchpoint.Testing.Containers;
+using Watchpoint.Testing.Logging;
 using Watchpoint.Testing.Net;
 
 namespace Watchpoint.IntegrationTests.Host;
 
 /// <summary>A <c>Watchpoint.Host</c> process started with its own settings file, data folder and free ports.</summary>
-internal sealed class HostProcess : IAsyncDisposable
+internal sealed class HostProcess : IAsyncDisposable, INodeLog
 {
     private readonly Process _process;
     private readonly string _tempDir;
@@ -23,7 +24,10 @@ internal sealed class HostProcess : IAsyncDisposable
         _keepData = keepData;
         MainPort = mainPort;
         ManagementPort = managementPort;
+        NodeLogs.Add(this);
     }
+
+    public string LogName { get; private init; } = "";
 
     public int MainPort { get; }
 
@@ -39,6 +43,8 @@ internal sealed class HostProcess : IAsyncDisposable
 
     /// <summary>Gets the last lines (at most 200) the host wrote to its standard output and error, for diagnostics.</summary>
     public string Output => _output.ToString();
+
+    public IReadOnlyList<string> LastLines(int count) => _output.Tail(count);
 
     public int ExitCode => _process.ExitCode;
 
@@ -210,7 +216,7 @@ internal sealed class HostProcess : IAsyncDisposable
         process.Start();
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
-        return new HostProcess(process, tempDir, keepData, mainPort, managementPort) { _output = output };
+        return new HostProcess(process, tempDir, keepData, mainPort, managementPort) { _output = output, LogName = Path.GetFileName(tempDir) };
     }
 
     /// <summary>Kills the host process only (not its children), as a crash or <c>kill -9</c> would.</summary>
@@ -304,6 +310,14 @@ internal sealed class HostProcess : IAsyncDisposable
                     _last.Dequeue();
                     _leftOut++;
                 }
+            }
+        }
+
+        public IReadOnlyList<string> Tail(int count)
+        {
+            lock (_gate)
+            {
+                return [.. _first.Concat(_last).TakeLast(count)];
             }
         }
 
