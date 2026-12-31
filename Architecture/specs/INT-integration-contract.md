@@ -443,7 +443,11 @@ Behaviour guaranteed by the base class:
   after such a loss (it undoes only its own report: the first connect leaves server health to the
   connector, whose own reports may refine it). The root server's native id is
   `protected virtual string RootServerNativeId` (default `root`; the simulator overrides it with
-  `sim-root`, T1.25).
+  `sim-root`, T1.25). It has to be a server of the inventory: health of another one goes nowhere (INT-C-044). **Empty** means that
+  the base class reports no server health: no server stands for the whole connection (SNMP: each agent is one), or the connector
+  reports it itself (MQTT: the broker can say more of it, C-MQTT §6.3) (#934).
+- A trouble that comes with every poll or message is **warned of once** when it begins, and not again until it was over; the repeats go to Debug.
+  Where its end cannot be seen: once a minute (#934).
 - `StopAsync` cancels the loop, calls `DisconnectAsync`, awaits completion within the token.
 - A sign of life never follows the loss of the connection, and never hides that it is degraded.
 

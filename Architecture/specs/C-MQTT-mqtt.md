@@ -159,7 +159,7 @@ optional request/response (`responseTopic` + correlation data) — `"awaitRespon
 
 - MQTTnet `ApplicationMessageReceivedAsync` → match rule(s) (topic patterns compiled into a
   trie by level for O(levels) matching with 2,000 rules) → decode → report. Decoding errors →
-  counted per rule, `lastError` diagnostic, debug log rate-limited.
+  counted per rule, `lastError` diagnostic, warning 5306 once a minute for each rule.
 - Rate limit: above `maxMessagesPerSecond`, messages coalesced per topic in a 1 s window
   (latest wins) for property rules and reported when the window ends, with or without a new message; the limit never
   discards an event (beyond 3× the limit the connection is degraded with reason `flooding`). QoS 1/2 messages are bounded by
@@ -193,6 +193,8 @@ optional request/response (`responseTopic` + correlation data) — `"awaitRespon
 - A quiet broker (#918): once a minute the connector says that it lives (`ReportAlive`, INT §9). The proof is the keep-alive, which ends the link when the broker does
   not answer; with `keepAlive` 0 the connector pings, and waits up to 10 s; after 3 pings in a row without an answer, and no
   message meanwhile, the link counts as lost (`connection.timeout`) and is made anew (#928). It says nothing while one message has been in process since the last look: then it hangs.
+- The connector reports the server `broker` itself: `Online` once the link is there and **before** it subscribes, `Unknown` (`connectionLost`) when
+  the link is lost. So what `availability` says, which the broker sends with the subscription, comes after it and stays (#934).
 - `availability` topic maps to server health; when offline, all devices `unknown` with reason
   `gatewayOffline`.
 - `staleAfter` / `deviceOfflineAfter` timers evaluated every 5 s.
@@ -230,14 +232,16 @@ the connector is audited, and `publish` (`writesToDevice`) needs a confirmation.
 |---|---|---|
 | 5300 | Information | Connected to MQTT broker {Host}:{Port} (MQTT {Version}, session present {SessionPresent}) |
 | 5301 | Warning | MQTT disconnected: {Reason} |
-| 5310 | Debug | Rule {RuleId} decode error on {Topic}: {Error} |
+| 5304 | Warning | Rate limit exceeded on topic {Topic}; property values are coalesced (once a minute) |
+| 5305 | Warning | Message rate far above the limit (topic {Topic}); events are still processed (once a minute) |
+| 5306 | Warning | Failed to decode payload on topic {Topic}: {Error} (once a minute for each rule) |
+| 5308 | Warning | Device {NativeId} exceeded max devices limit; discarded (once a minute) |
 | 5311 | Warning | Too many messages of devices not imported yet: acknowledged {Topic} before it is stored |
 | 5312 | Warning | The broker keeps the session {Seconds} s only, not {Asked} s |
 | 5313 | Warning | Messages arrive faster than they are processed: the oldest QoS 0 messages are dropped |
 | 5314 | Warning | Message on {Topic} over the limit of {Limit} bytes dropped |
 | 5315 | Warning | A message could not be processed |
 | 5320 | Information | {Count} new devices discovered |
-| 5330 | Warning | Device limit {Max} reached; new devices ignored |
 | 5340 | Warning | Message rate {Rate}/s above limit; coalescing |
 
 **Protocol trace** (INT §10): CONNECT/CONNACK, SUBSCRIBE/SUBACK, PUBLISH both ways, publish results and DISCONNECT, with topic, size and up to 256 characters of payload. No user name, password or key; what a peer echoes of them is masked. The connector's own acknowledgements are not traced.

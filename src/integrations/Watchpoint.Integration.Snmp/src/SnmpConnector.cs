@@ -402,6 +402,9 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
 
     // ------------------------------------------------------------------ lifecycle
 
+    /// <summary>None: each agent is a server of its own, and its polls say how it is.</summary>
+    protected override string RootServerNativeId => string.Empty;
+
     /// <inheritdoc />
     protected override async ValueTask ConnectOnceAsync(CancellationToken ct)
     {
@@ -574,12 +577,25 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
             if (priority == CommandPriority.Background)
             {
                 var skipped = Interlocked.Increment(ref _skipped);
-                SnmpLog.PollSkipped(Logger, runtime.Agent.Id);
+                if (runtime.Skipped())
+                {
+                    SnmpLog.PollSkipped(Logger, runtime.Agent.Id);
+                }
+                else
+                {
+                    SnmpLog.PollSkippedAgain(Logger, runtime.Agent.Id);
+                }
+
                 Context.Metrics.SetGauge("polls_skipped", skipped);
                 return;
             }
 
             await running.WaitAsync(ct).ConfigureAwait(false);
+        }
+
+        if (priority == CommandPriority.Background)
+        {
+            runtime.OnTime();
         }
 
         var completed = false;

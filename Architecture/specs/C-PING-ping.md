@@ -224,7 +224,8 @@ and docs in en/fr/ar (key coverage test PING-U-020).
 | 5101 | Warning | ICMP not permitted on this host; falling back to ping utility / failing |
 | 5110 | Debug | Target {TargetId} {Kind} round: {Result} in {ElapsedMs} ms |
 | 5111 | Information | Target {TargetId} state {From} → {To} |
-| 5120 | Warning | Round for {TargetId} skipped (previous still running) |
+| 5120 | Warning | Round for {TargetId} skipped (previous still running). Once, until two rounds in a row were on time |
+| 5121 | Debug | Round for {TargetId} skipped again (previous still running) |
 
 Connector metrics: `checks` and `check_duration` both via `CountRequest("check.<kind>", success,
 duration)`, `targets_down` (gauge), `rounds_skipped` (gauge).

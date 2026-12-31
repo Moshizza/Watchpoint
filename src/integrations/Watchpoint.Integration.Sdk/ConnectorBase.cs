@@ -80,7 +80,8 @@ public abstract class ConnectorBase : IConnector
     /// <summary>
     /// Native id of the connection's root server, whose health the base class reports: <c>Unknown</c> (reason
     /// <c>connectionLost</c>) when the connection is lost, <c>Online</c> again once reconnected after such a loss
-    /// (INT §9). Default <c>root</c>.
+    /// (INT §9). It has to be a server of the inventory. Default <c>root</c>. Empty: the connection has no server that stands for the
+    /// whole of it, or the connector reports it itself; the base class then reports no server health.
     /// </summary>
     protected virtual string RootServerNativeId => "root";
 
@@ -287,8 +288,11 @@ public abstract class ConnectorBase : IConnector
                 // Disconnected transition
                 try
                 {
-                    Context.Sink.ReportServerHealth(RootServerNativeId, Connectivity.Unknown, reason: "connectionLost");
-                    _rootReportedLost = true;
+                    if (RootServerNativeId is { Length: > 0 } root)
+                    {
+                        Context.Sink.ReportServerHealth(root, Connectivity.Unknown, reason: "connectionLost");
+                        _rootReportedLost = true;
+                    }
                 }
                 catch
                 {

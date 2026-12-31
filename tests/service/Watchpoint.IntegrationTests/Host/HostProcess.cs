@@ -157,8 +157,8 @@ internal sealed class HostProcess : IAsyncDisposable, INodeLog
 
         var configPath = Path.Combine(tempDir, "watchpoint.json");
 
-        // A restart on an existing data directory (RestartHostAsync): the previous boot's Program.EnsureNodeId /
-        // EnsureSiteId generated and persisted Node:Id and Site:Id into this same file (they're meant to be stable
+        // A restart on an existing data directory (RestartHostAsync): the previous boot's Program.EnsureIds
+        // generated and persisted Node:Id and Site:Id into this same file (they're meant to be stable
         // across restarts, HST §4, IDN §6.2). The config built above never carries those ids (sections never sets
         // them), so without this, each restart would regenerate a fresh Site:Id that no longer matches the one
         // already stored in the registry database the restart reuses, and the registry-site health check would

@@ -124,7 +124,8 @@ public sealed class HostUnitTests
 
             // First start: no Node:Id -> generated v7 and written back, other keys kept.
             var first = Bind(watchpointJsonPath);
-            var generated = Program.EnsureNodeId(first, watchpointJsonPath, logger);
+            Program.EnsureIds(first, watchpointJsonPath, logger).ShouldBeTrue();
+            var generated = first.Node.Id;
             NodeSettings.IsValidV7(generated).ShouldBeTrue();
             var written = JsonNode.Parse(File.ReadAllText(watchpointJsonPath))!;
             written["Node"]!["Id"]!.GetValue<string>().ShouldBe(generated.ToString());
@@ -135,9 +136,10 @@ public sealed class HostUnitTests
             File.SetLastWriteTimeUtc(watchpointJsonPath, writtenAt.AddMinutes(-5));
             var second = Bind(watchpointJsonPath);
             second.Node.Id.ShouldBe(generated);
-            Program.EnsureNodeId(second, watchpointJsonPath, logger).ShouldBe(generated);
+            Program.EnsureIds(second, watchpointJsonPath, logger).ShouldBeTrue();
+            second.Node.Id.ShouldBe(generated);
             File.GetLastWriteTimeUtc(watchpointJsonPath).ShouldBe(writtenAt.AddMinutes(-5));
-            logs.WithEventId(HostingLog.NodeIdPersistFailed.Id).ShouldBeEmpty();
+            logs.WithEventId(HostingLog.IdsNotSaved.Id).ShouldBeEmpty();
         }
         finally
         {
@@ -152,6 +154,48 @@ public sealed class HostUnitTests
             var settings = new NodeSettings();
             new ConfigurationBuilder().AddJsonFile(path).Build().Bind(settings);
             return settings;
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false, "Node:Id and Site:Id is set", new[] { "Node", "Site" })]
+    [InlineData(true, false, "Site:Id is set", new[] { "Site" })]
+    [InlineData(false, true, "Node:Id is set", new[] { "Node" })]
+    [InlineData(true, true, null, new string[0])]
+    public void HST_U_084_Only_an_id_that_is_missing_and_cannot_be_saved_is_named(bool hasNode, bool hasSite, string? named, string[] missing)
+    {
+        // A file where a folder should be: nobody can write there, on every system and with every account.
+        var file = Path.GetTempFileName();
+        var path = Path.Combine(file, "watchpoint.json");
+        using var logs = new LogCollector();
+        var settings = new NodeSettings();
+        settings.Node.Id = hasNode ? Guid.CreateVersion7() : Guid.Empty;
+        settings.Site.Id = hasSite ? Guid.CreateVersion7() : Guid.Empty;
+        try
+        {
+            Program.EnsureIds(settings, path, logs.CreateLogger("Watchpoint.Host")).ShouldBe(named is null);
+
+            if (named is null)
+            {
+                logs.Entries.ShouldBeEmpty();
+                return;
+            }
+
+            var entry = logs.Entries.ShouldHaveSingleItem();
+            entry.EventId.ShouldBe(HostingLog.IdsNotSaved.Id);
+            entry.Level.ShouldBe(LogLevel.Critical);
+            entry.RenderedMessage.ShouldStartWith("Not started: no " + named);
+            entry.RenderedMessage.ShouldContain(path);
+            entry.RenderedMessage.Contains("takes the Site:Id of that site", StringComparison.Ordinal).ShouldBe(missing.Contains("Site"));
+            foreach (var (section, id) in new[] { ("Node", settings.Node.Id), ("Site", settings.Site.Id) })
+            {
+                var value = $"{section}:Id = {id} (WATCHPOINT__{section}__Id={id})";
+                entry.RenderedMessage.Contains(value, StringComparison.Ordinal).ShouldBe(missing.Contains(section));
+            }
+        }
+        finally
+        {
+            File.Delete(file);
         }
     }
 
@@ -170,8 +214,8 @@ public sealed class HostUnitTests
 
             // First start: no Site:Id -> generated v7 and written back next to Node:Id, other keys kept.
             var first = Bind(watchpointJsonPath);
-            var nodeId = Program.EnsureNodeId(first, watchpointJsonPath, logger);
-            var siteId = Program.EnsureSiteId(first, watchpointJsonPath, logger);
+            Program.EnsureIds(first, watchpointJsonPath, logger).ShouldBeTrue();
+            var (nodeId, siteId) = (first.Node.Id, first.Site.Id);
             NodeSettings.IsValidV7(siteId).ShouldBeTrue();
             siteId.ShouldNotBe(nodeId);
             var written = JsonNode.Parse(File.ReadAllText(watchpointJsonPath))!;
@@ -182,8 +226,9 @@ public sealed class HostUnitTests
             // Second start: the persisted id is read and kept (the token issuer must not change over a restart).
             var second = Bind(watchpointJsonPath);
             second.Site.Id.ShouldBe(siteId);
-            Program.EnsureSiteId(second, watchpointJsonPath, logger).ShouldBe(siteId);
-            logs.WithEventId(HostingLog.NodeIdPersistFailed.Id).ShouldBeEmpty();
+            Program.EnsureIds(second, watchpointJsonPath, logger).ShouldBeTrue();
+            second.Site.Id.ShouldBe(siteId);
+            logs.WithEventId(HostingLog.IdsNotSaved.Id).ShouldBeEmpty();
 
             // Validation: a set id must be a v7 UUID.
             var invalid = new NodeSettings();

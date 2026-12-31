@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Configuration.Json;
 using Microsoft.Extensions.FileProviders;
@@ -106,6 +107,25 @@ public sealed class ConfigFileWatchTests : IDisposable
     }
 
     [Fact]
+    public async Task HST_U_083_A_node_whose_ids_cannot_be_saved_does_not_start()
+    {
+        // A comment is read as settings, but the node does not write such a file: the comment would be lost.
+        var path = Path.Combine(_root, "watchpoint.json");
+        var old = $$"""
+            {
+              // by hand
+              "Paths": { "Data": {{JsonSerializer.Serialize(Path.Combine(_root, "data"))}}, "Logs": {{JsonSerializer.Serialize(Path.Combine(_root, "logs"))}} }
+            }
+            """;
+        await File.WriteAllTextAsync(path, old, TestContext.Current.CancellationToken);
+
+        (await Program.Main(["--config=" + path, "--allow-elevated"]).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).ShouldBe(Program.ExitCodeConfig);
+
+        (await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken)).ShouldBe(old);
+        Directory.GetFileSystemEntries(_root).ShouldHaveSingleItem("nothing was made");
+    }
+
+    [Fact]
     public void HST_U_056_The_ids_are_written_to_watchpoint_json_in_one_step()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows does not replace a file that a reader keeps open.");
@@ -123,11 +143,11 @@ public sealed class ConfigFileWatchTests : IDisposable
         using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
 
         var settings = new NodeSettings();
-        var node = Program.EnsureNodeId(settings, path, logs.CreateLogger("Watchpoint.Host"));
+        Program.EnsureIds(settings, path, logs.CreateLogger("Watchpoint.Host")).ShouldBeTrue();
 
         // Who opened the file before still reads all of the old one.
         reader.ReadToEnd().ShouldBe(Json("first"));
-        File.ReadAllText(target).ShouldContain(node.ToString());
+        File.ReadAllText(target).ShouldContain(settings.Node.Id.ToString());
         File.ResolveLinkTarget(path, returnFinalTarget: true)!.FullName.ShouldBe(target);
         if (!OperatingSystem.IsWindows())
         {
@@ -145,9 +165,10 @@ public sealed class ConfigFileWatchTests : IDisposable
         var path = Path.Combine(_root, "new", "watchpoint.json");
         using var logs = new LogCollector();
 
-        var node = Program.EnsureNodeId(new NodeSettings(), path, logs.CreateLogger("Watchpoint.Host"));
+        var settings = new NodeSettings();
+        Program.EnsureIds(settings, path, logs.CreateLogger("Watchpoint.Host")).ShouldBeTrue();
 
-        File.ReadAllText(path).ShouldContain(node.ToString());
+        File.ReadAllText(path).ShouldContain(settings.Node.Id.ToString());
         if (!OperatingSystem.IsWindows())
         {
             File.GetUnixFileMode(path).ShouldBe(UnixFileMode.UserRead | UnixFileMode.UserWrite);
