@@ -11,6 +11,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\integrations\Watchpoint.Integration.Modbus\Watchpoint.Integration.Modbus.csproj" />
     <ProjectReference Include="..\..\..\src\integrations\Watchpoint.Integration.Testing\Watchpoint.Integration.Testing.csproj" />
+    <ProjectReference Include="../../service/Watchpoint.Testing/Watchpoint.Testing.csproj" />
     <ProjectReference Include="..\..\..\tools\wptypes\Watchpoint.Wptypes.csproj" />
   </ItemGroup>
 

@@ -346,6 +346,9 @@ public sealed partial class PingConnector : ConnectorBase, IStateRefresh, IComma
             {
                 var result = await RunCheckAsync(runtime.Target, CommandPriority.Background, ct).ConfigureAwait(false);
                 Process(runtime, result);
+
+                // Whatever it found, the connector works; the next check of a target can be an hour away.
+                ReportAlive(runtime.Target.Interval);
             }
             finally
             {

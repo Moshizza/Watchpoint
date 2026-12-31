@@ -168,13 +168,14 @@ public sealed class MqttDeliveryTests
             return context.Health.History.Count(h => h.Status == status) >= times;
         }, because: $"{status} {times}", ct: Ct);
 
-    private static async Task<(MqttConnector Connector, TestConnectorContext Context)> ConnectorAsync(int port)
+    private static async Task<(MqttConnector Connector, TestConnectorContext Context)> ConnectorAsync(int port, string keepAlive = "PT30S")
     {
         var settings = JsonSerializer.SerializeToElement(new
         {
             host = "127.0.0.1",
             port,
             allowPlain = true,
+            keepAlive,
             tls = new { enabled = false },
             mappings = new object[]
             {
@@ -185,5 +186,115 @@ public sealed class MqttDeliveryTests
         var connector = new MqttConnector();
         (await connector.InitializeAsync(context, Ct)).IsSuccess.ShouldBeTrue();
         return (connector, context);
+    }
+
+    [Theory]
+    [InlineData("PT30S")]
+    [InlineData("PT0S")]   // no keep-alive: the connector asks itself
+    public async Task MQTT_U_043_A_quiet_broker_leaves_no_silence(string keepAlive)
+    {
+        var port = TestPorts.Free();
+        using var server = Server(port);
+        await server.StartAsync();
+        var (connector, context) = await ConnectorAsync(port, keepAlive);
+        using (context)
+        await using (connector)
+        {
+            await connector.StartAsync(Ct);
+            await ReportedAsync(context, ConnectionStatus.Connected, 1);
+            await QuietAsync(context, () => Connected(context) >= 5);
+            context.Health.History.Count(h => h.Status == ConnectionStatus.Connecting).ShouldBe(1, "always the same link");
+        }
+
+        await server.StopAsync();
+    }
+
+    [Fact]
+    public async Task MQTT_U_044_A_broker_that_answers_nothing_any_more_is_silent()
+    {
+        var port = TestPorts.Free();
+        using var server = Server(port);
+        var pings = 0;
+        var never = new TaskCompletionSource();
+        server.InterceptingInboundPacketAsync += e =>
+        {
+            if (e.Packet is not MQTTnet.Packets.MqttPingReqPacket)
+            {
+                return Task.CompletedTask;
+            }
+
+            Interlocked.Increment(ref pings);
+            return never.Task;
+        };
+        await server.StartAsync();
+        var (connector, context) = await ConnectorAsync(port, "PT0S");
+        using (context)
+        await using (connector)
+        {
+            try
+            {
+                await connector.StartAsync(Ct);
+                await ReportedAsync(context, ConnectionStatus.Connected, 1);
+                await QuietAsync(context, () => Volatile.Read(ref pings) > 0);
+                await QuietAsync(context, minutes: 40);
+                Connected(context).ShouldBe(1);
+            }
+            finally
+            {
+                never.SetResult();
+            }
+        }
+
+        await server.StopAsync();
+    }
+
+    [Fact]
+    public async Task MQTT_U_045_A_connector_that_hangs_in_a_message_is_silent()
+    {
+        var port = TestPorts.Free();
+        using var server = Server(port);
+        await server.StartAsync();
+        var (connector, context) = await ConnectorAsync(port);
+        using (context)
+        await using (connector)
+        {
+            await connector.StartAsync(Ct);
+            await ReportedAsync(context, ConnectionStatus.Connected, 1);
+            context.Sink.FlushDelay = TimeSpan.FromDays(1);
+            await PublishAsync(server, "sensors/s1/events", MqttQualityOfServiceLevel.AtMostOnce);
+            await Eventually.UntilAsync(() => context.Sink.Events.Count == 1, because: "it is processed", ct: Ct);
+
+            // The first look cannot know yet that it hangs.
+            await QuietAsync(context, minutes: 3);
+            var before = Connected(context);
+            before.ShouldBeLessThanOrEqualTo(2);
+            await QuietAsync(context, minutes: 40);
+            var after = Connected(context);
+
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+            stop.CancelAfter(TimeSpan.FromSeconds(1));
+            await connector.StopAsync(stop.Token);
+            after.ShouldBe(before);
+        }
+
+        await server.StopAsync();
+    }
+
+    private static int Connected(TestConnectorContext context) => context.Health.History.Count(h => h.Status == ConnectionStatus.Connected);
+
+    private static Task QuietAsync(TestConnectorContext context, Func<bool> condition) =>
+        Eventually.UntilAsync(() =>
+        {
+            context.FakeTime.Advance(TimeSpan.FromSeconds(30));
+            return condition();
+        }, because: "quiet", ct: Ct);
+
+    private static async Task QuietAsync(TestConnectorContext context, int minutes)
+    {
+        for (var i = 0; i < minutes * 2; i++)
+        {
+            context.FakeTime.Advance(TimeSpan.FromSeconds(30));
+            await Task.Delay(TimeSpan.FromMilliseconds(5), TimeProvider.System, Ct);
+        }
     }
 }

@@ -21,6 +21,9 @@ public sealed class EmbeddedTransport : IAsyncDisposable
     /// <summary>Gets or sets where the protocol trace goes.</summary>
     internal SimTrace? Trace { get; set; }
 
+    /// <summary>Gets or sets what is told after each tick of the site: it runs, though nothing may happen in it.</summary>
+    internal Action? Alive { get; set; }
+
     public SimulatedSite Site => _site;
 
     public EmbeddedTransport(IConnectorContext context, SimulatorSettings settings, SimulatedSite? existingSite = null)
@@ -44,6 +47,7 @@ public sealed class EmbeddedTransport : IAsyncDisposable
             {
                 var now = _context.Time.GetUtcNow();
                 _site.Tick(TimeSpan.FromMilliseconds(250), now);
+                Alive?.Invoke();
                 return ValueTask.CompletedTask;
             },
             options);

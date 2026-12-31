@@ -501,8 +501,9 @@ connector never delays the others:
 
 `ConnectionStatus.Flooding` and `Silent` (#918) are found when the status is read, like the counters, on the node that runs the connection; the status of a change of state
 (`StatusChanged`) does not have them. `Flooding` is the last signal of the ingest and does not depend on the reason, which the next state replaces. `Silent` ends with the
-next report, not only at the next check. A report on a device or server that nobody imported counts as a sign of life, its later replay or end does not. A connector that
-only reports when something happens, on a system where nothing happens for that long, is silent too: its type needs a longer `silenceTimeout`, or regular health reports.
+next report, not only at the next check. A report on a device or server that nobody imported counts as a sign of life, its later replay or end does not. A connector on
+a system where nothing happens reports its health regularly while it has a proof that all is well (`ReportAlive`, INT §9): a repeated equal health report only sets the
+time of the last sign of life, without a change of state, a record or an entry in the timeline. All packages of the product do so.
 
 ### 7.4 Inventory coordination
 

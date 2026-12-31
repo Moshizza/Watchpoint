@@ -2,6 +2,7 @@ using System.Text.Json;
 using Shouldly;
 using Watchpoint.Integration.Testing.Fakes;
 using Watchpoint.Kernel.Testing;
+using Watchpoint.Testing.Async;
 using Watchpoint.Wptypes;
 using Xunit;
 
@@ -107,5 +108,61 @@ public sealed class ModbusConnectorUnitTests
             dir = Path.GetDirectoryName(dir);
         }
         return dir ?? throw new InvalidOperationException("Could not find repository root.");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MODB_U_033_Units_that_answer_leave_no_silence_units_that_do_not_do(bool answers)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var template = Path.Combine(Path.GetTempPath(), $"modbus-test-{Guid.NewGuid():N}.json");
+        await File.WriteAllTextAsync(template, """
+            { "id": "tpl-test", "name": { "en": "Test" }, "devices": [ { "key": "door-1", "type": "ac.door", "points": [ { "property": "state", "table": "coil", "address": 0, "dataType": "bit" } ] } ] }
+            """, ct);
+        try
+        {
+            await using var server = new ModbusTestServer { InjectedDelay = answers ? TimeSpan.Zero : TimeSpan.FromDays(1) };
+            var settings = JsonSerializer.SerializeToElement(new
+            {
+                host = "127.0.0.1",
+                port = server.Port,
+                units = new[] { new { unitId = 1, template = template.Replace("\\", "/", StringComparison.Ordinal) } },
+            });
+            var time = TestTime.CreateProvider();
+            using var context = new TestConnectorContext(settings, time, new Dictionary<string, string>());
+            await using var connector = new ModbusConnector();
+            (await connector.InitializeAsync(context, ct)).IsSuccess.ShouldBeTrue();
+            await connector.StartAsync(ct);
+            int Connected() => context.Health.History.Count(r => r.Status == Watchpoint.Integration.Abstractions.Context.ConnectionStatus.Connected);
+            await Eventually.UntilAsync(() => Connected() == 1, because: "connected", ct: ct);
+
+            if (answers)
+            {
+                await Eventually.UntilAsync(() =>
+                {
+                    time.Advance(TimeSpan.FromSeconds(30));
+                    return Connected() >= 5;
+                }, because: "signs of life", ct: ct);
+                return;
+            }
+
+            await Eventually.UntilAsync(() =>
+            {
+                time.Advance(TimeSpan.FromSeconds(30));
+                return server.RequestCount >= 1;
+            }, because: "asked", ct: ct);
+            for (var i = 0; i < 80; i++)
+            {
+                time.Advance(TimeSpan.FromSeconds(30));
+                await Task.Delay(TimeSpan.FromMilliseconds(5), TimeProvider.System, ct);
+            }
+
+            Connected().ShouldBe(1, "nobody answered");
+        }
+        finally
+        {
+            File.Delete(template);
+        }
     }
 }

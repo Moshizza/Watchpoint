@@ -24,6 +24,9 @@ namespace Watchpoint.Integration.Mqtt;
 [Connector("mqtt.broker")]
 public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDiagnostics
 {
+    /// <summary>How long the broker has to answer a ping.</summary>
+    private static readonly TimeSpan _answerTime = TimeSpan.FromSeconds(10);
+
     private MqttSettings _settings = null!;
     private readonly List<MappingRule> _rules = new();
     private readonly TopicTrie<MappingRule> _trie = new();
@@ -265,9 +268,18 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
 
         try
         {
+            var looked = Context.Time.GetTimestamp();
             while (!ct.IsCancellationRequested && _session!.Client.IsConnected)
             {
                 await Task.Delay(TimeSpan.FromMilliseconds(500), Context.Time, ct).ConfigureAwait(false);
+                if (Context.Time.GetElapsedTime(looked) >= AliveInterval)
+                {
+                    looked = Context.Time.GetTimestamp();
+                    if (_incoming.MovesOn() && await BrokerIsThereAsync(_session.Client, ct).ConfigureAwait(false))
+                    {
+                        ReportAlive();
+                    }
+                }
             }
         }
         catch (OperationCanceledException)
@@ -322,6 +334,30 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
     /// </summary>
     private static bool LinkIsGone(Exception ex) =>
         ex is MQTTnet.Exceptions.MqttCommunicationException or MQTTnet.Exceptions.MqttProtocolViolationException;
+
+    /// <summary>
+    /// Whether the broker still answers, though no message comes. The keep-alive asks it, and ends the link when no answer comes; where
+    /// it is switched off, this asks.
+    /// </summary>
+    private async Task<bool> BrokerIsThereAsync(IMqttClient client, CancellationToken ct)
+    {
+        if (_settings.KeepAlive > TimeSpan.Zero)
+        {
+            return client.IsConnected;
+        }
+
+        using var patience = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        patience.CancelAfter(_answerTime);
+        try
+        {
+            await client.PingAsync(patience.Token).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested && (ex is OperationCanceledException || LinkIsGone(ex)))
+        {
+            return false;
+        }
+    }
 
     /// <summary>
     /// Waits a moment until the broker has read the acknowledgements: it reads a link in order, so its answer to a ping comes after
@@ -618,7 +654,7 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
         if (_burstCount > _settings.MaxMessagesPerSecond * 3)
         {
             MqttLog.MqttFlooding(Logger, topic);
-            Context.Health.Report(ConnectionStatus.Degraded, ConnectorMessage.Of("mqtt.flood_detected", ("topic", topic)));
+            ReportDegraded(ConnectorMessage.Of("mqtt.flood_detected", ("topic", topic)));
             return false;
         }
 

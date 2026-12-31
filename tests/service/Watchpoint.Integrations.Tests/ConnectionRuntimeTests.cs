@@ -525,6 +525,31 @@ public sealed class ConnectionRuntimeTests
     }
 
     [Fact]
+    public async Task IRT_U_192_A_connector_that_says_again_that_it_is_connected_is_not_silent_and_nothing_is_recorded()
+    {
+        await using var h = new ConnectionHarness();
+        h.Host.Limits = new ConnectorLimitsDoc(SilenceTimeout: TimeSpan.FromMinutes(2));
+        var id = await h.StartedAsync();
+        await Eventually.UntilAsync(() => h.Registry.ReconciledSnapshot().Count == 1, because: "connected", ct: Ct);
+        var health = h.Host.Created.Single().Context.Health;
+        var transitions = h.Transitions(id).Count;
+        var records = h.EventLog.Appended.Count;
+
+        for (var minute = 0; minute < 10; minute++)
+        {
+            await h.AdvanceAsync(TimeSpan.FromMinutes(1));
+            health.Report(Watchpoint.Integration.Abstractions.Context.ConnectionStatus.Connected);
+            await Eventually.UntilAsync(() => !h.Manager.GetStatus(id).Silent, because: "a sign of life", ct: Ct);
+        }
+
+        h.Transitions(id).Count.ShouldBe(transitions);
+        h.EventLog.Appended.Count.ShouldBe(records);
+
+        await h.AdvanceAsync(TimeSpan.FromMinutes(2));
+        h.Manager.GetStatus(id).Silent.ShouldBeTrue("the connector hangs");
+    }
+
+    [Fact]
     public async Task IRT_U_187_The_status_says_that_a_connection_floods_whatever_its_reason_is()
     {
         await using var h = new ConnectionHarness();

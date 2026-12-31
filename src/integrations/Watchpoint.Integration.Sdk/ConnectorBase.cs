@@ -21,6 +21,7 @@ public abstract class ConnectorBase : IConnector
     private volatile bool _connected;
     private readonly Lock _aliveLock = new();
     private bool _degraded;
+    private bool _lost;
     private long _aliveReported;
     private long _aliveSince;
     private TimeSpan _aliveFor;
@@ -119,13 +120,14 @@ public abstract class ConnectorBase : IConnector
 
     /// <summary>
     /// Reports that the connection works only partly. It stays so until it connects anew: <see cref="ReportAlive"/> says nothing meanwhile.
+    /// Nothing is said once the connection is lost.
     /// </summary>
     /// <param name="reason">Why, for administrators.</param>
     protected void ReportDegraded(ConnectorMessage reason)
     {
         lock (_aliveLock)
         {
-            if (_connected)
+            if (!_lost)
             {
                 _degraded = true;
                 Context.Health.Report(ConnectionStatus.Degraded, reason);
@@ -159,7 +161,7 @@ public abstract class ConnectorBase : IConnector
         lock (_aliveLock)
         {
             _connected = true;
-            _degraded = false;
+            _degraded = _lost = false;
             _aliveReported = _aliveSince = Context.Time.GetTimestamp();
             _aliveFor = TimeSpan.Zero;
         }
@@ -171,6 +173,7 @@ public abstract class ConnectorBase : IConnector
         lock (_aliveLock)
         {
             _connected = false;
+            _lost = true;
             _aliveTimer?.Dispose();
             _aliveTimer = null;
         }

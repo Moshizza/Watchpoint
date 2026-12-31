@@ -182,6 +182,8 @@ change. Unsupported points (exception 01/02) are removed from plans and retried 
   every 10 min as keep-alive refresh with the same value to update `lastContact`); quality Good;
   on read failure of a block: its points' quality `Uncertain` for 1 failure, `Bad` after 3
   (values kept), device health from unit status.
+- Each answer of a unit, an exception too, is a proof that the gateway is there (`ReportAlive`, INT §9); where no unit has anything to read, the open link is. When no
+  unit answers there is none, and after 30 min the health warns of a silent connector.
 - Enum mapping failures (raw value not in map) → property quality Bad with `lastError`
   diagnostic, warning logged once per point per hour.
 
