@@ -98,28 +98,6 @@ export class FakeLiveHub {
   }
 }
 
-export function mockProblem(
-  status: number,
-  code: string,
-  args?: Record<string, unknown>,
-  fieldErrors?: Record<string, string>,
-) {
-  const problem: {
-    status: number;
-    code: string;
-    messageKey: string;
-    args?: Record<string, unknown>;
-    fieldErrors?: Record<string, string>;
-  } = {
-    status,
-    code,
-    messageKey: `errors.${code}`,
-  };
-  if (args) problem.args = args;
-  if (fieldErrors) problem.fieldErrors = fieldErrors;
-  return problem;
-}
-
 export function expectNoUntranslatedText(container: HTMLElement): void {
   const text = container.textContent ?? '';
   const missingMatch = /⟦([^⟧]+)⟧/.exec(text);
