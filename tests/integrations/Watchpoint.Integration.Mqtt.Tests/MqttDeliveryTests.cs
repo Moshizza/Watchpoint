@@ -261,20 +261,24 @@ public sealed class MqttDeliveryTests
             await connector.StartAsync(Ct);
             await ReportedAsync(context, ConnectionStatus.Connected, 1);
             context.Sink.FlushDelay = TimeSpan.FromDays(1);
-            await PublishAsync(server, "sensors/s1/events", MqttQualityOfServiceLevel.AtMostOnce);
-            await Eventually.UntilAsync(() => context.Sink.Events.Count == 1, because: "it is processed", ct: Ct);
+            try
+            {
+                await PublishAsync(server, "sensors/s1/events", MqttQualityOfServiceLevel.AtMostOnce);
+                await Eventually.UntilAsync(() => context.Sink.Events.Count == 1, because: "it is processed", ct: Ct);
 
-            // The first look cannot know yet that it hangs.
-            await QuietAsync(context, minutes: 3);
-            var before = Connected(context);
-            before.ShouldBeLessThanOrEqualTo(2);
-            await QuietAsync(context, minutes: 40);
-            var after = Connected(context);
-
-            using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-            stop.CancelAfter(TimeSpan.FromSeconds(1));
-            await connector.StopAsync(stop.Token);
-            after.ShouldBe(before);
+                // The first look cannot know yet that it hangs.
+                await QuietAsync(context, minutes: 3);
+                var before = Connected(context);
+                before.ShouldBeLessThanOrEqualTo(2);
+                await QuietAsync(context, minutes: 40);
+                Connected(context).ShouldBe(before);
+            }
+            finally
+            {
+                // A stop without a limit would wait for the message.
+                using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+                await connector.StopAsync(stop.Token);
+            }
         }
 
         await server.StopAsync();
