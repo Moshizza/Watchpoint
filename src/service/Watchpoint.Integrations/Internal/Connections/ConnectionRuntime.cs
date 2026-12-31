@@ -106,6 +106,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     private bool _packageAvailable = true;
     private string? _waitsFor;
     private bool _owned = true;
+    private bool _shutdown;
     private bool _following;
     private KernelMessage? _stopReason;
     private ITimer? _restartTimer;
@@ -292,6 +293,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     public Task ActivateAsync() => Invoke(() =>
     {
         _activated = true;
+        Volatile.Write(ref _shutdown, false);
         Converge();
     });
 
@@ -490,14 +492,23 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         }
     }
 
-    /// <summary>Stops the connector for a node shutdown (the connection stays enabled).</summary>
+    /// <summary>
+    /// Stops the connector for a node shutdown (the connection stays enabled). The commands under way may end first, for <see cref="HandoverDrain"/> at most.
+    /// </summary>
     public async Task ShutdownAsync()
     {
         var stopped = await InvokeAsync(() =>
         {
             _activated = false;
+            Volatile.Write(ref _shutdown, true);
             _stopReason = KernelMessage.Of("irt.connection.shutdown");
             CancelRestartTimer();
+            if (_instance is not null)
+            {
+                _instance.DrainLimit = HandoverDrain;
+                _instance.Drain = true;
+            }
+
             Converge();
             return WhenStopped();
         }).ConfigureAwait(false);
@@ -1914,9 +1925,9 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         }
     }
 
-    /// <summary>The answer for a command the connector never had: when the connection moves to another node, that node sends it; otherwise the connection is down.</summary>
+    /// <summary>The answer for a command the connector never had: when the connection moves to another node, that node sends it, and when this node stops, the next one or the next start; otherwise the connection is down.</summary>
     private ConnectorCommandResult NotGiven() =>
-        ConnectorCommandResult.Failed(FailureCategory.ConnectionDown, ConnectorMessage.Of(Volatile.Read(ref _owned) ? "connectionDown" : CommandNotDone.NotGiven));
+        ConnectorCommandResult.Failed(FailureCategory.ConnectionDown, ConnectorMessage.Of(Volatile.Read(ref _owned) && !Volatile.Read(ref _shutdown) ? "connectionDown" : CommandNotDone.NotGiven));
 
     private static bool TryResolveAll(Instance instance, IReadOnlyList<ConnectorCommand> commands, out List<ConnectorCommand> resolved)
     {

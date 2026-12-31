@@ -1,3 +1,4 @@
+using System.Text;
 using Microsoft.Extensions.Logging;
 using NATS.Client.Core;
 using NATS.Client.JetStream;
@@ -38,7 +39,8 @@ public sealed class FullDiskTests
             margin.Length.ShouldBe(DiskMb / 20 * 1024L * 1024);
 
             // Full: the margin is given back, and the log writes again although nobody made room.
-            var before = await node.FillAsync(Ct);
+            await node.FillAsync(Ct);
+            var before = await node.LastAsync(Ct);
             (await node.TryAsync("log.small", 10, Ct)).ShouldBeFalse("a server that is not restarted stays silent");
             await node.LookAsync(Ct);
             margin.Refresh();
@@ -47,7 +49,8 @@ public sealed class FullDiskTests
             (await node.LastAsync(Ct)).ShouldBe(before + 1, "nothing is gone, and the next record follows");
 
             // Full again, without a margin: it waits for room and does not restart the server in vain.
-            before = await node.FillAsync(Ct);
+            await node.FillAsync(Ct);
+            before = await node.LastAsync(Ct);
             await node.LookAsync(Ct);
             await node.LookAsync(Ct);
             node.Logs.WithEventId(1180).ShouldHaveSingleItem();
@@ -95,6 +98,7 @@ public sealed class FullDiskTests
             }
 
             nodes.AddRange(await Task.WhenAll(starts).WaitAsync(_limit, Ct));
+            nodes.ForEach(n => n.Site = nodes);
             await Eventually.UntilAsync(async () =>
             {
                 try
@@ -108,8 +112,14 @@ public sealed class FullDiskTests
                 }
             }, timeout: _limit, because: "the cluster has a leader", ct: Ct);
 
-            // Each copy fills its own disk: with two of three full nobody writes any more.
-            await nodes[0].FillAsync(Ct);
+            // Each copy fills its own disk: with two of three full nobody writes any more. The log has no leader now, and it can
+            // be that nobody answers a question about it (HST §7.5, #917): none is asked before it writes again.
+            // One disk can be full before the others, and then these two go on: written is until two servers say that they cannot.
+            await Eventually.UntilAsync(async () =>
+            {
+                await nodes[0].FillAsync(Ct);
+                return (await Task.WhenAll(nodes.Select(n => n.CannotWriteAsync(Ct)))).Count(cannot => cannot) >= 2;
+            }, timeout: _limit, because: "two disks are full", ct: Ct);
             var acknowledged = nodes[0].Acknowledged;
 
             var now = DateTimeOffset.UtcNow;
@@ -143,12 +153,12 @@ public sealed class FullDiskTests
                     await node.LookAsync(Ct);
                 }
 
-                var info = (await nodes[0].Js.GetStreamAsync("LOG", cancellationToken: Ct)).Info;
+                var info = await nodes[0].InfoAsync(Ct);
                 return nodes.All(n => n.Guard.Problem is null) && info.Cluster?.Replicas?.Count(r => r is { Current: true, Offline: false }) == 2;
             }, timeout: _limit, because: "every server has all records", ct: Ct);
 
             // Every record that was acknowledged is there. A last one without an answer may be too: one copy had it, not two.
-            var state = (await nodes[0].Js.GetStreamAsync("LOG", cancellationToken: Ct)).Info.State;
+            var state = (await nodes[0].InfoAsync(Ct)).State;
             (state.FirstSeq, (ulong)state.Messages).ShouldBe((1UL, state.LastSeq));
             state.LastSeq.ShouldBeGreaterThanOrEqualTo(nodes[0].Acknowledged, "nothing is gone");
         }
@@ -171,15 +181,18 @@ internal sealed class FullDiskNode : IAsyncDisposable
     private readonly ILoggerFactory _loggers;
     private readonly Supervisor _supervisor;
     private readonly NatsConnection _connection;
+    private readonly EventLogDisk _disk;
 
     private FullDiskNode(string data, NodeSettings settings, LogCollector logs)
     {
         Logs = logs;
+        Site = [this];
         _loggers = LoggerFactory.Create(b => b.SetMinimumLevel(LogLevel.Information).AddProvider(logs));
         var paths = new NodePaths(data, Path.Combine(data, "logs"), Path.Combine(data, "integrations"), Path.Combine(data, "bin"));
         Factory = new NatsProcessSpecFactory(settings, paths);
         _supervisor = new Supervisor(new SupervisorOptions { RunDirectory = Path.Combine(data, "run") }, _loggers);
-        Guard = new EventLogDiskGuard(new EventLogDisk(Factory, settings, _supervisor, Time), Time, _loggers.CreateLogger<EventLogDiskGuard>());
+        _disk = new EventLogDisk(Factory, settings, _supervisor, Time);
+        Guard = new EventLogDiskGuard(_disk, Time, _loggers.CreateLogger<EventLogDiskGuard>());
         var endpoint = Factory.Endpoint();
         _connection = new NatsConnection(NatsOpts.Default with
         {
@@ -202,6 +215,9 @@ internal sealed class FullDiskNode : IAsyncDisposable
 
     public NatsJSContext Js { get; }
 
+    /// <summary>Gets or sets all servers of the site.</summary>
+    public IReadOnlyList<FullDiskNode> Site { get; set; }
+
     /// <summary>Gets the number of the last record the log acknowledged.</summary>
     public ulong Acknowledged { get; private set; }
 
@@ -215,6 +231,9 @@ internal sealed class FullDiskNode : IAsyncDisposable
         await NatsClientCheck.WaitUntilUsableAsync(node.Factory.Endpoint(), TimeSpan.FromSeconds(30), TimeProvider.System, ct);
         return node;
     }
+
+    /// <summary>Whether the server says that it cannot write.</summary>
+    public async Task<bool> CannotWriteAsync(CancellationToken ct) => (await _disk.AskAsync(ct)).WriteError is not null;
 
     public Task LookAsync(CancellationToken ct) => Guard.LookAsync(ct);
 
@@ -235,17 +254,66 @@ internal sealed class FullDiskNode : IAsyncDisposable
     }
 
     /// <summary>Writes until the log takes nothing more.</summary>
-    /// <returns>The number of the last record.</returns>
-    public async Task<ulong> FillAsync(CancellationToken ct)
+    public async Task FillAsync(CancellationToken ct)
     {
         while (await TryAsync("log.fill", 900_000, ct))
         {
         }
-
-        return await LastAsync(ct);
     }
 
-    public async Task<ulong> LastAsync(CancellationToken ct) => (await Js.GetStreamAsync("LOG", cancellationToken: ct)).Info.State.LastSeq;
+    public async Task<ulong> LastAsync(CancellationToken ct) => (await InfoAsync(ct)).State.LastSeq;
+
+    /// <summary>What the log says of itself. Without an answer the test fails, and says what each server knew at that moment (#917).</summary>
+    public async Task<StreamInfo> InfoAsync(CancellationToken ct)
+    {
+        var asked = TimeProvider.System.GetTimestamp();
+        try
+        {
+            return (await Js.GetStreamAsync("LOG", cancellationToken: ct)).Info;
+        }
+        catch (NatsException ex)
+        {
+            var text = new StringBuilder($"No answer about the log after {TimeProvider.System.GetElapsedTime(asked).TotalSeconds:0.0} s: {ex.Message}");
+            foreach (var state in await Task.WhenAll(Site.Select(n => n.StateAsync(ct))))
+            {
+                text.AppendLine().Append(state);
+            }
+
+            throw new InvalidOperationException(text.ToString(), ex);
+        }
+    }
+
+    /// <summary>What this server says of itself through its own connection: whether it runs, its health, who leads, its last lines.</summary>
+    private async Task<string> StateAsync(CancellationToken ct)
+    {
+        var server = _supervisor.Processes.FirstOrDefault(p => p.Name == NatsProcessSpecFactory.ProcessName);
+        var text = new StringBuilder($"== {Factory.ServerName}: {server?.State}, {Factory.FreeBytes()} bytes free, the test's connection {_connection.ConnectionState} to {_connection.ServerInfo?.Name}");
+        var endpoint = Factory.SystemEndpoint();
+        await using var system = new NatsConnection(NatsOpts.Default with { Url = endpoint.Url, AuthOpts = NatsClientCheck.AuthOf(endpoint) });
+        foreach (var (what, options) in new[] { ("HEALTHZ", """{"details":true}"""), ("JSZ", """{"streams":true,"raft":true}""") })
+        {
+            string? said;
+            try
+            {
+                await system.ConnectAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3), TimeProvider.System, ct);
+                said = (await system.RequestAsync<string, string>(
+                    $"$SYS.REQ.SERVER.{system.ServerInfo?.Id}.{what}", options, replyOpts: new NatsSubOpts { Timeout = TimeSpan.FromSeconds(3) }, cancellationToken: ct)).Data;
+            }
+            catch (Exception ex) when (ex is NatsException or TimeoutException)
+            {
+                said = ex.Message;
+            }
+
+            text.AppendLine().Append(what).Append(": ").Append(said);
+        }
+
+        foreach (var line in Logs.Entries.TakeLast(40))
+        {
+            text.AppendLine().Append("  ").Append(line.RenderedMessage);
+        }
+
+        return text.ToString();
+    }
 
     public Task WaitWritesAsync(TimeSpan limit, CancellationToken ct) => Eventually.UntilAsync(() => TryAsync("log.small", 10, ct), timeout: limit, because: "the log writes again", ct: ct);
 

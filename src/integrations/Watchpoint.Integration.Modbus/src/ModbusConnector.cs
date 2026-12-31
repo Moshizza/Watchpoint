@@ -20,6 +20,9 @@ namespace Watchpoint.Integration.Modbus;
 [Connector("modbus.server")]
 public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, ICommandExecutor
 {
+    /// <summary>After so many requests in a row without an answer, a whole round of polls among them, the link is made anew (C-MODBUS §4).</summary>
+    internal const int SilentRequests = 10;
+
     private string _host = "127.0.0.1";
     private int _port = 502;
     private string _transportKind = "tcp";
@@ -34,6 +37,9 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
     private ITransport? _transport;
     private PollingLoop? _pollingLoop;
     private readonly TimeProvider? _customTimeProvider;
+
+    /// <inheritdoc />
+    protected override string RootServerNativeId => "gateway";
 
     /// <summary>Initializes a new instance of the <see cref="ModbusConnector"/> class.</summary>
     public ModbusConnector()
@@ -231,7 +237,7 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
         var devices = new List<InventoryDeviceItem>();
 
         servers.Add(new InventoryServerItem(
-            NativeId: "gateway",
+            NativeId: RootServerNativeId,
             ParentNativeId: null,
             TypeId: "modbus.server",
             TypeVersion: "1.0.0",
@@ -242,7 +248,7 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
         {
             servers.Add(new InventoryServerItem(
                 NativeId: unit.UnitNativeId,
-                ParentNativeId: "gateway",
+                ParentNativeId: RootServerNativeId,
                 TypeId: "modbus.unit",
                 TypeVersion: "1.0.0",
                 VendorName: $"Modbus Unit {unit.UnitId}",
@@ -280,26 +286,44 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
         ModbusLog.Connecting(Logger, _host, _port, _transportKind);
         await _transport!.ConnectAsync(ct);
         ModbusLog.Connected(Logger, _host, _port);
+
+        // Also after a stop, for which the runtime reported it as unknown.
+        Context.Sink.ReportServerHealth(RootServerNativeId, Connectivity.Online);
     }
 
     /// <inheritdoc />
     protected override async ValueTask RunConnectedAsync(CancellationToken ct)
     {
         var effectiveTime = _customTimeProvider ?? Context.Time;
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        CountAnew();
 
         _pollingLoop = new PollingLoop(
             "modbus-poller",
             TimeSpan.FromMilliseconds(500),
-            PollAllUnitsAsync,
+            async token =>
+            {
+                try
+                {
+                    await KeepLinkAsync(token);
+                }
+                catch (Exception ex) when (!token.IsCancellationRequested)
+                {
+                    // No link any more: the base class says so, with the reason, and tries again.
+                    ended.TrySetException(ex);
+                    throw;
+                }
+
+                await PollAllUnitsAsync(token);
+            },
             Context.Sink,
             effectiveTime);
 
         try
         {
-            var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            using (ct.Register(() => tcs.TrySetResult()))
+            using (ct.Register(() => ended.TrySetResult()))
             {
-                await tcs.Task;
+                await ended.Task;
             }
         }
         finally
@@ -316,6 +340,62 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
     public ValueTask RefreshAsync(RefreshScope scope, CancellationToken ct)
     {
         return PollAllUnitsAsync(ct);
+    }
+
+    /// <summary>The requests in a row that got no answer; a round that reads nothing or that somebody answers begins at zero again.</summary>
+    private int _unanswered;
+
+    /// <summary>Whether the last round of polls got no answer at all.</summary>
+    private volatile bool _silentRound;
+
+    /// <summary>Whether the silence was warned of; a new link does not end it, only an answer does.</summary>
+    private volatile bool _silenceSaid;
+
+    /// <summary>
+    /// Connects where the link is gone, and makes it anew where nobody answers: a gateway that went away without a word leaves a link
+    /// that looks open. Whether the gateway is there, only a new link says. It throws when there is none.
+    /// </summary>
+    private async Task KeepLinkAsync(CancellationToken ct)
+    {
+        if (_transport is not { } transport)
+        {
+            return;
+        }
+
+        if (_silentRound && Volatile.Read(ref _unanswered) is var unanswered and >= SilentRequests)
+        {
+            if (_silenceSaid)
+            {
+                ModbusLog.StillSilent(Logger, _host, _port, unanswered);
+            }
+            else
+            {
+                _silenceSaid = true;
+                ModbusLog.Silent(Logger, _host, _port, unanswered);
+            }
+
+            await transport.CloseAsync(ct);
+        }
+
+        if (!transport.IsConnected)
+        {
+            await transport.ConnectAsync(ct);
+            CountAnew();
+        }
+    }
+
+    /// <summary>The gateway answered.</summary>
+    private void Heard()
+    {
+        CountAnew();
+        _silenceSaid = false;
+    }
+
+    /// <summary>An answer, or a new link.</summary>
+    private void CountAnew()
+    {
+        Volatile.Write(ref _unanswered, 0);
+        _silentRound = false;
     }
 
     // A refresh and the regular poll can run at the same time.
@@ -345,13 +425,23 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
                 {
                     respPdu = await _transport!.SendAsync(unit.UnitId, reqPdu, cancellationToken);
                 }
+                catch (ModbusException ex)
+                {
+                    // An answer too: a gateway says so when the unit behind it does not answer.
+                    ModbusLog.UnitOffline(Logger, unit.UnitId, ex.Message);
+                    answered = true;
+                    Heard();
+                    continue;
+                }
                 catch (Exception ex)
                 {
                     ModbusLog.UnitOffline(Logger, unit.UnitId, ex.Message);
+                    Interlocked.Increment(ref _unanswered);
                     continue;
                 }
 
                 answered = true;
+                Heard();
                 if (respPdu.IsError)
                 {
                     continue;
@@ -427,6 +517,7 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
             await Context.Sink.FlushAsync(cancellationToken);
         }
 
+        _silentRound = !answered;
         if (answered)
         {
             ReportAlive();
@@ -511,6 +602,7 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
                     return resp.Data.Length > 1 ? resp.Data.Slice(1) : resp.Data;
                 },
                 cancellationToken: ct);
+            Heard();
 
             if (Logger.IsEnabled(LogLevel.Information))
             {
@@ -521,6 +613,7 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
         }
         catch (ModbusException ex)
         {
+            Heard();
             return ConnectorCommandResult.Failed(FailureCategory.RefusedBySystem, ConnectorMessage.Of("errors.refused", ("reason", ex.Message)));
         }
         catch (TimeoutException ex)

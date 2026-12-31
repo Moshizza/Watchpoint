@@ -177,7 +177,7 @@ public sealed class StartupOrchestrator : IHostedLifecycleService
     /// <summary>
     /// Runs one shutdown task within <paramref name="budget"/> (what is left of <c>Shutdown:Timeout</c>). A task still
     /// running when the budget ends is abandoned (<c>HST1131</c>) and the next tasks still run; once the budget is spent
-    /// they get a cancelled token and only what they do synchronously is waited for.
+    /// they get a cancelled token and only what they do synchronously is waited for. The same holds when the host itself ends the stop.
     /// </summary>
     private async Task RunShutdownTaskAsync(IShutdownTask task, TimeSpan budget, CancellationToken cancellationToken)
     {
@@ -204,11 +204,11 @@ public sealed class StartupOrchestrator : IHostedLifecycleService
         {
             HostingLog.LogShutdownTaskAbandoned(_logger, task.Name);
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
             HostingLog.LogShutdownTaskAbandoned(_logger, task.Name);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
         {
             HostingLog.LogShutdownTaskFailed(_logger, task.Name, ex);
         }

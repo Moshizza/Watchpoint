@@ -191,7 +191,8 @@ optional request/response (`responseTopic` + correlation data) — `"awaitRespon
 
 - Connection status from MQTTnet connect/disconnect; reconnect with `ConnectorBase` backoff.
 - A quiet broker (#918): once a minute the connector says that it lives (`ReportAlive`, INT §9). The proof is the keep-alive, which ends the link when the broker does
-  not answer; with `keepAlive` 0 the connector pings, and waits up to 10 s. It says nothing while one message has been in process since the last look: then it hangs.
+  not answer; with `keepAlive` 0 the connector pings, and waits up to 10 s; after 3 pings in a row without an answer, and no
+  message meanwhile, the link counts as lost (`connection.timeout`) and is made anew (#928). It says nothing while one message has been in process since the last look: then it hangs.
 - `availability` topic maps to server health; when offline, all devices `unknown` with reason
   `gatewayOffline`.
 - `staleAfter` / `deviceOfflineAfter` timers evaluated every 5 s.

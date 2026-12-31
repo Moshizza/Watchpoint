@@ -135,6 +135,28 @@ describe('command buttons', () => {
     expect(new Set(sent(server).map((body) => body['clientCommandId'])).size).toBe(1);
   });
 
+  it.each([
+    [
+      'a server that starts or stops',
+      () => problem(503, 'api.node.not_ready'),
+      'Nothing was done; try again in a moment',
+    ],
+    [
+      'a proxy between',
+      () => new Response('<html>Bad Gateway</html>', { status: 502 }),
+      'Check whether your last action was done',
+    ],
+  ])('UIO-U-181 a command refused by %s says what became of it', async (_who, answer, text) => {
+    const server = serverWith([available('openable.open')]);
+    server.on('POST /api/v1/commands', answer);
+    await renderDevice(server);
+    fireEvent.click(screen.getByTestId('command-button'));
+
+    const shown = (await screen.findByTestId('command-error')).textContent;
+    expect(shown).toContain(text);
+    expect(shown).not.toContain('50');
+  });
+
   it('UIO-U-074 sensitive risk shows confirm with device and effect', async () => {
     const server = serverWith([available('openable.open', { effectiveRisk: 'sensitive' })]);
     await renderDevice(server);
