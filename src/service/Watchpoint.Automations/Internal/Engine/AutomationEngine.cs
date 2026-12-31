@@ -784,7 +784,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
             await WaitAsync(Task.WhenAny([change, .. sending.Select(x => x.Result)]), left > TimeSpan.Zero ? left : TimeSpan.FromMilliseconds(1)).ConfigureAwait(false);
         }
 
-        private Dictionary<string, object> ObjectsOf(RunState run)
+        private Dictionary<string, Expressions.Contracts.IExprObject> ObjectsOf(RunState run)
         {
             var objects = RunLogic.Objects(run);
             if (engine._devices.Of(run.Trigger, Now) is { } device)

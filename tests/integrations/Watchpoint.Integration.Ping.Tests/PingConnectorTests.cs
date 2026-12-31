@@ -93,7 +93,7 @@ public sealed class PingConnectorTests
         h.Logs.WithEventId(5122).ShouldHaveSingleItem().Properties["TargetId"].ShouldBe("a");
         await QuickRoundAsync(6);
         h.Logs.WithEventId(5122).ShouldHaveSingleItem("said once");
-        await BusyRoundAsync(5);
+        await BusyRoundAsync(4);
         h.Logs.WithEventId(5120).Count().ShouldBe(2);
 
         async Task QuickRoundAsync(int measured)
