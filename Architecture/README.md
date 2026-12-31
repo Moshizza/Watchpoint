@@ -389,7 +389,8 @@ Measured on 2026-12-31: **16.5 minutes**, with the integration tests in nine par
 ### 10.2 Packages with known security holes
 
 The .NET build refuses a vulnerable package (`NuGetAudit`). For npm, the job `ui` runs `tools/ci/audit.py` (`pnpm audit`): every
-advisory is listed; severity high or critical in a package that ships fails the job, everything else is a warning. A package ships when
+advisory is listed; severity high or critical in a package that ships fails the job, everything else is a warning. In the nightly run
+high and critical fail for tools too: nobody reads the warnings of a green job, and a pull request is not held up for them. A package ships when
 it is a runtime dependency of a workspace package (the tool packages `testing` and `eslint-plugin-watchpoint` excepted) or Electron. A registry that cannot
 be asked is a warning, never a failure.
 

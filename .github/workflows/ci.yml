@@ -433,11 +433,11 @@ jobs:
       - name: Build
         run: pnpm run build
 
-      # Fails for a known hole of severity high in a package that ships (README §10.2); tools only warn. Last, and also after a failure:
+      # Fails for a known hole of severity high in a package that ships (README §10.2); tools fail the nightly run only. Last, and also after a failure:
       # a new advisory has nothing to do with the change, so it must not hide what the other steps say, nor they hide it.
       - name: Package advisories
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: python3 tools/ci/audit.py
+        run: python3 tools/ci/audit.py ${{ github.event_name == 'schedule' && '--tools-fail' || '' }}
 
   secret-scan:
     name: Secret scan (gitleaks)
