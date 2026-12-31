@@ -46,6 +46,7 @@ internal sealed class PackageVerifier(IDocumentReader reader, ILibraryValidator 
     /// <param name="builtin">Whether the package comes from the builtin folder.</param>
     public PackageVerification Verify(string packageDir, IReadOnlyList<LibraryFolder> dependencies, bool builtin = false)
     {
+        packageDir = Path.GetFullPath(packageDir);
         var problems = new List<DocumentProblem>();
 
         // 2. Manifest and documents.
