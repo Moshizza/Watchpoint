@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using NATS.Client.Core;
 using NATS.Client.JetStream;
 using Npgsql;
@@ -7,6 +8,7 @@ using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Storage.Contracts;
 using Watchpoint.Storage.Postgres;
 using Watchpoint.Testing.Containers;
+using Watchpoint.Testing.Logging;
 using Xunit;
 
 namespace Watchpoint.IntegrationTests.Pipeline;
@@ -21,6 +23,7 @@ public sealed class ReplacedLogIntegrationTests(PostgresContainerFixture postgre
     public async Task PIP_I_028_The_log_is_lost_under_a_running_node()
     {
         await nats.StartAsync(Ct);
+        await using var server = nats.ShowServer();
         await using var db = await postgres.CreateDatabaseAsync(nameof(ReplacedLogIntegrationTests), Ct);
         await using var source = NpgsqlDataSource.Create(db.ConnectionString);
         await using (var schema = source.CreateCommand(PostgresProvider.EmbeddedSql("state-tables.sql")))
@@ -63,7 +66,10 @@ public sealed class ReplacedLogIntegrationTests(PostgresContainerFixture postgre
         (await ReadUntilAsync(5)).ShouldBe([1L, 2L, 3L, 4L, 5L]);
 
         // What the server has after its files are lost: no stream, no consumer.
-        await using (var connection = new NatsConnection(new NatsOpts { Url = nats.Url }))
+        // The client says only in its log why it could not connect.
+        using var clientLog = new LogCollector();
+        using var clientLogs = LoggerFactory.Create(b => b.AddProvider(clientLog));
+        await using (var connection = new NatsConnection(new NatsOpts { Url = nats.Url, LoggerFactory = clientLogs }))
         {
             await new NatsJSContext(connection).DeleteStreamAsync(node.StreamName(LogStream.Log), Ct);
         }

@@ -96,6 +96,15 @@ public class WindowsFootprintCollectorTests
     }
 
     [Fact]
+    public void LIC_U_158_The_type_of_a_network_adapter_is_read_as_WMI_gives_it()
+    {
+        // An unsigned 16-bit number, or nothing.
+        WindowsNetworkAdapter.TypeId((ushort)9).ShouldBe(9);
+        WindowsNetworkAdapter.TypeId((ushort)0).ShouldBe(0);
+        WindowsNetworkAdapter.TypeId(null).ShouldBeNull();
+    }
+
+    [Fact]
     public void LIC_U_012_No_usable_component_values_yields_all_absent_footprint()
     {
         var result = new WindowsFootprintCollector(new FakeHardwareInfo()).Collect();

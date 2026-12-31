@@ -104,8 +104,8 @@ the node or appear in logs.
 | `nic` | MAC of the **primary NIC**: physical (not virtual/VPN/loopback/Hyper-V/Docker), Ethernet or Wi-Fi, lowest numeric MAC among those | same rule with `/sys/class/net/*/device` present | |
 
 Context (not matched): OS name/version, Watchpoint version, node role, virtualisation kind
-(`none`, `hyperv`, `vmware`, `kvm`, `xen`, `virtualbox`, `container`; from SMBIOS
-manufacturer/product and `/proc/1/cgroup`/`/.dockerenv`).
+(`none`, `hyperv`, `vmware`, `kvm`, `xen`, `virtualbox`, `container`; from `/proc/1/cgroup` and `/.dockerenv` (Docker) or `/run/.containerenv` (Podman) first, because a
+container sees the SMBIOS of its host, then from SMBIOS manufacturer/product).
 
 ### 5.2 Matching
 
@@ -236,7 +236,8 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
   `POST …/api/v1/checkin { installationId, licenceId, version, sentAt (UTC), usage, nodePublicKey, signature }` (signature
   over the canonical JSON of the rest; `sentAt` lets the portal refuse an old or repeated one); a newer licence in the answer is imported.
   A check-in on its way when the node stops has 5 s more for the answer and 2 s for saving it and its licence (#924). An answer flagging `revoked` or `duplicate` is
-  audited and is not a successful check-in. Valid for 30 days from the last successful one (or the first import of that
+  audited and is not a successful check-in. A next check-in, or the next question about a request, that is planned further ahead than is ever waited was planned
+  by a wrong clock and is due at once. Valid for 30 days from the last successful one (or the first import of that
   version), then restricted mode (grace banners from day 23).
 - **Trial** (`TrialService`): the first evaluation of an installation that never had a licence starts it: Professional
   features, 50 units, 2 integrations, 30 days; no seat limit (nor any other quota); watermark banner. Its start is kept in the database and in a file of each
@@ -276,7 +277,9 @@ members than `quotas.nodes`: those the licence names come first, then the older 
 **Findings**: each issue is stored as a finding with its start (`licence_findings`), so a grace period starts once,
 whichever node evaluates and however often it restarts. `FootprintMismatch`, `ClockRollback` and `NodeNotLicensed`
 belong to the node they are about. A finding is closed when an evaluation no longer raises it, except `Tampered`, which only a valid import
-closes (the edit that was found has been written over by then).
+closes (the edit that was found has been written over by then). While the stored licence cannot be read (`Tampered`, `Unverifiable`), what was
+found before about it, its use, its check-in and its nodes stays open with its own time: nothing says that it was repaired. The first
+evaluation that can read it closes what no longer holds. Of several issues each has its own time, and the first that ends restricts the site.
 
 `Tampered` needs a proof, and only these raise it: the stored current licence, read from the database, has a wrong
 signature under a known key or cannot be read as a licence at all;
@@ -423,7 +426,7 @@ Metrics: `watchpoint.licensing.units.used` / `.limit` (gauges), `watchpoint.lice
 | LIC-U-019 | Container host-id file usage; missing file error |
 | LIC-U-020 | `wphostid` output format |
 | LIC-U-021…028 | Usage: units by class (enabled, not orphaned, servers free, decimal rounding), seats by kind, mobile named users 30-day window, nodes, remote hosts, features by package class, options |
-| LIC-U-029 | Forecast from draft entries |
+| LIC-U-029 | Forecast from draft entries: LIC-U-141 |
 | LIC-U-030 | Usage recompute debounce on change events |
 | LIC-U-031…036 | Validation steps: footprint per node, installation id for online-validated, dates per model, supportUntil vs version release date, quotas, status change publication |
 | LIC-U-037…040 | Clock guard: persistence signed, rollback detection threshold, forward accepted, tampered guard file |
@@ -435,22 +438,22 @@ Metrics: `watchpoint.licensing.units.used` / `.limit` (gauges), `watchpoint.lice
 | LIC-U-050 | Request history and audit |
 | LIC-U-051…055 | Import: success replaces current and keeps history; each refusal reason (signature, footprint x/5 node, expired, installation mismatch); never replaces valid licence with invalid |
 | LIC-U-056…058 | Check-in: schedule, newer licence applied, revoked/duplicate flags, 30-day tolerance and day-23 banners |
-| LIC-U-059…061 | Trial: creation, limits and watermark, reuse refused (DB reset detection) |
-| LIC-U-062…070 | Enforcement table: each issue kind → grace and effects (FakeTimeProvider), restricted mode entry and exit |
+| LIC-U-059…061 | Trial: creation and limits (LIC-U-106, LIC-U-123, LIC-U-126), watermark (LIC-U-142), reuse refused (LIC-U-107, LIC-U-108) |
+| LIC-U-062…070 | Enforcement table, for each issue kind with a time of grace: every such kind is tested (062); its begin, what is told, no restriction before its time, the restriction, the way back, twice (063); restarts, also without the database (064); another node takes over (065); two at once, each with its own time (066); what a restricted site refuses and what goes on (067); a clock corrected by less than a day (068), one that was days ahead (069). 070 is free |
 | LIC-U-071 | CFG quota gate refuses publish with numbers; licence object still publishable in restricted mode |
 | LIC-U-072 | Seat admission: refuses new sessions over quota, never closes existing, emergency admin seat |
 | LIC-U-073 | Feature gate: new connections of unlicensed packages refused; existing keep running with banner |
 | LIC-U-074 | HIS window gate in restricted mode |
 | LIC-U-075 | Report schedules paused in restricted mode |
-| LIC-U-076 | Banners payload on system topic |
+| LIC-U-076 | Banners payload on system topic: LIC-U-142 |
 | LIC-U-077 | API permissions and responses |
 | LIC-U-078 | UI panel: status, nodes match, usage and forecast rendering |
 | LIC-U-079 | UI: request form online/file and import drag-and-drop |
 | LIC-U-080 | Translations coverage en/fr/ar |
 | LIC-U-081 | A failed usage recompute is logged (3422) and the next change computes again (T1.10c) |
 | LIC-U-082 | One usage computation runs at a time (T1.10c) |
-| LIC-I-001 | Real footprint collection on CI Windows and Linux runners (values stable across two runs); Linux only so far |
-| LIC-I-002 | Footprint in Docker with mounted host-id; not automated yet |
+| LIC-I-001 | Real footprint collection on CI Windows and Linux runners (values stable across two runs); on Windows it is the only test of this module |
+| LIC-I-002 | Footprint in Docker with mounted host-id: the collector reads the files as a process in a real container sees them; two containers on one host are one machine; without the file it is refused |
 | LIC-I-003 | Online activation round-trip against a fake portal (T7.03 repeats it against the real one): request → answer → licence auto-imported |
 | LIC-I-004 | Offline round-trip with files |
 | LIC-I-005 | Restricted mode end-to-end: alarms still raised/acknowledged, configuration publish refused, history > 7 days refused |
