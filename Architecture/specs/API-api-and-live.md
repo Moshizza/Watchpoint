@@ -491,6 +491,7 @@ the method ends quietly and leaves no subscription behind. Any other failure, al
 | `api.request.invalid` | Validation (malformed body, JSON depth > 32, wrong parameter type) |
 | `api.request.too_large` | 413 (args `max`) |
 | `api.job.not_found` | NotFound |
+| `api.node.not_ready` | Unavailable (the node starts or stops, HST §6.1) |
 | `api.live.protocol_unsupported` / `topic_unknown` / `filter_invalid` / `too_many_connections` / `too_many_subscriptions` / `too_many_devices` | Validation / Conflict |
 | `api.live.subscription_unknown` (arg `id`) | NotFound |
 
