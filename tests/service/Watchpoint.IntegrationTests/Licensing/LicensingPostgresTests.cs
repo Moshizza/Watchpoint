@@ -12,7 +12,6 @@ using Watchpoint.Licensing;
 using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Format;
 using Watchpoint.Licensing.Internal.Activation;
-using Watchpoint.Licensing.Internal.Footprints;
 using Watchpoint.Licensing.Internal.Portal;
 using Watchpoint.Licensing.Internal.Requests;
 using Watchpoint.Licensing.Internal.UsageCalculation;
@@ -212,22 +211,6 @@ public sealed class LicensingPostgresTests(PostgresContainerFixture postgres)
         (await requests.ListAsync(Ct)).ShouldHaveSingleItem().Status.ShouldBe("issued");
         await using var db = await factory.CreateDbContextAsync(Ct);
         (await db.Licences.SingleAsync(Ct)).Current.ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task LIC_I_001_The_footprint_of_this_machine_is_the_same_twice()
-    {
-        Assert.SkipUnless(OperatingSystem.IsLinux(), "Linux runner");
-        var first = new LinuxFootprintCollector().Collect();
-        var second = new LinuxFootprintCollector().Collect();
-
-        first.IsSuccess.ShouldBe(second.IsSuccess);
-        if (first.IsSuccess)
-        {
-            second.Value.Components.ShouldBe(first.Value.Components, ignoreOrder: true);
-        }
-
-        await Task.CompletedTask;
     }
 
     private static LicenceRecord Row(DateTimeOffset at) =>

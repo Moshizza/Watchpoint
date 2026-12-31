@@ -478,7 +478,7 @@ jobs:
   # Windows-only code paths: SEC §6.2 DPAPI master key (SEC-U-015); HST §7.3 supervisor on Windows (Job Object,
   # CTRL_BREAK, bundled nats-server: HST-I-005, HST-I-006) and the host unit tests.
   dotnet-windows:
-    name: Windows-only tests (secrets, supervisor, PDF)
+    name: Windows-only tests (secrets, supervisor, footprint, PDF)
     needs: changes
     if: ${{ needs.changes.outputs.code == 'true' && needs.changes.outputs.quick != 'true' }}
     runs-on: windows-latest
@@ -512,6 +512,10 @@ jobs:
       # The rights of the secrets a joining node gets (CLU §4.5).
       - name: wpctl tests
         run: dotnet test --project tests/service/Watchpoint.Ctl.Tests --configuration Release
+
+      # The hardware of this machine through WMI (LIC-I-001); the rest of these tests runs on Linux.
+      - name: Footprint test
+        run: dotnet test --project tests/service/Watchpoint.Licensing.Tests --configuration Release -- --filter-class "*ThisMachineTests"
 
       - name: Cache the browser of the PDF tests
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
