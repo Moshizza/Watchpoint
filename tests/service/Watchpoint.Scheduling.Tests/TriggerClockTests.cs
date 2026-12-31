@@ -23,6 +23,8 @@ public sealed class TriggerClockTests : IDisposable
     private readonly List<TimeTriggerService> _nodes = [];
     private readonly List<DateTimeOffset> _fired = [];
 
+    private readonly CalendarId _shifts = CalendarId.New();
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public void Dispose() => _nodes.ForEach(n => n.Dispose());
@@ -102,6 +104,105 @@ public sealed class TriggerClockTests : IDisposable
 
         _fired.ShouldBe([.. Enumerable.Range(0, 6).Select(i => midnight.AddMinutes(30 * i))], "an interval goes on through both hours");
         daily.ShouldBe([midnight.AddMinutes(30)], "a fixed time fires once, the first time");
+    }
+
+    [Theory]
+    [InlineData("cron", false)]
+    [InlineData("cron", true)]
+    [InlineData("calendar", false)]
+    [InlineData("calendar", true)]
+    public async Task SCH_U_064_Times_that_fired_for_another_definition_silence_no_new_one(string kind, bool restart)
+    {
+        TriggerSpec Hourly(int minute)
+        {
+            if (kind == "cron")
+            {
+                return new TriggerSpec.Cron($"{minute} * * * *", "UTC");
+            }
+
+            _calendars.Upsert(new Calendar(_shifts, "shifts", LocalizedName.Of("Shifts"), "UTC", Enum.GetValues<IsoDayOfWeek>().Where(d => d != IsoDayOfWeek.None).ToDictionary(d => d,
+                IReadOnlyList<TimeRange> (_) => [.. Enumerable.Range(8, 8).Select(h => new TimeRange(new LocalTime(h, minute), new LocalTime(h, minute + 10)))]), [], [], null, null, minute))
+                .IsSuccess.ShouldBeTrue();
+            return new TriggerSpec.CalendarEdge("shifts", EdgeKind.Start);
+        }
+
+        var node = Node();
+        Register(node, Hourly(5));
+        Pass(TimeSpan.FromHours(4));
+        _fired.ShouldBe([.. Enumerable.Range(0, 4).Select(h => _start.AddHours(h).AddMinutes(5))]);
+        _fired.Clear();
+
+        // The clock goes back, and somebody plans other times.
+        _time.AdjustTime(_start.AddMinutes(20));
+        var changed = Hourly(35);
+        if (restart)
+        {
+            node.Dispose();
+            node = Node(active: false);
+        }
+
+        Register(node, changed);
+        await node.ActivateAsync(CancellationToken.None);
+        Pass(TimeSpan.FromHours(4));
+        _fired.ShouldBe([.. Enumerable.Range(0, 4).Select(h => _start.AddHours(h).AddMinutes(35))]);
+    }
+
+    [Fact]
+    public void SCH_U_065_The_last_time_that_fired_does_not_fire_again_for_another_definition()
+    {
+        var node = Node();
+        Register(node, new TriggerSpec.Cron("0 * * * *", "UTC"));
+        Pass(TimeSpan.FromMinutes(185));
+        _time.AdjustTime(_start.AddMinutes(150));
+        _fired.Clear();
+
+        Register(node, new TriggerSpec.Cron("0,45 * * * *", "UTC"));
+        Pass(TimeSpan.FromMinutes(100));
+        _fired.ShouldBe([_start.AddMinutes(165), _start.AddMinutes(225), _start.AddMinutes(240)], "11:00 is over");
+    }
+
+    [Fact]
+    public void SCH_U_066_A_small_correction_of_the_clock_repeats_and_loses_nothing()
+    {
+        Register(Node(), new TriggerSpec.Cron("* * * * *", "UTC"));
+        for (var i = 1; i <= 10; i++)
+        {
+            Pass(TimeSpan.FromMinutes(1));
+            _time.AdjustTime(_time.GetUtcNow().AddSeconds(-40));
+            _time.Advance(TimeSpan.FromSeconds(40));
+        }
+
+        _fired.ShouldBe([.. Enumerable.Range(1, 10).Select(i => _start.AddMinutes(i))]);
+    }
+
+    [Fact]
+    public void SCH_U_067_The_oldest_ranges_become_one_but_never_over_a_time_still_to_come()
+    {
+        var times = FiredTimes.None;
+        for (var day = 0; day < 40; day++)
+        {
+            times = times.With(_start.AddDays(day), _ => null, _start.AddDays(5));
+        }
+
+        times.Around(_start.AddHours(12)).ShouldNotBeNull("it is over");
+        times.Ranges[0].To.ShouldBe(_start.AddDays(5));
+        Enumerable.Range(5, 35).ShouldAllBe(d => times.Around(_start.AddDays(d).AddHours(12)) == null);
+        Enumerable.Range(0, 40).ShouldAllBe(d => times.Around(_start.AddDays(d)) != null);
+        times.With(_start.AddDays(40), _ => null, _start.AddDays(41)).Ranges.Count.ShouldBe(FiredTimes.MostRanges, "and later it is short again");
+    }
+
+    [Fact]
+    public async Task SCH_U_068_A_row_from_before_counts_as_fired_up_to_its_time()
+    {
+        var spec = new TriggerSpec.Cron("0 * * * *", "UTC");
+
+        // What the migration makes of it.
+        await _store.SetAsync("owner", "key", new TriggerState(_start.AddHours(2), [new FiredRange(DateTimeOffset.MinValue, _start.AddHours(2))], ""), Ct);
+        var node = Node(active: false);
+        Register(node, spec);
+        await node.ActivateAsync(CancellationToken.None);
+        Pass(TimeSpan.FromHours(4));
+        _fired.ShouldBe([_start.AddHours(3), _start.AddHours(4)], "the clock is two hours behind the row");
     }
 
     private TriggerSpec SpecOf(string kind)

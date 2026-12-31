@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using Cronos;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Kernel.Ids;
@@ -157,7 +158,14 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
             // The same trigger registered again: what fired for the one before it stays fired, also while its callback still runs.
             if (!_lanes.TryGetValue((owner, key), out var lane) || lane.Spec != spec)
             {
-                _lanes[(owner, key)] = lane = new Lane((owner, key), spec);
+                // Another definition: what fired for the old one does not fire again, but its times say nothing about those between them.
+                var before = lane;
+                _lanes[(owner, key)] = lane = new Lane((owner, key), spec) { Definition = DefinitionOf(spec) };
+                lane.Fired = lane.Handled = before?.Handled.Ends() ?? FiredTimes.None;
+                if (before?.Running is { } running)
+                {
+                    lane.Fired = lane.Fired.With([new FiredRange(running, running)], _clock.GetUtcNow());
+                }
             }
 
             entry = new TriggerEntry(owner, key, spec, missed, callback, dispatcher, lane, _clock.GetUtcNow()) { Cron = expression, Zone = zone };
@@ -361,8 +369,8 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
                 }
 
                 entry.Loaded = true;
-                entry.Lane.Handled = entry.Lane.Handled.With(stored?.Fired ?? []);
-                entry.Lane.Fired = entry.Lane.Fired.With(entry.Lane.Handled.Ranges);
+                entry.Lane.Handled = entry.Lane.Handled.With(stored?.FiredFor(entry.Lane.Definition).Ranges ?? [], now);
+                entry.Lane.Fired = entry.Lane.Fired.With(entry.Lane.Handled.Ranges, now);
                 missed = MissedLocked(entry, stored?.HandledUpTo ?? entry.RegisteredAt, now);
                 if (missed is { } late)
                 {
@@ -437,7 +445,7 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
     private void MarkFired(TriggerEntry entry, DateTimeOffset planned)
     {
         entry.IsDone = entry.Spec is TriggerSpec.At;
-        entry.Lane.Fired = entry.Lane.Fired.With(planned, after => After(entry, after));
+        entry.Lane.Fired = entry.Lane.Fired.With(planned, after => After(entry, after), _clock.GetUtcNow());
     }
 
     private void OnCalendarChanged(object? sender, CalendarChangedEventArgs e)
@@ -450,6 +458,13 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
                 if (entry.Spec is TriggerSpec.CalendarEdge edge &&
                     string.Equals(edge.CalendarKey, e.CalendarKey, StringComparison.Ordinal))
                 {
+                    if (DefinitionOf(edge) is var definition && definition != entry.Lane.Definition)
+                    {
+                        entry.Lane.Definition = definition;
+                        entry.Lane.Fired = entry.Lane.Fired.Ends();
+                        entry.Lane.Handled = entry.Lane.Handled.Ends();
+                    }
+
                     // What is due already is fired in a moment.
                     if (!(entry.NextFireTime <= now))
                     {
@@ -518,12 +533,14 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
 
                 (entry, fired, lost) = first.Value;
                 lane.Waiting.RemoveFirst();
+                lane.Running = fired.ScheduledAt;
                 _running.Add(over.Task);
             }
 
             await RunAsync(entry, fired, lost).ConfigureAwait(false);
             lock (_gate)
             {
+                lane.Running = null;
                 _running.Remove(over.Task);
             }
 
@@ -701,14 +718,26 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
         {
             if (planned is { } time)
             {
-                entry.Lane.Handled = entry.Lane.Handled.With(time, after => After(entry, after));
+                entry.Lane.Handled = entry.Lane.Handled.With(time, after => After(entry, after), _clock.GetUtcNow());
             }
 
-            state = new TriggerState(upTo, entry.Lane.Handled.Ranges);
+            state = new TriggerState(upTo, entry.Lane.Handled.Ranges, entry.Lane.Definition);
         }
 
         await _stateStore.SetAsync(entry.Owner, entry.Key, state, CancellationToken.None).ConfigureAwait(false);
     }
+
+    /// <summary>What the times of a trigger are planned by. It is stored with those that fired.</summary>
+    private string DefinitionOf(TriggerSpec spec) => spec switch
+    {
+        TriggerSpec.At at => string.Create(CultureInfo.InvariantCulture, $"at {at.Utc.UtcTicks}"),
+        TriggerSpec.Cron cron => $"cron {cron.Expression} {cron.TimeZone}",
+        TriggerSpec.CalendarEdge edge => $"calendar {edge.Edge} {edge.CalendarKey} {_calendarService.RevisionOf(edge.CalendarKey)}",
+        TriggerSpec.Every every => string.Create(CultureInfo.InvariantCulture, $"every {every.Interval.Ticks} {every.Anchor.UtcTicks}"),
+        TriggerSpec.Sun sun => string.Create(CultureInfo.InvariantCulture,
+            $"sun {sun.Event} {sun.Offset.Ticks} {sun.Location?.Value:N} {sun.Point?.Latitude:R} {sun.Point?.Longitude:R}"),
+        _ => throw new ArgumentOutOfRangeException(nameof(spec), spec.GetType().Name, null),
+    };
 
     private void ComputeNext(TriggerEntry entry, DateTimeOffset after)
     {
@@ -990,6 +1019,12 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
         public LinkedList<(TriggerEntry Entry, TriggerFired Fired, CancellationToken Lost)> Waiting { get; } = new();
 
         public bool Runs { get; set; }
+
+        /// <summary>The planned time whose callback runs.</summary>
+        public DateTimeOffset? Running { get; set; }
+
+        /// <summary>What <see cref="Fired"/> and <see cref="Handled"/> are planned by.</summary>
+        public required string Definition { get; set; }
 
         /// <summary>The planned times this node fired, and those that are stored: none of them fires again.</summary>
         public FiredTimes Fired { get; set; } = FiredTimes.None;

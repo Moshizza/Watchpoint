@@ -23,8 +23,8 @@ public sealed class TriggerStateStoreTests : IDisposable
         var first = time.GetUtcNow();
         var second = first.AddMinutes(5);
 
-        await store.SetAsync("alarms", "rule-1", new TriggerState(first, [new FiredRange(first, first)]), ct);
-        await store.SetAsync("alarms", "rule-1", new TriggerState(second, [new FiredRange(second, second)]), ct);
+        await store.SetAsync("alarms", "rule-1", new TriggerState(first, [new FiredRange(first, first)], "cron"), ct);
+        await store.SetAsync("alarms", "rule-1", new TriggerState(second, [new FiredRange(second, second)], "cron"), ct);
 
         var state = (await store.GetAsync("alarms", "rule-1", ct)).ShouldNotBeNull();
         state.HandledUpTo.ShouldBe(second, "the update is stored, not only the insert (T0.21)");

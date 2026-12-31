@@ -81,11 +81,16 @@ internal sealed class TriggerFiredTimesMigration : Migration
     protected override void Up(MigrationBuilder migrationBuilder)
     {
         migrationBuilder.AddColumn<string>(name: "fired", schema: "wp_scheduling", table: "trigger_state", type: "jsonb", nullable: false, defaultValueSql: "'[]'::jsonb");
+        migrationBuilder.AddColumn<string>(name: "definition", schema: "wp_scheduling", table: "trigger_state", type: "text", nullable: false, defaultValue: "");
         migrationBuilder.Sql("""
             UPDATE wp_scheduling.trigger_state
             SET fired = jsonb_build_array(jsonb_build_object('from', '0001-01-01T00:00:00+00:00', 'to', last_fired_at));
             """);
     }
 
-    protected override void Down(MigrationBuilder migrationBuilder) => migrationBuilder.DropColumn(name: "fired", schema: "wp_scheduling", table: "trigger_state");
+    protected override void Down(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.DropColumn(name: "fired", schema: "wp_scheduling", table: "trigger_state");
+        migrationBuilder.DropColumn(name: "definition", schema: "wp_scheduling", table: "trigger_state");
+    }
 }

@@ -23,11 +23,8 @@ public sealed class ConformanceOptions
     /// <summary>Whether the connector uses paged APIs.</summary>
     public bool SupportsPaging { get; set; }
 
-    /// <summary>
-    /// Why the connector never asks a device for its state by itself (the vendor sends it, for example); <see langword="null"/> for a
-    /// connector that polls, which must then give <c>Polling</c> for INT-C-036.
-    /// </summary>
-    public string? DoesNotPoll { get; set; }
+    /// <summary>Whether the connector supports per-device polling loops.</summary>
+    public bool SupportsPerDevicePolling { get; set; }
 
     /// <summary>Expected polling or push reporting latency.</summary>
     public TimeSpan DeclaredLatency { get; set; } = TimeSpan.FromSeconds(1);

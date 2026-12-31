@@ -40,8 +40,6 @@ public sealed class IsolatedSimulatorConformanceTests : ConnectorConformanceTest
         return _harness!.Connector(HostHarness.Spec(package: "watchpoint.integration.simulator"));
     }
 
-    protected override ConformanceOptions Options => new() { DoesNotPoll = "the simulated site sends its changes" };
-
     protected override Type ConnectorType => typeof(SimulatorConnector);
 
     protected override JsonElement CreateSettings(IVendorSimulator sim) => JsonSerializer.SerializeToElement(new Dictionary<string, object?>

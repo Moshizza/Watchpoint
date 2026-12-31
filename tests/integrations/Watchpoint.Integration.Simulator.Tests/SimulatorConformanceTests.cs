@@ -129,7 +129,7 @@ public sealed class SimulatorConformanceTests : ConnectorConformanceTests<Simula
         SupportsCommands = true,
         SupportsBatchCommands = true,
         SupportsPaging = false,
-        DoesNotPoll = "the simulated site sends its changes",
+        SupportsPerDevicePolling = false,
         DeclaredLatency = TimeSpan.FromMilliseconds(500),
         CommandDeadline = TimeSpan.FromSeconds(2),
         TestTimeout = TimeSpan.FromSeconds(5),

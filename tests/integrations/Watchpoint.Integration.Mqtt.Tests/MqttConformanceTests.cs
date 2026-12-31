@@ -196,7 +196,7 @@ public sealed class MqttConformanceTests : ConnectorConformanceTests<MqttConnect
         SupportsCommands = false,
         SupportsBatchCommands = false,
         SupportsPaging = false,
-        DoesNotPoll = "the broker sends every message of the topics it subscribed to",
+        SupportsPerDevicePolling = false,
         DeclaredLatency = TimeSpan.FromMilliseconds(500),
         CommandDeadline = TimeSpan.FromSeconds(2),
         TestTimeout = TimeSpan.FromSeconds(10),

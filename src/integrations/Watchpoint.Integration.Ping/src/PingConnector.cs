@@ -65,7 +65,7 @@ internal sealed class TargetRuntime(PingTarget target, int position)
 
     public int Position { get; } = position;
 
-    public TargetEvaluator Evaluator { get; private set; } = new(target);
+    public TargetEvaluator Evaluator { get; } = new(target);
 
     public List<TargetRuntime> Children { get; } = [];
 
@@ -74,9 +74,6 @@ internal sealed class TargetRuntime(PingTarget target, int position)
     public CheckResult? Last { get; set; }
 
     public DeviceKey Key => new(PingConnector.ServerNativeId, Target.Id);
-
-    /// <summary>Nothing is known of the target any more.</summary>
-    public void Forget() => Evaluator = new(Target);
 
     public bool TryEnter() => Interlocked.CompareExchange(ref _running, 1, 0) == 0;
 
@@ -366,12 +363,6 @@ public sealed partial class PingConnector : ConnectorBase, IStateRefresh, IComma
                 await Task.Delay(offset, Context.Time, ct).ConfigureAwait(false);
             }
 
-            if (SwitchedOff(runtime))
-            {
-                ReportAlive(runtime.Target.Interval);
-                return;
-            }
-
             if (!runtime.TryEnter())
             {
                 var skipped = Interlocked.Increment(ref _skipped);
@@ -468,34 +459,6 @@ public sealed partial class PingConnector : ConnectorBase, IStateRefresh, IComma
     }
 
     private static string Kind(PingTarget target) => target.Kind.ToString().ToLowerInvariant();
-
-    /// <summary>
-    /// Whether the device of a target is switched off (INT §7.2): it is not contacted. Its last state does not count any more, so that
-    /// what depends on it is not masked for ever, and that it is reported anew when it is switched on again.
-    /// </summary>
-    private bool SwitchedOff(TargetRuntime runtime)
-    {
-        if (!Context.Devices.Disabled.Contains(runtime.Key))
-        {
-            return false;
-        }
-
-        lock (_stateLock)
-        {
-            if (runtime.Evaluator.Reported.Status == TargetStatus.Down)
-            {
-                Context.Metrics.SetGauge("targets_down", --_down);
-            }
-
-            runtime.Forget();
-            foreach (var child in runtime.Children)
-            {
-                UpdateEffective(child);
-            }
-        }
-
-        return true;
-    }
 
     // ------------------------------------------------------------------ evaluation and reports
 
@@ -680,7 +643,7 @@ public sealed partial class PingConnector : ConnectorBase, IStateRefresh, IComma
     /// <summary>Runs an immediate check of a target; a check already running for it counts as the immediate check.</summary>
     private async ValueTask CheckNowAsync(TargetRuntime runtime, CommandPriority priority, CancellationToken ct)
     {
-        if (SwitchedOff(runtime) || !runtime.TryEnter())
+        if (!runtime.TryEnter())
         {
             return;
         }

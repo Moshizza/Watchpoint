@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using Microsoft.Extensions.Logging;
 using NodaTime;
 using Watchpoint.Kernel.Ids;
@@ -58,6 +59,10 @@ public sealed class CalendarService : ICalendarService
 
     /// <inheritdoc/>
     public IReadOnlyCollection<Calendar> GetAll() => Calendars;
+
+    /// <inheritdoc/>
+    public string RevisionOf(string calendarKey) => !_calendarsByKey.TryGetValue(calendarKey, out var calendar) ? "" : string.Create(CultureInfo.InvariantCulture,
+        $"{calendar.Id.Value:N}/{calendar.Version}/{(string.IsNullOrEmpty(calendar.TimeZone) ? _siteTimeZone : null)}/{string.Join(',', calendar.HolidaySets.Select(h => $"{h.Set.Value:N}:{FindHolidaySet(h.Set)?.Version}"))}");
 
     /// <summary>Gets every holiday set.</summary>
     internal IReadOnlyCollection<HolidaySet> HolidaySets => [.. _holidaySets.Values];

@@ -509,30 +509,6 @@ public sealed class ConnectorContextTests
         }
     }
 
-    [Fact]
-    public async Task IRT_U_194_The_device_map_names_the_devices_that_are_switched_off()
-    {
-        await using var h = new ConnectionHarness();
-        var id = ConnectionId.New();
-        var server = h.Registry.AddServer(id, "root");
-        h.Registry.AddDevice(server, "on");
-        var map = new DeviceMap(h.Logger, id.Value);
-        map.Update(DeviceMapSnapshot.Load(h.Registry, id));
-        map.Disabled.ShouldBeEmpty();
-        var changes = 0;
-        map.Changed += (_, _) => changes++;
-
-        // Imported and off from the beginning: the connector never had it, and has to know all the same.
-        h.Registry.AddDevice(server, "off", enabled: false);
-        map.Update(DeviceMapSnapshot.Load(h.Registry, id));
-
-        changes.ShouldBe(1);
-        map.Disabled.ShouldHaveSingleItem().ShouldBe(new DeviceKey("root", "off"));
-        map.All.Select(d => d.Key.NativeId).ShouldBe(["on"]);
-        map.Update(DeviceMapSnapshot.Load(h.Registry, id));
-        changes.ShouldBe(1, "nothing changed");
-    }
-
     private static ObservationSink Sink(ConnectionHarness h, out ConnectionCounterSource counters)
     {
         var id = ConnectionId.New();

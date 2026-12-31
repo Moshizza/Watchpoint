@@ -90,6 +90,9 @@ public sealed class TriggerStateEntity
 
     /// <summary>The planned times that fired, as ranges (JSON).</summary>
     public string FiredJson { get; set; } = "[]";
+
+    /// <summary>What the times are planned by; empty in a row from before it was kept.</summary>
+    public string Definition { get; set; } = string.Empty;
 }
 
 /// <summary>
@@ -147,6 +150,7 @@ public class SchedulingDbContext : ConfigurationDbContextBase
             b.Property(t => t.Key).HasMaxLength(128).IsRequired();
             b.Property(t => t.LastFiredAt).HasColumnName("last_fired_at");
             b.Property(t => t.FiredJson).HasColumnName("fired").HasColumnType("jsonb").IsRequired();
+            b.Property(t => t.Definition).HasColumnName("definition").HasColumnType("text").IsRequired();
         });
     }
 }

@@ -148,8 +148,6 @@ on connect when a stored hash exists and differs.
   is skipped and counted (`ping.round.skipped`).
 - Each finished check, whatever it found, is a proof that the connector works; it holds until the next one (`ReportAlive(interval)`, INT §9), which can be an hour away.
   A check that does not end gives none.
-- A target whose device is switched off is not checked, neither by a round nor by a refresh (INT §7.2). Its last state is forgotten: what has it as `parent` counts for
-  itself again, and once it is on its state is reported anew.
 - `health.refresh` command on a device → immediate check of that target (priority Normal).
 
 ### 6.3 Checks

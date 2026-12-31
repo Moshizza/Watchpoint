@@ -187,7 +187,6 @@ internal sealed partial class RemoteConnector(IsolatedConnectorSpec spec, IConne
             InboundTcp = Flag(context.Settings, "inboundTcp"),
             ProtocolTraceUntilUs = Interlocked.Read(ref _traceUntilUs),
             Devices = { context.Devices.All.Select(d => d.ToProto()) },
-            DisabledDevices = { context.Devices.Disabled.Select(k => k.ToProto()) },
         };
 
     public async ValueTask<ConnectionTestResult> TestAsync(CancellationToken ct) =>
@@ -793,7 +792,6 @@ internal sealed partial class RemoteConnector(IsolatedConnectorSpec spec, IConne
                     Added = { e.Added.Select(d => d.ToProto()) },
                     Updated = { e.Updated.Select(d => d.ToProto()) },
                     Removed = { e.Removed.Select(k => k.ToProto()) },
-                    Disabled = { _context!.Devices.Disabled.Select(k => k.ToProto()) },
                 },
             });
         }

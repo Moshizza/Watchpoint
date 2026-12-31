@@ -18,7 +18,7 @@ internal sealed class FiredTimes(IReadOnlyList<FiredRange> ranges)
     /// <summary>No time.</summary>
     public static readonly FiredTimes None = new([]);
 
-    /// <summary>So many ranges are kept. A new one begins where a planned time did not fire (a node was down); beyond the limit the two oldest become one.</summary>
+    /// <summary>So many ranges are kept. A new one begins where a planned time did not fire (a node was down); beyond the limit the two oldest become one, unless there are times still to come between them.</summary>
     internal const int MostRanges = 16;
 
     // Two nodes can work out a sunset a little differently. No trigger has two times within a second.
@@ -32,11 +32,18 @@ internal sealed class FiredTimes(IReadOnlyList<FiredRange> ranges)
     /// <returns>The range, or <see langword="null"/> when that time did not fire.</returns>
     public FiredRange? Around(DateTimeOffset planned) => Ranges.FirstOrDefault(r => planned + _same >= r.From && planned - _same <= r.To);
 
+    /// <summary>Of ranges that belong to another definition of the trigger only what is known to have fired: the first and the last time of each. Between them the
+    /// new definition can have times that never fired.</summary>
+    /// <returns>The single times, the newest of them.</returns>
+    public FiredTimes Ends() =>
+        new([.. Ranges.SelectMany(r => r.From == r.To ? [r] : new[] { new FiredRange(r.From, r.From), new FiredRange(r.To, r.To) }).TakeLast(MostRanges)]);
+
     /// <summary>Adds a planned time.</summary>
     /// <param name="planned">The time.</param>
     /// <param name="next">The planned time after another one.</param>
+    /// <param name="now">The time now.</param>
     /// <returns>The times with it.</returns>
-    public FiredTimes With(DateTimeOffset planned, Func<DateTimeOffset, DateTimeOffset?> next)
+    public FiredTimes With(DateTimeOffset planned, Func<DateTimeOffset, DateTimeOffset?> next, DateTimeOffset now)
     {
         if (Around(planned) is not null)
         {
@@ -54,13 +61,14 @@ internal sealed class FiredTimes(IReadOnlyList<FiredRange> ranges)
             to = after.From;
         }
 
-        return With([new FiredRange(from, to)]);
+        return With([new FiredRange(from, to)], now);
     }
 
     /// <summary>Adds what another one knows.</summary>
     /// <param name="others">Its ranges.</param>
+    /// <param name="now">The time now: no two ranges become one over a time still to come.</param>
     /// <returns>All of them.</returns>
-    public FiredTimes With(IReadOnlyList<FiredRange> others)
+    public FiredTimes With(IReadOnlyList<FiredRange> others, DateTimeOffset now)
     {
         List<FiredRange> all = [];
         foreach (var range in Ranges.Concat(others).OrderBy(r => r.From))
@@ -75,7 +83,7 @@ internal sealed class FiredTimes(IReadOnlyList<FiredRange> ranges)
             }
         }
 
-        while (all.Count > MostRanges)
+        while (all.Count > MostRanges && all[1].From <= now)
         {
             all[1] = new FiredRange(all[0].From, all[1].To);
             all.RemoveAt(0);

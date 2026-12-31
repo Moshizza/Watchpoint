@@ -185,8 +185,7 @@ unit (native id = units[].id) → devices from template instances (native id
 For each (unit, table, interval): sort point addresses, merge into blocks when the gap ≤
 `maxGap` and the block size ≤ max per read; points spanning several registers (32/64-bit,
 strings) are never split across blocks. Plans are rebuilt when settings or the device map
-change. Points of a device that is switched off are left out, and then blocks are merged without any gap, so that its registers are not read between two others
-(INT §7.2). Unsupported points (exception 01/02) are removed from plans and retried every 10 min.
+change. Unsupported points (exception 01/02) are removed from plans and retried every 10 min.
 
 ### 7.3 Polling and reporting
 

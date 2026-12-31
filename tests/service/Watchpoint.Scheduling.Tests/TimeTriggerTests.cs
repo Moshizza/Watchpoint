@@ -306,7 +306,7 @@ public sealed class TimeTriggerTests
 
         var ct = TestContext.Current.CancellationToken;
 
-        await stateStore.SetAsync("owner1", "hourly", new TriggerState(start.AddHours(-2), []), ct);
+        await stateStore.SetAsync("owner1", "hourly", new TriggerState(start.AddHours(-2), [], ""), ct);
 
         bool caughtUp = false;
         var tcs = new TaskCompletionSource<bool>();
@@ -339,7 +339,7 @@ public sealed class TimeTriggerTests
 
         var ct = TestContext.Current.CancellationToken;
 
-        await stateStore.SetAsync("owner1", "hourly-skip", new TriggerState(start.AddHours(-2), []), ct);
+        await stateStore.SetAsync("owner1", "hourly-skip", new TriggerState(start.AddHours(-2), [], ""), ct);
 
         int firedCount = 0;
         using var triggerService = new TimeTriggerService(time, calService, stateStore, geoProvider, NullLogger<TimeTriggerService>.Instance, new InlineTriggerDispatcher());

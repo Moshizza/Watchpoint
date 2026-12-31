@@ -257,31 +257,6 @@ public sealed class HostLinkTests
     }
 
     [Fact]
-    public async Task IHO_U_087_The_connector_in_the_host_learns_which_devices_are_switched_off()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        var probe = new ProbeConnector();
-        await using var harness = await HostHarness.StartAsync(_ => probe);
-        await using var connector = harness.Connector();
-        using var node = HostHarness.Context();
-        node.Devices.Add(Handle("door-1"));
-        node.Devices.Disable(new DeviceKey("srv", "door-2"));
-        (await connector.InitializeAsync(node, ct)).IsSuccess.ShouldBeTrue();
-        var devices = probe.Context!.Devices;
-        devices.Disabled.ShouldHaveSingleItem().ShouldBe(new DeviceKey("srv", "door-2"), "from the start");
-
-        node.Devices.Disable(new DeviceKey("srv", "door-1"));
-        await WaitUntilAsync(() => devices.Disabled.Count == 2, ct);
-        await WaitUntilAsync(() => devices.All.Count == 0, ct);
-        node.Devices.Disable(new DeviceKey("srv", "door-3"));
-        await WaitUntilAsync(() => devices.Disabled.Count == 3, ct); // one that was off when it was imported
-
-        node.Devices.Add(Handle("door-1"));
-        await WaitUntilAsync(() => devices.All.Count == 1, ct);
-        devices.Disabled.Select(k => k.NativeId).Order().ShouldBe(["door-2", "door-3"]);
-    }
-
-    [Fact]
     public async Task IHO_U_009_Store_bridge_get_set_delete_and_limits()
     {
         var ct = TestContext.Current.CancellationToken;

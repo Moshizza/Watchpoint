@@ -31,7 +31,7 @@ public sealed class DbTriggerStateStore : ITriggerStateStore
     {
         await using var db = await _factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var entity = await db.TriggerStates.FindAsync([owner, key], ct).ConfigureAwait(false);
-        return entity is null ? null : new TriggerState(entity.LastFiredAt, FiredTimes.Parse(entity.FiredJson).Ranges);
+        return entity is null ? null : StateOf(entity);
     }
 
     /// <inheritdoc/>
@@ -46,10 +46,14 @@ public sealed class DbTriggerStateStore : ITriggerStateStore
             db.TriggerStates.Add(entity);
         }
 
-        entity.LastFiredAt = state.HandledUpTo;
-        entity.FiredJson = FiredTimes.Parse(entity.FiredJson).With(state.Fired).ToJson();
+        var next = state.After(StateOf(entity));
+        entity.LastFiredAt = next.HandledUpTo;
+        entity.FiredJson = new FiredTimes(next.Fired).ToJson();
+        entity.Definition = next.Definition;
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
+
+    private static TriggerState StateOf(TriggerStateEntity entity) => new(entity.LastFiredAt, FiredTimes.Parse(entity.FiredJson).Ranges, entity.Definition);
 }
 
 /// <summary>

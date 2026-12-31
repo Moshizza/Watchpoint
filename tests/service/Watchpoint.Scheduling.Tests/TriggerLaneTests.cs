@@ -190,7 +190,7 @@ public sealed class TriggerLaneTests
     public async Task SCH_U_056_A_node_that_takes_over_fires_nothing_before_it_has_read_what_was_fired()
     {
         var store = new SlowStore(_store);
-        await _store.SetAsync("owner", "key", new TriggerState(_start.AddMinutes(1), [new FiredRange(_start.AddMinutes(1), _start.AddMinutes(1))]), Ct);
+        await _store.SetAsync("owner", "key", new TriggerState(_start.AddMinutes(1), [new FiredRange(_start.AddMinutes(1), _start.AddMinutes(1))], ""), Ct);
         using var node = new TimeTriggerService(_time, new CalendarService(NullLogger<CalendarService>.Instance), store,
             new DefaultLocationGeoProvider(), NullLogger<TimeTriggerService>.Instance, new InlineTriggerDispatcher());
         List<DateTimeOffset> fired = [];

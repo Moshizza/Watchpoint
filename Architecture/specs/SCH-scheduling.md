@@ -141,8 +141,15 @@ public sealed record TriggerFired(string Owner, string Key, DateTimeOffset Sched
 - **The clock is set back: no planned time fires twice**, for every kind of trigger, on one node and after a takeover or a restart (#946), because an automation can
   open a door. The planned times that fired are kept with the trigger, as ranges (`trigger_state.fired`, §6), and what lies in one does not fire. So a daily trigger at 8:00 that fired
   does not fire again when the clock goes from 8:05 to 7:00; what lies between the ranges and did not fire still does. A clock that was far ahead for a while leaves
-  a range there and keeps nothing before it from firing. 16 ranges are kept; beyond that the two oldest become one. If the clock goes back by more than 1 min, the next times
+  a range there and keeps nothing before it from firing. 16 ranges are kept; beyond that the two oldest become one, but never over a time that is still to come. If the clock goes back by more than 1 min, the next times
   are worked out again (warning 2352). The one repetition that stays is that of *At least once* above: the node ends between the callback and the stored time.
+  - *A small correction* (up to 1 min, as a time server makes them): nothing is worked out again, and no time repeats or gets lost.
+  - *Back by an hour*: the times of that hour that fired do not fire again; what did not fire does.
+  - *Ahead and back again*: what fired while the clock was ahead does not fire when its time comes; everything before it does.
+  - *Another definition of the trigger, or a change of its calendar* (also a holiday set, or the time zone of the site): the ranges hold for the definition they were made by
+    (`trigger_state.definition`). For another one only the first and the last time of each range count as fired, as single times, so that no old range silences a new time.
+    Only when the definition changes and the clock is set back too can a time from the middle of a range fire again, if the new plan has it as well.
+  - *A row from before the column `fired`*: everything up to its `last_fired_at` counts as fired (the migration writes that), whatever the definition.
   - **The change to winter time is not a clock that goes back**: the planned times are instants (UTC), so the local hour that comes twice has two different ones. What a cron
     expression makes of it is for Cronos: a fixed time (`30 2 * * *`) fires once, the first time; an interval (`*/10 * * * *`) goes on through both hours.
 - **The clock is set ahead**: the times in between are missed, and the policy above decides. The node looks at the clock every minute, so it sees it within a minute.
@@ -153,7 +160,7 @@ public sealed record TriggerFired(string Owner, string Key, DateTimeOffset Sched
 |---|---|
 | `calendars` | id, key (unique), name jsonb, time_zone, weekly jsonb, exceptions jsonb, holiday_sets jsonb, valid_from, valid_until, row_version, timestamps |
 | `holiday_sets` | id, name jsonb, country_code, holidays jsonb, row_version, timestamps |
-| `trigger_state` | owner text, key text, last_fired_at timestamptz (up to when it is handled), fired jsonb (`[{"from","to"}]`, planned times that fired, §5) — PK (owner, key) |
+| `trigger_state` | owner text, key text, last_fired_at timestamptz (up to when it is handled), fired jsonb (`[{"from","to"}]`, planned times that fired, §5), definition text (what they were planned by; empty in a row from before) — PK (owner, key) |
 
 Calendars and holiday sets are written by publishing only (`scheduling.calendar`, `scheduling.holidaySet`, CFG §4; T3.02b2) and loaded in
 the start-up phase `Configuration`, before the alarm rules and grants that use them. `weekly`, `exceptions`, `holiday_sets` and `holidays`

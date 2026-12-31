@@ -23,9 +23,6 @@ public sealed class ModbusTestServer : IAsyncDisposable
     public bool[] DiscreteInputs { get; } = new bool[65536];
 
     public int RequestCount { get; private set; }
-
-    /// <summary>How many times each holding register was read.</summary>
-    public int[] HoldingReads { get; } = new int[65536];
     public TimeSpan InjectedDelay { get; set; } = TimeSpan.Zero;
     public byte? InjectedExceptionCode { get; set; }
 
@@ -227,7 +224,6 @@ public sealed class ModbusTestServer : IAsyncDisposable
                         res[0] = (byte)(qty * 2);
                         for (var i = 0; i < qty; i++)
                         {
-                            HoldingReads[addr + i]++;
                             BinaryPrimitives.WriteUInt16BigEndian(res.AsSpan(1 + (i * 2), 2), HoldingRegisters[addr + i]);
                         }
                         return new ModbusPdu(req.FunctionCode, res);
