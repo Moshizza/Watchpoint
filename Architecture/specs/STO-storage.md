@@ -472,6 +472,9 @@ in the chain of exceptions they are. The rule for every write of configuration a
 - **The server does not repeat it**, neither a statement nor the whole write. The person, or the client with its key, sends it again: the refused attempt has left no row, no
   entry of the audit trail and no event, and its answer is not kept under the `Idempotency-Key` (API §5.5).
 - One exception: a direct write that is refused because another node changed the part runs its check again, as §7.4 says.
+- Only these codes count: with them the database itself says that it ended the transaction. When nobody knows how it ended (the connection is lost at the commit), the answer stays
+  what it was (`500`, or `config.publish.unconfirmed`, CFG §7.3), never "send it again". A request that writes in several transactions may have done an earlier one:
+  so the text of `storage.write.busy` asks the person to look first.
 - What a collision ends *after* the commit (a reader, a follow-up) does not make a done write "busy".
 
 Who decides: `ConfigurationWriter` (1232), `RegistryWriter` (REG §6), the publish (CFG §7.3); for every other endpoint the pipeline of the API (API §4, 2038).
@@ -519,7 +522,7 @@ A file system that knows neither (some network and cloud folders) can only look 
 | `storage.version.nodes_too_old` | Conflict | Running nodes would not understand the database after this program migrated it (args `program`, `nodes`; §6.3) |
 | `storage.version.database_incomplete` | Conflict | A newer version began to update the database and did not finish (args `database`, `missing`; §6.3) |
 | `storage.concurrency.conflict` | PreconditionFailed | `row_version` mismatch on save (mapped by modules to `common.version.conflict`) |
-| `storage.write.busy` | Conflict | Another write was in the way and the database ended this one; nothing is written, the same request can be sent again (§7.5) |
+| `storage.write.busy` | Conflict | Another write was in the way and the database ended this one; nothing of that transaction is written (§7.5) |
 | `storage.state.batch_too_large` | Validation | > 5,000 items in one batch (args `count`, `max`) |
 | `storage.module.context_missing` | Validation | A module registered no context for the configured provider (args `module`, `provider`); start-up stops with exit 78 |
 | `storage.settings.invalid` | Validation | Storage settings invalid; field errors name the keys (unknown database key, `PasswordDev` outside Development, insecure remote TLS, port/pool out of range, bad `StartupWait`) |

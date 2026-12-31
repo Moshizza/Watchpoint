@@ -123,9 +123,23 @@ public sealed class VersioningAndIdempotencyTests
         calls.ShouldBe(2, "what was done once is not done again");
     }
 
-    private sealed class CollisionException() : System.Data.Common.DbException("planned: deadlock detected")
+    [Theory]
+    [InlineData(null)]
+    [InlineData("08006")]
+    [InlineData("57P01")]
+    public async Task API_U_118_A_write_whose_outcome_nobody_knows_is_not_called_a_conflict(string? state)
     {
-        public override string SqlState => "40P01";
+        await using var host = await ApiHost.StartAsync(app => app.MapPost("/api/v1/orders", IResult () => throw new InvalidOperationException("the commit failed", new CollisionException(state)))
+            .RequireAuthentication().Idempotent().WithName("Orders_Create"));
+        using var client = host.ClientFor();
+
+        await ProblemOf(await client.SendAsync(Post("k", "{}"), Ct), HttpStatusCode.InternalServerError, "common.internal");
+        host.Logs.WithEventId(2038).ShouldBeEmpty();
+    }
+
+    private sealed class CollisionException(string? state = "40P01") : System.Data.Common.DbException("planned: " + state)
+    {
+        public override string? SqlState => state;
     }
 
     [Fact]
