@@ -734,6 +734,18 @@ internal sealed class FakeRegistry : IRegistryReader, IRegistryWriter, IRegistry
         return device;
     }
 
+    /// <summary>Somebody switches a device on or off and saves.</summary>
+    public void SwitchDevice(Device device, bool enabled)
+    {
+        var next = device with { Enabled = enabled };
+        lock (_lock)
+        {
+            _devices[_devices.FindIndex(d => d.Id == device.Id)] = next;
+        }
+
+        RaiseDevicesChanged(next);
+    }
+
     public void RaiseDevicesChanged(Device device) =>
         Changed?.Invoke(this, new RegistryChangedEventArgs(new RegistryChangeBatch([new RegistryChange.UpsertDevice(device)]), new ChangeContext(null, "test")));
 

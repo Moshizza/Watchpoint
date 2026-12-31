@@ -29,6 +29,7 @@
     <InternalsVisibleTo Include="Watchpoint.Automations.Tests" />
     <InternalsVisibleTo Include="Watchpoint.Pipeline.Tests" />
     <InternalsVisibleTo Include="Watchpoint.IntegrationTests" />
+    <InternalsVisibleTo Include="Watchpoint.Hosting.Tests" />
     <InternalsVisibleTo Include="Watchpoint.ContractTests" />
   </ItemGroup>
 

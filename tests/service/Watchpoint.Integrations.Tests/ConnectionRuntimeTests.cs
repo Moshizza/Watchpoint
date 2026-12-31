@@ -708,6 +708,27 @@ public sealed class ConnectionRuntimeTests
     }
 
     [Fact]
+    public async Task IRT_U_195_A_running_connector_knows_a_device_is_switched_off_when_that_is_saved()
+    {
+        await using var h = new ConnectionHarness();
+        var id = await h.CreateAsync();
+        var server = h.Registry.AddServer(id, "root");
+        var door = h.Registry.AddDevice(server, "d1");
+        await h.Manager.ActivateAsync(Ct);
+        await h.WaitForAsync(id, ConnectionState.Connected);
+        var devices = h.Host.Created.Single().Context.Devices;
+        devices.Disabled.ShouldBeEmpty();
+
+        h.Registry.SwitchDevice(door, enabled: false);
+        await Eventually.UntilAsync(() => devices.Disabled.Contains(new DeviceKey("root", "d1")), because: "it is off", ct: Ct);
+        devices.All.ShouldBeEmpty();
+
+        h.Registry.SwitchDevice(door, enabled: true);
+        await Eventually.UntilAsync(() => devices.Disabled.Count == 0 && devices.All.Count == 1, because: "it is on again", ct: Ct);
+        h.Host.Created.Count.ShouldBe(1, "the connector was not started again");
+    }
+
+    [Fact]
     public async Task IRT_U_153_A_long_import_ends_when_the_connection_stops_and_goes_on_after_the_next_start()
     {
         await using var h = new ConnectionHarness();
