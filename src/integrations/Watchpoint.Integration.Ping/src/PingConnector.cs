@@ -56,7 +56,10 @@ internal sealed class PingCheckSet
 /// <summary>The runtime state of one target.</summary>
 internal sealed class TargetRuntime(PingTarget target, int position)
 {
+    private readonly Lock _skipLock = new();
     private int _running;
+    private bool _onTime;
+    private bool _skipping;
 
     public PingTarget Target { get; } = target;
 
@@ -75,6 +78,29 @@ internal sealed class TargetRuntime(PingTarget target, int position)
     public bool TryEnter() => Interlocked.CompareExchange(ref _running, 1, 0) == 0;
 
     public void Exit() => Volatile.Write(ref _running, 0);
+
+    /// <summary>A scheduled round begins. Two in a row without a skip between them end the trouble <see cref="Skipped"/> speaks of.</summary>
+    public void OnTime()
+    {
+        lock (_skipLock)
+        {
+            _skipping = _skipping && !_onTime;
+            _onTime = true;
+        }
+    }
+
+    /// <summary>A scheduled round was skipped.</summary>
+    /// <returns>Whether that is news: the first skip since the rounds were on time.</returns>
+    public bool Skipped()
+    {
+        lock (_skipLock)
+        {
+            var news = !_skipping;
+            _skipping = true;
+            _onTime = false;
+            return news;
+        }
+    }
 
     /// <summary>Whether this target or an ancestor is down (the target is then masked as unknown, reason parentDown).</summary>
     public bool ParentDown()
@@ -128,6 +154,9 @@ public sealed partial class PingConnector : ConnectorBase, IStateRefresh, IComma
     }
 
     internal PingConnector(Func<IConnectorContext, PingCheckSet> checkFactory) => _checkFactory = checkFactory;
+
+    /// <inheritdoc />
+    protected override string RootServerNativeId => ServerNativeId;
 
     internal PingSettings Settings => _settings;
 
@@ -337,11 +366,20 @@ public sealed partial class PingConnector : ConnectorBase, IStateRefresh, IComma
             if (!runtime.TryEnter())
             {
                 var skipped = Interlocked.Increment(ref _skipped);
-                PingLog.RoundSkipped(Logger, runtime.Target.Id);
+                if (runtime.Skipped())
+                {
+                    PingLog.RoundSkipped(Logger, runtime.Target.Id);
+                }
+                else
+                {
+                    PingLog.RoundSkippedAgain(Logger, runtime.Target.Id);
+                }
+
                 Context.Metrics.SetGauge("rounds_skipped", skipped);
                 return;
             }
 
+            runtime.OnTime();
             try
             {
                 var result = await RunCheckAsync(runtime.Target, CommandPriority.Background, ct).ConfigureAwait(false);

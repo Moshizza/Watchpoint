@@ -239,7 +239,9 @@ address 40001 — check the address style (zero-based vs 4xxxx)").
 | 5200 | Information | Modbus connection to {Host}:{Port} ({Framing}) established |
 | 5201 | Warning | Modbus connection lost: {Reason} |
 | 5210 | Warning | Unit {UnitId} exception {Code} for {Table} {Address} (point disabled for 10 min) |
-| 5211 | Warning | Unit {UnitId} not responding ({Timeouts} timeouts) |
+| 5202 | Warning | Modbus unit {UnitId} timed out or offline: {Reason}. Once, after the first round in which a request to it got no value |
+| 5233 | Information | Modbus unit {UnitId} answers again: a whole round of its requests did |
+| 5234 | Debug | Modbus unit {UnitId} still timed out or offline: {Reason} |
 | 5220 | Information | Read plan: {Blocks} blocks, {RequestsPerSecond} requests/s |
 | 5230 | Warning | Pulse second write pending for {Device} |
 | 5231 | Warning | Modbus gateway {Host}:{Port} left {Requests} requests in a row without an answer: the link is made anew |
