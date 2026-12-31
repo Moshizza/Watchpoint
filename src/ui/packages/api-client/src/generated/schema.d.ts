@@ -4580,6 +4580,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/report-schedules/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The folders a schedule can write to: names only */
+        get: operations["ReportSchedules_ListFolders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/report-schedules/{id}": {
         parameters: {
             query?: never;
@@ -7015,6 +7032,13 @@ export interface components {
             /** Format: date-time */
             approvalExpiresAt: null | string;
         };
+        ExportFolderDto: {
+            name: string;
+            problemCode: null | string;
+        };
+        ExportFolderListDto: {
+            items: components["schemas"]["ExportFolderDto"][];
+        };
         ExportPerson: {
             /** Format: uuid */
             id: string;
@@ -9318,6 +9342,7 @@ export interface components {
             contacts: null | string[];
             attach: null | boolean;
             enabled: null | boolean;
+            export?: null | components["schemas"]["ScheduleExportBody"];
         };
         ScheduleDto: {
             /** Format: uuid */
@@ -9342,6 +9367,15 @@ export interface components {
             problemCode: null | string;
             /** Format: int64 */
             version: number;
+            export: null | components["schemas"]["ScheduleExportDto"];
+        };
+        ScheduleExportBody: {
+            folder: null | string;
+            pattern: null | string;
+        };
+        ScheduleExportDto: {
+            folder: string;
+            pattern: string;
         };
         ScheduleListDto: {
             items: components["schemas"]["ScheduleDto"][];
@@ -31866,6 +31900,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PageDtoOfScheduleRecipient"];
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    ReportSchedules_ListFolders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportFolderListDto"];
                 };
             };
             /** @description Problem details (RFC 9457) */

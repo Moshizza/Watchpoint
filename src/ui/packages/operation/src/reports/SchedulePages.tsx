@@ -395,9 +395,7 @@ function ExportFields(props: { value: ScheduleExport | undefined; onChange: (val
         value={value?.folder ?? ''}
         onChange={(e) =>
           props.onChange(
-            e.target.value === ''
-              ? undefined
-              : { folder: e.target.value, pattern: value?.pattern ?? defaultPattern },
+            e.target.value === '' ? undefined : { folder: e.target.value, pattern: value?.pattern ?? defaultPattern },
           )
         }
       >
@@ -496,7 +494,9 @@ function ScheduleForm(props: {
       // Without the right to choose people the server takes the caller.
       ...(canManage
         ? { recipients, contacts, ...(folder === undefined ? {} : { export: folder }) }
-        : before === undefined ? {} : { recipients: before.recipients }),
+        : before === undefined
+          ? {}
+          : { recipients: before.recipients }),
     };
     save.mutate(
       { fields, before },

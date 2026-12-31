@@ -10,7 +10,6 @@ using Watchpoint.Reports.Internal.Model;
 using Watchpoint.Reports.Internal.Runs;
 using Watchpoint.Reports.Internal.Schedules;
 using Watchpoint.Reports.Internal.Storage;
-using Watchpoint.Storage.Contracts;
 using FileInfo = Watchpoint.Files.Contracts.FileInfo;
 
 namespace Watchpoint.Reports.Internal.Export;
@@ -262,16 +261,21 @@ internal sealed partial class ExportWorker(ILeaseGate gate, RunStore runs, Sched
 }
 
 /// <summary>Looks at the export folders of this node every five minutes, for the health of the system.</summary>
-internal sealed partial class ExportCheck(ExportFolders folders, ScheduleStore schedules, DatabaseGate database, TimeProvider time, ILogger<ExportCheck> logger) : BackgroundService
+internal sealed partial class ExportCheck(ExportFolders folders, ScheduleStore schedules, TimeProvider time, ILogger<ExportCheck> logger) : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
+
+    private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>Starts; the schema must be ready. A look before that would fail and say nothing until the next one.</summary>
+    public void Start() => _ready.TrySetResult();
 
     internal async Task CheckAsync(CancellationToken ct) =>
         await folders.CheckAsync((await schedules.ListAsync(null, ct).ConfigureAwait(false)).Where(s => s.Enabled).Select(s => s.Document.Export?.Folder).OfType<string>(), ct).ConfigureAwait(false);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await database.Opened.WaitAsync(stoppingToken).ConfigureAwait(false);
+        await _ready.Task.WaitAsync(stoppingToken).ConfigureAwait(false);
         while (true)
         {
             try

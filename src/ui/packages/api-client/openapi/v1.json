@@ -20227,6 +20227,58 @@
         "x-wp-permission": "reports.schedule.manage"
       }
     },
+    "/api/v1/report-schedules/folders": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "summary": "The folders a schedule can write to: names only",
+        "operationId": "ReportSchedules_ListFolders",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportFolderListDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "reports.schedule.manage"
+      }
+    },
     "/api/v1/report-schedules/{id}": {
       "get": {
         "tags": [
@@ -29936,6 +29988,38 @@
           }
         }
       },
+      "ExportFolderDto": {
+        "required": [
+          "name",
+          "problemCode"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "problemCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ExportFolderListDto": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportFolderDto"
+            }
+          }
+        }
+      },
       "ExportPerson": {
         "required": [
           "id",
@@ -38683,6 +38767,16 @@
               "null",
               "boolean"
             ]
+          },
+          "export": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ScheduleExportBody"
+              }
+            ]
           }
         }
       },
@@ -38704,7 +38798,8 @@
           "nextRunAt",
           "lastRunAt",
           "problemCode",
-          "version"
+          "version",
+          "export"
         ],
         "type": "object",
         "properties": {
@@ -38786,6 +38881,52 @@
           "version": {
             "type": "integer",
             "format": "int64"
+          },
+          "export": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ScheduleExportDto"
+              }
+            ]
+          }
+        }
+      },
+      "ScheduleExportBody": {
+        "required": [
+          "folder",
+          "pattern"
+        ],
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pattern": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ScheduleExportDto": {
+        "required": [
+          "folder",
+          "pattern"
+        ],
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": "string"
+          },
+          "pattern": {
+            "type": "string"
           }
         }
       },

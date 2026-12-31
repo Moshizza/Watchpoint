@@ -90,7 +90,8 @@ public static class ReportsModule
         services.AddOptions<ExportOptions>().BindConfiguration(ExportOptions.Section);
         services.TryAddSingleton<ExportFolders>();
         services.TryAddSingleton<ExportWorker>();
-        services.AddHostedService<ExportCheck>();
+        services.TryAddSingleton<ExportCheck>();
+        services.AddHostedService(sp => sp.GetRequiredService<ExportCheck>());
         services.TryAddSingleton<ReportTemplateObjectType>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigApplier, ReportConfigApplier>());
         return services;
@@ -130,6 +131,7 @@ public static class ReportsModule
         ArgumentNullException.ThrowIfNull(services);
         services.GetRequiredService<ScheduleWorker>().Start();
         services.GetRequiredService<ExportWorker>().Start();
+        services.GetRequiredService<ExportCheck>().Start();
     }
 
     /// <summary>Registers the schedules with <see cref="IScheduleTriggers"/>; the host calls it whenever SCH asks for the triggers.</summary>
