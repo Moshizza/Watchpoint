@@ -43,7 +43,7 @@ internal sealed class CheckInService(IDbContextFactory<LicensingDbContext> dbFac
 
         var row = await db.CheckIns.AsTracking().FirstOrDefaultAsync(ct).ConfigureAwait(false);
         var now = time.GetUtcNow();
-        if (row?.NextAt is { } next && next > now && row.LicenceId == document.Payload.LicenceId)
+        if (row is not null && !Backoff.IsDue(row.NextAt, now, Interval) && row.LicenceId == document.Payload.LicenceId)
         {
             return;
         }
