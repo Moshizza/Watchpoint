@@ -1,3 +1,4 @@
+using System.Text;
 using Microsoft.Extensions.Logging;
 using NATS.Client.Core;
 using NATS.Client.JetStream;
@@ -95,6 +96,7 @@ public sealed class FullDiskTests
             }
 
             nodes.AddRange(await Task.WhenAll(starts).WaitAsync(_limit, Ct));
+            nodes.ForEach(n => n.Site = nodes);
             await Eventually.UntilAsync(async () =>
             {
                 try
@@ -143,12 +145,12 @@ public sealed class FullDiskTests
                     await node.LookAsync(Ct);
                 }
 
-                var info = (await nodes[0].Js.GetStreamAsync("LOG", cancellationToken: Ct)).Info;
+                var info = await nodes[0].InfoAsync(Ct);
                 return nodes.All(n => n.Guard.Problem is null) && info.Cluster?.Replicas?.Count(r => r is { Current: true, Offline: false }) == 2;
             }, timeout: _limit, because: "every server has all records", ct: Ct);
 
             // Every record that was acknowledged is there. A last one without an answer may be too: one copy had it, not two.
-            var state = (await nodes[0].Js.GetStreamAsync("LOG", cancellationToken: Ct)).Info.State;
+            var state = (await nodes[0].InfoAsync(Ct)).State;
             (state.FirstSeq, (ulong)state.Messages).ShouldBe((1UL, state.LastSeq));
             state.LastSeq.ShouldBeGreaterThanOrEqualTo(nodes[0].Acknowledged, "nothing is gone");
         }
@@ -175,6 +177,7 @@ internal sealed class FullDiskNode : IAsyncDisposable
     private FullDiskNode(string data, NodeSettings settings, LogCollector logs)
     {
         Logs = logs;
+        Site = [this];
         _loggers = LoggerFactory.Create(b => b.SetMinimumLevel(LogLevel.Information).AddProvider(logs));
         var paths = new NodePaths(data, Path.Combine(data, "logs"), Path.Combine(data, "integrations"), Path.Combine(data, "bin"));
         Factory = new NatsProcessSpecFactory(settings, paths);
@@ -201,6 +204,9 @@ internal sealed class FullDiskNode : IAsyncDisposable
     public EventLogDiskGuard Guard { get; }
 
     public NatsJSContext Js { get; }
+
+    /// <summary>Gets or sets all servers of the site.</summary>
+    public IReadOnlyList<FullDiskNode> Site { get; set; }
 
     /// <summary>Gets the number of the last record the log acknowledged.</summary>
     public ulong Acknowledged { get; private set; }
@@ -245,7 +251,59 @@ internal sealed class FullDiskNode : IAsyncDisposable
         return await LastAsync(ct);
     }
 
-    public async Task<ulong> LastAsync(CancellationToken ct) => (await Js.GetStreamAsync("LOG", cancellationToken: ct)).Info.State.LastSeq;
+    public async Task<ulong> LastAsync(CancellationToken ct) => (await InfoAsync(ct)).State.LastSeq;
+
+    /// <summary>What the log says of itself. Without an answer the test fails, and says what each server knew at that moment (#917).</summary>
+    public async Task<StreamInfo> InfoAsync(CancellationToken ct)
+    {
+        var asked = TimeProvider.System.GetTimestamp();
+        try
+        {
+            return (await Js.GetStreamAsync("LOG", cancellationToken: ct)).Info;
+        }
+        catch (NatsException ex)
+        {
+            var text = new StringBuilder($"No answer about the log after {TimeProvider.System.GetElapsedTime(asked).TotalSeconds:0.0} s: {ex.Message}");
+            foreach (var state in await Task.WhenAll(Site.Select(n => n.StateAsync(ct))))
+            {
+                text.AppendLine().Append(state);
+            }
+
+            throw new InvalidOperationException(text.ToString(), ex);
+        }
+    }
+
+    /// <summary>What this server says of itself through its own connection: whether it runs, its health, who leads, its last lines.</summary>
+    private async Task<string> StateAsync(CancellationToken ct)
+    {
+        var server = _supervisor.Processes.FirstOrDefault(p => p.Name == NatsProcessSpecFactory.ProcessName);
+        var text = new StringBuilder($"== {Factory.ServerName}: {server?.State}, {Factory.FreeBytes()} bytes free, the test's connection {_connection.ConnectionState} to {_connection.ServerInfo?.Name}");
+        var endpoint = Factory.SystemEndpoint();
+        await using var system = new NatsConnection(NatsOpts.Default with { Url = endpoint.Url, AuthOpts = NatsClientCheck.AuthOf(endpoint) });
+        foreach (var (what, options) in new[] { ("HEALTHZ", """{"details":true}"""), ("JSZ", """{"streams":true,"raft":true}""") })
+        {
+            string? said;
+            try
+            {
+                await system.ConnectAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3), TimeProvider.System, ct);
+                said = (await system.RequestAsync<string, string>(
+                    $"$SYS.REQ.SERVER.{system.ServerInfo?.Id}.{what}", options, replyOpts: new NatsSubOpts { Timeout = TimeSpan.FromSeconds(3) }, cancellationToken: ct)).Data;
+            }
+            catch (Exception ex) when (ex is NatsException or TimeoutException)
+            {
+                said = ex.Message;
+            }
+
+            text.AppendLine().Append(what).Append(": ").Append(said);
+        }
+
+        foreach (var line in Logs.Entries.TakeLast(40))
+        {
+            text.AppendLine().Append("  ").Append(line.RenderedMessage);
+        }
+
+        return text.ToString();
+    }
 
     public Task WaitWritesAsync(TimeSpan limit, CancellationToken ct) => Eventually.UntilAsync(() => TryAsync("log.small", 10, ct), timeout: limit, because: "the log writes again", ct: ct);
 
