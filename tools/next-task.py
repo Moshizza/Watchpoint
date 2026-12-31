@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Print the next available task of Architecture/tasks/ (CLAUDE.md §1).
+"""Print the next available task of Architecture/tasks/ (Architecture/tasks.md).
 
 A task is available when its status is `todo`, all its dependencies are `done`, and nobody
 has started it yet (no remote branch named `*/<task-id>-*` or `<task-id>-*`).
@@ -87,7 +87,7 @@ def main() -> None:
     print(f"Spec:      {nxt['spec']} — {spec_file(nxt['spec'])}")
     print(f"Depends:   {nxt['deps']}")
     print(f"Tests:     {nxt['tests']}")
-    print(f"Issue:     {nxt['issue']}" if nxt["issue"] != tasks.NONE else "Issue:     none (claim with the fallback of tasks.md §1.2)")
+    print(f"Issue:     {nxt['issue']}" if nxt["issue"] != tasks.NONE else "Issue:     none")
 
 
 if __name__ == "__main__":
