@@ -38,6 +38,20 @@ public sealed class HostUnitTests
     }
 
     [Fact]
+    public void HST_U_085_Relative_folders_are_made_full()
+    {
+        var paths = NodePaths.Resolve(new PathsSection { Data = "dev/data", Logs = "dev/logs", Packages = "dev/packages", Binaries = "dev/bin", Files = "dev/files" });
+
+        var root = Environment.CurrentDirectory;
+        paths.Data.ShouldBe(Path.Combine(root, "dev", "data"));
+        paths.Logs.ShouldBe(Path.Combine(root, "dev", "logs"));
+        paths.Packages.ShouldBe(Path.Combine(root, "dev", "packages"));
+        paths.Binaries.ShouldBe(Path.Combine(root, "dev", "bin"));
+        paths.Files.ShouldBe(Path.Combine(root, "dev", "files"));
+        Path.IsPathFullyQualified(NodePaths.Resolve(new PathsSection { Data = "dev/data" }).Packages).ShouldBeTrue("the folders below the data folder too");
+    }
+
+    [Fact]
     public void HST_U_002_Settings_precedence()
     {
         // Precedence: appsettings < watchpoint.json < env < command line
