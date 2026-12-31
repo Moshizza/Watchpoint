@@ -14,11 +14,11 @@ Newer facts win over this file: look at the open pull requests, the issues and t
 
 - **Since 29 December, 18:00 UTC:** the owner wants at most three chats at a time on the architect's own account, one task per chat; a chat is closed after its last merge and a new one is started for the next
   task. They are called `claude-moshi1`, `claude-moshi2`, `claude-moshi3` (the names are used again), report with `send_message` and keep no status file. The ezza chats wait for their limit; the owner says when.
-  Running (31 December, 02:15 UTC): moshi1 (new chat) #924. moshi2 #916 (#929, approved), which takes #891 (#915) and #927 + #923 (#930, moshi3) with it in one whole run. After it moshi2 and moshi3 get new chats.
-  Merged: #878, #872, #838, #883 (#892), #885 (#898), #886 (#895, #896), #884 (#897), #893 (#905), #894 (#908), #899 (#902 with #910), #900 (#903), #901 (#909), #912 (#913), #906 (#914), #890 (#907), #904 (#911), #926 with ws 7.5.15 (#925), #919 + #918 (#922), #920 (#921).
+  Running (31 December, 18:50 UTC): moshi1 #924 (#932, approved; the text for a 503 is added), its whole run takes #928 + #917 (#933, moshi3, approved, four points open) along. moshi2 (new chat) #877 + #888. Small remains for later: #931.
+  Merged: #878, #872, #838, #883 (#892), #885 (#898), #886 (#895, #896), #884 (#897), #893 (#905), #894 (#908), #899 (#902 with #910), #900 (#903), #901 (#909), #912 (#913), #906 (#914), #890 (#907), #904 (#911), #926 with ws 7.5.15 (#925), #919 + #918 (#922), #920 (#921), #916 + #891 + #927 + #923 with ws 7.5.16 (#929; #915 and #930 closed, they are in it).
   Whole runs go one after the other: a pull request must contain the newest main, so an agent takes main in only when it is its turn.
   Small approved changes share a whole run: one agent merges the branches of the others into its own (a merge commit).
-  Next: #917 (HST_I_015), #928 (Modbus gateway gone), the unstable tests (section 4), #877, the documents, #888, then the list below. Left open by #886 on purpose: a cluster of three that lost one for good keeps two servers that need each other (CLU §4.5); whole nodes with a witness, four nodes and a new first node after a loss were never tried.
+  Next: the general look of the interface (shared buttons, fields, spacing), when Mohcine has chosen, the unstable tests (section 4), #877, the documents, #888, then the list below. Left open by #886 on purpose: a cluster of three that lost one for good keeps two servers that need each other (CLU §4.5); whole nodes with a witness, four nodes and a new first node after a loss were never tried.
 - Three chats use up the 5-hour limit of the account in about two hours. After its reset the chats do not go on by themselves: send each a message.
 
 - Decided on 29 December: the test on real machines comes only at the end, no early trial (owner). A fresh chat that did not build it reviews each big block when it is finished (architect); #639 stays.
