@@ -15,9 +15,9 @@ Newer facts win over this file: look at the open pull requests, the issues and t
 - **Since 29 December, 18:00 UTC:** the owner wants at most three chats at a time on the architect's own account, one task per chat; a chat is closed after its last merge and a new one is started for the next
   task. They are called `claude-moshi1`, `claude-moshi2`, `claude-moshi3` (the names are used again), report with `send_message` and keep no status file. The ezza chats wait for their limit; the owner says when.
   Running (31 December, 20:50 UTC), four chats:
-  - moshi1 (session_01D9bqiZQ9CNRNXiyGgdEoSn) #938: PR 1 = #940 merged; PR 2 = #951 approved at 18b820dd, rides in the run of #950; last: a small PR that lets the four tests of section 4 record more, and the load run of HST_I_016.
+  - moshi1 (session_01D9bqiZQ9CNRNXiyGgdEoSn) #938: #940 and #951 merged; #952 (four tests record more) approved at e54ed70b, a draft that rides with the next whole run; only the load run of HST_I_016 is open, then the chat ends.
   - moshi2 (new, session_01D9bqiY6LMDKMjaT8c9ae8A) #943 reports: A = BI views, B = export folder and three tests. (#946 is done: #948 with #949 merged as 022bc97d.)
-  - moshi3 (session_01D9bqiYybKzbcoAx7yvxCu5) #941 documents, status of tasks, dead links; part 1 merged (#945 in #940), part 2 = #950 approved at 5eb29cf0 with one sentence for the README; its run comes after #948.
+  - moshi3 (new, session_01D9bqiY7HuH77hXmnLqoeXn) #944 licensing tests, with test ids nobody has looked for (LPT, HIS, NOT, ALM). (#941 is done: #950 with #951 merged as d4bebdc7.)
   - moshi4 (session_01D9bqiWMAGtu5DWGrgFytz4) #937 the look: plan approved (order a1 = #939, a2+a3, b, d, c in five parts, e); a2+a3 = #942 approved at 0844e09f with two repairs (focus after a nested dialog, busy button). PAUSED since 21:07 UTC at 50 % (594e0f33, three tests of the nested dialog red); resume after the reset at 23:40: popover, ground of a long page, ready; then the six points of #947 (frame, read and approved at 488e21da), then (d). #945 (moshi3) is approved at 82e21deb and rides with #940. #879 (page to drain a node) waits for the shared parts.
   Accounts: this one is the main team. When ezza resets: one chat for T9.04. When mohcine resets: one new chat that only reviews finished parts, not the old architect chat. Between accounts the branch `coordination`, inside one account messages.
   Later: a free GitHub organization for the merge queue, when no chat is in the middle of work; Mohcine agrees in principle, ask before the move.
@@ -33,6 +33,7 @@ Newer facts win over this file: look at the open pull requests, the issues and t
 - Number of chats (owner, 31 December): four until moshi4 has finished the general look, then three at the same time again; the place of moshi4 is not filled.
 - moshi4 pauses at 50 % of the 5-hour usage in every window and is woken after the reset (owner, 31 December).
 - Small remains seen in #936, not yet an issue: JoinedNodeSecrets writes its certificate files in place without a flush; the first start writes a Site:Id into the tracked watchpoint.dev.json; 5120 (Ping) and 5405 (SNMP) have no message when the trouble is over. Never tested: a power cut, Windows by hand.
+- Left by #941: `docs/architecture/roadmap.md`, `technology-stack.md` and the pages of `docs/modules` were never compared with the code (one task shortly before #639); the start instructions of the desktop shell were never tried; the seed says only in the log that the simulator package is missing.
 - Planned after the three bugs: a task that finds the causes of the unstable tests (section 4) and shortens the list; (running: #941) a task that brings the documents up to date (`Architecture/architect.md`, `coordination.md`,
   `CLAUDE.md`, `Status` of finished tasks); #877; #879 (the page to drain a node, needs #838).
 
@@ -65,8 +66,8 @@ Small things, for whoever works near them:
 
 ## 3. How work goes
 - Chats write nothing in their own chat (owner, 31 Dec); they report to the architect only.
-- Open issues found by #941: #943 (BI views, export folder), #944 (licence tests), #946 (time triggers, conformance kit: a bug task, do it next). T6.04 must also name SYN-U-077 and 078.
-- Next runs: #950 with #951 (use mergeloop3), then #942 (shared parts, moshi4) in a run of its own.
+- Open issues found by #941: #943 (running), #944 (running), #946 (done). T6.04 must also name SYN-U-077 and 078.
+- Next run: #942 (shared parts, moshi4) with #952.
 1. You write the task into the status file of an agent. For anything big the agent sends a plan first, you approve it with points.
 2. The agent opens a **draft** pull request. Drafts run only the quick checks, so a red `ci-ok` is normal there. It writes `review <PR> <full head>`.
 3. You read the whole change once and answer `approved <PR> <full head>` with numbered points, or what must change.
