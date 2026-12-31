@@ -97,6 +97,18 @@ public sealed record ConnectionStatus(ConnectionId Id, ConnectionState State, Me
 
     /// <summary>Gets the reports lost since the node started because they came faster than it takes them (IRT §8); <see langword="null"/> when there are none.</summary>
     public ConnectionLosses? Losses { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether the ingest slows the connection down because it sends too much (PIP §8), on the node that runs it. As the counters, it is
+    /// what <see cref="IConnectionManager.GetStatus"/> finds now, not a part of a change of state.
+    /// </summary>
+    public bool Flooding { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether the connection is connected but nothing came from its connector for longer than its limit (IRT §7.3), on the node that
+    /// runs it; found now, as <see cref="Flooding"/>.
+    /// </summary>
+    public bool Silent { get; init; }
 }
 
 /// <summary>Reports of a connection that were lost, on the node that runs it.</summary>

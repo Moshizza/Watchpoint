@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Shouldly;
@@ -6,6 +7,9 @@ using Watchpoint.Commands.Contracts;
 using Watchpoint.Health.Contracts;
 using Watchpoint.Host.Modules;
 using Watchpoint.Identity.Contracts;
+using Watchpoint.Integrations.Contracts;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Text;
 using Watchpoint.Pipeline.Contracts;
 using Microsoft.Extensions.Time.Testing;
 using Xunit;
@@ -34,6 +38,24 @@ public sealed class HealthSourceTests
         sample.Coalesced.ShouldBe(4);
         sample.QuotaDropped.ShouldBeNull();
         (sample.LatencyP95Ms, sample.Backlog).ShouldBe((12, 3));
+    }
+
+    [Fact]
+    public void HLT_U_118_The_integration_source_hands_over_the_state_of_each_connection_that_this_node_runs()
+    {
+        var statuses = new[]
+        {
+            Status(ConnectionState.Connected) with { Flooding = true },
+            Status(ConnectionState.Connected) with { Silent = true },
+            Status(ConnectionState.Degraded),
+            Status(ConnectionState.Configured) with { Flooding = true }, // Another node runs it.
+        };
+        var source = new HealthModule.IntegrationSource(StatusesOnly.Of(statuses), null, new FakeTimeProvider(_start));
+
+        source.Connections().Select(c => (c.Id, c.Flooding, c.Silent)).ShouldBe(
+            [(statuses[0].Id.Value, true, false), (statuses[1].Id.Value, false, true), (statuses[2].Id.Value, false, false)]);
+
+        static ConnectionStatus Status(ConnectionState state) => new(ConnectionId.New(), state, null, _start, 0, null, ConnectionCounters.Zero);
     }
 
     [Fact]
@@ -86,5 +108,26 @@ public sealed class HealthSourceTests
     private sealed class FakeSignIns : IIdentityStatistics
     {
         public long FailedSignInsLastHour() => 7;
+    }
+
+    /// <summary>A connection manager that knows the statuses of its connections and nothing else.</summary>
+    public class StatusesOnly : DispatchProxy
+    {
+        private IReadOnlyList<ConnectionStatus> _statuses = [];
+
+        public static IConnectionManager Of(IReadOnlyList<ConnectionStatus> statuses)
+        {
+            var manager = Create<IConnectionManager, StatusesOnly>();
+            ((StatusesOnly)(object)manager)._statuses = statuses;
+            return manager;
+        }
+
+        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => targetMethod!.Name switch
+        {
+            nameof(IConnectionManager.List) => _statuses.Select(s => new Connection(s.Id, LocalizedName.Of("c"), PackageId.FromTrusted("vendor.none"), new Model.Documents.SemVersion(1, 0, 0), "vendor.none.server",
+                default, new Dictionary<string, SecretId>(), LocationId.New(), HostMode.InProcess, null, true, false, TimeSpan.FromHours(1), null, 1)).ToList(),
+            nameof(IConnectionManager.GetStatus) => _statuses.Single(s => s.Id == (ConnectionId)args![0]!),
+            _ => throw new NotSupportedException(targetMethod.Name),
+        };
     }
 }

@@ -347,6 +347,24 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_117_A_silent_or_flooding_connection_is_a_warning_with_its_text_but_one_that_is_down_says_that_first()
+    {
+        var (silent, flooding, down) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var items = await RunAsync(new IntegrationsCollector(new FakeIntegrations(
+            [
+                new ConnectionSample(silent, "Doors", IntegrationState.Connected, At(-36000), null, Flooding: false, Silent: true),
+                new ConnectionSample(flooding, "Lifts", IntegrationState.Connected, At(-36000), null, Flooding: true, Silent: false),
+                new ConnectionSample(down, "Fire", IntegrationState.Faulted, At(-60), "timeout", Flooding: true, Silent: false),
+            ],
+            [])));
+
+        (HealthStatus, string) Of(Guid id) => (items[$"connection.{id:N}"].Status, items[$"connection.{id:N}"].Message!.Key);
+        Of(silent).ShouldBe((HealthStatus.Warning, "health.messages.connectionSilent"));
+        Of(flooding).ShouldBe((HealthStatus.Warning, "health.messages.connectionFlooding"));
+        Of(down).ShouldBe((HealthStatus.Error, "health.messages.connectionState"));
+    }
+
+    [Fact]
     public async Task HLT_U_007_Video()
     {
         var up = Guid.NewGuid();

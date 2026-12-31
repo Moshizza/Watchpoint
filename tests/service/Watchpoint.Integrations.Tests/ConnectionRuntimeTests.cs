@@ -487,6 +487,64 @@ public sealed class ConnectionRuntimeTests
     }
 
     [Fact]
+    public async Task IRT_U_186_The_status_says_that_a_connector_is_silent_until_something_comes()
+    {
+        await using var h = new ConnectionHarness();
+        h.Host.Limits = new ConnectorLimitsDoc(SilenceTimeout: TimeSpan.FromMinutes(2));
+        var id = await h.StartedAsync();
+        await Eventually.UntilAsync(() => h.Registry.ReconciledSnapshot().Count == 1, because: "connected", ct: Ct);
+        var sink = h.Host.Created.Single().Context.Sink;
+        bool Silent() => h.Manager.GetStatus(id).Silent;
+
+        await h.AdvanceAsync(TimeSpan.FromSeconds(119));
+        Silent().ShouldBeFalse("the limit of the connector type");
+        await h.AdvanceAsync(TimeSpan.FromSeconds(1));
+        Silent().ShouldBeTrue();
+
+        sink.ReportServerHealth("root", Connectivity.Online);
+        Silent().ShouldBeFalse("at once, not only at the next check");
+
+        // What it says of a device that nobody imported does not go on, but it is not silent.
+        await h.AdvanceAsync(TimeSpan.FromMinutes(3));
+        Silent().ShouldBeTrue();
+        await Eventually.UntilAsync(() =>
+        {
+            sink.ReportProperty(new DeviceKey("root", "nobody"), "doorPosition.position", WpValue.Bool(true));
+            return h.Manager.GetStatus(id).Counters.UnknownDevices > 0;
+        }, because: "unknown", ct: Ct);
+        await h.AdvanceAsync(TimeSpan.FromMinutes(3));
+        Silent().ShouldBeTrue();
+        sink.ReportProperty(new DeviceKey("root", "nobody"), "doorPosition.position", WpValue.Bool(true));
+        Silent().ShouldBeFalse();
+
+        // One that does not run is not silent: its state says what is wrong.
+        await h.AdvanceAsync(TimeSpan.FromMinutes(3));
+        Silent().ShouldBeTrue();
+        (await h.Manager.StopAsync(id, Ct)).IsSuccess.ShouldBeTrue();
+        Silent().ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task IRT_U_187_The_status_says_that_a_connection_floods_whatever_its_reason_is()
+    {
+        await using var h = new ConnectionHarness();
+        var id = await h.StartedAsync();
+
+        h.Manager.OnFloodingChanged(id, flooding: true, pending: 100_000);
+        await Eventually.UntilAsync(() => h.Manager.GetStatus(id).Flooding, because: "flooding", ct: Ct);
+
+        // The next state has a reason of its own; what waits in the ingest is still too much.
+        h.Host.Created.Single().Context.Health.Report(Integration.Abstractions.Context.ConnectionStatus.Disconnected, ConnectorMessage.Of("lost"));
+        await h.WaitForAsync(id, ConnectionState.Reconnecting);
+        var status = h.Manager.GetStatus(id);
+        status.Reason!.Key.ShouldNotBe("irt.connection.flooding");
+        status.Flooding.ShouldBeTrue();
+
+        h.Manager.OnFloodingChanged(id, flooding: false, pending: 0);
+        await Eventually.UntilAsync(() => !h.Manager.GetStatus(id).Flooding, because: "over", ct: Ct);
+    }
+
+    [Fact]
     public async Task IRT_U_080_Restarting_reports_the_root_server_available_again()
     {
         // A connector that never reports its own per-server health (the simulator package is one) relies entirely

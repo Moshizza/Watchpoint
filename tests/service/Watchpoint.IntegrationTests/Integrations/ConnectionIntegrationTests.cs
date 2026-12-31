@@ -5,6 +5,8 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Shouldly;
+using Watchpoint.Health.Contracts;
+using Watchpoint.Health.Internal.Collectors;
 using Watchpoint.Host.Modules;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Contracts;
@@ -613,6 +615,46 @@ public sealed class ConnectionIntegrationTests(PostgresContainerFixture postgres
         actions.Select(a => a.Id).ShouldBe(["injectEvent", "setProperty", "pauseActivity", "resumeActivity", "regenerate"]);
         actions[0].Parameters!.Value.GetProperty("required").EnumerateArray().Select(r => r.GetString()).ShouldBe(["device", "event"]);
         actions[2].Parameters.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task HLT_I_011_Health_warns_of_a_silent_connector_and_of_a_flooding_connection_while_it_lasts()
+    {
+        var options = new NodeOptions([], new Dictionary<string, string?> { ["Connections:SilenceTimeout"] = "PT5S" }, null);
+        await using var node = await ConnectionNode.StartAsync(postgres, "hlt011", options, Ct);
+        await Diagnosed(node, () => Hlt011(node));
+    }
+
+    private static async Task Hlt011(ConnectionNode node)
+    {
+        const string password = "S3cret-value!";
+        using var http = node.Http();
+        var id = (await node.Connections.CreateAsync(Relay(node, password), Context, Ct)).Value;
+        await Eventually.UntilAsync(() => node.Connections.GetStatus(id).State == ConnectionState.Connected, _wait, "connected", ct: Ct);
+
+        // As the host hands it to health (HLT §5).
+        var collector = new IntegrationsCollector(new HealthModule.IntegrationSource(node.Connections, null, TimeProvider.System));
+        async Task<(HealthStatus?, string?)> HealthAsync() =>
+            (await collector.CollectAsync(TimeProvider.System.GetUtcNow(), Ct)).Single() is var r ? (r.State, r.Message?.Key) : default;
+        Task SaysAsync(HealthStatus status, string? text) => PollAsync(async () => await HealthAsync() == (status, text), _wait, $"{status} {text}", Ct);
+
+        await SaysAsync(HealthStatus.Warning, "health.messages.connectionSilent");
+
+        // The connector says something again.
+        using (var request = new HttpRequestMessage(HttpMethod.Post, $"integrations/{id.Value:D}/events") { Content = new StringContent("{}") })
+        {
+            request.Headers.Add("X-Webhook-Token", password);
+            (await http.SendAsync(request, Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        }
+
+        await SaysAsync(HealthStatus.Ok, null);
+
+        // The signal of the ingest, as it gives it (PIP §8).
+        var ingest = node.Services.GetServices<IIngestFloodingListener>().ToList();
+        ingest.ForEach(l => l.OnFloodingChanged(id, flooding: true, pending: 100_000));
+        await SaysAsync(HealthStatus.Warning, "health.messages.connectionFlooding");
+        ingest.ForEach(l => l.OnFloodingChanged(id, flooding: false, pending: 0));
+        await PollAsync(async () => (await HealthAsync()).Item2 != "health.messages.connectionFlooding", _wait, "the flood is over", Ct);
     }
 
     internal static ChangeContext Context { get; } = new(null, "test");
