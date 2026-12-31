@@ -1025,7 +1025,8 @@ again.
   handler that it is done. A worker never runs the same operation twice, also
   when its record was refused: what the handler changed in memory is still there.
 - **Not yet** (#916). A handler that does not know enough so far answers nothing (`null`) and changes nothing. That counts as not taken: in a cluster it is asked again
-  within the 5 s, then the caller gets `pipeline.operation.not_taken`. A single node says it at once. Used by the commands (CMD §8.2).
+  within the 5 s, then the caller gets `pipeline.operation.not_yet`: it did not run. A single node says it at once. On the wire it is "not taken" with a body, which a
+  node of an earlier version does not look at. Used by the commands (CMD §8.2).
 
 ### 8.4 Questions to one node (T6.05)
 
@@ -1107,6 +1108,7 @@ A setting out of range stops the start (exit code 78, HST §4).
 | `pipeline.partition.not_owned` | Unavailable | Cluster (CLU §6): the partition is owned by another node; the append or invocation is refused. Observations go to the owner (§8.1) |
 | `pipeline.operation.not_confirmed` | Unavailable | The owner did not answer in time (§8.3): it may be done; repeat it with the same id |
 | `pipeline.operation.not_taken` | Unavailable | No node could begin the operation in time (§8.3): nothing was changed |
+| `pipeline.operation.not_yet` | Unavailable | The node that has to do it started a moment ago and does not know enough yet (§8.3): nothing was changed |
 | `pipeline.observation.superseded` | Conflict | Cluster (§8.1): the connection runs on another node now, which reads the present values itself |
 | `cluster.fence.stale_token` | Conflict | Cluster (CLU §5): another writer appended to the partition; this node is fenced out |
 | `pipeline.stream.incompatible` | Internal | Existing stream conflicts in a setting that cannot be changed, or JetStream has no storage for it (start-up, §5.1) |

@@ -196,7 +196,7 @@ Notes on the checks (T2.01):
   in the command's record (`clientContent`), so a restart or a failover changes nothing. A command recorded without it, by an earlier version,
   keeps its key and is not compared. A key that a group holds is refused too, as far as this node has read the group records (§10).
 - Step 1 needs the keys of the last day. A node that has just started reads them first: a request with a key it does not know waits up to 5 s, then
-  `pipeline.operation.not_taken`: it did not run, and can be repeated (§8.2).
+  `pipeline.operation.not_yet`: it did not run, and can be repeated (§8.2).
 - Step 1 runs before validation and again, atomically, when the records are written; only accepted commands hold
   a key (a rejected request can be retried with the same key). `ClientCommandId` longer than 64 characters →
   `common.validation.failed` (`/clientCommandId`).
@@ -456,21 +456,26 @@ them from the records it applies or follows, and those from before its start fro
 
 - **One reading at the start.** `ClientKeyReader` reads the `command.requested` records of the window from `WP_LOG`, in the background, up to the proven end of
   the stream (PIP §5.4), and with them the keys of the groups (`WP_SYS`, §10). Nothing new is stored: the records hold the key, the hash of the content and the
-  time, also those of earlier versions.
+  time, also those of earlier versions. The reading begins with the hosted services, before all startup tasks, and runs beside them; until the log answers it tries
+  again every second. It reads 4 parts of the range at once. A part that fails goes on alone; the keys count as known when all parts are complete.
 - **No gap after it.** `ClientKeyCoverage` compares what was read with where each partition goes on. A stored snapshot that is further than both the reading and
   the records this node applied skips records: they are read too, and until then the keys count as not known. A log that is replaced during the
   reading (PIP §5.6) is read again.
 - **While the keys are not known**, a request with a key this node does not know waits up to 5 s, on the node of the person and at the owner, and is then
-  refused with `pipeline.operation.not_taken`: nothing was recorded or sent. A key that is known is answered at once. Requests without a
+  refused with `pipeline.operation.not_yet` ("the system has just started"): nothing was recorded or sent. A key that is known is answered at once. Requests without a
   key, cancels, approvals and the children of a group do not wait.
 - **The log does not answer.** The reading is tried again every second. After a minute, and then every minute, log 2450 says so. There is no health item of its own:
   only a log that cannot be read holds it up, and that is red already (`log.cluster`, HLT §5).
-- **Who meets it.** A person reads that nothing was changed and may try again. An automation asks again every 500 ms with the same key until the time of the step is
-  over; then the step fails with this code (AUT §7). Alarm actions have no key and do not wait.
+- **Who meets it.** A person reads that the system has just started, that nothing was changed, and to try again in a few seconds. An automation
+  asks again every 500 ms with the same key until the time of the step is over; then the step fails with this code (AUT §7). Alarm actions have no key and do not wait.
 - **Limits.** The log is the only source: when it keeps less than the window (`Log:Retention`, `Log:MaxBytes`) or was lost, the keys before are not known. A record that
-  cannot be read is left out (2446). The repeat of a command that ended before the start gets its id, but `Get` answers `commands.command.not_found`: it is only in the
-  history. While nodes of an earlier version run, an owner of that version has the fault of before.
-- **Cost.** @@COST@@
+  cannot be read is left out (2446). When the log holds two commands with one key from before #916, either of them is the
+  answer. The repeat of a command that ended before the start gets its id, but `Get` answers `commands.command.not_found`: it is only in the history. While nodes of an earlier version run, an owner of that version has the fault of before, and a node of that version that asks says
+  `pipeline.operation.not_taken`.
+- **Cost.** Measured with 10 million records in the window, 100,000 commands with a key among them, log servers restarted and their file cache empty, everything on one
+  machine with 4 cores, 4 starts each: the keys were known after 5.5–6.3 s with one log server and after 5.4–11.1 s with three; the node had its partitions after about 3 s of
+  that. With 200,000 records and one reader it was 0.1–0.3 s. After such a start a new key can therefore be refused for some seconds: that is a limit, not a fault. A whole
+  node with the 100,000 keys held about 36 MB. The number of keys has no upper limit, so that none is forgotten silently.
 
 ## 9. Verification (T2.03)
 
