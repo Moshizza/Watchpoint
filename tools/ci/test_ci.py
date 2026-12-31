@@ -95,18 +95,22 @@ class Plan(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
             root = pathlib.Path(folder)
             (root / "r.xml").write_text(report, encoding="utf-8")
+            (root / "lists").mkdir()
+            (root / "lists" / "Watchpoint.ContractTests.json").write_text(json.dumps([{"Class": c, "Method": "M", "Explicit": False} for c in "AN"]), encoding="utf-8")
             times = root / "out" / "t.json"
             for expected in ({"A": 8.0, "N": 2.0}, {"A": 6.0, "N": 2.0}):
-                shards.timings(argparse.Namespace(reports=root, e2e=root, write=False, blend=times, red=False))
+                shards.timings(argparse.Namespace(reports=root, e2e=root, lists=root / "lists", write=False, blend=times, red=False))
                 self.assertEqual(expected, json.loads(times.read_text(encoding="utf-8"))["contract"])
                 times.write_text(json.dumps({"contract": {"A": 4.0, "Gone": 9.0}, "e2e": {"not run": 5.0}}), encoding="utf-8")
             self.assertEqual({"not run": 5.0}, json.loads(times.read_text(encoding="utf-8"))["e2e"])
 
-    def test_a_red_run_renews_all_but_what_failed_or_has_no_report(self):
+    def test_a_red_run_renews_all_but_what_failed_or_is_missing(self):
         report = """<assemblies><assembly name="/x/Watchpoint.ContractTests.dll" start-rtf="2026-12-24T10:00:00+00:00"><collection>
             <test type="A" method="M" name="A.M" result="Pass" time="8" start-rtf="2026-12-24T10:00:00+00:00" finish-rtf="2026-12-24T10:00:08+00:00"/>
             <test type="F" method="M" name="F.M" result="Fail" time="60" start-rtf="2026-12-24T10:00:08+00:00" finish-rtf="2026-12-24T10:01:08+00:00"/>
+            <test type="Half" method="M" name="Half.M" result="Pass" time="2" start-rtf="2026-12-24T10:01:08+00:00" finish-rtf="2026-12-24T10:01:10+00:00"/>
             </collection></assembly></assemblies>"""
+        tests = [{"Class": name, "Method": method, "Explicit": False} for name, method in (("A", "M"), ("F", "M"), ("Half", "M"), ("Half", "N"))]
 
         def scenario(file, status, seconds):
             return {"file": file, "specs": [{"tests": [{"results": [{"duration": seconds * 1000, "status": status}]}]}]}
@@ -114,14 +118,18 @@ class Plan(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
             root = pathlib.Path(folder)
             (root / "r.xml").write_text(report, encoding="utf-8")
-            (root / "scenarios-result.json").write_text(json.dumps({"suites": [scenario("a", "passed", 8), scenario("f", "timedOut", 300)]}), encoding="utf-8")
-            (root / "contract-result.json").write_text(json.dumps({"stats": {"duration": 9000, "unexpected": 1}}), encoding="utf-8")
+            (root / "lists").mkdir()
+            (root / "lists" / "Watchpoint.ContractTests.json").write_text(json.dumps(tests), encoding="utf-8")
+            half = scenario("half", "passed", 1)
+            (root / "scenarios-result.json").write_text(json.dumps({"suites": [scenario("a", "passed", 8), scenario("f", "timedOut", 300), half]}), encoding="utf-8")
+            (root / "scenarios-list.json").write_text(json.dumps({"suites": [scenario("a", "", 0), scenario("f", "", 0), half, half]}), encoding="utf-8")
+            (root / "contract-result.json").write_text(json.dumps({"stats": {"duration": 9000, "unexpected": 1}, "suites": []}), encoding="utf-8")
             times = root / "t.json"
-            times.write_text(json.dumps({"contract": {"A": 4.0, "F": 5.0, "Lost": 9.0}, "e2e": {"a": 4.0, "f": 6.0, "lost": 7.0, "ui-contract": 3.0}}), encoding="utf-8")
-            shards.timings(argparse.Namespace(reports=root, e2e=root, write=False, blend=times, red=True))
+            times.write_text(json.dumps({"contract": {"A": 4.0, "F": 5.0, "Half": 6.0, "Lost": 9.0}, "e2e": {"a": 4.0, "f": 6.0, "half": 5.0, "lost": 7.0, "ui-contract": 3.0}}), encoding="utf-8")
+            shards.timings(argparse.Namespace(reports=root, e2e=root, lists=root / "lists", write=False, blend=times, red=True))
             new = json.loads(times.read_text(encoding="utf-8"))
-        self.assertEqual({"A": 6.0, "F": 5.0, "Lost": 9.0}, new["contract"])
-        self.assertEqual({"a": 6.0, "f": 6.0, "lost": 7.0, "ui-contract": 3.0}, new["e2e"])
+        self.assertEqual({"A": 6.0, "F": 5.0, "Half": 6.0, "Lost": 9.0}, new["contract"])
+        self.assertEqual({"a": 6.0, "f": 6.0, "half": 5.0, "lost": 7.0, "ui-contract": 3.0}, new["e2e"])
 
     def test_unmeasured_name_gets_the_average(self):
         with contextlib.redirect_stderr(io.StringIO()):
