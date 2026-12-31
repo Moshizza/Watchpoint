@@ -61,12 +61,17 @@ public sealed class ConnectorBaseTests
     {
         public List<(ConnectionStatus Status, ConnectorMessage? Reason)> Reports { get; } = [];
 
+        /// <summary>Called after a report is recorded, on the reporting thread.</summary>
+        public Action<ConnectionStatus>? Reported { get; set; }
+
         public void Report(ConnectionStatus status, ConnectorMessage? reason = null)
         {
             lock (Reports)
             {
                 Reports.Add((status, reason));
             }
+
+            Reported?.Invoke(status);
         }
     }
 
@@ -116,6 +121,10 @@ public sealed class ConnectorBaseTests
         public string Root { get; set; } = "root";
 
         protected override string RootServerNativeId => Root;
+
+        public void Alive(TimeSpan validFor = default) => ReportAlive(validFor);
+
+        public void Degraded() => ReportDegraded(ConnectorMessage.Of("test.degraded"));
 
         /// <summary>Ends the current session as if the peer closed it: <c>RunConnectedAsync</c> returns normally.</summary>
         public void EndSession() => _session.TrySetResult();
@@ -406,5 +415,134 @@ public sealed class ConnectorBaseTests
 
         var (cat5, _) = connector.MapFailure(new InvalidOperationException("Something bad"));
         cat5.ShouldBe(FailureCategory.InternalError);
+    }
+
+    private static async Task<(TestConnector Connector, FakeConnectorContext Context, Microsoft.Extensions.Time.Testing.FakeTimeProvider Clock)> ConnectedAsync()
+    {
+        var clock = TestTime.CreateProvider();
+        var context = new FakeConnectorContext { Time = clock };
+        var connector = new TestConnector();
+        await connector.InitializeAsync(context, TestContext.Current.CancellationToken);
+        await connector.StartAsync(TestContext.Current.CancellationToken);
+        await connector.ConnectedTcs.Task.WaitAsync(TimeSpan.FromSeconds(30), TimeProvider.System, TestContext.Current.CancellationToken);
+        return (connector, context, clock);
+    }
+
+    private static ConnectionStatus[] Statuses(FakeConnectorContext context)
+    {
+        lock (context.FakeHealth.Reports)
+        {
+            return [.. context.FakeHealth.Reports.Select(r => r.Status)];
+        }
+    }
+
+    [Fact]
+    public async Task INT_U_049_A_quiet_connection_says_at_most_once_a_minute_that_it_is_connected()
+    {
+        var (connector, context, clock) = await ConnectedAsync();
+        await using (connector)
+        {
+            for (var second = 0; second < 180; second++)
+            {
+                connector.Alive();
+                clock.Advance(TimeSpan.FromSeconds(1));
+            }
+
+            connector.Alive();
+            Statuses(context).ShouldBe([ConnectionStatus.Connecting, ConnectionStatus.Connected,
+                ConnectionStatus.Connected, ConnectionStatus.Connected, ConnectionStatus.Connected]);
+
+            clock.Advance(TimeSpan.FromHours(1));
+            Statuses(context).Length.ShouldBe(5, "without a proof nothing is said");
+        }
+    }
+
+    [Fact]
+    public async Task INT_U_050_A_proof_that_holds_for_an_hour_is_repeated_until_then_and_no_longer()
+    {
+        var (connector, context, clock) = await ConnectedAsync();
+        await using (connector)
+        {
+            connector.Alive(TimeSpan.FromHours(1));
+            connector.Alive(TimeSpan.FromSeconds(10));   // a shorter one takes nothing away
+            for (var minute = 0; minute < 60; minute++)
+            {
+                clock.Advance(TimeSpan.FromMinutes(1));
+            }
+
+            Statuses(context).Count(s => s == ConnectionStatus.Connected).ShouldBe(61);
+            for (var minute = 0; minute < 60; minute++)
+            {
+                clock.Advance(TimeSpan.FromMinutes(1));
+            }
+
+            Statuses(context).Count(s => s == ConnectionStatus.Connected).ShouldBe(61, "the next proof did not come");
+        }
+    }
+
+    [Fact]
+    public async Task INT_U_051_A_sign_of_life_never_hides_a_loss_or_a_degraded_connection()
+    {
+        var (connector, context, clock) = await ConnectedAsync();
+        await using (connector)
+        {
+            connector.Alive(TimeSpan.FromHours(1));
+            connector.Degraded();
+            clock.Advance(TimeSpan.FromMinutes(2));
+            connector.Alive(TimeSpan.FromHours(1));
+            Statuses(context)[^1].ShouldBe(ConnectionStatus.Degraded);
+
+            connector.EndSession();
+            await Eventually.UntilAsync(() => Statuses(context)[^1] == ConnectionStatus.Disconnected, because: "lost",
+                ct: TestContext.Current.CancellationToken);
+            connector.Alive(TimeSpan.FromHours(1));
+            connector.Degraded();
+            Statuses(context)[^1].ShouldBe(ConnectionStatus.Disconnected);
+
+            // Connected anew it may say so again.
+            await Eventually.UntilAsync(() =>
+            {
+                clock.Advance(TimeSpan.FromSeconds(1));
+                return Statuses(context)[^1] == ConnectionStatus.Connected;
+            }, because: "again", ct: TestContext.Current.CancellationToken);
+            await Eventually.UntilAsync(() =>
+            {
+                clock.Advance(TimeSpan.FromMinutes(1));
+                connector.Alive();
+                return Statuses(context)[^2..].All(s => s == ConnectionStatus.Connected);
+            }, because: "a sign of life", ct: TestContext.Current.CancellationToken);
+        }
+
+        clock.Advance(TimeSpan.FromMinutes(5));
+        var count = Statuses(context).Length;
+        connector.Alive();
+        Statuses(context).Length.ShouldBe(count, "stopped");
+    }
+
+    [Fact]
+    public async Task INT_U_052_A_connection_that_is_degraded_while_it_reports_that_it_connected_stays_degraded()
+    {
+        var clock = TestTime.CreateProvider();
+        var context = new FakeConnectorContext { Time = clock };
+        await using var connector = new TestConnector();
+        await connector.InitializeAsync(context, TestContext.Current.CancellationToken);
+        var degraded = Task.CompletedTask;
+        context.FakeHealth.Reported = status =>
+        {
+            if (status == ConnectionStatus.Connected && degraded.IsCompleted && Statuses(context).Length == 2)
+            {
+                // Another thread, which may have to wait until the connection is entered as connected.
+                degraded = Task.Run(connector.Degraded);
+                Task.WaitAny([degraded], TimeSpan.FromMilliseconds(300));
+            }
+        };
+
+        await connector.StartAsync(TestContext.Current.CancellationToken);
+        await connector.ConnectedTcs.Task.WaitAsync(TimeSpan.FromSeconds(30), TimeProvider.System, TestContext.Current.CancellationToken);
+        await degraded;
+        clock.Advance(TimeSpan.FromMinutes(2));
+        connector.Alive();
+
+        Statuses(context).ShouldBe([ConnectionStatus.Connecting, ConnectionStatus.Connected, ConnectionStatus.Degraded]);
     }
 }

@@ -254,14 +254,6 @@ public sealed record CustomFieldDefinition(
     long Version);
 
 /// <summary>
-/// Filter criteria for querying locations.
-/// </summary>
-public sealed record LocationQuery(
-    LocationId? ParentId = null,
-    string? PathPrefix = null,
-    string? SearchText = null);
-
-/// <summary>
 /// Filter criteria for querying servers.
 /// </summary>
 public sealed record ServerQuery(

@@ -1,7 +1,9 @@
+using System.Text.Json;
 using Shouldly;
 using Watchpoint.Integration.Simulator.Engine;
 using Watchpoint.Integration.Simulator.Engine.Behaviours;
 using Watchpoint.Kernel.Testing;
+using Watchpoint.Testing.Async;
 using Xunit;
 
 namespace Watchpoint.Integration.Simulator.Tests;
@@ -244,5 +246,32 @@ public sealed class EngineBehaviourTests
 
         anaState.AnalogValue.ShouldBeGreaterThan(32.0);
         anaState.AnalogValue.ShouldBeGreaterThan(28.0);
+    }
+
+    [Fact]
+    public async Task SIM_U_053_A_site_in_which_nothing_happens_leaves_no_silence_one_that_does_not_tick_does()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var time = TestTime.CreateProvider();
+        var context = new TestConnectorContext(JsonSerializer.SerializeToElement(new { mode = "embedded", doors = 1, profile = "custom" }), time);
+        await using var connector = new SimulatorConnector();
+        await connector.InitializeAsync(context, ct);
+        await connector.StartAsync(ct);
+        var health = (TestConnectionHealth)context.Health;
+        await Eventually.UntilAsync(() => health.Connected == 1, because: "connected", ct: ct);
+
+        await Eventually.UntilAsync(async () =>
+        {
+            await ((TestConnectorScheduler)context.Scheduler).TriggerAsync(TimeSpan.FromMinutes(1), ct);
+            return health.Connected >= 5;
+        }, because: "signs of life", ct: ct);
+
+        var before = health.Connected;
+        for (var minute = 0; minute < 40; minute++)
+        {
+            time.Advance(TimeSpan.FromMinutes(1));
+        }
+
+        health.Connected.ShouldBe(before);
     }
 }

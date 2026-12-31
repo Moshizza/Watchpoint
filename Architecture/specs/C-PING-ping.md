@@ -146,6 +146,8 @@ on connect when a stored hash exists and differs.
 - Each check runs through `IRequestGate.RunAsync(Background)` (concurrency `maxConcurrency`).
 - A check never overlaps itself: if the previous round for a target is still running, the round
   is skipped and counted (`ping.round.skipped`).
+- Each finished check, whatever it found, is a proof that the connector works; it holds until the next one (`ReportAlive(interval)`, INT §9), which can be an hour away.
+  A check that does not end gives none.
 - `health.refresh` command on a device → immediate check of that target (priority Normal).
 
 ### 6.3 Checks

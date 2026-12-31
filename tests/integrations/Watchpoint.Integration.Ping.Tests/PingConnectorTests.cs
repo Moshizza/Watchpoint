@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Shouldly;
+using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integration.Ping.Checks;
 using Watchpoint.Kernel.Values;
@@ -306,5 +307,38 @@ public sealed class PingConnectorTests
         lines.ShouldContain(l => l.Contains("SENT", StringComparison.Ordinal) && l.Contains("HTTP GET https://service.test/health", StringComparison.Ordinal));
         lines.ShouldContain(l => l.Contains("RECEIVED", StringComparison.Ordinal) && l.Contains("http https://service.test/health: ok", StringComparison.Ordinal));
         lines.ShouldAllBe(l => !l.Contains("s3cr3t", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task PING_U_032_A_target_checked_once_an_hour_leaves_no_silence_a_check_that_hangs_does()
+    {
+        await using var h = await PingHarness.CreateAsync(Targets(new { id = "a", address = "10.0.0.1", interval = "PT1H" }));
+        await h.StartAsync();
+        int Connected() => h.Context.Health.History.Count(r => r.Status == ConnectionStatus.Connected);
+
+        await h.RoundAsync(TimeSpan.Zero);
+        await PingHarness.Eventually(() => h.Values("a", "net.reachability.rtt").Count == 1);
+        await PingHarness.Eventually(() =>
+        {
+            h.Advance(TimeSpan.FromMinutes(1));
+            return Connected() > 3;
+        });
+        for (var minute = 0; minute < 30; minute++)
+        {
+            var before = Connected();
+            h.Advance(TimeSpan.FromMinutes(1));
+            Connected().ShouldBe(before + 1, "each minute until the next check");
+        }
+
+        h.Check.Block = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await h.RoundAsync(TimeSpan.FromHours(1));
+        await PingHarness.Eventually(() => h.Check.Calls.Count == 2);
+        var hung = Connected();
+        for (var minute = 0; minute < 40; minute++)
+        {
+            h.Advance(TimeSpan.FromMinutes(1));
+        }
+
+        Connected().ShouldBe(hung, "the check does not end");
     }
 }

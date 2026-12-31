@@ -1,4 +1,5 @@
 using Shouldly;
+using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integration.Snmp.Commands;
 using Watchpoint.Integration.Snmp.Polling;
@@ -334,5 +335,42 @@ public sealed class SnmpConnectorTests
         runtime.Enter(asked, out _).ShouldBe(PollTurn.Started, "the second was cancelled");
         runtime.Exit(completed: true);
         runtime.Enter(asked, out _).ShouldBe(PollTurn.Done, "a slow waiter does not poll once more");
+    }
+
+    [Fact]
+    public async Task SNMP_U_030_An_agent_that_stays_unreachable_leaves_no_silence_a_poll_that_hangs_does()
+    {
+        await using var agent = new TestAgent();
+        SnmpPollingTests.Switch(agent);
+        await using var h = await SnmpHarness.CreateAsync(new { agents = new[] { SnmpHarness.Agent(agent) } });
+        await h.StartAsync();
+        int Connected() => h.Context.Health.History.Count(r => r.Status == ConnectionStatus.Connected);
+        async Task PollUntilAsync(Func<bool> condition)
+        {
+            await Eventually.UntilAsync(async () =>
+            {
+                await h.Context.Scheduler.TriggerAsync(TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken);
+                return condition();
+            }, because: "polls", ct: TestContext.Current.CancellationToken);
+        }
+
+        h.Client.Fail = SnmpFailure.Timeout;
+        var before = Connected();
+        await PollUntilAsync(() => Connected() >= before + 5);
+        h.Context.Health.History[^1].Status.ShouldBe(ConnectionStatus.Connected);
+
+        // The agent answers, but the answer never gets through.
+        h.Client.HoldResponses = new TaskCompletionSource().Task;
+        h.Client.Fail = null;
+        var sent = h.Client.Answered;
+        await PollUntilAsync(() => h.Client.Answered > sent);
+        h.Context.FakeTime.Advance(TimeSpan.FromHours(1));
+        var hung = Connected();
+        for (var minute = 0; minute < 40; minute++)
+        {
+            await h.Context.Scheduler.TriggerAsync(TimeSpan.FromMinutes(1), TestContext.Current.CancellationToken);
+        }
+
+        Connected().ShouldBe(hung, "the poll does not end");
     }
 }

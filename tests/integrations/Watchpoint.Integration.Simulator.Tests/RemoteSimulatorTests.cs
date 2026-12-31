@@ -1,16 +1,17 @@
-using Watchpoint.Integration.Testing.Logging;
-using Microsoft.Extensions.Logging;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integration.Simulator.Engine;
+using Watchpoint.Integration.Testing.Logging;
 using Watchpoint.Kernel.Values;
+using Watchpoint.Testing.Async;
 using Watchpoint.Wpsim;
 using Xunit;
 
@@ -592,5 +593,37 @@ public sealed class RemoteSimulatorTests
         {
             _clock.GetElapsedTime(started).ShouldBeLessThan(TimeSpan.FromSeconds(10), because);
         }
+    }
+
+    [Fact]
+    public async Task SIM_I_015_A_quiet_server_that_pings_leaves_no_silence_one_that_says_nothing_does()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var server = new QuietServer();
+        await server.StartAsync(ct);
+        var time = new FakeTimeProvider();
+        var context = new TestConnectorContext(JsonSerializer.SerializeToElement(new { mode = "remote", url = server.Url }), time);
+        await using var connector = new SimulatorConnector();
+        await connector.InitializeAsync(context, ct);
+        await connector.StartAsync(ct);
+        var health = (TestConnectionHealth)context.Health;
+        await Eventually.UntilAsync(() => health.Connected == 1, because: "connected", ct: ct);
+
+        await Eventually.UntilAsync(async () =>
+        {
+            time.Advance(TimeSpan.FromMinutes(1));
+            await server.PingAsync(ct);
+            return health.Connected >= 5;
+        }, because: "signs of life", ct: ct);
+
+        await server.SettledAsync(ct);
+        var before = health.Connected;
+        for (var minute = 0; minute < 40; minute++)
+        {
+            time.Advance(TimeSpan.FromMinutes(1));
+        }
+
+        health.Connected.ShouldBe(before);
+        health.Status.ShouldBe(ConnectionStatus.Connected);
     }
 }

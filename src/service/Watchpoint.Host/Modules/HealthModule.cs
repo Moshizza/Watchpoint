@@ -435,7 +435,7 @@ public sealed class HealthModule : IWatchpointModule
         [
             .. connections.List().Select(c => (Connection: c, Status: connections.GetStatus(c.Id)))
                 .Where(x => x.Status.State is not (ConnectionState.Configured or ConnectionState.Disabled))
-                .Select(x => new ConnectionSample(x.Connection.Id.Value, x.Connection.Name.Default, Map(x.Status.State), x.Status.Since, x.Status.Reason?.Key, false, false,
+                .Select(x => new ConnectionSample(x.Connection.Id.Value, x.Connection.Name.Default, Map(x.Status.State), x.Status.Since, x.Status.Reason?.Key, x.Status.Flooding, x.Status.Silent,
                     x.Status.Losses?.Count ?? 0, x.Status.Losses?.LastAt)),
         ];
 

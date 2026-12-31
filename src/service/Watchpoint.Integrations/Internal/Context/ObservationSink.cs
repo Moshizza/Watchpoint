@@ -828,6 +828,13 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
             return false;
         }
 
+        // The connector speaks, also when nobody imported what it speaks of; a replay is not the connector.
+        var now = _time.GetTimestamp();
+        if (_replaying is null)
+        {
+            _lastReport = now;
+        }
+
         if (!_mapRebuilt)
         {
             if (_held.Count >= _capacity)
@@ -842,8 +849,7 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
             return false;
         }
 
-        _lastReport = _time.GetTimestamp();
-        var held = new HeldReport(target, retry, _lastReport, _reportId);
+        var held = new HeldReport(target, retry, now, _reportId);
         if (_replaying is { } replayed)
         {
             held.Gone = replayed.Gone;
