@@ -1,6 +1,6 @@
 #!/bin/bash
 # mergeloop.sh PR:FULLSHA ...: merges each PR when ci-ok of exactly that head is green; repeats the failed job (at most 4 times) when its only failed test is a known unstable one
-cd "$(dirname "$0")"; KNOWN='VID_U_130|SYN_U_324|UIO_U_151|IHO_I_014|E-022|IRT_I_022|AUT_U_163|PIP_I_034|CLU_I_014|E-023|PIP_I_035|EVT_I_007|HIS_I_003|ALM_I_023|LPT_I_008|CMD_U_135|X_ALM_VID_C_001|PIP_I_024|PIP_I_033|VID_U_035|VID_U_006|VID_U_069|ALM_U_223|PIP_I_014|E-043|CLU_I_027|PIP_I_022|API_U_045|IMAGE_PULL|E-012|AUT_U_131|IRT_U_099|AUT_U_131|E-041|AUT_I_014|PIP_I_030|IRT_U_122|IRT_U_101|IRT_U_062|IRT_U_036|IRT_U_115|IRT_U_047|HST_U_039|TST_I_010|PIP_U_058|HIS_I_023|IRT_U_031|IRT_U_042|IHO_U_051|CMD_U_033|STA_U_031|IHO_I_006|IHO_U_039|CMD_I_005|SYN_U_025|API_U_095'
+cd "$(dirname "$0")"; KNOWN='REG_I_009|API_I_013|CLU_I_014|PIP_I_028|IMAGE_PULL'
 declare -A S N; for a in "$@"; do S[${a%%:*}]=${a##*:}; done; end=$((SECONDS+3400))
 while [ ${#S[@]} -gt 0 ] && [ $SECONDS -lt $end ]; do
   for n in "${!S[@]}"; do
