@@ -1813,6 +1813,8 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                     continue;
                 }
 
+                // Who asks from here on may know something this reload has read past: that one waits for the next.
+                var reload = Interlocked.Exchange(ref instance.NextMapReload, Instance.NewReload());
                 try
                 {
                     var complete = !instance.Reconciling;
@@ -1822,6 +1824,10 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                 catch (Exception ex)
                 {
                     IntegrationLog.DeviceMapFailed(_logger, ex, _connection.Id.Value);
+                }
+                finally
+                {
+                    reload.SetResult();
                 }
             }
             while (Interlocked.Add(ref instance.MapRequests, -served) > 0);
@@ -1840,9 +1846,12 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             return ConnectorCommandResult.NotSupported();
         }
 
-        if (!services.Map.TryGet(command.Target.Key, out var handle))
+        if (!services.Map.TryGet(command.Target.Key, out var handle)
+            && !(InRegistry(command.Target.Key) && await ReloadedAsync(instance, command.Deadline, ct).ConfigureAwait(false) && services.Map.TryGet(command.Target.Key, out handle)))
         {
-            return ConnectorCommandResult.Failed(FailureCategory.InvalidState, ConnectorMessage.Of("deviceNotImported"));
+            return instance.Stopping.IsCancellationRequested
+                ? NotGiven()
+                : ConnectorCommandResult.Failed(FailureCategory.InvalidState, ConnectorMessage.Of(CommandNotDone.NotImported));
         }
 
         services.Sink.OnCommand(command.Target.Key);
@@ -1851,6 +1860,43 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             .ConfigureAwait(false);
         services.Sink.OnCommand(command.Target.Key);
         return outcome.Results?[0] ?? outcome.Failure!;
+    }
+
+    /// <summary>Whether the registry has a device that the connector is to know: the device map follows the registry a moment later.</summary>
+    private bool InRegistry(DeviceKey key) =>
+        _services.Registry.GetServersOfConnection(_connection.Id).FirstOrDefault(s => s.NativeId == key.ServerNativeId) is { } server
+        && _services.Registry.FindDeviceByNativeId(server.Id, key.NativeId).TryGetValue(out var device, out _)
+        && device is { Enabled: true, Orphaned: false };
+
+    /// <summary>
+    /// Waits for a reload of the device map that begins after this call; whoever asks meanwhile shares it. It takes at most half of the time left, so that the
+    /// command ends as not sent and not, at its deadline, as one whose outcome is not known.
+    /// </summary>
+    /// <returns><see langword="false"/> when the time or the instance ended first.</returns>
+    private async Task<bool> ReloadedAsync(Instance instance, DateTimeOffset deadline, CancellationToken ct)
+    {
+        var patience = (deadline - _time.GetUtcNow()) / 2;
+        if (patience <= TimeSpan.Zero)
+        {
+            return false;
+        }
+
+        var reload = Volatile.Read(ref instance.NextMapReload).Task;
+        RebuildMap(instance);
+        using var ends = CancellationTokenSource.CreateLinkedTokenSource(ct, instance.Stopping.Token);
+        try
+        {
+            await reload.WaitAsync(patience, _time, ends.Token).ConfigureAwait(false);
+            return true;
+        }
+        catch (TimeoutException)
+        {
+            return false;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return false;
+        }
     }
 
     /// <summary>The answer for a command the connector never had: when the connection moves to another node, that node sends it; otherwise the connection is down.</summary>
@@ -2034,11 +2080,16 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
         public ConcurrentDictionary<Guid, DateTimeOffset> Commands { get; } = new();
 
+        public static TaskCompletionSource NewReload() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
 #pragma warning disable SA1401 // Fields used with Interlocked.
         public long LastActivity;
 
         /// <summary>The requests for a reload of the device map that the running reload has not served yet; 0: none runs.</summary>
         public int MapRequests;
+
+        /// <summary>Ends with the next reload of the device map that begins, also when that fails.</summary>
+        public TaskCompletionSource NextMapReload = NewReload();
 #pragma warning restore SA1401
     }
 }

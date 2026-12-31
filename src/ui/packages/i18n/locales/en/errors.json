@@ -168,7 +168,8 @@
     "target": {
       "not_found": "Device {deviceId} was not found.",
       "disabled": "Device {deviceId} is disabled.",
-      "orphaned": "Device {deviceId} is no longer reported by its system."
+      "orphaned": "Device {deviceId} is no longer reported by its system.",
+      "not_ready": "The command was not sent: the connection does not know this device. If it was imported just now, try again in a moment."
     },
     "not_supported": "This device does not support the command {path}.",
     "key_reused": "This request key was already used for another command; send the command again with a new key.",

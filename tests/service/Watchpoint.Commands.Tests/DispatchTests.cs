@@ -54,6 +54,18 @@ public sealed class DispatchTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task CMD_U_156_A_command_whose_device_the_connection_does_not_have_was_not_sent_and_says_so()
+    {
+        var id = await QueueAsync(_h.Door);
+        await UntilCallsAsync(1);
+        _h.Channel.Complete(id.Value, ConnectorCommandResult.Failed(FailureCategory.InvalidState, ConnectorMessage.Of(CommandNotDone.NotImported)));
+        await UntilStateAsync(id, CommandState.Failed);
+        var failure = _h.Command(id).Failure!;
+        (failure.Category, failure.MessageKey).ShouldBe((FailureCategory.InvalidState, "errors.commands.target.not_ready"));
+        _h.Logs.WithEventId(2410).ShouldHaveSingleItem().RenderedMessage.ShouldContain("errors.commands.target.not_ready");
+    }
+
+    [Fact]
     public async Task CMD_U_032_Second_command_on_the_same_device_waits_other_devices_proceed()
     {
         var first = await QueueAsync(_h.Door);

@@ -748,6 +748,10 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
             {
                 Failure = DispatchServices.Failure(FailureCategory.Conflict, CommandErrors.OutcomeUnknown()),
             },
+            _ when result is { Failure: FailureCategory.InvalidState, Message.Key: CommandNotDone.NotImported } => Step(command, CommandRecordKinds.Failed) with
+            {
+                Failure = DispatchServices.Failure(FailureCategory.InvalidState, CommandErrors.TargetNotReady()),
+            },
             _ => Step(command, CommandRecordKinds.Failed) with { Failure = ConnectorFailure(result) },
         };
 

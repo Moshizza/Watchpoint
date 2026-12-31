@@ -295,3 +295,31 @@ internal sealed class CountingChannelFactory(ChannelKind kind) : IChannelFactory
         public ValueTask<ChannelTestResult> TestAsync(string address, CancellationToken ct) => ValueTask.FromResult(new ChannelTestResult(true, null));
     }
 }
+
+/// <summary>A provider that takes a message and never answers.</summary>
+internal sealed class HangingChannelFactory(ChannelKind kind) : IChannelFactory
+{
+    private readonly TaskCompletionSource _begun = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public Task Begun => _begun.Task;
+
+    public ChannelKind Kind => kind;
+
+    public INotificationChannel Create(StoredChannel channel) => new Channel(this, channel.Document.InstanceId);
+
+    private sealed class Channel(HangingChannelFactory owner, string instance) : INotificationChannel
+    {
+        public ChannelKind Kind => owner.Kind;
+
+        public string InstanceId => instance;
+
+        public async ValueTask<DeliveryResult> SendAsync(ChannelMessage message, CancellationToken ct)
+        {
+            owner._begun.TrySetResult();
+            await new TaskCompletionSource().Task.WaitAsync(ct);
+            return DeliveryResult.Sent();
+        }
+
+        public ValueTask<ChannelTestResult> TestAsync(string address, CancellationToken ct) => ValueTask.FromResult(new ChannelTestResult(true, null));
+    }
+}

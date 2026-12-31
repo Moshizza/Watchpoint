@@ -28,7 +28,13 @@ internal sealed class DeliveryWorker(
     ILogger<DeliveryWorker> logger,
     ModemDesk modems)
 {
-    /// <summary>Claims and delivers one batch of an instance.</summary>
+    /// <summary>How long a message that is being sent when the node stops may still take (spec NOT §7).</summary>
+    public static readonly TimeSpan SendAfterStop = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long the note of what became of it may take after that.</summary>
+    public static readonly TimeSpan NoteAfterStop = TimeSpan.FromSeconds(2);
+
+    /// <summary>Claims and delivers one batch of an instance. A stop begins no other message; the one that is being sent is finished and noted.</summary>
     /// <returns>The number of messages processed.</returns>
     public async Task<int> RunOnceAsync(string instance, CancellationToken ct)
     {
@@ -88,18 +94,29 @@ internal sealed class DeliveryWorker(
             return DeliveryResult.Permanent(NotificationErrors.ChannelUnavailable);
         }
 
+        // From here on the provider may have the message, whatever we do.
+        ct.ThrowIfCancellationRequested();
+        using var sending = new Outlasting(SendAfterStop, time, ct);
         try
         {
-            return await lease.Channel.SendAsync(ToChannelMessage(message), ct).ConfigureAwait(false);
+            return await lease.Channel.SendAsync(ToChannelMessage(message), sending.Token).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (Exception ex) when (ex is not OperationCanceledException || !sending.Token.IsCancellationRequested)
         {
             return DeliveryResult.Transient(ex.GetType().Name + ": " + ex.Message);
         }
     }
 
-    private async Task FinishAsync(string instance, MessageRecord message, DeliveryResult result, CancellationToken ct)
+    private async Task FinishAsync(string instance, MessageRecord message, DeliveryResult result, CancellationToken stop)
     {
+        if (stop.IsCancellationRequested && result.Outcome != DeliveryOutcome.Sent)
+        {
+            // Nobody has it: it is tried again when its claim ends, by a node that has the time for what follows a failure.
+            return;
+        }
+
+        using var noting = new Outlasting(NoteAfterStop, time, stop);
+        var ct = noting.Token;
         var attempts = message.Attempts + 1;
         var isSummary = message.Kind == NotificationKind.AlarmSummary.Value;
         var now = time.GetUtcNow();
@@ -147,6 +164,42 @@ internal sealed class DeliveryWorker(
         if (decision.Status != MessageStatus.Queued)
         {
             await failures.FollowAsync(message, decision.Status, result.Error, now, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>A token that is cancelled some time after another one.</summary>
+    private sealed class Outlasting : IDisposable
+    {
+        private readonly CancellationTokenSource _source = new();
+        private readonly ITimer _timer;
+        private readonly CancellationTokenRegistration _stop;
+
+        public Outlasting(TimeSpan by, TimeProvider time, CancellationToken stop)
+        {
+            Token = _source.Token;
+            _timer = time.CreateTimer(_ => Cancel(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            _stop = stop.UnsafeRegister(_ => _timer.Change(by, Timeout.InfiniteTimeSpan), null);
+        }
+
+        public CancellationToken Token { get; }
+
+        public void Dispose()
+        {
+            _stop.Dispose();
+            _timer.Dispose();
+            _source.Dispose();
+        }
+
+        private void Cancel()
+        {
+            try
+            {
+                _source.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // It ended just now.
+            }
         }
     }
 
