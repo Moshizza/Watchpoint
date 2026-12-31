@@ -16,6 +16,7 @@ using Watchpoint.Reports.Internal;
 using Watchpoint.Reports.Internal.Bi;
 using Watchpoint.Reports.Internal.Catalogue;
 using Watchpoint.Reports.Internal.Configuration;
+using Watchpoint.Reports.Internal.Export;
 using Watchpoint.Reports.Internal.Model;
 using Watchpoint.Reports.Internal.Pdf;
 using Watchpoint.Reports.Internal.Rendering;
@@ -172,6 +173,10 @@ public static class ReportsEndpoints
             .RequirePermission(ReportPermissions.ScheduleManage).WithPaging().Produces<PageDto<ScheduleRecipient>>().WithName("ReportSchedules_ListRecipients")
             .WithSummary("The users and external contacts a schedule can be for: names only; with id only these");
 
+        api.MapGet("/report-schedules/folders", ([FromServices] ExportFolders folders) =>
+            ApiResults.Ok(new ExportFolderListDto([.. folders.Problems.Where(f => folders.Has(f.Name)).Select(f => new ExportFolderDto(f.Name, f.Problem))])))
+            .RequirePermission(ReportPermissions.ScheduleManage).Produces<ExportFolderListDto>().WithName("ReportSchedules_ListFolders").WithSummary("The folders a schedule can write to: names only");
+
         api.MapGet("/report-schedules/{id:guid}", async (Guid id, HttpContext http, [FromServices] ScheduleService schedules) =>
             HttpResults.From(await schedules.GetAsync(id, http.CurrentUser(), http.RequestAborted).ConfigureAwait(false), s => HttpResults.Versioned(ScheduleDto.Of(s, schedules), s.Version)))
             .RequirePermission(ReportPermissions.Schedule).Produces<ScheduleDto>().WithName("ReportSchedules_Get").WithSummary("One schedule");
@@ -217,7 +222,8 @@ public static class ReportsEndpoints
         return missing.Count > 0
             ? CommonErrors.ValidationFailed(missing)
             : new ScheduleDocument(body!.Name!.Trim(), body.Template!, body.Parameters ?? [], body.Trigger!, [.. body.Formats!.Distinct().Order()], body.Culture is null ? null : ReportTexts.LanguageOf(body.Culture),
-                TimeZone(body.TimeZone, user, users, registry), [.. (body.Recipients ?? (body.Contacts is { Count: > 0 } ? [] : [user.UserId.Value])).Distinct()], body.Contacts is { Count: > 0 } contacts ? [.. contacts.Distinct()] : null, body.Attach == true);
+                TimeZone(body.TimeZone, user, users, registry), [.. (body.Recipients ?? (body.Contacts is { Count: > 0 } || body.Export is not null ? [] : [user.UserId.Value])).Distinct()], body.Contacts is { Count: > 0 } contacts ? [.. contacts.Distinct()] : null, body.Attach == true,
+                body.Export is { } export ? new ScheduleExport(export.Folder?.Trim() ?? string.Empty, export.Pattern?.Trim() is { Length: > 0 } pattern ? pattern : ExportNames.Default) : null);
     }
 
     private static async Task<IResult> StartAsync(RunBody? body, HttpContext http, [FromServices] RunService runs, [FromServices] IUserDirectory users, [FromServices] IRegistryReader registry)
@@ -348,8 +354,26 @@ internal sealed record ScheduleStartedDto(IReadOnlyList<Guid> Runs);
 /// <param name="Contacts">The external contacts, who get the report of the owner by e-mail; need <c>reports.schedule.manage</c>, and no template with sensitive data or about persons.</param>
 /// <param name="Attach">Whether the users get the files by e-mail too, where they stay when a right is taken away; only a link when not given.</param>
 /// <param name="Enabled">Whether it is on; so when not given.</param>
+/// <param name="Export">The folder the report of the owner is written to; needs <c>reports.schedule.manage</c>, and no template with sensitive data or about persons.</param>
 internal sealed record ScheduleBody(string? Name, string? Template, Dictionary<string, JsonElement>? Parameters, ScheduleTrigger? Trigger, List<ReportFormat>? Formats, string? Culture, string? TimeZone,
-    List<Guid>? Recipients, List<Guid>? Contacts, bool? Attach, bool? Enabled);
+    List<Guid>? Recipients, List<Guid>? Contacts, bool? Attach, bool? Enabled, ScheduleExportBody? Export = null);
+
+/// <summary>Where the files are written.</summary>
+/// <param name="Folder">The name of an export folder.</param>
+/// <param name="Pattern">The names of the files: text with <c>{schedule}</c>, <c>{template}</c>, <c>{date}</c> and <c>{time}</c>; the schedule and the date when not given.</param>
+internal sealed record ScheduleExportBody(string? Folder, string? Pattern);
+
+/// <summary>Where the files are written.</summary>
+/// <param name="Folder">The name of an export folder.</param>
+/// <param name="Pattern">The names of the files.</param>
+internal sealed record ScheduleExportDto(string Folder, string Pattern);
+
+internal sealed record ExportFolderListDto(IReadOnlyList<ExportFolderDto> Items);
+
+/// <summary>An export folder of the node that answers.</summary>
+/// <param name="Name">Its name in the settings.</param>
+/// <param name="ProblemCode">What is wrong with it.</param>
+internal sealed record ExportFolderDto(string Name, string? ProblemCode);
 
 internal sealed record ScheduleListDto(IReadOnlyList<ScheduleDto> Items);
 
@@ -371,11 +395,12 @@ internal sealed record ScheduleListDto(IReadOnlyList<ScheduleDto> Items);
 /// <param name="LastRunAt">When it was due last.</param>
 /// <param name="ProblemCode">Why there was no report the last time, or why it stopped.</param>
 /// <param name="Version">The version.</param>
+/// <param name="Export">The folder the report of the owner is written to.</param>
 internal sealed record ScheduleDto(Guid Id, string Name, Guid Owner, string Template, IReadOnlyDictionary<string, JsonElement> Parameters, ScheduleTrigger Trigger, IReadOnlyList<ReportFormat> Formats,
-    string? Culture, string TimeZone, IReadOnlyList<Guid> Recipients, IReadOnlyList<Guid> Contacts, bool Attach, bool Enabled, DateTimeOffset? NextRunAt, DateTimeOffset? LastRunAt, string? ProblemCode, long Version)
+    string? Culture, string TimeZone, IReadOnlyList<Guid> Recipients, IReadOnlyList<Guid> Contacts, bool Attach, bool Enabled, DateTimeOffset? NextRunAt, DateTimeOffset? LastRunAt, string? ProblemCode, long Version, ScheduleExportDto? Export)
 {
     public static ScheduleDto Of(Schedule s, ScheduleService service) => new(s.Id, s.Document.Name, s.Owner.Value, s.Document.Template, s.Document.Parameters, s.Document.Trigger, s.Document.Formats, s.Document.Culture,
-        s.Document.TimeZone, s.Document.Recipients, s.Document.Contacts ?? [], s.Document.Attach, s.Enabled, service.NextOf(s), s.LastRunAt, s.Problem, s.Version);
+        s.Document.TimeZone, s.Document.Recipients, s.Document.Contacts ?? [], s.Document.Attach, s.Enabled, service.NextOf(s), s.LastRunAt, s.Problem, s.Version, s.Document.Export is { } e ? new ScheduleExportDto(e.Folder, e.Pattern) : null);
 }
 
 /// <summary>The access of BI tools.</summary>

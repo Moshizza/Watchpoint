@@ -11,6 +11,7 @@ using Watchpoint.Reports.Internal.Bi;
 using Watchpoint.Reports.Internal.Catalogue;
 using Watchpoint.Reports.Internal.Configuration;
 using Watchpoint.Reports.Internal.Execution;
+using Watchpoint.Reports.Internal.Export;
 using Watchpoint.Reports.Internal.Model;
 using Watchpoint.Reports.Internal.Pdf;
 using Watchpoint.Reports.Internal.Providers;
@@ -86,6 +87,10 @@ public static class ReportsModule
         services.TryAddSingleton<ReportPeople>();
         services.TryAddSingleton<ReportDelivery>();
         services.TryAddSingleton<ScheduleWorker>();
+        services.AddOptions<ExportOptions>().BindConfiguration(ExportOptions.Section);
+        services.TryAddSingleton<ExportFolders>();
+        services.TryAddSingleton<ExportWorker>();
+        services.AddHostedService<ExportCheck>();
         services.TryAddSingleton<ReportTemplateObjectType>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigApplier, ReportConfigApplier>());
         return services;
@@ -109,12 +114,22 @@ public static class ReportsModule
         return services.GetRequiredService<PdfBrowser>().Unavailable != PdfBrowser.NotInstalled;
     }
 
+    /// <summary>The export folders of this node and those its schedules name, for the health of the system.</summary>
+    /// <param name="services">The node service provider.</param>
+    /// <returns>Their names, each with the error code of what is wrong; <see langword="null"/> when nothing is.</returns>
+    public static IReadOnlyList<(string Name, string? Problem)> ExportFolders(IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return services.GetRequiredService<ExportFolders>().Problems;
+    }
+
     /// <summary>Starts to make the reports of the schedules; the host calls it when the node is ready.</summary>
     /// <param name="services">The node service provider.</param>
     public static void StartSchedules(IServiceProvider services)
     {
         ArgumentNullException.ThrowIfNull(services);
         services.GetRequiredService<ScheduleWorker>().Start();
+        services.GetRequiredService<ExportWorker>().Start();
     }
 
     /// <summary>Registers the schedules with <see cref="IScheduleTriggers"/>; the host calls it whenever SCH asks for the triggers.</summary>

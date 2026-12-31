@@ -1126,9 +1126,18 @@
       "paused": "The licence pauses the schedules. A report made by hand still works."
     },
     "delivery": {
-      "personal_data_external": "A report with sensitive data or about persons is not sent to external contacts.",
+      "personal_data_external": "A report with sensitive data or about persons is not sent to external contacts and not written into a folder.",
       "too_large": "The files are too large for an e-mail to external contacts. Choose a shorter period or fewer formats.",
       "not_sent": "The report could not be sent to every external contact. Check that each has an e-mail address and that e-mail is set up."
+    },
+    "export": {
+      "folder_not_allowed": "The settings of the server do not have this export folder. An administrator of the server has to add it.",
+      "folder_missing": "The export folder is not there. Ask who looks after the server.",
+      "not_writable": "The server may not write into the export folder. Ask who looks after the server.",
+      "full": "The export folder has no room left.",
+      "too_slow": "The export folder does not answer in time.",
+      "failed": "The files could not be written into the export folder; the log of the server says why.",
+      "pattern_invalid": "These names are not possible. Use letters, digits, spaces, dots, hyphens and the words in braces below."
     },
     "bi": {
       "not_allowed": "The database user of Watchpoint may not make or change users. An administrator of the database has to do it.",

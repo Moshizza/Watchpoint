@@ -131,6 +131,27 @@ internal sealed class PdfCollector(HealthNode node, IPdfHealthSource? source) : 
     }
 }
 
+/// <summary>The folders reports are written to (HLT §5): a warning for one that does not work.</summary>
+internal sealed class ExportFolderCollector(HealthNode node, IExportFolderHealthSource? source) : IHealthCollector
+{
+    public string Name => "ExportFolders";
+
+    public string Category => HealthCategories.Node;
+
+    public ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct) => ValueTask.FromResult<IReadOnlyList<HealthReading>>(
+        [.. (source?.Sample() ?? []).Select(f => new HealthReading($"node.{node.Id:N}.export.{f.Name}", Category, Texts.Item("exportFolder", ("folder", f.Name), ("node", node.Name)), [],
+            f.Problem is null ? HealthStatus.Ok : HealthStatus.Warning, f.Problem switch
+            {
+                null => null,
+                "folder_not_allowed" => Texts.Says("exportNotInSettings"),
+                "folder_missing" => Texts.Says("exportMissing"),
+                "not_writable" => Texts.Says("exportNotWritable"),
+                "full" => Texts.Says("exportFull"),
+                "too_slow" => Texts.Says("exportSlow"),
+                _ => Texts.Says("exportFailed"),
+            }))]);
+}
+
 /// <summary>Files (HLT §5): usage and quota per category, integrity issues (error), replication backlog.</summary>
 internal sealed class FilesCollector(IFilesHealthSource? source) : IHealthCollector
 {

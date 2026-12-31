@@ -105,6 +105,35 @@ public static class ReportErrors
     /// <summary>The code of a report that could not be sent to an external contact.</summary>
     public const string NotSentCode = "reports.delivery.not_sent";
 
+    /// <summary>The code of an export folder that is not in the settings of the node.</summary>
+    public const string ExportNotAllowedCode = "reports.export.folder_not_allowed";
+
+    /// <summary>The code of an export folder that is not there.</summary>
+    public const string ExportMissingCode = "reports.export.folder_missing";
+
+    /// <summary>The code of an export folder the node may not write to.</summary>
+    public const string ExportNotWritableCode = "reports.export.not_writable";
+
+    /// <summary>The code of an export folder without room.</summary>
+    public const string ExportFullCode = "reports.export.full";
+
+    /// <summary>The code of an export folder that does not answer in time.</summary>
+    public const string ExportSlowCode = "reports.export.too_slow";
+
+    /// <summary>The code of an export folder that failed in another way.</summary>
+    public const string ExportFailedCode = "reports.export.failed";
+
+    /// <summary>The code of a pattern that does not make the name of a file.</summary>
+    public const string ExportPatternCode = "reports.export.pattern_invalid";
+
+    /// <summary>Gets the codes of what can be wrong with an export folder.</summary>
+    internal static IReadOnlyList<string> ExportCodes { get; } = [ExportNotAllowedCode, ExportMissingCode, ExportNotWritableCode, ExportFullCode, ExportSlowCode, ExportFailedCode];
+
+    /// <summary>The settings of the node do not have such an export folder.</summary>
+    /// <param name="folder">Its name.</param>
+    /// <returns>The error.</returns>
+    public static Error ExportNotAllowed(string folder) => Error.Create(ErrorKind.Validation, ExportNotAllowedCode, ("folder", folder));
+
     /// <summary>The licence pauses the schedules.</summary>
     /// <returns>The error.</returns>
     public static Error SchedulesPaused() => Error.Create(ErrorKind.Unavailable, "reports.schedule.paused");

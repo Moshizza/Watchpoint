@@ -95,7 +95,11 @@ internal sealed class Files : IFileStore
 
     public Task<IReadOnlyList<FileInfo>> ListAsync(string category, CancellationToken ct) => throw new NotSupportedException();
 
-    public Task<Result<FileContent>> OpenAsync(FileId id, ByteRange? range, CancellationToken ct) => throw new NotSupportedException();
+    public Task<Result<FileContent>> OpenAsync(FileId id, ByteRange? range, CancellationToken ct)
+    {
+        var (info, _, content) = Stored.Single(f => f.Info.Id == id);
+        return Task.FromResult<Result<FileContent>>(new FileContent(info, new MemoryStream(content), 0, content.Length));
+    }
 
     public Task<Result> DeleteAsync(FileId id, string reason, CancellationToken ct) => throw new NotSupportedException();
 
