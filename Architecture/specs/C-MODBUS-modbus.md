@@ -73,8 +73,9 @@ Watchpoint.Integration.Modbus/
   offline (others unaffected); TCP errors → reconnect loop (`ConnectorBase` backoff), all devices
   `unknown`/offline with reason.
 - **A gateway that is gone without a word** (power, cable; #928) leaves a link that looks open. After **10 requests in a row without an answer, a
-  whole round of polls among them**, the link is made anew (log 5231). When that works, nothing is said and polling goes on; when it does not, the
+  whole round of polls among them**, the link is made anew (log 5231; for each further link without an answer 5232, until something answers). When that works, nothing is said and polling goes on; when it does not, the
   connection is `Disconnected` with the reason, and `ConnectorBase` tries again.
+  - The server `gateway` is `Unknown` from the loss of the link until the next one, then `Online`.
   - Why ten requests: a request waits `requestTimeout` (1 s), the pause between two rounds is 0.5 s. One unit with one block is asked ten times in
     15 s: longer than a device that is busy for a moment or a packet that TCP sends again, and with the 5 s for the new link the loss is said after about 20 s.
     A number of rounds would be too short there (3 rounds are 4.5 s) and too long for many units (3 rounds of 50 units are 2.5 min).
@@ -242,6 +243,7 @@ address 40001 — check the address style (zero-based vs 4xxxx)").
 | 5220 | Information | Read plan: {Blocks} blocks, {RequestsPerSecond} requests/s |
 | 5230 | Warning | Pulse second write pending for {Device} |
 | 5231 | Warning | Modbus gateway {Host}:{Port} left {Requests} requests in a row without an answer: the link is made anew |
+| 5232 | Debug | Modbus gateway {Host}:{Port} still answers nothing after {Requests} more requests: the link is made anew |
 
 Protocol trace (IRT §8.1, INT §10): one line per request and per response or failure, e.g.
 `SENT: unit 1 function 3 address 10, 5 bytes: 03000A0001` — unit, function, address, PDU size and at most 64 PDU bytes in

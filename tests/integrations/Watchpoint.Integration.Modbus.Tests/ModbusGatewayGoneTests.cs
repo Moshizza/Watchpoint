@@ -3,7 +3,9 @@ using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Testing.Fakes;
+using Watchpoint.Integration.Testing.Logging;
 using Watchpoint.Kernel.Testing;
+using Watchpoint.Kernel.Values;
 using Watchpoint.Testing.Async;
 using Xunit;
 
@@ -22,6 +24,7 @@ public sealed class ModbusGatewayGoneTests : IAsyncDisposable
 
     private readonly List<string> _files = [];
     private readonly FakeTimeProvider _time = TestTime.CreateProvider();
+    private readonly TestLogCollector _logs = new();
     private TestConnectorContext? _context;
     private ModbusConnector? _connector;
 
@@ -91,6 +94,37 @@ public sealed class ModbusGatewayGoneTests : IAsyncDisposable
         await UntilAsync(() => Lost().Any(), "the loss is said");
     }
 
+    [Fact]
+    public async Task MODB_U_038_A_unit_that_says_nothing_is_warned_of_once_until_it_answers_again()
+    {
+        const int silent = 5231;
+        await using var server = new ModbusTestServer { Answers = (_, _) => false };
+        await StartAsync(server.Port, OnePoint, 1);
+        await UntilAsync(() => server.Links == 3, "two new links");
+        _logs.WithEventId(silent).ShouldHaveSingleItem();
+
+        server.Answers = (_, _) => true;
+        await UntilAsync(() => _context!.Sink.Properties.Count > 0, "read");
+        server.Answers = (_, _) => false;
+        await UntilAsync(() => _logs.WithEventId(silent).Count() == 2, "said again");
+    }
+
+    [Fact]
+    public async Task MODB_U_039_The_gateway_is_unknown_while_the_link_is_lost_and_online_with_it()
+    {
+        var server = new ModbusTestServer();
+        await StartAsync(server.Port, OnePoint, 1);
+        var gateway = (await _connector!.DescribeAsync(Ct)).Servers.Single(s => s.ParentNativeId is null).NativeId;
+        Connectivity? Last() => _context!.Sink.ServerHealths.LastOrDefault(h => h.ServerNativeId == gateway)?.Connectivity;
+        await UntilAsync(() => Last() == Connectivity.Online, "online with the first link");
+
+        await server.DisposeAsync();
+        await UntilAsync(() => Last() == Connectivity.Unknown, "unknown without a link");
+
+        await using var back = new ModbusTestServer(port: server.Port);
+        await UntilAsync(() => Last() == Connectivity.Online, "online again");
+    }
+
     private IEnumerable<(ConnectionStatus Status, Watchpoint.Integration.Abstractions.Model.ConnectorMessage? Message)> Lost() =>
         _context!.Health.History.Where(h => h.Status == ConnectionStatus.Disconnected).Select(h => (h.Status, h.Reason));
 
@@ -115,7 +149,7 @@ public sealed class ModbusGatewayGoneTests : IAsyncDisposable
             requestTimeoutMs = 100,
             units = units.Select(u => new { unitId = u, template = Write(template.Replace("{0}", $"{u}", StringComparison.Ordinal)) }).ToArray(),
         });
-        _context = new TestConnectorContext(settings, _time, new Dictionary<string, string>());
+        _context = new TestConnectorContext(settings, _time, new Dictionary<string, string>(), new TestLoggerFactory(_logs));
         _connector = new ModbusConnector();
         (await _connector.InitializeAsync(_context, Ct)).IsSuccess.ShouldBeTrue();
         await _connector.StartAsync(Ct);

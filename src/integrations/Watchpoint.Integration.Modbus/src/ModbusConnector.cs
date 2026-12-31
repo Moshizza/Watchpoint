@@ -38,6 +38,9 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
     private PollingLoop? _pollingLoop;
     private readonly TimeProvider? _customTimeProvider;
 
+    /// <inheritdoc />
+    protected override string RootServerNativeId => "gateway";
+
     /// <summary>Initializes a new instance of the <see cref="ModbusConnector"/> class.</summary>
     public ModbusConnector()
     {
@@ -234,7 +237,7 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
         var devices = new List<InventoryDeviceItem>();
 
         servers.Add(new InventoryServerItem(
-            NativeId: "gateway",
+            NativeId: RootServerNativeId,
             ParentNativeId: null,
             TypeId: "modbus.server",
             TypeVersion: "1.0.0",
@@ -245,7 +248,7 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
         {
             servers.Add(new InventoryServerItem(
                 NativeId: unit.UnitNativeId,
-                ParentNativeId: "gateway",
+                ParentNativeId: RootServerNativeId,
                 TypeId: "modbus.unit",
                 TypeVersion: "1.0.0",
                 VendorName: $"Modbus Unit {unit.UnitId}",
@@ -283,6 +286,9 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
         ModbusLog.Connecting(Logger, _host, _port, _transportKind);
         await _transport!.ConnectAsync(ct);
         ModbusLog.Connected(Logger, _host, _port);
+
+        // Also after a stop, for which the runtime reported it as unknown.
+        Context.Sink.ReportServerHealth(RootServerNativeId, Connectivity.Online);
     }
 
     /// <inheritdoc />
@@ -290,7 +296,7 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
     {
         var effectiveTime = _customTimeProvider ?? Context.Time;
         var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        Heard();
+        CountAnew();
 
         _pollingLoop = new PollingLoop(
             "modbus-poller",
@@ -342,6 +348,9 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
     /// <summary>Whether the last round of polls got no answer at all.</summary>
     private volatile bool _silentRound;
 
+    /// <summary>Whether the silence was warned of; a new link does not end it, only an answer does.</summary>
+    private volatile bool _silenceSaid;
+
     /// <summary>
     /// Connects where the link is gone, and makes it anew where nobody answers: a gateway that went away without a word leaves a link
     /// that looks open. Whether the gateway is there, only a new link says. It throws when there is none.
@@ -355,19 +364,35 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
 
         if (_silentRound && Volatile.Read(ref _unanswered) is var unanswered and >= SilentRequests)
         {
-            ModbusLog.Silent(Logger, _host, _port, unanswered);
+            if (_silenceSaid)
+            {
+                ModbusLog.StillSilent(Logger, _host, _port, unanswered);
+            }
+            else
+            {
+                _silenceSaid = true;
+                ModbusLog.Silent(Logger, _host, _port, unanswered);
+            }
+
             await transport.CloseAsync(ct);
         }
 
         if (!transport.IsConnected)
         {
             await transport.ConnectAsync(ct);
-            Heard();
+            CountAnew();
         }
     }
 
-    /// <summary>The gateway answered, or a new link begins.</summary>
+    /// <summary>The gateway answered.</summary>
     private void Heard()
+    {
+        CountAnew();
+        _silenceSaid = false;
+    }
+
+    /// <summary>An answer, or a new link.</summary>
+    private void CountAnew()
     {
         Volatile.Write(ref _unanswered, 0);
         _silentRound = false;
