@@ -186,6 +186,13 @@ configuration, a server that comes back on the same port, a port nobody listens 
 and UDP, handed out once per process, from 20000 to 32767. A port looked up with "bind 0, read, release" is in
 the range of outgoing connections (Linux: from 32768 up), so any connection can take it before the server binds it.
 
+### 4.9 `MachineWatch`
+
+What a red timing test needs to tell a slow product from a machine that had no time for it. It watches while the time is measured, on a thread of its own, and
+`Describe()` gives one line for the output of the test: how long work waited at most for the thread pool, how late a sleeping thread woke, how long garbage
+collection stopped the process, the processor time used and the load of the machine. REG-I-009 and API-I-013 write it, with the parts of their time
+(queries, rows, snapshot; answer began, answer read). It changes no limit.
+
 ## 5. Containers (`Watchpoint.Testing.Containers`)
 
 ### 5.1 Images (pinned)
@@ -257,7 +264,8 @@ If Docker is not available locally, container tests are **skipped with an explic
 A test of `Watchpoint.IntegrationTests` or `Watchpoint.ContractTests` that fails shows the last 150 lines of each of its nodes in its
 output, which the runner prints in the log of the job: nobody has to download a report. `NodeLogs` (`Watchpoint.Testing.Containers`) knows
 them: every `LogCollector`, `HostProcess` and `RemoteHostProcess` that the test or a fixture of its class made. Another kind of node
-implements `INodeLog` and calls `NodeLogs.Add`. Not shown: a node of a fixture that fails itself, and a failure while the test class is
+implements `INodeLog` and calls `NodeLogs.Add`. A test that must say why the shared NATS server was not
+there calls `NatsContainerFixture.ShowServer()`: its log without the line for every message, and whether its port answered when the test ended (PIP-I-028). Not shown: a node of a fixture that fails itself, and a failure while the test class is
 disposed. Everybody can read the log of a job: passwords, tokens, private keys and connection strings are masked first, by the rules of the
 diagnostic bundle (HLT §8). For the scenarios `tests/e2e/harness/failure-reporter.ts` does the same, and says which step of the harness
 took how long.
