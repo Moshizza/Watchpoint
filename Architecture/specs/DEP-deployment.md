@@ -73,7 +73,10 @@ the `wpctl` command-line tool.
 - Images: `watchpoint/node`, `watchpoint/integration-host`, `watchpoint/witness`; non-root,
   read-only root filesystem, `/data` volume, healthchecks on `/health/ready`; configuration by
   environment variables (`WATCHPOINT__…` mapping to settings) and secrets files
-  (`WATCHPOINT_MASTER_KEY_FILE`).
+  (`WATCHPOINT_MASTER_KEY_FILE`). `Node:Id` and `Site:Id` are generated and saved at the first start only when
+  `watchpoint.json` is on a volume that the node can write. With settings that are read-only (ConfigMap, a file mounted `:ro`)
+  both must be given, else the node does not start (HST §4): `WATCHPOINT__Site__Id`, the same for all nodes of the site, and
+  `WATCHPOINT__Node__Id`, another one for each node.
 - `docker-compose.yml` reference stack: node + PostgreSQL/TimescaleDB + optional witness.
 - Helm chart `watchpoint`: StatefulSet (stable network identities for NATS routes), headless
   service, PVCs, ConfigMap/Secret, PodDisruptionBudget, anti-affinity across nodes, optional

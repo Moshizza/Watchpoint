@@ -75,7 +75,16 @@ ids into a temporary file beside `watchpoint.json` and then replaces it in one s
 file is readable by the account of the service only). Only a file that cannot be exchanged (mounted by itself, in a read-only
 folder; Windows: open in another program) is written in place: the room is taken first, so a full disk is found before anything
 is lost; only a power cut during that one write can leave a mixture. After any other failure, a full disk above all, the old
-file is unchanged and log 1105 says it (#927). Without any `Database:Databases` entry the node uses the default
+file is unchanged (#927).
+
+**A node whose ids cannot be saved does not start** (#931): log 1105, exit 78, before anything else is made. With an id for this
+run only, the next start would be another node: a new `Site:Id` no longer fits the registry (REG R1), a new `Node:Id` not the
+secrets of the node. The log names the file, the reason and the missing settings with the values just made, also as environment
+variables. This holds only for an id that is missing: a node that has both starts with a file it can only read. A file with
+comments is read, but not written (they would be lost): there the ids are added by hand. A node that joins an existing site
+takes the `Site:Id` of that site, never a new one.
+
+Without any `Database:Databases` entry the node uses the default
 database (STO §8) and says so (log 1107); it does not refuse, because the default is a valid single-machine set-up.
 
 | Key | Type | Default | Validation |
@@ -506,8 +515,8 @@ Developers run: `docker compose -f deploy/dev/compose.yml up -d` then
 
 Images are pinned by digest; the pins (with the nats-server release checksums used by the tests) are listed in
 `deploy/versions.env` and must equal those of the test fixtures (HST-I-010). Ports are published on loopback
-only: the credentials above are development defaults, not secrets. `watchpoint.dev.json` has a fixed `Node:Id`
-(nothing is written back to the tracked file) and keeps its data in `.watchpoint-dev/` (git-ignored).
+only: the credentials above are development defaults, not secrets. `watchpoint.dev.json` has a fixed `Node:Id`;
+the first start writes a `Site:Id` into it (do not commit that). It keeps its data in `.watchpoint-dev/` (git-ignored).
 
 The development credentials are refused outside Development (fail closed, HST-U-044): `Nats:Token = devtoken`
 fails settings validation (exit 78), `PasswordDev` fails storage settings validation (STO §9, exit 78), the seed
@@ -589,7 +598,7 @@ Every step is idempotent: applying the seed again creates nothing twice.
 | 1102 | Information (Warning in Development, §12) | Node {NodeId} ({NodeName}) starting, version {Version}, environment {Environment} |
 | 1103 | Critical | Refusing to start as a privileged process (root/Administrator) in Production without --allow-elevated |
 | 1104 | Warning | Running as a privileged process (root/Administrator) in Production (--allow-elevated) |
-| 1105 | Warning | Could not persist Node:Id to {Path} |
+| 1105 | Critical | Not started: no {Settings} is set, and a generated one cannot be saved in {Path} ({Reason}). … set in the file or in the environment: {Values} (§4, exit 78) |
 | 1106 | Warning | The changed {Path} cannot be read, the last good settings stay in use: {Reason} |
 | 1107 | Warning | No database is configured (`Database:Databases` in {Path} or the environment): the node uses the default localhost:5432/watchpoint |
 | 1108 | Critical | This node was let into a cluster but the join is not finished ({Folder}) (CLU §4.5) |

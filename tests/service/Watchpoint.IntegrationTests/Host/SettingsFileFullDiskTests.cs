@@ -38,30 +38,29 @@ public sealed class SettingsFileFullDiskTests
                 disk.Fill();
                 using var logs = new LogCollector();
                 var settings = new NodeSettings();
-                var id = Watchpoint.Host.Program.EnsureNodeId(settings, path, logs.CreateLogger("Watchpoint.Host"));
+                Watchpoint.Host.Program.EnsureIds(settings, path, logs.CreateLogger("Watchpoint.Host")).ShouldBeFalse();
 
                 File.ReadAllText(file).ShouldBe(old);
-                logs.WithEventId(HostingLog.NodeIdPersistFailed.Id).ShouldHaveSingleItem();
-                settings.Node.Id.ShouldBe(id);
+                logs.WithEventId(HostingLog.IdsNotSaved.Id).ShouldHaveSingleItem();
                 Leftovers(folder).ShouldBeEmpty();
 
                 // With room again it is written, in both cases.
                 File.Delete(Path.Combine(disk.Path, "filler"));
                 settings.Node.Id = Guid.Empty;
-                id = Watchpoint.Host.Program.EnsureNodeId(settings, path, logs.CreateLogger("Watchpoint.Host"));
+                Watchpoint.Host.Program.EnsureIds(settings, path, logs.CreateLogger("Watchpoint.Host")).ShouldBeTrue();
 
                 using var written = JsonDocument.Parse(File.ReadAllText(file));
-                written.RootElement.GetProperty("Node").GetProperty("Id").GetGuid().ShouldBe(id);
+                written.RootElement.GetProperty("Node").GetProperty("Id").GetGuid().ShouldBe(settings.Node.Id);
                 written.RootElement.GetProperty("Node").GetProperty("Name").GetString()!.Length.ShouldBe(4060);
-                logs.WithEventId(HostingLog.NodeIdPersistFailed.Id).ShouldHaveSingleItem();
+                logs.WithEventId(HostingLog.IdsNotSaved.Id).ShouldHaveSingleItem();
                 Leftovers(folder).ShouldBeEmpty();
 
                 // A new content that is shorter than the old one leaves nothing of it.
                 File.WriteAllText(path, "{" + new string(' ', 9000) + "}");
                 settings.Node.Id = Guid.Empty;
-                id = Watchpoint.Host.Program.EnsureNodeId(settings, path, logs.CreateLogger("Watchpoint.Host"));
+                Watchpoint.Host.Program.EnsureIds(settings, path, logs.CreateLogger("Watchpoint.Host")).ShouldBeTrue();
                 var text = File.ReadAllText(file);
-                text.ShouldContain(id.ToString());
+                text.ShouldContain(settings.Node.Id.ToString());
                 text.ShouldEndWith("}");
                 text.Length.ShouldBeLessThan(100);
             }
