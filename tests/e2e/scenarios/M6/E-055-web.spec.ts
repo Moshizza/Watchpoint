@@ -82,7 +82,7 @@ test('E-055 web client: sign-in, tabs of one browser, links, no configuration, n
 
   // The sign-out of one tab ends the session of all.
   await tabs[0]!.getByRole('button', { name: 'User menu' }).click();
-  await tabs[0]!.getByRole('menuitem', { name: 'Sign out' }).click();
+  await tabs[0]!.getByRole('button', { name: 'Sign out' }).click();
   for (const tab of [page, ...tabs]) {
     await expect(tab.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   }

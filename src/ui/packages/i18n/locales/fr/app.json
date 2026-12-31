@@ -933,6 +933,7 @@
     "ar": "العربية"
   },
   "shell": {
+    "site": "Site",
     "cluster": {
       "drainedAlone": "Ce nœud est vidé et aucun autre nœud ne fait le travail : rien n''est supervisé en ce moment. Remettez ce nœud au travail, ou rétablissez un autre nœud.",
       "eventLogFull": "Le disque de ce nœud est plein : le journal d’événements n’enregistre rien en ce moment. Libérez de l’espace disque ; le nœud reprend ensuite de lui-même.",

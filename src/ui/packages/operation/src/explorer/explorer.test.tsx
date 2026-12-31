@@ -114,7 +114,7 @@ describe('navigator', () => {
         },
       },
     });
-    await user.click(await screen.findByRole('button', { name: 'Servers' }));
+    await user.click(await screen.findByRole('radio', { name: 'Servers' }));
     const nav = await screen.findByRole('tree', { name: 'Servers' });
     await waitFor(() => {
       expect(within(nav).getByText('ONVIF site')).not.toBeNull();

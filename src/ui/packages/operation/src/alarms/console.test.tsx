@@ -37,6 +37,7 @@ async function openConsole(routes: Record<string, Handler> = {}, options: { cult
 }
 
 /** Interpolated values are wrapped in bidi isolates (U+2068/U+2069). */
+const openFilters = () => fireEvent.click(screen.getByTestId('alarm-filter-open'));
 const plain = (text: string | null | undefined) => (text ?? '').replace(/[\u2068\u2069]/g, '');
 const rows = () => screen.queryAllByTestId('alarm-row').map((r) => r.dataset['alarm']);
 const counter = (key: string) =>
@@ -61,6 +62,7 @@ describe('alarm console', () => {
 
   it('HLT-U-085 the category filter shows translated names, no raw key', async () => {
     await openConsole();
+    openFilters();
     const options = within(screen.getByTestId('alarm-filter-category')).getAllByRole('option');
     expect(options.map((option) => option.textContent)).toEqual([
       'Any category',
@@ -116,6 +118,7 @@ describe('alarm console', () => {
 
   it('UIO-U-034 filters update the subscription', async () => {
     const h = await openConsole();
+    openFilters();
     fireEvent.change(screen.getByTestId('alarm-filter-minPriority'), { target: { value: '100' } });
     fireEvent.change(screen.getByTestId('alarm-filter-maxPriority'), { target: { value: '299' } });
     fireEvent.change(screen.getByTestId('alarm-filter-state'), { target: { value: 'active' } });
@@ -135,6 +138,7 @@ describe('alarm console', () => {
     );
     act(() => h.live.emitSnapshot('alarms', [alarm({ id: 'f1' })], 1));
     await waitFor(() => expect(rows()).toEqual(['f1']));
+    openFilters();
     fireEvent.click(screen.getByTestId('alarm-filter-reset'));
     // Back to the shared unfiltered subscription.
     await waitFor(() => expect(h.live.subscriptions.get('alarms')?.filter).toEqual({}));
@@ -143,6 +147,7 @@ describe('alarm console', () => {
 
   it('UIO-U-035 saved filter presets', async () => {
     const h = await openConsole();
+    openFilters();
     fireEvent.change(screen.getByTestId('alarm-filter-minPriority'), { target: { value: '1' } });
     fireEvent.change(screen.getByTestId('alarm-filter-maxPriority'), { target: { value: '99' } });
     fireEvent.change(screen.getByTestId('alarm-preset-name'), { target: { value: 'Critical only' } });

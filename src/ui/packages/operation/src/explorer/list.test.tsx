@@ -103,6 +103,7 @@ describe('device list', () => {
     await screen.findByText('Door one');
     expect(lastQuery(h)?.get('location')).toBe('loc-a');
     await user.type(screen.getByLabelText('Text'), 'door');
+    await user.click(screen.getByRole('button', { name: 'Filter' }));
     await user.type(screen.getByLabelText('Category'), 'access');
     await user.type(screen.getByLabelText('Tag'), 'vip');
     await user.click(screen.getByLabelText('In maintenance'));
@@ -167,7 +168,7 @@ describe('device list', () => {
     await screen.findByText('Door one');
     await user.click(screen.getByRole('button', { name: /Add .*Door one.* to favourites/ }));
     expect(JSON.parse(h.storage.data.get('wp.user-1.favourites') ?? '[]')).toEqual([{ id: 'd1', label: 'Door one' }]);
-    await user.click(screen.getByRole('button', { name: 'Favourites' }));
+    await user.click(screen.getByRole('radio', { name: 'Favourites' }));
     expect(within(screen.getByRole('list', { name: 'Favourites' })).getByText('Door one')).not.toBeNull();
     h.unmount();
 

@@ -933,6 +933,7 @@
     "ar": "العربية"
   },
   "shell": {
+    "site": "Site",
     "cluster": {
       "drainedAlone": "This node is drained, and no other node does the work: nothing is supervised now. Let this node work again (undrain it), or bring another node back.",
       "eventLogFull": "The disk of this node is full: the event log records nothing now. Free disk space; the node then goes on by itself.",

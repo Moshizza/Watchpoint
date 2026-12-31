@@ -54,7 +54,10 @@ export function AppShell(props: AppShellProps) {
         {/* On a wide window one column; on a narrow one the brand is a bar and the navigator a drawer. */}
         {side && (
           <div className={cn('max-lg:contents lg:flex lg:w-72 lg:shrink-0 lg:flex-col', area)}>
-            <div className="flex shrink-0 items-center gap-2 max-lg:h-14 lg:flex-col lg:items-stretch lg:px-3 lg:pt-3">
+            <section
+              aria-label={t('shell.site')}
+              className="flex shrink-0 items-center gap-2 max-lg:h-14 lg:flex-col lg:items-stretch lg:px-3 lg:pt-3"
+            >
               {navigator && (
                 <IconButton
                   label={t('shell.toggleNavigator')}
@@ -76,7 +79,7 @@ export function AppShell(props: AppShellProps) {
                   <PanelRight aria-hidden="true" className="rtl:rotate-180" />
                 </IconButton>
               )}
-            </div>
+            </section>
             {navigator && (
               <aside
                 data-testid="app-shell-navigator"

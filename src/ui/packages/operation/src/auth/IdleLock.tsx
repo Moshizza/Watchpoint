@@ -1,3 +1,5 @@
+import { Button, cn, Field, Message, PasswordInput, TextInput } from '@watchpoint/ui';
+import { loneCard } from './LonePage.tsx';
 import { ApiError } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
 import { type FormEvent, useEffect, useLayoutEffect, useMemo, useState } from 'react';
@@ -5,7 +7,6 @@ import { createPortal } from 'react-dom';
 import { useOperation } from '../app/context.tsx';
 import { useErrorText } from '../shared/errors.ts';
 import { coverPage } from './covered.ts';
-import { buttonClass, inputClass, linkClass } from './styles.ts';
 import { useSession } from './useSession.ts';
 
 /**
@@ -24,7 +25,7 @@ export function IdleLock(props: { view: 'locked' | 'asleep'; onUnlocked(): void 
     };
   }, [cover]);
   return createPortal(
-    <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-wp-bg text-wp-text">
+    <div className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-wp-bg p-4 text-wp-text">
       {view === 'locked' && <Unlock onUnlocked={props.onUnlocked} cover={cover} />}
     </div>,
     cover,
@@ -75,24 +76,17 @@ function Unlock(props: { cover: HTMLElement; onUnlocked(): void }) {
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('lock.title')}
-      className="w-full max-w-sm space-y-3 rounded-lg border border-wp-border bg-wp-surface p-6"
-    >
-      <h2 className="text-lg font-semibold">{t('lock.title')}</h2>
+    <div role="dialog" aria-modal="true" aria-label={t('lock.title')} className={cn(loneCard, 'flex flex-col gap-4')}>
+      <h2 className="text-xl font-bold">{t('lock.title')}</h2>
       {hasPassword ? (
         <form
-          className="space-y-3"
+          className="flex flex-col gap-4"
           onSubmit={(event) => {
             void unlock(event);
           }}
         >
           <p className="text-sm">{t('lock.body', { login })}</p>
-          <input
-            className={inputClass}
-            type="password"
+          <PasswordInput
             autoComplete="current-password"
             aria-label={t('signIn.password')}
             value={password}
@@ -101,10 +95,8 @@ function Unlock(props: { cover: HTMLElement; onUnlocked(): void }) {
             }}
           />
           {asksCode && (
-            <label className="block space-y-1 text-sm">
-              <span>{t('signIn.secondFactor.totp.label')}</span>
-              <input
-                className={inputClass}
+            <Field label={t('signIn.secondFactor.totp.label')}>
+              <TextInput
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 value={code}
@@ -112,23 +104,19 @@ function Unlock(props: { cover: HTMLElement; onUnlocked(): void }) {
                   setCode(event.target.value);
                 }}
               />
-            </label>
+            </Field>
           )}
-          {error && (
-            <p role="alert" className="text-sm text-wp-state-alarm-fg">
-              {error}
-            </p>
-          )}
-          <button type="submit" className={buttonClass} disabled={busy}>
+          {error && <Message tone="error">{error}</Message>}
+          <Button type="submit" variant="primary" disabled={busy}>
             {t('lock.unlock')}
-          </button>
+          </Button>
         </form>
       ) : (
         <p className="text-sm">{t('lock.noPassword', { login })}</p>
       )}
-      <button type="button" className={linkClass} onClick={signOut}>
+      <Button variant="quiet" size="sm" onClick={signOut}>
         {t('userMenu.signOut')}
-      </button>
+      </Button>
     </div>
   );
 }

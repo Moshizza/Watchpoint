@@ -66,7 +66,7 @@ function LiveStatus() {
 function Header({ licence }: { licence: string | undefined }) {
   const { extensions } = useOperation();
   return (
-    <div className="flex w-full flex-wrap items-center gap-2">
+    <div className="flex w-full flex-wrap items-center justify-end gap-2">
       <LiveStatus />
       <LicenceBanner code={licence} placement="top" />
       <span className="flex-1" />
