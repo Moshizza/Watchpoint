@@ -17,7 +17,8 @@ Newer facts win over this file: look at the open pull requests, the issues and t
   Running (31 December, 20:50 UTC), four chats:
   - moshi1 (new, the session titled 'moshi1 · #953') #953 small faults left by other tasks, two pull requests. Plan approved.
   - moshi2 (new, session_01D9bqiY6LMDKMjaT8c9ae8A) #943 reports: A = BI views, B = export folder and three tests. (#946 is done: #948 with #949 merged as 022bc97d.) #955 (part A) read at 41a5f7d2: two points must be repaired (views must not be locked every round; a view must not block a later migration), then the whole run after #942.
-  - moshi3 (the session titled '#944') #944: #954 merged (df650e9c, with #952). Left: the clock rule, waits for the owner. Rule to build if yes: a finding whose time has ended is marked as ended (new column) and stays so until repaired or a newly issued licence is imported; nothing closes while the clock is behind; LIC-U-070 is kept for it.
+  - moshi3 (new, the session titled 'moshi3 · T6.07') T6.07 cameras without a VMS, three parts.
+  - #944 has only the clock rule left, waits for the owner. Rule to build if yes: a finding whose time has ended is marked as ended (new column) and stays so until repaired or a newly issued licence is imported; nothing closes while the clock is behind; LIC-U-070 is kept for it. The chat of #944 is archived and can be brought back (unarchive) for it.
   - moshi4 (session_01D9bqiWMAGtu5DWGrgFytz4) #937 the look: plan approved (order a1 = #939, a2+a3, b, d, c in five parts, e); a2+a3 = #942 approved at 0844e09f with two repairs (focus after a nested dialog, busy button). PAUSED since 21:07 UTC at 50 % (594e0f33, three tests of the nested dialog red); resume after the reset at 23:40: popover, ground of a long page, ready; then the six points of #947 (frame, read and approved at 488e21da), then (d). #945 (moshi3) is approved at 82e21deb and rides with #940. #879 (page to drain a node) waits for the shared parts.
   Accounts: this one is the main team. When ezza resets: one chat for T9.04. When mohcine resets: one new chat that only reviews finished parts, not the old architect chat. Between accounts the branch `coordination`, inside one account messages.
   Later: a free GitHub organization for the merge queue, when no chat is in the middle of work; Mohcine agrees in principle, ask before the move.
@@ -68,7 +69,7 @@ Small things, for whoever works near them:
 ## 3. How work goes
 - Chats write nothing in their own chat (owner, 31 Dec); they report to the architect only.
 - Open issues found by #941: #943 (running), #944 (running), #946 (done). T6.04 must also name SYN-U-077 and 078.
-- Next run: #942 (shared parts, moshi4) with #952.
+- Next run: #942 (shared parts, moshi4), then #947, then #955 and #953 as they get ready.
 - Once a day the architect looks at the last nightly run of `main`: after #953 it is red when a build tool has a known serious hole.
 - Versions nobody raises by himself: ZAP and its rules in `StackTests.cs`; the codes of nats-server in PIP §5.1 are from 2.15.2, look at them with every upgrade.
 - #944, waits for the owner: does a restricted site stay restricted when the clock is corrected (asked 31 December, 22:37 UTC). If yes: a task of its own later, a signed proof of time from the portal.
