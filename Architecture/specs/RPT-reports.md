@@ -314,8 +314,9 @@ older than the database leaves the views as they are (STO §6.3). When the store
   tables": what a later version adds is not readable. The views run with the rights of their owner (`security_barrier`).
 - 10 connections at most. `statement_timeout` 60 s, 10 minutes idle in a transaction and `default_transaction_read_only` are set for its sessions; who is
   signed in can change these three.
-- PostgreSQL lets everybody make temporary tables, large objects and, in a database from before version 15, tables in `public`. The first password takes
-  this away from everybody: temporary tables when the node owns the database, large objects when it is a superuser.
+- PostgreSQL lets everybody make temporary tables, large objects and, in a database from before version 15, tables in `public`; TimescaleDB lets
+  everybody start jobs. Where the role is, this is taken away from everybody: temporary tables when the node owns the database, large objects and jobs
+  when it is a superuser. On a managed database the commands of the page do it; until they are run these two stay possible.
 - What is left: like every user of the server it can read the names of tables and columns in the catalogue, and use advisory locks.
 - There is one role for each PostgreSQL server. Two sites on the same server share it and its password.
 - A role `watchpoint_bi` that can do more (a superuser, a member of another role, an owner, a right on a table) gets neither the views nor a password:

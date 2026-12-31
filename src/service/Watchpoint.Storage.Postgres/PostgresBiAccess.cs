@@ -27,9 +27,18 @@ internal sealed class PostgresBiAccess(NpgsqlDataSource source, DatabaseGate gat
 
     private const string CreateRole = $"CREATE ROLE {Role} NOLOGIN NOINHERIT CONNECTION LIMIT 10;";
 
-    /// <summary>What PostgreSQL lets everybody do in every database and is a way to write: these make large objects. Only a superuser can take them away.</summary>
-    private const string RevokeLargeObjects =
-        "REVOKE EXECUTE ON FUNCTION pg_catalog.lo_creat(integer), pg_catalog.lo_create(oid), pg_catalog.lo_from_bytea(oid, bytea) FROM PUBLIC;";
+    /// <summary>
+    /// Functions with which PostgreSQL and TimescaleDB let everybody write in every database: they make large objects and jobs in the background. The
+    /// node uses none of them. Only a superuser can take them away.
+    /// </summary>
+    private const string RevokeFunctions = """
+        DO $$ DECLARE f regprocedure; BEGIN
+          FOR f IN SELECT p.oid FROM pg_proc p WHERE p.pronamespace = 'pg_catalog'::regnamespace AND p.proname IN ('lo_creat', 'lo_create', 'lo_from_bytea')
+             OR p.proname = 'add_job' AND EXISTS (SELECT 1 FROM pg_depend d JOIN pg_extension e ON e.oid = d.refobjid
+                                                  WHERE d.objid = p.oid AND d.deptype = 'e' AND e.extname = 'timescaledb')
+          LOOP EXECUTE 'REVOKE EXECUTE ON FUNCTION ' || f || ' FROM PUBLIC'; END LOOP;
+        END $$;
+        """;
 
     /// <summary>The parts of a store: its script, its views and a table that is there when all are (each store makes its tables in one transaction).</summary>
     private static readonly (StoreKind Store, string Script, string[] Views, string Table)[] _all =
@@ -93,7 +102,6 @@ internal sealed class PostgresBiAccess(NpgsqlDataSource source, DatabaseGate gat
             }
 
             await ExecuteAsync(connection, RoleSettings, ct).ConfigureAwait(false);
-            await CloseWaysToWriteAsync(connection, ct).ConfigureAwait(false);
             await ExecuteAsync(connection, $"ALTER ROLE {Role} WITH LOGIN CONNECTION LIMIT 10 PASSWORD '{verifier}'", ct).ConfigureAwait(false);
             await transaction.CommitAsync(ct).ConfigureAwait(false);
         }
@@ -156,6 +164,7 @@ internal sealed class PostgresBiAccess(NpgsqlDataSource source, DatabaseGate gat
         if (await StateAsync(connection, ct).ConfigureAwait(false) is { RoleExists: true, Unsafe: false })
         {
             await ExecuteAsync(connection, $"GRANT USAGE ON SCHEMA {Schema} TO {Role}; GRANT SELECT ON {string.Join(", ", Views)} TO {Role}", ct).ConfigureAwait(false);
+            await CloseWaysToWriteAsync(connection, ct).ConfigureAwait(false);
         }
 
         return true;
@@ -192,7 +201,7 @@ internal sealed class PostgresBiAccess(NpgsqlDataSource source, DatabaseGate gat
         {RoleSettings}
         GRANT TEMPORARY ON DATABASE {Quoted(database)} TO {Quoted(user)};
         REVOKE TEMPORARY ON DATABASE {Quoted(database)} FROM PUBLIC;
-        {RevokeLargeObjects}
+        {RevokeFunctions}
         {SignIn}
         """.ReplaceLineEndings("\n"),
         SignIn.ReplaceLineEndings("\n"),
@@ -200,8 +209,8 @@ internal sealed class PostgresBiAccess(NpgsqlDataSource source, DatabaseGate gat
 
     /// <summary>
     /// Takes from everybody what would let the role write although it has no right on a table: temporary tables, when the node owns the database (an
-    /// owner keeps the right, whoever that is later); tables in the schema <c>public</c>, which databases from before PostgreSQL 15 allow; and large
-    /// objects, which the node does not use, when it is a superuser.
+    /// owner keeps the right, whoever that is later); tables in the schema <c>public</c>, which databases from before PostgreSQL 15 allow; and the
+    /// functions of <see cref="RevokeFunctions"/>, when it is a superuser. An update of TimescaleDB may give them back, so this is done in every round.
     /// </summary>
     private static async Task CloseWaysToWriteAsync(NpgsqlConnection connection, CancellationToken ct)
     {
@@ -231,7 +240,7 @@ internal sealed class PostgresBiAccess(NpgsqlDataSource source, DatabaseGate gat
 
         if (super)
         {
-            await ExecuteAsync(connection, RevokeLargeObjects, ct).ConfigureAwait(false);
+            await ExecuteAsync(connection, RevokeFunctions, ct).ConfigureAwait(false);
         }
     }
 

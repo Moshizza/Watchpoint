@@ -244,6 +244,11 @@ public sealed partial class BiAccessTests(BiNodeFixture node) : IClassFixture<Bi
         }
 
         await OnlyTheViewsAsync(As("by-hand-1"));
+        foreach (var refused in _forSuperusers)
+        {
+            (await RefusalAsync(As("by-hand-1", writing: true), refused)).ShouldBe(PostgresErrorCodes.InsufficientPrivilege, refused);
+        }
+
         (await StateAsync(admin))["enabled"]!.GetValue<bool>().ShouldBeTrue();
         await node.Postgres.PsqlAsync(new NpgsqlConnectionStringBuilder(node.ConnectionString).Database!, commands["renew"]!.GetValue<string>(), "by-hand-2", Ct);
         await RefusedAsync("by-hand-1");
@@ -334,7 +339,7 @@ public sealed partial class BiAccessTests(BiNodeFixture node) : IClassFixture<Bi
     }
 
     [Fact]
-    public async Task RPT_I_020_A_node_that_is_a_superuser_closes_large_objects_too_and_waits_for_the_tables()
+    public async Task RPT_I_020_A_node_that_is_a_superuser_closes_large_objects_and_jobs_too_and_waits_for_the_tables()
     {
         await ResetAsync(mayManage: true);
         await using var db = await node.Postgres.CreateDatabaseAsync(nameof(BiAccessTests), Ct);
@@ -347,9 +352,17 @@ public sealed partial class BiAccessTests(BiNodeFixture node) : IClassFixture<Bi
         (await access.EnableAsync("by-a-superuser", Ct)).ShouldBe(BiAccessOutcome.Done);
         var bi = new NpgsqlConnectionStringBuilder(db.ConnectionString) { Username = Role, Password = "by-a-superuser", Pooling = false, Options = "-c default_transaction_read_only=off" }.ConnectionString;
         await BiNodeFixture.RowsAsync(bi, "SELECT id FROM wp_bi.v1_events", Ct);
-        (await RefusalAsync(bi, "SELECT lo_create(0)")).ShouldBe(PostgresErrorCodes.InsufficientPrivilege);
+        foreach (var refused in _forSuperusers)
+        {
+            (await RefusalAsync(bi, refused)).ShouldBe(PostgresErrorCodes.InsufficientPrivilege, refused);
+        }
+
         (await access.DisableAsync(Ct)).ShouldBe(BiAccessOutcome.Done);
     }
+
+    /// <summary>What only a superuser can take from everybody: a node that is one, or the administrator with the commands of the page.</summary>
+    private static readonly string[] _forSuperusers =
+        ["SELECT lo_creat(-1)", "SELECT lo_create(0)", "SELECT lo_from_bytea(0, 'x')", "SELECT add_job('pg_catalog.pg_sleep', INTERVAL '1 hour')"];
 
     private static readonly StoreKind[] _stores = [StoreKind.Configuration, StoreKind.History, StoreKind.Audit];
 
@@ -420,7 +433,13 @@ public sealed partial class BiAccessTests(BiNodeFixture node) : IClassFixture<Bi
         (await Should.ThrowAsync<PostgresException>(() => BiNodeFixture.ExecuteAsync(As(password.Length == 0 ? "nothing" : password), "SELECT 1", Ct))).SqlState
             .ShouldBeOneOf(PostgresErrorCodes.InvalidPassword, PostgresErrorCodes.InvalidAuthorizationSpecification);
 
-    private string As(string password) => new NpgsqlConnectionStringBuilder(node.ConnectionString) { Username = Role, Password = password, Pooling = false }.ConnectionString;
+    private string As(string password, bool writing = false) => new NpgsqlConnectionStringBuilder(node.ConnectionString)
+    {
+        Username = Role,
+        Password = password,
+        Pooling = false,
+        Options = writing ? "-c default_transaction_read_only=off" : null,
+    }.ConnectionString;
 
     private Task<bool> RoleExistsAsync() => BiNodeFixture.ScalarAsync<bool>(node.ConnectionString, $"SELECT to_regrole('{Role}') IS NOT NULL", Ct);
 
