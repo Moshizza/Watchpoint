@@ -47,7 +47,8 @@ internal sealed class JetStreamClusterKv : IClusterKv
     /// Creates first, and updates only a bucket that exists with another configuration. The client's own create-or-update sends
     /// the update first: when two nodes start together, an update that meets the other node's create of the same bucket leaves
     /// both requests without an answer, and each node waits 5 s per bucket (measured on nats-server 2.15.2, T9.02e). A create
-    /// with the configuration of the existing bucket is answered like the first one.
+    /// with the configuration of the existing bucket is answered like the first one. The name is in use from the moment another
+    /// node asks for it, before the bucket can be read (#938): then it is not updated, and the caller's next try finds it.
     /// </summary>
     private static async Task<INatsKVStore> CreateOrUpdateAsync(NatsKVContext context, NatsKVConfig config, int? servers, CancellationToken ct)
     {
@@ -58,9 +59,9 @@ internal sealed class JetStreamClusterKv : IClusterKv
         }
         catch (NatsJSApiException ex) when (ex.Error.ErrCode == OtherConfiguration)
         {
+            var existing = (await context.JetStreamContext.GetStreamAsync("KV_" + config.Bucket, cancellationToken: ct).ConfigureAwait(false)).Info.Config.NumReplicas;
             if (servers is { } now)
             {
-                var existing = (await context.JetStreamContext.GetStreamAsync("KV_" + config.Bucket, cancellationToken: ct).ConfigureAwait(false)).Info.Config.NumReplicas;
                 config = config with { NumberOfReplicas = EventLogCopies.For(config.NumberOfReplicas, now, existing) };
             }
 
