@@ -442,6 +442,9 @@ they are when the step runs). A device without one fails the step (`aut.step.no_
 - **Each camera by itself**: one that fails, or that the identity may not use, does not hold up the others. The step then fails with the first reason, and its counts say how many
   worked, also after `onFailure: continue`. All are asked at the same time, 30 s at most (`aut.step.timed_out`).
 - **Not again**: a picture or a bookmark has no id by which a second request could be known. An engine that takes over such a step does not repeat it (`aut.step.outcome_unknown`).
+- **A stop** (#924, also when the lease goes to another node): a camera that was asked has 5 s more, and the note of what it did (`stepCompleted`) 2 s after that; the next engine goes on after the step. A step
+  with a camera that ends its run (it failed, without `continue`) is not noted: the next engine ends the run, with its alarm. A step that waits for a command
+  needs nothing: the next engine finds the command by its key and its result in `WP_LOG`. What remains: a stop in the moment between the record of the step and the question to the camera.
 - **`snapshot`** takes the picture of now (VID §10). It is listed at the step of the run, for whoever may see the run **and** has `video.live` for that camera now; the file asks the
   same again. It is kept as one that a person takes (`Video:SnapshotRetention`), and counts for the same limit, by identity and camera. With `alarm` it belongs to that alarm and
   goes with it. Only an alarm the run itself knows: `{{trigger.alarm}}` of a start by an alarm or an alarm rule, or `{{steps.<id>.alarm}}` of a `raiseAlarm` step; every other one is refused
