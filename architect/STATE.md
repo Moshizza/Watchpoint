@@ -14,13 +14,14 @@ Newer facts win over this file: look at the open pull requests, the issues and t
 
 - **Since 29 December, 18:00 UTC:** the owner wants at most three chats at a time on the architect's own account, one task per chat; a chat is closed after its last merge and a new one is started for the next
   task. They are called `claude-moshi1`, `claude-moshi2`, `claude-moshi3` (the names are used again), report with `send_message` and keep no status file. The ezza chats wait for their limit; the owner says when.
-  Running (31 December, 18:55 UTC), four chats, Mohcine's account is on Max now:
-  - moshi1 #924 (#932, approved at 096394e9; the commit with the text for a 503 is still to be read), its whole run takes #928 + #917 (#933, final and approved at 661e637b) along.
-  - moshi2 #877 + #888 (sends numbers and a proposal first). moshi3 (new) #934 + #931, branch starts from #933.
-  - moshi4 (new) the general look: talks with Mohcine directly, three designs to choose from, then a plan of 30 lines to the architect, then the shared parts. #879 (page to drain a node) waits for it.
+  Running (31 December, 19:40 UTC), four chats:
+  - moshi1 (new, session_01D9bqiZQ9CNRNXiyGgdEoSn) #938 causes of the unstable tests: first a table, at most two pull requests, then a new chat goes on.
+  - moshi2 (session_01D9bqiZ1TBzADLWZ7KEVnan) #877 + #888 = #935: smaller archive, classes split, stays at 7 + 5 parts; choose the number of parts from its measured times.
+  - moshi3 (session_01D9bqiaABLbgNt5o4W589MT) #934 + #931 = #936, approved at d1f1d7e6 + one sentence in log 1105; its whole run is next, then #935.
+  - moshi4 (session_01D9bqiWMAGtu5DWGrgFytz4) #937 the look: plan approved (order a1, a2+a3, b, d, c in five parts, e); a1 is being built. #879 (page to drain a node) waits for the shared parts.
   Accounts: this one is the main team. When ezza resets: one chat for T9.04. When mohcine resets: one new chat that only reviews finished parts, not the old architect chat. Between accounts the branch `coordination`, inside one account messages.
   Later: a free GitHub organization for the merge queue, when no chat is in the middle of work; Mohcine agrees in principle, ask before the move.
-  Merged: #878, #872, #838, #883 (#892), #885 (#898), #886 (#895, #896), #884 (#897), #893 (#905), #894 (#908), #899 (#902 with #910), #900 (#903), #901 (#909), #912 (#913), #906 (#914), #890 (#907), #904 (#911), #926 with ws 7.5.15 (#925), #919 + #918 (#922), #920 (#921), #916 + #891 + #927 + #923 with ws 7.5.16 (#929; #915 and #930 closed, they are in it).
+  Merged: #878, #872, #838, #883 (#892), #885 (#898), #886 (#895, #896), #884 (#897), #893 (#905), #894 (#908), #899 (#902 with #910), #900 (#903), #901 (#909), #912 (#913), #906 (#914), #890 (#907), #904 (#911), #926 with ws 7.5.15 (#925), #919 + #918 (#922), #920 (#921), #916 + #891 + #927 + #923 with ws 7.5.16 (#929; #915 and #930 closed, they are in it), #924 + #928 + #917 (#932; #933 closed, it is in it).
   Whole runs go one after the other: a pull request must contain the newest main, so an agent takes main in only when it is its turn.
   Small approved changes share a whole run: one agent merges the branches of the others into its own (a merge commit).
   Next: the general look of the interface (shared buttons, fields, spacing), when Mohcine has chosen, the unstable tests (section 4), #877, the documents, #888, then the list below. Left open by #886 on purpose: a cluster of three that lost one for good keeps two servers that need each other (CLU §4.5); whole nodes with a witness, four nodes and a new first node after a loss were never tried.
@@ -49,6 +50,7 @@ Newer facts win over this file: look at the open pull requests, the issues and t
 8. **#639** review of the whole code, when development is finished and before the test on real machines. Tell the owner shortly before.
 
 Small things, for whoever works near them:
+- Left open by #932: a stop in the milliseconds between "camera step noted" and "camera asked" can lose the note; `LicensingModule.cs` registers the portal block twice; `wpctl node join` prints a bare code; the desktop window with the empty 503 was tried in Chrome only.
 - For the load test (T9.08): right after a flood of 10 million records a new owner could not take commands for a while (`PartitionOperations.ReadRecordedAsync`, see #929); the advice for a front node from 40 sessions was never measured.
 - `File.Move(a, b, overwrite: false)` can replace on Linux when two run at once: ArchiveFolder.cs and PackageCatalog.Sharing.cs were not looked at (#926).
 - IRT_I_005 was red once on an agent's machine while an image was pulled; cause not known.
@@ -84,7 +86,7 @@ What to look for when reading, because it was wrong before:
 ## 4. Tests that fail now and then (known)
 IRT_U_119, TST_I_010, IHO_I_006, IHO_U_039, AUD_U_020, API_U_045, AUT_I_014, VID_U_069, REG_I_009, SYN_U_025, SYN_U_324, PIP_I_014, E-012, E-043, X_SIM_IRT_C_002, EVT_I_007, STA_I_005, API_I_013, UIO_U_151,
 AUT_U_184, PING_I_001, RPT_U_019, RPT_U_073 (read the log first: events 3276, 3278, 3277, 3261 say where the PDF browser stood), PIP_I_028 (once: no connection to its test server), and those in `KNOWN` of `mergeloop.sh`.
-**Never repeat until green:** CLU_I_010, CLU_I_039, HIS_I_058, HST_I_015 (#917, cause not found), HST_I_016. Red there was a real fault each time.
+**Never repeat until green:** CLU_I_010, CLU_I_039, HIS_I_058, HST_I_015 (#917, repaired in #932: a fault of the test), HST_I_016. Red there was a real fault each time.
 IRT_I_016 leaves the list with #915. IHO_I_006 was red in 9 of 10 runs on one agent's machine and green later and in CI: a good one to begin with.
 A job that was cancelled or hangs: `gh api -X POST repos/Moshizza/Watchpoint/actions/runs/<run>/rerun-failed-jobs`.
 
