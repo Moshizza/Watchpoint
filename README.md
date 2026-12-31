@@ -27,7 +27,8 @@ pnpm run typecheck && pnpm run lint && pnpm run test && pnpm run build
 
 ## Start it
 
-A node with 20 simulated doors, and the web client:
+A node with 20 simulated doors, and the web client. **For development only**: its passwords are public and it asks
+for no second factor, so other machines must not be able to reach it.
 
 ```sh
 docker compose -f deploy/dev/compose.yml up -d --wait          # PostgreSQL and NATS
