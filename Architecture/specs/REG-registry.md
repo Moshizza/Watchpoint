@@ -409,6 +409,7 @@ A path that an older version stored wrongly is put right by the next batch that 
 
 Measured in a unit test (SQLite in memory, 30,000 locations, one batch), before and after: 10,000 locations without others in them renamed
 2.3 s and 2.1 s, 10,000 with one in each 26.9 s and 5.3 s.
+On PostgreSQL (container, 30,000 locations, twice): 3.3 to 3.5 s and 3.3 to 3.7 s, with one in each 13.1 to 14.3 s and 6.5 s.
 
 ## 8. Inventory reconciliation (T1.08)
 
