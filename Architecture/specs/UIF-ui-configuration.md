@@ -387,7 +387,7 @@ server's problems on the fields, even when there are errors) or as quick edits.
     device" panel evaluating with current values (`POST /alarm-rules/test-condition`, ALM API)
     on a device of the scope sample. Code stays left-to-right in RTL locales. The core of Monaco shows no suggestions and
     no hovers: their parts are loaded with it. What is typed faster than the form is drawn stays; only a value from outside
-    replaces the text.
+    replaces the text. A quote that opens a string offers its values; the one that closes it opens no list, which would lie over the problems and take Enter.
   - Lifecycle: start/end delays (≤ 24 h), maximum shelve time (optional), auto-close,
     acknowledgement and report required, close while active, repeat policy (counter / new alarm).
   - Escalation steps (ordered list, delays must increase: out-of-order steps flagged with a
