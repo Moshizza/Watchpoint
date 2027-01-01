@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Configuration.Internal.Drafts;
 using Watchpoint.Files.Contracts;
@@ -85,8 +86,41 @@ public sealed class DocumentSeamTests
         ConfigHarness.Ref(Type, n), EntryOperation.Create, null, JsonSerializer.SerializeToElement(new { files }));
 
     /// <summary>A type whose documents point softly at <c>points</c> and use the files of <c>files</c> as backgrounds.</summary>
+    [Fact]
+    public async Task CFG_U_185_A_document_takes_the_spelling_of_its_type_when_it_comes_in()
+    {
+        var h = new ConfigHarness(extra: new PlanType());
+        var draft = await h.NewDraftAsync();
+
+        await h.SetAsync(draft, Type, 1, EntryOperation.Create, """{ "title": "Left", "kind": "Left", "more": [1, null], "side": "Left" }""");
+
+        var stored = (await h.Drafts.GetAsync(draft.Id, ConfigHarness.Alice, Ct)).ShouldBeSuccess().Entries.Single().Content!.Value;
+        Assert.Equal("""{"title":"Left","kind":"left","more":[1,null],"side":"Left"}""", stored.GetRawText());
+
+        // The same document as the live one, in another spelling: nothing to import.
+        var plans = new PlanType();
+        plans.Live[ConfigHarness.Id(2)] = new ConfigDocument(new ConfigObjectRef(Type, ConfigHarness.Id(2)), 1, ConfigHarness.Doc("""{ "title": "a", "kind": "left" }"""));
+        var report = (await new ConfigHarness(extra: plans).ImportExport.ImportAsync(
+            new ConfigBundle(h.Time.GetUtcNow(), new BundleSite(ConfigHarness.Id(90), "same"), [new BundleObject(Type, ConfigHarness.Id(2), 1, ConfigHarness.Doc("""{ "title": "a", "kind": "Left" }"""))]),
+            new ImportRequest(ImportMode.SameSite, DryRun: true), ConfigHarness.Alice, Ct)).ShouldBeSuccess();
+        Assert.Equal(ImportAction.Unchanged, Assert.Single(report.Items).Action);
+    }
+
     private sealed class PlanType : IConfigurableObjectType
     {
+        /// <summary>A type that writes its member <c>kind</c> in small letters.</summary>
+        public JsonElement Respell(JsonElement content) => DocumentSpelling.Take(content, c =>
+        {
+            var written = JsonObject.Create(c)!;
+            if (c.TryGetProperty("kind", out var kind))
+            {
+                written["kind"] = kind.GetString()!.ToLowerInvariant();
+            }
+
+            written.Remove("side");
+            return JsonDocument.Parse(written.ToJsonString()).RootElement;
+        });
+
         public Dictionary<Guid, ConfigDocument> Live { get; } = [];
 
         public IReadOnlyList<string> Categories { get; set; } = ["synoptic.plan"];

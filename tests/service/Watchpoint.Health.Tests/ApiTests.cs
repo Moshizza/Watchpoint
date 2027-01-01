@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.EntityFrameworkCore;
 using Shouldly;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Contracts.Live;
@@ -184,6 +185,14 @@ public sealed class ApiTests : IDisposable
         loaded.Version.ShouldBe(1);
         loaded.Document.Rules.ShouldBe([cpu]);
         other.Current.Find(HealthMetrics.NodeCpu)!.Sustain.ShouldBe(TimeSpan.FromMinutes(5));
+
+        // Written in the spelling of the API (#992); the one of before is read too.
+        await using var db = _db.CreateDbContext();
+        var row = db.Settings.AsTracking().Single();
+        row.Value.ShouldContain("\"above\"", Case.Sensitive);
+        row.Value = row.Value.Replace("above", "Above", StringComparison.Ordinal);
+        await db.SaveChangesAsync(Ct);
+        (await other.LoadAsync(Ct)).Document.Rules.ShouldBe([cpu]);
     }
 
     [Fact]
