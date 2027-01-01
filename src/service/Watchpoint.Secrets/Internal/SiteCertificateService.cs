@@ -402,16 +402,22 @@ internal sealed class SiteCertificateService(
             CryptographicOperations.ZeroMemory(pkcs8);
         }
 
-        Directory.CreateDirectory(options.CertificatesDirectory);
-        var temp = certificatePath + ".tmp";
+        // The folder is not flushed: a power cut can leave the older certificate beside the new key, and then it is issued again (SEC §7).
+        WriteCertificate(certificatePath, certificate.ExportCertificatePem());
+    }
+
+    /// <summary>Writes a certificate file; a cut leaves the one before, or none, never a part of the new one.</summary>
+    internal static void WriteCertificate(string path, string pem)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temp = path + ".tmp";
         using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write))
         {
-            stream.Write(System.Text.Encoding.ASCII.GetBytes(certificate.ExportCertificatePem()));
+            stream.Write(System.Text.Encoding.ASCII.GetBytes(pem));
             stream.Flush(flushToDisk: true);
         }
 
-        // The folder is not flushed: a power cut can leave the older certificate beside the new key, and then it is issued again (SEC §7).
-        File.Move(temp, certificatePath, overwrite: true);
+        File.Move(temp, path, overwrite: true);
     }
 
     /// <summary>A copy whose private key works with SslStream on every OS (re-imported from PKCS#12).</summary>

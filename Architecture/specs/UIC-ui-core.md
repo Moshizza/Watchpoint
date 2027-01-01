@@ -57,6 +57,7 @@ have no lint/test scripts of their own: the workspace runs ESLint, Prettier and 
 | `wp/no-literal-strings` | JSX text and string props `title`, `aria-label`, `placeholder`, `alt` must come from `t()` (allow-list for symbols like `—`) |
 | `wp/no-physical-direction-classes` | Forbid Tailwind `ml-`, `mr-`, `pl-`, `pr-`, `left-`, `right-`, `text-left`, `text-right`, `rounded-l-`… (use logical utilities) |
 | `wp/no-direct-fetch` | Forbid `fetch(` outside `api-client` |
+| `wp/shared-parts` | Forbid hand-made controls (`<button>`, `<input>`, `<select>`, `<textarea>`, `<table>`, `<dialog>`) outside `ui`: they do not follow the skins (§9.2) |
 | `wp/test-id-name` | Test names must start with a test id (`UIC-U-012 …`) |
 
 ## 4. REST client (`@watchpoint/api-client`, T1.21)
@@ -277,7 +278,9 @@ drawn at 108 %, which fits its height.
 | `AppShell` | Top bar, navigator (start side), main area, context panel (end side), dockable bottom panel slot; the main content and the bottom panel (2/5 of the height) scroll separately, so a long list never pushes the panel out of view; mirrors in RTL |
 | `DataGrid<T>` | TanStack Table 9 (callers type columns as `DataGridColumn<T>` from `ui`) + Virtual; server-side paging via cursors (`useInfiniteQuery`), column visibility, sorting (by the server: `onSortingChange`; of a completely loaded list in the user's language: `sortRows`; without either no header is sortable; a sortable header holds a button and `aria-sort`), resizing, keyboard navigation, selection, sticky header; 100,000 rows smooth |
 | `VirtualTree<T>` | Lazy children, virtualised, keyboard (arrows, Home/End, type-ahead), expand state, badges slot, RTL arrows |
-| `StateBadge`, `StateDot` | Overall state with colour **and** icon and text (accessibility) |
+| `StateBadge`, `StateDot` | Overall state with colour **and** icon and text (accessibility); each state has a form of its own, the same as on a plan, so it is known without colour; written as the skin says (coloured text, tint, full colour); `normal` is quiet in every skin |
+| `PriorityBadge` | Four rising bars and the word; a fault has a cross, so it is not taken for "high", which has the same colour |
+| `Button`, `IconButton`, `Field`, `TextInput`, `PasswordInput`, `TextArea`, `Select`, `FileInput`, `ColorInput`, `Slider`, `Checkbox`, `Radio`, `RadioGroup`, `Switch`, `Segmented`, `Tabs`, `Table`, `Card`, `Badge`, `Message`, `Empty`, `Loading`, `Dialog`, `Menu`, `Popover`, `Tooltip` | The controls of every page; which one when: `packages/ui/README.md`. Choices, lists and files are the browser's own controls, drawn in the colours of the skin; tabs and popups are Radix. An error is orange, never red: red belongs to alarms |
 | `DeviceIcon` | Type icon (Lucide or `wp-*` custom SVG set) |
 | `PropertyValue` | Formats a property with unit, enum label, quality marker (stale = grey + clock icon + tooltip with last seen) |
 | `SchemaForm` | Renders a parameter schema (SCM §4.4): field types, `x-wp-ui` groups/advanced/visibleWhen, validation messages from field errors, secret fields (write-only "•••• (set)" + replace); `renderWidget` lets the caller draw a field's input (UIF §7.2) |
@@ -285,12 +288,22 @@ drawn at 108 %, which fits its height.
 | `DurationInput`, `DateTimeInput` (time-zone aware), `LocalizedNameInput` (default + translations) |
 | `ErrorView`, `ProblemToast` | Render `ApiError` with `translateError`; trace id copy button |
 | `ConnectionBanner` | Live status: red banner when disconnected with "last update at …" |
-| `ConfirmDialog` | Used by commands (M2) and destructive actions |
+| `ConfirmDialog` | Used by commands (M2) and destructive actions; these have a warning sign, not a red button |
 | `Toaster` | `sonner` |
 | `QrCode` | A code to scan with a phone, drawn on the machine (`qrcode.react`): black on white in every theme, no style of its own, so a strict content policy allows it |
 
 All components: keyboard accessible, `aria-*` labels from translations, visible focus,
 `prefers-reduced-motion` respected.
+
+Pages have no controls of their own: the lint rule `wp/shared-parts` (§3.1) refuses `<button>`, `<input>`, `<select>`, `<textarea>`, `<table>`
+and `<dialog>` outside `@watchpoint/ui`. `src/ui/raw-controls.json` holds the files that still have some and how many; a file with fewer than
+it says is refused too, so the list only shrinks (#937).
+
+### 9.3 Showcase
+
+`src/ui/apps/showcase` shows every shared part on one page, in the skin, theme and language of its address. It is for development and never
+shipped. Its tests (`pnpm --filter @watchpoint/showcase pictures`, in the UI job of CI) compare pictures of every skin and theme, left to right
+and right to left, and check once for all pages: names and contrast (axe), the keyboard, the focus ring, dialogs, 200 % zoom.
 
 ## 10. Test utilities (`@watchpoint/testing`)
 

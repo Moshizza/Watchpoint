@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Secrets.Contracts;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Secrets.Internal;
 
@@ -183,7 +184,7 @@ internal sealed class BootstrapSecretStore(SecretsOptions options, MasterKeyAcce
 
         AfterTempWrite?.Invoke();
         File.Move(temp, FilePath, overwrite: true);
-        SecureFiles.FlushFolder(options.SecretsDirectory);
+        FinalName.FlushFolder(options.SecretsDirectory);
     }
 
     private sealed record Item(string KeyId, byte[] Nonce, byte[] Ciphertext);

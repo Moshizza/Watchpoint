@@ -624,9 +624,14 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
         return reason;
     }
 
-    /// <summary>Why a publish failed: the database went away, which passes, or something else.</summary>
+    /// <summary>Why a publish failed: another transaction was in the way or the database went away, which both pass, or something else.</summary>
     private static Error Reason(DraftId draft, Exception exception, IPublishTransaction transaction)
     {
+        if (WriteCollision.Is(exception))
+        {
+            return StorageErrors.WriteBusy();
+        }
+
         for (var ex = exception; ex is not null; ex = ex.InnerException)
         {
             if (transaction.Connection.State != ConnectionState.Open || ex is DbException { IsTransient: true })

@@ -1,6 +1,6 @@
 import { formatDateTime, useCulture } from '@watchpoint/i18n';
-import { Calendar } from 'lucide-react';
 import { cn } from '../utils.ts';
+import { TextInput } from './Field.tsx';
 
 export interface DateTimeInputProps {
   value: Date | string;
@@ -80,17 +80,13 @@ export function DateTimeInput({ value, onChange, timeZone = 'UTC', className }: 
 
   return (
     <div data-testid="datetime-input" className={cn('flex flex-col gap-1', className)}>
-      <div className="relative flex items-center">
-        <input
-          type="datetime-local"
-          value={localString}
-          onChange={handleChange}
-          data-testid="datetime-native-input"
-          className="w-full px-3 py-1.5 rounded bg-wp-surface border border-wp-border text-sm text-wp-text focus:outline-hidden focus:ring-1 focus:ring-wp-border font-mono"
-        />
-        <Calendar className="w-4 h-4 text-wp-text-muted absolute end-3 pointer-events-none" aria-hidden="true" />
-      </div>
-      <span data-testid="datetime-zone-label" className="text-xs text-wp-text-muted font-mono">
+      <TextInput
+        type="datetime-local"
+        value={localString}
+        onChange={handleChange}
+        data-testid="datetime-native-input"
+      />
+      <span data-testid="datetime-zone-label" className="text-xs text-wp-text-muted">
         {timeZone} (
         {formatDateTime(dateObj, {
           culture,

@@ -253,7 +253,7 @@ public sealed record RegistryOutboxRecord(long Revision, DateTimeOffset CreatedA
 0. **Take the revision** (T9.02n): the row of table `revision` is locked first, until the transaction ends, so the writes of all nodes come
    one after the other. When it is not the revision of this node's snapshot, another node wrote: its changes are read in the same
    transaction and put in force (§7.1) before anything is checked, so nothing is decided or written on top of old data. A node that
-   waits longer than 10 s for the row gets `registry.write.busy`; nothing is written and the same request can be sent again
+   waits longer than 10 s for the row, or whose transaction the database ends because of another one at any later step (STO §7.5), gets `registry.write.busy`; nothing is written and the same request can be sent again
    (how long a publish holds it: below).
 1. Validate the whole batch against the **current snapshot plus earlier changes of the same
    batch** (so a batch can create a location and a device in it). Collect all errors
@@ -518,7 +518,7 @@ them in a transaction of their own (CFG §4): `FindAsync`, and `TakeAsync`, whic
 
 | Code | Kind | Args | Invariant |
 |---|---|---|---|
-| `registry.write.busy` | Conflict | — | §6 step 0: another node writes a large change; the same request can be sent again |
+| `registry.write.busy` | Conflict | — | §6 step 0: another write was in the way, on this node or another; the same request can be sent again |
 | `registry.site.not_initialised` | Unavailable | — | R1 (reserved; not reachable through `IRegistryWriter`/`IRegistryReader`, which always expose the default site per R1's note — kept for a future caller that must distinguish an uninitialised installation) |
 | `registry.location.not_found` / `server.not_found` / `device.not_found` / `tag.not_found` / `link.not_found` / `custom_field.not_found` / `tag_family.not_found` | NotFound | `id` | |
 | `registry.connection.not_found` | NotFound | `id` | §6 step 1a: the connection was deleted meanwhile |

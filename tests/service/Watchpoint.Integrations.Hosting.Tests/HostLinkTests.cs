@@ -1,8 +1,13 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Abstractions.Model;
+using Watchpoint.Integration.Snmp;
 using Watchpoint.Integration.Testing.Logging;
 using Watchpoint.IntegrationHost.Context;
 using Watchpoint.Integrations.Hosting.Contracts;
@@ -348,6 +353,43 @@ public sealed class HostLinkTests
         {
             await Should.ThrowAsync<UnauthorizedAccessException>(async () => await probe.Context.Secrets.GetAsync(field, ct), field);
         }
+    }
+
+    [Fact]
+    public async Task IHO_U_088_The_SNMP_connector_in_a_host_asks_an_agent_with_its_community()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var agent = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        var settings = JsonSerializer.SerializeToElement(new { agents = new[] { new { id = "sw1", address = "127.0.0.1", port = ((IPEndPoint)agent.Client.LocalEndPoint!).Port } } });
+        using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(RepositoryRoot(), "src", "integrations", "Watchpoint.Integration.Snmp", "manifest.json"), ct));
+        var fields = manifest.RootElement.GetProperty("connectors")[0].GetProperty("secretsSchema").GetProperty("fields").EnumerateArray().ToList();
+        await using var harness = await HostHarness.StartAsync(_ => new SnmpConnector());
+        await using var connector = harness.Connector(HostHarness.Spec(settings: settings, secretFields: [.. fields.Select(f => f.GetProperty("id").GetString()!)]) with
+        {
+            SecretPatterns = [.. fields.Where(f => f.GetProperty("pattern").GetBoolean()).Select(f => f.GetProperty("id").GetString()!)],
+        });
+        using var node = HostHarness.Context(settings, new Dictionary<string, string> { ["community:default"] = "s3cret-community" });
+        (await connector.InitializeAsync(node, ct)).IsSuccess.ShouldBeTrue();
+
+        using var enough = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var test = connector.TestAsync(enough.Token).AsTask();
+        var request = agent.ReceiveAsync(ct).AsTask();
+        (await Task.WhenAny(request, test)).ShouldBe(request, "the agent is asked");
+
+        Encoding.ASCII.GetString((await request).Buffer).ShouldContain("s3cret-community");
+        await enough.CancelAsync();
+        await test.ContinueWith(_ => { }, ct, TaskContinuationOptions.None, TaskScheduler.Default);
+    }
+
+    private static string RepositoryRoot()
+    {
+        var folder = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(folder.FullName, "global.json")))
+        {
+            folder = folder.Parent!;
+        }
+
+        return folder.FullName;
     }
 
     [Fact]
