@@ -183,7 +183,7 @@ internal sealed class BootstrapSecretStore(SecretsOptions options, MasterKeyAcce
         }
 
         AfterTempWrite?.Invoke();
-        File.Move(temp, FilePath, overwrite: true);
+        FileReplacement.Replace(temp, FilePath);
         FinalName.FlushFolder(options.SecretsDirectory);
     }
 

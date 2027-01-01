@@ -385,7 +385,7 @@ public sealed class MasterKeyAndBootstrapTests : IDisposable
     }
 
     /// <summary>Windows renames a file through a handle that may delete it, and refuses each other reader that does not share that.</summary>
-    private static FileStream HeldAsByAMove(string path) =>
+    internal static FileStream HeldAsByAMove(string path) =>
         new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 1, FileOptions.DeleteOnClose);
 
     [Theory]
