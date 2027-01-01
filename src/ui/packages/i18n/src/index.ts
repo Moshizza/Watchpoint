@@ -306,7 +306,29 @@ function selectors(inst: i18n, ns: string, key: string): Set<string> {
   return new Set();
 }
 
-/** Isolates the direction of the texts put into a message, except those that only choose its wording. */
+/** A time as the API writes it (K §5.4): ISO 8601 with its offset. */
+const isoInstant = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+
+let readerTimeZone: string | undefined;
+
+/** The time zone in which the texts show the times among their arguments; the browser's until one is set. */
+export function setReaderTimeZone(timeZone: string | undefined): void {
+  if (timeZone !== readerTimeZone) {
+    readerTimeZone = timeZone;
+    notify();
+  }
+}
+
+/** An argument as the reader sees it: a time in their language and time zone, any other text as it is. */
+function shownArgument(inst: i18n, text: string): string {
+  if (!isoInstant.test(text) || Number.isNaN(Date.parse(text))) {
+    return bidiIsolate(text);
+  }
+  const timeZone = readerTimeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return bidiIsolate(formatDateTime(text, { culture: inst.language, timeZone, style: 'short' }));
+}
+
+/** Writes the arguments for the reader and isolates their direction, except those that only choose the wording. */
 function isolateArguments(
   inst: i18n,
   ns: string,
@@ -315,7 +337,7 @@ function isolateArguments(
 ): Record<string, unknown> {
   const chosenBy = Object.values(args).some((v) => typeof v === 'string') ? selectors(inst, ns, key) : new Set();
   return Object.fromEntries(
-    Object.entries(args).map(([k, v]) => [k, typeof v === 'string' && !chosenBy.has(k) ? bidiIsolate(v) : v]),
+    Object.entries(args).map(([k, v]) => [k, typeof v === 'string' && !chosenBy.has(k) ? shownArgument(inst, v) : v]),
   );
 }
 
@@ -328,7 +350,7 @@ export function useT(ns = 'app'): (key: string, args?: Record<string, unknown>) 
         listeners.delete(onStoreChange);
       };
     },
-    () => `${inst.language} ${typesVersion}`,
+    () => `${inst.language} ${typesVersion} ${readerTimeZone ?? ''}`,
   );
 
   // A new function when the texts change, so that what was computed from them is computed again.
@@ -383,7 +405,7 @@ export function translateError(
 
   const isolatedArgs: Record<string, unknown> = { ns: 'errors' };
   for (const [k, v] of Object.entries(args)) {
-    isolatedArgs[k] = typeof v === 'string' ? bidiIsolate(v) : v;
+    isolatedArgs[k] = typeof v === 'string' ? shownArgument(getI18n(), v) : v;
   }
 
   const titleKey = `errors:${code}`;

@@ -223,4 +223,51 @@ public sealed class AnalyzerTests
 
         diagnostics.ShouldBeEmpty();
     }
+
+    [Fact]
+    public Task TST_U_024_WP0007_reports_a_time_made_into_text_in_an_error_or_a_message() => AnalyzerHarness.VerifyAsync(
+        new TimeAsTextAnalyzer(),
+        """
+        using System;
+        using System.Collections.Generic;
+        using Watchpoint.Kernel.Results;
+        using Watchpoint.Kernel.Text;
+        namespace Watchpoint.Kernel.Results
+        {
+            public sealed record Error
+            {
+                public string? DeveloperDetail { get; init; }
+                public static Error Conflict(string code, params (string Key, object? Value)[] args) => new Error();
+                public static Error Internal(string developerDetail) => new Error();
+                public Error WithArg(string key, object? value) => this;
+            }
+            public sealed record FieldError { public static FieldError Create(string path, string code, params (string Key, object? Value)[] args) => new FieldError(); }
+        }
+        namespace Watchpoint.Kernel.Text
+        {
+            public sealed record Message(string Key, IReadOnlyDictionary<string, object?> Args)
+            {
+                public static Message Of(string key, params (string Name, object? Value)[] args) => new Message(key, new Dictionary<string, object?>());
+            }
+        }
+        public static class C
+        {
+            private static Message Says(string key, params (string Name, object? Value)[] args) => Message.Of(key, args);
+            private static void Record(string key, params (string Name, object? Value)[] args) { }
+            public static void M(DateTimeOffset at, DateTimeOffset? maybe, DateTime old, DateOnly day, int count)
+            {
+                var a = Error.Conflict("x.y", ("at", [|at.ToString("o")|]), ("count", count.ToString()));
+                var b = Error.Conflict("x.y", ("at", maybe?[|.ToString("O")|]));
+                var c = Error.Conflict("x.y", ("at", $"since [|{old}|]"));
+                var d = Error.Conflict("x.y").WithArg("at", [|at.UtcDateTime.ToString("s")|]);
+                var e = FieldError.Create("/a", "x.y", ("min", [|at.ToString()|]));
+                var f = Message.Of("x.y", ("at", [|at.ToString()|]));
+                var g = new Message("x.y", new Dictionary<string, object?> { ["at"] = [|at.ToString("o")|] });
+                var h = Says("x.y", ("at", [|at.ToString("o")|]));
+                var ok = Error.Conflict("x.y", ("at", at), ("maybe", maybe), ("day", day.ToString("o")));
+                var log = Error.Internal($"at {at}") with { DeveloperDetail = at.ToString("o") };
+                Record("x.y", ("at", at.ToString("o")));
+            }
+        }
+        """);
 }

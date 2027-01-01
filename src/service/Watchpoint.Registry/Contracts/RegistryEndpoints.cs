@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -8,6 +7,7 @@ using Microsoft.Extensions.Primitives;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Text;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Model.Documents;
 using Watchpoint.Registry.Internal;
@@ -495,7 +495,7 @@ public static class RegistryEndpoints
             .ConfigureAwait(false);
         return HttpResults.From(imported, i => ApiResults.Ok(new ImportedDto(i.Imported, i.LeftOut is { } l
             ? new ImportLeftOutDto(l.Refused, l.Dependent, [.. l.First.Select(r => new ImportRefusalDto(r.NativeId, r.Name, new ImportReasonDto(r.Reason.MessageKey,
-                r.Reason.Args.ToDictionary(a => a.Key, a => Convert.ToString(a.Value, CultureInfo.InvariantCulture), StringComparer.Ordinal))))])
+                r.Reason.Args.ToDictionary(a => a.Key, a => ArgumentText.Of(a.Value), StringComparer.Ordinal))))])
             : null)));
     }
 

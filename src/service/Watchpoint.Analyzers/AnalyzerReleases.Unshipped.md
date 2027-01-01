@@ -11,3 +11,4 @@ WP0003 | Watchpoint | Error | WallClockAnalyzer
 WP0004 | Watchpoint | Error | BlockingWaitAnalyzer
 WP0005 | Watchpoint | Error | SleepInTestsAnalyzer
 WP0006 | Watchpoint | Error | SyncDatabaseAccessAnalyzer
+WP0007 | Watchpoint | Error | TimeAsTextAnalyzer

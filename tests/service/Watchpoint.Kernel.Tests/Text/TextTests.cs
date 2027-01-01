@@ -33,6 +33,19 @@ public sealed class TextTests
     }
 
     [Fact]
+    public void K_U_067_An_argument_as_text()
+    {
+        var device = DeviceId.New();
+
+        ArgumentText.Of(new DateTimeOffset(2026, 3, 4, 6, 6, 7, 89, TimeSpan.FromHours(1))).ShouldBe("2026-03-04T05:06:07.089Z");
+        ArgumentText.Of(new List<string> { "a", "b" }).ShouldBe("a, b");
+        ArgumentText.Of(1.5m).ShouldBe("1.5");
+        ArgumentText.Of(device).ShouldBe(device.ToString());
+        ArgumentText.Of("Lobby").ShouldBe("Lobby");
+        ArgumentText.Of(null).ShouldBeNull();
+    }
+
+    [Fact]
     public void K_U_046_LocalizedName_Resolve_fallback()
     {
         var name = new LocalizedName("Main entrance", new Dictionary<string, string> { ["fr"] = "Entrée principale" });

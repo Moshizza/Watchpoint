@@ -80,3 +80,5 @@ Watchpoint.Kernel.Security.ServerCertificate
 static Watchpoint.Kernel.Security.ServerCertificate.IsIssuedUnder(System.Security.Cryptography.X509Certificates.X509Certificate? certificate, System.Security.Cryptography.X509Certificates.X509Chain? sent, System.Net.Security.SslPolicyErrors errors, System.Security.Cryptography.X509Certificates.X509Certificate2Collection! roots) -> bool
 static Watchpoint.Kernel.Security.ServerCertificate.PublicKeySha256(System.Security.Cryptography.X509Certificates.X509Certificate! certificate) -> byte[]!
 static Watchpoint.Kernel.Security.ServerCertificate.ParsePin(string? text) -> byte[]?
+Watchpoint.Kernel.Text.ArgumentText
+static Watchpoint.Kernel.Text.ArgumentText.Of(object? value) -> string?
