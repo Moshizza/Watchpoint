@@ -16,7 +16,7 @@ namespace Watchpoint.State.Contracts;
 /// <param name="ServerUnavailable">Whether the hosting server (or an ancestor server) is offline or unknown.</param>
 /// <param name="LastEvents">The last occurrence of every event path that has occurred, keyed by path.</param>
 /// <param name="Sequence">The last event log sequence applied to this entity.</param>
-/// <param name="UpdatedAt">When this instance was produced.</param>
+/// <param name="UpdatedAt">When the state last changed: not when the same was only reported again, and not when personal data was cleared (spec STA §7.1).</param>
 public sealed record DeviceState(
     Guid EntityId,
     EntityKind Kind,
