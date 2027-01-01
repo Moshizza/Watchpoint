@@ -14,7 +14,7 @@ logic, calculations, integrations with external web services, complex correlatio
 | Language | **TypeScript** (compiled to JavaScript) |
 | Engine | **V8** isolates via Microsoft ClearScript, in a separate `watchpoint-script-host` process |
 | Isolation | Each script runs in its own isolate: own memory heap, no shared globals, no file system, no process, no raw network |
-| Limits per script | Memory (default 64 MB), CPU time per handler call (default 2 s), total CPU share, max timers, max pending commands, max outbound HTTP calls per minute |
+| Limits per script | Memory (default 64 MB), CPU time per handler call (default 2 s), total CPU share, max timers, max API calls per second and at once, max outbound HTTP calls per minute |
 | Failure behaviour | An exception, limit breach or infinite loop aborts only that handler call; the script is suspended after repeated failures with a system event (and alarm if configured). The node and other scripts are unaffected |
 | Host crash | The script host process is restarted by the node; scripts resume; events that arrived meanwhile are delivered (with an option to skip stale ones) |
 
@@ -41,7 +41,13 @@ declaration files). Main parts:
 Everything a script does runs **as its script identity** with its own rights (see
 [Users and rights](users-and-rights.md)): a script allowed only to read Building A cannot
 open a door in Building B. Rights for script identities are granted with the same editor
-and rights-copy tool as for people.
+and rights-copy tool as for people. Every call is checked when it is made, so a right that is
+taken away holds at once; without an enabled script user a script can do nothing. What its
+identity may not see looks to the script as if it did not exist.
+
+Scripts name things as the product shows them (`"Main entrance"`, `"Building A/Floor 1"`) or by id. A name
+that fits two things is refused instead of guessed. Errors have a code that never changes and the text
+people see in the interface, in the language of the script user.
 
 ## 3. The IDE
 

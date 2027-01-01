@@ -1,3 +1,5 @@
+using Watchpoint.Kernel.Ids;
+
 namespace Watchpoint.Scripting.Contracts;
 
 /// <summary>A published, compiled version of a script (the <c>scripts.script</c> object, SCR §6), as it is deployed.</summary>
@@ -8,6 +10,9 @@ namespace Watchpoint.Scripting.Contracts;
 /// <param name="Modules">The compiled modules of the script and the site libraries it imports.</param>
 public sealed record ScriptDocument(Guid ScriptId, string Key, long Version, string Entry, IReadOnlyList<ScriptModuleSource> Modules)
 {
+    /// <summary>Gets the script user it acts as. Without one every call of the script is refused.</summary>
+    public UserId Identity { get; init; }
+
     /// <summary>Gets the limits.</summary>
     public ScriptLimits Limits { get; init; } = ScriptLimits.Default;
 

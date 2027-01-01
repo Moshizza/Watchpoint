@@ -44,4 +44,22 @@ public static class ScriptErrors
 
     /// <summary>Invalid arguments of an API call or deployment.</summary>
     public const string ApiInvalidArguments = "scr.api.invalid_arguments";
+
+    /// <summary>The identity of the script may not do this (permission or target).</summary>
+    public const string ApiForbidden = "scr.api.forbidden";
+
+    /// <summary>The identity does not exist, is no script user, or is switched off.</summary>
+    public const string ApiIdentityUnusable = "scr.api.identity_unusable";
+
+    /// <summary>A device, place, tag or calendar with this name or id does not exist, or the identity may not see it.</summary>
+    public const string ApiNotFound = "scr.api.not_found";
+
+    /// <summary>A name that fits more than one thing.</summary>
+    public const string ApiAmbiguousName = "scr.api.ambiguous_name";
+
+    /// <summary>More results than one call gives out.</summary>
+    public const string ApiTooManyResults = "scr.api.too_many_results";
+
+    /// <summary>Too many API calls in a short time.</summary>
+    public const string LimitCalls = "scr.limit.calls";
 }

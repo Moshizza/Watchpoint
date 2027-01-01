@@ -167,6 +167,7 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
 
         if (link is { HasEnded: false })
         {
+            link.Forget(scriptId);
             await IgnoreEndAsync(link.UndeployAsync(scriptId, ct)).ConfigureAwait(false);
         }
     }
@@ -290,7 +291,7 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
         }
 
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct, _stopping.Token);
-        var link = new HostLink(generation, responses);
+        var link = new HostLink(generation, responses, _time);
         var writer = link.RunWriterAsync(stop.Token);
         await link.SendAsync(
             new NodeMessage
@@ -400,7 +401,7 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
         DeployResult result;
         try
         {
-            result = await link.DeployAsync(script, ct).WaitAsync(_options.DeployTimeout, _time, ct).ConfigureAwait(false);
+            result = await link.DeployAsync(script, _options.DeployTimeout, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is TimeoutException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {
@@ -619,7 +620,7 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
     private async Task DispatchAsync(HostLink link, ApiCall call)
     {
         var result = new ApiResult { CallId = call.CallId };
-        var script = Find(call.ScriptId);
+        var script = Guid.TryParse(call.ScriptId, out var id) ? link.Running(id, call.Version) : null;
         if (script is null)
         {
             result.Error = new ScriptError { Code = ScriptErrors.HostUnavailable, Message = "The script is not deployed." };
@@ -634,7 +635,10 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
         }
         else
         {
-            var outcome = await _dispatcher.DispatchAsync(new ScriptApiCall(script.ScriptId, script.Key, script.Version, call.InvocationId, call.Method, call.Args), _stopping.Token).ConfigureAwait(false);
+            var invocation = link.Runs(script.ScriptId, call.InvocationId) ? call.InvocationId : string.Empty;
+            var outcome = await _dispatcher.DispatchAsync(
+                new ScriptApiCall(script.ScriptId, script.Key, script.Version, script.Identity, invocation, call.Method, call.Args) { MaxPending = script.Limits.MaxPendingCalls },
+                _stopping.Token).ConfigureAwait(false);
             if (outcome.IsSuccess && Encoding.UTF8.GetByteCount(outcome.Value) > MaxPayloadBytes)
             {
                 result.Error = new ScriptError { Code = ScriptErrors.PayloadTooLarge, Message = $"The result of {call.Method} exceeds {MaxPayloadBytes} bytes." };
@@ -646,7 +650,7 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
             }
             else
             {
-                result.Error = new ScriptError { Code = outcome.Error.Code.Value, Message = outcome.Error.DeveloperDetail ?? outcome.Error.Code.Value };
+                result.Error = new ScriptError { Code = outcome.Error.Code.Value, Message = outcome.Error.DeveloperDetail ?? outcome.Error.Code.Value, Details = ScriptResults.DetailsOf(outcome.Error) };
             }
         }
 

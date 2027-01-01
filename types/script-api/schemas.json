@@ -1,0 +1,1652 @@
+{
+  "$comment": "Made by tools/script-api-schemas/generate.mts from watchpoint.d.ts. Do not edit.",
+  "methods": {
+    "alarms.acknowledge": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$(?!\\n)"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          ]
+        }
+      ],
+      "maxItems": 1,
+      "minItems": 1
+    },
+    "alarms.close": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$(?!\\n)"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "report": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      ],
+      "maxItems": 2,
+      "minItems": 1
+    },
+    "alarms.comment": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$(?!\\n)"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        }
+      ],
+      "maxItems": 2,
+      "minItems": 2
+    },
+    "alarms.query": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "states": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "acknowledged",
+                      "active",
+                      "activeResolved",
+                      "resolved",
+                      "shelved"
+                    ]
+                  },
+                  "maxItems": 5
+                },
+                "minPriority": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000
+                },
+                "maxPriority": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000
+                },
+                "rule": {
+                  "type": "string"
+                },
+                "locations": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 100
+                },
+                "limit": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      ],
+      "maxItems": 1,
+      "minItems": 0
+    },
+    "alarms.raise": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "priority": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "source": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              ]
+            }
+          },
+          "required": [
+            "title",
+            "priority"
+          ],
+          "additionalProperties": false
+        }
+      ],
+      "maxItems": 1,
+      "minItems": 1
+    },
+    "automations.run": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string"
+        },
+        {
+          "anyOf": [
+            {
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "timeoutSeconds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 900
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      ],
+      "maxItems": 3,
+      "minItems": 1
+    },
+    "automations.start": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string"
+        },
+        {
+          "anyOf": [
+            {
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      ],
+      "maxItems": 2,
+      "minItems": 1
+    },
+    "commands.send": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "string"
+        },
+        {
+          "anyOf": [
+            {
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "await": {
+                  "enum": [
+                    "accepted",
+                    "completed",
+                    "verified"
+                  ]
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                "priority": {
+                  "enum": [
+                    "background",
+                    "high",
+                    "normal"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      ],
+      "maxItems": 4,
+      "minItems": 2
+    },
+    "commands.sendGroup": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "object",
+          "properties": {
+            "devices": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ]
+                  }
+                ]
+              },
+              "maxItems": 100
+            },
+            "locations": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 100
+            },
+            "types": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 100
+            },
+            "categories": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "accessControl",
+                  "buildingManagement",
+                  "fire",
+                  "generic",
+                  "intercomAudio",
+                  "intrusion",
+                  "itInfrastructure",
+                  "perimeter",
+                  "smartCity",
+                  "system",
+                  "video"
+                ]
+              },
+              "maxItems": 11
+            },
+            "tagsAll": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 100
+            },
+            "tagsAny": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 100
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "string"
+        },
+        {
+          "anyOf": [
+            {
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "await": {
+                  "enum": [
+                    "accepted",
+                    "completed",
+                    "verified"
+                  ]
+                },
+                "reason": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                "priority": {
+                  "enum": [
+                    "background",
+                    "high",
+                    "normal"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      ],
+      "maxItems": 4,
+      "minItems": 2
+    },
+    "device.history": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "from": {
+              "type": "string"
+            },
+            "to": {
+              "type": "string"
+            },
+            "bucketSeconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 86400
+            }
+          },
+          "required": [
+            "from"
+          ],
+          "additionalProperties": false
+        }
+      ],
+      "maxItems": 3,
+      "minItems": 3
+    },
+    "device.linked": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          ]
+        },
+        {
+          "enum": [
+            "cameraViews",
+            "controls",
+            "memberOf",
+            "partOf",
+            "powers"
+          ]
+        }
+      ],
+      "maxItems": 2,
+      "minItems": 2
+    },
+    "device.prop": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "maxItems": 2,
+      "minItems": 2
+    },
+    "device.state": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          ]
+        }
+      ],
+      "maxItems": 1,
+      "minItems": 1
+    },
+    "devices.find": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "devices": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ]
+                  }
+                ]
+              },
+              "maxItems": 100
+            },
+            "locations": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 100
+            },
+            "types": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 100
+            },
+            "categories": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "accessControl",
+                  "buildingManagement",
+                  "fire",
+                  "generic",
+                  "intercomAudio",
+                  "intrusion",
+                  "itInfrastructure",
+                  "perimeter",
+                  "smartCity",
+                  "system",
+                  "video"
+                ]
+              },
+              "maxItems": 11
+            },
+            "tagsAll": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 100
+            },
+            "tagsAny": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 100
+            }
+          },
+          "additionalProperties": false
+        }
+      ],
+      "maxItems": 1,
+      "minItems": 1
+    },
+    "devices.get": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          ]
+        }
+      ],
+      "maxItems": 1,
+      "minItems": 1
+    },
+    "events.emit": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string",
+          "pattern": "^[a-z][a-zA-Z0-9]{0,62}$(?!\\n)"
+        },
+        {
+          "anyOf": [
+            {
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      ],
+      "maxItems": 2,
+      "minItems": 1
+    },
+    "http.fetch": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "enum": [
+                    "DELETE",
+                    "GET",
+                    "HEAD",
+                    "PATCH",
+                    "POST",
+                    "PUT"
+                  ]
+                },
+                "headers": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                },
+                "body": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "array",
+                      "items": {}
+                    },
+                    {
+                      "type": "object"
+                    }
+                  ]
+                },
+                "timeoutSeconds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 30
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      ],
+      "maxItems": 2,
+      "minItems": 1
+    },
+    "messages.publish": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        {}
+      ],
+      "maxItems": 2,
+      "minItems": 2
+    },
+    "notify.send": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "object",
+          "properties": {
+            "to": {
+              "type": "object",
+              "properties": {
+                "users": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 100
+                },
+                "groups": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 100
+                },
+                "contacts": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 100
+                },
+                "rosters": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 100
+                }
+              },
+              "additionalProperties": false
+            },
+            "channels": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "email",
+                  "push",
+                  "sms"
+                ]
+              },
+              "maxItems": 3
+            },
+            "subject": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "body": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000
+            },
+            "priority": {
+              "enum": [
+                "critical",
+                "high",
+                "low",
+                "normal"
+              ]
+            }
+          },
+          "required": [
+            "to",
+            "subject",
+            "body"
+          ],
+          "additionalProperties": false
+        }
+      ],
+      "maxItems": 1,
+      "minItems": 1
+    },
+    "storage.delete": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      ],
+      "maxItems": 1,
+      "minItems": 1
+    },
+    "storage.get": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      ],
+      "maxItems": 1,
+      "minItems": 1
+    },
+    "storage.list": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "after": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      ],
+      "maxItems": 2,
+      "minItems": 0
+    },
+    "storage.set": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        {}
+      ],
+      "maxItems": 2,
+      "minItems": 2
+    },
+    "time.inSchedule": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string"
+        }
+      ],
+      "maxItems": 1,
+      "minItems": 1
+    },
+    "time.zoned": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      ],
+      "maxItems": 2,
+      "minItems": 0
+    },
+    "virtual.define": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$(?!\\n)"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "type": {
+              "type": "string"
+            },
+            "location": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "type",
+            "location"
+          ],
+          "additionalProperties": false
+        }
+      ],
+      "maxItems": 1,
+      "minItems": 1
+    },
+    "virtual.health": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$(?!\\n)"
+        },
+        {
+          "enum": [
+            "degraded",
+            "offline",
+            "online"
+          ]
+        }
+      ],
+      "maxItems": 2,
+      "minItems": 2
+    },
+    "virtual.remove": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$(?!\\n)"
+        }
+      ],
+      "maxItems": 1,
+      "minItems": 1
+    },
+    "virtual.set": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$(?!\\n)"
+        },
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        {}
+      ],
+      "maxItems": 3,
+      "minItems": 3
+    }
+  },
+  "triggers": {
+    "alarm": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "object",
+          "properties": {
+            "transition": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "acknowledged",
+                    "closed",
+                    "escalated",
+                    "raised",
+                    "resolved"
+                  ]
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "acknowledged",
+                      "closed",
+                      "escalated",
+                      "raised",
+                      "resolved"
+                    ]
+                  },
+                  "maxItems": 5
+                }
+              ]
+            },
+            "rule": {
+              "type": "string"
+            },
+            "minPriority": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "maxPriority": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "scope": {
+              "type": "object",
+              "properties": {
+                "devices": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id"
+                        ]
+                      }
+                    ]
+                  },
+                  "maxItems": 100
+                },
+                "locations": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 100
+                },
+                "types": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 100
+                },
+                "categories": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "accessControl",
+                      "buildingManagement",
+                      "fire",
+                      "generic",
+                      "intercomAudio",
+                      "intrusion",
+                      "itInfrastructure",
+                      "perimeter",
+                      "smartCity",
+                      "system",
+                      "video"
+                    ]
+                  },
+                  "maxItems": 11
+                },
+                "tagsAll": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 100
+                },
+                "tagsAny": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 100
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "transition"
+          ],
+          "additionalProperties": false
+        }
+      ],
+      "maxItems": 1,
+      "minItems": 1
+    },
+    "commandResult": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "object",
+          "properties": {
+            "command": {
+              "type": "string"
+            },
+            "outcome": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "cancelled",
+                    "expired",
+                    "failed",
+                    "rejected",
+                    "succeeded",
+                    "timedOut",
+                    "unverified"
+                  ]
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "cancelled",
+                      "expired",
+                      "failed",
+                      "rejected",
+                      "succeeded",
+                      "timedOut",
+                      "unverified"
+                    ]
+                  },
+                  "maxItems": 7
+                }
+              ]
+            },
+            "scope": {
+              "type": "object",
+              "properties": {
+                "devices": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id"
+                        ]
+                      }
+                    ]
+                  },
+                  "maxItems": 100
+                },
+                "locations": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 100
+                },
+                "types": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 100
+                },
+                "categories": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "accessControl",
+                      "buildingManagement",
+                      "fire",
+                      "generic",
+                      "intercomAudio",
+                      "intrusion",
+                      "itInfrastructure",
+                      "perimeter",
+                      "smartCity",
+                      "system",
+                      "video"
+                    ]
+                  },
+                  "maxItems": 11
+                },
+                "tagsAll": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 100
+                },
+                "tagsAny": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 100
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
+      ],
+      "maxItems": 1,
+      "minItems": 1
+    },
+    "event": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "object",
+          "properties": {
+            "path": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 50
+                }
+              ]
+            },
+            "scope": {
+              "type": "object",
+              "properties": {
+                "devices": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id"
+                        ]
+                      }
+                    ]
+                  },
+                  "maxItems": 100
+                },
+                "locations": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 100
+                },
+                "types": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 100
+                },
+                "categories": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "accessControl",
+                      "buildingManagement",
+                      "fire",
+                      "generic",
+                      "intercomAudio",
+                      "intrusion",
+                      "itInfrastructure",
+                      "perimeter",
+                      "smartCity",
+                      "system",
+                      "video"
+                    ]
+                  },
+                  "maxItems": 11
+                },
+                "tagsAll": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 100
+                },
+                "tagsAny": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 100
+                }
+              },
+              "additionalProperties": false
+            },
+            "payload": {
+              "type": "object",
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ]
+              }
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
+        }
+      ],
+      "maxItems": 1,
+      "minItems": 1
+    },
+    "message": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        }
+      ],
+      "maxItems": 1,
+      "minItems": 1
+    },
+    "property": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "object",
+          "properties": {
+            "device": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ]
+                }
+              ]
+            },
+            "scope": {
+              "type": "object",
+              "properties": {
+                "devices": {
+                  "type": "array",
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id"
+                        ]
+                      }
+                    ]
+                  },
+                  "maxItems": 100
+                },
+                "locations": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 100
+                },
+                "types": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 100
+                },
+                "categories": {
+                  "type": "array",
+                  "items": {
+                    "enum": [
+                      "accessControl",
+                      "buildingManagement",
+                      "fire",
+                      "generic",
+                      "intercomAudio",
+                      "intrusion",
+                      "itInfrastructure",
+                      "perimeter",
+                      "smartCity",
+                      "system",
+                      "video"
+                    ]
+                  },
+                  "maxItems": 11
+                },
+                "tagsAll": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 100
+                },
+                "tagsAny": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 100
+                }
+              },
+              "additionalProperties": false
+            },
+            "property": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "property"
+          ],
+          "additionalProperties": false
+        }
+      ],
+      "maxItems": 1,
+      "minItems": 1
+    },
+    "schedule": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "cron": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                }
+              },
+              "required": [
+                "cron"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "calendar": {
+                  "type": "string"
+                },
+                "edge": {
+                  "enum": [
+                    "both",
+                    "end",
+                    "start"
+                  ]
+                }
+              },
+              "required": [
+                "calendar",
+                "edge"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        }
+      ],
+      "maxItems": 1,
+      "minItems": 1
+    },
+    "webhook": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$(?!\\n)"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "schema": {
+              "type": "object"
+            }
+          },
+          "additionalProperties": false
+        }
+      ],
+      "maxItems": 2,
+      "minItems": 2
+    }
+  }
+}

@@ -65,6 +65,7 @@ public static class HistoryModule
         services.AddSingleton<IHistoryQueries>(sp => sp.GetRequiredService<HistoryQueries>());
         services.AddSingleton<IKnownValues>(sp => sp.GetRequiredService<HistoryQueries>());
         services.AddSingleton<HistorySeriesReader>();
+        services.AddSingleton<IPropertyHistory>(sp => sp.GetRequiredService<HistorySeriesReader>());
         services.AddSingleton<Internal.Retention.HistoryPassLog>();
         services.AddSingleton<IHistoryMaintenance, Internal.Retention.HistoryMaintenance>();
         services.AddLoggingAuditSink(); // AUD replaces it
