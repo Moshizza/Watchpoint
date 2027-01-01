@@ -1,0 +1,70 @@
+using System.Collections.Concurrent;
+using System.Data.Common;
+using System.Text.Json;
+using Watchpoint.Configuration.Contracts;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Rights.Contracts;
+using Watchpoint.Scripting.Contracts;
+using Watchpoint.Scripting.Internal.Configuration;
+using Watchpoint.Scripting.Internal.Storage;
+
+namespace Watchpoint.Scripting.Tests.Objects;
+
+/// <summary>The published scripts in memory.</summary>
+internal sealed class FakeScripts : IScriptStore
+{
+    private readonly ConcurrentDictionary<Guid, ScriptRecord> _rows = new();
+
+    public int Reads { get; private set; }
+
+    public bool Away { get; set; }
+
+    public void Put(Guid id, string key, long version, string code, bool enabled = true, DateTimeOffset publishedAt = default) => _rows[id] = new ScriptRecord
+    {
+        Id = id,
+        Key = key,
+        Version = version,
+        PublishedAt = publishedAt,
+        Document = JsonSerializer.Serialize(new { key, enabled, identity = Guid.NewGuid(), entry = "main.js", files = new Dictionary<string, string> { ["main.js"] = code } }),
+    };
+
+    public void Remove(Guid id) => _rows.TryRemove(id, out _);
+
+    public Task<IReadOnlyList<ScriptRecord>> ListAsync(CancellationToken ct)
+    {
+        Reads++;
+        return Away ? throw new TimeoutException("away") : Task.FromResult<IReadOnlyList<ScriptRecord>>([.. _rows.Values]);
+    }
+
+    public Task<ScriptRecord?> FindAsync(Guid id, CancellationToken ct) => Task.FromResult(_rows.GetValueOrDefault(id));
+
+    public Task<bool> HasKeyAsync(string key, IReadOnlyCollection<Guid> except, CancellationToken ct) => Task.FromResult(_rows.Values.Any(r => r.Key == key && !except.Contains(r.Id)));
+
+    public Task WriteAsync(ScriptWrite write, DbConnection connection, DbTransaction transaction, CancellationToken ct) => throw new NotSupportedException();
+}
+
+/// <summary>Who may let whom act.</summary>
+internal sealed class FakeDelegation : IRightsDelegation
+{
+    public HashSet<UserId> Trusted { get; } = [];
+
+    public DelegationRefusal? Check(UserId actor, UserId identity) => Trusted.Contains(actor) ? null : new DelegationRefusal(PermissionCode.FromTrusted("commands.openable.open"), "missing");
+}
+
+internal sealed class FakeLicence : IScriptingLicence
+{
+    public bool IsScriptingLicensed { get; set; } = true;
+}
+
+/// <summary>A draft as the checks see it.</summary>
+internal sealed class View(UserId? actor, params DraftEntry[] entries) : IDraftView
+{
+    public UserId? Actor => actor;
+
+    public IReadOnlyCollection<DraftEntry> Entries => entries;
+
+    public static DraftEntry Entry(Guid id, object document, EntryOperation operation = EntryOperation.Create) =>
+        new(Guid.NewGuid(), new ConfigObjectRef(ScriptDocuments.Type, id), operation, null, JsonSerializer.SerializeToElement(document), DateTimeOffset.UnixEpoch);
+
+    public ValueTask<DraftObjectState> GetAsync(ConfigObjectRef reference, CancellationToken ct) => throw new NotSupportedException();
+}

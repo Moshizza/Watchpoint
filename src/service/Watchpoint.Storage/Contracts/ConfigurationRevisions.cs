@@ -39,6 +39,9 @@ public static class ConfigurationParts
     /// <summary>The published automations.</summary>
     public const string Automations = "Automations";
 
+    /// <summary>The published scripts.</summary>
+    public const string Scripting = "Scripting";
+
     /// <summary>Report templates.</summary>
     public const string Reports = "Reports";
 
@@ -70,6 +73,7 @@ public static class ConfigurationParts
         new(History, "HistoryConfig", "settings", []),
         new(Health, "Health", "settings", []),
         new(Automations, "Automations", "definitions", []),
+        new(Scripting, "Scripting", "scripts", []),
         new(Reports, "Reports", "templates", []),
         new(Synoptics, "Synoptics", "documents", []),
 

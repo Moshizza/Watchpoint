@@ -31,6 +31,8 @@ internal static class InitialCatalogue
         Add(catalogue, "eventLog.notRecorded", Severity.Fault, [], ["node"], ("node", "string"), ("count", "integer"), ("from", "string"), ("to", "string"));
         Add(catalogue, "automations.runsInterrupted", Severity.Fault, [], ["automations"], ("runs", "integer"), ("automations", "string"));
         Add(catalogue, "automations.runNotResumed", Severity.Warning, [], ["automation"], ("automation", "string"), ("run", "string"), ("steps", "integer"), ("next", "string"), ("minutes", "integer"));
+        Add(catalogue, "scripts.suspended", Severity.Fault, [], ["script"], ("script", "string"), ("failures", "integer"));
+        Add(catalogue, "scripts.notDeployed", Severity.Fault, [], ["script"], ("script", "string"), ("version", "integer"), ("reason", "string"));
         Add(catalogue, "rights.changed", Severity.Normal, [], ["userIds"], ("userIds", "string"));
     }
 

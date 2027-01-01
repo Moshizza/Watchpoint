@@ -36,6 +36,27 @@ public static class ScriptErrors
     /// <summary>The script host is not running (or the script is not deployed).</summary>
     public const string HostUnavailable = "scr.host.unavailable";
 
+    /// <summary>Another script has the key (args <c>key</c>).</summary>
+    public const string KeyDuplicate = "scr.key.duplicate";
+
+    /// <summary>The user cannot be the identity of a script (args <c>reason</c>: <c>not_found</c>, <c>not_script</c>, <c>reserved</c>, <c>disabled</c>).</summary>
+    public const string IdentityUnusable = "scr.identity.unusable";
+
+    /// <summary>Who publishes may not let this identity act (args <c>identity</c>, <c>permission</c>, <c>reason</c>).</summary>
+    public const string IdentityDelegation = "scr.identity.not_delegable";
+
+    /// <summary>A file has a name that no import can name (args <c>name</c>).</summary>
+    public const string DocumentFileName = "scr.document.file_name";
+
+    /// <summary>A file is TypeScript, which the server does not compile yet (T8.05).</summary>
+    public const string DocumentTypeScript = "scr.document.typescript";
+
+    /// <summary>The entry is not one of the files (args <c>name</c>).</summary>
+    public const string DocumentEntryMissing = "scr.document.entry_missing";
+
+    /// <summary>The script has too many files, or they are too large together (args <c>files</c>, <c>kilobytes</c>).</summary>
+    public const string DocumentTooLarge = "scr.document.too_large";
+
     /// <summary>The site has no <c>opt.scripting</c> licence feature.</summary>
     public const string LicenceMissing = "scr.licence.missing";
 
