@@ -1,6 +1,7 @@
 import type { PropertyInfo } from '@watchpoint/expressions';
 import { useT } from '@watchpoint/i18n';
 import { Checkbox, ColorInput, Field, Select, TextInput } from '@watchpoint/ui';
+import { toBadgeState } from '@watchpoint/operation';
 import { useId, useState } from 'react';
 import { Refusal } from '../shared/Refusal.tsx';
 import { CelEditor } from '../alarms/CelEditor.tsx';
@@ -148,7 +149,7 @@ function ConditionFields(props: {
                 });
               }}
             >
-              {common(`states.${state}`)}
+              {common(`states.${toBadgeState(state)}`)}
             </Checkbox>
           ))}
         </fieldset>

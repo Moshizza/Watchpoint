@@ -29,7 +29,7 @@ export function SideTabs(props: Readonly<Record<Part, ReactNode>>) {
       }}
       className="flex min-h-0 flex-1 flex-col"
     >
-      <TabList label={t('config.synoptics.side')}>
+      <TabList label={t('config.synoptics.side')} className="gap-0!">
         {parts.map((one) => (
           <Tab key={one} value={one} className="px-2!">
             {t(`config.synoptics.parts.${one}`)}

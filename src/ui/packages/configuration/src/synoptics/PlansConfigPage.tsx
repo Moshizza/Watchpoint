@@ -93,7 +93,6 @@ export function PlansConfigPage() {
       toolbar={
         <>
           <Button
-            size="sm"
             disabled={exported.length === 0 || busy}
             onClick={() =>
               void attempt(async () => {

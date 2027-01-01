@@ -1,5 +1,6 @@
 import { useT } from '@watchpoint/i18n';
 import { Field, Radio, Select, TextInput } from '@watchpoint/ui';
+import { toBadgeState } from '@watchpoint/operation';
 import { useId } from 'react';
 import { Refusal } from '../shared/Refusal.tsx';
 import { useLocationPaths } from '../registry/queries.ts';
@@ -45,7 +46,7 @@ function StateField(props: { value: OverallState | undefined; onChange(state: Ov
         <option value="">{t('config.synoptics.simulation.asScenario')}</option>
         {states.map((state) => (
           <option key={state} value={state}>
-            {common(`states.${state}`)}
+            {common(`states.${toBadgeState(state)}`)}
           </option>
         ))}
       </Select>

@@ -69,8 +69,7 @@ export function LinkDialog({ element, disabled, changing, onAdd, onClose, plan }
       {kind === 'url' ? (
         <AddressField value={targets.url ?? ''} allowed={allowed} onChange={choose} />
       ) : (
-        <label className="flex flex-col gap-1">
-          {t(`config.synoptics.draw.target.${kind}`)}
+        <Field label={t(`config.synoptics.draw.target.${kind}`)}>
           {kind === 'location' ? (
             <LocationSelect value={targets.location} onChange={choose} empty={t('config.synoptics.draw.choose')} />
           ) : (
@@ -91,7 +90,7 @@ export function LinkDialog({ element, disabled, changing, onAdd, onClose, plan }
                 ))}
             </Select>
           )}
-        </label>
+        </Field>
       )}
       <LanguageFields
         value={text}

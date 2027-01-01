@@ -1,11 +1,11 @@
 import { useT } from '@watchpoint/i18n';
+import { buttonStyle } from '@watchpoint/ui';
 import { useMemo, useState } from 'react';
 import { useParams } from 'react-router';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { ObjectEditor } from '../forms/ObjectEditor.tsx';
 import { useObjectSave } from '../forms/useDraftObject.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { useDevicePermission } from '../shared/usePermission.ts';
 import { AttributesForm, CustomFieldsForm, GeometryForm, type PendingTexts } from './DeviceValues.tsx';
 import { CheckField, LocationField, NameField, TagsField } from './fields.tsx';
@@ -66,7 +66,7 @@ function OrphanedBanner(props: { device: DeviceRecord; readOnly: boolean }) {
         <>
           <button
             type="button"
-            className={buttonClass}
+            className={buttonStyle()}
             disabled={draft === undefined || props.readOnly}
             onClick={() => {
               setError(undefined);
@@ -77,7 +77,7 @@ function OrphanedBanner(props: { device: DeviceRecord; readOnly: boolean }) {
           </button>
           <button
             type="button"
-            className={buttonClass}
+            className={buttonStyle()}
             onClick={() => {
               setKept(true);
             }}
@@ -134,7 +134,7 @@ export function DeviceEditor() {
               type="button"
               role="tab"
               aria-selected={tab === value}
-              className={buttonClass}
+              className={buttonStyle()}
               onClick={() => {
                 setTab(value);
               }}

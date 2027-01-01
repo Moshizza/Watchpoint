@@ -350,7 +350,7 @@ export function PlanEditor(props: {
             onKey={keys}
           />
         </div>
-        <aside className="flex w-72 shrink-0 flex-col gap-3 text-sm" aria-label={t('config.synoptics.side')}>
+        <aside className="flex w-80 shrink-0 flex-col gap-3 text-sm" aria-label={t('config.synoptics.side')}>
           {/* Here, not over the drawing, which would move under the pointer when a tool is chosen. */}
           <p role="status">
             {tool === undefined
