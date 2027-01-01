@@ -7,7 +7,10 @@ namespace Watchpoint.Scripting.Internal.Gateway;
 /// How many API calls a script may make (SCR §5): so many pending at once, and so many in a time. The script host counts the pending
 /// ones too, but the node does not rely on it.
 /// </summary>
-internal sealed class CallRates(TimeProvider time)
+/// <param name="time">The clock.</param>
+/// <param name="perSecond">The calls each second in the long run.</param>
+/// <param name="burst">The calls at once after a quiet time.</param>
+internal sealed class CallRates(TimeProvider time, double perSecond = CallRates.PerSecond, int burst = CallRates.Burst)
 {
     /// <summary>The calls a script may make each second in the long run.</summary>
     public const int PerSecond = 200;
@@ -46,7 +49,7 @@ internal sealed class CallRates(TimeProvider time)
             if (!_scripts.TryGetValue(script, out var budget))
             {
                 Tidy(now);
-                _scripts[script] = budget = new Budget { Left = Burst, At = now };
+                _scripts[script] = budget = new Budget { Left = burst, At = now };
             }
 
             if (budget.Pending >= maxPending)
@@ -54,11 +57,11 @@ internal sealed class CallRates(TimeProvider time)
                 return Error.Create(ErrorKind.TooManyRequests, ScriptErrors.LimitPending, ("max", maxPending));
             }
 
-            budget.Left = Math.Min(Burst, budget.Left + (time.GetElapsedTime(budget.At, now).TotalSeconds * PerSecond));
+            budget.Left = Math.Min(burst, budget.Left + (time.GetElapsedTime(budget.At, now).TotalSeconds * perSecond));
             budget.At = now;
             if (budget.Left < cost)
             {
-                return Error.Create(ErrorKind.TooManyRequests, ScriptErrors.LimitCalls, ("max", PerSecond));
+                return Error.Create(ErrorKind.TooManyRequests, ScriptErrors.LimitCalls, ("max", (int)perSecond));
             }
 
             budget.Left -= cost;
@@ -75,7 +78,7 @@ internal sealed class CallRates(TimeProvider time)
             return;
         }
 
-        foreach (var (script, _) in _scripts.Where(s => s.Value.Pending == 0 && time.GetElapsedTime(s.Value.At, now).TotalSeconds * PerSecond >= Burst).ToList())
+        foreach (var (script, _) in _scripts.Where(s => s.Value.Pending == 0 && time.GetElapsedTime(s.Value.At, now).TotalSeconds * perSecond >= burst).ToList())
         {
             _scripts.Remove(script);
         }

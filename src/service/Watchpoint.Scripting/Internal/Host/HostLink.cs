@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Threading.Channels;
 using Grpc.Core;
+using Watchpoint.Kernel.Ids;
 using Watchpoint.Scripting.Contracts;
 using Watchpoint.Scripting.HostProtocol;
 
@@ -18,7 +19,7 @@ internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> w
     private readonly ConcurrentDictionary<string, Loading> _deploys = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _undeploys = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, TaskCompletionSource<InvocationResult>> _invocations = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, Guid> _running = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, (Guid Script, ScriptRun Run)> _running = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<Guid, long> _deployed = new();
     private readonly ConcurrentDictionary<Guid, bool> _strays = new();
     private readonly Dictionary<(Guid Script, long Version), (ScriptDocument Document, DateTimeOffset? Until)> _versions = [];
@@ -187,7 +188,7 @@ internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> w
     {
         var id = NextId();
         var done = Pending(_invocations, id);
-        _running[id] = invocation.ScriptId;
+        _running[id] = (invocation.ScriptId, new ScriptRun(ScriptRunId.New(), invocation.Depth));
         try
         {
             await SendOrFailAsync(
@@ -206,8 +207,8 @@ internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> w
         }
     }
 
-    /// <summary>Whether an invocation of this script runs; the host may name any.</summary>
-    public bool Runs(Guid scriptId, string invocationId) => _running.TryGetValue(invocationId, out var script) && script == scriptId;
+    /// <summary>The run of an invocation, when it is one of this script and goes on; the host may name any.</summary>
+    public ScriptRun? RunOf(Guid scriptId, string invocationId) => _running.TryGetValue(invocationId, out var running) && running.Script == scriptId ? running.Run : null;
 
     /// <summary>Completes what waits for a host message; returns <see langword="false"/> for messages the manager handles.</summary>
     public bool TryComplete(HostMessage message)

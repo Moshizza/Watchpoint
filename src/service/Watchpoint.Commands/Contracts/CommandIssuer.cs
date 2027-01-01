@@ -46,7 +46,8 @@ public abstract record CommandIssuer
     /// <summary>A script.</summary>
     /// <param name="ScriptId">The script.</param>
     /// <param name="IdentityId">The identity the script runs under.</param>
-    public sealed record Script(ScriptId ScriptId, UserId IdentityId) : CommandIssuer
+    /// <param name="RunId">Its run; <see langword="null"/> for what it does outside of one.</param>
+    public sealed record Script(ScriptId ScriptId, UserId IdentityId, ScriptRunId? RunId = null) : CommandIssuer
     {
         /// <inheritdoc />
         public override UserId Identity => IdentityId;

@@ -151,7 +151,12 @@
     alarms: area('alarms'),
     events: area('events'),
     notify: area('notify'),
-    http: area('http'),
+    http: area('http', {
+      fetch: async (...args) => {
+        const { status, headers, body } = await call('http.fetch', args);
+        return Object.freeze({ ok: status >= 200 && status < 300, status, headers: Object.freeze(headers), text: async () => body, json: async () => JSON.parse(body) });
+      },
+    }),
     storage: area('storage'),
     automations: area('automations'),
     virtual: area('virtual', { define: async (...args) => device(await call('virtual.define', args)) }),

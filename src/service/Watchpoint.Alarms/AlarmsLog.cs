@@ -50,7 +50,7 @@ internal static partial class AlarmsLog
     [LoggerMessage(EventId = 2645, Level = LogLevel.Information, Message = "Record {RecordId} ({Kind}) of a system alarm is not written: partition {Partition} went to another node")]
     public static partial void SystemRecordDropped(ILogger logger, Guid recordId, string kind, int partition);
 
-    [LoggerMessage(EventId = 2657, Level = LogLevel.Error, Message = "The event log refused record {RecordId} ({Kind}) of a system alarm for good ({Code}); it is not written, the ones after it are")]
+    [LoggerMessage(EventId = 2659, Level = LogLevel.Error, Message = "The event log refused record {RecordId} ({Kind}) of a system alarm for good ({Code}); it is not written, the ones after it are")]
     public static partial void SystemRecordRefused(ILogger logger, Guid recordId, string kind, string code);
 
     [LoggerMessage(EventId = 2646, Level = LogLevel.Warning, Message = "Rule {RuleId} has a problem and does not run, or runs without some device types: {Problems}")]
@@ -100,4 +100,10 @@ internal static partial class AlarmsLog
 
     [LoggerMessage(EventId = 2655, Level = LogLevel.Warning, Message = "The files of alarms that are no longer needed could not be let go; it is tried again tomorrow")]
     public static partial void AttachmentCleaningFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 2658, Level = LogLevel.Warning, Message = "A record about an alarm could not be written to the audit; it is tried again unless it could not be made")]
+    public static partial void AuditFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 2657, Level = LogLevel.Error, Message = "The audit takes nothing and the queue for it is full, or the service stops: {Action} is not in the audit; {Lost} lost since the start")]
+    public static partial void AuditLost(ILogger logger, string action, long lost);
 }

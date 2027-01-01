@@ -169,7 +169,7 @@ public sealed class AdapterTests
         [
             "registry.site", "registry.customField", "registry.location", "registry.tagFamily", "registry.tag", "registry.server", "registry.device", "registry.link",
             "integrations.connection", "scheduling.holidaySet", "scheduling.calendar", "identity.user", "identity.provider", "history.settings", "history.policyOverride",
-            "automations.automation", "scripts.script",
+            "automations.automation", "scripts.httpEndpoint", "scripts.script",
         ]);
         string[] describedThere = ["rights.userGroup", "alarms.rule", "notifications.contact", "notifications.roster"];
         foreach (var type in all)

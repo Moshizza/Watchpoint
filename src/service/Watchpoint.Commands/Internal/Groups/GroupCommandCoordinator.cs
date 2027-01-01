@@ -17,7 +17,7 @@ internal interface ICommandGroupSink
     void Changed(Command child);
 
     /// <summary>A child was refused by validation (no <c>command.requested</c>).</summary>
-    void ChildRefused(CommandId group, CommandId child, DeviceId? target, DateTimeOffset at);
+    void ChildRefused(CommandId group, CommandId child, DeviceId? target, DateTimeOffset at, string? code = null);
 
     /// <summary>The state of the child of a group for a device, if there is one: a device gets one command of a group, whoever asks for it.</summary>
     CommandState? ChildOf(CommandId group, DeviceId target);
@@ -233,7 +233,7 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
             var request = group.Request!;
             return new CommandGroup(id, request.Request.Path, request.Request.Issuer, request.RequestedAt, share.Counters,
                 [.. share.Targets.Select(i => request.Targets[i]).Select(t => group.Children.TryGetValue(t, out var c)
-                    ? new CommandGroupChild(t, c.Id, c.State) : new CommandGroupChild(t, null, CommandState.Requested))],
+                    ? new CommandGroupChild(t, c.Id, c.State, c.Refusal) : new CommandGroupChild(t, null, CommandState.Requested))],
                 request.RetryOf, share.CompletedAt);
         }
     }
@@ -335,11 +335,11 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
         }
     }
 
-    public void ChildRefused(CommandId group, CommandId child, DeviceId? target, DateTimeOffset at)
+    public void ChildRefused(CommandId group, CommandId child, DeviceId? target, DateTimeOffset at, string? code = null)
     {
         if (target is { } device)
         {
-            Update(group, device, new Child(child, CommandState.Rejected, Terminal: true, InLog(at)));
+            Update(group, device, new Child(child, CommandState.Rejected, Terminal: true, InLog(at), Refusal: code));
         }
     }
 
@@ -441,13 +441,15 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
                 {
                     var target = group.Request.Targets[end.Target];
                     group.Children[target] = group.Children.TryGetValue(target, out var child) && child.Terminal
-                        ? child with { Written = true } : new Child(end.Id, end.State, Terminal: true, end.At, Written: true);
+                        ? child with { Written = true } : new Child(end.Id, end.State, Terminal: true, end.At, Written: true, end.Refusal);
                 }
             }
 
             group.CompletedWritten |= completed;
             Recount(group);
         }
+
+        Touched?.Invoke(body.GroupId);
     }
 
     private void Update(CommandId id, DeviceId target, Child child)
@@ -467,7 +469,12 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
                 Recount(group);
             }
         }
+
+        Touched?.Invoke(id);
     }
+
+    /// <summary>Raised with the group id at every change of a child, on the thread that brought it.</summary>
+    public event Action<CommandId>? Touched;
 
     /// <summary>Tells the new counters, if they are new: at once when the group is complete, else at most every 500 ms (under the group's lock).</summary>
     private void Recount(GroupState group)
@@ -633,7 +640,8 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
     /// <param name="Terminal">Whether it ended.</param>
     /// <param name="EndedAt">When, by its record: the same on every node.</param>
     /// <param name="Written">Whether a group record names its end.</param>
-    private readonly record struct Child(CommandId Id, CommandState State, bool Terminal, DateTimeOffset? EndedAt, bool Written = false);
+    /// <param name="Refusal">The code of the check that refused it.</param>
+    private readonly record struct Child(CommandId Id, CommandState State, bool Terminal, DateTimeOffset? EndedAt, bool Written = false, string? Refusal = null);
 
     /// <summary>What the next record of a group says.</summary>
     private sealed record Unwritten(bool Completed, CommandGroupCounters Counters, IReadOnlyList<CommandGroupChildEnd> Ended, bool More);
@@ -734,7 +742,7 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
                         break;
                     }
 
-                    ended.Add(new CommandGroupChildEnd(i, child.Id, child.State, child.EndedAt!.Value));
+                    ended.Add(new CommandGroupChildEnd(i, child.Id, child.State, child.EndedAt!.Value, child.Refusal));
                 }
             }
 

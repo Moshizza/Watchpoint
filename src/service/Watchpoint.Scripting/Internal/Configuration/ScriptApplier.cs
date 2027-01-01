@@ -7,8 +7,11 @@ using Watchpoint.Scripting.Internal.Storage;
 
 namespace Watchpoint.Scripting.Internal.Configuration;
 
-/// <summary>Writes the published scripts in the publish transaction (spec CFG §7.1); after the commit the node that runs them deploys them (SCR §6).</summary>
-internal sealed class ScriptApplier(IScriptStore store, ScriptRunner runner, TimeProvider time) : IConfigApplier
+/// <summary>
+/// Writes the published scripts and HTTP entries in the publish transaction (spec CFG §7.1); after the commit the node that runs the scripts deploys
+/// them (SCR §6).
+/// </summary>
+internal sealed class ScriptApplier(IScriptStore store, ScriptRunner runner, EndpointSecrets secrets, TimeProvider time) : IConfigApplier
 {
     /// <inheritdoc />
     public string Module => ScriptDocuments.ModuleName;
@@ -18,13 +21,58 @@ internal sealed class ScriptApplier(IScriptStore store, ScriptRunner runner, Tim
         ConfigApplyContext context, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(entries);
-        var live = (await store.ListAsync(ct).ConfigureAwait(false)).ToDictionary(r => r.Id);
-        List<ScriptRecord> written = [];
-        List<(Guid Id, long Version)> replaced = [];
+        ArgumentNullException.ThrowIfNull(context);
+        var done = false;
+        try
+        {
+            var result = await ApplyAsync(entries, connection, transaction, context, ct).ConfigureAwait(false);
+            done = result.IsSuccess;
+            return result;
+        }
+        finally
+        {
+            // Only a prepare that returned is aborted by CFG.
+            if (!done)
+            {
+                await secrets.AbortAsync(context.ChangeSet, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public async ValueTask CompleteApplyAsync(IReadOnlyList<AppliedEntry> applied, ConfigApplyContext context, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(applied);
+        ArgumentNullException.ThrowIfNull(context);
+        runner.Changed();
+        await secrets.CompleteAsync(context.ChangeSet, applied, ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask AbortApplyAsync(ConfigApplyContext context, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        await secrets.AbortAsync(context.ChangeSet, ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public ValueTask ReloadAsync(IReadOnlyList<ConfigObjectRef> objects, CancellationToken ct)
+    {
+        runner.Changed();
+        return ValueTask.CompletedTask;
+    }
+
+    private async Task<Result<IReadOnlyList<AppliedEntry>>> ApplyAsync(IReadOnlyList<DraftEntry> entries, DbConnection connection, DbTransaction transaction,
+        ConfigApplyContext context, CancellationToken ct)
+    {
+        var scripts = await store.ListAsync(ct).ConfigureAwait(false);
+        var live = scripts.Concat<PublishedRecord>(await store.ListEndpointsAsync(ct).ConfigureAwait(false)).ToDictionary(r => ScriptDocuments.Of(r).Ref);
+        List<PublishedRecord> written = [];
+        List<PublishedRecord> replaced = [];
         List<AppliedEntry> applied = [];
         foreach (var entry in entries)
         {
-            var before = live.GetValueOrDefault(entry.Ref.Id);
+            var before = live.GetValueOrDefault(entry.Ref);
             var reason = entry.Operation switch
             {
                 EntryOperation.Create when before is not null => "id_taken",
@@ -39,30 +87,36 @@ internal sealed class ScriptApplier(IScriptStore store, ScriptRunner runner, Tim
 
             if (before is not null)
             {
-                replaced.Add((before.Id, before.Version));
+                replaced.Add(before);
             }
 
-            var version = 0L;
+            PublishedRecord? after = null;
             if (entry.Operation != EntryOperation.Delete)
             {
-                version = (before?.Version ?? 0) + 1;
-                written.Add(new ScriptRecord
+                var content = entry.Content!.Value;
+                after = entry.Ref.Type == HttpEndpoint.Type ? new EndpointRecord() : new ScriptRecord { PublishedAt = time.GetUtcNow() };
+                after.Id = entry.Ref.Id;
+                after.Key = ScriptReader.KeyOf(content)!;
+                after.Version = (before?.Version ?? 0) + 1;
+                after.Document = content.GetRawText();
+                if (after is EndpointRecord)
                 {
-                    Id = entry.Ref.Id,
-                    Key = ScriptReader.KeyOf(entry.Content)!,
-                    Document = entry.Content!.Value.GetRawText(),
-                    Version = version,
-                    PublishedAt = time.GetUtcNow(),
-                });
+                    if (!(await secrets.TakeAsync(entry.Ref.Id, before as EndpointRecord, content, context, ct).ConfigureAwait(false)).TryGetValue(out var document, out var refused))
+                    {
+                        return refused;
+                    }
+
+                    after.Document = document;
+                }
+
+                written.Add(after);
             }
 
-            applied.Add(new AppliedEntry(entry.Ref, entry.Operation, version, before is null ? null : ScriptDocuments.Of(before).Content,
-                entry.Operation == EntryOperation.Delete ? null : entry.Content));
+            applied.Add(new AppliedEntry(entry.Ref, entry.Operation, after?.Version ?? 0, before is null ? null : ScriptDocuments.Of(before).Content, after is null ? null : ScriptDocuments.Of(after).Content));
         }
 
-        var gone = replaced.Select(r => r.Id).ToHashSet();
-        var keys = live.Values.Where(r => !gone.Contains(r.Id)).Select(r => r.Key).ToHashSet(StringComparer.Ordinal);
-        if (written.FirstOrDefault(r => !keys.Add(r.Key)) is { } twice)
+        var keys = live.Values.Except(replaced).Select(KeyOf).ToHashSet();
+        if (written.FirstOrDefault(r => !keys.Add(KeyOf(r))) is { } twice)
         {
             return Error.Create(ErrorKind.Validation, ScriptErrors.KeyDuplicate, ("key", twice.Key));
         }
@@ -71,17 +125,6 @@ internal sealed class ScriptApplier(IScriptStore store, ScriptRunner runner, Tim
         return applied;
     }
 
-    /// <inheritdoc />
-    public ValueTask CompleteApplyAsync(IReadOnlyList<AppliedEntry> applied, ConfigApplyContext context, CancellationToken ct)
-    {
-        runner.Changed();
-        return ValueTask.CompletedTask;
-    }
-
-    /// <inheritdoc />
-    public ValueTask ReloadAsync(IReadOnlyList<ConfigObjectRef> objects, CancellationToken ct)
-    {
-        runner.Changed();
-        return ValueTask.CompletedTask;
-    }
+    /// <summary>A script and an HTTP entry may have the same key.</summary>
+    private static (Type, string) KeyOf(PublishedRecord record) => (record.GetType(), record.Key);
 }

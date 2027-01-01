@@ -76,7 +76,7 @@ public abstract record CommandIssuer
 {
     public sealed record User(UserId UserId, SessionId SessionId, ClientKind ClientKind, string? WorkstationId) : CommandIssuer;
     public sealed record Automation(AutomationId AutomationId, AutomationRunId RunId, UserId IdentityId, bool LifeSafety = false) : CommandIssuer;
-    public sealed record Script(ScriptId ScriptId, UserId IdentityId) : CommandIssuer;
+    public sealed record Script(ScriptId ScriptId, UserId IdentityId, ScriptRunId? RunId = null) : CommandIssuer;
     public sealed record AlarmAction(AlarmId AlarmId, AlarmRuleId RuleId, UserId IdentityId) : CommandIssuer;
     public sealed record Federation(FederationLinkId LinkId, string RemoteUser, UserId IdentityId) : CommandIssuer;
 }
@@ -153,7 +153,14 @@ public sealed record CommandConstraints(bool ReasonRequired = false, bool StepUp
 
 public sealed record CommandRequest(CommandTargetSpec Target, CommandPath Path, JsonElement Arguments,
     CommandIssuer Issuer, string? Reason, string? StepUpToken, string? ClientCommandId,
-    CommandPriority? Priority, DateTimeOffset? NotBefore, TimeSpan? Timeout, RecordCorrelation? Correlation);
+    CommandPriority? Priority, DateTimeOffset? NotBefore, TimeSpan? Timeout, RecordCorrelation? Correlation) { public bool AllOrNone { get; init; } }   // §10
+
+// Waits for what this node reads from the log, whichever node runs the device (scripts, SCR §7).
+public interface ICommandOutcomes
+{
+    Task<Command> UntilAsync(CommandId id, Func<Command, bool> until, CancellationToken ct);
+    Task<CommandGroup> GroupUntilAsync(CommandId id, Func<CommandGroup, bool> until, CancellationToken ct);
+}
 
 public abstract record CommandTargetSpec
 {
@@ -206,7 +213,8 @@ Notes on the checks (T2.01):
   paths are prefixed `/arguments`. JSON numbers are culture-invariant; MOD argument schemas carry no units.
 - Step 7 also limits a given reason to 500 characters (`common.validation.failed`, `/reason` `common.value.too_long`),
   for requests and for `RejectAsync`, where a reason is required.
-- Step 8 applies to interactive users (`CommandIssuer.User`); a proof is checked by IDN (`ValidateStepUp`: bound to the
+- Step 8 applies to interactive users (`CommandIssuer.User`). A script can give no proof: when the constraints ask for one it is refused with
+  `commands.step_up.not_possible`; the site setting is met by the proof at its publish (SCR §6). For users a proof is checked by IDN (`ValidateStepUp`: bound to the
   session, unexpired) and used once: CMD remembers used proofs for a day (`identity.stepup.invalid` on reuse); the start of an automation by hand uses the same memory (`IStepUpProofs`, AUT §6).
 - `Timeout` ≤ 0 → `common.validation.failed` (`/timeout`); `ExpiresAt` = max(now, `NotBefore`) + `DefaultExpiry`
   (+ `ApprovalWindow` with four-eyes); `Approval.RequestExpiresAt` = now + `ApprovalWindow`.
@@ -526,6 +534,9 @@ them from the records it applies or follows, and those from before its start fro
   512 KB in one operation (§6.2), the partitions side by side. The request is answered after at most one operation per partition without an owner (5 s); its
   children follow, with the same ids, as soon as it has one. One whose time (`ExpiresAt`) is over by then expires and is not sent.
   A node killed while children still wait for an owner asks for them no more; another one ends them when their time is over (*Missing children* below).
+- `AllOrNone` (scripts): every device is validated before anything is recorded, and the first that fails refuses the request (args of its error and `deviceId`).
+  What fails later, because a right went away meanwhile, still ends single children. `GetGroup` names the code of a child's refusal (`refusal`), on every
+  node: the group records carry it with the end of the child.
 - Batch dispatch: when the command definition is `Batchable` and the connection supports batch,
   the dispatcher groups queued children of the same group and connection into batches of up to
   `Commands:BatchSize` (100) and calls `ExecuteBatchAsync`; results mapped per child. Commands of the capability `ptz` go one by one through the lock of
@@ -660,7 +671,7 @@ meanwhile follows it and needs no fresh snapshot afterwards (T1.25g).
 ## 13. Errors
 
 `commands.target.not_found` / `disabled` / `orphaned` / `not_ready` (only as the message of a failure), `commands.not_supported`,
-`commands.outside_schedule`, `commands.client_kind_not_allowed`, `commands.reason.required`,
+`commands.outside_schedule`, `commands.client_kind_not_allowed`, `commands.reason.required`, `commands.step_up.not_possible`,
 `commands.connection.missing`, `commands.not_before.too_far`, `commands.group.too_large`,
 `commands.cancel.too_late`, `commands.approval.self_forbidden`, `commands.approval.expired`,
 `commands.requester_right_lost`, `commands.approver_right_lost`,

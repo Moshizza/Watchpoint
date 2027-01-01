@@ -7,7 +7,7 @@ using Watchpoint.Pipeline.Contracts;
 namespace Watchpoint.Pipeline.Internal.Log;
 
 /// <summary>
-/// The JSON form of <see cref="LogEnvelope"/> (spec PIP §5.2). Writing is deterministic: every member is written, in
+/// The JSON form of <see cref="LogEnvelope"/> (spec PIP §5.2). Writing is deterministic: every member is written (<c>corr.script</c> only when a script caused the record), in
 /// the order <c>id, kind, ts, src, p, dev, srv, origin, corr, body</c>, without whitespace, ids as lowercase UUIDs and
 /// times as UTC with milliseconds. Reading ignores unknown members and accepts missing optional ones.
 /// </summary>
@@ -38,6 +38,15 @@ internal static class LogEnvelopeJson
             WriteId(writer, "command"u8, envelope.Corr.Command?.Value);
             WriteId(writer, "alarm"u8, envelope.Corr.Alarm?.Value);
             WriteId(writer, "automationRun"u8, envelope.Corr.AutomationRun?.Value);
+            if (envelope.Corr.Script is { } script)
+            {
+                writer.WriteStartObject("script"u8);
+                WriteId(writer, "id"u8, script.Id.Value);
+                WriteId(writer, "run"u8, script.Run?.Value);
+                writer.WriteNumber("depth"u8, script.Depth);
+                writer.WriteEndObject();
+            }
+
             writer.WriteEndObject();
             writer.WritePropertyName("body"u8);
             envelope.Body.WriteTo(writer);
@@ -93,7 +102,8 @@ internal static class LogEnvelopeJson
             corr = new RecordCorrelation(
                 ReadId(corrElement, "command") is { } command ? CommandId.From(command) : null,
                 ReadId(corrElement, "alarm") is { } alarm ? AlarmId.From(alarm) : null,
-                ReadId(corrElement, "automationRun") is { } run ? AutomationRunId.From(run) : null);
+                ReadId(corrElement, "automationRun") is { } run ? AutomationRunId.From(run) : null,
+                ReadScript(corrElement));
         }
 
         if (!root.TryGetProperty("body", out var body) || body.ValueKind != JsonValueKind.Object)
@@ -113,6 +123,12 @@ internal static class LogEnvelopeJson
             corr,
             body);
     }
+
+    private static ScriptCause? ReadScript(JsonElement corr) =>
+        corr.TryGetProperty("script", out var script) && script.ValueKind == JsonValueKind.Object && ReadId(script, "id") is { } id
+            ? new ScriptCause(ScriptId.From(id), ReadId(script, "run") is { } run ? ScriptRunId.From(run) : null,
+                script.TryGetProperty("depth", out var depth) && depth.TryGetInt32(out var number) ? number : 1)
+            : null;
 
     internal static string OriginName(RecordOriginType type) => type switch
     {

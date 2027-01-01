@@ -13,6 +13,9 @@ public sealed record ScriptDocument(Guid ScriptId, string Key, long Version, str
     /// <summary>Gets the script user it acts as. Without one every call of the script is refused.</summary>
     public UserId Identity { get; init; }
 
+    /// <summary>Gets the HTTP entries it may use (SCR §9).</summary>
+    public IReadOnlyList<Guid> HttpEndpoints { get; init; } = [];
+
     /// <summary>Gets the limits.</summary>
     public ScriptLimits Limits { get; init; } = ScriptLimits.Default;
 

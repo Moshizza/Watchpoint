@@ -17,6 +17,9 @@ public sealed class ServerTrustTests : IDisposable
     private const string ForServers = "1.3.6.1.5.5.7.3.1";
     private const string ForClients = "1.3.6.1.5.5.7.3.2";
 
+    /// <summary>One time for all certificates: none may end after the one it was issued under.</summary>
+    private static readonly DateTimeOffset _now = DateTimeOffset.UtcNow;
+
     private readonly Issued _root = Issue("CN=Root", null, ca: true);
     private readonly Issued _other = Issue("CN=Other root", null, ca: true);
 
@@ -143,7 +146,7 @@ public sealed class ServerTrustTests : IDisposable
             request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid(usage)], false));
         }
 
-        var from = DateTimeOffset.UtcNow.AddDays(-2);
+        var from = _now.AddDays(-2);
         if (issuer is null)
         {
             return new Issued(request.CreateSelfSigned(from, from.AddDays(30)));

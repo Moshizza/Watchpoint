@@ -99,16 +99,18 @@ public sealed class HostLinkTests
         var link = new HostLink(1, sent, TimeProvider.System);
         var sending = link.RunWriterAsync(Ct);
         var script = Guid.NewGuid();
-        var invoking = link.InvokeAsync(new ScriptInvocation(script, "export:a", "null", DateTimeOffset.UnixEpoch), Ct);
+        var invoking = link.InvokeAsync(new ScriptInvocation(script, "export:a", "null", DateTimeOffset.UnixEpoch) { Depth = 3 }, Ct);
         var id = (await sent.NextAsync()).Invoke.InvocationId;
 
-        link.Runs(script, id).ShouldBeTrue();
-        link.Runs(Guid.NewGuid(), id).ShouldBeFalse();
-        link.Runs(script, id + "0").ShouldBeFalse();
+        var run = link.RunOf(script, id).ShouldNotBeNull();
+        run.Depth.ShouldBe(3);
+        link.RunOf(script, id).ShouldBe(run);
+        link.RunOf(Guid.NewGuid(), id).ShouldBeNull();
+        link.RunOf(script, id + "0").ShouldBeNull();
 
         link.TryComplete(new HostMessage { InvocationResult = new InvocationResult { InvocationId = id, Ok = true } });
         await invoking;
-        link.Runs(script, id).ShouldBeFalse();
+        link.RunOf(script, id).ShouldBeNull();
         link.End();
         await sending;
     }

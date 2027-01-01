@@ -11,8 +11,8 @@ using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Scripting.Internal.Configuration;
 
-/// <summary>The live <c>scripts.script</c> documents and their rules (spec CFG §4, SCR §6).</summary>
-internal sealed class ScriptDocuments(IScriptStore store, IUserDirectory users, IRightsDelegation delegation, TimeProvider time, IScriptingLicence? licence = null)
+/// <summary>The live <c>scripts.script</c> and <c>scripts.httpEndpoint</c> documents and their rules (spec CFG §4, SCR §6, §9).</summary>
+internal sealed class ScriptDocuments(IScriptStore store, IUserDirectory users, IRightsDelegation delegation, EndpointSecrets secrets, TimeProvider time, IScriptingLicence? licence = null)
     : IConfigModuleDocuments
 {
     /// <summary>The module in the catalogue of object types, and the part of the configuration (STO §7.4).</summary>
@@ -24,22 +24,24 @@ internal sealed class ScriptDocuments(IScriptStore store, IUserDirectory users, 
     /// <inheritdoc />
     public string Module => ModuleName;
 
-    /// <summary>The document of a stored script.</summary>
-    public static ConfigDocument Of(ScriptRecord record)
+    /// <summary>The document of a stored script or HTTP entry.</summary>
+    public static ConfigDocument Of(PublishedRecord record)
     {
         ArgumentNullException.ThrowIfNull(record);
         using var json = JsonDocument.Parse(record.Document);
-        return new ConfigDocument(new ConfigObjectRef(Type, record.Id), record.Version, json.RootElement.Clone());
+        return new ConfigDocument(new ConfigObjectRef(record is EndpointRecord ? HttpEndpoint.Type : Type, record.Id), record.Version, json.RootElement.Clone());
     }
 
     /// <inheritdoc />
     public async Task<ConfigDocument?> LoadAsync(string type, Guid id, CancellationToken ct) =>
-        type == Type && await store.FindAsync(id, ct).ConfigureAwait(false) is { } record ? Of(record) : null;
+        (type == HttpEndpoint.Type ? await EndpointAsync(id, ct).ConfigureAwait(false) : type == Type ? await store.FindAsync(id, ct).ConfigureAwait(false) : (PublishedRecord?)null) is { } record
+            ? Of(record) : null;
 
     /// <inheritdoc />
     public async IAsyncEnumerable<ConfigDocument> ListAsync(string type, [EnumeratorCancellation] CancellationToken ct)
     {
-        foreach (var record in type == Type ? await store.ListAsync(ct).ConfigureAwait(false) : [])
+        IReadOnlyList<PublishedRecord> records = type == HttpEndpoint.Type ? await store.ListEndpointsAsync(ct).ConfigureAwait(false) : type == Type ? await store.ListAsync(ct).ConfigureAwait(false) : [];
+        foreach (var record in records)
         {
             yield return Of(record);
         }
@@ -53,6 +55,11 @@ internal sealed class ScriptDocuments(IScriptStore store, IUserDirectory users, 
         if (entry.Operation == EntryOperation.Delete || entry.Content is not { ValueKind: JsonValueKind.Object } content)
         {
             return [];
+        }
+
+        if (entry.Ref.Type == HttpEndpoint.Type)
+        {
+            return await CheckEndpointAsync(entry.Ref.Id, content, draft, ct).ConfigureAwait(false);
         }
 
         List<Problem> problems = [.. ScriptReader.Check(content)];
@@ -78,13 +85,31 @@ internal sealed class ScriptDocuments(IScriptStore store, IUserDirectory users, 
 
     /// <summary>
     /// Always for a script that runs: it can do everything its identity may do, later and when nobody watches, and its code does not say beforehand
-    /// what that will be.
+    /// what that will be. For an HTTP entry when what changes decides where requests and secrets go.
     /// </summary>
-    public ValueTask<bool> RequiresStepUpAsync(DraftEntry entry, IDraftView draft, CancellationToken ct)
+    public async ValueTask<bool> RequiresStepUpAsync(DraftEntry entry, IDraftView draft, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        return ValueTask.FromResult(entry is { Operation: not EntryOperation.Delete, Content: { } content } && ScriptReader.Enabled(content));
+        return entry is { Operation: not EntryOperation.Delete, Content: { } content }
+            && (entry.Ref.Type == HttpEndpoint.Type ? HttpEndpoint.IsMaterial(await EndpointAsync(entry.Ref.Id, ct).ConfigureAwait(false), content) : ScriptReader.Enabled(content));
     }
+
+    private async Task<IReadOnlyList<Problem>> CheckEndpointAsync(Guid id, JsonElement content, IDraftView draft, CancellationToken ct)
+    {
+        var live = await store.ListEndpointsAsync(ct).ConfigureAwait(false);
+        List<Problem> problems = [.. HttpEndpoint.Check(content), .. await secrets.CheckAsync(live.FirstOrDefault(e => e.Id == id), content, ct).ConfigureAwait(false)];
+        var entries = draft.Entries.Where(e => e.Ref.Type == HttpEndpoint.Type).ToList();
+        if (ScriptReader.KeyOf(content) is { } key
+            && (entries.Exists(e => e.Ref.Id != id && e.Operation != EntryOperation.Delete && ScriptReader.KeyOf(e.Content) == key)
+                || live.Any(e => e.Key == key && e.Id != id && !entries.Exists(x => x.Ref.Id == e.Id))))
+        {
+            problems.Add(ScriptReader.Error(ScriptErrors.KeyDuplicate, "/key", ("key", key)));
+        }
+
+        return problems;
+    }
+
+    private async Task<EndpointRecord?> EndpointAsync(Guid id, CancellationToken ct) => (await store.ListEndpointsAsync(ct).ConfigureAwait(false)).FirstOrDefault(e => e.Id == id);
 
     /// <summary>The same rule as for automations (AUT §5): a script user that people made, whom the publisher may let act.</summary>
     private Problem? IdentityProblem(UserId identity, UserId? publisher)
