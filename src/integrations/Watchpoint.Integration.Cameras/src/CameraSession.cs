@@ -134,7 +134,9 @@ internal sealed class CameraSession : IDisposable
     private string? _streamProblem;
     private bool _eventsFail;
     private bool _streamSeen;
-    private volatile bool _offersSeen;
+
+    /// <summary>Whether the server of the streams has described one; <see langword="false"/> while it has the wrong certificate.</summary>
+    private bool? _described;
     private CameraState? _state;
 
     /// <summary>Creates the session of a camera.</summary>
@@ -148,7 +150,7 @@ internal sealed class CameraSession : IDisposable
         var (time, timeout) = (shared.Context.Time, shared.Settings.RequestTimeout);
         (_shared, Camera, Credentials, _facts) = (shared, camera, credentials, facts);
         (_soapGuard, _rtspGuard) = (new AccessGuard(time), new AccessGuard(time));
-        _rtsp = new RtspProbe(credentials, camera.AllowBasic, _rtspGuard, timeout, time);
+        _rtsp = new RtspProbe(credentials, camera.AllowBasic, StreamTrust.Of(camera.PinSha256, shared.Settings.Authorities), _rtspGuard, timeout, time);
         if (camera.DeviceService is { } service)
         {
             _address = new CameraAddress(service);
@@ -184,9 +186,18 @@ internal sealed class CameraSession : IDisposable
     public CameraException? StreamRefusal => _rtspGuard.Refusal;
 
     /// <summary>
-    /// Gets a value indicating whether the gateway may get the password: it is not known how the server of the streams wants to see it before it has described one.
+    /// Gets a value indicating whether the gateway may get the password: it is not known how the server of the streams wants to see it, nor whether it is the right one, before it has described one.
     /// </summary>
-    public bool MayHandOver => Credentials is null || Camera.AllowBasic || _offersSeen || Streams?.Main?.Scheme == "rtsps";
+    public bool MayHandOver
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _described ?? (Credentials is null || (Camera.AllowBasic && _streams?.Main?.Scheme == "rtsp"));
+            }
+        }
+    }
 
     /// <summary>Gets when the password is tried again, when the camera refuses it.</summary>
     public DateTimeOffset? NextTry => (Refusal ?? StreamRefusal)?.NextTry;
@@ -622,11 +633,11 @@ internal sealed class CameraSession : IDisposable
         }
 
         string? problem = null;
+        bool? described = true;
         try
         {
             var stream = await AskAsync("rtsp.describe", priority, token => _rtsp.DescribeAsync(main, SignIn.Supervision, token), ct).ConfigureAwait(false);
             await LookAtOtherServerAsync(main, sub, priority, ct).ConfigureAwait(false);
-            _offersSeen = true;
             HasAudio = stream.Audio;
             if (stream.Codec is { } codec)
             {
@@ -636,6 +647,7 @@ internal sealed class CameraSession : IDisposable
         catch (CameraException ex)
         {
             problem = CameraProblems.Of(ex.Failure, CameraProblems.StreamFailed);
+            described = ex.Failure == CameraFailure.Tls ? false : null;
             if (before != problem)
             {
                 CamerasLog.StreamFailed(_shared.Logger, Camera.Id, ex.Message);
@@ -644,6 +656,7 @@ internal sealed class CameraSession : IDisposable
 
         lock (_lock)
         {
+            _described = described ?? _described;
             (_streamProblem, _streamSeen, _nextStreamCheck) = (problem, true, Now + StreamInterval);
             if (problem == CameraProblems.StreamFailed)
             {
@@ -666,7 +679,7 @@ internal sealed class CameraSession : IDisposable
         {
             await AskAsync("rtsp.describe", priority, token => _rtsp.DescribeAsync(sub, SignIn.Supervision, token), ct).ConfigureAwait(false);
         }
-        catch (CameraException ex) when (ex.Failure is not (CameraFailure.Refused or CameraFailure.ClearPasswordOnly))
+        catch (CameraException ex) when (ex.Failure is not (CameraFailure.Refused or CameraFailure.ClearPasswordOnly or CameraFailure.Tls))
         {
             // Whether it works is not the state of the camera: that is the main stream.
         }

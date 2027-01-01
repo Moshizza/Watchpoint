@@ -7,6 +7,7 @@ using Watchpoint.Integration.Cameras.Tests.Support;
 using Watchpoint.Integration.Sdk.Net;
 using Watchpoint.Integration.Testing;
 using Watchpoint.Integration.Testing.Fakes;
+using Watchpoint.Kernel.Security;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Values;
 using Xunit;
@@ -154,7 +155,7 @@ public sealed class CamerasConformanceTests : ConnectorConformanceTests<CamerasC
     }
 
     public override async Task INT_C_030_Correct_tls_pin_connects() =>
-        (await TestWithTlsAsync(pin: c => Convert.ToHexString(SHA256.HashData(c.GetPublicKey())))).Success.ShouldBeTrue();
+        (await TestWithTlsAsync(pin: c => Convert.ToHexString(ServerCertificate.PublicKeySha256(c)))).Success.ShouldBeTrue();
 
     private async Task<ConnectionTestResult> TestWithTlsAsync(Func<X509Certificate2, string>? pin)
     {

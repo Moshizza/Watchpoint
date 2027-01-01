@@ -14,9 +14,16 @@ namespace Watchpoint.Host.Dev;
 /// connection describes its inventory and the registry imports everything new when <c>autoImport</c> is set (IRT §7.4).
 /// A connection whose name exists is kept.
 /// </summary>
-public sealed class ConnectionsDevSeedStep(IConnectionManager connections, IRegistryReader reader, NodeSettings settings) : IDevSeedStep
+public sealed class ConnectionsDevSeedStep(IConnectionManager connections, IRegistryReader reader, IPackageCatalog packages, NodeSettings settings) : IDevSeedStep
 {
     public string Section => "connections";
+
+    public IReadOnlyList<string> Missing(DevSeedDocument seed)
+    {
+        ArgumentNullException.ThrowIfNull(seed);
+        return [.. seed.Connections.Select(c => c.Package).Distinct(StringComparer.Ordinal)
+            .Where(p => PackageId.Parse(p).TryGetValue(out var id, out _) && !packages.GetLatestActive(id).IsSuccess)];
+    }
 
     public Task<bool> HasDataAsync(DevSeedDocument seed, CancellationToken ct)
     {

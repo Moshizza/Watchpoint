@@ -225,6 +225,20 @@ public sealed class CameraVideoTests
     }
 
     [Fact]
+    public async Task RTSP_U_033_A_stream_whose_certificate_is_another_one_by_now_is_not_handed_over()
+    {
+        await using var h = await CameraHarness.CreateAsync();
+        (await h.Connector.GetLiveSourceAsync(Camera(), StreamProfile.Main, Ct)).IsSuccess.ShouldBeTrue();
+        h.Device.StreamUri = $"rtsps://192.168.77.10:{h.Device.Address.Port}/{{0}}";
+
+        // A day later the camera reports another address; what listens there has no certificate that is trusted.
+        await h.RoundAsync(after: CameraSession.StreamsValid);
+
+        h.Gate.Problem.ShouldBe(CameraProblems.CertificateNotTrusted);
+        (await h.Connector.GetLiveSourceAsync(Camera(), StreamProfile.Main, Ct)).Error.Code.Value.ShouldBe(VideoProviderErrors.SourceFailed);
+    }
+
+    [Fact]
     public async Task RTSP_U_015_A_picture_is_one_or_an_error()
     {
         await using var h = await CameraHarness.CreateAsync();

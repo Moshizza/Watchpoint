@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Xml;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Security;
 
 namespace Watchpoint.Integration.Mqtt;
 
@@ -16,7 +17,6 @@ internal static class MqttSettingsParser
     public const string PlainNotAllowedCode = "mqtt.settings.plain_not_allowed";
     private const int DefaultPort = 1883;
     private const int DefaultTlsPort = 8883;
-    private const int PinLength = 64;
 
     private static readonly string[] _protocols = ["5.0", "3.1.1", "3.1"];
     private static readonly string[] _modes = ["system", "customCa", "pin"];
@@ -95,7 +95,7 @@ internal static class MqttSettingsParser
     /// <summary>TLS is on unless <c>tls.enabled</c> is <c>false</c>; without it, <c>allowPlain</c> is needed too.</summary>
     private static MqttTlsSettings ParseTls(JsonElement settings, List<FieldError> errors)
     {
-        if (!Object(settings, "tls", "/tls", ["enabled", "mode", "customCaCertificate", "pinnedCertificateThumbprint"], errors, out var tls))
+        if (!Object(settings, "tls", "/tls", ["enabled", "mode", "customCaCertificate", "pinSha256"], errors, out var tls))
         {
             return new MqttTlsSettings { Enabled = true };
         }
@@ -103,8 +103,7 @@ internal static class MqttSettingsParser
         var enabled = Flag(tls, "enabled", "/tls/enabled", true, errors);
         var mode = Text(tls, "mode", "/tls/mode", errors) ?? "system";
         var ca = Text(tls, "customCaCertificate", "/tls/customCaCertificate", errors);
-        var pin = Text(tls, "pinnedCertificateThumbprint", "/tls/pinnedCertificateThumbprint", errors)?
-            .Replace(":", "", StringComparison.Ordinal).Trim();
+        var pin = Text(tls, "pinSha256", "/tls/pinSha256", errors)?.Trim();
         if (!_modes.Contains(mode, StringComparer.Ordinal))
         {
             errors.Add(CommonErrors.NotAllowedAt("/tls/mode", _modes));
@@ -115,11 +114,11 @@ internal static class MqttSettingsParser
                 ? CommonErrors.RequiredAt("/tls/customCaCertificate")
                 : CommonErrors.InvalidFormatAt("/tls/customCaCertificate", "PEM certificates"));
         }
-        else if (enabled && mode == "pin" && (pin is not { Length: PinLength } || !pin.All(char.IsAsciiHexDigit)))
+        else if (enabled && mode == "pin" && ServerCertificate.ParsePin(pin) is null)
         {
             errors.Add(string.IsNullOrEmpty(pin)
-                ? CommonErrors.RequiredAt("/tls/pinnedCertificateThumbprint")
-                : CommonErrors.InvalidFormatAt("/tls/pinnedCertificateThumbprint", "SHA-256 fingerprint (64 hexadecimal digits)"));
+                ? CommonErrors.RequiredAt("/tls/pinSha256")
+                : CommonErrors.InvalidFormatAt("/tls/pinSha256", "SHA-256 of the public key, 32 bytes in hex or base64"));
         }
 
         return new MqttTlsSettings
@@ -127,7 +126,7 @@ internal static class MqttSettingsParser
             Enabled = enabled,
             Mode = mode,
             CustomCaCertificate = string.IsNullOrWhiteSpace(ca) ? null : ca,
-            PinnedCertificateThumbprint = string.IsNullOrEmpty(pin) ? null : pin,
+            PinSha256 = string.IsNullOrEmpty(pin) ? null : pin,
         };
     }
 

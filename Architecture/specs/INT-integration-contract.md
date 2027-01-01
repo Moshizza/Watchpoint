@@ -45,7 +45,7 @@ Watchpoint.Integration.Sdk/
 ├── Polling/PollingLoop.cs
 ├── Paging/BoundedPager.cs
 ├── Mapping/EnumMap.cs, ValueConverters.cs
-├── Net/TcpRequestClient.cs, FramedStream.cs, SecureHttp.cs
+├── Net/TcpRequestClient.cs, FramedStream.cs, SecureHttp.cs, ServerNameException.cs
 ├── Resilience/ResiliencePresets.cs
 ├── Scheduling/RequestGate.cs
 ├── Settings/JsonFields.cs
@@ -354,7 +354,7 @@ public enum ConnectionStatus { Connecting, Connected, Degraded, Disconnected }
 
 public interface ISecureHttp
 {
-    HttpClient CreateClient(HttpClientOptions options);   // TLS policy from settings: system trust, custom CA (PEM), or SHA-256 public-key pin; never "ignore errors"
+    HttpClient CreateClient(HttpClientOptions options);   // TLS policy from settings: system trust, custom CA (PEM), or SHA-256 public-key pin (§10); never "ignore errors"
 }
 public sealed record HttpClientOptions(Uri BaseAddress, TimeSpan Timeout, string? PinnedPublicKeySha256 = null,
     string? CustomCaPem = null, bool AllowHttp = false /* only if the settings explicitly allow plain HTTP */)
@@ -446,7 +446,8 @@ public abstract class ConnectorBase : IConnector
 Behaviour guaranteed by the base class:
 
 - Reconnection with back-off and jitter; `Health.Report` at each transition with a reason
-  (`ConnectorMessage` from exceptions mapped by `MapFailure(Exception)` overridable).
+  (`ConnectorMessage` from exceptions mapped by `MapFailure(Exception)` overridable). The keys of the SDK (`connection.…`) have texts in the
+  application itself (`config.integrations.sdk.…`, en/fr/ar); a text of the package goes before.
 - Polls registered through `Context.Scheduler` are paused while disconnected (unless
   `RunWhenDisconnected`).
 - On disconnection, the base class reports `ServerHealth(Unknown)` for the root server with
@@ -489,6 +490,7 @@ A repeated `Connected` costs one small message to the runtime: no change of stat
 | `JsonFields` | Reads settings with their defaults and bounds (T6.07; it was in SNMP) | Every problem is a field error with its JSON pointer |
 | `TcpRequestClient` | Request/response over TCP with framing | Connect timeout (default 5 s), read timeout, max frame size, cancellation; one connection reused with keep-alive or per-request mode |
 | `FramedStream` | Length-prefixed / delimiter framing over `PipeReader` | Max frame size enforced (default 1 MB) |
+| `SecureHttp` | `ISecureHttp`: HTTPS with one of three kinds of trust | **System trust**, the default. **Own CA** (`CustomCaPem`, one or more roots): the certificate was issued under one of them, also through intermediates that the server sends, is valid now, is meant for a server and carries the name of the address (`ServerCertificate`, K §9.4). **Pin** (`PinnedPublicKeySha256`, hex or base64, 32 bytes): SHA-256 of the certificate's SubjectPublicKeyInfo, the pin `openssl` and `curl` show; it names the one key that is trusted, so the name and the dates are not looked at. A certificate without the name fails with `ServerNameException`, whose text says that a pin is the way for a server that cannot have one. Nothing switches the check off |
 | `ResiliencePresets` | Polly pipelines: `Request` (timeout + 2 retries on transient), `Command` (timeout only, no retry unless idempotent), `Poll` (timeout + circuit breaker opening after 5 failures for 30 s) | |
 | `RedactionExtensions` | `logger.LogProtocolTrace(...)` only active when the connection's protocol trace is enabled (time-limited; pass `logger.IsEnabled(LogLevel.Trace)`: it follows the trace of a running connection, IRT §8.1), with secret field masking | |
 
@@ -609,7 +611,7 @@ public abstract class ConnectorConformanceTests<TConnector> where TConnector : I
 | INT-U-035 | `RequestGate` priority ordering | Saturated gate, queued Background ×10 then Critical → Critical runs next |
 | INT-U-036 | `RequestGate` concurrency limit respected | |
 | INT-U-037 | Protocol trace logging only when enabled; masks declared secret fields | |
-| INT-U-038 | Secure HTTP pin validation | Pin mismatch → `HttpRequestException` with TLS inner; match → success (test server with self-signed cert) |
+| INT-U-038 | Secure HTTP pin validation | Pin mismatch → `HttpRequestException` with TLS inner; match → success (test server with self-signed cert); the pin is the one of §10 |
 | INT-U-039 | Secure HTTP custom CA | Server cert chained to provided CA → success; other CA → failure |
 | INT-U-040 | Secure HTTP refuses plain HTTP unless allowed | |
 | INT-U-041 | SDK `RequestGate` priority order (T1.16b) | One slot busy; queued Background, Normal, High, Critical, High, Normal, Critical, Background → start order Critical×2, High×2, Normal×2, Background×2 (FIFO within a priority); a cancelled waiter gives up its place |

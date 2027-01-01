@@ -40,7 +40,7 @@
             },
             "pinSha256": {
               "label": "Public key pin (SHA-256)",
-              "description": "Trusts exactly the certificate with this public key, e.g. one the camera made itself."
+              "description": "Trusts exactly the certificate with this public key, for HTTPS and rtsps, e.g. one the camera made itself."
             },
             "credentials": {
               "label": "Credential set",
@@ -84,7 +84,7 @@
             },
             "customCaPem": {
               "label": "Certificate authority (PEM)",
-              "description": "Trusted for the cameras with HTTPS and without a pin; empty for the authorities of the system."
+              "description": "One or more certificates, one after the other. Trusted for the cameras with HTTPS or rtsps and without a pin; empty for the authorities of the system."
             },
             "healthInterval": {
               "label": "Check interval",

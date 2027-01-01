@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Security;
 using static Watchpoint.Integration.Sdk.Settings.JsonFields;
 
 namespace Watchpoint.Integration.Cameras;
@@ -51,6 +52,9 @@ internal sealed record CameraSettings(
 {
     public const int MaxCameras = 2_000;
 
+    /// <summary>Gets the certificates of <see cref="CustomCaPem"/>; empty for the authorities of the system.</summary>
+    public X509Certificate2Collection Authorities { get; init; } = [];
+
     public static CameraSettings Empty { get; } = new([], ["default"], false, null, TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(5), 64);
 
     /// <summary>The secret with the user of a credential set.</summary>
@@ -96,12 +100,17 @@ internal static class CameraSettingsParser
         var errors = new List<FieldError>();
         var sets = ParseCredentialSets(settings, errors);
         var insecure = Bool(settings, "allowInsecureHttp", "/allowInsecureHttp", false, errors);
+        var authorities = new X509Certificate2Collection();
         var ca = String(settings, "customCaPem", "/customCaPem", 64 * 1024, false, errors);
         if (string.IsNullOrWhiteSpace(ca))
         {
             ca = null;
         }
-        else if (!IsCertificate(ca))
+        else if (Certificates(ca) is { Count: > 0 } found)
+        {
+            authorities = found;
+        }
+        else
         {
             errors.Add(Error("/customCaPem", CaInvalidCode));
         }
@@ -130,7 +139,7 @@ internal static class CameraSettingsParser
             cameras.Add(camera);
         }
 
-        return errors.Count > 0 ? CommonErrors.ValidationFailed(errors) : new CameraSettings(cameras, sets, insecure, ca, interval, timeout, concurrency);
+        return errors.Count > 0 ? CommonErrors.ValidationFailed(errors) : new CameraSettings(cameras, sets, insecure, ca, interval, timeout, concurrency) { Authorities = authorities };
     }
 
     private static List<string> ParseCredentialSets(JsonElement settings, List<FieldError> errors)
@@ -199,7 +208,7 @@ internal static class CameraSettingsParser
             errors.Add(Error(path + "/credentials", CredentialsUnknownCode, ("credentials", credentials)));
         }
 
-        if (!string.IsNullOrWhiteSpace(pin) && !IsPin(pin))
+        if (!string.IsNullOrWhiteSpace(pin) && ServerCertificate.ParsePin(pin) is null)
         {
             errors.Add(Error(path + "/pinSha256", PinInvalidCode));
         }
@@ -270,24 +279,20 @@ internal static class CameraSettingsParser
         return uri;
     }
 
-    private static bool IsPin(string pin)
+    private static X509Certificate2Collection Certificates(string pem)
     {
-        var text = pin.Trim();
-        text = text.StartsWith("sha256/", StringComparison.OrdinalIgnoreCase) ? text["sha256/".Length..] : text;
-        return text.Length == 64 ? text.All(char.IsAsciiHexDigit) : Convert.TryFromBase64String(text, new byte[64], out var length) && length == SHA256.HashSizeInBytes;
-    }
-
-    private static bool IsCertificate(string pem)
-    {
+        var certificates = new X509Certificate2Collection();
         try
         {
-            using var certificate = X509Certificate2.CreateFromPem(pem);
-            return true;
+            certificates.ImportFromPem(pem);
         }
         catch (CryptographicException)
         {
-            return false;
+            // Said by the caller, as when there is none.
+            certificates.Clear();
         }
+
+        return certificates;
     }
 
     private static FieldError Error(string path, string code, params (string, object?)[] args) => FieldError.Create(path, ErrorCode.FromTrusted(code), args);

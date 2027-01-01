@@ -1414,6 +1414,17 @@ describe('connection details', () => {
     expect(await (createUrl.mock.calls[0]?.[0] as Blob).text()).toBe('> GET');
   });
 
+  it('UIF-U-237 what the connector SDK says has a text in the application', async () => {
+    const reason = { key: 'packages.vendor.x.connection.tls_name', args: { host: 'vendor.example' } };
+    await renderIntegrations({
+      initialEntries: [connectionPage],
+      connections: [connection({ status: { ...connection().status, state: 'faulted', reason } })],
+    });
+    expect(plain((await screen.findByTestId('connection-reason')).textContent)).toContain(
+      'does not carry the name vendor.example',
+    );
+  });
+
   it('UIF-U-048 state timeline rendering', async () => {
     const hour = 3_600_000;
     const now = Date.now();

@@ -47,7 +47,7 @@ Watchpoint.Integration.Cameras/
     ├── Auth/CameraCredentials.cs, DigestChallenge.cs (RFC 7616), Authenticator.cs, AccessGuard.cs (§5.6)
     ├── Onvif/OnvifClient.cs (SOAP 1.2, pictures), SafeXml.cs, WsSecurity.cs, CameraAddress.cs, DeviceService.cs, MediaService.cs, PtzService.cs, EventsService.cs (PullPoint)
     ├── Discovery/WsDiscoveryProbe.cs (UDP multicast 239.255.255.250:3702)
-    ├── Rtsp/RtspProbe.cs (OPTIONS/DESCRIBE with digest auth, SDP codec parsing)
+    ├── Rtsp/RtspProbe.cs (OPTIONS/DESCRIBE with digest auth, SDP codec parsing), StreamTrust.cs (§5.6)
     ├── CameraSettings.cs (§4), KnownCameras.cs (what is known of the cameras, over a restart)
     ├── CameraVideo.cs (§5.4), CameraEvents.cs (§5.2)
     ├── CameraSession.cs (the supervision of one camera: rounds, state, streams; `CameraProblems`)
@@ -64,7 +64,7 @@ Watchpoint.Integration.Cameras/
 | `cameras[].mode` | `onvif`, `rtsp` | `onvif` | |
 | `cameras[].address`, `port`, `https` | host name or IP address, port, boolean | –, 80 or 443, false | device service `http(s)://<address>:<port>/onvif/device_service`; required for `onvif` unless `deviceServiceUrl` is given |
 | `cameras[].deviceServiceUrl` | URL | null | for a device service in another place |
-| `cameras[].pinSha256` | string | null | public key the certificate must have (64 hexadecimal digits or base64) |
+| `cameras[].pinSha256` | string | null | public key the certificate must have, for `https` and `rtsps` (SHA-256 of the SubjectPublicKeyInfo, K §9.4) |
 | `cameras[].credentials` | credential set id | `default` | must be one of `credentialSets` |
 | `cameras[].allowBasic` | boolean | false | §5.6 |
 | `cameras[].mainUrl` / `subUrl` | `rtsp` or `rtsps` URL | main required for `rtsp` | `onvif`: instead of what the camera reports |
@@ -73,7 +73,7 @@ Watchpoint.Integration.Cameras/
 | `cameras[].events` | boolean | false | §5.2; only `onvif`. Off, since each one keeps a connection open |
 | `credentialSets` | array (≤ 200) | `[{ id: "default" }]` | secrets `user:<id>` and `password:<id>` (secret patterns, SCM manifest); both may be missing for a camera without users |
 | `allowInsecureHttp` | boolean | false | needed for every device service with `http` (IRT §8) |
-| `customCaPem` | PEM certificate | null | authority for the cameras with `https` and without a pin; null: those of the system |
+| `customCaPem` | PEM certificates | null | authorities for the cameras with `https` or `rtsps` and without a pin; null: those of the system |
 | `healthInterval` | duration, PT10S to PT1H | PT1M | between two rounds of a camera |
 | `requestTimeout` | duration, PT1S to PT30S | PT5S | for one request with its answer |
 | `maxConcurrency` | 2 to 128 | 64 | requests at the same time (IRT §8) |
@@ -223,6 +223,8 @@ and the cameras of this one are those of its settings. A list with "add selected
     camera that changes them later is noticed by the next look at the stream (10 min).
   - It knows digest with MD5 only.
   - With **`rtsps`** to an IP address it does not check the certificate at all; to a host name it takes the authorities of the system. It knows neither our pin nor our authority.
+    Our own look at the stream checks the certificate by the settings (`StreamTrust`, with the `ServerCertificate` of the Kernel); so a camera with the wrong one is
+    `certificateNotTrusted` and gets nothing from us, and the gateway gets no source. Somebody who steps between node and camera later meets only the check of go2rtc.
 - They are in no log, error, diagnostic result or address. An error has a text of ours (`CameraException`) and at most a code of the camera, of letters and digits;
   the reason a camera writes is dropped.
 

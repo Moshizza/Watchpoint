@@ -40,7 +40,7 @@
             },
             "pinSha256": {
               "label": "Empreinte de clé publique (SHA-256)",
-              "description": "N'accepte que le certificat ayant cette clé publique, par exemple celui créé par la caméra."
+              "description": "N'accepte que le certificat ayant cette clé publique, pour HTTPS et rtsps, par exemple celui créé par la caméra."
             },
             "credentials": {
               "label": "Jeu d'identifiants",
@@ -84,7 +84,7 @@
             },
             "customCaPem": {
               "label": "Autorité de certification (PEM)",
-              "description": "Approuvée pour les caméras en HTTPS sans empreinte ; vide pour les autorités du système."
+              "description": "Un ou plusieurs certificats, l'un après l'autre. Approuvés pour les caméras en HTTPS ou rtsps sans empreinte ; vide pour les autorités du système."
             },
             "healthInterval": {
               "label": "Intervalle de contrôle",

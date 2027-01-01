@@ -1,10 +1,18 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
+using Watchpoint.Integration.Abstractions.Features.Video;
+using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integration.Cameras.Auth;
 using Watchpoint.Integration.Cameras.Rtsp;
 using Watchpoint.Integration.Cameras.Tests.Support;
+using Watchpoint.Kernel.Security;
 using Watchpoint.Kernel.Testing;
+using Watchpoint.Kernel.Values;
 using Watchpoint.Testing.Async;
 using Xunit;
 
@@ -20,7 +28,7 @@ public sealed class RtspProbeTests
     {
         var credentials = new CameraCredentials(OnvifTestDevice.User, password);
         var guard = new AccessGuard(_time);
-        return (new RtspProbe(credentials, false, guard, TimeSpan.FromSeconds(5), _time), guard);
+        return (new RtspProbe(credentials, false, StreamTrust.Of(null, []), guard, TimeSpan.FromSeconds(5), _time), guard);
     }
 
     [Fact]
@@ -60,13 +68,59 @@ public sealed class RtspProbeTests
     {
         await using var server = new RtspTestServer { Challenge = second is null ? first : first + "\r\nWWW-Authenticate: " + second };
         var guard = new AccessGuard(_time);
-        var probe = new RtspProbe(new CameraCredentials(OnvifTestDevice.User, OnvifTestDevice.Password), allowBasic, guard, TimeSpan.FromSeconds(5), _time);
+        var probe = new RtspProbe(new CameraCredentials(OnvifTestDevice.User, OnvifTestDevice.Password), allowBasic, StreamTrust.Of(null, []), guard, TimeSpan.FromSeconds(5), _time);
 
         var failure = await Record.ExceptionAsync(async () => await probe.DescribeAsync(server.Stream, SignIn.Person, Ct)) as CameraException;
 
         failure?.Failure.ToString().ShouldBe(expected);
         (guard.Refusal is null).ShouldBe(expected is null);
         server.Requests.ShouldAllBe(r => !r.Contains("Authorization: Basic"));
+    }
+
+    [Theory]
+    [InlineData("authority", true)]
+    [InlineData("other authority", false)]
+    [InlineData("other name", false)]
+    [InlineData("pin", true)]
+    [InlineData("other pin", false)]
+    [InlineData("nothing", false)]
+    public async Task RTSP_U_033_An_encrypted_stream_needs_the_certificate_of_the_settings(string has, bool trusted)
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var (from, to) = (DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddYears(200));
+        X509Certificate2 Authority(string name)
+        {
+            var request = new CertificateRequest("CN=" + name, key, HashAlgorithmName.SHA256);
+            request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+            return request.CreateSelfSigned(from, to);
+        }
+
+        using var first = Authority("first");
+        using var second = Authority("second");
+        using var own = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var leaf = new CertificateRequest("CN=camera", own, HashAlgorithmName.SHA256);
+        var names = new SubjectAlternativeNameBuilder();
+        names.AddIpAddress(has == "other name" ? IPAddress.Parse("10.0.0.9") : IPAddress.Loopback);
+        leaf.CertificateExtensions.Add(names.Build());
+        using var issued = leaf.Create(second, from, to, [1, 2, 3]);
+        using var whole = issued.CopyWithPrivateKey(own);
+        using var certificate = X509CertificateLoader.LoadPkcs12(whole.Export(X509ContentType.Pkcs12), null);
+        await using var server = new RtspTestServer(certificate);
+
+        // Two authorities in one text: the one that counts is the second.
+        var pem = has is "authority" or "other name" ? first.ExportCertificatePem() + "\n" + second.ExportCertificatePem() : has == "other authority" ? first.ExportCertificatePem() : null;
+        var pin = has == "pin" ? Convert.ToHexString(ServerCertificate.PublicKeySha256(certificate)) : has == "other pin" ? new string('a', 64) : null;
+        await using var h = await CameraHarness.CreateAsync();
+        h.Context.Settings = JsonSerializer.SerializeToElement(new { customCaPem = pem, cameras = new[] { new { id = "gate", mode = "rtsp", mainUrl = server.Stream, pinSha256 = pin } } });
+        await h.RestartAsync();
+
+        await h.RoundAsync();
+
+        h.Gate.Problem.ShouldBe(trusted ? null : CameraProblems.CertificateNotTrusted);
+        server.Requests.Any(r => r.StartsWith("DESCRIBE", StringComparison.Ordinal)).ShouldBe(trusted);
+        server.Requests.Count.ShouldBe(trusted ? 3 : 0, "nothing is said to somebody else");
+        var camera = new DeviceHandle(h.Gate.Key, "video.camera", "1.0.0", new Dictionary<string, WpValue>(), []);
+        (await h.Connector.GetLiveSourceAsync(camera, StreamProfile.Main, Ct)).IsSuccess.ShouldBe(trusted, "nor does the gateway");
     }
 
     [Fact]

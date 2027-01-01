@@ -92,7 +92,7 @@
             },
             "tls": {
               "label": "Confiance TLS",
-              "description": "Mode de confiance du certificat serveur : magasin système, AC personnalisée ou épinglage de clé."
+              "description": "Mode de confiance du certificat serveur : magasin système, AC personnalisée ou épinglage de clé. Le certificat doit porter le nom de l'adresse ; si c'est impossible (« tls_name » dans Dernière erreur), épinglez sa clé."
             },
             "mode": {
               "label": "Mode",
@@ -104,7 +104,7 @@
             },
             "pinSha256": {
               "label": "Empreinte de clé publique (SHA-256)",
-              "description": "Clé publique épinglée utilisée en mode pin."
+              "description": "SHA-256 de la clé publique du serveur (SubjectPublicKeyInfo), en hexadécimal ou base64. Utilisée en mode pin ; le nom du certificat n'est alors pas vérifié."
             },
             "allowHttp": {
               "label": "Autoriser HTTP non chiffré",

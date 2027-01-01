@@ -16,9 +16,9 @@ internal sealed record StreamDescription(string? Codec, bool Audio);
 
 /// <summary>
 /// Asks an RTSP server whether a stream is there (RFC 2326: OPTIONS, DESCRIBE) without starting it. One connection for each question;
-/// an answer has a limit of size and time, and a redirect is not followed. <c>rtsps</c> needs a certificate that the system trusts.
+/// an answer has a limit of size and time, and a redirect is not followed. <c>rtsps</c> needs a certificate that <see cref="StreamTrust"/> accepts.
 /// </summary>
-internal sealed class RtspProbe(CameraCredentials? credentials, bool allowBasic, AccessGuard guard, TimeSpan timeout, TimeProvider time)
+internal sealed class RtspProbe(CameraCredentials? credentials, bool allowBasic, RemoteCertificateValidationCallback trust, AccessGuard guard, TimeSpan timeout, TimeProvider time)
 {
     /// <summary>The largest answer.</summary>
     public const int MaxAnswer = 64 * 1024;
@@ -121,14 +121,14 @@ internal sealed class RtspProbe(CameraCredentials? credentials, bool allowBasic,
         }
     }
 
-    private static async ValueTask<Stream> OpenAsync(TcpClient client, Uri stream, CancellationToken ct)
+    private async ValueTask<Stream> OpenAsync(TcpClient client, Uri stream, CancellationToken ct)
     {
         if (stream.Scheme != "rtsps")
         {
             return client.GetStream();
         }
 
-        var encrypted = new SslStream(client.GetStream());
+        var encrypted = new SslStream(client.GetStream(), leaveInnerStreamOpen: false, trust);
         try
         {
             await encrypted.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = stream.DnsSafeHost }, ct).ConfigureAwait(false);

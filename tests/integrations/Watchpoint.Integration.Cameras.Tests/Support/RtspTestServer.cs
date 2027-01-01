@@ -1,6 +1,9 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 
 namespace Watchpoint.Integration.Cameras.Tests.Support;
@@ -14,8 +17,12 @@ internal sealed class RtspTestServer : IAsyncDisposable
     private readonly ConcurrentQueue<string> _requests = new();
     private readonly Task _accepting;
 
-    public RtspTestServer()
+    private readonly X509Certificate2? _certificate;
+
+    /// <param name="certificate">The certificate of a server that speaks <c>rtsps</c>.</param>
+    public RtspTestServer(X509Certificate2? certificate = null)
     {
+        _certificate = certificate;
         _listener = new TcpListener(IPAddress.Loopback, 0);
         _listener.Start();
         _accepting = AcceptAsync();
@@ -23,7 +30,7 @@ internal sealed class RtspTestServer : IAsyncDisposable
 
     public int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
 
-    public Uri Stream => new($"rtsp://127.0.0.1:{Port}/live?channel=1");
+    public Uri Stream => new($"{(_certificate is null ? "rtsp" : "rtsps")}://127.0.0.1:{Port}/live?channel=1");
 
     /// <summary>Gets or sets the challenge; <see langword="null"/> for a stream that is open to everybody.</summary>
     public string? Challenge { get; set; } = DigestCheck.Challenge;
@@ -73,7 +80,8 @@ internal sealed class RtspTestServer : IAsyncDisposable
         {
             try
             {
-                using var reader = new StreamReader(client.GetStream(), Encoding.UTF8, leaveOpen: true);
+                await using var stream = await OpenAsync(client);
+                using var reader = new StreamReader(stream, Encoding.UTF8, leaveOpen: true);
                 while (true)
                 {
                     var request = new StringBuilder();
@@ -90,15 +98,27 @@ internal sealed class RtspTestServer : IAsyncDisposable
                     _requests.Enqueue(request.ToString());
                     if (!Silent)
                     {
-                        await client.GetStream().WriteAsync(Answer(request.ToString()), _stop.Token);
+                        await stream.WriteAsync(Answer(request.ToString()), _stop.Token);
                     }
                 }
             }
-            catch (Exception ex) when (ex is OperationCanceledException or IOException)
+            catch (Exception ex) when (ex is OperationCanceledException or IOException or AuthenticationException)
             {
                 // The client or the test has ended.
             }
         }
+    }
+
+    private async Task<Stream> OpenAsync(TcpClient client)
+    {
+        if (_certificate is null)
+        {
+            return client.GetStream();
+        }
+
+        var encrypted = new SslStream(client.GetStream());
+        await encrypted.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificate = _certificate }, _stop.Token);
+        return encrypted;
     }
 
     private byte[] Answer(string request)

@@ -23,15 +23,16 @@ For the search also UDP 3702 by multicast, which stays in the network of the nod
 takes the connection over.
 
 **Encrypted streams (`rtsps`)**: the media gateway does not check the certificate of a camera with an IP address, whatever you enter as pin or authority. With a host name
-it accepts the authorities of the operating system of the node, and no others. So the stream is encrypted, but somebody who can get between node and camera could pretend to be
-the camera and get the password. Protect the way with a network for cameras only.
+it accepts the authorities of the operating system of the node, and no others. Watchpoint itself checks the certificate by your settings about every 10 minutes and shows no new video when it
+is the wrong one; but somebody who gets between node and camera in the meantime could pretend to be the camera and get the password. Protect the way with a network for cameras only.
 
 ## 2. Setting up
 
 1. Under **Integrations** add a connection of the type **IP cameras**. Enter the secrets `user:default` and `password:default`. Cameras with
    other passwords get **credential sets** of their own (`user:<id>`, `password:<id>`).
 2. Without HTTPS in the cameras switch on **Allow HTTP without encryption**. With HTTPS and a certificate of the camera itself enter its public
-   key pin for each camera, or the certificate authority for all of them.
+   key pin for each camera, or the certificate authorities for all of them. This shows the pin:
+   `openssl s_client -connect <address>:443 </dev/null | openssl x509 -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256`
 3. Save and start it, also without a camera. Then run **Search for cameras** in its diagnostics: it lists the addresses, names and models that are
    not in the connection yet. Cameras in another network are not found that way. A camera that you entered
    by its host name is listed again, by its IP address.

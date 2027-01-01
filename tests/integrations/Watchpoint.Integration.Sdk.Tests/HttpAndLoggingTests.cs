@@ -74,8 +74,7 @@ public sealed class HttpAndLoggingTests
         var certReq = new CertificateRequest("CN=127.0.0.1", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         using var cert = certReq.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddMinutes(30));
 
-        var publicKey = cert.GetPublicKey();
-        var validPinHex = Convert.ToHexString(SHA256.HashData(publicKey));
+        var validPinHex = Convert.ToHexString(SHA256.HashData(cert.PublicKey.ExportSubjectPublicKeyInfo()));
         var invalidPinHex = new string('0', 64);
 
         // Start local TLS server
