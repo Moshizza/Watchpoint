@@ -102,6 +102,31 @@ public sealed class JoinCommandTests : IDisposable
         (await RunAsync("cluster", "join", "--continue", "--config", Config)).Text.ShouldContain("no join to continue");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CLU_U_129_A_join_beside_a_running_service_is_refused_and_the_token_stays_good(bool again)
+    {
+        File.WriteAllText(Config, Settings());
+        var token = Path.Combine(_data, "token");
+        File.WriteAllText(token, "0197a5b0c0007000800000000000000a." + new string('A', 43) + "." + new string('F', 64) + "\n");
+        if (again)
+        {
+            Directory.CreateDirectory(Path.Combine(_data, "join.pending"));
+            File.WriteAllText(Path.Combine(_data, "join.pending", "plan.json"), JsonSerializer.Serialize(new JoinPlan(Guid.NewGuid(), Guid.NewGuid(), new Dictionary<string, string>(), [], []), JsonSerializerOptions.Web));
+        }
+
+        using var service = new Watchpoint.Hosting.DataFolderLock(_data);
+        service.TryTake().ShouldBeTrue();
+        var (code, text) = await (again ? RunAsync("cluster", "join", "--continue", "--config", Config) : RunAsync("cluster", "join", "https://127.0.0.1:1", "--config", Config, "--token-file", token));
+
+        code.ShouldBe(ExitCodes.Error, text);
+        text.ShouldContain("Stop the service");
+        text.ShouldContain(_data);
+        text.ShouldNotContain("Asking");
+        Directory.Exists(Path.Combine(_data, "join.pending")).ShouldBe(again);
+    }
+
     [Fact]
     public void CLU_U_104_The_settings_of_the_node_stay_and_those_of_the_cluster_replace_its_database()
     {

@@ -77,7 +77,7 @@ folder; Windows: open in another program) is written in place: the room is taken
 is lost; only a power cut during that one write can leave a mixture. After any other failure, a full disk above all, the old
 file is unchanged (#927).
 
-**A node whose ids cannot be saved does not start** (#931): log 1105, exit 78, before anything else is made. With an id for this
+**A node whose ids cannot be saved does not start** (#931): log 1105, exit 78, before anything else is made but the lock of the data folder (below). With an id for this
 run only, the next start would be another node: a new `Site:Id` no longer fits the registry (REG R1), a new `Node:Id` not the
 secrets of the node. The log names the file, the reason and the missing settings with the values just made, also as environment
 variables. This holds only for an id that is missing: a node that has both starts with a file it can only read. A file with
@@ -133,6 +133,19 @@ Registry site record must agree with: REG creates the site row with this id (REG
 `NodePaths` creates missing folders and sets permissions: owner = service account, no
 access for other users (Linux mode `0750`, Windows ACL: SYSTEM, Administrators, service
 account).
+
+**One data folder belongs to one running service** (#985). Two would each make ids, keys and a CA, and replace the files of the other.
+
+- The host holds `<Data>/node.lock` open (`DataFolderLock`) from before the first file is written until its process ends. The system releases it, also after a crash or a power
+  cut. The file is empty, stays behind and means nothing by itself: nobody has to delete it, and nobody may while the service runs. Helper processes do not inherit it, so one that
+  is left over does not hold the folder (§7.3 ends it).
+- **The second start** ends at once with log 1109, which names the folder and what to do, and exit 75: a service manager tries again, so a restart that overlaps for a moment
+  succeeds. It changed no file. A folder that cannot be written is log 1114 and exit 78.
+- **`wpctl`** takes the same lock in every command that writes into the folder (DEP §10).
+- **On a network share** a lock may not hold. The host opens the file a second time; where the system allows that, it says that the folder may not be protected (log 1115) and goes
+  on. This look cannot see everything: a share can refuse the second time on one computer and not know of another computer. A data folder belongs on a local disk.
+- Every node of a cluster has a data folder of its own. Folders outside of it (`Nats:StorePath`, `Paths:Files`, `Paths:Packages`, `Paths:Logs`) are not covered: two nodes never
+  share them either. While the service runs, a backup can read the lock file on Windows, and everything on Linux.
 
 ## 5. Module system
 
@@ -282,7 +295,7 @@ the modules (a licence check-in has up to 7 s: LIC §9), the audit (`Audit:Shutd
     with `RequireHost` (only `/health/*` and `/metrics` respond there).
 - Exit codes: 0 normal, 70 start-up failure (a task, or the host itself), 78 invalid settings, 75 (`EX_TEMPFAIL`)
   when a required dependency (database) stayed unreachable for 5 minutes at start, or an address of
-  `Http:Urls` or `Management:Urls` is in use by another process (log 1113). A failed start never ends in an unhandled
+  `Http:Urls` or `Management:Urls` is in use by another process (log 1113), or another service runs on the data folder (log 1109, §4). A failed start never ends in an unhandled
   exception, and what had already started is stopped in order.
 - Windows service recovery actions (set by the installer, DEP): restart after 10 s, 30 s,
   60 s. systemd unit: `Restart=always`, `RestartSec=5`, `WatchdogSec=60`, `TimeoutStopSec=90`.
@@ -640,10 +653,13 @@ Every step is idempotent: applying the seed again creates nothing twice.
 | 1106 | Warning | The changed {Path} cannot be read, the last good settings stay in use: {Reason} |
 | 1107 | Warning | No database is configured (`Database:Databases` in {Path} or the environment): the node uses the default localhost:5432/watchpoint |
 | 1108 | Critical | This node was let into a cluster but the join is not finished ({Folder}) (CLU §4.5) |
+| 1109 | Critical | The data folder {Folder} is in use by another running Watchpoint service, or by wpctl. … (§4, exit 75) |
 | 1110 | Information | Startup task {Task} (phase {Phase}) starting |
 | 1111 | Information | Startup task {Task} completed in {DurationMs} ms |
 | 1112 | Critical | Startup task {Task} failed |
 | 1113 | Critical | The node cannot listen, it stops: {Reason} |
+| 1114 | Critical | The data folder {Folder} cannot be used, the node stops: {Reason} … (§4, exit 78) |
+| 1115 | Warning | The data folder {Folder} may not be protected against a second service: its file system does not hold locks as a local disk does … (§4) |
 | 1120 | Information | Node ready in {DurationMs} ms |
 | 1121 | Information | systemd watchdog enabled, ping every {IntervalMs} ms |
 | 1130 | Information | Shutdown task {Task} completed in {DurationMs} ms |

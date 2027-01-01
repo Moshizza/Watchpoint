@@ -218,6 +218,10 @@ data folder.
 
 Exit codes: 0 ok, 1 error, 2 usage, 3 not permitted, 75 temporary failure (retry).
 
+**A command never writes into the data folder of a running service** (HST §4, #985). `cluster join` and `join --continue` take the lock of the folder before the token is used and
+hold it to the end; while the service runs they change nothing and say so (exit 1). The same holds for every command that will work offline: `restore`, `setup reset`,
+`secrets rewrap`, `storage migrate` and `upgrade --post-install`. The others go through the service.
+
 ## 11. Tests
 
 | Id | Test |
