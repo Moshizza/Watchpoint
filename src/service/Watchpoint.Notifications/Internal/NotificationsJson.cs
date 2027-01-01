@@ -1,13 +1,16 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Watchpoint.Kernel.Json;
 using Watchpoint.Notifications.Contracts;
+using Watchpoint.Notifications.Contracts.Templates;
 using Watchpoint.Notifications.Internal.Templates;
 
 namespace Watchpoint.Notifications.Internal;
 
 /// <summary>Source-generated JSON of the module's stored documents (camelCase, enums as camelCase strings).</summary>
-[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, UseStringEnumConverter = true, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    UseStringEnumConverter = true, Converters = [typeof(CamelCaseEnumConverter<DayOfWeek>), typeof(CamelCaseEnumConverter<ChannelKind>), typeof(CamelCaseEnumConverter<NotificationPriority>),
+        typeof(CamelCaseEnumConverter<SmtpSecurity>), typeof(CamelCaseEnumConverter<SmtpAuthentication>), typeof(CamelCaseEnumConverter<TemplateFormat>)])]
 [JsonSerializable(typeof(Phrases))]
 [JsonSerializable(typeof(ContactDocument))]
 [JsonSerializable(typeof(SubscriptionDocument))]

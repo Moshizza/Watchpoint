@@ -13,7 +13,7 @@ namespace Watchpoint.Configuration.Internal.Storage;
 /// publish lock is an advisory lock of the connection, held until everything after the commit is done and gone with the node;
 /// modules write in the same transaction.
 /// </summary>
-internal sealed class PostgresPublishStore(IStoreConnectionFactory connections, IDbContextFactory<ConfigDbContext> factory) : IPublishStore
+internal sealed class PostgresPublishStore(IStoreConnectionFactory connections, IDbContextFactory<ConfigDbContext> factory, IConfigObjectTypeRegistry types) : IPublishStore
 {
     /// <summary>The advisory lock key of the publish lock ("wp_config.publish").</summary>
     public const long PublishLockKey = 0x77705F636F6E6667;
@@ -114,7 +114,7 @@ internal sealed class PostgresPublishStore(IStoreConnectionFactory connections, 
             .OrderByDescending(e => e.Version).FirstOrDefaultAsync(ct).ConfigureAwait(false) is { } row ? Applied(row) : null;
     }
 
-    private static async Task<VersionRecord> RecordAsync(ConfigDbContext db, VersionRow row, CancellationToken ct)
+    private async Task<VersionRecord> RecordAsync(ConfigDbContext db, VersionRow row, CancellationToken ct)
     {
         var entries = await db.VersionEntries.AsNoTracking().Where(e => e.Version == row.Version).OrderBy(e => e.Position).ToListAsync(ct).ConfigureAwait(false);
         return new VersionRecord(Version(row), ChangeSetId.From(row.ChangeSetId), [.. entries.Select(Applied)],
@@ -124,8 +124,9 @@ internal sealed class PostgresPublishStore(IStoreConnectionFactory connections, 
     private static ConfigVersion Version(VersionRow row) =>
         new(row.Version, row.PublishedAt, UserId.From(row.Author), row.Comment, DraftId.From(row.DraftId), ConfigJson.Read<Dictionary<string, int>>(row.Summary));
 
-    private static AppliedEntry Applied(VersionEntryRow row) =>
-        new(new ConfigObjectRef(row.Type, row.ObjectId), Enum.Parse<EntryOperation>(row.Operation), row.NewVersion, ConfigJson.Document(row.Before), ConfigJson.Document(row.After));
+    private AppliedEntry Applied(VersionEntryRow row) =>
+        new(new ConfigObjectRef(row.Type, row.ObjectId), Enum.Parse<EntryOperation>(row.Operation), row.NewVersion,
+            types.Respell(row.Type, ConfigJson.Document(row.Before)), types.Respell(row.Type, ConfigJson.Document(row.After)));
 
     private async Task<IPublishTransaction?> BeginAsync(string takeLock, CancellationToken ct)
     {

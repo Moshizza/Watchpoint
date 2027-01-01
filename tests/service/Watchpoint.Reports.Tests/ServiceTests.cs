@@ -56,6 +56,15 @@ public sealed class ServiceTests : IDisposable
     private static DraftEntry Entry(Guid id, ReportTemplate? template, EntryOperation operation = EntryOperation.Create) =>
         new(Guid.CreateVersion7(), new ConfigObjectRef(ReportTemplateObjectType.TypeName, id), operation, null, template is null ? null : Json(template), R.Now);
 
+    [Fact]
+    public void RPT_U_081_A_template_in_the_old_spelling_is_read_and_comes_back_in_the_one_of_the_API()
+    {
+        var now = Json(Doors).GetRawText();
+        var old = now.Replace("\"a4\"", "\"A4\"", StringComparison.Ordinal).Replace("\"portrait\"", "\"Portrait\"", StringComparison.Ordinal).Replace("\"timeRange\"", "\"TimeRange\"", StringComparison.Ordinal);
+        old.ShouldNotBe(now);
+        _type.Respell(JsonDocument.Parse(old).RootElement).GetRawText().ShouldBe(now);
+    }
+
     private async Task<IEnumerable<string>> ProblemsAsync(DraftEntry entry, params DraftEntry[] others) =>
         (await _type.ValidateAsync(entry, new Draft([entry, .. others]), R.Ct)).Select(p => $"{p.Code} {p.Path} {p.Args["reason"]}");
 
