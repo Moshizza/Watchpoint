@@ -1527,6 +1527,7 @@
       "licence": "Licence",
       "notifications": "Notifications",
       "synoptics": "Plans",
+      "appearance": "Apparence",
       "biAccess": "Accès des outils de BI"
     },
     "groups": {
@@ -5148,6 +5149,19 @@
         "yes": "Oui",
         "no": "Non",
         "nobody": "Personne n’est choisi"
+      }
+    },
+    "appearance": {
+      "skin": "Style",
+      "open": "Apparence du programme",
+      "forAll": "Tout le monde voit le style choisi dès que le brouillon est publié, sur tous les écrans du site. Sombre, clair ou contraste élevé reste le choix de chacun.",
+      "previewIn": "Montrer l'exemple en",
+      "sample": {
+        "place": "Bâtiment A",
+        "door": "Entrée principale",
+        "camera": "Caméra, parking",
+        "server": "Salle des serveurs",
+        "alarm": "Porte forcée"
       }
     },
     "biAccess": {

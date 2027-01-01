@@ -14,6 +14,7 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
     private readonly Dictionary<string, Stream> _streams = new(StringComparer.Ordinal);
     private readonly Dictionary<string, StreamSettings> _settings = new(StringComparer.Ordinal);
     private readonly Dictionary<(string Stream, string Name), long> _ackFloors = [];
+    private readonly List<(string MessageId, string Subject)> _publishAttempts = [];
 
     public bool IsConnected { get; set; } = true;
 
@@ -60,7 +61,17 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
 
     private readonly Dictionary<string, DateTimeOffset> _reservedAt = new(StringComparer.Ordinal);
 
-    public List<(string MessageId, string Subject)> PublishAttempts { get; } = [];
+    public IReadOnlyList<(string MessageId, string Subject)> PublishAttempts
+    {
+        get
+        {
+            // Under the lock: whoever sees an attempt knows that the broker is done with it, and with the gate it has to wait for.
+            lock (_gate)
+            {
+                return [.. _publishAttempts];
+            }
+        }
+    }
 
     public List<string> ManagementCalls { get; } = [];
 
@@ -206,8 +217,8 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
         Task? gate;
         lock (_gate)
         {
-            PublishAttempts.Add((message.MessageId, message.Subject));
-            var attempt = PublishAttempts.Count(a => a.MessageId == message.MessageId);
+            _publishAttempts.Add((message.MessageId, message.Subject));
+            var attempt = _publishAttempts.Count(a => a.MessageId == message.MessageId);
             var fault = PublishFault?.Invoke(message, attempt) ?? Fakes.PublishFault.None;
             if (fault == Fakes.PublishFault.Lost)
             {

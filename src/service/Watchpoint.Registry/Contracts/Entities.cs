@@ -26,7 +26,14 @@ public sealed record Site(
 
     /// <summary>Gets where the site is, without an altitude; <see langword="null"/> when nobody has said it.</summary>
     public GeoPoint? Coordinates { get; init; }
+
+    /// <summary>Gets how the product looks here, for everybody; <see langword="null"/> is the standard look.</summary>
+    public SiteAppearance? Appearance { get; init; }
 }
+
+/// <summary>How the product looks at a site (spec REG §4).</summary>
+/// <param name="Skin">The name of the skin, one of <see cref="Skins.Names"/> when it was chosen.</param>
+public sealed record SiteAppearance(string Skin);
 
 /// <summary>
 /// Kind of location in the hierarchy.

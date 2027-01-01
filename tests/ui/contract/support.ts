@@ -158,13 +158,21 @@ function shellBridge() {
   };
 }
 
-/** The desktop UI bundle as the node serves it, headers included, with the seed administrator signed in. */
-export async function openDesktopUi(browser: Browser, baseUrl: string): Promise<Page> {
+const signInHeading = (page: Page) => page.getByRole('heading', { name: 'Sign in' });
+
+/** The desktop UI bundle as the node serves it, headers included, before anybody has signed in. */
+export async function openSignInPage(browser: Browser, baseUrl: string): Promise<Page> {
   const page = await browser.newPage();
   await page.addInitScript(shellBridge);
   await page.goto(`${baseUrl}/app/desktop/`);
-  const heading = page.getByRole('heading', { name: 'Sign in' });
-  await expect(heading).toBeVisible({ timeout: 30_000 });
+  await expect(signInHeading(page)).toBeVisible({ timeout: 30_000 });
+  return page;
+}
+
+/** The same with the seed administrator signed in. */
+export async function openDesktopUi(browser: Browser, baseUrl: string): Promise<Page> {
+  const page = await openSignInPage(browser, baseUrl);
+  const heading = signInHeading(page);
   await page.getByLabel('Login').fill(adminLogin);
   await page.getByLabel('Password', { exact: true }).fill(adminPassword);
   await page.getByRole('button', { name: 'Sign in' }).click();

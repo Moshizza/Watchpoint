@@ -58,7 +58,7 @@ internal sealed class FileMasterKeyProvider(SecretsOptions options, ILogger logg
             SecretsLog.MasterKeyPermissionsTooWide(logger, KeyPath);
         }
 
-        var bytes = File.ReadAllBytes(KeyPath);
+        var bytes = SecureFiles.ReadAll(KeyPath);
         try
         {
             if (bytes.Length != MasterKey.Size)
@@ -207,7 +207,7 @@ internal sealed class DpapiMasterKeyProvider(SecretsOptions options, ILogger log
         byte[] bytes;
         try
         {
-            bytes = ProtectedData.Unprotect(File.ReadAllBytes(KeyPath), Encoding.UTF8.GetBytes("watchpoint-master|" + options.NodeId), DataProtectionScope.LocalMachine);
+            bytes = ProtectedData.Unprotect(SecureFiles.ReadAll(KeyPath), Encoding.UTF8.GetBytes("watchpoint-master|" + options.NodeId), DataProtectionScope.LocalMachine);
         }
         catch (CryptographicException ex)
         {
@@ -288,6 +288,17 @@ internal static class SecureFiles
 
         FinalName.RemoveLeft(path);
         return created;
+    }
+
+    /// <summary>Reads a file that got its name in one step, also while another process is still at that step.</summary>
+    /// <param name="path">The file.</param>
+    /// <returns>What it holds; no other copy of it is left in memory.</returns>
+    public static byte[] ReadAll(string path)
+    {
+        using var stream = FinalName.OpenRead(path, bufferSize: 0);
+        var content = new byte[stream.Length];
+        stream.ReadExactly(content);
+        return content;
     }
 
     /// <summary>Creates a file only the service account can read, and flushes it.</summary>

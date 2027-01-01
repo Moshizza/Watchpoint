@@ -40,6 +40,8 @@ export interface DraftsContextValue {
   counts: DraftCounts | undefined;
   /** Makes a draft active (or none), remembered per user. */
   select(id: string | undefined): void;
+  /** The active draft is published or discarded: none is active, and the name and look of the site are read again. */
+  finish(): void;
   create(name: string): Promise<Draft>;
   /** Takes a newer copy of the active draft (answer of an entry change). */
   update(draft: Draft): void;
@@ -118,6 +120,11 @@ export function DraftProvider(props: { objectTypes: readonly ConfigObjectType[];
     [platform, userId],
   );
 
+  const finish = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ['/api/v1/system/info'] });
+    select(undefined);
+  }, [queryClient, select]);
+
   const query = useQuery<Draft, ApiError>({
     queryKey: draftQueryKey(draftId),
     queryFn: async () => {
@@ -151,7 +158,7 @@ export function DraftProvider(props: { objectTypes: readonly ConfigObjectType[];
     }
     setSummary(item);
     if (finished.has(item.status)) {
-      select(undefined);
+      finish();
       return;
     }
     const current = queryClient.getQueryData<Draft>(draftQueryKey(draftId));
@@ -195,6 +202,7 @@ export function DraftProvider(props: { objectTypes: readonly ConfigObjectType[];
       draft,
       counts,
       select,
+      finish,
       create: async (name) => {
         const created = await api.createDraft(name);
         update(created);
@@ -224,6 +232,7 @@ export function DraftProvider(props: { objectTypes: readonly ConfigObjectType[];
       draft,
       counts,
       select,
+      finish,
       update,
       reload,
       savesBy,
