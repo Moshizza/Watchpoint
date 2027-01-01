@@ -287,15 +287,20 @@ public sealed class HealthDerivationTests
     }
 
     [Fact]
-    public void EVT_U_058_Nothing_is_told_of_a_device_that_was_deleted_while_its_server_was_away()
+    public void EVT_U_058_Nothing_is_told_of_a_device_whose_connection_was_stopped_or_deleted_meanwhile()
     {
         var deriver = Deriver();
         _servers.Unavailable.Add(T.Door);
         Run(deriver, T.Health(_registry, T.Door, null, Connectivity.Offline));
-        _servers.Gone.Add(T.Door.Value);
 
+        // Stopped: the server stays away for good.
         Tick(deriver, 1).ShouldBeEmpty();
-        Tick(deriver, 9).ShouldBeEmpty();
+        Tick(deriver, 600).ShouldBeEmpty();
+
+        // Deleted: its state is gone.
+        _servers.Gone.Add(T.Door.Value);
+        Tick(deriver, 601).ShouldBeEmpty();
+        Tick(deriver, 609).ShouldBeEmpty();
     }
 
     [Fact]
