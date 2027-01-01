@@ -2,9 +2,11 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Audit.Contracts;
+using Watchpoint.Events.Contracts;
 using Watchpoint.Events.Internal.Export;
 using Watchpoint.History.Contracts;
 using Watchpoint.Identity.Contracts;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Pipeline.Contracts;
@@ -18,7 +20,7 @@ namespace Watchpoint.Events.Internal.Privacy;
 /// </summary>
 internal sealed class SubjectRequests(
     IHistoryPrivacy history, IJobRegistry jobs, ExportFiles files, IEventLogStatistics log, IAuditSink audit, IUserNames users, TimeProvider time, IStatePrivacy state,
-    ILogger<SubjectRequests> logger)
+    ILogger<SubjectRequests> logger, INodeVersions? versions = null)
 {
     public const string SearchKind = "privacy.search";
     public const string ExportKind = "privacy.export";
@@ -85,6 +87,9 @@ internal sealed class SubjectRequests(
                 throw;
             }
         });
+
+    /// <summary>Why an erase cannot be done now: a node of an older version would keep the person in its live state (spec STA §6.7).</summary>
+    public Error? WhyNoErase() => versions?.Mixed is { Count: > 0 } nodes ? EventErrors.EraseMixedVersions(nodes) : null;
 
     /// <summary>Starts an erase. The request itself is on record first: a node that stops in the middle leaves at least that.</summary>
     public async Task<JobInfo> StartEraseAsync(UserId user, string person, string reason, CancellationToken ct)

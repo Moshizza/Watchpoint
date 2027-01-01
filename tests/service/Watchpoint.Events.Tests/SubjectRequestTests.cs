@@ -10,6 +10,7 @@ using Watchpoint.Events.Internal.Export;
 using Watchpoint.Events.Internal.Privacy;
 using Watchpoint.History.Contracts;
 using Watchpoint.Identity.Contracts;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Pipeline.Contracts;
@@ -31,6 +32,7 @@ public sealed class SubjectRequestTests : IDisposable
     private readonly Jobs _jobs = new();
     private readonly History _history = new();
     private readonly LiveState _state = new();
+    private readonly Versions _versions = new();
     private readonly Audit _audit = new();
     private readonly UserId _user = UserId.New();
     private readonly SubjectRequests _requests;
@@ -38,7 +40,7 @@ public sealed class SubjectRequestTests : IDisposable
     public SubjectRequestTests()
     {
         _files = new ExportFiles(_directory, _time);
-        _requests = new SubjectRequests(_history, _jobs, _files, new Log(), _audit, new NoUsers(), _time, _state, NullLogger<SubjectRequests>.Instance);
+        _requests = new SubjectRequests(_history, _jobs, _files, new Log(), _audit, new NoUsers(), _time, _state, NullLogger<SubjectRequests>.Instance, _versions);
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -125,6 +127,23 @@ public sealed class SubjectRequestTests : IDisposable
         await Should.ThrowAsync<TimeoutException>(_jobs.Work);
         _history.Erases.ShouldBe(1);
         _audit.Records[^1].Outcome.ShouldBe(AuditOutcome.Failure);
+    }
+
+    [Fact]
+    public void HIS_U_102_An_erase_is_refused_while_the_nodes_have_different_versions()
+    {
+        _requests.WhyNoErase().ShouldBeNull();
+
+        _versions.Mixed = ["a (1.0)", "b (1.1)"];
+
+        var error = _requests.WhyNoErase().ShouldNotBeNull();
+        (error.Code.Value, error.Kind).ShouldBe(("events.erase.mixed_versions", ErrorKind.Conflict));
+        error.Args["nodes"].ShouldBe("a (1.0), b (1.1)");
+    }
+
+    private sealed class Versions : INodeVersions
+    {
+        public IReadOnlyList<string> Mixed { get; set; } = [];
     }
 
     private sealed class LiveState : IStatePrivacy

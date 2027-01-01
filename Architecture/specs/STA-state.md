@@ -272,11 +272,17 @@ personal members and the references to a person (`holderRef`, `credentialRef`): 
   connector of ours sends such a property.
 - **An erase** (`IStatePrivacy`, HIS §12) is an operation on every partition (PIP §8.3). It clears the properties whose value has the reference of the person;
   `upTo` is now, or the source time of the value when that clock runs ahead. Repeating it is harmless. A value that has only a name, and no reference, is not found.
-- **Two versions side by side**: a node of an older version skips the record. Where it runs the partition, nothing is cleared, and an erase fails
-  (`pipeline.operation.not_taken`) and has to be asked again. Where it only follows, it keeps the value until it is upgraded, and could hand it on if it took the
-  partition over before. The limit repairs that by itself at the next look of a newer node. **After an upgrade, repeat an erase that was made during it.**
-- **What still has the name**: the event log for its window and backups, as HIS §12 says for all personal data. Snapshots get the new value with the next
-  one, within `State:SnapshotInterval`.
+- **Complete or not done**: an erase ends well only when every partition confirmed it. When one has no owner at that moment, or does not confirm, the request
+  fails (`pipeline.operation.not_taken`, `.not_confirmed`) although others are cleared already; asked again, it does what is left.
+- **Two versions side by side**: a node of an older version skips the record, so it would keep the name. Therefore an erase is refused before it starts while the
+  nodes have different versions (`events.erase.mixed_versions`, the nodes as in the health item `cluster.versions`, CLU §10). The limit needs no refusal: what an
+  older node kept or handed on is cleared at the next look of a newer one.
+- **No change for anybody who waits for one**: `changedAgo`, the times of the property and its quality stay, no trigger and no alarm rule gets it. An open
+  screen gets the new value through the topic `devices`.
+- **Old snapshots**: the stored state has the name until the next snapshot (`State:SnapshotInterval`, 5 s), longer only while writing it fails; it
+  is one row per device that is replaced, so no older one remains beside it. A recovery from a snapshot of before the clearing reads the record from the log
+  after it and ends cleared. When the log is lost in between, the limit clears again at the first look; an erase has to be repeated, as after a restore.
+- **What still has the name**: the event log for its window and backups, as HIS §12 says for all personal data.
 
 ## 7. API (owned by STA)
 

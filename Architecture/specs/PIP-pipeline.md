@@ -1031,7 +1031,8 @@ What a person asks for is decided by the owner of the partition, whichever node 
 `IPartitionOperations.InvokeAsync(partition, name, id, request)` runs it on the worker of the partition: here, or with a NATS request to the owner on
 `<prefix>.ops.<pp>`. A module registers an `IPartitionOperationHandler` per name. A single node calls its worker, answers when it ran, and knows the same
 id again from its memory; it neither sends nor reads the log for it. Known limit: it forgets them at a restart, so an operation repeated after one runs
-again.
+again. A handler that must not answer "done" for a record that was lost says so (`MustBeKept`, used by the erase of a person, STA §6.7): then a single node too
+waits until the records are in its log, for at most 5 s, and answers `pipeline.operation.not_confirmed` otherwise.
 
 - **Rights are checked where the person is signed in**, and who did it travels with the request. The owner checks the state; a handler may ask for the rights
   again, as the actions on alarms do (ALM §7.3). It takes requests from the nodes of the cluster, over their authenticated NATS connection (§13).

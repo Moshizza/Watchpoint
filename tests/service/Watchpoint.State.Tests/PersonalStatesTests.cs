@@ -5,6 +5,7 @@ using Watchpoint.Kernel.Values;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.State.Contracts;
+using Watchpoint.State.Internal;
 using Watchpoint.State.Tests.Support;
 using Xunit;
 
@@ -145,6 +146,34 @@ public sealed class PersonalStatesTests
 
         State().Value.ShouldBe(TestTypes.Access("Ann Example", "h-2"));
         State().ClearedUpTo.ShouldBe(upTo);
+    }
+
+    [Fact]
+    public async Task STA_U_115_An_erase_that_one_partition_does_not_take_is_not_done_and_can_be_repeated()
+    {
+        var operations = new Operations { NotTaken = 7 };
+        var privacy = new StatePrivacy(operations);
+
+        (await Should.ThrowAsync<PipelineException>(() => privacy.EraseSubjectAsync("h-1", CancellationToken.None))).Error.Code.Value.ShouldBe("pipeline.operation.not_taken");
+        operations.Asked.Count.ShouldBe(Partitioning.PartitionCount, "the others are cleared already");
+
+        operations.NotTaken = null;
+        (await privacy.EraseSubjectAsync("h-1", CancellationToken.None)).ShouldBe(Partitioning.PartitionCount);
+    }
+
+    private sealed class Operations : IPartitionOperations
+    {
+        public int? NotTaken { get; set; }
+
+        public HashSet<int> Asked { get; } = [];
+
+        public Task<PartitionOperationResult> InvokeAsync(int partition, string name, Guid id, ReadOnlyMemory<byte> request, CancellationToken ct)
+        {
+            Asked.Add(partition);
+            return partition == NotTaken
+                ? Task.FromException<PartitionOperationResult>(new PipelineException(PipelineErrors.OperationNotTaken()))
+                : Task.FromResult(new PartitionOperationResult("1"u8.ToArray(), true));
+        }
     }
 
     private static DeviceId DeviceIn(int partition)

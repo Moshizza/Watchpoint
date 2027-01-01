@@ -631,7 +631,8 @@ all are jobs (API §5.6), because each reads all history: compressed rows have n
   already is found no more; the purge does the titles of the same day.
 - **Only what is recorded**: the person stays in the access system; a later event brings the name back. Erase there first.
 - **The live state first**: an erase clears it on every partition (STA §6.7) before it starts with the history; `liveValues` counts the properties. When a
-  partition does not take it, the request fails before the history is touched, and is asked again. The other
+  partition does not take it, the request fails before the history is touched, and is asked again. While the nodes of a cluster have different versions it is
+  refused (`events.erase.mixed_versions`, 409), before the step-up proof is used. The other
   limits are those of the purge above.
 - **Audit**: `privacy.subjectSearched`, `subjectExported`, `subjectErased` with the reference, the rows by table and the outcome, also when nothing is found
   or the request fails; `subjectEraseRequested` before an erase begins. Nothing is handed out without its record. The record keeps the reference (an id,

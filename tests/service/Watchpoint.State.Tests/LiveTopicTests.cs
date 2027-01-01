@@ -268,6 +268,29 @@ public sealed class LiveTopicTests
     }
 
     [Fact]
+    public async Task STA_U_114_A_clearing_reaches_an_open_list_without_moving_the_times_of_the_property()
+    {
+        using var f = Create();
+        f.Types.Add(TestTypes.DoorWithAccess());
+        var door = f.AddDoor("A");
+        f.Access(door, "Ann Example", "h-1");
+        var subscription = await f.SubscribeAsync($$$"""{"ids":["{{{door.Id.Value}}}"]}""");
+        await subscription.StartAsync(Ct);
+        var before = f.Sink.Snapshots[^1].Items.Cast<DeviceStateItem>().Single().Properties[TestTypes.LastAccess.Value];
+        before.ValueJson!.ShouldContain("Ann Example");
+
+        f.Erase(door, "h-1", after: TimeSpan.FromMinutes(5));
+
+        await Eventually.UntilAsync(() => f.Sink.Deltas.Count == 1, ct: Ct);
+        var after = f.Sink.Deltas[0].Item.ShouldBeOfType<DeviceStateDeltaItem>().Changed[TestTypes.LastAccess.Value];
+        after.ValueJson!.ShouldContain("granted");
+        after.ValueJson!.ShouldNotContain("holder");
+        after.Sequence.ShouldBeGreaterThan(before.Sequence, "it names the record the value is from");
+        (after with { ValueJson = before.ValueJson, Sequence = before.Sequence }).ShouldBe(before, "the times and the quality stay");
+        await subscription.DisposeAsync();
+    }
+
+    [Fact]
     public async Task API_U_048_Resync_re_resolves_the_filter_with_the_current_scope()
     {
         using var f = Create();
@@ -609,6 +632,15 @@ public sealed class LiveTopicTests
 
         public void Access(Watchpoint.Registry.Contracts.Device device, string holder) =>
             _state.Apply(_state.Records.Property(device.Id, null, TestTypes.LastAccess, TestTypes.Access(holder)));
+
+        public void Access(Watchpoint.Registry.Contracts.Device device, string holder, string reference) =>
+            _state.Apply(_state.Records.Property(device.Id, null, TestTypes.LastAccess, TestTypes.Access(holder, reference)));
+
+        public void Erase(Watchpoint.Registry.Contracts.Device device, string reference, TimeSpan after)
+        {
+            _state.Time.Advance(after);
+            _state.Append(_state.Personal.OfPerson(Watchpoint.Pipeline.Contracts.Partitioning.Of(device.Id), _state.Time.GetUtcNow(), reference)).ShouldHaveSingleItem();
+        }
 
         public async Task<ILiveSubscription> SubscribeAsync(string filter, long? resumeFrom = null, Scope? scope = null, Scope? personal = null)
         {

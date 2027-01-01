@@ -17,8 +17,16 @@ public static class EventErrors
     /// <summary>The export has too many rows.</summary>
     public const string TooManyRowsCode = "events.export.too_many_rows";
 
+    /// <summary>Not all nodes have the same version, so a person cannot be erased everywhere.</summary>
+    public const string EraseMixedVersionsCode = "events.erase.mixed_versions";
+
     /// <summary>The requested resume point is older than the log retention.</summary>
     public const string ResumeExpiredCode = "events.live.resume_expired";
+
+    /// <summary>Creates <c>events.erase.mixed_versions</c>.</summary>
+    /// <param name="nodes">The nodes with their versions.</param>
+    /// <returns>The error.</returns>
+    public static Error EraseMixedVersions(IEnumerable<string> nodes) => Error.Create(ErrorKind.Conflict, EraseMixedVersionsCode, ("nodes", string.Join(", ", nodes)));
 
     /// <summary>Creates <c>events.live.resume_expired</c>.</summary>
     /// <param name="firstAvailable">The first sequence still in the log.</param>

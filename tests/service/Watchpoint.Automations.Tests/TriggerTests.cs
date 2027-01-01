@@ -82,6 +82,16 @@ public sealed class TriggerTests : IDisposable
     }
 
     [Fact]
+    public async Task AUT_U_234_The_clearing_of_personal_data_is_no_change_of_a_property()
+    {
+        await _h.PublishAsync(Property("device.doorPosition.position == 'open'"));
+        var open = WpValue.Enum("open");
+
+        Requests(Record(RecordKinds.PropertyCleared, _h.DoorA1, new PropertyClearedBody("doorPosition.position", _h.Time.GetUtcNow(), open))).ShouldBeEmpty();
+        Requests(Property(_h.DoorA1, "doorPosition.position", open, WpValue.Enum("closed"))).ShouldHaveSingleItem();
+    }
+
+    [Fact]
     public async Task AUT_U_028_A_change_of_an_alarm_starts_by_rule_priority_and_device()
     {
         var rule = Guid.NewGuid();
