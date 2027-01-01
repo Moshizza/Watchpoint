@@ -176,7 +176,7 @@ test('E-016 event journal', async () => {
     .toBe(deniedTotal);
 
   // Step 2: history mode, last 10 minutes, kind accessEvents.denied → only denied events, paging through > 200.
-  await journalView.getByTestId('event-mode-history').click();
+  await journalView.getByRole('radio', { name: 'History' }).click();
   const range = journalView.getByTestId('event-range');
   const now = new Date();
   await range

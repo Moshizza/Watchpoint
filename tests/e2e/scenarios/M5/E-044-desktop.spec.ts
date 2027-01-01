@@ -102,7 +102,7 @@ async function job(
 async function journalRows(page: Page) {
   await page.getByRole('group', { name: 'Journals' }).getByRole('button', { name: 'Events' }).click();
   const journal = page.getByTestId('event-journal');
-  await journal.getByTestId('event-mode-history').click();
+  await journal.getByRole('radio', { name: 'History' }).click();
   await journal.getByTestId('event-filter-kind').fill('accessEvents.granted');
   await journal.getByTestId('event-apply').click();
   const rows = journal.getByTestId('event-row');

@@ -134,7 +134,7 @@ describe('command journal', () => {
       <CommandJournal canViewAll={false} deviceName={(id) => (id === 'dev-1' ? 'Door 1' : undefined)} />,
     );
     expect(view.live.subscriptions.get('commands')?.filter).toEqual({ mine: true });
-    expect(screen.queryByTestId('journal-view-all')).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'All commands' })).toBeNull();
     act(() =>
       view.live.emitSnapshot(
         'commands',
@@ -225,7 +225,7 @@ describe('command journal', () => {
   it('UIO-U-085 command journal all commands with permission', async () => {
     const view = await renderOperation(<CommandJournal canViewAll />);
     act(() => view.live.emitSnapshot('commands', [commandItem({ id: 'own' })], 1));
-    fireEvent.click(screen.getByTestId('journal-view-all'));
+    fireEvent.click(screen.getByRole('radio', { name: 'All commands' }));
     await waitFor(() => expect(view.live.subscriptions.get('commands')?.filter).toEqual({ all: true }));
     act(() =>
       view.live.emitSnapshot(
@@ -253,13 +253,13 @@ describe('command journal', () => {
     server.on('GET /api/v1/me/permissions', () => json({ permissions: ['operate.events.view'] }));
     await renderOperation(<Gated />, { server });
     await waitFor(() => expect(screen.getByTestId('journal-filter-text')).toBeTruthy());
-    expect(screen.queryByTestId('journal-view-all')).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'All commands' })).toBeNull();
 
     const allowed = fakeServer();
     allowed.on('GET /api/v1/me/permissions', () => json({ permissions: [operationPermissions.commandsViewAll] }));
     cleanup();
     await renderOperation(<Gated />, { server: allowed });
-    await waitFor(() => expect(screen.getByTestId('journal-view-all')).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'All commands' })).toBeTruthy());
   });
 });
 

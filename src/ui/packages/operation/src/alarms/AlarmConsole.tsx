@@ -358,7 +358,10 @@ export function AlarmConsole({ siteOf, actions }: AlarmConsoleProps) {
       case 'A':
         if (!event.ctrlKey && !event.metaKey && !event.altKey) {
           event.preventDefault();
-          ackNext();
+          // A key that is held down is one decision, not one for each alarm.
+          if (!event.repeat) {
+            ackNext();
+          }
         }
         break;
       default:

@@ -1,5 +1,5 @@
 import { useApiClient, useApiQuery } from '@watchpoint/api-client/react';
-import { ProblemToast } from '@watchpoint/ui';
+import { Button, ProblemToast } from '@watchpoint/ui';
 import { useEffect, useRef, useState } from 'react';
 import { useAlarmText } from './text.ts';
 
@@ -45,8 +45,6 @@ interface StoredFile {
   name: string;
   contentType: string;
 }
-
-const small = 'rounded border border-wp-border px-1 text-xs';
 
 /** One file of a comment or an answer: a picture is shown in place, every file can be saved. */
 export function AttachedFile({ id }: { id: string }) {
@@ -99,28 +97,26 @@ export function AttachedFile({ id }: { id: string }) {
       <span className="flex flex-wrap items-center gap-1 text-sm">
         <bdi data-testid="timeline-file-name">{name}</bdi>
         {contentType.startsWith('image/') ? (
-          <button
-            type="button"
+          <Button
+            size="sm"
             data-testid="timeline-file-show"
             aria-expanded={picture !== undefined}
             aria-label={t(picture === undefined ? 'alarms.files.showName' : 'alarms.files.hideName', { name })}
-            className={small}
             disabled={busy}
             onClick={() => (picture === undefined ? void fetched(setPicture) : setPicture(undefined))}
           >
             {t(picture === undefined ? 'alarms.files.show' : 'alarms.files.hide')}
-          </button>
+          </Button>
         ) : null}
-        <button
-          type="button"
+        <Button
+          size="sm"
           data-testid="timeline-file-save"
           aria-label={t('alarms.files.saveName', { name })}
-          className={small}
           disabled={busy}
           onClick={() => void fetched(save)}
         >
           {t('alarms.files.save')}
-        </button>
+        </Button>
       </span>
       {picture === undefined ? null : (
         <img src={picture} alt={name} data-testid="timeline-file-picture" className="max-h-96 max-w-full self-start" />

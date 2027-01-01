@@ -5,6 +5,7 @@ import { type FormEvent, useState } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   Button,
+  CopyText,
   Dialog,
   DurationInput,
   EntityPicker,
@@ -193,5 +194,30 @@ describe('shared parts', () => {
     rerender(form(false));
     await user.click(button);
     expect(sent).toHaveBeenCalledTimes(2);
+  });
+
+  it('UIC-U-096 a text is copied with its button; where the browser does not allow it, it is selected and that is said', async () => {
+    const user = userEvent.setup();
+    const secret = 'AB-12';
+    const other = 'CD-34';
+    const clipboard = (value: unknown) => Object.defineProperty(navigator, 'clipboard', { value, configurable: true });
+    const writeText = vi.fn(() => Promise.resolve());
+    clipboard({ writeText });
+    const { rerender } = render(<CopyText text={secret} />);
+    await user.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(writeText).toHaveBeenCalledWith(secret);
+    expect(await screen.findByRole('button', { name: 'Copied' })).toBeTruthy();
+
+    // A page without HTTPS has no clipboard; another browser has one and refuses.
+    for (const broken of [undefined, { writeText: () => Promise.reject(new Error('no')) }]) {
+      clipboard(broken);
+      // Another text is not copied yet.
+      rerender(<CopyText key={String(broken)} text={other} />);
+      window.getSelection()?.removeAllRanges();
+      await user.click(screen.getByRole('button', { name: 'Copy' }));
+      await screen.findByText(/The text is selected/);
+      expect(window.getSelection()?.toString()).toBe(other);
+      expect(screen.queryByRole('button', { name: 'Copied' })).toBeNull();
+    }
   });
 });

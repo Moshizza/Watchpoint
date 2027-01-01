@@ -1,5 +1,16 @@
 import type { Schemas } from '@watchpoint/api-client';
-import { ConfirmDialog } from '@watchpoint/ui';
+import {
+  Button,
+  ConfirmDialog,
+  Field,
+  FileInput,
+  IconButton,
+  Message,
+  Segmented,
+  Select,
+  TextArea,
+  TextInput,
+} from '@watchpoint/ui';
 import { X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useWholeList } from '../shared/queries.ts';
@@ -51,49 +62,29 @@ export function TransferDialog(props: {
         })
       }
     >
-      <div className="flex flex-col gap-2 text-sm" data-testid="transfer-dialog">
-        <div role="radiogroup" aria-label={t('alarms.transfer.to')} className="flex gap-3">
-          {(['user', 'group'] as const).map((k) => (
-            <label key={k} className="flex items-center gap-1">
-              <input
-                type="radio"
-                name="transfer-kind"
-                data-testid={`transfer-kind-${k}`}
-                checked={kind === k}
-                onChange={() => {
-                  setKind(k);
-                  setTarget('');
-                }}
-              />
-              {t(`alarms.transfer.${k}`)}
-            </label>
-          ))}
-        </div>
-        <label className="flex flex-col">
-          {t(`alarms.transfer.${kind}`)}
-          <select
-            data-testid="transfer-target"
-            className="rounded border border-wp-border px-1"
-            value={target}
-            onChange={(e) => setTarget(e.target.value)}
-          >
+      <div className="flex flex-col gap-4 text-sm" data-testid="transfer-dialog">
+        <Segmented
+          label={t('alarms.transfer.to')}
+          value={kind}
+          options={(['user', 'group'] as const).map((k) => ({ value: k, label: t(`alarms.transfer.${k}`) }))}
+          onChange={(k) => {
+            setKind(k);
+            setTarget('');
+          }}
+        />
+        <Field label={t(`alarms.transfer.${kind}`)}>
+          <Select data-testid="transfer-target" value={target} onChange={(e) => setTarget(e.target.value)}>
             <option value="">{t('alarms.transfer.pick')}</option>
             {options.map((item) => (
               <option key={item.id} value={item.id}>
                 {nameOf(item)}
               </option>
             ))}
-          </select>
-        </label>
-        <label className="flex flex-col">
-          {t('alarms.transfer.message')}
-          <input
-            data-testid="transfer-message"
-            className="rounded border border-wp-border px-1"
-            value={message}
-            onChange={(e) => setMessage(e.target.value)}
-          />
-        </label>
+          </Select>
+        </Field>
+        <Field label={t('alarms.transfer.message')}>
+          <TextInput data-testid="transfer-message" value={message} onChange={(e) => setMessage(e.target.value)} />
+        </Field>
       </div>
     </ConfirmDialog>
   );
@@ -141,33 +132,19 @@ export function ShelveDialog(props: {
       confirmDisabled={reason.trim() === '' || minutes === 0}
       onConfirm={() => props.onShelve(minutes * 60, reason.trim())}
     >
-      <div className="flex flex-col gap-2 text-sm" data-testid="shelve-dialog">
-        <label className="flex flex-col">
-          {t('alarms.shelve.duration')}
-          <select
-            data-testid="shelve-duration"
-            className="rounded border border-wp-border px-1"
-            value={minutes}
-            onChange={(e) => setMinutes(Number(e.target.value))}
-          >
+      <div className="flex flex-col gap-4 text-sm" data-testid="shelve-dialog">
+        <Field label={t('alarms.shelve.duration')}>
+          <Select data-testid="shelve-duration" value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>
             {choices.map((m) => (
               <option key={m} value={m}>
                 {m % 60 !== 0 ? t('alarms.shelve.minutes', { count: m }) : t('alarms.shelve.hours', { count: m / 60 })}
               </option>
             ))}
-          </select>
-        </label>
-        <label className="flex flex-col">
-          {t('alarms.shelve.reason')}
-          <input
-            data-testid="shelve-reason"
-            required
-            aria-required="true"
-            className="rounded border border-wp-border px-1"
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-          />
-        </label>
+          </Select>
+        </Field>
+        <Field label={t('alarms.shelve.reason')} required>
+          <TextInput data-testid="shelve-reason" required value={reason} onChange={(e) => setReason(e.target.value)} />
+        </Field>
       </div>
     </ConfirmDialog>
   );
@@ -200,17 +177,20 @@ export function CloseDialog(props: {
       confirmDisabled={blocked || (props.reportRequired && report.trim() === '')}
       onConfirm={() => props.onClose(report.trim() === '' ? undefined : report.trim())}
     >
-      <label className="flex flex-col text-sm" data-testid="close-dialog">
-        {props.reportRequired ? t('alarms.close.reportRequired') : t('alarms.close.report')}
-        <textarea
-          data-testid="close-report"
-          aria-required={props.reportRequired}
-          className="min-h-20 rounded border border-wp-border px-1"
-          value={report}
-          disabled={blocked}
-          onChange={(e) => setReport(e.target.value)}
-        />
-      </label>
+      <div data-testid="close-dialog">
+        <Field
+          label={props.reportRequired ? t('alarms.close.reportRequired') : t('alarms.close.report')}
+          required={props.reportRequired}
+        >
+          <TextArea
+            data-testid="close-report"
+            rows={4}
+            value={report}
+            disabled={blocked}
+            onChange={(e) => setReport(e.target.value)}
+          />
+        </Field>
+      </div>
     </ConfirmDialog>
   );
 }
@@ -265,7 +245,7 @@ export function CommentBox(props: {
 
   return (
     <form
-      className="flex flex-col gap-1 text-sm"
+      className="flex flex-col gap-2 text-sm"
       aria-label={t('alarms.comment.label')}
       onSubmit={(e) => {
         e.preventDefault();
@@ -274,19 +254,17 @@ export function CommentBox(props: {
         }
       }}
     >
-      <label className="flex flex-col">
-        {t('alarms.comment.label')}
-        <textarea
+      <Field label={t('alarms.comment.label')}>
+        <TextArea
           data-testid="comment-text"
           aria-invalid={tooLong}
           disabled={!props.allowed}
           readOnly={busy}
           aria-describedby={props.allowed ? 'alarm-comment-length' : 'alarm-comment-refused'}
-          className="min-h-16 rounded border border-wp-border px-1"
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
-      </label>
+      </Field>
       {props.allowed ? null : (
         <span id="alarm-comment-refused" data-testid="comment-refused" className="text-wp-text-muted">
           {t('alarms.refused.comment')}
@@ -297,16 +275,16 @@ export function CommentBox(props: {
           {files.map((file, index) => (
             <li key={`${index}-${file.name}`} className="flex items-center gap-1">
               <bdi>{file.name}</bdi>
-              <button
-                type="button"
-                aria-label={t('alarms.files.removeName', { name: file.name })}
+              <IconButton
+                label={t('alarms.files.removeName', { name: file.name })}
+                variant="quiet"
+                size="sm"
                 data-testid="comment-file-remove"
-                className="rounded p-0.5 hover:bg-wp-surface-raised"
                 disabled={busy}
                 onClick={() => setFiles(files.filter((f) => f !== file))}
               >
-                <X className="h-3 w-3" aria-hidden="true" />
-              </button>
+                <X aria-hidden="true" />
+              </IconButton>
             </li>
           ))}
         </ul>
@@ -317,27 +295,26 @@ export function CommentBox(props: {
         </span>
       ) : null}
       {refused === undefined ? null : (
-        <span role="alert" data-testid="comment-files-refused" className="text-xs text-wp-state-alarm">
+        <Message tone="error" testId="comment-files-refused">
           {refused}
-        </span>
+        </Message>
       )}
       <span role="status" data-testid="comment-sending" className="text-xs text-wp-text-muted">
         {sending === undefined || sending === 0 ? '' : t('alarms.files.sending', { n: sending, count: files.length })}
       </span>
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span
           id="alarm-comment-length"
           data-testid="comment-length"
-          className={`text-xs ${tooLong ? 'text-wp-state-alarm' : 'text-wp-text-muted'}`}
+          className={`text-xs ${tooLong ? 'font-semibold' : 'text-wp-text-muted'}`}
         >
           {tooLong
             ? t('alarms.comment.tooLong', { max: maxComment })
             : t('alarms.comment.length', { count: text.length, max: maxComment })}
         </span>
-        <span className="flex gap-1">
-          <input
+        <span className="flex gap-2">
+          <FileInput
             ref={picker}
-            type="file"
             multiple
             hidden
             accept={fileTypes.join(',')}
@@ -349,23 +326,20 @@ export function CommentBox(props: {
               e.target.value = '';
             }}
           />
-          <button
-            type="button"
+          <Button
             data-testid="comment-attach"
             disabled={!props.allowed || busy || files.length >= maxFiles}
-            className="rounded border border-wp-border px-2 disabled:cursor-not-allowed disabled:opacity-50"
             onClick={() => picker.current?.click()}
           >
             {t('alarms.files.attach')}
-          </button>
-          <button
+          </Button>
+          <Button
             type="submit"
             data-testid="comment-send"
             disabled={!props.allowed || text.trim() === '' || tooLong || busy}
-            className="rounded border border-wp-border px-2 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {t('alarms.comment.send')}
-          </button>
+          </Button>
         </span>
       </div>
     </form>

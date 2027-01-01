@@ -1,4 +1,4 @@
-import { PriorityBars } from '@watchpoint/ui';
+import { Button, IconButton, Message, PriorityBars, Table } from '@watchpoint/ui';
 import { ExternalLink } from 'lucide-react';
 import { useErrorText } from '../shared/errors.ts';
 import { StaleNote } from '../shared/StaleNote.tsx';
@@ -35,11 +35,7 @@ export function DeviceAlarmHistory({ deviceId, justClosed }: { deviceId: string;
           {t('alarms.history.limited', { date: time(limitedFrom, siteZone) })}
         </p>
       )}
-      {history.error === null ? null : (
-        <p role="alert" className="text-sm text-wp-state-alarm">
-          {errorText(history.error).title}
-        </p>
-      )}
+      {history.error === null ? null : <Message tone="error">{errorText(history.error).title}</Message>}
       {history.isPending ? (
         <p role="status" className="text-sm text-wp-text-muted">
           {t('alarms.loading')}
@@ -48,15 +44,15 @@ export function DeviceAlarmHistory({ deviceId, justClosed }: { deviceId: string;
       {alarms === undefined ? null : alarms.length === 0 ? (
         <p className="text-sm text-wp-text-muted">{t('alarms.history.empty')}</p>
       ) : (
-        <table className="w-full text-sm">
+        <Table dense>
           <thead>
-            <tr className="text-xs text-wp-text-muted">
-              <th className="text-start font-medium">{t('alarms.columns.priority')}</th>
-              <th className="text-start font-medium">{t('alarms.columns.time')}</th>
-              <th className="text-start font-medium">{t('alarms.columns.title')}</th>
-              <th className="text-start font-medium">{t('alarms.history.closed')}</th>
-              <th className="text-end font-medium">{t('alarms.columns.count')}</th>
-              <th className="text-end font-medium">{t('alarms.columns.actions')}</th>
+            <tr>
+              <th>{t('alarms.columns.priority')}</th>
+              <th>{t('alarms.columns.time')}</th>
+              <th>{t('alarms.columns.title')}</th>
+              <th>{t('alarms.history.closed')}</th>
+              <th className="text-end">{t('alarms.columns.count')}</th>
+              <th className="text-end">{t('alarms.columns.actions')}</th>
             </tr>
           </thead>
           <tbody>
@@ -65,7 +61,6 @@ export function DeviceAlarmHistory({ deviceId, justClosed }: { deviceId: string;
                 key={alarm.id}
                 data-testid="past-alarm-row"
                 data-alarm={alarm.id}
-                className="border-b border-wp-border"
                 onDoubleClick={() => open(alarm.id, alarm.raisedAt)}
               >
                 <td>
@@ -79,32 +74,30 @@ export function DeviceAlarmHistory({ deviceId, justClosed }: { deviceId: string;
                 <td>{time(alarm.closedAt, siteZone)}</td>
                 <td className="text-end">{alarm.count > 1 ? t('alarms.count', { count: alarm.count }) : ''}</td>
                 <td className="text-end">
-                  <button
-                    type="button"
-                    aria-label={t('alarms.actions.open')}
-                    title={t('alarms.actions.open')}
+                  <IconButton
+                    label={t('alarms.actions.open')}
+                    variant="quiet"
+                    size="sm"
                     data-testid="past-alarm-open"
-                    className="rounded p-1 hover:bg-wp-surface-raised"
                     onClick={() => open(alarm.id, alarm.raisedAt)}
                   >
-                    <ExternalLink className="h-4 w-4 rtl:-scale-x-100" aria-hidden="true" />
-                  </button>
+                    <ExternalLink className="rtl:-scale-x-100" aria-hidden="true" />
+                  </IconButton>
                 </td>
               </tr>
             ))}
           </tbody>
-        </table>
+        </Table>
       )}
       {history.hasNextPage ? (
-        <button
-          type="button"
+        <Button
           data-testid="past-alarms-more"
           disabled={history.isFetchingNextPage}
           onClick={() => void history.fetchNextPage()}
-          className="self-center rounded border border-wp-border px-3 py-1 text-sm"
+          className="self-center"
         >
           {t('alarms.history.loadMore')}
-        </button>
+        </Button>
       ) : null}
     </section>
   );

@@ -1,5 +1,5 @@
 import { useCulture } from '@watchpoint/i18n';
-import { cn } from '@watchpoint/ui';
+import { Button, cn } from '@watchpoint/ui';
 import type { CommandItem, CommandState } from './model.ts';
 import { useOperationText } from './text.ts';
 
@@ -17,6 +17,14 @@ const labels: Record<CommandState, { key: string; mark: string; tone: 'busy' | '
   unverified: { key: 'commands.status.unverified', mark: '⚠', tone: 'warn' },
   expired: { key: 'commands.status.expired', mark: '✗', tone: 'bad' },
   cancelled: { key: 'commands.status.cancelled', mark: '', tone: 'warn' },
+};
+
+/** What did not work is a fault, not an alarm. */
+const tones = {
+  busy: '',
+  ok: 'bg-wp-state-normal-bg text-wp-state-normal-fg',
+  bad: 'bg-wp-state-fault-bg text-wp-state-fault-fg',
+  warn: 'bg-wp-state-warning-bg text-wp-state-warning-fg',
 };
 
 export interface CommandStatusProps {
@@ -42,15 +50,9 @@ export function CommandStatus({ item, state: knownState, onCancel, className }: 
     <span
       data-testid="command-status"
       data-state={state}
-      className={cn(
-        'inline-flex flex-wrap items-center gap-2 text-xs',
-        label.tone === 'ok' && 'text-wp-state-normal',
-        label.tone === 'bad' && 'text-wp-state-alarm',
-        label.tone === 'warn' && 'text-wp-state-warning',
-        className,
-      )}
+      className={cn('inline-flex flex-wrap items-center gap-2 text-xs', className)}
     >
-      <span role="status">
+      <span role="status" className={cn(label.tone !== 'busy' && 'rounded-chip px-2 py-0.5', tones[label.tone])}>
         {text}
         {label.mark === '' ? null : <span aria-hidden="true"> {label.mark}</span>}
       </span>
@@ -60,14 +62,9 @@ export function CommandStatus({ item, state: knownState, onCancel, className }: 
         </span>
       ) : null}
       {state === 'awaitingApproval' && onCancel !== undefined ? (
-        <button
-          type="button"
-          data-testid="command-cancel"
-          onClick={onCancel}
-          className="underline cursor-pointer text-wp-text"
-        >
+        <Button size="sm" data-testid="command-cancel" onClick={onCancel}>
           {t('commands.approval.cancel')}
-        </button>
+        </Button>
       ) : null}
     </span>
   );

@@ -299,6 +299,7 @@ drawn at 108 %, which fits its height.
 | `EntityPicker` | Searchable picker for devices/servers/locations/users with filters from `entityRef` |
 | `DurationInput`, `DateTimeInput` (time-zone aware), `LocalizedNameInput` (default + translations) |
 | `ErrorView`, `ProblemToast` | Render `ApiError` with `translateError`; trace id copy button |
+| `CopyText` | A text with a button that copies it; where the browser has no clipboard (a page without HTTPS) or refuses, it selects the text and says so. `copyText` where the text is not shown |
 | `ConnectionBanner` | Live status: red banner when disconnected with "last update at …" |
 | `ConfirmDialog` | Used by commands (M2) and destructive actions; these have a warning sign, not a red button |
 | `Toaster` | `sonner` |

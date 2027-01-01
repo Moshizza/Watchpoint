@@ -1,5 +1,6 @@
 import type { ApiError } from '@watchpoint/api-client';
-import { cn } from '@watchpoint/ui';
+import { Button, cn, Message } from '@watchpoint/ui';
+import { ShieldAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useCommandPrompt } from './CommandPrompt.tsx';
 import { CommandStatus } from './CommandStatus.tsx';
@@ -71,8 +72,8 @@ export function CommandButton({ deviceId, deviceName, available, className, pres
 
   return (
     <div className={cn('flex flex-col gap-1', className)} data-testid={`command-${available.command}`}>
-      <button
-        type="button"
+      <Button
+        className="self-start"
         data-testid="command-button"
         data-risk={available.effectiveRisk}
         disabled={send.isPending || (tracking && !ended)}
@@ -80,15 +81,11 @@ export function CommandButton({ deviceId, deviceName, available, className, pres
           setError(null);
           prompt.start();
         }}
-        className={cn(
-          'px-3 py-1.5 rounded text-sm font-medium border border-wp-border bg-wp-surface hover:bg-wp-surface-raised',
-          'cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed',
-          available.effectiveRisk === 'critical' && 'border-wp-state-alarm',
-          available.effectiveRisk === 'sensitive' && 'border-wp-state-warning',
-        )}
+        // The colours of states say what is, not what a button does: what is critical has a sign.
+        icon={available.effectiveRisk === 'critical' ? <ShieldAlert aria-hidden="true" /> : undefined}
       >
         {commandName(available.command)}
-      </button>
+      </Button>
       {prompt.element}
       {send.isPending ? <CommandStatus item={undefined} /> : null}
       {tracking ? (
@@ -102,9 +99,9 @@ export function CommandButton({ deviceId, deviceName, available, className, pres
         />
       ) : null}
       {error !== null ? (
-        <span role="alert" data-testid="command-error" className="text-xs text-wp-state-alarm">
+        <Message tone="error" testId="command-error">
           {errorText(error)}
-        </span>
+        </Message>
       ) : null}
     </div>
   );
