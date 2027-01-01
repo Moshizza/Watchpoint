@@ -90,7 +90,7 @@ internal static class TestTypes
             Properties = new Dictionary<PropertyPath, PropertyDefinition>(door.Properties)
             {
                 [LastAccess] = new(LastAccess, "object", [], null, null, null, null, null,
-                    Members(""" "result":{"type":"string"},"holderName":{"type":"string"} """), false, new HistoryPolicy("all"), null, null, null),
+                    Members(""" "result":{"type":"string"},"holderName":{"type":"string"},"holderRef":{"type":"string"} """), false, new HistoryPolicy("all"), null, null, null),
             },
             Events = new Dictionary<EventPath, EventDefinition>(door.Events) { [granted] = new(granted, Severity.Normal, Members(""" "holderName":{"type":"string"} """), ["holderName"]) },
         };
@@ -98,6 +98,13 @@ internal static class TestTypes
 
     /// <summary>An access of a person.</summary>
     public static WpValue Access(string holder) => WpValue.Object(JsonSerializer.SerializeToElement(new { result = "granted", holderName = holder }));
+
+    /// <summary>An access of a person, with the reference of the access system.</summary>
+    public static WpValue Access(string holder, string reference) =>
+        WpValue.Object(JsonSerializer.SerializeToElement(new { result = "granted", holderName = holder, holderRef = reference }));
+
+    /// <summary>What is left of an access when its personal data is cleared.</summary>
+    public static WpValue ClearedAccess { get; } = WpValue.Object(JsonSerializer.SerializeToElement(new { result = "granted" }));
 
     /// <summary>A minimal server type, with no properties and no state overrides.</summary>
     public static DeviceTypeDefinition Server() =>

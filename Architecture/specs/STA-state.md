@@ -252,6 +252,30 @@ public sealed record StateChange(Guid EntityId, long Sequence, IReadOnlyList<Pro
   validate `Where`'s value against the property's declared type, only that the path is known;
   a future task may tighten this when the API layer needs it).
 
+### 6.7 Personal data leaves the state (#986)
+
+No property keeps a personal member (MOD §4.6) longer than the limit of the site (HIS §8, §12), nor after the person was erased. Clearing takes out the
+personal members and the references to a person (`holderRef`, `credentialRef`): the history puts a pseudonym there, the state has no use for one.
+
+- **The record** `property.cleared` `{ path, upTo, value }` (PIP §5.3) is written by the owner of the partition. It has the value as it is from now on, so
+  every node gets the same, whatever its catalogue knows, and it names nobody. It is no `property` record: nothing happened at the device, so triggers,
+  alarm rules and the history do not see a change. Quality and times of the property stay. The change feed tells open screens.
+- **`ClearedUpTo`** of the property stays with it, also behind newer values, in snapshots and at a change of the owner. It is a time and no personal data, and
+  no API shows it. The change detection gets it at recovery (PIP §7.2): a value with a source time not later, or without one, comes in without its person.
+- **The limit**: the owner looks through a partition at its first tick, then every hour, and at once when the limit changed. What counts is the source time; of a
+  value without one, the time of receipt. `upTo` is the time of the look minus the limit. Until this node has read the limit (`IPersonalDataLimit`, from
+  HIS) nothing is cleared. So a name lives at most an hour longer than the limit.
+- **A device without source times**: its values keep the person until something of the property is cleared for the first time; after that they come in without
+  it, because nobody can tell a repeated old report from a new one. The events of the device show the name to those with the right. No
+  connector of ours sends such a property.
+- **An erase** (`IStatePrivacy`, HIS §12) is an operation on every partition (PIP §8.3). It clears the properties whose value has the reference of the person;
+  `upTo` is now, or the source time of the value when that clock runs ahead. Repeating it is harmless. A value that has only a name, and no reference, is not found.
+- **Two versions side by side**: a node of an older version skips the record. Where it runs the partition, nothing is cleared, and an erase fails
+  (`pipeline.operation.not_taken`) and has to be asked again. Where it only follows, it keeps the value until it is upgraded, and could hand it on if it took the
+  partition over before. The limit repairs that by itself at the next look of a newer node. **After an upgrade, repeat an erase that was made during it.**
+- **What still has the name**: the event log for its window and backups, as HIS §12 says for all personal data. Snapshots get the new value with the next
+  one, within `State:SnapshotInterval`.
+
 ## 7. API (owned by STA)
 
 | Method and path | Permission (M3) | Description |
@@ -478,8 +502,8 @@ Health check `ready` (`state-recovery`): recovery completed (every partition rep
 Readers filter with RGT visible sets before returning data (API layer). Event payloads are not
 kept in state (only `LastEvents` metadata), but a **property** can hold personal data, such as the holder in `accessEvents.lastAccess`: the state and its
 snapshots have it whole. It leaves the node masked, by the right `operate.personalData.view` for the device (MOD §4.6): over REST and in the topic
-`devices`, which asks for the covered devices when it resolves its set and again when rights change. A value stays in the state until the next one
-replaces it; that it is cleared after the limit for personal data, and when a person is erased, comes with #986.
+`devices`, which asks for the covered devices when it resolves its set and again when rights change. After the
+limit for personal data, and when a person is erased, it is cleared (§6.7).
 
 ## 13. Tests
 

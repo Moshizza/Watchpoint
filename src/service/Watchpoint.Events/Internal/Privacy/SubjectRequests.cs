@@ -8,6 +8,7 @@ using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.State.Contracts;
 
 namespace Watchpoint.Events.Internal.Privacy;
 
@@ -16,7 +17,7 @@ namespace Watchpoint.Events.Internal.Privacy;
 /// handed out before its audit record is written.
 /// </summary>
 internal sealed class SubjectRequests(
-    IHistoryPrivacy history, IJobRegistry jobs, ExportFiles files, IEventLogStatistics log, IAuditSink audit, IUserNames users, TimeProvider time,
+    IHistoryPrivacy history, IJobRegistry jobs, ExportFiles files, IEventLogStatistics log, IAuditSink audit, IUserNames users, TimeProvider time, IStatePrivacy state,
     ILogger<SubjectRequests> logger)
 {
     public const string SearchKind = "privacy.search";
@@ -92,6 +93,9 @@ internal sealed class SubjectRequests(
         return jobs.Start(EraseKind, user, (progress, stop) => AuditedAsync("privacy.subjectErased", user, person, reason, async trace =>
         {
             var window = await EventLogWindowAsync(stop).ConfigureAwait(false);
+
+            // First what everybody sees now: from here on an old report does not bring the person back.
+            var live = await state.EraseSubjectAsync(person, stop).ConfigureAwait(false);
             var erased = await history.EraseSubjectAsync(
                 person,
                 (done, percent) =>
@@ -102,7 +106,7 @@ internal sealed class SubjectRequests(
                 stop).ConfigureAwait(false);
             trace.Rows = erased.Rows;
             var now = time.GetUtcNow();
-            return Json(new { personRef = person, erased.Days, erased.Rows, eventLogUntil = now + window, backupsUntil = now + _backups });
+            return Json(new { personRef = person, erased.Days, erased.Rows, liveValues = live, eventLogUntil = now + window, backupsUntil = now + _backups });
         }));
     }
 

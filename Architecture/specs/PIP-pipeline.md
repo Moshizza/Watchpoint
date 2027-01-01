@@ -241,6 +241,7 @@ public sealed record LogRecord(long Sequence, LogEnvelope Envelope)
 | Kind | Body | Produced by |
 |---|---|---|
 | `property` | `{ "path": "doorPosition.position", "value": WpValue, "quality": "good", "prev": WpValue? }` | PIP ingest |
+| `property.cleared` | `{ "path": "accessEvents.lastAccess", "upTo": time, "value": WpValue }`: the personal data of the property was cleared, no change of the value (STA §6.7) | STA |
 | `event` | `{ "path": "doorPosition.forced", "payload": { field: WpValue }, "severity": "alarm" }`; `"replayed": true` only for an event a remote host replayed from its buffer later than `Hosts:ReplayAlarmCutoff` (IHO §10; ALM raises no event-type alarm for it) | PIP ingest |
 | `health` | `{ "connectivity": "online", "faults": ["batteryLow"], "reason": "…"? }` (full health state) | PIP ingest |
 | `registry.changed` (WP_CFG) | `{ "revision": 42, "context": {…}, "changes": [{ "entity": "device", "id": "…", "kind": "updated" }] }` | REG |
@@ -702,6 +703,9 @@ Notes (T1.10):
   subscribers receive `OnTouched(target, path, receivedTime)` (STA updates `lastSeen`,
   clears `stale`).
 - Health observation equal to current health → `Unchanged` (touch).
+- **Personal data that is past** (#986, STA §6.7): a value whose source time is not later than what was cleared of the property, one without a source time
+  after something was cleared, and one older than the limit of the site come in without their personal members. If only those differ from the last value,
+  it is `Unchanged`, also when the last value still has them: an old report is no news, and the state clears itself.
 - Events are never deduplicated by value (each is a fact), but by `Observation.Id`
   (JetStream duplicate window) in case of resend.
 - A copy the log already has (same `Observation.Id`, e.g. a remote host's resend, IHO §10) comes back with its old

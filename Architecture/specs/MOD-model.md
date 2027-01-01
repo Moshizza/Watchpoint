@@ -215,7 +215,7 @@ goes over all properties of all standard types.
 |---|---|
 | State over REST (`/devices/…/state`), live topic `devices` | Masked for each reader and device. A condition on a property (`where=`) finds only devices where the reader may see its value. A device whose type has nothing personal costs one lookup per value |
 | Live topics `aggregates`, `synoptics`, `health` | Numbers and states only; a plan gets its values through `devices` |
-| State on the other node, `WP_LOG`, snapshots (STA §8) | Whole: nodes only, no reader. **Until #986** a value stays there until the next one replaces it, also past the limit for personal data |
+| State on the other node, `WP_LOG`, snapshots (STA §8) | Whole: nodes only, no reader. Past the limit for personal data, and when a person is erased, the state clears the personal members (STA §6.7); the log keeps its records for its window (HIS §12) |
 | Events: list, one event, live, export, search, filter by person, numbers | Masked for each event by the right for its device; a person is found and counted only there (EVT §7.1) |
 | History of properties | Stored without (HIS §12): the history, its series, the archive and the search of a person have nothing to mask. A series of numbers refuses only a number that is itself named like a personal field |
 | Reports | Events through the reader of the journal, with the rights of the person the report runs for; properties from the history. A report with personal data goes only to people (RPT §8.3) |

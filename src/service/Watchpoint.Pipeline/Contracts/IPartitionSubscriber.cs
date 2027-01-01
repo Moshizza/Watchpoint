@@ -164,7 +164,8 @@ public interface ILastValueSink
     /// <param name="path">The property.</param>
     /// <param name="value">The value.</param>
     /// <param name="quality">The quality.</param>
-    void SetProperty(Guid target, PropertyPath path, WpValue value, Quality quality);
+    /// <param name="clearedUpTo">Up to when the personal data of the property was cleared (spec STA §6.7), if it ever was.</param>
+    void SetProperty(Guid target, PropertyPath path, WpValue value, Quality quality, DateTimeOffset? clearedUpTo = null);
 
     /// <summary>Sets the health state of a device or server.</summary>
     /// <param name="target">The device or server id.</param>

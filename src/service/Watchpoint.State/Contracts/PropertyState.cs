@@ -20,4 +20,8 @@ public sealed record PropertyState(
     DateTimeOffset? ReceivedTime,
     DateTimeOffset? LastSeen,
     long Sequence,
-    CommandId? CausedBy);
+    CommandId? CausedBy)
+{
+    /// <summary>Gets up to when the personal data of the property was cleared (spec STA §6.7), if it ever was. Not personal, and not shown.</summary>
+    public DateTimeOffset? ClearedUpTo { get; init; }
+}

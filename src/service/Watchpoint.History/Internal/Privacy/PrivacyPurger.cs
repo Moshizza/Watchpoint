@@ -20,7 +20,8 @@ internal sealed class PrivacyPurger(
     TimeProvider time,
     IAuditSink audit,
     HistoryPassLog passes,
-    ILogger<PrivacyPurger> logger)
+    ILogger<PrivacyPurger> logger,
+    PersonalDataLimit? current = null)
 {
     /// <summary>Purges every <see cref="HistorySettings.PrivacyInterval"/> until <paramref name="ct"/> is cancelled.</summary>
     public async Task RunAsync(CancellationToken ct)
@@ -109,6 +110,9 @@ internal sealed class PrivacyPurger(
 
     private async Task PurgeAsync(Purged purged, CancellationToken ct)
     {
+        // On every node, also where another one purges: the live state of its partitions has the same limit (spec STA §6.7).
+        var limit = await LimitAsync(ct).ConfigureAwait(false);
+        current?.Set(limit);
         var session = await store.Privacy.TryBeginPurgeAsync(ct).ConfigureAwait(false);
         if (session is null)
         {
@@ -119,7 +123,6 @@ internal sealed class PrivacyPurger(
         await using (session.ConfigureAwait(false))
         {
             await session.AddPersonalFieldsAsync(fields.All(), ct).ConfigureAwait(false);
-            var limit = await LimitAsync(ct).ConfigureAwait(false);
             purged.Before = DateOnly.FromDateTime((time.GetUtcNow() - limit).UtcDateTime);
             var sooner = await ArchiveDueAsync(ct).ConfigureAwait(false);
             var plan = await session.PlanAsync(purged.Before, sooner, ct).ConfigureAwait(false);

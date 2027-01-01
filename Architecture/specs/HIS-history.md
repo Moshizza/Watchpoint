@@ -581,7 +581,8 @@ hour, so a day is purged once all of it (UTC) is past the limit: personal data l
   `personal` (system events). `personal_fields` keeps them for good: a removed package leaves its rows behind.
 - **At the writing**, an object property such as `accessEvents.lastAccess` is stored without the fields its capability's events declare
   personal: a property row has no part that only readers with the right see. The event keeps the name. Which members are personal says
-  MOD §4.6, also for a device or a type this node does not know. The live state is whole and is not purged yet (#986, STA §12).
+  MOD §4.6, also for a device or a type this node does not know. The live state is whole; it has the same limit and clears itself (STA §6.7).
+- **The limit for the live state**: every node reads it with each pass, also when another one purges, and gives it to its state (`IPersonalDataLimit`).
 - **Pseudonym**: `pseudonym:` + 16 hex digits of `HMAC-SHA256(key, reference)`. The key is random, one per calendar month (UTC) of the rows, in
   the vault (SEC, owner `history`, `history.pseudonyms.<yyyy-MM>`). It is destroyed once the whole month is purged: nobody can then find a
   person by computing the pseudonyms of all known references. Rows of one person can be grouped within a month, not over months. A row that
@@ -612,7 +613,7 @@ all are jobs (API §5.6), because each reads all history: compressed rows have n
 | `POST /api/v1/privacy/search { personRef }` | Rows by table, first and last time, the other references in the same events (the cards of a holder), the 20 newest events without personal data, `alarmTitlesByName`, `eventLogUntil` |
 | `POST /api/v1/privacy/export { personRef }` | Rows by table, `eventLogUntil`; the rows with their personal data in a JSON file (`events`, `alarmTitles`, `propertyChanges`) |
 | `GET /api/v1/privacy/export/{jobId}/file` | – (the file, for the user who asked, for one hour; then it is deleted) |
-| `POST /api/v1/privacy/erase { personRef, reason, stepUpToken }` | Days and rows changed by table, `eventLogUntil`, `backupsUntil` |
+| `POST /api/v1/privacy/erase { personRef, reason, stepUpToken }` | Days and rows changed by table, `liveValues`, `eventLogUntil`, `backupsUntil` |
 | `POST /api/v1/privacy/purge/preview` | The dry run of the purge |
 
 - **Results hold no name**: an administrator can read the result of any job. Names are in the export file only.
@@ -628,7 +629,9 @@ all are jobs (API §5.6), because each reads all history: compressed rows have n
   person and nothing personal that is not in them. A namesake has the same title and loses it as well: the search counts these titles apart
   (`alarmTitlesByName`), the export leaves them out. The titles are erased before the events, from which the names are known. A name whose events are purged
   already is found no more; the purge does the titles of the same day.
-- **Only what is recorded**: the person stays in the access system and in the live state; a later event brings the name back. Erase there first. The other
+- **Only what is recorded**: the person stays in the access system; a later event brings the name back. Erase there first.
+- **The live state first**: an erase clears it on every partition (STA §6.7) before it starts with the history; `liveValues` counts the properties. When a
+  partition does not take it, the request fails before the history is touched, and is asked again. The other
   limits are those of the purge above.
 - **Audit**: `privacy.subjectSearched`, `subjectExported`, `subjectErased` with the reference, the rows by table and the outcome, also when nothing is found
   or the request fails; `subjectEraseRequested` before an erase begins. Nothing is handed out without its record. The record keeps the reference (an id,
