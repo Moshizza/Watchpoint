@@ -38,4 +38,7 @@ internal static partial class LicensingLog
 
     [LoggerMessage(EventId = 3427, Level = LogLevel.Warning, Message = "A change of the system clock could not be told; it is tried again")]
     public static partial void ClockChangeNotTold(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 3428, Level = LogLevel.Warning, Message = "The licence records of node {Node} start anew: {Reason}")]
+    public static partial void RecordsStarted(ILogger logger, string node, string reason);
 }

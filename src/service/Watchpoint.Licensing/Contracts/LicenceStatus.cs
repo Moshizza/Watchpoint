@@ -71,6 +71,15 @@ public enum LicenceIssueKind
 
     /// <summary>The system clock of the node went forward; it counts for the licence after it has held for a day. It restricts nothing.</summary>
     ClockAhead,
+
+    /// <summary>What the site kept about its licence is gone or cannot be checked, and nothing else shows it.</summary>
+    RecordsLost,
+
+    /// <summary>The database holds no licence, or another one than the last that this site accepted.</summary>
+    LicenceOutdated,
+
+    /// <summary>The licence cannot be evaluated, for example because the database does not answer.</summary>
+    StateUnknown,
 }
 
 /// <summary>One active issue of the current <see cref="LicenceStatus"/> (spec LIC §10).</summary>
