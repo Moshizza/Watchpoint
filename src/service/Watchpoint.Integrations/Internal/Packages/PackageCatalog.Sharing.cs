@@ -3,6 +3,7 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Model.Documents;
 using Watchpoint.Model.Documents.Library;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Integrations.Internal.Packages;
 
@@ -334,6 +335,7 @@ internal sealed partial class PackageCatalog
             await using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 await _store.CopyContentAsync(row.Id, row.Version, output, ct).ConfigureAwait(false);
+                output.Flush(flushToDisk: true);
             }
 
             await _gate.WaitAsync(ct).ConfigureAwait(false);
@@ -350,7 +352,12 @@ internal sealed partial class PackageCatalog
                 }
 
                 var lost = _entries.Values.Any(e => e.FileMissing && e.Info.Id.Value == row.Id && e.Info.Version.ToString() == row.Version);
-                File.Move(temp, target);
+                if (!FinalName.TryGiveName(temp, target))
+                {
+                    throw new IOException($"{target} was put there meanwhile."); // the next try looks at it
+                }
+
+                FinalName.FlushFolder(_options.PackagesPath);
                 _fetched = true;
                 IntegrationLog.PackageFetched(_logger, row.Id, row.Version);
                 if (lost)

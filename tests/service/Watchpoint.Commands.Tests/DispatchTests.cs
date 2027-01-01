@@ -596,7 +596,7 @@ public sealed class DispatchTests : IAsyncDisposable
         var id = await QueueAsync(_h.Door);
         await Eventually.UntilAsync(() => _h.Dispatch!.Of(_h.Connection)?.Queued(CommandPriority.High) == 1, ct: TestContext.Current.CancellationToken);
 
-        _h.Registry.Devices.Remove(_h.Door);
+        _h.Registry.Devices.TryRemove(_h.Door, out _).ShouldBeTrue();
         _h.Connections.Set(_h.Connection, ConnectionState.Connected);
 
         var failure = (await UntilStateAsync(id, CommandState.Failed)).Failure!;

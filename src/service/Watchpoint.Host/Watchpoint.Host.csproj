@@ -3,6 +3,8 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <RootNamespace>Watchpoint.Host</RootNamespace>
+    <!-- `dotnet run` starts in the repository root, like the paths in deploy/dev/watchpoint.dev.json (HST §8); the web SDK takes this folder. -->
+    <RunWorkingDirectory>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)../../..'))</RunWorkingDirectory>
   </PropertyGroup>
 
   <ItemGroup>

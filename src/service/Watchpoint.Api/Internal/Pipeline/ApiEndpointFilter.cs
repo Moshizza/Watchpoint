@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Internal.Idempotency;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Api.Internal.Pipeline;
 
@@ -174,7 +175,9 @@ internal static partial class ApiEndpointFilter
             }
 
             var body = buffer.ToArray();
-            if (context.Response.StatusCode < 500)
+
+            // A write that met another one wrote nothing and may be sent again, with its key too.
+            if (context.Response.StatusCode < 500 && !(result is ProblemResult refused && WriteCollision.IsAnswer(refused.Error)))
             {
                 var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var name in new[] { "Content-Type", "Location", "ETag" })

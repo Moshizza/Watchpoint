@@ -123,7 +123,7 @@ def check(files):
         if not re.fullmatch(rf"{NONE}|#\d+(, #\d+)*", task["issue"]):
             say(f"Issue must be like #367, or {NONE}")
         if not STATUS.fullmatch(task["status"]):
-            say(f'"{task["status"]}" is not a status (Architecture/tasks.md §1.3)')
+            say(f'"{task["status"]}" is not a status (Architecture/tasks.md §1)')
         started = not task["status"].startswith(("todo", "blocked"))
         if started and task["owner"] == NONE:
             say(f'a task that is "{task["status"]}" has an owner')

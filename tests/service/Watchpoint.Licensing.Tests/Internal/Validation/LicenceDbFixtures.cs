@@ -32,9 +32,10 @@ internal static class LicenceDbFixtures
         string modelJson = """{"kind":"perpetual"}""",
         string edition = "professional",
         string quotasJson = "{}",
-        string featuresJson = "[]") => $$"""
+        string featuresJson = "[]",
+        int version = 1) => $$"""
         {
-          "licenceId": "{{licenceId}}", "version": 1, "issuedAt": "{{issuedAt}}",
+          "licenceId": "{{licenceId}}", "version": {{version}}, "issuedAt": "{{issuedAt}}",
           "customer": { "id": "C-1", "name": "Customer" },
           "site": { "name": "Site", "installationId": "{{installationId}}" },
           "type": "{{type}}",

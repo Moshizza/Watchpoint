@@ -89,6 +89,6 @@ public sealed partial class AutomationRunIntegrationTests(PostgresContainerFixtu
         (await maintenance.EndAsync(period.Id, admin, Ct)).IsSuccess.ShouldBeTrue();
         await UntilAsync(second, "succeeded");
         await UntilAsync(await BeginAsync(), "succeeded");
-        node.Problems().Split(Environment.NewLine).Where(l => l.Contains("Automations", StringComparison.OrdinalIgnoreCase)).ShouldBeEmpty();
+        node.ProblemsNaming("Automations").ShouldBeEmpty();
     }
 }

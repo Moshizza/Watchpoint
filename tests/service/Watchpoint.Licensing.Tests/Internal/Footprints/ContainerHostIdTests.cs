@@ -47,6 +47,17 @@ public class ContainerHostIdTests
     }
 
     [Fact]
+    public void LIC_U_160_Podman_is_recognised_by_its_file()
+    {
+        using var root = new TempRoot();
+        root.Write("", "run", ".containerenv");
+
+        var result = new LinuxFootprintCollector(root.Path).Collect();
+        result.IsSuccess.ShouldBeFalse();
+        result.Error.Code.Value.ShouldBe(LicensingErrors.ContainerWithoutHostId);
+    }
+
+    [Fact]
     public void LIC_U_019_Container_with_mounted_host_id_succeeds()
     {
         using var root = new TempRoot();

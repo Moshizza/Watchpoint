@@ -83,6 +83,40 @@
   border-color: var(--wp-control);
 }
 
+/* The open list of `Select`; a browser that does not know this shows its own list, dark or light like the page. */
+@supports (appearance: base-select) {
+  .wp-select,
+  .wp-select::picker(select) {
+    appearance: base-select;
+  }
+  .wp-select {
+    align-items: center;
+    min-block-size: 0;
+  }
+  .wp-select::picker-icon {
+    display: none;
+  }
+  .wp-select::picker(select) {
+    margin-block: 6px;
+    padding: 6px;
+    border: 1px solid var(--wp-control);
+    border-radius: var(--wp-radius-card);
+    background: var(--wp-surface);
+    color: var(--wp-text);
+    box-shadow: var(--wp-shadow-over);
+  }
+  .wp-select option {
+    min-block-size: 2.25rem;
+    padding-inline: 0.625rem;
+    border-radius: var(--wp-radius-control);
+  }
+  .wp-select option:is(:hover, :focus-visible) {
+    outline: none;
+    background: var(--wp-primary);
+    color: var(--wp-primary-fg);
+  }
+}
+
 /* The variables stand on the element itself, so only `!important` is stronger. */
 @media (prefers-reduced-transparency: reduce) {
   [data-skin] {

@@ -414,9 +414,9 @@ class Audit(unittest.TestCase):
         return {"github_advisory_id": key, "severity": severity, "module_name": module, "vulnerable_versions": "<2",
                 "patched_versions": ">=2", "findings": [{"paths": [path]}]}
 
-    def judge(self, everything, runtime=(), exceptions=()):
+    def judge(self, everything, runtime=(), exceptions=(), tools_fail=False):
         report = lambda advisories: {"advisories": {str(i): a for i, a in enumerate(advisories)}}
-        lines, failed = audit.judge(report(everything), report(runtime), list(exceptions), self.TODAY)
+        lines, failed = audit.judge(report(everything), report(runtime), list(exceptions), self.TODAY, tools_fail)
         return "\n".join(lines), failed
 
     def test_high_fails_in_what_ships_only(self):
@@ -426,6 +426,15 @@ class Audit(unittest.TestCase):
         self.assertIn("::warning::high lib", self.judge([a])[0])
         low = self.advisory("B", "moderate")
         self.assertFalse(self.judge([low], [low])[1])
+
+    def test_the_nightly_run_fails_for_a_tool_too(self):
+        a = self.advisory("A")
+        lines, failed = self.judge([a], tools_fail=True)
+        self.assertTrue(failed)
+        self.assertIn("::error::high lib", lines)
+        self.assertFalse(self.judge([self.advisory("B", "moderate")], tools_fail=True)[1])
+        entry = {"id": "A", "reason": "not reachable", "until": "2026-01-10"}
+        self.assertFalse(self.judge([a], exceptions=[entry], tools_fail=True)[1])
 
     def test_electron_ships_and_tool_workspaces_do_not(self):
         self.assertTrue(self.judge([self.advisory("A", module="electron")])[1])

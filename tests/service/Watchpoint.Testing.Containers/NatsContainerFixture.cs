@@ -1,6 +1,9 @@
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using Docker.DotNet.Models;
 using Testcontainers.Nats;
+using Watchpoint.Testing.Logging;
 using Xunit;
 
 namespace Watchpoint.Testing.Containers;
@@ -12,6 +15,15 @@ namespace Watchpoint.Testing.Containers;
 /// </summary>
 public sealed class NatsContainerFixture : IAsyncLifetime
 {
+    private const string StoreFolder = "/tmp/nats";
+
+    /// <summary>
+    /// The store is in memory, not on the disk of the machine: the server makes and deletes streams one after the other, so with a slow disk
+    /// every test waits for all others (60 writes a second: 13 s for the answer to a stream in memory, 0.01 s like this; a client gives up
+    /// after 5 s). The size is only what the server believes it has: it takes its limit from it.
+    /// </summary>
+    private const string StoreSize = "size=1t";
+
     private readonly ContainerFixtureOptions _options;
     private readonly SemaphoreSlim _startGate = new(1, 1);
     private NatsContainer? _container;
@@ -38,6 +50,15 @@ public sealed class NatsContainerFixture : IAsyncLifetime
     /// <exception cref="InvalidOperationException">The container is not started.</exception>
     public string Url => _url ?? throw new InvalidOperationException("Container not started: call StartAsync first.");
 
+    /// <summary>Lets a test that fails show the log of the server and whether its port answered when the test ended (§5.5).</summary>
+    /// <returns>To be disposed at the end of the test: it asks the server then.</returns>
+    public IAsyncDisposable ShowServer()
+    {
+        var server = new Server(_container ?? throw new InvalidOperationException("Container not started: call StartAsync first."), new Uri(Url));
+        NodeLogs.Add(server);
+        return server;
+    }
+
     /// <inheritdoc />
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
@@ -60,7 +81,10 @@ public sealed class NatsContainerFixture : IAsyncLifetime
                 return;
             }
 
-            var container = new NatsBuilder(ContainerImages.Nats).WithCommand("-js").Build();
+            var container = new NatsBuilder(ContainerImages.Nats)
+                .WithCommand("-js")
+                .WithCreateParameterModifier(p => (p.HostConfig ??= new HostConfig()).Tmpfs = new Dictionary<string, string>(StringComparer.Ordinal) { [StoreFolder] = StoreSize })
+                .Build();
             _container = container;
             await container.StartAsync(ct).ConfigureAwait(false);
             _url = container.GetConnectionString();
@@ -93,5 +117,43 @@ public sealed class NatsContainerFixture : IAsyncLifetime
         }
 
         _startGate.Dispose();
+    }
+
+    private sealed class Server(NatsContainer container, Uri url) : INodeLog, IAsyncDisposable
+    {
+        private string[] _lines = [];
+        private string _port = "not asked";
+
+        public string LogName => $"the NATS server {url} (its port: {_port})";
+
+        public IReadOnlyList<string> LastLines(int count) => [.. _lines.TakeLast(count)];
+
+        public async ValueTask DisposeAsync()
+        {
+            try
+            {
+                using var client = new TcpClient();
+                await client.ConnectAsync(url.Host, url.Port).ConfigureAwait(false);
+                _port = "answers";
+            }
+            catch (SocketException ex)
+            {
+                _port = ex.SocketErrorCode.ToString();
+            }
+
+            try
+            {
+                var (output, error) = await container.GetLogsAsync().ConfigureAwait(false);
+
+                // Testcontainers starts the server with a line for every message, those of all tests: they would fill the lines.
+                _lines = [.. $"{output}{error}".Split('\n', StringSplitOptions.RemoveEmptyEntries).Where(line => !line.Contains(" [TRC] ", StringComparison.Ordinal))];
+            }
+#pragma warning disable CA1031 // The failure of the test must not be hidden by one of its explanation.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                _lines = [$"The log could not be read: {ex.Message}"];
+            }
+        }
     }
 }

@@ -538,8 +538,8 @@ point number, and `v_num_exact` holds the value as text when that number is not 
 
 1. **Seal**: its days go to `archived_days`. From then on the writers put rows for them into `waiting_<table>`. A lock that every write shares until it ends
    tells the archiver that no older write is on its way; a write can wait for it 2 s at most.
-2. **Write** each day to `….tmp`, flush it, read it back, compare the number of rows and a hash of every column, rename it (never over a file), flush the
-   folders, note it in `archived_files`.
+2. **Write** each day to a `….tmp` of its own, flush it, read it back, compare the number of rows and a hash of every column, give it its name (never over a file,
+   also when two nodes write the same day at once: STO §7.6; the slower one ends with `file_exists` and leaves nothing), flush the folders, note it in `archived_files`.
 3. **Drop** the part when each day still has the noted number of rows, in one transaction that waits for a lock 2 s at most.
 
 - A pass cut at any step is repeated by the next one, on any node. Rows that a file of the day holds already are not written again, so nothing is lost
@@ -715,7 +715,7 @@ shows the size of the history, which grows while an archive waits.
 | HIS-I-009 | I | Series raw and bucketed |
 | HIS-I-010 | I | Database outage (connections refused and dropped) → lag grows and is reported, no loss, catch-up after recovery |
 | HIS-U-021…030 | U | Retention settings validation and policy computation; partition creation/drop planning without Timescale |
-| HIS-U-031…035 | U | Compression policy parameters per table |
+| HIS-U-031…035 | U | Compression policy parameters per table: one test with a case for each of the five tables |
 | HIS-U-036…040 | U | Aggregates: fallback incremental jobs with watermarks; query routing to aggregates |
 | HIS-I-011 | I | Timescale retention policy applied and drops old chunks (time-shifted test data) |
 | HIS-I-012 | I | Partition drop without Timescale |
@@ -727,7 +727,7 @@ shows the size of the history, which grows while an archive waits.
 | HIS-I-018 | I | Retention change updates policies |
 | HIS-I-019 | I | Size metrics reported |
 | HIS-I-020 | I | Statement timeout enforced |
-| HIS-I-021 | I | Several nodes apply retention together without a failure; an unchanged policy keeps its job |
+| HIS-I-021 | I | Several nodes apply retention together without a collision (a node that waits 2 s for a lock does its pass again); an unchanged policy keeps its job |
 | HIS-I-022 | I | A node start does not wait for a running compression job, also when the parameters changed; writes go on |
 | HIS-I-023 | I | A node that starts with changed compression parameters records while a compression job runs, and applies them afterwards |
 | HIS-I-024 | I | A node starts and records while another node holds the locks of the compression and retention passes, and applies both afterwards |

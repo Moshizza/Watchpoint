@@ -7,6 +7,8 @@ using Npgsql;
 using Shouldly;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Commands.Internal;
+using Watchpoint.Events;
+using Watchpoint.Events.Internal;
 using Watchpoint.IntegrationTests.Pipeline;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Text;
@@ -202,6 +204,64 @@ public sealed class StateIntegrationTests(PostgresContainerFixture postgres, Nat
         System.Text.Json.JsonSerializer.Serialize(restored, CommandRecordCodec.Json).ShouldBe(System.Text.Json.JsonSerializer.Serialize(pending, CommandRecordCodec.Json));
         second.Services.GetServices<IPartitionSubscriber>().Single(s => s.Name == "commands").GetRecoveryCheckpoint(partition)
             .ShouldBe(checkpoint);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EVT_I_010_A_restart_is_no_change_of_health(bool graceful)
+    {
+        var (db, scope) = await PrepareAsync(nameof(EVT_I_010_A_restart_is_no_change_of_health) + graceful);
+        void Events(IServiceCollection services)
+        {
+            services.AddSingleton<IServerAvailability, StateServerAvailability>();
+            services.AddSingleton<IPartitionSubscriber, HealthEventDeriver>();
+        }
+
+        async Task ReportAsync(Node node, IEnumerable<Device> devices, Connectivity connectivity, string? reason)
+        {
+            var result = await node.Services.GetRequiredService<IObservationIngest>().IngestAsync(
+                [.. devices.Select(d => new Observation
+                {
+                    Id = Guid.CreateVersion7(),
+                    Kind = ObservationKind.Health,
+                    Device = d.Id,
+                    Health = new HealthReport(connectivity, [], reason),
+                    Connection = node.Servers[0].ConnectionId,
+                })],
+                Ct);
+            result.Rejected.ShouldBeEmpty();
+            await WaitAppliedAsync(node);
+        }
+
+        Node first;
+        await using (first = await StartLifeAsync(db, scope, seed: (n, c) => SeedAsync(n, c, servers: 1, doorsPerServer: 20), configure: Events))
+        {
+            await ReportAsync(first, first.Devices, Connectivity.Offline, "timeout");
+            if (graceful)
+            {
+                await first.StopGracefullyAsync();
+            }
+        }
+
+        await using var second = await StartLifeAsync(db, scope, devices: first.Devices, servers: first.Servers, configure: Events);
+        await ReportAsync(second, first.Devices.Take(10), Connectivity.Offline, "another reason");
+        await ReportAsync(second, first.Devices.Skip(10), Connectivity.Online, null);
+
+        var registry = second.Services.GetRequiredService<ILogRecordTypeRegistry>();
+        var reader = second.Services.GetRequiredService<IEventLogReader>();
+        var events = new List<EventRecordBody>();
+        await foreach (var record in reader.ReadPartitionsAsync(
+            Enumerable.Range(0, Partitioning.PartitionCount).ToHashSet(), 1, await reader.GetLastSequenceAsync(Ct), Ct))
+        {
+            if (record.Envelope.Kind == RecordKinds.Event)
+            {
+                events.Add(record.BodyAs<EventRecordBody>(registry));
+            }
+        }
+
+        events.Count(e => e.Path == "health.wentOffline").ShouldBe(20);
+        events.Where(e => e.Path == "health.cameOnline").Select(e => e.Payload.ContainsKey("downtime")).ShouldBe(Enumerable.Repeat(true, 10));
     }
 
     /// <summary>The pending store of the commands module and its subscriber, without the dispatch side (CMD §6, STA §8.1).</summary>

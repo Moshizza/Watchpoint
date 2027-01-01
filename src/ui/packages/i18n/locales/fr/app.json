@@ -2086,6 +2086,7 @@
         "info": "Information",
         "triangle-alert": "Avertissement",
         "octagon-alert": "Danger",
+        "octagon-x": "Défaut",
         "circle-alert": "Alarme",
         "circle-check": "En ordre",
         "circle-x": "Pas en ordre",
