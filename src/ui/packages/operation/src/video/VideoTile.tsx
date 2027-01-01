@@ -44,7 +44,7 @@ function Tool(props: { label: string; pressed?: boolean; onClick(): void; childr
       label={props.label}
       aria-pressed={props.pressed}
       size="sm"
-      className={cn(overPicture, 'w-auto min-w-8')}
+      className={cn(overPicture, 'min-h-7! w-auto! min-w-7 px-1! pointer-coarse:min-h-10! pointer-coarse:min-w-10')}
       onClick={props.onClick}
     >
       {props.children}
@@ -256,7 +256,7 @@ function CameraTile(props: TileActions & { index: number; tile: WallTile; take: 
         {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
         <span
           draggable
-          className="pointer-events-auto min-w-12 flex-1 cursor-grab truncate px-1 py-2"
+          className="pointer-events-auto min-w-24 flex-1 cursor-grab truncate px-1 py-2"
           onDragStart={(event) => {
             event.dataTransfer.setData(tileType, String(index));
             event.dataTransfer.effectAllowed = 'move';
@@ -291,7 +291,10 @@ function CameraTile(props: TileActions & { index: number; tile: WallTile; take: 
             <Select
               aria-label={t('video.wall.stream')}
               size="sm"
-              className={cn(overPicture, 'w-auto [&>svg]:text-white')}
+              className={cn(
+                overPicture,
+                'w-auto! pointer-coarse:min-h-10 [&>svg]:text-white! [&>select]:py-0.75! [&>select]:ps-2! [&>select]:pe-8! [&>svg]:end-2!',
+              )}
               value={tile.stream}
               onChange={(event) => {
                 props.onStream(event.target.value as StreamChoice);

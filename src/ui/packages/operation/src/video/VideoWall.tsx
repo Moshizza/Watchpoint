@@ -168,7 +168,7 @@ function Size(props: { label: string; value: number; max: number; onChange(value
       <Select
         aria-label={props.label}
         size="sm"
-        className="w-auto"
+        className="w-auto!"
         value={props.value}
         onChange={(event) => {
           props.onChange(Number(event.target.value));
@@ -331,7 +331,7 @@ function OneWall({ id }: { id: string | undefined }) {
           <Select
             aria-label={t('video.wall.layout')}
             size="sm"
-            className="w-auto"
+            className="w-auto!"
             value={id ?? ''}
             onChange={(event) => {
               navigate(event.target.value === '' ? '/video' : `/video/${event.target.value}`);
@@ -350,7 +350,7 @@ function OneWall({ id }: { id: string | undefined }) {
           <Select
             aria-label={t('video.wall.shape')}
             size="sm"
-            className="w-auto"
+            className="w-auto!"
             value={wall.shape}
             onChange={(event) => {
               const shape = event.target.value as ShapeId;
@@ -406,7 +406,7 @@ function OneWall({ id }: { id: string | undefined }) {
               placeholder={t('video.wall.name')}
               maxLength={80}
               size="sm"
-              className="w-48"
+              className="w-48!"
               value={naming}
               onChange={(event) => {
                 setNaming(event.target.value);

@@ -23,10 +23,10 @@ import { TasksInbox } from './Tasks.tsx';
 
 /** A run that did not come to its end is a fault, not an alarm. */
 const colours: Partial<Record<RunStatus, string>> = {
-  running: 'bg-wp-state-normal-bg text-wp-state-normal-fg',
-  held: 'bg-wp-state-maintenance-bg text-wp-state-maintenance-fg',
-  failed: 'bg-wp-state-fault-bg text-wp-state-fault-fg',
-  timedOut: 'bg-wp-state-fault-bg text-wp-state-fault-fg',
+  running: 'bg-wp-state-normal-bg! text-wp-state-normal-fg!',
+  held: 'bg-wp-state-maintenance-bg! text-wp-state-maintenance-fg!',
+  failed: 'bg-wp-state-fault-bg! text-wp-state-fault-fg!',
+  timedOut: 'bg-wp-state-fault-bg! text-wp-state-fault-fg!',
 };
 
 export function RunStatusBadge({ status }: { status: RunStatus }) {

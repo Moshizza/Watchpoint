@@ -135,7 +135,7 @@ function Presets(props: { camera: string; disabled: boolean; onPreset(id: string
         {t('video.ptz.presets')}
       </Button>
       {open && (
-        <div className="pointer-events-auto absolute bottom-full end-0 mb-1 max-h-40 w-44 overflow-y-auto rounded bg-black/80 p-1 text-xs text-white">
+        <div className="pointer-events-auto absolute bottom-full end-0 z-10 mb-1 max-h-40 w-44 overflow-y-auto rounded bg-black/80 p-1 text-xs text-white">
           {error !== null && <p>{t('video.ptz.presetsError', { reason: errorText(error).title })}</p>}
           {data?.items.length === 0 && <p>{t('video.ptz.noPresets')}</p>}
           <ul aria-label={t('video.ptz.presets')}>
@@ -384,7 +384,7 @@ export function PtzControls(props: {
                 value={zoom}
                 disabled={!ready}
                 aria-label={t('video.ptz.zoom')}
-                className="w-24"
+                className="w-24!"
                 onChange={(event) => {
                   slide(Number(event.target.value));
                 }}

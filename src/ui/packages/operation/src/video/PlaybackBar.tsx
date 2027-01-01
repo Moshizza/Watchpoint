@@ -176,7 +176,7 @@ export function PlaybackBar(props: {
           {t('video.playback.speed')}
           <Select
             size="sm"
-            className="w-auto"
+            className="w-auto!"
             value={head.speed}
             onChange={(event) => {
               onTake(withSpeed(take, Number(event.target.value)));

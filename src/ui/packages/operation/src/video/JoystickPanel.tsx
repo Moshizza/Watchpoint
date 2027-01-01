@@ -36,7 +36,7 @@ export function JoystickPanel(props: { map: JoystickMap; onChange(map: JoystickM
         <Select
           aria-label={t('video.joystick.axis')}
           size="sm"
-          className="w-auto"
+          className="w-auto!"
           value={use.axis}
           onChange={(event) => {
             set({ axis: Number(event.target.value) });

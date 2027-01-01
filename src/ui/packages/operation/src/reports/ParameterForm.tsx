@@ -98,7 +98,7 @@ function RangeField(props: {
           min={1}
           max={form.choice === 'previousDays' ? 366 : 8784}
           aria-label={t(`reportPages.range.${form.choice}Count`)}
-          className="w-28"
+          className="w-28!"
           value={Number.isNaN(form.count) ? '' : form.count}
           onChange={(e) => set({ count: e.target.valueAsNumber })}
         />
