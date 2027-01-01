@@ -107,7 +107,7 @@
           },
           "messages": {
             "test": {
-              "summary": "{good} caméras testées sur {tested} fonctionnent ({cameras} configurées). Ne fonctionnent pas : {wrong}",
+              "summary": "{tested} caméras testées, toutes fonctionnent ({cameras} configurées).",
               "empty": "Aucune caméra n'est encore configurée."
             },
             "problem": {
@@ -126,6 +126,24 @@
               "presetNotFound": "La caméra n'a pas cette position préréglée.",
               "refused": "La caméra n'a pas accepté le mouvement. Vérifiez que l'utilisateur de la caméra a le droit de la déplacer (rôle ONVIF operator).",
               "cameraUnknown": "La connexion n'a plus cette caméra."
+            },
+            "diagnostics": {
+              "discover": "{count} caméras ont répondu dans les réseaux de {interfaces}. {known} d'entre elles sont dans cette connexion. Les autres :\n{cameras}",
+              "probe": "Caméra {camera}\nServices : {services}\nPTZ : {ptz}\nFlux principal : {main}, flux secondaire : {sub}\nProfils :\n{profiles}",
+              "topics": "Caméra {camera}\nÉvénements qu'elle peut envoyer :\n{offered}\nReçus depuis le démarrage :\n{seen}",
+              "rtsp": "Flux de la caméra {camera} :\n{streams}"
+            }
+          },
+          "diagnostics": {
+            "camerasOnline": "Caméras en ligne",
+            "camerasDegraded": "Caméras avec un problème",
+            "camerasOffline": "Caméras hors ligne",
+            "camerasUnknown": "Caméras pas encore interrogées",
+            "actions": {
+              "discover": "Rechercher des caméras",
+              "probe": "Ce que possède une caméra",
+              "topics": "Événements d'une caméra",
+              "rtsp": "Vérifier les flux vidéo"
             }
           },
           "errors": {
@@ -138,6 +156,13 @@
                 "url_credentials": "Une adresse ne doit contenir ni utilisateur ni mot de passe. Saisissez-les dans un jeu d'identifiants.",
                 "pin_invalid": "Une empreinte est le SHA-256 d'une clé publique, en 64 chiffres hexadécimaux ou en base64.",
                 "ca_invalid": "Ce n'est pas un certificat au format PEM."
+              },
+              "diagnostics": {
+                "unknown_camera": "Cette connexion n'a pas de caméra {cameraId}.",
+                "unknown_action": "Action de diagnostic {actionId} inconnue.",
+                "unknown_interface": "Le nœud n'a pas l'adresse réseau {interface}. Il a : {interfaces}.",
+                "without_onvif": "La caméra {camera} n'a que RTSP. Cette action nécessite ONVIF.",
+                "switched_off": "La caméra {camera} est désactivée dans Watchpoint et n'est pas contactée."
               }
             }
           }

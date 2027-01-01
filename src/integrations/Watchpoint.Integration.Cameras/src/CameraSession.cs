@@ -434,7 +434,7 @@ internal sealed class CameraSession : IDisposable
             lock (_lock)
             {
                 missed = ++_missed;
-                _contactProblem = ProblemOf(ex.Failure, CameraProblems.Unreachable);
+                _contactProblem = CameraProblems.Of(ex.Failure, CameraProblems.Unreachable);
             }
 
             if (missed == OfflineAfter)
@@ -539,7 +539,7 @@ internal sealed class CameraSession : IDisposable
         }
         catch (CameraException ex)
         {
-            var problem = ProblemOf(ex.Failure, CameraProblems.OnvifFailed);
+            var problem = CameraProblems.Of(ex.Failure, CameraProblems.OnvifFailed);
             lock (_lock)
             {
                 _learnProblem = problem;
@@ -596,7 +596,7 @@ internal sealed class CameraSession : IDisposable
         }
         catch (CameraException ex)
         {
-            problem = ProblemOf(ex.Failure, CameraProblems.StreamFailed);
+            problem = CameraProblems.Of(ex.Failure, CameraProblems.StreamFailed);
             if (before != problem)
             {
                 CamerasLog.StreamFailed(_shared.Logger, Camera.Id, ex.Message);
@@ -670,13 +670,15 @@ internal sealed class CameraSession : IDisposable
         _shared.InventoryChanged();
     }
 
-    private static string ProblemOf(CameraFailure failure, string other) => failure switch
-    {
-        CameraFailure.Refused => CameraProblems.PasswordRefused,
-        CameraFailure.ClearPasswordOnly => CameraProblems.PasswordInClear,
-        CameraFailure.Tls => CameraProblems.CertificateNotTrusted,
-        _ => other,
-    };
+    /// <summary>Asks for a person what needs the password, unless the camera has refused it a short time ago.</summary>
+    /// <exception cref="CameraException">It does not answer, or not this.</exception>
+    public ValueTask<T> AskSignedAsync<T>(string operation, Func<CancellationToken, ValueTask<T>> request, CancellationToken ct) =>
+        MaySignIn ? AskAsync(operation, CommandPriority.Normal, request, ct) : throw new CameraException(CameraFailure.Refused);
+
+    /// <summary>Looks at a stream for a person.</summary>
+    /// <exception cref="CameraException">It is not there, or the password was refused a short time ago.</exception>
+    public ValueTask<StreamDescription> DescribeAsync(Uri stream, CancellationToken ct) =>
+        _rtspGuard.MayTry() ? AskAsync("rtsp.describe", CommandPriority.Normal, token => _rtsp.DescribeAsync(stream, token), ct) : throw new CameraException(CameraFailure.Refused);
 
     internal ValueTask<T> AskAsync<T>(string operation, CommandPriority priority, Func<CancellationToken, ValueTask<T>> request, CancellationToken ct)
     {
@@ -712,6 +714,17 @@ internal static class CameraProblems
 
     public static IReadOnlyList<string> All { get; } =
         [Unreachable, CertificateNotTrusted, PasswordRefused, PasswordInClear, OnvifFailed, NoStream, ProfileMissing, StreamFailed, EventsFailed];
+
+    /// <summary>The problem that a failed request shows.</summary>
+    /// <param name="failure">Why it failed.</param>
+    /// <param name="other">The problem when it is none of the user and the certificate.</param>
+    public static string Of(CameraFailure failure, string other) => failure switch
+    {
+        CameraFailure.Refused => PasswordRefused,
+        CameraFailure.ClearPasswordOnly => PasswordInClear,
+        CameraFailure.Tls => CertificateNotTrusted,
+        _ => other,
+    };
 
     /// <summary>Whether the settings have to change; else the camera or the network.</summary>
     public static bool IsConfiguration(string problem) => problem is CertificateNotTrusted or PasswordRefused or PasswordInClear or ProfileMissing or NoStream;

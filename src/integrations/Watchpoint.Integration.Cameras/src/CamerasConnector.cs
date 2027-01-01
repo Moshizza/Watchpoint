@@ -301,14 +301,19 @@ public sealed partial class CamerasConnector : ConnectorBase, IStateRefresh
             await Task.WhenAll(tested.Select(s => s.RoundAsync(CommandPriority.Normal, lookAtStream: true, report: false, ct).AsTask())).ConfigureAwait(false);
             var steps = tested.ToDictionary(s => "camera." + s.Camera.Id, s => s.Problem is { } problem ? "warning: " + problem : "ok (" + (s.Facts.Codec ?? "?") + ")", StringComparer.Ordinal);
             var wrong = tested.Where(s => s.Problem is not null).ToList();
-            if (wrong.Count > 0 && wrong.Count == tested.Count)
+            var message = tested.Count == 0 ? ConnectorMessage.Of(CamerasMessages.TestEmpty)
+                : ConnectorMessage.Of(CamerasMessages.TestSummary, ("tested", tested.Count), ("cameras", _settings.Cameras.Count));
+            if (wrong.Count > 0)
             {
-                var (camera, problem) = (wrong[0].Camera, wrong[0].Problem!);
-                return ConnectionTestResult.Failed(Category(problem), ConnectorMessage.Of(CamerasMessages.Problem(problem), ("camera", camera.Name)));
+                // The first one, with what to do: the steps are not shown to a person. The next test tells the next one.
+                var problem = wrong[0].Problem!;
+                message = ConnectorMessage.Of(CamerasMessages.Problem(problem), ("camera", wrong[0].Camera.Name));
+                if (wrong.Count == tested.Count)
+                {
+                    return ConnectionTestResult.Failed(Category(problem), message);
+                }
             }
 
-            var message = tested.Count == 0 ? ConnectorMessage.Of(CamerasMessages.TestEmpty) : ConnectorMessage.Of(CamerasMessages.TestSummary,
-                ("tested", tested.Count), ("good", tested.Count - wrong.Count), ("cameras", _settings.Cameras.Count), ("wrong", string.Join(", ", wrong.Select(s => s.Camera.Name))));
             return new ConnectionTestResult(true, null, message, new ServerIdentity("IP cameras", null, null, steps));
         }
         finally

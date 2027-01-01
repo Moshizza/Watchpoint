@@ -107,7 +107,7 @@
           },
           "messages": {
             "test": {
-              "summary": "تعمل {good} من {tested} كاميرات مختبرة ({cameras} مُعدّة). لا تعمل: {wrong}",
+              "summary": "تم اختبار {tested} كاميرات، وكلها تعمل (المضبوطة: {cameras}).",
               "empty": "لم تُعدّ أي كاميرا بعد."
             },
             "problem": {
@@ -126,6 +126,24 @@
               "presetNotFound": "لا يوجد هذا الموضع المحفوظ في الكاميرا.",
               "refused": "لم تقبل الكاميرا الحركة. تحقق من أن مستخدم الكاميرا يملك حق تحريكها (دور operator في ONVIF).",
               "cameraUnknown": "لم تعد هذه الكاميرا موجودة في الاتصال."
+            },
+            "diagnostics": {
+              "discover": "استجابت {count} كاميرا في شبكات {interfaces}. منها {known} في هذا الاتصال. البقية:\n{cameras}",
+              "probe": "الكاميرا {camera}\nالخدمات: {services}\nPTZ: {ptz}\nالبث الرئيسي: {main}، البث الفرعي: {sub}\nالملفات:\n{profiles}",
+              "topics": "الكاميرا {camera}\nالأحداث التي يمكنها إرسالها:\n{offered}\nالمستلمة منذ البدء:\n{seen}",
+              "rtsp": "بث الكاميرا {camera}:\n{streams}"
+            }
+          },
+          "diagnostics": {
+            "camerasOnline": "الكاميرات المتصلة",
+            "camerasDegraded": "كاميرات بها مشكلة",
+            "camerasOffline": "الكاميرات غير المتصلة",
+            "camerasUnknown": "كاميرات لم تُسأل بعد",
+            "actions": {
+              "discover": "البحث عن كاميرات",
+              "probe": "ما لدى الكاميرا",
+              "topics": "أحداث الكاميرا",
+              "rtsp": "فحص بث الفيديو"
             }
           },
           "errors": {
@@ -138,6 +156,13 @@
                 "url_credentials": "يجب ألا يحتوي العنوان على مستخدم أو كلمة مرور. أدخلهما في مجموعة بيانات اعتماد.",
                 "pin_invalid": "البصمة هي SHA-256 لمفتاح عام، على شكل 64 رقماً ست عشرياً أو base64.",
                 "ca_invalid": "هذه ليست شهادة بصيغة PEM."
+              },
+              "diagnostics": {
+                "unknown_camera": "لا توجد في هذا الاتصال كاميرا {cameraId}.",
+                "unknown_action": "إجراء التشخيص {actionId} غير معروف.",
+                "unknown_interface": "ليس للعقدة عنوان الشبكة {interface}. لديها: {interfaces}.",
+                "without_onvif": "الكاميرا {camera} تعمل بـ RTSP فقط. يتطلب هذا ONVIF.",
+                "switched_off": "الكاميرا {camera} معطّلة في Watchpoint ولا يُتصل بها."
               }
             }
           }

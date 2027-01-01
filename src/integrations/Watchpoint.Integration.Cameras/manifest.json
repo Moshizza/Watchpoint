@@ -23,7 +23,8 @@
       "features": [
         "stateRefresh",
         "commandExecution",
-        "videoProvider"
+        "videoProvider",
+        "diagnostics"
       ],
       "settingsSchema": "settings/cameras.settings.json",
       "secretsSchema": {
@@ -42,7 +43,61 @@
           }
         ]
       },
-      "diagnosticActions": [],
+      "diagnosticActions": [
+        {
+          "id": "discover",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "interface": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "id": "probe",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "cameraId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "cameraId"
+            ]
+          }
+        },
+        {
+          "id": "topics",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "cameraId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "cameraId"
+            ]
+          }
+        },
+        {
+          "id": "rtsp",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "cameraId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "cameraId"
+            ]
+          }
+        }
+      ],
       "limits": {
         "maxConcurrency": 128
       }

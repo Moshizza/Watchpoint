@@ -28,6 +28,7 @@ internal sealed class EventsService(OnvifClient client, CameraAddress address, U
 
     private const string Events = "http://www.onvif.org/ver10/events/wsdl";
     private const string Manager = "http://docs.oasis-open.org/wsn/bw-2/SubscriptionManager/";
+    private const int MaxTopics = 256;
     private const int MaxReferences = 8;
     private const int MaxReferenceLength = 2048;
     private static readonly XNamespace _tev = Events;
@@ -80,6 +81,37 @@ internal sealed class EventsService(OnvifClient client, CameraAddress address, U
     /// <exception cref="CameraException">The camera did not take it.</exception>
     public async ValueTask UnsubscribeAsync(EventSubscription subscription, CancellationToken ct) =>
         await CallAsync(subscription.Address, subscription.References, Manager + "UnsubscribeRequest", new XElement(_wsnt + "Unsubscribe"), null, ct).ConfigureAwait(false);
+
+    /// <summary>The topics the camera can send.</summary>
+    /// <exception cref="CameraException">It does not say.</exception>
+    public async ValueTask<IReadOnlyList<string>> GetTopicsAsync(CancellationToken ct)
+    {
+        var answer = await CallAsync(service, [], Events + "/EventPortType/GetEventPropertiesRequest", new XElement(_tev + "GetEventProperties"), null, ct).ConfigureAwait(false);
+        return [.. Topics(answer.First("TopicSet"), string.Empty).Take(MaxTopics)];
+    }
+
+    /// <summary>A topic is an element with the attribute <c>topic</c>, in those of its parts.</summary>
+    private static IEnumerable<string> Topics(XElement? set, string path)
+    {
+        foreach (var part in set?.Elements() ?? [])
+        {
+            var name = path + part.Name.LocalName;
+            if (name.Length > 256)
+            {
+                continue;
+            }
+
+            if (part.Attributes().Any(a => a.Name.LocalName == "topic" && Bool(a.Value) == true))
+            {
+                yield return name;
+            }
+
+            foreach (var below in Topics(part, name + "/"))
+            {
+                yield return below;
+            }
+        }
+    }
 
     private ValueTask<XElement> CallAsync(Uri to, IReadOnlyList<XElement> references, string action, XElement body, TimeSpan? wait, CancellationToken ct) =>
         client.CallAsync(to, action, body, signed: true, ct, wait, [new XElement(_wsa + "Action", action), new XElement(_wsa + "To", to.AbsoluteUri), .. references]);

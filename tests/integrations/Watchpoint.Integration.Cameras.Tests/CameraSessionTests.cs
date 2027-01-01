@@ -320,8 +320,7 @@ public sealed class CameraSessionTests
 
         var result = await h.Connector.TestAsync(Ct);
         result.Success.ShouldBeTrue();
-        result.Message!.Args["good"].ShouldBe(1);
-        result.Message.Args["wrong"].ShouldBe("yard");
+        (result.Message!.Key, result.Message.Args["camera"]).ShouldBe(("messages.problem.unreachable", "yard"), "what to do about the one that does not work");
         result.Identity!.Extra["camera.yard"].ShouldBe("warning: unreachable");
 
         h.Device.Instead["GetServices"] = c => OnvifTestDevice.FaultAsync(c, "NotAuthorized");

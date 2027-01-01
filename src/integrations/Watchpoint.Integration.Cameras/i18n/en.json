@@ -107,7 +107,7 @@
           },
           "messages": {
             "test": {
-              "summary": "{good} of {tested} tested cameras work ({cameras} configured). Not working: {wrong}",
+              "summary": "{tested} cameras tested, all of them work ({cameras} configured).",
               "empty": "No camera is configured yet."
             },
             "problem": {
@@ -126,6 +126,24 @@
               "presetNotFound": "The camera does not have this preset position.",
               "refused": "The camera did not accept the movement. Check whether the camera user may move the camera (ONVIF role operator).",
               "cameraUnknown": "The connection does not have this camera any more."
+            },
+            "diagnostics": {
+              "discover": "{count} cameras answered in the networks of {interfaces}. {known} of them are in this connection. The others:\n{cameras}",
+              "probe": "Camera {camera}\nServices: {services}\nPTZ: {ptz}\nMain stream: {main}, sub stream: {sub}\nProfiles:\n{profiles}",
+              "topics": "Camera {camera}\nEvents it can send:\n{offered}\nReceived since the start:\n{seen}",
+              "rtsp": "Streams of camera {camera}:\n{streams}"
+            }
+          },
+          "diagnostics": {
+            "camerasOnline": "Cameras online",
+            "camerasDegraded": "Cameras with a problem",
+            "camerasOffline": "Cameras offline",
+            "camerasUnknown": "Cameras not asked yet",
+            "actions": {
+              "discover": "Search for cameras",
+              "probe": "What a camera has",
+              "topics": "Events of a camera",
+              "rtsp": "Check the video streams"
             }
           },
           "errors": {
@@ -138,6 +156,13 @@
                 "url_credentials": "An address must not contain a user or a password. Enter them in a credential set.",
                 "pin_invalid": "A pin is the SHA-256 of a public key, as 64 hexadecimal digits or in base64.",
                 "ca_invalid": "This is not a certificate in the PEM format."
+              },
+              "diagnostics": {
+                "unknown_camera": "This connection has no camera {cameraId}.",
+                "unknown_action": "Unknown diagnostic action {actionId}.",
+                "unknown_interface": "The node has no network address {interface}. It has: {interfaces}.",
+                "without_onvif": "Camera {camera} has RTSP only. This needs ONVIF.",
+                "switched_off": "Camera {camera} is switched off in Watchpoint and is not contacted."
               }
             }
           }

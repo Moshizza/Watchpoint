@@ -31,6 +31,9 @@ internal static partial class CamerasLog
 
     [LoggerMessage(EventId = 5508, Level = LogLevel.Warning, Message = "Camera {CameraId} gives no events: {Error}")]
     public static partial void EventsFailed(ILogger logger, string cameraId, string error);
+
+    [LoggerMessage(EventId = 5520, Level = LogLevel.Information, Message = "WS-Discovery found {Count} devices on {Interface}")]
+    public static partial void Discovered(ILogger logger, int count, string @interface);
 }
 
 /// <summary>The message keys the connector emits, resolved as <c>packages.watchpoint.integration.cameras.&lt;key&gt;</c>.</summary>
@@ -41,6 +44,9 @@ internal static class CamerasMessages
 
     /// <summary>What a problem is and what to do, with the name of the camera.</summary>
     public static string Problem(string problem) => "messages.problem." + problem;
+
+    /// <summary>The result of a diagnostic action.</summary>
+    public static string Diagnostic(string action) => "messages.diagnostics." + action;
 
     /// <summary>The camera does not answer a command.</summary>
     public const string CameraOffline = "messages.command.offline";
@@ -55,5 +61,7 @@ internal static class CamerasMessages
     public const string CameraUnknown = "messages.command.cameraUnknown";
 
     /// <summary>Every key, for the test of the translations.</summary>
-    public static IReadOnlyList<string> All { get; } = [TestSummary, TestEmpty, CameraOffline, PresetNotFound, MoveRefused, CameraUnknown, .. CameraProblems.All.Select(Problem)];
+    public static IReadOnlyList<string> All { get; } = [TestSummary, TestEmpty, CameraOffline, PresetNotFound, MoveRefused, CameraUnknown, .. CameraProblems.All.Select(Problem),
+        .. new[] { CamerasConnector.DiscoverAction, CamerasConnector.ProbeAction, CamerasConnector.TopicsAction, CamerasConnector.RtspAction }.SelectMany(a => new[] { Diagnostic(a), "diagnostics.actions." + a }),
+        "diagnostics.camerasOnline", "diagnostics.camerasDegraded", "diagnostics.camerasOffline", "diagnostics.camerasUnknown"];
 }

@@ -25,7 +25,7 @@ public sealed class CamerasPackageTests
         throw new InvalidOperationException("Repository root not found.");
     }
 
-    private static string PackageDir => Path.Combine(RepoRoot(), "src", "integrations", "Watchpoint.Integration.Cameras");
+    internal static string PackageDir => Path.Combine(RepoRoot(), "src", "integrations", "Watchpoint.Integration.Cameras");
 
     private static string Stage()
     {
@@ -122,7 +122,7 @@ public sealed class CamerasPackageTests
 
         const string package = "packages.watchpoint.integration.cameras.";
         var required = CamerasMessages.All.Select(k => package + k)
-            .Concat(CameraSettingsParser.Codes.Select(code => package + "errors." + code))
+            .Concat(CameraSettingsParser.Codes.Concat(CamerasConnector.DiagnosticCodes).Select(code => package + "errors." + code))
             .Concat(SettingsFields().Select(f => package + "settings." + f + ".label"))
             .ToList();
         foreach (var culture in _cultures)

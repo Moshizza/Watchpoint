@@ -70,7 +70,7 @@
 
   <ItemGroup>
     <!-- The camera of the connector's own tests, for a node that shows and moves it. -->
-    <Compile Include="../../integrations/Watchpoint.Integration.Cameras.Tests/Support/OnvifTestDevice.cs;../../integrations/Watchpoint.Integration.Cameras.Tests/Support/PtzTestNode.cs;../../integrations/Watchpoint.Integration.Cameras.Tests/Support/EventTestService.cs" LinkBase="Video/Cameras" />
+    <Compile Include="../../integrations/Watchpoint.Integration.Cameras.Tests/Support/OnvifTestDevice.cs;../../integrations/Watchpoint.Integration.Cameras.Tests/Support/PtzTestNode.cs;../../integrations/Watchpoint.Integration.Cameras.Tests/Support/EventTestService.cs;../../integrations/Watchpoint.Integration.Cameras.Tests/Support/DiscoveryTestResponder.cs" LinkBase="Video/Cameras" />
 
     <!-- The registry, calendars and users of the rights unit tests, for the live lists that follow schedules. -->
     <Compile Include="../Watchpoint.Rights.Tests/Harness.cs" Link="Api/RightsHarness.cs" />

@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Text.Json.Nodes;
 using Shouldly;
@@ -89,6 +91,22 @@ public sealed class CameraIntegrationTests(CameraNodeFixture node) : IClassFixtu
 
         await ApiNodeFixture.PollAsync(() => Task.FromResult(device.Count("CreatePullPointSubscription") > before && device.Events.Open == 1), TestTimeouts.Container * 5,
             "a new subscription is made", Ct);
+    }
+
+    [Fact]
+    public async Task RTSP_I_005_A_camera_of_the_network_is_found()
+    {
+        var here = NetworkInterface.GetAllNetworkInterfaces()
+            .Where(i => i.OperationalStatus == OperationalStatus.Up && i.NetworkInterfaceType != NetworkInterfaceType.Loopback && i.SupportsMulticast)
+            .SelectMany(i => i.GetIPProperties().UnicastAddresses).Select(a => a.Address).First(a => a.AddressFamily == AddressFamily.InterNetwork);
+        await using var camera = new DiscoveryTestResponder(
+            id => [DiscoveryTestResponder.Match(id, $"http://{here}:8899/onvif/device_service", "onvif://www.onvif.org/name/Lobby")], new IPEndPoint(IPAddress.Parse("239.255.255.250"), 3702), here);
+        using var admin = node.Client(node.AdminToken);
+
+        using var answer = await admin.PostAsJsonAsync($"api/v1/connections/{node.Connection}/diagnostics/discover", new { @interface = here.ToString() }, Ct);
+
+        (await answer.Content.ReadAsStringAsync(Ct)).ShouldContain($"http://{here}:8899/onvif/device_service");
+        camera.Questions.Count.ShouldBeGreaterThan(0);
     }
 
     private Task FollowedAsync() => ApiNodeFixture.PollAsync(() => Task.FromResult(node.Device.Events.Open == 1), TestTimeouts.Container * 3, "the events of the camera are followed", Ct);
