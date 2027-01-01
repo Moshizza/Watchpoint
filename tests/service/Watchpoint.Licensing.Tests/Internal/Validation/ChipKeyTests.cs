@@ -127,9 +127,14 @@ public class ChipKeyTests
 
         var refused = await node.ImportAsync(licence);
 
-        refused.Error.Code.Value.ShouldBe(LicensingErrors.FootprintMismatch);
+        refused.Error.Code.Value.ShouldBe(LicensingErrors.ChipKeyMismatch);
         node.Chip.Key = _key;
         (await node.ImportAsync(licence)).ShouldBeSuccess();
+
+        // A server with other parts as well is told so, and not of its chip.
+        node.Chip.Key = _other;
+        await node.MoveAsync(FakeFootprintCollector.NonMatchingFootprint);
+        (await node.ImportAsync(licence)).Error.Code.Value.ShouldBe(LicensingErrors.FootprintMismatch);
     }
 
     [Fact]
@@ -185,23 +190,65 @@ public class ChipKeyTests
     }
 
     [Fact]
-    public async Task LIC_U_231_A_chip_that_does_not_answer_is_waited_for_once_and_used_again_when_it_does()
+    public async Task LIC_U_231_A_chip_that_hangs_is_waited_for_once_and_holds_up_nothing_after_that()
     {
         var time = new FakeTimeProvider();
         using var answers = new ManualResetEventSlim();
         var chip = new FakeChip { Key = _key, Wait = answers };
         var keys = new ChipKeys(chip, new FakeFootprintCollector(), time, new Lines());
 
-        foreach (var _ in Enumerable.Range(0, 2))
+        var first = keys.ReadAsync(Ct);
+        time.Advance(ChipKeys.Patience);
+        (await first).ShouldBe(new ChipReading(ChipState.Unusable));
+
+        foreach (var _ in Enumerable.Range(0, 3))
         {
-            var reading = keys.ReadAsync(Ct);
-            time.Advance(ChipKeys.Patience);
-            (await reading).ShouldBe(new ChipReading(ChipState.Unusable));
+            var again = keys.ReadAsync(Ct);
+            again.IsCompleted.ShouldBeTrue("nothing waits for it again");
+            (await again).ShouldBe(new ChipReading(ChipState.Unusable));
         }
 
+        chip.Asked.ShouldBe(1);
         answers.Set();
-        (await keys.ReadAsync(Ct)).ShouldBe(new ChipReading(ChipState.Present, _key));
-        chip.Asked.ShouldBeLessThanOrEqualTo(2);
+    }
+
+    [Fact]
+    public async Task LIC_U_231_A_chip_that_always_needs_longer_has_its_key_from_the_second_time_on()
+    {
+        var time = new FakeTimeProvider();
+        var chip = new FakeChip { Key = _key };
+        var keys = new ChipKeys(chip, new FakeFootprintCollector(), time, new Lines());
+
+        for (var i = 0; i < 4; i++)
+        {
+            using var answers = new ManualResetEventSlim();
+            chip.Wait = answers;
+            var reading = keys.ReadAsync(Ct);
+            time.Advance(ChipKeys.Patience);
+            (await reading).State.ShouldBe(i == 0 ? ChipState.Unusable : ChipState.Present, $"time {i + 1}");
+            answers.Set();
+            await keys.Running!.WaitAsync(Ct);
+        }
+    }
+
+    [Fact]
+    public async Task LIC_U_231_A_chip_that_hangs_holds_up_the_start_of_a_node_only_once()
+    {
+        var (site, node) = await LicensedSite.CreateWithKeysAsync(_key);
+        using var _ = site;
+        using var answers = new ManualResetEventSlim();
+        node.Chip.Wait = answers;
+        node.Restart();
+
+        // The footprint and the evaluation both ask the chip.
+        var start = node.StartAsync();
+        site.Time.Advance(ChipKeys.Patience);
+        await start.WaitAsync(TimeSpan.FromSeconds(30), Ct); // The time of the node stands still: a second wait would never end.
+
+        ChipKeys.Patience.ShouldBeLessThanOrEqualTo(TimeSpan.FromSeconds(5));
+        var issue = node.Validator.Cached!.Issues.ShouldHaveSingleItem();
+        (issue.Kind, issue.Details["reason"]).ShouldBe((FootprintMismatch, LicenceValidator.ChipUnusableReason));
+        answers.Set();
     }
 
     [Fact]

@@ -327,6 +327,9 @@ internal sealed class SiteNode : IDisposable
         _importer = new LicenceImporter(database, Validator, Records, LicenceDbFixtures.Trusted, new RecordingAudit(), Clock, NullLogger<LicenceImporter>.Instance);
     }
 
+    /// <summary>What the licence does while the node starts.</summary>
+    public Task StartAsync() => new ValidationScheduler(Validator, new LicensingOptions { NodeId = _id }, Clock, NullLogger<ValidationScheduler>.Instance, _footprints, Site.Members).RunAtStartAsync(Ct);
+
     public Task<LicenceStatus> EvaluateAsync() => Validator.ValidateAsync(Ct);
 
     /// <summary>The row of the record is an earlier one, as after a restore.</summary>

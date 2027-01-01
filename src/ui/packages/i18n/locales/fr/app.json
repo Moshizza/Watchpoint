@@ -4236,10 +4236,10 @@
         "matches": "La puce de sécurité a la clé de la licence",
         "differs": "Cette entrée désigne une clé que la puce de sécurité de ce serveur n’a pas",
         "present": "Ce serveur a une puce de sécurité. La demande indique sa clé : la licence appartient alors à ce serveur, et un nouveau disque ou une nouvelle carte réseau ne demande pas de nouvelle licence.",
-        "missing": "Ce serveur n’a pas de puce de sécurité, ou elle est désactivée. La licence se fonde sur les composants matériels. Une licence vérifiée auprès du portail est ici le choix le plus sûr.",
-        "virtual": "Ceci est une machine virtuelle ou un conteneur. La licence se fonde sur les composants matériels. Une licence vérifiée auprès du portail est ici le choix le plus sûr.",
+        "missing": "Ce serveur n’a pas de puce de sécurité, ou elle est désactivée. La licence se fonde sur les composants matériels.",
+        "virtual": "Ceci est une machine virtuelle ou un conteneur. La licence se fonde sur les composants matériels.",
         "unusable": "La puce de sécurité de ce serveur n’est pas utilisable pour le moment. Une licence demandée maintenant se fonde sur les composants matériels.",
-        "notSupported": "Cette version n’utilise pas la puce de sécurité sur ce système. La licence se fonde sur les composants matériels. Une licence vérifiée auprès du portail est ici le choix le plus sûr."
+        "notSupported": "Cette version n’utilise pas la puce de sécurité sur ce système. La licence se fonde sur les composants matériels."
       },
       "states": {
         "trial": "Essai",

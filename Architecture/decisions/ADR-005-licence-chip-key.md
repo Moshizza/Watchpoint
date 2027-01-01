@@ -51,7 +51,7 @@ make a counter of its own was found.
 4. **Who gets one**: a request carries the key of every node that has a chip and is a physical machine. The portal carries it into the licence.
 5. **Without a chip, in a container or a virtual machine**: no key in the request, the licence goes by the parts as today. A virtual chip can move and be copied with its machine,
    so it is not
-   used. The licence page says what the node has, why there is no key, and that an online-validated licence is the firmer choice there.
+   used. The licence page says what the node has and why there is no key. An online-validated licence is the firmer choice there; the page names it only when sites can have one.
 
 Where the key is differs: on Linux the chip makes the same key each time from a fixed template, and nothing is stored. Windows stores a key made through its provider itself, in a
 file that only

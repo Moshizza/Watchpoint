@@ -134,9 +134,10 @@ A physical server with a TPM 2.0 chip has a key in it that never leaves it ([ADR
   a random value with its key. **For an entry with `chipKey` the key decides**; the five parts are collected and shown, and do not count. An entry without it goes by the parts (§5.2).
 - Linux: the device `/dev/tpmrm0`, which the service must be allowed to use (group `tss`); the chip makes the same ECDSA P-256 key every time, and nothing is stored.
   Windows: a key of the machine in the "Microsoft Platform Crypto Provider"; **off** until it was tried with a real chip (`WindowsChip.InUse`, [real-machines.md](../tests/real-machines.md)).
-- No key (`ChipState`): `missing` (no chip, or switched off), `virtual` (a virtual machine or a container, whose chip can move with it and is not asked), `unusable` (it does not answer within 30 s, or
-  the service may not use it; the log says so once), `notSupported` (this version does not use it on this system). The licence then goes by the parts, and the licence page says why, and that
-  a licence that checks in with the portal is the firmer choice there.
+- No key (`ChipState`): `missing` (no chip, or switched off), `virtual` (a virtual machine or a container, whose chip can move with it and is not asked), `unusable` (it does not answer within 5 s, or
+  the service may not use it; the log says so once), `notSupported` (this version does not use it on this system). The licence then goes by the parts, and the licence page says why.
+  A licence that checks in with the portal is the firmer choice there; the page names it only when sites can have one.
+- A chip that did not answer in time is not waited for again: what it says later counts at the next evaluation. So it holds up the start of a node for 5 s at most.
 - A server that has the parts of an entry and not its key has the finding `FootprintMismatch` (in a cluster of which another node is licensed: `NodeNotLicensed`), with the reason `chip_key` (cleared, switched off,
   or another mainboard) or `chip_unusable`: 14 days of full use, a message with the cause, and the request for a new licence one click away. It ends by itself when the key is back. ADR-005 §4 lists
   what an honest site can meet.
@@ -471,7 +472,7 @@ Only read since the record: `trial`, `licence_findings`, `clock_guard`; they go 
 
 Errors: `licensing.licence.invalid_signature`, `licensing.licence.unknown_key`,
 `licensing.licence.format_unsupported`, `licensing.licence.no_release_key`, `licensing.licence.footprint_mismatch` (args node,
-matched), `licensing.licence.installation_mismatch`, `licensing.licence.expired`,
+matched), `licensing.licence.chip_key_mismatch` (args node), `licensing.licence.installation_mismatch`, `licensing.licence.expired`,
 `licensing.licence.too_large`, `licensing.licence.superseded` (args version), `licensing.licence.import_conflict`,
 `licensing.quota.exceeded` (args quota, used, projected, limit), `licensing.seats.exhausted`,
 `licensing.feature.missing` (args feature), `licensing.restricted.connection`, `licensing.restricted.history`,

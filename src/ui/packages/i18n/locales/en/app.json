@@ -4236,10 +4236,10 @@
         "matches": "The security chip has the licensed key",
         "differs": "This entry names a key that the security chip of this server does not have",
         "present": "This server has a security chip. The request names its key: the licence then belongs to this server, and a new disk or network card needs no new licence.",
-        "missing": "This server has no security chip, or it is switched off. The licence goes by the hardware parts. A licence that checks in with the portal is the firmer choice here.",
-        "virtual": "This is a virtual machine or a container. The licence goes by the hardware parts. A licence that checks in with the portal is the firmer choice here.",
+        "missing": "This server has no security chip, or it is switched off. The licence goes by the hardware parts.",
+        "virtual": "This is a virtual machine or a container. The licence goes by the hardware parts.",
         "unusable": "The security chip of this server cannot be used at the moment. A licence asked for now goes by the hardware parts.",
-        "notSupported": "This version does not use the security chip on this system. The licence goes by the hardware parts. A licence that checks in with the portal is the firmer choice here."
+        "notSupported": "This version does not use the security chip on this system. The licence goes by the hardware parts."
       },
       "states": {
         "trial": "Trial",

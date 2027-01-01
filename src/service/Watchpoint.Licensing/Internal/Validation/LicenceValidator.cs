@@ -165,6 +165,11 @@ internal sealed class LicenceValidator : IDisposable
             var chip = await ReadChipAsync(payload, ct).ConfigureAwait(false);
             if (!payload.Nodes.Any(n => n.Names(current, chip.Key)))
             {
+                if (WithoutItsKey(payload, current) is { } node)
+                {
+                    return Error.Create(ErrorKind.Unprocessable, LicensingErrors.ChipKeyMismatch, ("node", node.NodeId));
+                }
+
                 return Error.Create(ErrorKind.Unprocessable, LicensingErrors.FootprintMismatch, ("node", best.NodeId), ("matched", best.MatchedCount));
             }
         }
@@ -509,6 +514,10 @@ internal sealed class LicenceValidator : IDisposable
         GC.SuppressFinalize(this);
     }
 
+    // The parts are those of a licensed server, and only its key is missing: the chip was cleared or switched off, or the mainboard changed.
+    private static NodeFootprint? WithoutItsKey(LicencePayload payload, Footprint current) =>
+        payload.Nodes.FirstOrDefault(n => n.ChipKey is not null && FootprintMatcher.Match(n.Footprint, current).IsMatch);
+
     // Only for a licence that names a key.
     private async Task<ChipReading> ReadChipAsync(LicencePayload payload, CancellationToken ct) =>
         _chip is not null && payload.Type == LicenceType.HardwareBound && payload.Nodes.Any(n => n.ChipKey is not null)
@@ -540,8 +549,7 @@ internal sealed class LicenceValidator : IDisposable
 
                 if (!payload.Nodes.Any(n => n.Names(current, chip.Key)))
                 {
-                    // The parts are those of a licensed server, and only its key is missing: the chip was cleared or switched off, or the mainboard changed.
-                    if (payload.Nodes.Any(n => n.ChipKey is not null && FootprintMatcher.Match(n.Footprint, current).IsMatch))
+                    if (WithoutItsKey(payload, current) is not null)
                     {
                         Add(issues, previous, now, LicenceIssueKind.FootprintMismatch, ("matched", bestMatch), ("reason", chip.State == ChipState.Unusable ? ChipUnusableReason : ChipReason));
                     }
