@@ -222,7 +222,6 @@ export function GroupEditor() {
           </p>
         ) : null}
         <Card>
-          {' '}
           <Field label={t('config.users.groups.name')}>
             <TextInput
               size="sm"
@@ -260,7 +259,7 @@ export function GroupEditor() {
               setDraft({ ...draft, managers });
             }}
           />
-        </Card>{' '}
+        </Card>
       </div>
     </ConfigPage>
   );

@@ -264,7 +264,7 @@ export function ConnectionDetailsPage() {
                 </Fact>
               ))}
             </dl>
-          </Card>{' '}
+          </Card>
         </section>
         <InventoryStatus connection={connection} />
         <StateTimeline connectionId={connection.id} status={status} />
