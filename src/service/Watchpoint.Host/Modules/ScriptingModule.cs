@@ -13,9 +13,6 @@ namespace Watchpoint.Host.Modules;
 /// <summary>Scripting module (spec SCR, HST §5.2): script documents, the script host process and the gateway that answers scripts.</summary>
 public sealed partial class ScriptingModule : IWatchpointModule
 {
-    /// <summary>The licence feature (SCR §6).</summary>
-    public const string Feature = "opt.scripting";
-
     /// <inheritdoc />
     public string Name => "Scripting";
 
@@ -40,16 +37,19 @@ public sealed partial class ScriptingModule : IWatchpointModule
 
     private sealed class Licence(ILicenceGate? gate) : IScriptingLicence
     {
-        public bool IsScriptingLicensed => gate?.IsAllowed(Feature) == true;
+        public bool IsScriptingLicensed => gate?.IsAllowed("opt.scripting") == true;
     }
 
     /// <summary>The system events about scripts that do not run (SCR §5, §6).</summary>
     private sealed partial class Reports(ISystemEventPublisher events, ILogger<Reports> logger) : IScriptObserver
     {
-        public void OnSuspended(Guid scriptId, string key, int failures) => Publish("scripts.suspended", key, ("failures", WpValue.Int(failures)));
+        private const string Suspended = "scripts.suspended";
+        private const string NotDeployed = "scripts.notDeployed";
+
+        public void OnSuspended(Guid scriptId, string key, int failures) => Publish(Suspended, key, ("failures", WpValue.Int(failures)));
 
         public void OnNotDeployed(Guid scriptId, string key, long version, string code) =>
-            Publish("scripts.notDeployed", key, ("version", WpValue.Int(version)), ("reason", WpValue.String(code)));
+            Publish(NotDeployed, key, ("version", WpValue.Int(version)), ("reason", WpValue.String(code)));
 
         private void Publish(string kind, string key, params (string Name, WpValue Value)[] fields) => _ = PublishAsync(kind, key, fields);
 

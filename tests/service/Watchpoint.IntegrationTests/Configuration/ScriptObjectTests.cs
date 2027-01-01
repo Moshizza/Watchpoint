@@ -29,6 +29,8 @@ public sealed class ScriptObjectTests(PostgresContainerFixture postgres) : Modul
     [Fact]
     public async Task SCR_I_007_A_published_script_runs_in_the_node_and_reaches_it_only_with_the_rights_of_its_identity()
     {
+        // The node restarts in this process with the same signing key: the library must not sign with the one of the node before.
+        Microsoft.IdentityModel.Tokens.CryptoProviderFactory.Default.CacheSignatureProviders = false;
         await using var node = await StartAsync("scr007", new() { ["Identity:Mfa:RequireFor"] = "none" }, services => services.AddSingleton<IScriptingLicence, Licensed>(),
             new SchedulingModule(), new StateModule(), new HistoryModule(), new EventsModule(), new IdentityModule(), new CommandsModule(), new RightsModule(), new AlarmsModule(), new ScriptingModule());
         var admin = await UserAsync(node, "admin1", administrator: true);
