@@ -480,7 +480,7 @@ describe('plan stage', () => {
     for (const icon of [undefined, 'door-open']) {
       // Each one its own.
       expect(troubled.map((state) => signs(state, icon))).toEqual(
-        ['circle-alert', 'triangle-alert', 'info', 'wrench', 'ban', 'power-off'].map((name) => [`icon:${name}`]),
+        ['circle-alert', 'octagon-x', 'triangle-alert', 'wrench', 'ban', 'power-off'].map((name) => [`icon:${name}`]),
       );
       expect(dashed()).toBeUndefined();
       expect([...signs('normal', icon), ...signs('normalActive', icon)]).toEqual([]);

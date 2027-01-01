@@ -913,7 +913,7 @@ describe('procedure editor', () => {
     const h = await renderAlarms({ initialEntries: ['/config/procedures/p1'], draft: draftOf() });
     const step = await screen.findByTestId('step-look');
     const user = userEvent.setup();
-    await user.click(within(step).getByRole('button', { name: 'fr' }));
+    await user.click(within(step).getByRole('radio', { name: 'fr' }));
     await user.type(within(step).getByTestId('localized-trans-input-fr'), 'Regarder la caméra');
     await user.click(save());
     await waitFor(() => {

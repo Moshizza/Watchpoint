@@ -1,7 +1,9 @@
 import { useT } from '@watchpoint/i18n';
 import { Globe } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { cn } from '../utils.ts';
+import { Segmented } from './Choice.tsx';
+import { Field, TextInput } from './Field.tsx';
 
 export interface LocalizedNameInputProps {
   value: {
@@ -16,8 +18,6 @@ export interface LocalizedNameInputProps {
 
 export function LocalizedNameInput({ value, onChange, className, label }: LocalizedNameInputProps) {
   const t = useT('app');
-  // Unique per instance: a form can hold several localized names (procedure steps, choices…).
-  const inputId = useId();
   const [selectedLang, setSelectedLang] = useState<string>('fr');
 
   const supportedLanguages = ['fr', 'ar', 'de', 'es'];
@@ -54,19 +54,13 @@ export function LocalizedNameInput({ value, onChange, className, label }: Locali
 
   return (
     <div data-testid="localized-name-input" className={cn('space-y-2', className)}>
-      <div className="flex flex-col gap-1">
-        <label htmlFor={inputId} className="text-xs font-medium text-wp-text-muted">
-          {label ?? t('form.defaultLanguage')}
-        </label>
-        <input
-          id={inputId}
-          type="text"
+      <Field label={label ?? t('form.defaultLanguage')}>
+        <TextInput
           data-testid="localized-default-input"
           value={value.default}
           onChange={(e) => handleDefaultChange(e.target.value)}
-          className="w-full px-3 py-1.5 rounded bg-wp-surface border border-wp-border text-sm text-wp-text focus:outline-hidden focus:ring-1 focus:ring-wp-border"
         />
-      </div>
+      </Field>
 
       <div className="flex flex-col gap-1.5 pt-1 border-t border-wp-border">
         <div className="flex items-center justify-between text-xs text-wp-text-muted">
@@ -74,32 +68,21 @@ export function LocalizedNameInput({ value, onChange, className, label }: Locali
             <Globe className="w-3 h-3" aria-hidden="true" />
             <span>{t('form.translations')}</span>
           </span>
-          <div className="flex gap-1">
-            {supportedLanguages.map((lang) => (
-              <button
-                key={lang}
-                type="button"
-                onClick={() => setSelectedLang(lang)}
-                className={cn(
-                  'px-1.5 py-0.5 rounded text-xs cursor-pointer font-mono',
-                  selectedLang === lang
-                    ? 'bg-wp-surface-raised font-bold text-wp-text'
-                    : 'hover:bg-wp-surface-raised/40',
-                )}
-              >
-                {lang}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            size="sm"
+            label={t('form.translations')}
+            value={selectedLang}
+            onChange={setSelectedLang}
+            options={supportedLanguages.map((lang) => ({ value: lang, label: lang }))}
+          />
         </div>
 
-        <input
-          type="text"
+        <TextInput
           data-testid={`localized-trans-input-${selectedLang}`}
+          aria-label={`${t('form.translations')} ${selectedLang}`}
           placeholder={t('form.translations')}
           value={value.translations?.[selectedLang] ?? ''}
           onChange={(e) => handleTranslationChange(selectedLang, e.target.value)}
-          className="w-full px-3 py-1.5 rounded bg-wp-surface border border-wp-border text-sm text-wp-text focus:outline-hidden focus:ring-1 focus:ring-wp-border"
         />
       </div>
     </div>
