@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
+using Watchpoint.Alarms.Internal.Engine;
 using Watchpoint.Alarms.Internal.Service;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -118,5 +119,39 @@ public sealed class OperationTests : AlarmRig
         {
             travelled.Args[name].ShouldBe(value, name);
         }
+    }
+
+    [Fact]
+    public async Task ALM_U_288_An_action_whose_record_the_log_refused_is_not_shown_as_done()
+    {
+        var rule = Load();
+        var alarm = Raise(rule, Ids.D1);
+        var other = Raise(Load("other"), Ids.D1);
+        _operations.Kept = record => _runtime.Written(record.P, record);
+        var refreshed = 0;
+        _runtime.Recovered += () => refreshed++;
+        _operations.LogRefuses = kind => kind == "alarm.acknowledged";
+
+        var batch = (await _alarms.AcknowledgeManyAsync([alarm.Id, other.Id], _op, Ct)).Value;
+        batch.Items.ShouldAllBe(i => i.Error!.Code.Value == PipelineErrors.OperationNotConfirmedCode);
+        foreach (var id in new[] { alarm.Id, other.Id })
+        {
+            (Current(id).State, Current(id).AcknowledgedBy).ShouldBe((AlarmState.Active, null));
+        }
+
+        refreshed.ShouldBeGreaterThan(0, "the open lists are read again");
+
+        // What is in the log stays: of two records in one action the first was kept.
+        var emitter = Emitter(Ids.D1, 1);
+        _runtime.Handle(emitter, [new AlarmRequest.Resolve(rule.Id, Ids.D1, _t0.AddSeconds(1), false)]);
+        _runtime.Written(emitter.Partition, _partitions.Records[^1]);
+        _operations.LogRefuses = kind => kind == "alarm.closed";
+        (await _alarms.FinishAsync(alarm.Id, _op, null, Ct)).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotConfirmedCode);
+        (Current(alarm.Id).State, Current(alarm.Id).AcknowledgedBy).ShouldBe((AlarmState.Resolved, _op.User));
+
+        // Nothing stands in the way of the next person.
+        _operations.LogRefuses = _ => false;
+        (await _alarms.AcknowledgeAsync(other.Id, _op, Ct)).IsSuccess.ShouldBeTrue();
+        Current(other.Id).State.ShouldBe(AlarmState.Acknowledged);
     }
 }

@@ -36,6 +36,18 @@ public interface IPartitionOperationHandler
     string Name { get; }
 
     /// <summary>
+    /// Gets the kinds of records that tell a single node, after a restart, that it did an operation already, e.g. <c>alarm.*</c>; empty when nobody asks for the same
+    /// operation again after a restart. A node in a cluster looks at all records of the partition.
+    /// </summary>
+    IReadOnlyList<string> RepeatedKinds => [];
+
+    /// <summary>
+    /// Gets a value indicating whether a single node runs it without looking at the log first and answers when it ran: for what must not wait for the log, such as an
+    /// alarm that comes up. When the worker holds records for a log that is away, it runs as soon as they are written, however late, and the caller waits for it.
+    /// </summary>
+    bool AtOnce => false;
+
+    /// <summary>
     /// Runs an operation. The ids of the records it emits come from <see cref="PartitionOperation.RecordId"/>, and what is
     /// <see cref="PartitionOperation.IsRecorded"/> already is answered as done.
     /// </summary>
@@ -51,10 +63,10 @@ public interface IPartitionOperationHandler
 /// <summary>What a handler answers.</summary>
 /// <param name="Body">The answer for the caller.</param>
 /// <param name="Written">For records that are not emitted to the partition: ends with whether they are in their stream.</param>
-/// <param name="MustBeKept">
-/// Whether a single node too answers only when the emitted records are in the log, as the owner in a cluster always does. Without it a single node answers when it ran.
+/// <param name="Refused">
+/// Called on the worker when the log refused an emitted record for good, perhaps one of another work: the handler takes back what it changed for records that are not in the log.
 /// </param>
-public sealed record PartitionOperationAnswer(ReadOnlyMemory<byte> Body, Task<bool>? Written = null, bool MustBeKept = false);
+public sealed record PartitionOperationAnswer(ReadOnlyMemory<byte> Body, Task<bool>? Written = null, Action? Refused = null);
 
 /// <summary>An operation as its handler gets it.</summary>
 /// <param name="id">The id.</param>

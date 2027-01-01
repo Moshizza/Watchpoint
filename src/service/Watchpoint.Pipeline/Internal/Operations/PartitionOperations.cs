@@ -11,8 +11,8 @@ namespace Watchpoint.Pipeline.Internal.Operations;
 
 /// <summary>
 /// Both sides of the operations on partitions (spec PIP §8.3): the node that was asked passes an operation to the owner of the partition and
-/// asks again until it knows the answer or gives up; the owner runs it once and answers when its records are in the log. A single node runs it
-/// once on its worker; it neither waits for the log nor reads it.
+/// asks again until it knows the answer or gives up; the owner runs it once and answers when its records are in the log. A single node is the
+/// owner of every partition and sends nothing.
 /// </summary>
 internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposable
 {
@@ -39,6 +39,7 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
     private readonly ConcurrentDictionary<(int Partition, Guid Id), Attempt> _attempts = new();
     private readonly (PartitionWorker? Worker, Task<IReadOnlySet<Guid>> Ids)[] _recorded = new (PartitionWorker?, Task<IReadOnlySet<Guid>>)[Partitioning.PartitionCount];
     private readonly Lock _recordedGate = new();
+    private (long Began, Task<IReadOnlySet<Guid>> Ids)? _alone;
     private readonly PartitionListeners? _listeners;
     private long _tidied;
 
@@ -70,15 +71,6 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
     {
         ArgumentOutOfRangeException.ThrowIfNegative(partition);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(partition, Partitioning.PartitionCount);
-        if (!_ownership.IsClustered)
-        {
-            var handler = _handlers.Value[name];
-            var known = await OnceAsync(partition, id, () => RunAloneAsync(partition, handler, id, request)).WaitAsync(ct).ConfigureAwait(false);
-            return known.Outcome == OperationOutcome.Done
-                ? new PartitionOperationResult(known.Body, true)
-                : throw new PipelineException(known.Outcome == OperationOutcome.NotTaken ? NotTaken(known.IsNotYet) : PipelineErrors.OperationNotConfirmed());
-        }
-
         var operation = new OperationRequest(name, id, _time.GetUtcNow() + Patience - ClockSkew, request);
         var started = _time.GetTimestamp();
         var mayHaveRun = false;
@@ -86,8 +78,8 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
         while (Patience - _time.GetElapsedTime(started) is var left && left > TimeSpan.Zero)
         {
             var here = _router.RunningWorker(partition) is not null && _ownership.OwnsPartition(partition);
-            var reply = here
-                ? await WithinAsync(RunOnceAsync(partition, operation), left, ct).ConfigureAwait(false)
+            var reply = here ? await WithinAsync(RunOnceAsync(partition, operation), IsAtOnce(name) ? Timeout.InfiniteTimeSpan : left, ct).ConfigureAwait(false)
+                : !_ownership.IsClustered ? new OperationReply(OperationOutcome.NotTaken, default)
                 : await AskAsync(partition, operation, left < _attemptTimeout ? left : _attemptTimeout, ct).ConfigureAwait(false);
             notYet |= reply.IsNotYet; // later the owner only says that the time is over
             switch (reply.Outcome)
@@ -100,6 +92,8 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
                 case OperationOutcome.Unknown:
                     mayHaveRun = true;
                     break;
+                case OperationOutcome.NotTaken when reply.IsNotYet && !_ownership.IsClustered:
+                    throw new PipelineException(NotTaken(notYet)); // no other node knows more
             }
 
             await Task.Delay(_retryDelay, _time, ct).ConfigureAwait(false);
@@ -126,6 +120,9 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
 
         return OperationMessages.Write(await RunOnceAsync(partition, request).ConfigureAwait(false));
     }
+
+    /// <summary>Whether it is done without the log on a single node. It is never too late for it, and its caller waits: late is better than lost.</summary>
+    private bool IsAtOnce(string name) => !_ownership.IsClustered && _handlers.Value.TryGetValue(name, out var handler) && handler.AtOnce;
 
     private static Error NotTaken(bool notYet) => notYet ? PipelineErrors.OperationNotYet() : PipelineErrors.OperationNotTaken();
 
@@ -161,13 +158,8 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
     private Task<OperationReply> RunOnceAsync(int partition, OperationRequest operation)
     {
         var worker = _router.RunningWorker(partition);
-        return OnceAsync(partition, operation.Id, () => RunAsync(partition, worker, operation), worker);
-    }
-
-    private Task<OperationReply> OnceAsync(int partition, Guid id, Func<Task<OperationReply>> run, PartitionWorker? worker = null)
-    {
         Tidy();
-        var key = (partition, id);
+        var key = (partition, operation.Id);
         var attempt = new Attempt(_time.GetTimestamp());
         var known = _attempts.GetOrAdd(key, attempt);
         if (ReferenceEquals(known, attempt))
@@ -179,7 +171,7 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
 
         async Task CompleteAsync()
         {
-            var reply = await run().ConfigureAwait(false);
+            var reply = await RunAsync(partition, worker, operation).ConfigureAwait(false);
             if (reply.Outcome == OperationOutcome.Unknown && worker is not null)
             {
                 // It ran: this worker never does it again. The next one decides from the log.
@@ -196,47 +188,6 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
         void Forget() => _attempts.TryRemove(new KeyValuePair<(int, Guid), Attempt>(key, attempt));
     }
 
-    private async Task<OperationReply> RunAloneAsync(int partition, IPartitionOperationHandler handler, Guid id, ReadOnlyMemory<byte> request)
-    {
-        var ran = false;
-        var dropped = 0L;
-        try
-        {
-            var answer = await _router.InvokeAsync(
-                partition,
-                context =>
-                {
-                    ran = true;
-                    dropped = _router.RunningWorker(partition)?.DroppedRecords ?? 0;
-                    return ValueTask.FromResult(handler.Run(context, new PartitionOperation(id, request)));
-                },
-                CancellationToken.None).ConfigureAwait(false);
-            if (answer is null)
-            {
-                return OperationReply.NotYet;
-            }
-
-            // The worker appends what was emitted before it takes the next work.
-            var kept = !answer.MustBeKept || await _router.InvokeAsync(
-                partition,
-                _ => ValueTask.FromResult(_router.RunningWorker(partition)?.DroppedRecords == dropped),
-                CancellationToken.None).AsTask().WaitAsync(Patience, _time).ConfigureAwait(false);
-            return new OperationReply(kept ? OperationOutcome.Done : OperationOutcome.Unknown, answer.Body);
-        }
-        catch (Exception ex) when (ex is ChannelClosedException or OperationCanceledException or PipelineException or TimeoutException)
-        {
-            // The node stops, or its log does not answer.
-            return new OperationReply(ran ? OperationOutcome.Unknown : OperationOutcome.NotTaken, default);
-        }
-#pragma warning disable CA1031 // The caller waits for this answer.
-        catch (Exception ex)
-#pragma warning restore CA1031
-        {
-            PipelineLog.OperationFailed(_logger, handler.Name, id, partition, ex);
-            return new OperationReply(OperationOutcome.Failed, default);
-        }
-    }
-
     private async Task<OperationReply> RunAsync(int partition, PartitionWorker? worker, OperationRequest operation)
     {
         const int Waiting = 0, Running = 1, GivenUp = 2;
@@ -248,12 +199,13 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
                 return new OperationReply(OperationOutcome.NotTaken, default);
             }
 
-            var recorded = await RecordedAsync(partition, worker).WaitAsync(worker.Stopped).ConfigureAwait(false);
+            var atOnce = IsAtOnce(operation.Name);
+            var recorded = atOnce ? null : await RecordedAsync(partition, worker, handler).WaitAsync(worker.Stopped).ConfigureAwait(false);
             var dropped = 0L;
             var answer = await worker.InvokeAsync(
                 context =>
                 {
-                    if (_time.GetUtcNow() > operation.Until || Interlocked.CompareExchange(ref state, Running, Waiting) != Waiting)
+                    if ((!atOnce && _time.GetUtcNow() > operation.Until) || Interlocked.CompareExchange(ref state, Running, Waiting) != Waiting)
                     {
                         return ValueTask.FromResult<PartitionOperationAnswer?>(null);
                     }
@@ -267,8 +219,24 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
                 return Volatile.Read(ref state) == Running ? OperationReply.NotYet : new OperationReply(OperationOutcome.NotTaken, default);
             }
 
+            if (atOnce)
+            {
+                return new OperationReply(OperationOutcome.Done, answer.Body);
+            }
+
             // The worker appends what was emitted before it takes the next work.
-            var kept = await worker.InvokeAsync(_ => ValueTask.FromResult(worker.DroppedRecords == dropped), worker.Stopped).ConfigureAwait(false)
+            var kept = await worker.InvokeAsync(
+                _ =>
+                {
+                    var all = worker.DroppedRecords == dropped;
+                    if (!all)
+                    {
+                        answer.Refused?.Invoke();
+                    }
+
+                    return ValueTask.FromResult(all);
+                },
+                worker.Stopped).ConfigureAwait(false)
                 && (answer.Written is null || await answer.Written.WaitAsync(worker.Stopped).ConfigureAwait(false));
             return new OperationReply(kept ? OperationOutcome.Done : OperationOutcome.Unknown, answer.Body);
         }
@@ -291,10 +259,15 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
     /// The ids of the records an earlier owner may have written for an operation that is repeated now. Nothing once the partition has run here for
     /// longer than a repeat is recognised: then this node knows the answers itself.
     /// </summary>
-    private Task<IReadOnlySet<Guid>> RecordedAsync(int partition, PartitionWorker worker)
+    private Task<IReadOnlySet<Guid>> RecordedAsync(int partition, PartitionWorker worker, IPartitionOperationHandler handler)
     {
         lock (_recordedGate)
         {
+            if (!_ownership.IsClustered)
+            {
+                return RecordedAloneAsync(worker, handler);
+            }
+
             if (_time.GetElapsedTime(worker.StartedAt) > PartitionOperation.Remembered)
             {
                 _recorded[partition] = default;
@@ -304,7 +277,7 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
             var (known, ids) = _recorded[partition];
             if (!ReferenceEquals(known, worker) || ids.IsFaulted || ids.IsCanceled)
             {
-                ids = ReadRecordedAsync(partition, worker.Stopped);
+                ids = ReadRecordedAsync(partition, [], worker.Stopped);
                 _recorded[partition] = (worker, ids);
             }
 
@@ -312,7 +285,27 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
         }
     }
 
-    private async Task<IReadOnlySet<Guid>> ReadRecordedAsync(int partition, CancellationToken ct)
+    /// <summary>
+    /// The same on a single node, which owns all partitions since its start: one reading for all of them, and only of what its operations write. A busy site has
+    /// millions of records in this time, and each partition would search them all.
+    /// </summary>
+    private Task<IReadOnlySet<Guid>> RecordedAloneAsync(PartitionWorker worker, IPartitionOperationHandler handler)
+    {
+        if (handler.RepeatedKinds.Count == 0 || _time.GetElapsedTime(worker.StartedAt) > PartitionOperation.Remembered)
+        {
+            return Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
+        }
+
+        if (_alone is not { } alone || alone.Began < worker.StartedAt || alone.Ids.IsFaulted || alone.Ids.IsCanceled)
+        {
+            string[] kinds = [.. _handlers.Value.Values.SelectMany(h => h.RepeatedKinds).Distinct(StringComparer.Ordinal)];
+            _alone = alone = (_time.GetTimestamp(), ReadRecordedAsync(null, kinds, worker.Stopped));
+        }
+
+        return alone.Ids;
+    }
+
+    private async Task<IReadOnlySet<Guid>> ReadRecordedAsync(int? partition, IReadOnlyList<string> kinds, CancellationToken ct)
     {
         var from = _time.GetUtcNow() - _readBack;
 
@@ -326,7 +319,7 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
             var end = await _reader.GetRecoverySequenceAsync(stream, ct).ConfigureAwait(false);
             if (await _reader.FindSequenceAsync(stream, of, from, end, ct).ConfigureAwait(false) is { } first)
             {
-                var records = of is { } p ? _reader.ReadPartitionsAsync(new HashSet<int> { p }, first, end, ct) : _reader.ReadGlobalAsync(stream, first, end, ct);
+                var records = of is { } p ? _reader.ReadPartitionsAsync(new HashSet<int> { p }, first, end, ct) : _reader.ReadKindsAsync(stream, kinds, first, end, ct);
                 await foreach (var record in records.ConfigureAwait(false))
                 {
                     ids.Add(record.Envelope.Id);

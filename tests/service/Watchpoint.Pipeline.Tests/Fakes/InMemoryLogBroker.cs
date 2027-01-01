@@ -42,6 +42,9 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
     /// <summary>Questions for the state of a stream get no answer.</summary>
     public bool StateUnavailable { get; set; }
 
+    /// <summary>The filters of the reads so far.</summary>
+    public System.Collections.Concurrent.ConcurrentQueue<string> Reads { get; } = [];
+
     /// <summary>The storage JetStream can reserve for streams (sum of <see cref="StreamSettings.MaxBytes"/>).</summary>
     public long StorageLimit { get; set; } = long.MaxValue;
 
@@ -344,6 +347,7 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
         string stream, IReadOnlyList<string> filters, long fromSequence, long toSequence, [EnumeratorCancellation] CancellationToken ct)
     {
         await Task.CompletedTask;
+        filters.ToList().ForEach(Reads.Enqueue);
         var breakAfter = BreakNextReadAfter;
         BreakNextReadAfter = null;
         var delivered = 0;
