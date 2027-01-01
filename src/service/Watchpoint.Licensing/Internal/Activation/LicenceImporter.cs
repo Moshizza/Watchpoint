@@ -86,6 +86,7 @@ internal sealed class LicenceImporter(
 
         var payload = document.Payload;
         bool newlyIssued;
+        DateTimeOffset now;
         var reset = false;
         await using (var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false))
         {
@@ -102,6 +103,19 @@ internal sealed class LicenceImporter(
             newlyIssued = accepted.All(r => (r.LicenceId != payload.LicenceId || r.Version < payload.Version)
                 && !(IssuedAt(r) >= payload.IssuedAt));
 
+            // Nobody imports a licence before it was issued. A newly issued one puts right a time of the licence that is ahead of the system clock.
+            clockGuard.Clock.Learn(payload.IssuedAt);
+            (var system, now) = (time.GetUtcNow(), clockGuard.Clock.Now);
+            if (newlyIssued && payload.IssuedAt <= system && system < now)
+            {
+                now = system;
+            }
+
+            if (LicenceValidator.CheckTerm(payload, now) is { } ended)
+            {
+                return ended;
+            }
+
             foreach (var row in accepted.Where(r => r.Current))
             {
                 row.Current = false;
@@ -114,7 +128,7 @@ internal sealed class LicenceImporter(
                 Version = payload.Version,
                 Document = content,
                 IssuedAt = payload.IssuedAt,
-                ImportedAt = time.GetUtcNow(),
+                ImportedAt = now,
                 ImportedBy = source.User?.Value,
                 Current = true,
             });
@@ -140,13 +154,12 @@ internal sealed class LicenceImporter(
         // ahead counts from now.
         try
         {
-            var now = time.GetUtcNow();
             await using var db = await dbFactory.CreateDbContextAsync(CancellationToken.None).ConfigureAwait(false);
             await Findings.ClearTamperedAsync(db, now, CancellationToken.None).ConfigureAwait(false);
             if (newlyIssued)
             {
                 await Findings.ClearEndedAsync(db, payload.IssuedAt, now, CancellationToken.None).ConfigureAwait(false);
-                if (payload.IssuedAt <= now && await db.CheckIns.AsTracking().FirstOrDefaultAsync(CancellationToken.None).ConfigureAwait(false) is { } checkIn
+                if (await db.CheckIns.AsTracking().FirstOrDefaultAsync(CancellationToken.None).ConfigureAwait(false) is { } checkIn
                     && checkIn.LastSuccessAt > now)
                 {
                     checkIn.LastSuccessAt = now;

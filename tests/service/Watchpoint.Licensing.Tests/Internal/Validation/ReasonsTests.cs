@@ -23,7 +23,7 @@ public sealed class ReasonsTests
     {
         // The others have none: they restrict at once (Missing) or never.
         Enum.GetValues<LicenceIssueKind>().Except(Reason.All.Select(r => r.Kind))
-            .ShouldBe([QuotaExceeded, SupportExpired, Missing, FeatureMissing, TrialEnding], ignoreOrder: true);
+            .ShouldBe([QuotaExceeded, SupportExpired, Missing, FeatureMissing, TrialEnding, ClockRollback, ClockAhead], ignoreOrder: true);
     }
 
     [Theory]
@@ -116,14 +116,9 @@ public sealed class ReasonsTests
         await reason.BeginAsync(node);
         var begun = (await node.EvaluateAsync()).Issues.ShouldHaveSingleItem();
         site.Time.Advance(reason.Days * _day / 2);
+        await node.EvaluateAsync();
 
         var other = await site.AddNodeAsync(1);
-        if (kind == ClockRollback)
-        {
-            // Its clock is the one that was right all the time.
-            other.Clock.Ahead = TimeSpan.FromDays(100);
-        }
-
         var taken = await other.EvaluateAsync();
         if (reason.OfNode)
         {
@@ -212,7 +207,10 @@ public sealed class ReasonsTests
             node.Clock.Ahead = TimeSpan.FromHours(hours);
             var status = await node.EvaluateAsync();
             status.State.ShouldBe(LicenceState.Grace);
-            var issue = status.Issues.ShouldHaveSingleItem();
+
+            // The clock is told beside it while it is wrong, and has no time of its own.
+            status.Issues.Where(i => i.Kind != kind).Select(i => (i.Kind, i.GraceUntil)).ShouldBe(hours switch { 11 => [(ClockAhead, null)], -11 => [(ClockRollback, null)], _ => [] });
+            var issue = status.Issues.Single(i => i.Kind == kind);
             (issue.Kind, issue.Since, issue.GraceUntil).ShouldBe((kind, begun.Since, begun.GraceUntil));
         }
 
@@ -228,30 +226,34 @@ public sealed class ReasonsTests
     [InlineData(FootprintMismatch)]
     [InlineData(NodeNotLicensed)]
     [InlineData(Unverifiable)]
-    public async Task LIC_U_069_A_clock_that_was_days_ahead_is_a_reason_of_its_own_and_the_other_one_keeps_its_time(LicenceIssueKind kind)
+    public async Task LIC_U_069_A_clock_that_was_days_ahead_is_told_and_takes_nothing_from_the_time_of_a_reason(LicenceIssueKind kind)
     {
-        var (reason, clock) = (Reason.Of(kind), Reason.Of(ClockRollback));
+        var reason = Reason.Of(kind);
         var (site, node) = await LicensedSite.CreateAsync(reason);
         using var _ = site;
         await reason.BeginAsync(node);
         var begun = (await node.EvaluateAsync()).Issues.ShouldHaveSingleItem();
 
-        await node.WrongClockAsync(TimeSpan.FromDays(10));
+        await node.WrongClockAsync(10 * _day);
         var corrected = await node.EvaluateAsync();
+
+        // The time of the licence is ten days later, and so is the end.
         corrected.State.ShouldBe(LicenceState.Grace);
         corrected.Issues.ToDictionary(i => i.Kind, i => i.GraceUntil).ShouldBe(new Dictionary<LicenceIssueKind, DateTimeOffset?>
         {
-            [kind] = begun.GraceUntil,
-            [ClockRollback] = site.Time.GetUtcNow().AddDays(clock.Days),
+            [kind] = begun.GraceUntil!.Value + (10 * _day),
+            [ClockRollback] = null,
         }, ignoreOrder: true);
 
-        site.Time.Advance((clock.Days * _day) + _moment);
-        (await node.EvaluateAsync()).State.ShouldBe(LicenceState.Restricted);
+        // So many days of running as without it.
+        for (var day = 1; day < reason.Days - 1; day++)
+        {
+            site.Time.Advance(_day);
+            (await node.EvaluateAsync()).State.ShouldBe(LicenceState.Grace, $"on day {day + 1}");
+        }
 
-        // The true time has caught up with what the clock said.
-        site.Time.Advance((10 - clock.Days) * _day);
-        var left = await node.EvaluateAsync();
-        (left.State, left.Issues.ShouldHaveSingleItem().Since, left.Issues[0].GraceUntil).ShouldBe((LicenceState.Grace, begun.Since, begun.GraceUntil));
+        site.Time.Advance(_day + TimeSpan.FromHours(1));
+        (await node.EvaluateAsync()).State.ShouldBe(LicenceState.Restricted);
     }
 
     [Theory]
@@ -363,7 +365,7 @@ public sealed class ReasonsTests
         await node.RenewAsync();
 
         var status = await node.EvaluateAsync();
-        status.State.ShouldBe(LicenceState.Grace);
+        status.State.ShouldBe(LicenceState.Licensed);
         status.Issues.ShouldHaveSingleItem().Kind.ShouldBe(ClockRollback);
     }
 
@@ -376,8 +378,12 @@ public sealed class ReasonsTests
         var reason = Reason.Of(kind);
         var (site, node) = await LicensedSite.CreateAsync(reason);
         using var _ = site;
-        await site.UseAsync(kind == TemporaryOveruse ? LicensedSite.Units + 1 : LicensedSite.Units);
         node.Clock.Ahead = 400 * _day;
+        await node.EvaluateAsync();
+        site.Time.Advance(_day - _moment);
+        await node.EvaluateAsync();
+        await site.UseAsync(kind == TemporaryOveruse ? LicensedSite.Units + 1 : LicensedSite.Units);
+        site.Time.Advance(_moment);
         (await node.EvaluateAsync()).Issues.Single(i => i.Kind == kind).Since.ShouldBe(site.Time.GetUtcNow() + (400 * _day));
         if (reason.Online)
         {

@@ -49,7 +49,6 @@ internal sealed record Reason(LicenceIssueKind Kind, int Days, Func<SiteNode, Ta
         new(LicenceIssueKind.OnlineValidationOverdue, 7, n => n.Site.PassAsync(n.Site.LastCheckIn.AddDays(23) - n.Site.Time.GetUtcNow()), n => n.Site.CheckInAsync()) { Online = true },
         new(LicenceIssueKind.FootprintMismatch, 14, n => n.MoveAsync(FakeFootprintCollector.NonMatchingFootprint), n => n.MoveAsync(FakeFootprintCollector.MatchingFootprint)) { OfNode = true },
         new(LicenceIssueKind.NodeNotLicensed, 14, n => n.MoveAsync(FakeFootprintCollector.NonMatchingFootprint), n => n.MoveAsync(FakeFootprintCollector.MatchingFootprint)) { OfNode = true, Cluster = true },
-        new(LicenceIssueKind.ClockRollback, 3, n => n.WrongClockAsync(TimeSpan.FromDays(100)), n => n.RenewAsync()) { OfNode = true },
         new(LicenceIssueKind.Tampered, 3, n => n.Site.ReplaceInLicenceAsync("watchpoint-licence/1", ""), n => n.RenewAsync()),
         new(LicenceIssueKind.Unverifiable, 14, n => n.Site.ReplaceInLicenceAsync(LicenceDbFixtures.KeyId, "lic-other"), n => n.Site.ReplaceInLicenceAsync("lic-other", LicenceDbFixtures.KeyId)),
     ];
@@ -205,7 +204,7 @@ internal sealed class SiteNode : IDisposable
 
     public SiteNode(LicensedSite site, string id)
     {
-        (Site, _id, Clock) = (site, id, new NodeClock(site.Time));
+        (Site, _id, Clock, Machine) = (site, id, new NodeClock(site.Time), new FakeMachine(site.Time));
         Directory.CreateDirectory(_folder);
         _footprints = new NodeFootprints(site.Database, _hardware, Clock, new LicensingOptions { NodeId = id });
         Restart();
@@ -214,6 +213,8 @@ internal sealed class SiteNode : IDisposable
     public LicensedSite Site { get; }
 
     public NodeClock Clock { get; }
+
+    public FakeMachine Machine { get; }
 
     public LicenceValidator Validator { get; private set; } = null!;
 
@@ -228,7 +229,7 @@ internal sealed class SiteNode : IDisposable
     {
         Stop();
         database ??= Site.Database;
-        _guard = new ClockGuard(database, Path.Combine(_folder, "clock-guard.json"), Clock);
+        _guard = new ClockGuard(database, Path.Combine(_folder, "clock-guard.json"), Clock, Machine);
         Usage = new UsageCalculator(Site.Registry, Site.Classes, new FakeSessionRegistry(), new FakeMobileUserSightings(), new FakeRemoteHostsSource(),
             new FakeFeatureUsageSource(), Clock, cluster: Site.Members);
         Validator = new LicenceValidator(database, _hardware, _guard, Usage, new InstallationIdProvider(ImportHarness.Site, Path.Combine(_folder, "installation-id")),
@@ -247,12 +248,22 @@ internal sealed class SiteNode : IDisposable
         return _footprints.RecordAsync(Ct);
     }
 
-    /// <summary>The clock was ahead by so much when the node last looked, and is right again.</summary>
+    /// <summary>The clock was ahead by so much for a day, so that it counted, and is right again.</summary>
     public async Task WrongClockAsync(TimeSpan ahead)
     {
         Clock.Ahead = ahead;
         await EvaluateAsync();
+        Site.Time.Advance(LicenceClock.Hold);
+        await EvaluateAsync();
         Clock.Ahead = TimeSpan.Zero;
+    }
+
+    /// <summary>The server is switched off for some time and starts again.</summary>
+    public void Off(TimeSpan time)
+    {
+        Site.Time.Advance(time);
+        Machine.Start();
+        Restart();
     }
 
     public Task<Result<ImportedLicence>> ImportAsync(string licence) => _importer.ImportAsync(licence, UserId.New(), Ct);
@@ -291,4 +302,24 @@ internal sealed class NodeClock(TimeProvider time) : TimeProvider
     public TimeSpan Ahead { get; set; }
 
     public override DateTimeOffset GetUtcNow() => time.GetUtcNow() + Ahead;
+
+    public override long GetTimestamp() => time.GetTimestamp();
+
+    public override long TimestampFrequency => time.TimestampFrequency;
+}
+
+/// <summary>The machine of a node: it runs on while the service restarts.</summary>
+internal sealed class FakeMachine(TimeProvider time) : IMachineRun
+{
+    private int _boot = 1;
+    private long _start = time.GetTimestamp();
+
+    /// <summary>Whether the system says which start it is.</summary>
+    public bool Known { get; set; } = true;
+
+    public string? Boot => Known ? _boot.ToString(CultureInfo.InvariantCulture) : null;
+
+    public TimeSpan Uptime => time.GetElapsedTime(_start);
+
+    public void Start() => (_boot, _start) = (_boot + 1, time.GetTimestamp());
 }

@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Internal.Requests;
 using Watchpoint.Licensing.Internal.Storage;
+using Watchpoint.Licensing.Internal.Validation;
 
 namespace Watchpoint.Licensing.Internal.Notices;
 
@@ -13,7 +14,7 @@ namespace Watchpoint.Licensing.Internal.Notices;
 /// the rest as long as it is true. Every node does it; the id of a notice makes one of it.
 /// </summary>
 internal sealed class LicenceNotifier(IDbContextFactory<LicensingDbContext> dbFactory, ILicenceGate gate, TimeProvider time,
-    ILogger<LicenceNotifier> logger, ILicenceNotices? notices = null) : BackgroundService
+    ILogger<LicenceNotifier> logger, ILicenceNotices? notices = null, ClockGuard? clock = null) : BackgroundService
 {
     public static readonly TimeSpan Tick = TimeSpan.FromMinutes(1);
 
@@ -31,7 +32,7 @@ internal sealed class LicenceNotifier(IDbContextFactory<LicensingDbContext> dbFa
         }
 
         var now = time.GetUtcNow();
-        foreach (var notice in LicenceDue.Of(gate.Status, now).Where(n => !_told.Contains(n.Id)).ToList())
+        foreach (var notice in LicenceDue.Of(gate.Status, clock?.Clock.Now ?? now).Where(n => !_told.Contains(n.Id)).ToList())
         {
             if (await TrySendAsync(notice, ct).ConfigureAwait(false))
             {

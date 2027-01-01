@@ -72,7 +72,7 @@ public static class LicensingModule
             sp.GetRequiredService<TrialService>(), sp.GetRequiredService<LicensingOptions>()));
         services.TryAddSingleton<Watchpoint.Cluster.Contracts.INodeStanding>(sp => new NodeStanding(sp.GetRequiredService<LicenceValidator>()));
         services.TryAddSingleton(sp => new TrialService(sp.GetRequiredService<IDbContextFactory<LicensingDbContext>>(),
-            sp.GetRequiredService<LicensingOptions>().TrialFilePath, sp.GetRequiredService<TimeProvider>()));
+            sp.GetRequiredService<LicensingOptions>().TrialFilePath, sp.GetRequiredService<TimeProvider>(), () => sp.GetRequiredService<ClockGuard>().Clock.Now));
         services.TryAddSingleton<ILicenceGate>(sp => new LicenceGate(sp.GetRequiredService<LicenceValidator>(), sp.GetRequiredService<TimeProvider>()));
         services.TryAddSingleton<ValidationScheduler>();
         services.AddHostedService(sp => sp.GetRequiredService<ValidationScheduler>());

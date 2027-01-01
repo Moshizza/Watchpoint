@@ -25,7 +25,7 @@ internal static class LicenceDbFixtures
 
     public static string PayloadJson(
         string licenceId = "LIC-2026-000123",
-        string issuedAt = "2026-11-03T10:00:00Z",
+        string issuedAt = "2026-01-02T10:00:00Z",
         string type = "hardwareBound",
         string installationId = "install-1",
         string nodesJson = """[{"nodeId":"node-1","footprint":{"v":1,"components":{"board":"aaaa","cpu":"bbbb","os":"cccc","disk":"dddd","nic":"eeee"}}}]""",

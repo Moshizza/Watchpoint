@@ -34,9 +34,16 @@ internal static class Findings
     /// Opens what is raised for the first time and closes what is no longer raised. Tampering stays open until a valid
     /// import (<see cref="ClearTamperedAsync"/>): the next evaluation no longer sees the edit, which was written over.
     /// </summary>
+    /// <param name="dbFactory">Factory for the licensing database context.</param>
+    /// <param name="node">This node.</param>
+    /// <param name="raised">What is wrong now.</param>
+    /// <param name="now">The time of the licence.</param>
+    /// <param name="pause">How long this node and the whole site did not run since the last evaluation: a time of grace is a time of running.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <param name="beforeStore">Called before the write, for tests of what another node does meanwhile.</param>
     /// <returns>Of each open finding, as stored: since when it is open, until when its time of grace lasts, and whether that has ended.</returns>
     public static async Task<Dictionary<LicenceIssueKind, (DateTimeOffset Since, DateTimeOffset? GraceUntil, bool Ended)>> ReconcileAsync(IDbContextFactory<LicensingDbContext> dbFactory, string node,
-        IReadOnlyList<LicenceIssue> raised, DateTimeOffset now, CancellationToken ct, Func<Task>? beforeStore = null)
+        IReadOnlyList<LicenceIssue> raised, DateTimeOffset now, (TimeSpan Node, TimeSpan Site) pause, CancellationToken ct, Func<Task>? beforeStore = null)
     {
         for (var attempt = 1; ; attempt++)
         {
@@ -48,13 +55,20 @@ internal static class Findings
                 if (open.TryGetValue(issue.Kind, out var known))
                 {
                     // The time was fixed when the finding was opened; a row of an older version has none.
-                    var until = known.GraceUntil ?? known.Since + (issue.GraceUntil - issue.Since);
+                    // A kind that has none any more restricts nothing, whatever an older version wrote.
+                    var until = issue.GraceUntil is null ? null : known.GraceUntil ?? known.Since + (issue.GraceUntil - issue.Since);
+                    var paused = known.Node == Site ? pause.Site : pause.Node;
+                    if (known.EndedAt is null && until is not null && paused > TimeSpan.Zero)
+                    {
+                        known.GraceUntil = until += paused;
+                    }
+
                     if (known.EndedAt is null && now > until)
                     {
                         known.EndedAt = now;
                     }
 
-                    found[issue.Kind] = (known.Since, until, known.EndedAt is not null);
+                    found[issue.Kind] = (known.Since, until, until is not null && known.EndedAt is not null);
                     continue;
                 }
 
@@ -63,7 +77,7 @@ internal static class Findings
                 {
                     Id = Guid.CreateVersion7(),
                     Kind = issue.Kind.ToString(),
-                    Node = issue.Kind is LicenceIssueKind.FootprintMismatch or LicenceIssueKind.ClockRollback or LicenceIssueKind.NodeNotLicensed ? node : Site,
+                    Node = issue.Kind is LicenceIssueKind.FootprintMismatch or LicenceIssueKind.ClockRollback or LicenceIssueKind.ClockAhead or LicenceIssueKind.NodeNotLicensed ? node : Site,
                     Since = issue.Since,
                     GraceUntil = issue.GraceUntil,
                 });

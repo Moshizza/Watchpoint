@@ -18,7 +18,7 @@ internal sealed record TrialState(DateTimeOffset? StartedAt, bool Tampered);
 /// kept in the database and in a file of each node, signed; the earliest that verifies counts, so that removing one of
 /// them starts no second trial.
 /// </summary>
-internal sealed class TrialService(IDbContextFactory<LicensingDbContext> dbFactory, string filePath, TimeProvider time)
+internal sealed class TrialService(IDbContextFactory<LicensingDbContext> dbFactory, string filePath, TimeProvider time, Func<DateTimeOffset>? now = null)
 {
     public static readonly TimeSpan Length = TimeSpan.FromDays(30);
 
@@ -65,9 +65,9 @@ internal sealed class TrialService(IDbContextFactory<LicensingDbContext> dbFacto
 
             var key = RandomNumberGenerator.GetBytes(32);
             // PostgreSQL keeps microseconds: what is signed must be what will be read back.
-            var now = time.GetUtcNow();
-            now = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
-            earliest = new TrialFileRecord(installationId, now, Sign(key, installationId, now), Convert.ToBase64String(key));
+            var start = now?.Invoke() ?? time.GetUtcNow();
+            start = start.AddTicks(-(start.Ticks % TimeSpan.TicksPerMicrosecond));
+            earliest = new TrialFileRecord(installationId, start, Sign(key, installationId, start), Convert.ToBase64String(key));
         }
 
         if (row is null)
