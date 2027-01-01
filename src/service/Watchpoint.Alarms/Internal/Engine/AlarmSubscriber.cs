@@ -321,6 +321,12 @@ internal sealed class AlarmSubscriber(AlarmEvaluators evaluators, ILogRecordType
 
     private AlarmInput? Map(LogRecord record, bool replay)
     {
+        var input = InputOf(record, replay);
+        return record.Envelope.Corr.Script is { } script && input is not null ? input with { Script = script } : input;
+    }
+
+    private AlarmInput? InputOf(LogRecord record, bool replay)
+    {
         var e = record.Envelope;
         switch (e.Kind)
         {

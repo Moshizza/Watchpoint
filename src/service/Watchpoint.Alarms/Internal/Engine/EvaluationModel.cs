@@ -1,6 +1,7 @@
 using Watchpoint.Expressions.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Values;
+using Watchpoint.Pipeline.Contracts;
 
 namespace Watchpoint.Alarms.Internal.Engine;
 
@@ -9,6 +10,9 @@ namespace Watchpoint.Alarms.Internal.Engine;
 /// <param name="Replay">The record is a recovery replay: requests are produced, actions must not run.</param>
 internal abstract record AlarmInput(DateTimeOffset At, bool Replay = false)
 {
+    /// <summary>Gets the script that caused the record, if one did: an alarm that comes of it carries it on (spec SCR §8).</summary>
+    public ScriptCause? Script { get; init; }
+
     /// <summary>An event (device or system).</summary>
     /// <param name="Kind">The kind (<c>doorPosition.forced</c>, <c>sysevent:…</c>).</param>
     /// <param name="Device">The source device; <see langword="null"/> for system events.</param>
@@ -46,6 +50,9 @@ internal abstract record AlarmInput(DateTimeOffset At, bool Replay = false)
 /// <param name="Replay">The input was a recovery replay.</param>
 internal abstract record AlarmRequest(AlarmRuleId Rule, DeviceId? Source, DateTimeOffset At, bool Replay)
 {
+    /// <summary>Gets the script that caused what the rule reacts to, if one did.</summary>
+    public ScriptCause? Script { get; init; }
+
     /// <summary>Raise (or repeat) an alarm.</summary>
     /// <param name="Rule">The rule.</param>
     /// <param name="Source">The source.</param>

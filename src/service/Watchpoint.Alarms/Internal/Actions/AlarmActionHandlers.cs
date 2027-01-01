@@ -61,7 +61,7 @@ internal sealed class CommandActionHandler(IAlarmActionIdentity identity, Func<I
 
         var issuer = new CommandIssuer.AlarmAction(request.Alarm.Id, request.Rule.Id, await identity.GetAsync(ct).ConfigureAwait(false));
         var result = await _commands.Value!.RequestAsync(new CommandRequest(target, parameters.Command, parameters.Arguments, issuer, "alarm " + request.Rule.Key,
-            StepUpToken: null, ClientCommandId: null, Priority: null, NotBefore: null, Timeout: null, new RecordCorrelation(Alarm: request.Alarm.Id)), ct).ConfigureAwait(false);
+            StepUpToken: null, ClientCommandId: null, Priority: null, NotBefore: null, Timeout: null, new RecordCorrelation(Alarm: request.Alarm.Id, Script: request.Script)), ct).ConfigureAwait(false);
         return result.IsSuccess ? Result.Success() : Result.Failure(result.Error);
     }
 

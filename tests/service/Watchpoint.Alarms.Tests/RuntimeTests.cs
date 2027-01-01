@@ -505,6 +505,15 @@ public sealed class SystemAlarmTests : AlarmRig
             }
         }
 
+        /// <summary>Time passes on every partition.</summary>
+        public void Tick(DateTimeOffset at)
+        {
+            for (var partition = 0; partition < Partitioning.PartitionCount; partition++)
+            {
+                Runtime.Handle(new FakeEmitter(partition, at, []), _evaluators.For(partition).Process(new AlarmInput.TickInput(at)));
+            }
+        }
+
         /// <summary>The alarm records written since the last call, as they are in the stream.</summary>
         public List<LogRecord> Written(long firstSequence)
         {
@@ -1010,6 +1019,44 @@ public sealed class SystemAlarmTests : AlarmRig
         (await said.WaitAsync(TimeSpan.FromSeconds(10), Ct)).ShouldBeFalse();
         stream.Count.ShouldBe(3);
         await node.StopAsync();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(30)]
+    public async Task ALM_U_302_An_alarm_a_rule_raises_from_an_event_of_a_script_names_the_script_as_its_cause_and_is_not_its_doing(int delay)
+    {
+        var cause = new ScriptCause(ScriptId.New(), ScriptRunId.New(), 3);
+        var rule = Harness.Rule(new RuleTrigger.OnEvent(["sysevent:identity.accountLocked"], null, new EndMode.Immediate()), "locked", new RuleScope(System: true), start: TimeSpan.FromSeconds(delay));
+        Use(rule with { Id = AlarmRuleId.From(Guid.CreateVersion7(_t0.AddDays(-1))) });
+        var mine = SysEvent(1, "identity.accountLocked", 1);
+        var first = new Run(this);
+        await first.EventsAsync(mine with { Envelope = mine.Envelope with { Corr = new RecordCorrelation(Script: cause) } });
+        var records = first.Written(10);
+        if (delay > 0)
+        {
+            // The node stops while the alarm waits: the next one raises it.
+            records.ShouldBeEmpty();
+            var next = new Run(this);
+            await next.RecoverAsync([], first.Snapshot());
+            next.Tick(_t0.AddSeconds(delay + 2));
+            records = next.Written(10);
+        }
+
+        records.Select(r => r.Envelope.Kind).Take(2).ShouldBe(["alarm.raised", "alarm.resolved"]);
+        records.ShouldAllBe(r => r.Envelope.Corr.Script == cause && r.Envelope.Origin == RecordOrigin.System);
+        var sink = new ScriptAlarmTests.Sink();
+        await using (var audit = new AlarmAudit(TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<AlarmAudit>.Instance, sink))
+        {
+            records.ForEach(r => audit.Logged(r.Envelope, reportAsked: false));
+        }
+
+        sink.Records.ShouldBeEmpty("the script did not raise it");
+
+        // The same rule on an event of nobody.
+        var other = new Run(this);
+        await other.EventsAsync(SysEvent(1, "identity.accountLocked", 1));
+        other.Written(10).ShouldAllBe(r => r.Envelope.Corr.Script == null);
     }
 
     [Fact]

@@ -3,6 +3,7 @@ using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.Expressions.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Time;
+using Watchpoint.Pipeline.Contracts;
 
 namespace Watchpoint.Alarms.Internal.Engine;
 
@@ -74,7 +75,7 @@ internal sealed class RuleEvaluator
         [.. _counts.Select(p => new CountSnapshot(p.Key.Rule.Value, p.Key.Device?.Value, [.. p.Value]))],
         [.. _sequences.Select(p => new SequenceSnapshot(p.Key.Rule.Value, p.Key.Device?.Value, p.Value.Position, p.Value.StartedAt, p.Value.Source?.Value))],
         [.. _open.Select(k => new KeySnapshot(k.Rule.Value, k.Device?.Value))],
-        [.. _pending.Select(p => new PendingSnapshot(p.Key.Rule.Value, p.Key.Device?.Value, p.Value.Since, p.Value.Priority, p.Value.Cause, p.Value.Immediate, p.Value.TitleArgs))],
+        [.. _pending.Select(p => new PendingSnapshot(p.Key.Rule.Value, p.Key.Device?.Value, p.Value.Since, p.Value.Priority, p.Value.Cause, p.Value.Immediate, p.Value.TitleArgs, p.Value.Script))],
         [.. _watch.Select(k => new KeySnapshot(k.Rule.Value, k.Device?.Value))],
         SystemSequence,
         SystemStream);
@@ -96,7 +97,7 @@ internal sealed class RuleEvaluator
         SystemStream = snapshot.SystemStream;
         foreach (var p in snapshot.Pending ?? [])
         {
-            _pending[Key_(p.Rule, p.Device)] = new PendingRaise(p.Since, p.Priority, p.Cause, p.Immediate, p.TitleArgs);
+            _pending[Key_(p.Rule, p.Device)] = new PendingRaise(p.Since, p.Priority, p.Cause, p.Immediate, p.TitleArgs, p.Script);
         }
 
         foreach (var w in snapshot.Watch ?? [])
@@ -162,7 +163,7 @@ internal sealed class RuleEvaluator
                 break;
         }
 
-        return requests;
+        return input.Script is { } script ? [.. requests.Select(r => r with { Script = script })] : requests;
     }
 
     /// <summary>
@@ -251,7 +252,7 @@ internal sealed class RuleEvaluator
                 case RuleTrigger.OnEvent t when t.Kinds.Contains(e.Kind):
                     if (!e.Replayed && Matches(compiled, "/trigger/payloadCondition", e) && RuleCondition(compiled, e.At, source, e.Payload))
                     {
-                        Raise(compiled, source, e.At, e.Replay, "event", t.End, requests, TitleArgs(rule, e.Payload));
+                        Raise(compiled, source, e.At, e.Replay, "event", t.End, requests, TitleArgs(rule, e.Payload), e.Script);
                     }
 
                     break;
@@ -574,7 +575,7 @@ internal sealed class RuleEvaluator
             if (t.At - pending.Since >= delay)
             {
                 _pending.Remove(key);
-                Emit(compiled.Rule, key.Device, pending.Since + delay, t.Replay, pending.Priority, pending.Cause, pending.Immediate, requests, pending.TitleArgs);
+                Emit(compiled.Rule, key.Device, pending.Since + delay, t.Replay, pending.Priority, pending.Cause, pending.Immediate, requests, pending.TitleArgs, pending.Script);
             }
         }
 
@@ -714,7 +715,7 @@ internal sealed class RuleEvaluator
         source is { } d ? _overrides.Resolve(rule, d) : new EffectiveRule(rule.Enabled, rule.Priority, rule.StartDelay, rule.EndDelay, rule.Procedure);
 
     private void Raise(CompiledRule compiled, DeviceId? source, DateTimeOffset at, bool replay, string cause, EndMode end, List<AlarmRequest> requests,
-        IReadOnlyDictionary<string, string>? titleArgs = null)
+        IReadOnlyDictionary<string, string>? titleArgs = null, ScriptCause? script = null)
     {
         var rule = compiled.Rule;
         var effective = DelaysOf(rule, source);
@@ -722,7 +723,7 @@ internal sealed class RuleEvaluator
         if (effective.StartDelay > TimeSpan.Zero)
         {
             // Event triggers with a start delay: raised only if not ended within the delay (ALM §10). A repeat while waiting changes nothing.
-            _pending.TryAdd(new Key(rule.Id, source), new PendingRaise(at, priority, cause, end is EndMode.Immediate, titleArgs));
+            _pending.TryAdd(new Key(rule.Id, source), new PendingRaise(at, priority, cause, end is EndMode.Immediate, titleArgs, script));
             return;
         }
 
@@ -758,12 +759,12 @@ internal sealed class RuleEvaluator
     };
 
     private void Emit(AlarmRule rule, DeviceId? source, DateTimeOffset at, bool replay, int priority, string cause, bool immediate, List<AlarmRequest> requests,
-        IReadOnlyDictionary<string, string>? titleArgs = null)
+        IReadOnlyDictionary<string, string>? titleArgs = null, ScriptCause? script = null)
     {
-        requests.Add(new AlarmRequest.Raise(rule.Id, source, at, replay, priority, cause) { Procedure = DelaysOf(rule, source).Procedure, TitleArgs = titleArgs });
+        requests.Add(new AlarmRequest.Raise(rule.Id, source, at, replay, priority, cause) { Procedure = DelaysOf(rule, source).Procedure, TitleArgs = titleArgs, Script = script });
         if (immediate)
         {
-            requests.Add(new AlarmRequest.Resolve(rule.Id, source, at, replay));
+            requests.Add(new AlarmRequest.Resolve(rule.Id, source, at, replay) { Script = script });
         }
         else
         {
@@ -836,7 +837,8 @@ internal sealed class RuleEvaluator
 
     private sealed record SequenceProgress(int Position, DateTimeOffset StartedAt, DeviceId? Source);
 
-    private sealed record PendingRaise(DateTimeOffset Since, int Priority, string Cause, bool Immediate, IReadOnlyDictionary<string, string>? TitleArgs = null);
+    private sealed record PendingRaise(DateTimeOffset Since, int Priority, string Cause, bool Immediate, IReadOnlyDictionary<string, string>? TitleArgs = null,
+        ScriptCause? Script = null);
 
     /// <summary>A map keyed by (rule, source) that counts the keys of each rule, for the composite bound.</summary>
     private sealed class RuleKeyed<T> : IEnumerable<KeyValuePair<Key, T>>
