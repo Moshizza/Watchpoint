@@ -90,7 +90,7 @@ describe('event journal', () => {
     const p2 = [event()];
     const server = historyServer({ first: { items: p1, nextCursor: 'c2' }, c2: { items: p2, nextCursor: null } });
     const view = await renderOperation(<EventJournal now={() => now} />, { server });
-    fireEvent.click(screen.getByTestId('event-mode-history'));
+    fireEvent.click(screen.getByRole('radio', { name: 'History' }));
     // No live subscription in history mode.
     await waitFor(() => expect(view.live.subscriptions.get('events')).toBeUndefined());
     await waitFor(() => expect(screen.getAllByTestId('event-row')).toHaveLength(2));
@@ -146,7 +146,7 @@ describe('event journal', () => {
       }),
     );
 
-    fireEvent.click(screen.getByTestId('event-mode-history'));
+    fireEvent.click(screen.getByRole('radio', { name: 'History' }));
     fireEvent.change(screen.getByTestId('event-filter-minSeverity'), { target: { value: 'alarm' } });
     fireEvent.change(screen.getByTestId('event-filter-text'), { target: { value: 'forced' } });
     fireEvent.change(screen.getByTestId('event-filter-operator'), { target: { value: 'u-7' } });
@@ -252,7 +252,7 @@ describe('event journal', () => {
 
     await renderOperation(<EventJournal now={() => now} canExport />, { server });
     expect(screen.queryByTestId('event-export')).toBeNull(); // live mode has no query to export
-    fireEvent.click(screen.getByTestId('event-mode-history'));
+    fireEvent.click(screen.getByRole('radio', { name: 'History' }));
     fireEvent.change(screen.getByTestId('event-filter-kind'), { target: { value: 'openable.*' } });
     fireEvent.click(screen.getByTestId('event-export-xlsx'));
     await waitFor(() => expect(server.calls('POST', '/api/v1/events/export')).toHaveLength(1));
@@ -298,7 +298,7 @@ describe('event journal data that may not be current', () => {
   const openHistory = async () => {
     const server = historyServer({ first: { items: [event(), event()], nextCursor: 'c2' } });
     const view = await renderOperation(<EventJournal now={() => now} />, { server });
-    fireEvent.click(screen.getByTestId('event-mode-history'));
+    fireEvent.click(screen.getByRole('radio', { name: 'History' }));
     await waitFor(() => expect(screen.getAllByTestId('event-row')).toHaveLength(2));
     return { server, refetch: () => act(() => view.queryClient.invalidateQueries()) };
   };

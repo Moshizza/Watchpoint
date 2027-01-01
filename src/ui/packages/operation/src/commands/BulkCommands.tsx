@@ -1,6 +1,7 @@
 import { useQueries } from '@tanstack/react-query';
 import type { ApiError } from '@watchpoint/api-client';
 import { useApiClient } from '@watchpoint/api-client/react';
+import { Button, Message, Table } from '@watchpoint/ui';
 import { useEffect, useState } from 'react';
 import { useCommandPrompt, type CommandSubmission } from './CommandPrompt.tsx';
 import { CommandStatus } from './CommandStatus.tsx';
@@ -86,11 +87,7 @@ export function BulkCommands({ devices, only, preset, note }: BulkCommandsProps)
     <section aria-label={target} data-testid="bulk-commands" className="flex flex-col gap-3">
       <h3 className="text-sm font-semibold">{target}</h3>
       {lists.some((q) => q.outdated) ? <StaleNote /> : null}
-      {refused ? (
-        <span role="alert" className="text-xs text-wp-state-alarm">
-          {problemText(refused).title}
-        </span>
-      ) : null}
+      {refused ? <Message tone="error">{problemText(refused).title}</Message> : null}
       {loaded && common.length === 0 ? <p className="text-sm text-wp-text-muted">{t('commands.bulk.none')}</p> : null}
       <div className="flex flex-wrap gap-2">
         {common.map((available) => (
@@ -104,11 +101,7 @@ export function BulkCommands({ devices, only, preset, note }: BulkCommandsProps)
           />
         ))}
       </div>
-      {error !== null ? (
-        <span role="alert" className="text-xs text-wp-state-alarm">
-          {errorText(error)}
-        </span>
-      ) : null}
+      {error !== null ? <Message tone="error">{errorText(error)}</Message> : null}
       {groupId !== undefined ? (
         <BulkProgress key={groupId} groupId={groupId} devices={devices} available={common} onRetried={setGroupId} />
       ) : null}
@@ -127,15 +120,9 @@ function BulkCommandButton(props: {
   const prompt = useCommandPrompt(props.available, props.target, props.onSubmit, props.fixed);
   return (
     <div className="flex flex-col gap-1">
-      <button
-        type="button"
-        data-testid="bulk-command-button"
-        disabled={props.disabled}
-        onClick={prompt.start}
-        className="px-3 py-1.5 rounded text-sm font-medium border border-wp-border bg-wp-surface cursor-pointer disabled:opacity-50"
-      >
+      <Button data-testid="bulk-command-button" disabled={props.disabled} onClick={prompt.start}>
         {commandName(props.available.command)}
-      </button>
+      </Button>
       {prompt.element}
     </div>
   );
@@ -191,16 +178,12 @@ function BulkProgress(props: {
       <span data-testid="bulk-progress-text" className="text-sm">
         {t('commands.bulk.progress', { done, total })}
       </span>
-      {details.error ? (
-        <span role="alert" className="text-xs text-wp-state-alarm">
-          {problemText(details.error).title}
-        </span>
-      ) : null}
-      <table className="text-sm">
+      {details.error ? <Message tone="error">{problemText(details.error).title}</Message> : null}
+      <Table dense>
         <thead>
           <tr>
-            <th className="text-start">{t('commands.bulk.device')}</th>
-            <th className="text-start">{t('commands.bulk.result')}</th>
+            <th>{t('commands.bulk.device')}</th>
+            <th>{t('commands.bulk.result')}</th>
           </tr>
         </thead>
         <tbody>
@@ -220,24 +203,14 @@ function BulkProgress(props: {
             </tr>
           ))}
         </tbody>
-      </table>
+      </Table>
       {group !== undefined && group.completedAt !== null && failedCount(group) > 0 ? (
-        <button
-          type="button"
-          data-testid="bulk-retry"
-          disabled={retry.isPending}
-          onClick={prompt.start}
-          className="self-start px-3 py-1 text-sm rounded border border-wp-border cursor-pointer"
-        >
+        <Button data-testid="bulk-retry" disabled={retry.isPending} onClick={prompt.start} className="self-start">
           {t('commands.bulk.retryFailed')}
-        </button>
+        </Button>
       ) : null}
       {prompt.element}
-      {retry.error ? (
-        <span role="alert" className="text-xs text-wp-state-alarm">
-          {errorText(retry.error)}
-        </span>
-      ) : null}
+      {retry.error ? <Message tone="error">{errorText(retry.error)}</Message> : null}
     </div>
   );
 }

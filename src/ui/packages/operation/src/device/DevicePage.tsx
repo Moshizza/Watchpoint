@@ -2,7 +2,7 @@ import { useApiQuery } from '@watchpoint/api-client/react';
 import { useCulture, useT } from '@watchpoint/i18n';
 import { displayName } from '@watchpoint/model';
 import { useDeviceState } from '@watchpoint/live';
-import { DeviceIcon, ErrorView, StateBadge } from '@watchpoint/ui';
+import { Badge, DeviceIcon, ErrorView, StateBadge, Tab, TabList, TabPanel, Tabs } from '@watchpoint/ui';
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router';
 import { useOperation } from '../app/context.tsx';
@@ -145,31 +145,29 @@ export function DevicePage() {
         {flags.length > 0 && (
           <ul className="flex gap-2" aria-label={t('device.flags.title')}>
             {flags.map((flag) => (
-              <li key={flag} className="rounded bg-wp-surface-raised px-2 py-0.5 text-xs">
-                {flag === 'outdated' ? t('property.stale') : t(`device.flags.${flag}`)}
+              <li key={flag}>
+                <Badge>{flag === 'outdated' ? t('property.stale') : t(`device.flags.${flag}`)}</Badge>
               </li>
             ))}
           </ul>
         )}
       </header>
-      <div role="tablist" aria-label={t('device.tabs.title')} className="flex gap-1 border-b border-wp-border">
-        {tabs.map((candidate) => (
-          <button
-            key={candidate.id}
-            type="button"
-            role="tab"
-            aria-selected={candidate.id === active?.id}
-            className={`px-3 py-1 text-sm ${candidate.id === active?.id ? 'border-b-2 border-wp-accent font-medium' : ''}`}
-            onClick={() => {
-              setTab(candidate.id);
-              setOpenedOn(id);
-            }}
-          >
-            {candidate.label}
-          </button>
-        ))}
-      </div>
-      <div role="tabpanel">{active?.render()}</div>
+      <Tabs
+        value={active?.id ?? ''}
+        onValueChange={(chosen) => {
+          setTab(chosen);
+          setOpenedOn(id);
+        }}
+      >
+        <TabList label={t('device.tabs.title')}>
+          {tabs.map((candidate) => (
+            <Tab key={candidate.id} value={candidate.id}>
+              {candidate.label}
+            </Tab>
+          ))}
+        </TabList>
+        <TabPanel value={active?.id ?? ''}>{active?.render()}</TabPanel>
+      </Tabs>
     </article>
   );
 }

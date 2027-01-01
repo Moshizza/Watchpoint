@@ -4,16 +4,8 @@ import { memo } from 'react';
 import { dragsDevice } from '../shared/dragDevice.ts';
 import { useAlarms, useAlarmSource } from './AlarmsContext.tsx';
 import { isUnacknowledged, type AlarmItem } from './model.ts';
+import { groundOf } from './ground.ts';
 import { useAlarmText } from './text.ts';
-
-/** An alarm that waits for somebody has the colour of its priority on the whole row; a band the site has made itself is neutral. */
-const waiting: Record<string, string> = {
-  critical: 'border-wp-prio-critical bg-wp-prio-critical-bg',
-  high: 'border-wp-prio-high bg-wp-prio-high-bg',
-  medium: 'border-wp-prio-medium bg-wp-prio-medium-bg',
-  low: 'border-wp-prio-low bg-wp-prio-low-bg',
-  info: 'border-wp-prio-info bg-wp-prio-info-bg',
-};
 
 export interface AlarmRowProps {
   alarm: AlarmItem;
@@ -77,7 +69,7 @@ export const AlarmRow = memo(function AlarmRow(props: AlarmRowProps) {
       className={cn(
         parts.row,
         'rounded border text-sm',
-        waits ? (waiting[alarm.band] ?? 'border-wp-control bg-wp-surface-raised') : 'border-transparent bg-wp-surface',
+        waits ? groundOf(alarm.band) : 'border-transparent bg-wp-surface',
         focused && 'outline-2 -outline-offset-2 outline-wp-accent',
       )}
     >

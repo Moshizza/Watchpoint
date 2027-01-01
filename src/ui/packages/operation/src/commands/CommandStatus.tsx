@@ -1,5 +1,5 @@
 import { useCulture } from '@watchpoint/i18n';
-import { cn } from '@watchpoint/ui';
+import { Button, cn } from '@watchpoint/ui';
 import type { CommandItem, CommandState } from './model.ts';
 import { useOperationText } from './text.ts';
 
@@ -44,9 +44,9 @@ export function CommandStatus({ item, state: knownState, onCancel, className }: 
       data-state={state}
       className={cn(
         'inline-flex flex-wrap items-center gap-2 text-xs',
-        label.tone === 'ok' && 'text-wp-state-normal',
-        label.tone === 'bad' && 'text-wp-state-alarm',
-        label.tone === 'warn' && 'text-wp-state-warning',
+        label.tone === 'ok' && 'text-wp-state-normal-fg',
+        label.tone === 'bad' && 'text-wp-state-fault-fg',
+        label.tone === 'warn' && 'text-wp-state-warning-fg',
         className,
       )}
     >
@@ -60,14 +60,9 @@ export function CommandStatus({ item, state: knownState, onCancel, className }: 
         </span>
       ) : null}
       {state === 'awaitingApproval' && onCancel !== undefined ? (
-        <button
-          type="button"
-          data-testid="command-cancel"
-          onClick={onCancel}
-          className="underline cursor-pointer text-wp-text"
-        >
+        <Button size="sm" data-testid="command-cancel" onClick={onCancel}>
           {t('commands.approval.cancel')}
-        </button>
+        </Button>
       ) : null}
     </span>
   );

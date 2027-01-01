@@ -1,5 +1,5 @@
-import { ConfirmDialog } from '@watchpoint/ui';
-import { useId, useRef, useState } from 'react';
+import { Button, ConfirmDialog, Field, Message, PasswordInput, TextInput } from '@watchpoint/ui';
+import { useRef, useState } from 'react';
 import { useStepUp } from './hooks.ts';
 import { useOperationText } from './text.ts';
 
@@ -19,7 +19,6 @@ export interface StepUpDialogProps {
 export function StepUpDialog({ open, onCancel, onVerified, description }: StepUpDialogProps) {
   const { t, errorText } = useOperationText();
   const stepUp = useStepUp();
-  const inputId = useId();
   const [factor, setFactor] = useState<'password' | 'totp'>('password');
   const [secret, setSecret] = useState('');
   const confirming = useRef(false);
@@ -59,34 +58,40 @@ export function StepUpDialog({ open, onCancel, onVerified, description }: StepUp
       confirmDisabled={secret === '' || stepUp.isPending}
     >
       <div className="flex flex-col gap-1.5" data-testid="step-up">
-        <label htmlFor={inputId} className="text-sm font-medium">
-          {factor === 'password' ? t('commands.stepUp.password') : t('commands.stepUp.totp')}
-        </label>
-        <input
-          id={inputId}
-          data-testid="step-up-secret"
-          type={factor === 'password' ? 'password' : 'text'}
-          inputMode={factor === 'password' ? 'text' : 'numeric'}
-          autoComplete={factor === 'password' ? 'current-password' : 'one-time-code'}
-          value={secret}
-          onChange={(e) => setSecret(e.target.value)}
-          className="px-2 py-1 rounded border border-wp-border bg-wp-bg text-sm"
-        />
-        <button
-          type="button"
+        <Field label={factor === 'password' ? t('commands.stepUp.password') : t('commands.stepUp.totp')}>
+          {factor === 'password' ? (
+            <PasswordInput
+              data-testid="step-up-secret"
+              autoComplete="current-password"
+              value={secret}
+              onChange={(e) => setSecret(e.target.value)}
+            />
+          ) : (
+            <TextInput
+              data-testid="step-up-secret"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              value={secret}
+              onChange={(e) => setSecret(e.target.value)}
+            />
+          )}
+        </Field>
+        <Button
+          variant="quiet"
+          size="sm"
           data-testid="step-up-factor"
           onClick={() => {
             setSecret('');
             setFactor(factor === 'password' ? 'totp' : 'password');
           }}
-          className="self-start text-xs underline cursor-pointer"
+          className="self-start"
         >
           {factor === 'password' ? t('commands.stepUp.useTotp') : t('commands.stepUp.usePassword')}
-        </button>
+        </Button>
         {stepUp.error ? (
-          <span role="alert" data-testid="step-up-error" className="text-xs text-wp-state-alarm">
+          <Message tone="error" testId="step-up-error">
             {errorText(stepUp.error)}
-          </span>
+          </Message>
         ) : null}
       </div>
     </ConfirmDialog>

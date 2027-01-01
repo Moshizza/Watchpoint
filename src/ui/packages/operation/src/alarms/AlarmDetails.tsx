@@ -1,5 +1,5 @@
 import { useDeviceState } from '@watchpoint/live';
-import { ErrorView, ProblemToast, StateBadge, PriorityBars } from '@watchpoint/ui';
+import { Button, ErrorView, IconButton, ProblemToast, StateBadge, PriorityBars } from '@watchpoint/ui';
 import { X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { StaleNote } from '../shared/StaleNote.tsx';
@@ -257,17 +257,16 @@ export function AlarmDetails(props: { id: string; raisedAt?: string | undefined;
       refused.push(label);
     }
     return (
-      <button
+      <Button
         key={key}
-        type="button"
+        variant={key === 'acknowledge' ? 'primary' : 'secondary'}
         data-testid={`details-${key}`}
         disabled={!allowed}
         aria-describedby={allowed ? undefined : 'alarm-actions-refused'}
-        className="rounded border border-wp-border px-2 py-0.5 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
         onClick={onClick}
       >
         {label}
-      </button>
+      </Button>
     );
   };
 
@@ -279,21 +278,22 @@ export function AlarmDetails(props: { id: string; raisedAt?: string | undefined;
       className="flex flex-col gap-3"
     >
       {onClose === undefined ? null : (
-        <button
-          type="button"
-          aria-label={t('alarms.details.closeDetails')}
+        <IconButton
+          label={t('alarms.details.closeDetails')}
+          variant="quiet"
+          size="sm"
           data-testid="details-dismiss"
-          className="self-end rounded p-1 hover:bg-wp-surface-raised"
+          className="self-end"
           onClick={onClose}
         >
-          <X className="h-4 w-4" aria-hidden="true" />
-        </button>
+          <X aria-hidden="true" />
+        </IconButton>
       )}
       {liveStale || detail.outdated ? <StaleNote /> : null}
       <Summary alarm={alarm} resolvedAt={resolvedAt} />
       {alarm.device === null ? null : <DeviceActions deviceId={alarm.device} />}
       {open ? (
-        <div role="toolbar" aria-label={t('alarms.columns.actions')} className="flex flex-wrap gap-1">
+        <div role="toolbar" aria-label={t('alarms.columns.actions')} className="flex flex-wrap gap-2">
           {isUnacknowledged(alarm)
             ? button(
                 'acknowledge',
@@ -327,7 +327,7 @@ export function AlarmDetails(props: { id: string; raisedAt?: string | undefined;
             </p>
           ) : null}
           <fieldset
-            className="contents [&:disabled_:is(button,input,textarea,select)]:cursor-not-allowed [&:disabled_:is(button,input,textarea,select)]:opacity-50"
+            className="contents"
             disabled={may?.acknowledge === false}
             aria-describedby={may?.acknowledge === false ? 'alarm-steps-refused' : undefined}
           >
@@ -346,9 +346,9 @@ export function AlarmDetails(props: { id: string; raisedAt?: string | undefined;
       {history.gaveUp ? (
         <p role="status" data-testid="timeline-behind" className="text-sm text-wp-text-muted">
           {t('alarms.timeline.behind')}{' '}
-          <button type="button" data-testid="timeline-reload" className="underline" onClick={history.retry}>
+          <Button size="sm" variant="quiet" data-testid="timeline-reload" onClick={history.retry}>
             {t('alarms.timeline.reload')}
-          </button>
+          </Button>
         </p>
       ) : null}
       {open ? (

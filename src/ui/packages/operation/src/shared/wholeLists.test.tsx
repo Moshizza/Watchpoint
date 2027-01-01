@@ -60,7 +60,7 @@ describe('lists of the operation side that are needed as a whole', () => {
     render(<TransferDialog open onOpenChange={() => undefined} onTransfer={() => undefined} />, { wrapper });
     const target = () => screen.getByTestId<HTMLSelectElement>('transfer-target');
     await waitFor(() => expect(target().options).toHaveLength(all.length + 1));
-    fireEvent.click(screen.getByTestId('transfer-kind-group'));
+    fireEvent.click(screen.getByRole('radio', { name: 'Group' }));
     expect(target().options).toHaveLength(all.length + 1);
   });
 
