@@ -44,6 +44,23 @@ public sealed class MasterKeyAndBootstrapTests : IDisposable
             File.WriteAllText(path, "half");
             return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         }).ToList();
+        if (OperatingSystem.IsWindows())
+        {
+            // Windows replaces no file that somebody has open: it refuses, and the file stays what it was.
+            foreach (var stream in opened)
+            {
+                Should.Throw<UnauthorizedAccessException>(() => SiteCertificateService.WriteCertificate(stream.Name, "new"));
+                using (var reader = new StreamReader(stream))
+                {
+                    (await reader.ReadToEndAsync(TestContext.Current.CancellationToken)).ShouldBe("half");
+                }
+
+                File.ReadAllText(stream.Name).ShouldBe("half");
+            }
+
+            opened.Clear();
+        }
+
         JoinedNodeSecrets.Write(second.Options, bytes, certificates, NullLoggerFactory.Instance).IsSuccess.ShouldBeTrue();
         foreach (var stream in opened)
         {
