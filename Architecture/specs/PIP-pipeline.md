@@ -1043,7 +1043,8 @@ What a person asks for is decided by the owner of the partition, whichever node 
 - **No late operation.** The caller waits 5 s (attempts of 2 s, 100 ms apart). The owner does not start one that was asked for more than 3 s ago: 5 s
   less 2 s that the clocks of the nodes may differ.
 - **What may not wait for the log** (`AtOnce`, #997). On a single node such an operation runs without the reading below and its answer comes when it ran; the record follows.
-  For an alarm that an automation raises (ALM §9.1): waiting is for who asked, never for showing an alarm.
+  For an alarm that an automation raises (ALM §9.1). It runs at once as long as the worker of the partition does not already hold records for a log that is away; otherwise as
+  soon as the log is back. It is never too late and its caller waits, without the 5 s: an alarm that is late is better than none. The same id still runs once.
 - **Cost** (#997). One server, log on the same machine, median before → after: an action on an alarm 1.7 → 1.9 ms (400 actions); a command 5.3 → 5.0 ms (200), which
   waited for its record before too. The first operation after a start waits for the reading: 0.04 s with 20,000 records in the last 11 min, 1.0 s with the 3.3 million of a busy
   site (5,000 a second); an alarm raised meanwhile was shown after 8 ms. A longer reading is not waited for: after 5 s the answer is `not_taken`, nothing was changed, and the

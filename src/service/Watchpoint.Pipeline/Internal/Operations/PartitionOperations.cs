@@ -78,7 +78,7 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
         while (Patience - _time.GetElapsedTime(started) is var left && left > TimeSpan.Zero)
         {
             var here = _router.RunningWorker(partition) is not null && _ownership.OwnsPartition(partition);
-            var reply = here ? await WithinAsync(RunOnceAsync(partition, operation), left, ct).ConfigureAwait(false)
+            var reply = here ? await WithinAsync(RunOnceAsync(partition, operation), IsAtOnce(name) ? Timeout.InfiniteTimeSpan : left, ct).ConfigureAwait(false)
                 : !_ownership.IsClustered ? new OperationReply(OperationOutcome.NotTaken, default)
                 : await AskAsync(partition, operation, left < _attemptTimeout ? left : _attemptTimeout, ct).ConfigureAwait(false);
             notYet |= reply.IsNotYet; // later the owner only says that the time is over
@@ -120,6 +120,9 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
 
         return OperationMessages.Write(await RunOnceAsync(partition, request).ConfigureAwait(false));
     }
+
+    /// <summary>Whether it is done without the log on a single node. It is never too late for it, and its caller waits: late is better than lost.</summary>
+    private bool IsAtOnce(string name) => !_ownership.IsClustered && _handlers.Value.TryGetValue(name, out var handler) && handler.AtOnce;
 
     private static Error NotTaken(bool notYet) => notYet ? PipelineErrors.OperationNotYet() : PipelineErrors.OperationNotTaken();
 
@@ -196,13 +199,13 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
                 return new OperationReply(OperationOutcome.NotTaken, default);
             }
 
-            var atOnce = handler.AtOnce && !_ownership.IsClustered;
+            var atOnce = IsAtOnce(operation.Name);
             var recorded = atOnce ? null : await RecordedAsync(partition, worker, handler).WaitAsync(worker.Stopped).ConfigureAwait(false);
             var dropped = 0L;
             var answer = await worker.InvokeAsync(
                 context =>
                 {
-                    if (_time.GetUtcNow() > operation.Until || Interlocked.CompareExchange(ref state, Running, Waiting) != Waiting)
+                    if ((!atOnce && _time.GetUtcNow() > operation.Until) || Interlocked.CompareExchange(ref state, Running, Waiting) != Waiting)
                     {
                         return ValueTask.FromResult<PartitionOperationAnswer?>(null);
                     }

@@ -371,6 +371,40 @@ public sealed class OperationTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task PIP_U_176_What_may_not_wait_for_the_log_is_late_but_never_lost_behind_a_record_that_waits_for_it()
+    {
+        await using var single = new IngestHarness();
+        var handler = new Handler(single) { AtOnce = true };
+        await using var operations = Operations(single, new SingleNodeWorkOwnership(), handler);
+        await single.StartAsync();
+        single.Log.Broker.PublishFault = (_, _) => Fakes.PublishFault.Lost;
+        (await AloneAsync(single, operations, _id)).ShouldBe("ran closed");
+
+        // The worker holds the record of the first one. Whoever asks for the second waits with it, and asks again with the same id.
+        var next = Guid.NewGuid();
+        var second = operations.InvokeAsync(_p, Handler.Operation, next, Encoding.UTF8.GetBytes("closed"), Ct);
+        var away = single.Time.GetUtcNow();
+        await single.PumpAsync(PassedAsync(), TimeSpan.FromMilliseconds(100));
+        (second.IsCompleted, handler.Runs).ShouldBe((false, 1), "nobody is told that it failed");
+        var again = operations.InvokeAsync(_p, Handler.Operation, next, Encoding.UTF8.GetBytes("closed"), Ct);
+
+        single.Log.Broker.PublishFault = null;
+        foreach (var asked in new[] { second, again })
+        {
+            Encoding.UTF8.GetString((await single.PumpAsync(asked, TimeSpan.FromMilliseconds(100))).Body.Span).ShouldBe("ran closed");
+        }
+
+        await Eventually.UntilAsync(() => single.Records().Count == 2, ct: Ct);
+        handler.Runs.ShouldBe(2);
+
+        async Task<bool> PassedAsync()
+        {
+            await Task.Delay(TimeSpan.FromSeconds(90), single.Time, Ct);
+            return single.Time.GetUtcNow() - away >= TimeSpan.FromSeconds(90);
+        }
+    }
+
+    [Fact]
     public async Task PIP_U_175_A_single_node_reads_the_log_once_for_all_partitions_and_only_what_operations_write()
     {
         await using var single = new IngestHarness();

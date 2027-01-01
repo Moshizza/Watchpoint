@@ -43,7 +43,7 @@ public interface IPartitionOperationHandler
 
     /// <summary>
     /// Gets a value indicating whether a single node runs it without looking at the log first and answers when it ran: for what must not wait for the log, such as an
-    /// alarm that comes up.
+    /// alarm that comes up. When the worker holds records for a log that is away, it runs as soon as they are written, however late, and the caller waits for it.
     /// </summary>
     bool AtOnce => false;
 
