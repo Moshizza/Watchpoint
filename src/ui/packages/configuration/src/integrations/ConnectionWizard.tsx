@@ -2,14 +2,24 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, type FieldError } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
 import { TabLink } from '@watchpoint/operation';
-import { ConfirmDialog, LocalizedNameInput } from '@watchpoint/ui';
+import {
+  BareButton,
+  Button,
+  buttonStyle,
+  Card,
+  Checkbox,
+  cn,
+  ConfirmDialog,
+  LocalizedNameInput,
+  Message,
+  Select,
+  TextInput,
+} from '@watchpoint/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FieldProblems } from '../forms/ObjectEditor.tsx';
-import { fieldClass, LocationSelect } from '../registry/fields.tsx';
+import { LocationSelect, ProblemField } from '../registry/fields.tsx';
 import { registryKeys, useNameText } from '../registry/queries.ts';
 import type { LocalizedName } from '../shared/configApi.ts';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass, primaryButtonClass } from '../shared/Dialog.tsx';
 import { usePermission } from '../shared/usePermission.ts';
 import { ConnectionTest } from './ConnectionTest.tsx';
 import { DiscoveryReview, type ImportSummary } from './DiscoveryReview.tsx';
@@ -84,9 +94,10 @@ function TypeStep(props: { choice: Choice | undefined; onChoose(choice: Choice):
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap gap-2">
-        <input
+        <TextInput
           type="search"
-          className={fieldClass}
+          size="sm"
+          className="w-auto!"
           aria-label={t('config.integrations.wizard.search')}
           placeholder={t('config.integrations.wizard.search')}
           value={text}
@@ -94,8 +105,9 @@ function TypeStep(props: { choice: Choice | undefined; onChoose(choice: Choice):
             setText(event.target.value);
           }}
         />
-        <select
-          className={fieldClass}
+        <Select
+          size="sm"
+          className="w-auto!"
           aria-label={t('config.integrations.wizard.category')}
           value={category}
           onChange={(event) => {
@@ -108,7 +120,7 @@ function TypeStep(props: { choice: Choice | undefined; onChoose(choice: Choice):
               {texts.category(value)}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
       {shown.length === 0 && !packages.isLoading ? (
         <p className="text-sm text-wp-text-muted">{t('config.integrations.wizard.noType')}</p>
@@ -120,15 +132,17 @@ function TypeStep(props: { choice: Choice | undefined; onChoose(choice: Choice):
             props.choice?.record.id === record.id && props.choice.connector.serverType === connector.serverType;
           return (
             <li key={`${record.id}/${connector.serverType}`}>
-              <button
-                type="button"
+              <BareButton
                 aria-pressed={picked}
-                className={`flex w-full flex-col gap-1 rounded border p-3 text-start text-sm ${picked ? 'border-wp-text' : 'border-wp-border'}`}
+                className={cn(
+                  'flex w-full flex-col gap-1 rounded-lg border p-3 text-start text-sm',
+                  picked ? 'border-wp-accent bg-wp-selected' : 'border-wp-control bg-wp-surface',
+                )}
                 onClick={() => {
                   props.onChoose(choice);
                 }}
               >
-                <span className="font-medium">{texts.typeName(connector.serverType)}</span>
+                <span className="font-semibold">{texts.typeName(connector.serverType)}</span>
                 <span className="text-wp-text-muted">
                   {t('config.integrations.packages.nameAndVersion', {
                     name: texts.packageName(record.id),
@@ -136,7 +150,7 @@ function TypeStep(props: { choice: Choice | undefined; onChoose(choice: Choice):
                   })}
                 </span>
                 {record.signedByDevelopmentKey ? <SignatureMark record={record} /> : null}
-              </button>
+              </BareButton>
             </li>
           );
         })}
@@ -227,19 +241,21 @@ function DiscoveryStep(props: { connection: ConnectionRecord; onDone(found: Disc
           {t(`config.integrations.wizard.${status.state === 'faulted' ? 'cannotConnect' : 'connecting'}`)}
         </p>
       ) : phase === 'failed' ? (
-        <div role="alert" className="flex flex-col gap-2">
-          <p>{t('config.integrations.wizard.discoveryFailed')}</p>
+        <Message
+          tone="error"
+          title={t('config.integrations.wizard.discoveryFailed')}
+          actions={
+            <Button size="sm" disabled={!running} onClick={() => void discover()}>
+              {t('config.integrations.wizard.discoverAgain')}
+            </Button>
+          }
+        >
           {error === undefined ? (
             <p>{job?.error == null ? null : texts.message({ key: job.error.code, args: job.error.args ?? {} })}</p>
           ) : (
             <PageError error={error} />
           )}
-          <div>
-            <button type="button" className={buttonClass} disabled={!running} onClick={() => void discover()}>
-              {t('config.integrations.wizard.discoverAgain')}
-            </button>
-          </div>
-        </div>
+        </Message>
       ) : (
         <div className="flex flex-col gap-1">
           <span id="discovery-progress" role="status">
@@ -428,9 +444,9 @@ export function ConnectionWizardPage() {
   if (edit.ready && !edit.allowed) {
     return (
       <ConfigPage path="/config/integrations" title={t('config.integrations.wizard.title')}>
-        <p role="alert" data-testid="config-forbidden">
+        <Message tone="error" testId="config-forbidden">
           {t('config.forbidden')}
-        </p>
+        </Message>
       </ConfigPage>
     );
   }
@@ -495,9 +511,7 @@ export function ConnectionWizardPage() {
                   }}
                 />
                 {checked && !settingsReady ? (
-                  <p role="alert" className="text-sm text-wp-state-alarm-fg">
-                    {t('config.integrations.wizard.fixSettings')}
-                  </p>
+                  <Message tone="error">{t('config.integrations.wizard.fixSettings')}</Message>
                 ) : null}
               </>
             )}
@@ -507,40 +521,36 @@ export function ConnectionWizardPage() {
           <ConnectionTest request={request} hasSecrets={secretFields.length > 0} onResult={setTest} />
         ) : null}
         {step === 'placement' ? (
-          <div className="flex max-w-xl flex-col gap-3 text-sm">
-            <div className="flex flex-col gap-1">
-              <span className="font-medium">{t('config.integrations.placement.name')}</span>
+          <Card className="max-w-xl text-sm">
+            <ProblemField
+              label={t('config.integrations.placement.name')}
+              messages={[...messages('/name'), ...messages('/name/default')]}
+            >
               <LocalizedNameInput
                 value={name}
                 onChange={(value) => {
                   setName({ default: value.default, translations: value.translations ?? {} });
                 }}
               />
-              <FieldProblems messages={[...messages('/name'), ...messages('/name/default')]} />
-            </div>
-            <label className="flex flex-col gap-1">
-              <span className="font-medium">{t('config.integrations.placement.location')}</span>
+            </ProblemField>
+            <ProblemField label={t('config.integrations.placement.location')} messages={messages('/locationId')}>
               <LocationSelect
                 value={locationId}
                 empty={t('config.integrations.placement.pickLocation')}
                 onChange={setLocationId}
               />
-              <FieldProblems messages={messages('/locationId')} />
-            </label>
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={autoImport}
-                onChange={(event) => {
-                  setAutoImport(event.target.checked);
-                }}
-              />
+            </ProblemField>
+            <Checkbox
+              checked={autoImport}
+              onChange={(event) => {
+                setAutoImport(event.target.checked);
+              }}
+            >
               {t('config.integrations.placement.autoImport')}
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="font-medium">{t('config.integrations.placement.hostMode')}</span>
-              <select
-                className={fieldClass}
+            </Checkbox>
+            <ProblemField label={t('config.integrations.placement.hostMode')} messages={messages('/hostMode')}>
+              <Select
+                size="sm"
                 value={hostMode}
                 onChange={(event) => {
                   setHostMode(event.target.value as HostModeName | '');
@@ -551,14 +561,12 @@ export function ConnectionWizardPage() {
                     {t(`config.integrations.hostModes.${mode === '' ? 'automatic' : mode}`)}
                   </option>
                 ))}
-              </select>
-              <FieldProblems messages={messages('/hostMode')} />
-            </label>
+              </Select>
+            </ProblemField>
             {hostMode === 'remote' ? (
-              <label className="flex flex-col gap-1">
-                <span className="font-medium">{t('config.integrations.placement.host')}</span>
-                <select
-                  className={fieldClass}
+              <ProblemField label={t('config.integrations.placement.host')} messages={messages('/hostId')}>
+                <Select
+                  size="sm"
                   value={hostId}
                   onChange={(event) => {
                     setHostId(event.target.value);
@@ -570,13 +578,12 @@ export function ConnectionWizardPage() {
                       {nameText(host.name)}
                     </option>
                   ))}
-                </select>
-                <FieldProblems messages={messages('/hostId')} />
-              </label>
+                </Select>
+              </ProblemField>
             ) : null}
             <p className="text-wp-text-muted">{t('config.integrations.placement.immediate')}</p>
             {error === undefined ? null : <PageError error={error} />}
-          </div>
+          </Card>
         ) : null}
         {step === 'discovery' && created !== undefined ? (
           <DiscoveryStep
@@ -611,22 +618,20 @@ export function ConnectionWizardPage() {
       <footer className="flex justify-end gap-2">
         {created === undefined ? (
           <>
-            <button
-              type="button"
-              className={buttonClass}
+            <Button
               disabled={index === 0 || busy}
               onClick={() => {
                 go(-1);
               }}
             >
               {t('config.integrations.wizard.back')}
-            </button>
-            <button type="button" className={primaryButtonClass} disabled={nextDisabled} onClick={next}>
+            </Button>
+            <Button variant="primary" disabled={nextDisabled} onClick={next}>
               {t(`config.integrations.wizard.${nextLabel}`)}
-            </button>
+            </Button>
           </>
         ) : step === 'review' ? (
-          <TabLink to={`/config/integrations/connections/${created.id}`} className={buttonClass}>
+          <TabLink to={`/config/integrations/connections/${created.id}`} className={buttonStyle()}>
             {t(`config.integrations.wizard.${summary === undefined ? 'finishWithoutImport' : 'finish'}`)}
           </TabLink>
         ) : null}

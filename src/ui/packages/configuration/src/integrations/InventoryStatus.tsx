@@ -1,15 +1,16 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
+import { Message } from '@watchpoint/ui';
 import { useEffect, useId, useRef } from 'react';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
 import { registryKeys } from '../registry/queries.ts';
-import type { ConnectionRecord, Message } from './integrationsApi.ts';
+import type { ConnectionRecord, Message as MessageText } from './integrationsApi.ts';
 import { integrationKeys } from './queries.ts';
 import { useIntegrationTexts } from './texts.ts';
 
 /** What the registry refused of an inventory: how many, the first ones with their reasons, and how many hang on them. */
 export function LeftOut(props: {
-  leftOut: { refused: number; dependent: number; first: { nativeId: string; name: string; reason: Message }[] };
+  leftOut: { refused: number; dependent: number; first: { nativeId: string; name: string; reason: MessageText }[] };
   packageId: string | undefined;
   testId: string;
 }) {
@@ -76,13 +77,13 @@ export function InventoryStatus(props: { connection: ConnectionRecord }) {
   return (
     <div data-testid="connection-inventory" className="flex flex-col gap-2 text-sm">
       {failure === null ? null : (
-        <p role="alert" className="text-wp-state-alarm-fg">
+        <Message tone="error">
           {t('config.integrations.inventory.failed', {
             at: formatDateTime(failure.at, { culture, timeZone, style: 'medium' }),
             reason: texts.message(failure.reason, packageId),
           })}{' '}
           {t('config.integrations.inventory.again')}
-        </p>
+        </Message>
       )}
       {leftOut === null ? null : (
         <LeftOut leftOut={leftOut} packageId={packageId} testId="connection-inventory-left-out" />

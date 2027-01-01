@@ -1,4 +1,5 @@
 import { useT } from '@watchpoint/i18n';
+import { Table } from '@watchpoint/ui';
 
 const text = (value: unknown) => (value === undefined ? '—' : JSON.stringify(value));
 
@@ -12,31 +13,25 @@ export function SettingsChange(props: { before: Record<string, unknown>; after: 
     return <p className="text-sm text-wp-text-muted">{t('config.integrations.upgrades.noSettingsChange')}</p>;
   }
   return (
-    <table className="w-full border-collapse text-sm" data-testid="settings-change">
+    <Table data-testid="settings-change">
       <thead>
         <tr>
-          <th scope="col" className="text-start font-medium">
-            {t('config.integrations.upgrades.setting')}
-          </th>
-          <th scope="col" className="text-start font-medium">
-            {t('config.integrations.upgrades.before')}
-          </th>
-          <th scope="col" className="text-start font-medium">
-            {t('config.integrations.upgrades.after')}
-          </th>
+          <th scope="col">{t('config.integrations.upgrades.setting')}</th>
+          <th scope="col">{t('config.integrations.upgrades.before')}</th>
+          <th scope="col">{t('config.integrations.upgrades.after')}</th>
         </tr>
       </thead>
       <tbody>
         {keys.map((key) => (
-          <tr key={key} className="border-t border-wp-border">
+          <tr key={key}>
             {[key, text(props.before[key]), text(props.after[key])].map((cell, index) => (
-              <td key={index} className="py-1 pe-3 align-top">
+              <td key={index} className="align-top">
                 <code dir="ltr">{cell}</code>
               </td>
             ))}
           </tr>
         ))}
       </tbody>
-    </table>
+    </Table>
   );
 }

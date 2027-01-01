@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@watchpoint/api-client';
 import { useCulture, useT } from '@watchpoint/i18n';
-import { DataGrid, type DataGridColumn } from '@watchpoint/ui';
+import { Button, Checkbox, DataGrid, type DataGridColumn } from '@watchpoint/ui';
 import { useId, useMemo, useState, type ComponentProps } from 'react';
 import { Link } from 'react-router';
 import { draftRoute } from '../drafts/DraftBar.tsx';
@@ -10,7 +10,7 @@ import { LocationSelect } from '../registry/fields.tsx';
 import { registryKeys, useLocationPaths, useNameText, useTagRecords } from '../registry/queries.ts';
 import { nameText as draftName, type Draft } from '../shared/configApi.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass, primaryButtonClass } from '../shared/Dialog.tsx';
+import { Caution } from '../shared/Refusal.tsx';
 import { useCodeText } from '../shared/problems.ts';
 import { usePermission } from '../shared/usePermission.ts';
 import { proposedLocation, reviewItems, subtree, type ReviewItem } from './discovery.ts';
@@ -50,8 +50,7 @@ function RowCheck(props: {
   const count = props.ids.filter((id) => props.selected.has(id)).length;
   const all = props.ids.length > 0 && count === props.ids.length;
   return (
-    <input
-      type="checkbox"
+    <Checkbox
       aria-label={props.label}
       disabled={props.ids.length === 0}
       checked={all}
@@ -181,7 +180,7 @@ export function DiscoveryReview(props: {
         cell: ({ row }) => (
           <span
             style={{ paddingInlineStart: `${row.original.depth * 1.25}rem` }}
-            className={row.original.kind === 'server' ? 'font-medium' : ''}
+            className={row.original.kind === 'server' ? 'font-semibold' : ''}
           >
             {row.original.name}
           </span>
@@ -343,31 +342,27 @@ export function DiscoveryReview(props: {
       data-testid="discovery-review"
     >
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <button
-          type="button"
-          className={buttonClass}
+        <Button
+          size="sm"
           onClick={() => {
             setSelected(new Set(importable));
           }}
         >
           {t('config.integrations.review.all')}
-        </button>
-        <button
-          type="button"
-          className={buttonClass}
+        </Button>
+        <Button
+          size="sm"
           onClick={() => {
             setSelected(new Set());
           }}
         >
           {t('config.integrations.review.none')}
-        </button>
+        </Button>
         <span data-testid="review-count">
           {t('config.integrations.review.selected', { count: chosen.length, total: importable.length })}
         </span>
         {unknownCount === 0 ? null : (
-          <span className="text-wp-state-alarm-fg">
-            {t('config.integrations.review.unknownCount', { count: unknownCount })}
-          </span>
+          <Caution>{t('config.integrations.review.unknownCount', { count: unknownCount })}</Caution>
         )}
       </div>
       <DataGrid
@@ -377,7 +372,7 @@ export function DiscoveryReview(props: {
         getRowId={(item) => `${item.kind}:${item.nativeId}`}
       />
       <fieldset disabled={chosen.length === 0} className="flex flex-wrap items-end gap-4 text-sm">
-        <legend className="font-medium">{t('config.integrations.review.forSelection')}</legend>
+        <legend className="font-semibold">{t('config.integrations.review.forSelection')}</legend>
         <div className="flex items-end gap-2">
           <LocationSelect
             value={location}
@@ -385,9 +380,8 @@ export function DiscoveryReview(props: {
             label={t('config.integrations.review.location')}
             onChange={setLocation}
           />
-          <button
-            type="button"
-            className={buttonClass}
+          <Button
+            size="sm"
             disabled={location === undefined}
             onClick={() => {
               if (location !== undefined) {
@@ -396,30 +390,28 @@ export function DiscoveryReview(props: {
             }}
           >
             {t('config.integrations.review.setLocation')}
-          </button>
+          </Button>
         </div>
         <div className="flex flex-wrap items-end gap-2">
           {(tags ?? []).map((tag) => (
-            <label key={tag.id} className="flex items-center gap-1">
-              <input
-                type="checkbox"
-                checked={picked.includes(tag.id)}
-                onChange={(event) => {
-                  setPicked(event.target.checked ? [...picked, tag.id] : picked.filter((id) => id !== tag.id));
-                }}
-              />
+            <Checkbox
+              key={tag.id}
+              checked={picked.includes(tag.id)}
+              onChange={(event) => {
+                setPicked(event.target.checked ? [...picked, tag.id] : picked.filter((id) => id !== tag.id));
+              }}
+            >
               {nameText(tag.name)}
-            </label>
+            </Checkbox>
           ))}
-          <button
-            type="button"
-            className={buttonClass}
+          <Button
+            size="sm"
             onClick={() => {
               override({ tags: [...picked] });
             }}
           >
             {t('config.integrations.review.setTags')}
-          </button>
+          </Button>
         </div>
       </fieldset>
       {importing === undefined ? null : (
@@ -438,25 +430,25 @@ export function DiscoveryReview(props: {
       {error === undefined ? null : <PageError error={error} />}
       {summary === undefined ? null : (
         <div role="status" className="text-sm" data-testid="import-summary">
-          <p className="font-medium">
+          <p className="font-semibold">
             {t('config.integrations.review.imported', { count: summary.imported, requested: summary.requested })}
           </p>
           {error === undefined ? null : <p>{t('config.integrations.review.goOn')}</p>}
           {summary.leftOut != null ? (
             <LeftOut leftOut={summary.leftOut} packageId={undefined} testId="import-left-out" />
           ) : summary.left.length === 0 ? null : (
-            <p className="text-wp-state-alarm-fg">
+            <Caution>
               {t('config.integrations.review.notImported', {
                 names: summary.left.slice(0, 20).join(', '),
                 count: summary.left.length,
               })}
-            </p>
+            </Caution>
           )}
         </div>
       )}
       {drafted === undefined ? null : (
         <div role="status" className="text-sm" data-testid="draft-summary">
-          <p className="font-medium">
+          <p className="font-semibold">
             {t('config.integrations.review.inDraft', {
               count: drafted.added,
               requested: drafted.requested,
@@ -468,9 +460,7 @@ export function DiscoveryReview(props: {
           </p>
           {drafted.refused.length === 0 ? null : (
             <>
-              <p className="text-wp-state-alarm-fg">
-                {t('config.integrations.review.notInDraft', { count: drafted.refused.length })}
-              </p>
+              <Caution>{t('config.integrations.review.notInDraft', { count: drafted.refused.length })}</Caution>
               <ul className="max-h-40 list-disc overflow-auto ps-5">
                 {drafted.refused.map((item) => (
                   <li key={item.name + item.code}>
@@ -489,14 +479,11 @@ export function DiscoveryReview(props: {
           <span className="text-sm text-wp-text-muted">{t('config.integrations.review.needsApproval')}</span>
         ) : null}
         {withDraft && chosen.length > draftLimit ? (
-          <span className="text-sm text-wp-state-alarm-fg">
-            {t('config.integrations.review.tooMany', { max: draftLimit })}
-          </span>
+          <Caution>{t('config.integrations.review.tooMany', { max: draftLimit })}</Caution>
         ) : null}
         {withDraft ? (
-          <button
-            type="button"
-            className={needsApproval ? primaryButtonClass : buttonClass}
+          <Button
+            variant={needsApproval ? 'primary' : 'secondary'}
             disabled={
               chosen.length === 0 ||
               chosen.length > draftLimit ||
@@ -508,17 +495,12 @@ export function DiscoveryReview(props: {
             onClick={() => void addToDraft()}
           >
             {t('config.integrations.review.addToDraft', { count: chosen.length })}
-          </button>
+          </Button>
         ) : null}
         {needsApproval ? null : (
-          <button
-            type="button"
-            className={primaryButtonClass}
-            disabled={chosen.length === 0 || busy || !edit.allowed}
-            onClick={() => void run()}
-          >
+          <Button variant="primary" disabled={chosen.length === 0 || busy || !edit.allowed} onClick={() => void run()}>
             {t('config.integrations.review.import', { count: chosen.length })}
-          </button>
+          </Button>
         )}
       </div>
     </section>

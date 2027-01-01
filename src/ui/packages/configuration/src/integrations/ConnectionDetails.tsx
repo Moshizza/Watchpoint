@@ -1,12 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDateTime, formatNumber, useCulture, useT } from '@watchpoint/i18n';
 import { TabLink } from '@watchpoint/operation';
+import { Button, Card } from '@watchpoint/ui';
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
 import { registryKeys, useNameText } from '../registry/queries.ts';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { usePermission } from '../shared/usePermission.ts';
 import { DeleteConnection, useConnectionDeletion } from './ConnectionDeletion.tsx';
 import { ConnectionEditor } from './ConnectionEditor.tsx';
@@ -73,8 +73,7 @@ function ConnectionDevices(props: { connection: ConnectionRecord; running: boole
     }
   };
   return (
-    <section aria-label={t('config.integrations.details.devices')} className="flex flex-col gap-2 text-sm">
-      <h2 className="text-base font-medium">{t('config.integrations.details.devices')}</h2>
+    <Card title={t('config.integrations.details.devices')}>
       {servers.error === null ? null : <PageError error={servers.error} />}
       {servers.data?.length === 0 ? (
         <p className="text-wp-text-muted">{t('config.integrations.details.noServers')}</p>
@@ -93,26 +92,20 @@ function ConnectionDevices(props: { connection: ConnectionRecord; running: boole
       )}
       <div className="flex flex-wrap items-center gap-2">
         {props.canEdit ? (
-          <button
-            type="button"
-            className={buttonClass}
-            disabled={busy || !props.running}
-            onClick={() => void rediscover()}
-          >
+          <Button size="sm" disabled={busy || !props.running} onClick={() => void rediscover()}>
             {t('config.integrations.details.rediscover')}
-          </button>
+          </Button>
         ) : null}
         {fresh === 0 && result === undefined ? null : (
-          <button
-            type="button"
-            className={buttonClass}
+          <Button
+            size="sm"
             aria-expanded={reviewing}
             onClick={() => {
               setReviewing(!reviewing);
             }}
           >
             {t('config.integrations.details.review', { count: fresh })}
-          </button>
+          </Button>
         )}
       </div>
       {result === undefined ? null : (
@@ -133,7 +126,7 @@ function ConnectionDevices(props: { connection: ConnectionRecord; running: boole
           {...(result === undefined ? {} : { reconciliation: result })}
         />
       ) : null}
-    </section>
+    </Card>
   );
 }
 
@@ -167,7 +160,7 @@ export function ConnectionDetailsPage() {
     return (
       <ConfigPage accessEnded={accessEnded} path="/config/integrations" title={nameText(connection.name)}>
         <div role="status" className="flex flex-col gap-1 text-sm" data-testid="connection-deleting">
-          <p className="font-medium">{t(`config.integrations.delete.${deletion.gone ? 'done' : 'running'}`)}</p>
+          <p className="font-semibold">{t(`config.integrations.delete.${deletion.gone ? 'done' : 'running'}`)}</p>
           {deletion.gone ? null : <p className="text-wp-text-muted">{t('config.integrations.delete.goesOn')}</p>}
         </div>
       </ConfigPage>
@@ -211,15 +204,14 @@ export function ConnectionDetailsPage() {
         <>
           {operate.allowed
             ? actions.map((action) => (
-                <button
+                <Button
                   key={action.id}
-                  type="button"
-                  className={buttonClass}
+                  size="sm"
                   disabled={busy || !action.enabled}
                   onClick={() => void act(action.id)}
                 >
                   {t(`config.integrations.details.${action.id}`)}
-                </button>
+                </Button>
               ))
             : null}
           {edit.allowed ? (
@@ -236,41 +228,43 @@ export function ConnectionDetailsPage() {
         {error === undefined ? null : <PageError error={error} />}
         {deletion.error === undefined ? null : <PageError error={deletion.error} />}
         <section aria-label={t('config.integrations.status.title')} data-testid="connection-status">
-          <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <Fact label={t('config.integrations.status.state')}>
-              <ConnectionStateMark state={status.state} testId="connection-state" />
-            </Fact>
-            <Fact label={t('config.integrations.status.reason')}>
-              <span data-testid="connection-reason">
-                {status.reason === null
-                  ? t('config.integrations.status.noReason')
-                  : texts.message(status.reason, connection.packageId)}
-              </span>
-            </Fact>
-            <Fact label={t('config.integrations.status.since')}>{time(status.since)}</Fact>
-            <Fact label={t('config.integrations.status.lastConnected')}>{time(status.lastConnectedAt)}</Fact>
-            <Fact label={t('config.integrations.status.restarts')}>
-              {formatNumber(status.restartCount, { culture })}
-            </Fact>
-            <Fact label={t('config.integrations.connections.type')}>{texts.typeName(connection.serverType)}</Fact>
-            <Fact label={t('config.integrations.connections.package')}>
-              <TabLink to={packageRoute({ id: connection.packageId, version: connection.packageVersion })}>
-                {t('config.integrations.packages.nameAndVersion', {
-                  name: texts.packageName(connection.packageId),
-                  version: connection.packageVersion,
-                })}
-              </TabLink>
-            </Fact>
-            {counterNames.map((counter) => (
-              <Fact key={counter} label={t(`config.integrations.counters.${counter}`)}>
-                {counter === 'commandLatencyP95Ms'
-                  ? t('config.integrations.counters.milliseconds', {
-                      value: formatNumber(status.counters[counter], { culture, decimals: 0 }),
-                    })
-                  : formatNumber(status.counters[counter], { culture })}
+          <Card>
+            <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
+              <Fact label={t('config.integrations.status.state')}>
+                <ConnectionStateMark state={status.state} testId="connection-state" />
               </Fact>
-            ))}
-          </dl>
+              <Fact label={t('config.integrations.status.reason')}>
+                <span data-testid="connection-reason">
+                  {status.reason === null
+                    ? t('config.integrations.status.noReason')
+                    : texts.message(status.reason, connection.packageId)}
+                </span>
+              </Fact>
+              <Fact label={t('config.integrations.status.since')}>{time(status.since)}</Fact>
+              <Fact label={t('config.integrations.status.lastConnected')}>{time(status.lastConnectedAt)}</Fact>
+              <Fact label={t('config.integrations.status.restarts')}>
+                {formatNumber(status.restartCount, { culture })}
+              </Fact>
+              <Fact label={t('config.integrations.connections.type')}>{texts.typeName(connection.serverType)}</Fact>
+              <Fact label={t('config.integrations.connections.package')}>
+                <TabLink to={packageRoute({ id: connection.packageId, version: connection.packageVersion })}>
+                  {t('config.integrations.packages.nameAndVersion', {
+                    name: texts.packageName(connection.packageId),
+                    version: connection.packageVersion,
+                  })}
+                </TabLink>
+              </Fact>
+              {counterNames.map((counter) => (
+                <Fact key={counter} label={t(`config.integrations.counters.${counter}`)}>
+                  {counter === 'commandLatencyP95Ms'
+                    ? t('config.integrations.counters.milliseconds', {
+                        value: formatNumber(status.counters[counter], { culture, decimals: 0 }),
+                      })
+                    : formatNumber(status.counters[counter], { culture })}
+                </Fact>
+              ))}
+            </dl>
+          </Card>{' '}
         </section>
         <InventoryStatus connection={connection} />
         <StateTimeline connectionId={connection.id} status={status} />

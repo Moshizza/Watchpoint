@@ -1,12 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCulture, useT } from '@watchpoint/i18n';
 import { TabLink, useTabs } from '@watchpoint/operation';
-import { ConfirmDialog } from '@watchpoint/ui';
+import { Button, Card, ConfirmDialog, Select } from '@watchpoint/ui';
 import { lazy, Suspense, useState } from 'react';
 import { useParams } from 'react-router';
 import { useNameText } from '../registry/queries.ts';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
+import { Caution } from '../shared/Refusal.tsx';
 import { usePermission } from '../shared/usePermission.ts';
 import type { PackageDetailsRecord, PackageRecord } from './integrationsApi.ts';
 import { packageRoute } from './PackagesCatalogue.tsx';
@@ -39,8 +39,9 @@ export function PackageDocs(props: { record: PackageDetailsRecord }) {
       {record.docs.length > 1 ? (
         <label className="flex items-center gap-2 text-sm">
           {t('config.integrations.packages.docFile')}
-          <select
-            className="rounded border border-wp-border bg-wp-surface px-2 py-1"
+          <Select
+            size="sm"
+            className="w-auto!"
             value={path}
             onChange={(event) => {
               setPicked(event.target.value);
@@ -51,7 +52,7 @@ export function PackageDocs(props: { record: PackageDetailsRecord }) {
                 {name}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       ) : null}
       {doc.error === null ? null : <PageError error={doc.error} />}
@@ -103,8 +104,7 @@ function Versions(props: { record: PackageRecord; all: readonly PackageRecord[] 
     await queryClient.invalidateQueries({ queryKey: integrationKeys.packages });
   };
   return (
-    <section aria-label={t('config.integrations.packages.versions')} className="flex flex-col gap-2">
-      <h2 className="font-medium">{t('config.integrations.packages.versions')}</h2>
+    <Card title={t('config.integrations.packages.versions')}>
       <ul className="flex flex-col gap-1 text-sm">
         {versions.map((version) => (
           <li
@@ -122,9 +122,8 @@ function Versions(props: { record: PackageRecord; all: readonly PackageRecord[] 
               {t('config.integrations.packages.usedByCount', { count: connectionsOf(version, connections).length })}
             </span>
             {!install.allowed ? null : version.state === 'active' ? (
-              <button
-                type="button"
-                className={buttonClass}
+              <Button
+                size="sm"
                 aria-label={t('config.integrations.packages.disableVersion', { version: version.version })}
                 onClick={() => {
                   if (connectionsOf(version, connections).length === 0) {
@@ -135,28 +134,26 @@ function Versions(props: { record: PackageRecord; all: readonly PackageRecord[] 
                 }}
               >
                 {t('config.integrations.packages.disable')}
-              </button>
+              </Button>
             ) : version.state === 'disabled' || version.state === 'verified' ? (
-              <button
-                type="button"
-                className={buttonClass}
+              <Button
+                size="sm"
                 aria-label={t('config.integrations.packages.enableVersion', { version: version.version })}
                 onClick={() => void set(version, true)}
               >
                 {t('config.integrations.packages.enable')}
-              </button>
+              </Button>
             ) : null}
             {!install.allowed || version.source !== 'user' ? null : (
-              <button
-                type="button"
-                className={buttonClass}
+              <Button
+                size="sm"
                 aria-label={t('config.integrations.packages.removeVersion', { version: version.version })}
                 onClick={() => {
                   setRemoving(version);
                 }}
               >
                 {t('config.integrations.packages.remove')}
-              </button>
+              </Button>
             )}
           </li>
         ))}
@@ -199,7 +196,7 @@ function Versions(props: { record: PackageRecord; all: readonly PackageRecord[] 
         description={t('config.integrations.packages.removeText', { version: removing?.version ?? '' })}
         confirmLabel={t('config.integrations.packages.remove')}
       />
-    </section>
+    </Card>
   );
 }
 
@@ -228,9 +225,9 @@ export function PackageDetailsPage() {
       <div className="flex flex-col gap-4 overflow-auto">
         {description === undefined ? null : <p className="text-sm">{description}</p>}
         {record.signedByDevelopmentKey ? (
-          <p role="alert" className="text-sm text-wp-state-alarm-fg">
-            {t('config.integrations.packages.developmentWarning')}
-          </p>
+          <div role="alert">
+            <Caution>{t('config.integrations.packages.developmentWarning')}</Caution>
+          </div>
         ) : null}
         <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <Fact label={t('config.integrations.packages.version')}>{record.version}</Fact>
@@ -261,8 +258,7 @@ export function PackageDetailsPage() {
             )}
           </Fact>
         </dl>
-        <section aria-label={t('config.integrations.packages.connectors')}>
-          <h2 className="font-medium">{t('config.integrations.packages.connectors')}</h2>
+        <Card title={t('config.integrations.packages.connectors')}>
           <ul className="flex flex-col gap-1 text-sm">
             {record.connectors.map((connector) => (
               <li key={connector.serverType}>
@@ -276,10 +272,9 @@ export function PackageDetailsPage() {
               </li>
             ))}
           </ul>
-        </section>
+        </Card>
         <Versions record={record} all={all.length === 0 ? [record] : all} />
-        <section aria-label={t('config.integrations.packages.usedBy')}>
-          <h2 className="font-medium">{t('config.integrations.packages.usedBy')}</h2>
+        <Card title={t('config.integrations.packages.usedBy')}>
           {using.length === 0 ? (
             <p className="text-sm text-wp-text-muted">{t('config.integrations.packages.unused')}</p>
           ) : (
@@ -293,15 +288,13 @@ export function PackageDetailsPage() {
               ))}
             </ul>
           )}
-        </section>
-        <section aria-label={t('config.integrations.packages.problems')}>
-          <h2 className="font-medium">{t('config.integrations.packages.problems')}</h2>
+        </Card>
+        <Card title={t('config.integrations.packages.problems')}>
           <PackageProblems problems={record.problems} />
-        </section>
-        <section aria-label={t('config.integrations.packages.docs')}>
-          <h2 className="font-medium">{t('config.integrations.packages.docs')}</h2>
+        </Card>
+        <Card title={t('config.integrations.packages.docs')}>
           <PackageDocs record={record} />
-        </section>
+        </Card>
       </div>
     </ConfigPage>
   );

@@ -1,10 +1,23 @@
 import { useCulture, useT } from '@watchpoint/i18n';
-import { SchemaForm, type JSONSchema, type JSONSchemaProperty } from '@watchpoint/ui';
+import {
+  Button,
+  Card,
+  Checkbox,
+  Field,
+  FieldContext,
+  FileInput,
+  type JSONSchema,
+  type JSONSchemaProperty,
+  PasswordInput,
+  SchemaForm,
+  Select,
+  Table,
+  TextArea,
+  TextInput,
+} from '@watchpoint/ui';
 import { useId, useRef, useState } from 'react';
 import { FieldProblems } from '../forms/ObjectEditor.tsx';
-import { fieldClass } from '../registry/fields.tsx';
 import { parseCsv } from '../registry/ImportExportDialog.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
 import type { ConnectorSettings, SecretField } from './integrationsApi.ts';
 import {
   cellValue,
@@ -64,34 +77,38 @@ export function DurationField(props: {
   };
   return (
     <div className="flex items-center gap-2">
-      <input
+      <TextInput
         id={props.id}
         aria-label={props.label}
         type="number"
         min="0"
         step="any"
-        className={`${fieldClass} w-28`}
+        size="sm"
+        className="w-28!"
         value={amount}
         onChange={(event) => {
           change(event.target.value, unit);
         }}
       />
-      <select
-        aria-label={t('config.integrations.settings.unit')}
-        className={fieldClass}
-        value={unit}
-        onChange={(event) => {
-          const next = event.target.value as Unit;
-          setUnit(next);
-          change(amount, next);
-        }}
-      >
-        {units.map((candidate) => (
-          <option key={candidate.id} value={candidate.id}>
-            {t(`config.integrations.settings.units.${candidate.id}`)}
-          </option>
-        ))}
-      </select>
+      <FieldContext value={undefined}>
+        <Select
+          aria-label={t('config.integrations.settings.unit')}
+          size="sm"
+          className="w-auto!"
+          value={unit}
+          onChange={(event) => {
+            const next = event.target.value as Unit;
+            setUnit(next);
+            change(amount, next);
+          }}
+        >
+          {units.map((candidate) => (
+            <option key={candidate.id} value={candidate.id}>
+              {t(`config.integrations.settings.units.${candidate.id}`)}
+            </option>
+          ))}
+        </Select>
+      </FieldContext>
     </div>
   );
 }
@@ -106,10 +123,10 @@ function EnumSelect(props: {
   const values = props.property.enum ?? [];
   const known = values.some((candidate) => candidate === props.value);
   return (
-    <select
+    <Select
       id={props.id}
       aria-label={props.label}
-      className={fieldClass}
+      size="sm"
       value={known ? String(props.value) : ''}
       onChange={(event) => {
         props.onChange(values.find((candidate) => String(candidate) === event.target.value));
@@ -121,7 +138,7 @@ function EnumSelect(props: {
           {String(value)}
         </option>
       ))}
-    </select>
+    </Select>
   );
 }
 
@@ -138,14 +155,14 @@ function JsonField(props: {
   const [broken, setBroken] = useState(false);
   return (
     <div className="flex flex-col gap-1">
-      <textarea
+      <TextArea
         id={props.id}
         aria-label={props.label}
         rows={4}
         dir="ltr"
         spellCheck={false}
         aria-invalid={broken}
-        className={`${fieldClass} font-mono`}
+        className="font-mono"
         value={text}
         onChange={(event) => {
           setText(event.target.value);
@@ -174,10 +191,9 @@ function ListField(props: { id?: string; value: unknown; onChange(value: unknown
   const [text, setText] = useState(() => (Array.isArray(props.value) ? props.value.join('\n') : ''));
   return (
     <div className="flex flex-col gap-1">
-      <textarea
+      <TextArea
         id={props.id}
         rows={3}
-        className={fieldClass}
         value={text}
         onChange={(event) => {
           setText(event.target.value);
@@ -202,8 +218,7 @@ function Cell(props: { label: string; property: SettingsProperty; value: unknown
   }
   if (property.type === 'boolean') {
     return (
-      <input
-        type="checkbox"
+      <Checkbox
         aria-label={props.label}
         checked={value === true}
         onChange={(event) => {
@@ -223,10 +238,11 @@ function Cell(props: { label: string; property: SettingsProperty; value: unknown
   }
   const numeric = property.type === 'integer' || property.type === 'number';
   return (
-    <input
+    <TextInput
       type={numeric ? 'number' : 'text'}
       aria-label={props.label}
-      className={`${fieldClass} w-full min-w-24`}
+      size="sm"
+      className="w-full! min-w-24"
       value={value === undefined || value === null ? '' : String(value as string | number)}
       placeholder={property.default === undefined ? '' : String(property.default as string | number)}
       onChange={(event) => {
@@ -282,148 +298,147 @@ function TableField(props: {
       .filter(([pointer]) => pointer.startsWith(`/${field.key}/${index}/`) || pointer === `/${field.key}/${index}`)
       .map(([pointer, message]) => `${label(pointer.split('/').at(-1) ?? '')}: ${message}`);
   return (
-    <div className="flex flex-col gap-2" id={props.id} data-testid={`settings-table-${field.key}`}>
-      {rows.length === 0 ? (
-        <p className="text-sm text-wp-text-muted">{t('config.integrations.settings.noRows')}</p>
-      ) : (
-        <div className="overflow-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr>
-                {columns.map((name) => (
-                  <th key={name} scope="col" className="px-1 text-start font-medium">
-                    {label(name)}
-                    {items?.required?.includes(name) === true ? ' *' : ''}
-                  </th>
-                ))}
-                <th scope="col" aria-label={t('config.integrations.settings.rowActions')} />
-              </tr>
-            </thead>
-            <tbody>
-              {rows.slice(0, shown).flatMap((row, index) => {
-                const problems = problemsOf(index);
-                const rest = Object.fromEntries(others.filter((name) => name in row).map((name) => [name, row[name]]));
-                return [
-                  <tr key={index}>
-                    {columns.map((name) => (
-                      <td key={name} className="p-1">
-                        <Cell
-                          label={t('config.integrations.settings.cell', { column: label(name), row: index + 1 })}
-                          property={items?.properties?.[name] ?? {}}
-                          value={row[name]}
-                          onChange={(value) => {
-                            setCell(index, name, value);
-                          }}
-                        />
-                      </td>
-                    ))}
-                    <td className="p-1 text-end whitespace-nowrap">
-                      {others.length === 0 ? null : (
-                        <button
-                          type="button"
-                          className={buttonClass}
-                          aria-expanded={open === index}
+    <FieldContext value={undefined}>
+      <div className="flex flex-col gap-2" id={props.id} data-testid={`settings-table-${field.key}`}>
+        {rows.length === 0 ? (
+          <p className="text-sm text-wp-text-muted">{t('config.integrations.settings.noRows')}</p>
+        ) : (
+          <div className="overflow-auto">
+            <Table>
+              <thead>
+                <tr>
+                  {columns.map((name) => (
+                    <th key={name} scope="col" className="px-1 text-start font-semibold">
+                      {label(name)}
+                      {items?.required?.includes(name) === true ? ' *' : ''}
+                    </th>
+                  ))}
+                  <th scope="col" aria-label={t('config.integrations.settings.rowActions')} />
+                </tr>
+              </thead>
+              <tbody>
+                {rows.slice(0, shown).flatMap((row, index) => {
+                  const problems = problemsOf(index);
+                  const rest = Object.fromEntries(
+                    others.filter((name) => name in row).map((name) => [name, row[name]]),
+                  );
+                  return [
+                    <tr key={index}>
+                      {columns.map((name) => (
+                        <td key={name} className="p-1">
+                          <Cell
+                            label={t('config.integrations.settings.cell', { column: label(name), row: index + 1 })}
+                            property={items?.properties?.[name] ?? {}}
+                            value={row[name]}
+                            onChange={(value) => {
+                              setCell(index, name, value);
+                            }}
+                          />
+                        </td>
+                      ))}
+                      <td className="p-1 text-end whitespace-nowrap">
+                        {others.length === 0 ? null : (
+                          <Button
+                            size="sm"
+                            aria-expanded={open === index}
+                            onClick={() => {
+                              setOpen(open === index ? undefined : index);
+                            }}
+                          >
+                            {t('config.integrations.settings.more')}
+                          </Button>
+                        )}{' '}
+                        <Button
+                          size="sm"
+                          aria-label={t('config.integrations.settings.removeRow', { row: index + 1 })}
                           onClick={() => {
-                            setOpen(open === index ? undefined : index);
+                            setOpen(undefined);
+                            props.onInvalid(false);
+                            props.onChange(rows.filter((_, at) => at !== index));
                           }}
                         >
-                          {t('config.integrations.settings.more')}
-                        </button>
-                      )}{' '}
-                      <button
-                        type="button"
-                        className={buttonClass}
-                        aria-label={t('config.integrations.settings.removeRow', { row: index + 1 })}
-                        onClick={() => {
-                          setOpen(undefined);
-                          props.onInvalid(false);
-                          props.onChange(rows.filter((_, at) => at !== index));
-                        }}
-                      >
-                        {t('config.integrations.settings.remove')}
-                      </button>
-                    </td>
-                  </tr>,
-                  ...(open === index || problems.length > 0
-                    ? [
-                        <tr key={`${index}-more`}>
-                          <td colSpan={columns.length + 1} className="p-1">
-                            <FieldProblems messages={problems} />
-                            {open === index ? (
-                              <JsonField
-                                label={t('config.integrations.settings.moreOf', { row: index + 1 })}
-                                value={rest}
-                                onInvalid={props.onInvalid}
-                                onChange={(value) => {
-                                  const kept = Object.fromEntries(
-                                    Object.entries(row).filter(([name]) => !others.includes(name)),
-                                  );
-                                  replace(index, { ...kept, ...(value as Row | undefined) });
-                                }}
-                              />
-                            ) : null}
-                          </td>
-                        </tr>,
-                      ]
-                    : []),
-                ];
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          className={buttonClass}
-          disabled={field.property.maxItems !== undefined && rows.length >= field.property.maxItems}
-          onClick={() => {
-            setShown(Math.max(shown, rows.length + 1));
-            props.onChange([...rows, {}]);
-          }}
-        >
-          {t('config.integrations.settings.addRow')}
-        </button>
-        {field.property['x-wp-ui']?.csv === true ? (
-          <>
-            <button type="button" className={buttonClass} onClick={() => file.current?.click()}>
-              {t('config.integrations.settings.importCsv')}
-            </button>
-            <input
-              ref={file}
-              type="file"
-              accept=".csv,text/csv"
-              className="hidden"
-              aria-label={t('config.integrations.settings.csvFile')}
-              onChange={(event) => {
-                const picked = event.target.files?.[0];
-                event.target.value = '';
-                void picked?.text().then((text) => {
-                  props.onChange([...rows, ...rowsOfCsv(field.property, parseCsv(text))]);
-                });
-              }}
-            />
-            <span className="text-xs text-wp-text-muted">
-              {t('config.integrations.settings.csvColumns', { columns: columns.join(', ') })}
-            </span>
-          </>
-        ) : null}
-        {rows.length > shown ? (
-          <button
-            type="button"
-            className={buttonClass}
+                          {t('config.integrations.settings.remove')}
+                        </Button>
+                      </td>
+                    </tr>,
+                    ...(open === index || problems.length > 0
+                      ? [
+                          <tr key={`${index}-more`}>
+                            <td colSpan={columns.length + 1} className="p-1">
+                              <FieldProblems messages={problems} />
+                              {open === index ? (
+                                <JsonField
+                                  label={t('config.integrations.settings.moreOf', { row: index + 1 })}
+                                  value={rest}
+                                  onInvalid={props.onInvalid}
+                                  onChange={(value) => {
+                                    const kept = Object.fromEntries(
+                                      Object.entries(row).filter(([name]) => !others.includes(name)),
+                                    );
+                                    replace(index, { ...kept, ...(value as Row | undefined) });
+                                  }}
+                                />
+                              ) : null}
+                            </td>
+                          </tr>,
+                        ]
+                      : []),
+                  ];
+                })}
+              </tbody>
+            </Table>
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            disabled={field.property.maxItems !== undefined && rows.length >= field.property.maxItems}
             onClick={() => {
-              setShown(shown + pageRows * 4);
+              setShown(Math.max(shown, rows.length + 1));
+              props.onChange([...rows, {}]);
             }}
           >
-            {t('config.integrations.settings.showMore', {
-              shown: new Intl.NumberFormat(culture).format(shown),
-              count: rows.length,
-            })}
-          </button>
-        ) : null}
+            {t('config.integrations.settings.addRow')}
+          </Button>
+          {field.property['x-wp-ui']?.csv === true ? (
+            <>
+              <Button size="sm" onClick={() => file.current?.click()}>
+                {t('config.integrations.settings.importCsv')}
+              </Button>
+              <FileInput
+                ref={file}
+                accept=".csv,text/csv"
+                className="hidden"
+                aria-label={t('config.integrations.settings.csvFile')}
+                onChange={(event) => {
+                  const picked = event.target.files?.[0];
+                  event.target.value = '';
+                  void picked?.text().then((text) => {
+                    props.onChange([...rows, ...rowsOfCsv(field.property, parseCsv(text))]);
+                  });
+                }}
+              />
+              <span className="text-xs text-wp-text-muted">
+                {t('config.integrations.settings.csvColumns', { columns: columns.join(', ') })}
+              </span>
+            </>
+          ) : null}
+          {rows.length > shown ? (
+            <Button
+              size="sm"
+              onClick={() => {
+                setShown(shown + pageRows * 4);
+              }}
+            >
+              {t('config.integrations.settings.showMore', {
+                shown: new Intl.NumberFormat(culture).format(shown),
+                count: rows.length,
+              })}
+            </Button>
+          ) : null}
+        </div>
       </div>
-    </div>
+    </FieldContext>
   );
 }
 
@@ -498,7 +513,7 @@ export function SettingsForm(props: {
         const title = group === '' ? undefined : texts.groupLabel(connector.packageId, connector.serverType, group);
         return (
           <section key={group} {...(title === undefined ? {} : { 'aria-label': title })}>
-            {title === undefined ? null : <h3 className="mb-1 font-medium">{title}</h3>}
+            {title === undefined ? null : <h3 className="mb-2 font-semibold">{title}</h3>}
             <SchemaForm
               schema={schema}
               values={values}
@@ -574,47 +589,42 @@ function SecretInput(props: {
   const long = field.kind === 'certificate' || field.kind === 'privateKey';
   const replacing = !isSet || value !== undefined;
   return (
-    <div className="flex flex-col gap-1 text-sm">
-      <label htmlFor={id} className="font-medium">
-        {props.label}
-        {field.required ? ' *' : ''}
-      </label>
+    <Field id={id} label={props.label} required={field.required} error={props.error}>
       {!replacing ? (
         <div className="flex items-center gap-2">
           <span className="rounded border border-wp-border px-2 py-1 font-mono text-wp-text-muted">
             {t('form.secretSet')}
           </span>
-          <button
+          <Button
             id={id}
-            type="button"
-            className={buttonClass}
+            size="sm"
             onClick={() => {
               props.onChange('');
             }}
           >
             {t('form.secretReplace')}
-          </button>
+          </Button>
         </div>
       ) : (
         <div className="flex items-start gap-2">
           {long ? (
-            <textarea
+            <TextArea
               id={id}
               rows={4}
               dir="ltr"
               spellCheck={false}
-              className={`${fieldClass} flex-1 font-mono`}
+              className="flex-1 font-mono"
               value={value ?? ''}
               onChange={(event) => {
                 props.onChange(event.target.value);
               }}
             />
           ) : (
-            <input
+            <PasswordInput
               id={id}
-              type="password"
               autoComplete="new-password"
-              className={`${fieldClass} flex-1`}
+              size="sm"
+              className="flex-1"
               value={value ?? ''}
               onChange={(event) => {
                 props.onChange(event.target.value);
@@ -622,20 +632,18 @@ function SecretInput(props: {
             />
           )}
           {isSet ? (
-            <button
-              type="button"
-              className={buttonClass}
+            <Button
+              size="sm"
               onClick={() => {
                 props.onChange(undefined);
               }}
             >
               {t('form.secretKeep')}
-            </button>
+            </Button>
           ) : null}
         </div>
       )}
-      <FieldProblems messages={props.error === undefined ? [] : [props.error]} />
-    </div>
+    </Field>
   );
 }
 
@@ -684,58 +692,53 @@ export function SecretsForm(props: {
     />
   );
   return (
-    <section
-      aria-label={t('config.integrations.settings.secrets')}
-      className="flex flex-col gap-3 rounded border border-wp-border p-4"
-      data-testid="secrets-form"
-    >
-      <h3 className="font-medium">{t('config.integrations.settings.secrets')}</h3>
-      {fields.map((field) => {
-        const label = texts.secretLabel(connector.packageId, connector.serverType, field.id);
-        if (field.pattern !== true) {
-          return input(field, field.id, label);
-        }
-        const known = [...new Set([...Object.keys(stored), ...Object.keys(typed)])].filter((id) =>
-          id.startsWith(`${field.id}:`),
-        );
-        const name = names[field.id] ?? '';
-        const valid = /^[A-Za-z0-9._-]{1,64}$/.test(name) && !known.includes(`${field.id}:${name}`);
-        return (
-          <fieldset key={field.id} className="flex flex-col gap-2">
-            <legend className="text-sm font-medium">{label}</legend>
-            {known.map((id) =>
-              input(
-                field,
-                id,
-                t('config.integrations.settings.secretOf', { secret: label, name: id.slice(field.id.length + 1) }),
-              ),
-            )}
-            <div className="flex items-end gap-2 text-sm">
-              <label className="flex flex-col gap-1">
-                {t('config.integrations.settings.secretName', { secret: label })}
-                <input
-                  className={fieldClass}
-                  value={name}
-                  onChange={(event) => {
-                    setNames({ ...names, [field.id]: event.target.value });
+    <div data-testid="secrets-form">
+      <Card title={t('config.integrations.settings.secrets')}>
+        {fields.map((field) => {
+          const label = texts.secretLabel(connector.packageId, connector.serverType, field.id);
+          if (field.pattern !== true) {
+            return input(field, field.id, label);
+          }
+          const known = [...new Set([...Object.keys(stored), ...Object.keys(typed)])].filter((id) =>
+            id.startsWith(`${field.id}:`),
+          );
+          const name = names[field.id] ?? '';
+          const valid = /^[A-Za-z0-9._-]{1,64}$/.test(name) && !known.includes(`${field.id}:${name}`);
+          return (
+            <fieldset key={field.id} className="flex flex-col gap-2">
+              <legend className="text-sm font-semibold">{label}</legend>
+              {known.map((id) =>
+                input(
+                  field,
+                  id,
+                  t('config.integrations.settings.secretOf', { secret: label, name: id.slice(field.id.length + 1) }),
+                ),
+              )}
+              <div className="flex items-end gap-2 text-sm">
+                <Field label={t('config.integrations.settings.secretName', { secret: label })}>
+                  <TextInput
+                    size="sm"
+                    value={name}
+                    onChange={(event) => {
+                      setNames({ ...names, [field.id]: event.target.value });
+                    }}
+                  />
+                </Field>
+                <Button
+                  size="sm"
+                  disabled={!valid}
+                  onClick={() => {
+                    change(`${field.id}:${name}`, '');
+                    setNames({ ...names, [field.id]: '' });
                   }}
-                />
-              </label>
-              <button
-                type="button"
-                className={buttonClass}
-                disabled={!valid}
-                onClick={() => {
-                  change(`${field.id}:${name}`, '');
-                  setNames({ ...names, [field.id]: '' });
-                }}
-              >
-                {t('config.integrations.settings.addSecret')}
-              </button>
-            </div>
-          </fieldset>
-        );
-      })}
-    </section>
+                >
+                  {t('config.integrations.settings.addSecret')}
+                </Button>
+              </div>
+            </fieldset>
+          );
+        })}
+      </Card>
+    </div>
   );
 }

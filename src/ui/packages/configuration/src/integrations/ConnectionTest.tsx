@@ -1,7 +1,7 @@
 import { formatNumber, useCulture, useT } from '@watchpoint/i18n';
+import { Button } from '@watchpoint/ui';
 import { useState } from 'react';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
 import type { TestRequest, TestResult } from './integrationsApi.ts';
 import { Mark } from './parts.tsx';
 import { useIntegrationsApi } from './queries.ts';
@@ -54,20 +54,15 @@ export function ConnectionTest(props: {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-2">
-        <button
-          type="button"
-          className={buttonClass}
-          disabled={running || request === undefined}
-          onClick={() => void run()}
-        >
+        <Button size="sm" disabled={running || request === undefined} onClick={() => void run()}>
           {t(`config.integrations.test.${state === undefined ? 'run' : 'again'}`)}
-        </button>
+        </Button>
         {running ? <span role="status">{t('config.integrations.test.running')}</span> : null}
       </div>
       {error === undefined ? null : <PageError error={error} />}
       {state === undefined || steps === undefined || outcome === undefined ? null : (
         <div className="flex flex-col gap-2 text-sm" data-testid="test-result" data-outcome={outcome}>
-          <p role="status" className="font-medium">
+          <p role="status" className="font-semibold">
             {t(`config.integrations.test.outcomes.${outcome}`, {
               seconds: formatNumber(state.ms / 1000, { culture, decimals: 1 }),
             })}
