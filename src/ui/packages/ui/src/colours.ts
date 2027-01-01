@@ -3,7 +3,7 @@ import type { SkinName, ThemeName } from './tokens.ts';
 
 /**
  * The colours a site may choose on top of its skin (spec UIC §9.1): areas of the screen, states and priorities, each for dark and for
- * light. The server checks a choice by the same rules and the same file (`OwnColours` of the registry, spec REG §4); the cases in
+ * light. The server checks a choice by the same rules and the same file (`SiteColours` of the registry, spec REG §4); the cases in
  * `own-colours.json` prove that both say the same.
  */
 export type ColourTheme = 'dark' | 'light';
