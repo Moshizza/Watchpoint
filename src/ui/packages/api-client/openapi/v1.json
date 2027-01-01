@@ -33171,7 +33171,8 @@
           "featureMissing",
           "trialEnding",
           "unverifiable",
-          "clockAhead"
+          "clockAhead",
+          "recordsLost"
         ]
       },
       "LicenceModelKind": {

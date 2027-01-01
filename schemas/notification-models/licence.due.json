@@ -48,6 +48,9 @@
             "tampered": {
               "type": "boolean"
             },
+            "recordsLost": {
+              "type": "boolean"
+            },
             "clockRollback": {
               "type": "boolean"
             },

@@ -256,7 +256,8 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
 
         if (Parse(text, LicensingJsonContext.Default.SignedText) is not { Key: not null, Text: not null, Signature: not null } signed)
         {
-            return (null, Fault.Changed);
+            // A file can be damaged by its disk; it is then as good as gone.
+            return (null, purpose == SitePurpose ? Fault.Changed : Fault.None);
         }
 
         if (await keys.FindAsync(signed.Key, purpose == SitePurpose, ct).ConfigureAwait(false) is not { } key)
