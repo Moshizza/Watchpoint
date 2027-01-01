@@ -1029,16 +1029,21 @@ Used by the state (STA §8.5). A single node opens no connection for it.
 
 What a person asks for is decided by the owner of the partition, whichever node the person is signed in on.
 `IPartitionOperations.InvokeAsync(partition, name, id, request)` runs it on the worker of the partition: here, or with a NATS request to the owner on
-`<prefix>.ops.<pp>`. A module registers an `IPartitionOperationHandler` per name. A single node calls its worker, answers when it ran, and knows the same
-id again from its memory; it neither sends nor reads the log for it. Known limit: it forgets them at a restart, so an operation repeated after one runs
-again. A handler that must not answer "done" for a record that was lost says so (`MustBeKept`, used by the erase of a person, STA §6.7): then a single node too
-waits until the records are in its log, for at most 5 s, and answers `pipeline.operation.not_confirmed` otherwise.
+`<prefix>.ops.<pp>`. A module registers an `IPartitionOperationHandler` per name. A single node is the owner of every partition: all of this holds there too
+(#997), only that nothing is sent and, when its worker does not run, `not_taken` is the answer.
 
 - **Rights are checked where the person is signed in**, and who did it travels with the request. The owner checks the state; a handler may ask for the rights
   again, as the actions on alarms do (ALM §7.3). It takes requests from the nodes of the cluster, over their authenticated NATS connection (§13).
-- **The answer comes when the records are in the log.** For records in another stream the handler gives a `Written` task.
+- **The answer comes when the records are in the log.** For records in another stream the handler gives a `Written` task. The caller is never told "done" for a
+  record that is not kept, on one server as in a cluster.
+- **The log does not answer.** The worker holds the records and writes them when it can, so the caller gets `not_confirmed` after 5 s. What is asked for meanwhile waits
+  behind them and is not begun later. The same id after the log is back gets the answer of the first time.
+- **The log refuses a record for good** (§7.3: it is too large or invalid). It never will be there. The handler is told so on the worker (`Refused`) and takes back what it
+  changed; the caller gets `not_confirmed`, also for the same id again, and a new operation begins from what the log says.
 - **No late operation.** The caller waits 5 s (attempts of 2 s, 100 ms apart). The owner does not start one that was asked for more than 3 s ago: 5 s
   less 2 s that the clocks of the nodes may differ.
+- **Cost** (#997). One server, log on the same machine, median of 400 actions: an action on an alarm 1.7 → 2.4 ms; a command 5.3 → 4.6 ms, which waited for its record
+  before too. The first operation of a partition after a start reads its last 11 min: 0.76 s instead of 0.14 s with 20,000 records there. With three servers nothing changed.
 - **Two outcomes without an answer.** `pipeline.operation.not_taken`: no node has begun it. `pipeline.operation.not_confirmed`: it may
   have been done, or its handler failed (1682); asked again **with the same id** it is not done twice.
 - **The same id again** within 10 min joins the running operation or gets its answer at the same owner. At another owner the log decides: the ids of its

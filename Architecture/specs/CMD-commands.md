@@ -330,6 +330,8 @@ node the person is signed in on.
 - **The answer** comes when the records are in the log and this node shows them, at most 2 s after the owner did it.
 - **No answer** (`pipeline.operation.not_confirmed`): a request is repeated with the same `ClientCommandId`, the others with the same `Idempotency-Key`
   (API §5.5). They are done once: the owner knows the key, also after a restart and a change of the owner (§8.2).
+- **Accepted means recorded** (#997). A key counts when `command.requested` is in the log: until then nobody gets the command as the answer to it. When the log refused that
+  record, the next request with the key is a new command; the refused one was never sent.
 - **Client key.** Two nodes that take the same request at the same moment ask the same owner, which gives the key to the first. The same key with another
   content at the same moment, for a device in another partition, is not noticed when the nodes have not read each other's record yet.
 
@@ -402,6 +404,8 @@ the node with the connection queues the commands of all its devices. It asks the
   at a time until it answers. The order of the commands of a device stays.
 - **The outcome** goes to the owner in the same way, repeated for up to 10 min; the next commands do not wait for that. An outcome of an attempt that was
   given up counts as late (metric, log 2420) and changes nothing.
+- **Carried out, but the result is not in the log yet.** The request was answered before the command was sent, so nobody is told "failed" because of it: the command
+  stays "sent" and gets its result when the log takes it, or ends as `errors.commands.outcome_unknown`. It is not sent again.
 - **The connection moves:** the queue is emptied, and the node that gains it queues what is `Queued`. This also holds for a node that has never
   run a partition: it takes part from the first record or second it follows (T9.03, CMD-U-126).
   A command that was written down as sent and that the runtime then refused because the connection is moving, or that still waited at the request gate of the connector when it moved, was not sent: it goes back into the queue as the next attempt.
