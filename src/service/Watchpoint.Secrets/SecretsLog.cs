@@ -35,6 +35,9 @@ internal static partial class SecretsLog
     [LoggerMessage(EventId = 2240, Level = LogLevel.Information, Message = "Node certificate renewed, expires {NotAfter}")]
     public static partial void NodeCertificateRenewed(ILogger logger, DateTimeOffset notAfter);
 
+    [LoggerMessage(EventId = 2243, Level = LogLevel.Error, Message = "Node certificate not renewed: the one in use expires {NotAfter}; the next check tries again")]
+    public static partial void NodeCertificateNotRenewed(ILogger logger, DateTimeOffset notAfter, Exception exception);
+
     [LoggerMessage(EventId = 2241, Level = LogLevel.Warning, Message = "Site CA expires on {NotAfter}")]
     public static partial void CaExpiresSoon(ILogger logger, DateTimeOffset notAfter);
 

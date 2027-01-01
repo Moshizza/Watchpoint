@@ -192,7 +192,11 @@
         "scheduleChanged": "Report schedule changed",
         "scheduleDeleted": "Report schedule deleted",
         "scheduleStopped": "Report schedule stopped: its owner lacks the rights",
-        "sentExternal": "Report sent to an external contact"
+        "sentExternal": "Report sent to an external contact",
+        "exported": "Report written to an export folder",
+        "biPasswordSet": "Access for BI tools switched on",
+        "biPasswordRenewed": "Password for BI tools renewed",
+        "biDisabled": "Access for BI tools switched off"
       },
       "licence": {
         "activated": "Licence imported",
@@ -355,6 +359,12 @@
         "privacy": {
           "label": "Manage privacy",
           "description": "Handle personal data requests (export, erasure)."
+        },
+        "bi": {
+          "manage": {
+            "label": "Manage the access for BI tools",
+            "description": "Set, renew and switch off the password with which BI tools read the views of the database. Whoever has it sees the devices, alarms, events and commands of the whole site."
+          }
         }
       },
       "commands": {
@@ -852,6 +862,11 @@
       },
       "modemFault": {
         "title": "A GSM modem cannot send"
+      }
+    },
+    "licence": {
+      "clockChanged": {
+        "title": "The clock of a server was changed"
       }
     }
   },
@@ -1512,7 +1527,8 @@
       "licence": "Licence",
       "notifications": "Notifications",
       "synoptics": "Plans",
-      "appearance": "Appearance"
+      "appearance": "Appearance",
+      "biAccess": "Access for BI tools"
     },
     "groups": {
       "integrations": "Integrations",
@@ -3651,7 +3667,28 @@
         "reconnectTimeout": "No connection for too long; still trying",
         "isolatedDidNotStop": "The connector did not stop before; it now runs in a process of its own",
         "oldInstanceMayRun": "The earlier instance on the remote host may still be running",
-        "oldInstanceStillEnding": "The earlier instance does not end; the connection starts again when it has"
+        "oldInstanceStillEnding": "The earlier instance does not end; the connection starts again when it has",
+        "upgrading": "The connection is being upgraded to another version of its package",
+        "connectorError": "The connector failed. The log of the server says why",
+        "connectionDown": "The connection is not running, so nothing was sent. Look at its state under Integrations",
+        "deadlineExceeded": "No answer in time. The command may have been carried out: look at the device before you send it again",
+        "commandInterrupted": "The connection stopped while the command was under way. It may have been carried out: look at the device before you send it again",
+        "deviceNotImported": "The connection does not know this device yet, so nothing was sent. Try again in a moment",
+        "testTimeout": "The test had no answer in time. Check the address and the port, and that no firewall is in between",
+        "invalidSettings": "The settings are not valid. Correct them and test again",
+        "hostLink": "The integration host did not answer. The command may have been carried out: look at the device before you send it again",
+        "hostRestarted": "The integration host stopped and is started again. The connection then comes back by itself",
+        "hostUnreachable": "The remote integration host cannot be reached. Check that it runs and that the network between is up; the connection then comes back by itself",
+        "hostRestartRefused": "The connector refused to start again in its integration host ({code}). Check the settings of the connection"
+      },
+      "sdk": {
+        "unreachable": "The system does not answer at this address: {reason}",
+        "tls_name": "The certificate of the system does not carry the name {host}. Give the system a certificate with this name, or pin its public key (SHA-256).",
+        "tls_error": "No secure connection: {reason}",
+        "timeout": "The system did not answer in time: {reason}",
+        "canceled": "The connection was broken off: {reason}",
+        "error": "The connector failed: {reason}",
+        "closed": "The system closed the connection"
       },
       "failures": {
         "unreachable": "The system does not answer at this address.",
@@ -4220,8 +4257,12 @@
         "footprintMismatch": "This node’s hardware no longer matches",
         "nodeNotLicensed": "A node is not licensed",
         "missing": "There is no licence",
-        "tampered": "Licence data was altered",
-        "clockRollback": "The clock went backwards",
+        "tampered": "Licence data was altered: import a newly issued licence",
+        "recordsLost": "The licence records of this site are missing: import a newly issued licence",
+        "licenceOutdated": "The database holds another licence than the last one of this site: import the last one again",
+        "stateUnknown": "The licence cannot be evaluated: check the database",
+        "clockRollback": "The clock of this server is behind",
+        "clockAhead": "The clock of this server went forward",
         "featureMissing": "A feature in use is not licensed",
         "trialEnding": "The trial ends soon",
         "unverifiable": "This version cannot verify the licence"
@@ -5107,6 +5148,42 @@
         "server": "Server room",
         "alarm": "Door forced open"
       }
+    },
+    "biAccess": {
+      "intro": "Tools such as Power BI or Grafana can read prepared views of the database (schema wp_bi). They cannot change anything and see no other table.",
+      "scope": "Whoever has the password sees the devices, locations, alarms, events and commands of the whole site, whatever rights the person has here. Personal data, names of users and texts that people typed are not included.",
+      "on": "The access is on.",
+      "off": "The access is off: nobody can sign in with this user name.",
+      "connect": "To connect",
+      "user": "User name",
+      "server": "Server",
+      "port": "Port",
+      "database": "Database",
+      "serverNote": "This is the address that Watchpoint uses. From another computer it may differ, and the database must accept connections from there.",
+      "connections": "{count, plural, one {# open connection} other {# open connections}}",
+      "enable": "Switch on",
+      "renew": "New password",
+      "disable": "Switch off",
+      "renewTitle": "Make a new password?",
+      "renewText": "The password of now stops working at once, and open connections are ended. Every BI tool needs the new one.",
+      "disableTitle": "Switch the access off?",
+      "disableText": "Nobody can sign in with this user name any more, and open connections are ended.",
+      "passwordTitle": "Password for BI tools",
+      "passwordOnce": "Copy the password now. It is shown only this once and Watchpoint does not keep it.",
+      "copy": "Copy",
+      "copied": "Copied",
+      "notReady": "The views are not made yet. This takes a few seconds after the first start. If it lasts, look at the log of the node.",
+      "unsafe": "The database has a user {role} that can do more than read the views, or owns something. Watchpoint does not give it the views. An administrator of the database has to remove it or take these rights away.",
+      "notAllowed": "The database user of Watchpoint may not make or change users, as is usual for a managed database. An administrator of the database has to run these commands with psql. The user gets the views from Watchpoint by itself, within 10 minutes.",
+      "commandsEnable": "To switch the access on (psql asks for a password of your choice)",
+      "commandsRenew": "To set a new password",
+      "commandsDisable": "To switch the access off",
+      "names": "Names of devices and locations are shown as they are. If one contains the name of a person, whoever has the password reads it.",
+      "everybody": "Switching it on also takes some rights away from all users of this database that have them only because everybody has: to make temporary tables, tables in the schema public, large objects and, with TimescaleDB, background jobs. Watchpoint keeps working. If other programs use the same database, ask its administrator first.",
+      "lost": "If a password was made but you did not see it, make a new one.",
+      "copyByHand": "The browser does not allow copying here. The password is selected: copy it with the keyboard.",
+      "open": "Everybody who can sign in to this database, so also {role}, can still make something in it, such as large objects or background jobs. No data can be read that way. Watchpoint may not take this away; an administrator of the database can.",
+      "commandsClose": "To take these rights away from everybody"
     }
   },
   "jobs": {
@@ -5152,6 +5229,7 @@
       "backup": "Last backup",
       "certificate": "Certificate {name} ({subject})",
       "clock": "Clock of {node}",
+      "systemClock": "System clock of {node}",
       "clusterVersions": "Versions of the nodes",
       "clusterCopies": "Copies of the event log",
       "clusterStop": "Stopping {node}",
@@ -5169,6 +5247,7 @@
       "databaseReplication": "Database replication",
       "disk": "Disk {volume} of {node}",
       "configurationNode": "Configuration of {node}",
+      "configurationSite": "Site of {node}",
       "eventLogCluster": "Event log cluster",
       "eventLogConsumer": "Event log consumer {consumer}",
       "eventLogPositions": "Event log positions",
@@ -5196,6 +5275,7 @@
       "load": "Load of {node}",
       "memory": "Memory of {node}",
       "pdf": "PDF documents on {node}",
+      "exportFolder": "Export folder {folder} on {node}",
       "pipelineBacklog": "Pipeline backlog on {node}",
       "pipelineIngest": "Pipeline ingest on {node}",
       "pipelineLatency": "Pipeline latency on {node}",
@@ -5222,6 +5302,8 @@
       "auditWaiting": "{count, plural, one {# audit record waits} other {# audit records wait}} to be written since {since}. Check the database.",
       "backupNever": "No successful backup yet.",
       "clockPeer": "Offset of {offset} s against {peer}.",
+      "clockBehind": "The clock of this server says {clock}, but {expected} was already reached. Set it right, and check the time service and the battery of the clock. The licence goes by its own time; a clock that is behind does not restrict the site.",
+      "clockAhead": "The clock of this server went forward: it says {clock}, and {expected} was expected. If it is right, for example because the server was switched off, there is nothing to do. If it is wrong, set it right within a day: after that the licence goes by it.",
       "clusterNoWitness": "The cluster has two event log servers and no witness: while one of them is stopped, the system works only in part or not at all. Add a third node or a witness.",
       "clusterOnlyLog": "Only {node} keeps the event log: the other node takes over the work, but while {node} is away, both stop. Add a third node or a witness.",
       "clusterVersions": "The nodes run different versions: {nodes}. They work together, but finish the update soon.",
@@ -5243,6 +5325,7 @@
       "clusterStandbyOver": "{node} has been without a licence since {until}. When no other node can work it still takes over, but its configuration is locked; no other node can join. Request a licence that names it.",
       "clusterRemoved": "{node} was removed on {at}. It still knows the secrets of this site: the master key, the key of the site CA and the database passwords. If somebody else may have it, change them; the help says how. Then acknowledge this with a reason.",
       "configurationBehind": "{parts, plural, one {# part} other {# parts}} of the configuration could not be compared with the other nodes for more than a minute: this node may go on with an older state. The log names what is missing.",
+      "configurationOtherSite": "This node is set up for site {node}, but the database belongs to site {database}. Set Site:Id in the settings of this node to {database} and start it again. For a new site, use an empty database.",
       "connectionFlooding": "The connection is flooding the pipeline.",
       "connectionReportsLost": "{count, plural, one {# report} other {# reports}} of the connection got lost since the node started, because they came faster than the node takes them. The last one: {last}.",
       "connectionSilent": "The connection has sent nothing for a long time.",
@@ -5272,6 +5355,12 @@
       "filesPurgesRemoved": "{node} was removed, but its disk still has {count, plural, one {# deleted file} other {# deleted files}}. Erase that disk, then acknowledge the removal of the node.",
       "pdfNotStarted": "The browser that makes PDF documents does not start; the log says why. There is no PDF on this node.",
       "pdfSandbox": "The browser that makes PDF documents cannot use its sandbox on this node, so it is not used: there is no PDF. Allow unprivileged user namespaces for the service account.",
+      "exportNotInSettings": "A schedule writes its reports into this folder, but the settings of this node do not have it (Reports:Export:Folders). Every node needs the same folders.",
+      "exportMissing": "The folder is not there. If it is on a network drive, check that it is connected.",
+      "exportNotWritable": "The service may not write into the folder. Give its account the right to do so.",
+      "exportFull": "The folder has no room left. Free some space or enlarge the drive.",
+      "exportSlow": "The folder does not answer in time. Check the network drive and its connection.",
+      "exportFailed": "The folder could not be used; the log says why.",
       "recordsAsideLost": "{count, plural, one {# record waits} other {# records wait}} for devices this node does not know yet, and older values were given up. Check the database.",
       "recordsAsideWaiting": "{count, plural, one {# record waits} other {# records wait}} since {since}: this node cannot compare its devices with the other nodes. Check the database.",
       "scriptHostDown": "The script host is down.",
@@ -5283,8 +5372,9 @@
       "historyArchiveWaiting": "{days, plural, one {# day of history waits} other {# days of history wait}} for the archive, without progress for {late, plural, one {# day} other {# days}}.",
       "historyArchiveFailing": "The archive has failed {count, plural, one {# time} other {# times}} in a row (error {error}). {days, plural, one {# day of history waits} other {# days of history wait}} in the database, without progress for {late, plural, one {# day} other {# days}}.",
       "historyArchiveNotHere": "This node has no archive, but another node has one or had one in the last week. This node removes no old history meanwhile. Set the archive the same on every node.",
-      "licenceTampered": "The licence or its records were changed outside the product. Import a valid licence before {until}.",
+      "licenceTampered": "The licence or its records were changed outside the product. Import a newly issued licence before {until}.",
       "licenceTrialEnding": "The trial ends on {until}. Import a licence before then: the site is restricted from that day.",
+      "licenceUnknown": "The licence cannot be evaluated, usually because the database does not answer. Put that right before {until}: after that the licence restricts the product.",
       "licenceUnverifiable": "This version cannot verify the stored licence (unknown key or format). Update the product or import a current licence before {until}.",
       "notificationsUnreached": "{count, plural, one {# message about an alarm} other {# messages about alarms}} reached nobody in the last 24 hours, the latest at {latest}. The timeline of the alarm says why.",
       "notificationsLate": "Messages about alarms are late: alarms since {since} wait to be sent.",
@@ -5760,6 +5850,11 @@
       "contactNote": "External contacts get the files of your report by e-mail, made with your rights. Each one is written to the audit trail.",
       "attach": "Send the files by e-mail as well",
       "attachNote": "Everybody gets a message with a link. Files in an e-mail stay in the mailbox, also when somebody loses the right to see them.",
+      "folder": "Write the files into a folder of the server",
+      "noFolder": "No folder",
+      "pattern": "Names of the files",
+      "patternNote": "These words are filled in: {schedule}, {template}, {date}, {time}. The ending follows the format. A file that is already there is kept; the new one gets a number.",
+      "folderNote": "Your report is written there, made with your rights. Who can open the folder can read it, also without an account here, and it is not deleted there. Each time is written to the audit trail.",
       "takeOver": "If you change it, you become its owner and answer for its reports. Switching it on or off leaves the owner.",
       "readAgain": "Show the saved version"
     },

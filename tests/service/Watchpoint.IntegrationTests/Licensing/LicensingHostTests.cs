@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -33,29 +34,29 @@ public sealed class RestrictedNodeFixture(PostgresContainerFixture postgres) : A
 {
     protected override async Task AfterReadyAsync(HttpClient admin, CancellationToken ct)
     {
-        // The node wrote the trial itself at its first start; it is moved into the past and signed as the node signs it.
-        // The earliest record that verifies counts, so the node's file gives way to it.
-        await using (var connection = new NpgsqlConnection(ConnectionString))
-        {
-            await connection.OpenAsync(ct);
-            string installation, key;
-            DateTimeOffset started;
-            await using (var read = new NpgsqlCommand("SELECT installation_id, started_at, signing_key FROM wp_licensing.trial", connection))
-            await using (var row = await read.ExecuteReaderAsync(ct))
-            {
-                (await row.ReadAsync(ct)).ShouldBeTrue();
-                (installation, started, key) = (row.GetString(0), row.GetFieldValue<DateTimeOffset>(1).AddDays(-40), row.GetString(2));
-            }
-
-            var signature = Convert.ToBase64String(HMACSHA256.HashData(Convert.FromBase64String(key),
-                Encoding.UTF8.GetBytes(installation + "|" + started.ToString("O", CultureInfo.InvariantCulture))));
-            await using var write = new NpgsqlCommand("UPDATE wp_licensing.trial SET started_at = @at, signature = @signature", connection);
-            write.Parameters.AddWithValue("at", started);
-            write.Parameters.AddWithValue("signature", signature);
-            await write.ExecuteNonQueryAsync(ct);
-        }
-
+        // The earliest start of the trial counts. A node that has none of its own files reads those of an older version, which signed them with a key beside it.
+        var started = DateTimeOffset.UtcNow.AddDays(-40);
+        var key = RandomNumberGenerator.GetBytes(32);
+        var trial = new TrialFileRecord("site", started, Convert.ToBase64String(HMACSHA256.HashData(key,
+            Encoding.UTF8.GetBytes("site|" + started.ToString("O", CultureInfo.InvariantCulture)))), Convert.ToBase64String(key));
+        await File.WriteAllTextAsync(Path.Combine(DataDirectory, "licensing", "trial.json"), JsonSerializer.Serialize(trial, LicensingJsonContext.Default.TrialFileRecord), ct);
+        LicensingFiles.Forget(DataDirectory);
         await RestartHostAsync(ct);
+    }
+}
+
+internal static class LicensingFiles
+{
+    /// <summary>The node loses its own copies of the licence record; the one in the database stays.</summary>
+    public static void Forget(string data)
+    {
+        File.Delete(Path.Combine(data, "licensing", "record.json"));
+        var path = Path.Combine(data, "secrets", "bootstrap.json");
+        var secrets = JsonNode.Parse(File.ReadAllText(path))!;
+        var items = secrets["items"]!.AsObject();
+        items.Remove(RecordKeys.LocalRecord).ShouldBeTrue();
+        items.Remove(RecordKeys.LocalKey).ShouldBeTrue();
+        File.WriteAllText(path, secrets.ToJsonString());
     }
 }
 
@@ -177,9 +178,9 @@ public sealed class SeatTests(PostgresContainerFixture postgres)
                 var time = sp.GetRequiredService<TimeProvider>();
                 var usage = new UsageCalculator(new FakeRegistryReader(), new FakeLicenceClassResolver(), sp.GetRequiredService<ISessionRegistry>(),
                     new FakeMobileUserSightings(), new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), time);
-                return new LicenceValidator(factory, new FakeFootprintCollector(), new ClockGuard(factory, Path.Combine(folder, "guard.json"), time), usage,
+                return new LicenceValidator(factory, new FakeFootprintCollector(), LicenceDbFixtures.Records(factory, folder, time), usage,
                     new InstallationIdProvider(Guid.Empty, Path.Combine(folder, "installation-id")), new TodayReleaseDateProvider(time), time,
-                    NullLogger<LicenceValidator>.Instance, keys: LicenceDbFixtures.Trusted);
+                    NullLogger<LicenceValidator>.Instance, keys: LicenceDbFixtures.Trusted, trial: false);
             }));
         });
         var factory = node.Services.GetRequiredService<IDbContextFactory<LicensingDbContext>>();

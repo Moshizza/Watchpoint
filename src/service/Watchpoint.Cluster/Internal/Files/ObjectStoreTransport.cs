@@ -25,6 +25,7 @@ internal sealed class ObjectStoreTransport(Func<NatsOpts> natsOptions, ClusterSe
 
     private const int InsufficientStorage = 10047;
     private const int StreamNotFound = 10059;
+    private const int NameInUse = 10058;
     private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan _maxAge = TimeSpan.FromHours(1);
 
@@ -256,6 +257,7 @@ internal sealed class ObjectStoreTransport(Func<NatsOpts> natsOptions, ClusterSe
         using var limit = Limit(ct);
         var jetStream = JetStream();
         var context = new NatsObjContext(jetStream);
+        NatsJSApiException? inUse = null;
         for (var capacity = settings.FileTransportBytes; ; capacity = Math.Max(capacity / 2, SmallestBucket))
         {
             try
@@ -265,6 +267,12 @@ internal sealed class ObjectStoreTransport(Func<NatsOpts> natsOptions, ClusterSe
             }
             catch (NatsJSApiException ex) when (ex.Error.ErrCode == StreamNotFound)
             {
+                if (inUse is not null)
+                {
+                    // Another node makes it, and it cannot be read yet: the next try finds it.
+                    throw inUse;
+                }
+
                 // The first node makes it.
             }
 
@@ -276,6 +284,11 @@ internal sealed class ObjectStoreTransport(Func<NatsOpts> natsOptions, ClusterSe
             catch (NatsJSApiException ex) when (ex.Error.ErrCode == InsufficientStorage && capacity > SmallestBucket)
             {
                 // The event log comes first: with the room that it leaves.
+            }
+            catch (NatsJSApiException ex) when (ex.Error.ErrCode == NameInUse)
+            {
+                // Another node was faster and made it with another size: that one is taken, not made smaller here.
+                inUse = ex;
             }
         }
     }

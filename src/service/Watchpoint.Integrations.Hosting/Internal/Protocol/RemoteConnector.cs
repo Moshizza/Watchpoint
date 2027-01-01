@@ -528,7 +528,7 @@ internal sealed partial class RemoteConnector(IsolatedConnectorSpec spec, IConne
                     return await store.ReplaceAsync(replace.Key, replace.HasValue ? replace.Value.Memory : null, [.. replace.Known.Select(k => k.ToByteArray())], CancellationToken.None).ConfigureAwait(false)
                         ? new ContextReply { Ok = new Empty() }
                         : new ContextReply { Error = Error.Conflict(HostingErrors.StoreChanged, ("key", replace.Key)).ToProto() };
-                case ContextRequest.KindOneofCase.SecretGet when !spec.SecretFields.Contains(request.SecretGet, StringComparer.Ordinal):
+                case ContextRequest.KindOneofCase.SecretGet when !MayRead(spec, request.SecretGet):
                     HostingLog.SecretUndeclared(logger, spec.ConnectionId, request.SecretGet);
                     return new ContextReply { Error = Error.Forbidden(HostingErrors.SecretUndeclared, ("field", request.SecretGet)).ToProto() };
                 case ContextRequest.KindOneofCase.SecretGet:
@@ -732,6 +732,9 @@ internal sealed partial class RemoteConnector(IsolatedConnectorSpec spec, IConne
 
         session.Unregister(this);
     }
+
+    private static bool MayRead(IsolatedConnectorSpec spec, string field) => spec.SecretFields.Contains(field, StringComparer.Ordinal)
+        || spec.SecretPatterns.Any(p => field.Length > p.Length + 1 && field[p.Length] == ':' && field.StartsWith(p, StringComparison.Ordinal));
 
     private static string ErrorCodeOrDefault(string code) =>
         Kernel.Ids.ErrorCode.Parse(code).IsSuccess ? code : "iho.context.failed";

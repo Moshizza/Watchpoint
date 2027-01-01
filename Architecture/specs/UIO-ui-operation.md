@@ -427,7 +427,8 @@ Route `/events`, also embedded in the device page.
   makes the reason mandatory. Step-up offers password or authenticator code (`POST /auth/step-up`); passkeys come with
   the M3 MFA UI. Command names, confirmations and parameter names use the device type keys of SCM §3.2 (`types`
   namespace) with the command path as fallback; failure texts use the failure's `messageKey` (`errors.<code>` or a
-  package key), else the failure category. `BulkCommands` takes the selection as `{ id, name }[]`; the progress panel
+  package key), else the text of the runtime for the last part of a package key (IRT §7, `config.integrations.reasons`), else the
+  failure category. `BulkCommands` takes the selection as `{ id, name }[]`; the progress panel
   follows the `commandGroups` topic and re-reads `GET /command-groups/{id}` when the counters move; a device without a command id is "Not confirmed yet" (CMD §10); "retry failed" goes
   through the same prompt (a fresh step-up proof when required). `CommandJournal` has no paging: it shows what the
   `commands` topic holds (newest 1,000).

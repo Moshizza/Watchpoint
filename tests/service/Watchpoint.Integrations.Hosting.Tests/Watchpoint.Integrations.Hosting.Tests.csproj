@@ -18,6 +18,7 @@
     <ProjectReference Include="../../../src/service/Watchpoint.IntegrationHost/Watchpoint.IntegrationHost.csproj" />
     <ProjectReference Include="../../../src/integrations/Watchpoint.Integration.Simulator/Watchpoint.Integration.Simulator.csproj" />
     <ProjectReference Include="../../../src/integrations/Watchpoint.Integration.Simulator.Engine/Watchpoint.Integration.Simulator.Engine.csproj" />
+    <ProjectReference Include="../../../src/integrations/Watchpoint.Integration.Snmp/Watchpoint.Integration.Snmp.csproj" />
     <ProjectReference Include="../../../src/integrations/Watchpoint.Integration.Testing/Watchpoint.Integration.Testing.csproj" />
     <ProjectReference Include="../Watchpoint.Integrations.Testing/Watchpoint.Integrations.Testing.csproj" />
     <ProjectReference Include="../Watchpoint.Testing/Watchpoint.Testing.csproj" />

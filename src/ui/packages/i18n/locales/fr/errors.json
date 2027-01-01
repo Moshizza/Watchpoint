@@ -8,7 +8,7 @@
       "in_draft": "{nativeId} est déjà dans ce brouillon."
     },
     "write": {
-      "busy": "Un autre nœud enregistre une modification importante du registre, ce qui prend environ 10 secondes. La dernière modification n'a pas été enregistrée : réessayez ensuite."
+      "busy": "Autre chose est en cours d'enregistrement dans le registre, ce qui peut prendre environ 10 secondes. Votre dernière modification n'a pas été enregistrée : réessayez ensuite."
     },
     "device": {
       "not_found": "L'appareil {id} est introuvable.",
@@ -650,6 +650,9 @@
       "database_incomplete": "La mise à jour de la base de données vers la version {database} n’est pas terminée ; il manque : {missing}. Démarrez d’abord un nœud avec la version {database}.",
       "nodes_too_old": "Ces nœuds ont une version trop ancienne pour fonctionner avec la version {program} : {nodes}. Mettez-les à jour ou arrêtez-les d’abord.",
       "program_too_old": "Ce programme a la version {program}, mais la base de données a été migrée par la version {database}. Installez la version {database} ou restaurez une sauvegarde faite avec {program}."
+    },
+    "write": {
+      "busy": "Une autre modification était enregistrée au même moment ; la vôtre n'a pas été terminée. Vérifiez l'état actuel, puis réessayez."
     }
   },
   "rights": {
@@ -1126,9 +1129,25 @@
       "paused": "La licence met les planifications en pause. Un rapport lancé à la main fonctionne toujours."
     },
     "delivery": {
-      "personal_data_external": "Un rapport qui contient des données sensibles ou qui porte sur des personnes n’est pas envoyé aux contacts externes.",
+      "personal_data_external": "Un rapport qui contient des données sensibles ou qui porte sur des personnes n’est ni envoyé aux contacts externes ni enregistré dans un dossier.",
       "too_large": "Les fichiers sont trop volumineux pour un e-mail aux contacts externes. Choisissez une période plus courte ou moins de formats.",
       "not_sent": "Le rapport n’a pas pu être envoyé à tous les contacts externes. Vérifiez que chacun a une adresse e-mail et que l’envoi d’e-mails est configuré."
+    },
+    "export": {
+      "folder_not_allowed": "Ce dossier d’export manque dans la configuration du serveur. Un administrateur du serveur doit l’ajouter.",
+      "folder_missing": "Le dossier d’export est introuvable. Adressez-vous à la personne qui gère le serveur.",
+      "not_writable": "Le serveur n’a pas le droit d’écrire dans le dossier d’export. Adressez-vous à la personne qui gère le serveur.",
+      "full": "Le dossier d’export n’a plus de place.",
+      "too_slow": "Le dossier d’export ne répond pas à temps.",
+      "failed": "Les fichiers n’ont pas pu être enregistrés dans le dossier d’export ; le journal du serveur indique pourquoi.",
+      "pattern_invalid": "Ces noms ne sont pas possibles. Utilisez des lettres, des chiffres, des espaces, des points, des tirets et les mots entre accolades ci-dessous."
+    },
+    "bi": {
+      "not_allowed": "L’utilisateur de base de données de Watchpoint ne peut ni créer ni modifier d’utilisateurs. Un administrateur de la base de données doit le faire.",
+      "role_unsafe": "La base de données a un utilisateur de ce nom qui peut faire plus que lire les vues. Rien n’a été modifié.",
+      "not_ready": "Les vues ne sont pas encore créées. Réessayez dans un instant.",
+      "failed": "La base de données est injoignable ou a refusé la modification. Réessayez ; le journal du nœud en donne la raison.",
+      "changed": "Quelqu’un d’autre a modifié l’accès entre-temps. Rien n’a été modifié. Regardez-le d’abord à nouveau."
     }
   },
   "aut": {
@@ -1304,7 +1323,8 @@
     },
     "camera": {
       "offline": "La caméra ne répond pas.",
-      "no_provider": "Cet équipement n'a pas de vidéo."
+      "no_provider": "Cet équipement n'a pas de vidéo.",
+      "signin_refused": "La caméra refuse l'utilisateur ou le mot de passe. Nouvel essai dans {minutes} min, ou tout de suite si vous les changez dans la connexion."
     },
     "source": {
       "failed": "Le système vidéo n'a pas fourni la vidéo."

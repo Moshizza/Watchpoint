@@ -131,6 +131,27 @@ internal sealed class PdfCollector(HealthNode node, IPdfHealthSource? source) : 
     }
 }
 
+/// <summary>The folders reports are written to (HLT §5): a warning for one that does not work.</summary>
+internal sealed class ExportFolderCollector(HealthNode node, IExportFolderHealthSource? source) : IHealthCollector
+{
+    public string Name => "ExportFolders";
+
+    public string Category => HealthCategories.Node;
+
+    public ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct) => ValueTask.FromResult<IReadOnlyList<HealthReading>>(
+        [.. (source?.Sample() ?? []).Select(f => new HealthReading($"node.{node.Id:N}.export.{f.Name}", Category, Texts.Item("exportFolder", ("folder", f.Name), ("node", node.Name)), [],
+            f.Problem is null ? HealthStatus.Ok : HealthStatus.Warning, f.Problem switch
+            {
+                null => null,
+                "folder_not_allowed" => Texts.Says("exportNotInSettings"),
+                "folder_missing" => Texts.Says("exportMissing"),
+                "not_writable" => Texts.Says("exportNotWritable"),
+                "full" => Texts.Says("exportFull"),
+                "too_slow" => Texts.Says("exportSlow"),
+                _ => Texts.Says("exportFailed"),
+            }))]);
+}
+
 /// <summary>Files (HLT §5): usage and quota per category, integrity issues (error), replication backlog.</summary>
 internal sealed class FilesCollector(IFilesHealthSource? source) : IHealthCollector
 {
@@ -275,7 +296,7 @@ internal sealed class LicenceCollector(ILicenceHealthSource? source) : IHealthCo
         }
 
         var s = source.Sample();
-        var status = s.State switch { LicenceHealthState.Grace or LicenceHealthState.TrialEnding or LicenceHealthState.Unverifiable => HealthStatus.Warning, LicenceHealthState.Restricted or LicenceHealthState.Tampered => HealthStatus.Error, _ => HealthStatus.Ok };
+        var status = s.State switch { LicenceHealthState.Grace or LicenceHealthState.TrialEnding or LicenceHealthState.Unverifiable or LicenceHealthState.Unknown => HealthStatus.Warning, LicenceHealthState.Restricted or LicenceHealthState.Tampered => HealthStatus.Error, _ => HealthStatus.Ok };
         IReadOnlyList<HealthReading> readings =
         [
             new("licence", Category, Texts.Item("licence"),
@@ -286,6 +307,7 @@ internal sealed class LicenceCollector(ILicenceHealthSource? source) : IHealthCo
                     LicenceHealthState.Grace => Texts.Says("licenceGrace", ("until", s.GraceUntil)),
                     LicenceHealthState.Restricted => Texts.Says("licenceRestricted"),
                     LicenceHealthState.Unverifiable => Texts.Says("licenceUnverifiable", ("until", s.GraceUntil)),
+                    LicenceHealthState.Unknown => Texts.Says("licenceUnknown", ("until", s.GraceUntil)),
                     LicenceHealthState.TrialEnding => Texts.Says("licenceTrialEnding", ("until", s.GraceUntil)),
                     LicenceHealthState.Tampered => Texts.Says("licenceTampered", ("until", s.GraceUntil)),
                     _ => null,
@@ -332,9 +354,10 @@ internal sealed class BackupsCollector(IBackupHealthSource? source) : IHealthCol
 /// <summary>
 /// Configuration (HLT §5): alarm rules and grants whose calendar does not exist. An error: a rule may not run and a grant does not
 /// apply. The item says how many, not which: who may see them is a matter of their own permissions (log 2356 names them). In a cluster,
-/// also what this node could not read again after another node changed it (STO §7.4): it goes on with an older state.
+/// also what this node could not read again after another node changed it (STO §7.4): it goes on with an older state. And a node whose database
+/// belongs to another site (REG §4 R1): it never becomes ready.
 /// </summary>
-internal sealed class ConfigurationCollector(HealthNode node, ICalendarHealthSource? source, IConfigurationRevisions? revisions) : IHealthCollector
+internal sealed class ConfigurationCollector(HealthNode node, ICalendarHealthSource? source, IConfigurationRevisions? revisions, ISiteHealthSource? site = null) : IHealthCollector
 {
     public string Name => "Configuration";
 
@@ -349,6 +372,12 @@ internal sealed class ConfigurationCollector(HealthNode node, ICalendarHealthSou
             readings.Add(new($"configuration.current.{node.Id:N}", Category, Texts.Item("configurationNode", ("node", node.Name)), [],
                 behind > 0 ? HealthStatus.Error : HealthStatus.Ok, behind > 0 ? Texts.Says("configurationBehind", ("parts", behind)) : null,
                 "health.configuration.current", HealthScope.Node));
+        }
+
+        if (site?.Sample() is { } other)
+        {
+            readings.Add(new($"configuration.site.{node.Id:N}", Category, Texts.Item("configurationSite", ("node", node.Name)), [], HealthStatus.Error,
+                Texts.Says("configurationOtherSite", ("database", other.OfDatabase.ToString("D")), ("node", other.OfNode.ToString("D"))), "health.configuration.site", HealthScope.Node));
         }
 
         if (source is not null)

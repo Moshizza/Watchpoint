@@ -78,7 +78,8 @@ export function OperationApp(props: OperationAppProps) {
         <ApiClientProvider client={api}>
           <LiveClientProvider client={live}>
             <DeviceStateProvider manager={manager}>
-              <SiteLook />
+              {/* A query stays with the client it began with: for another person it begins again. */}
+              <SiteLook key={person ?? ''} />
               <RefetchOnReconnect />
               <RefetchOnRightsChange />
               <RouterProvider router={router} />

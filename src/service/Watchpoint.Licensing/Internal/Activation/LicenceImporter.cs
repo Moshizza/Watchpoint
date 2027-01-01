@@ -25,7 +25,7 @@ internal sealed record ImportedLicence(string LicenceId, int Version, bool Clock
 internal sealed class LicenceImporter(
     IDbContextFactory<LicensingDbContext> dbFactory,
     LicenceValidator validator,
-    ClockGuard clockGuard,
+    LicenceRecords records,
     TrustedKeys keys,
     IAuditSink audit,
     TimeProvider time,
@@ -85,25 +85,35 @@ internal sealed class LicenceImporter(
         }
 
         var payload = document.Payload;
-        DateTimeOffset? lastIssued = null;
+        DateTimeOffset now;
         var reset = false;
         await using (var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false))
         {
+            // First what is known of the site: the new licence is held against that.
+            var record = await records.CheckAsync(ct).ConfigureAwait(false);
             var accepted = await db.Licences.AsTracking().ToListAsync(ct).ConfigureAwait(false);
             // An earlier version of a licence would bring back what a later one took away, also after another licence: every
             // accepted row counts, by its columns, whether or not its document still verifies.
-            var highest = accepted.Where(r => r.LicenceId == payload.LicenceId).Select(r => r.Version).DefaultIfEmpty(payload.Version).Max();
+            var highest = accepted.Where(r => r.LicenceId == payload.LicenceId).Select(r => r.Version)
+                .Append(record.Licences.GetValueOrDefault(payload.LicenceId, payload.Version)).Max();
             if (highest > payload.Version)
             {
                 return Error.Create(ErrorKind.Conflict, LicensingErrors.Superseded, ("version", highest));
             }
 
-            foreach (var row in accepted)
+            var newlyIssued = record.IsNew(payload);
+
+            // Nobody imports a licence before it was issued. A newly issued one puts right a time of the licence that is ahead of the system clock.
+            records.Clock.Learn(payload.IssuedAt);
+            (var system, now) = (time.GetUtcNow(), records.Clock.Now);
+            if (newlyIssued && payload.IssuedAt <= system && system < now)
             {
-                if (LicenceDocument.Parse(row.Document, keys).TryGetValue(out var earlier, out _))
-                {
-                    lastIssued = lastIssued is { } latest && latest > earlier.Payload.IssuedAt ? latest : earlier.Payload.IssuedAt;
-                }
+                now = system;
+            }
+
+            if (LicenceValidator.CheckTerm(payload, now) is { } ended)
+            {
+                return ended;
             }
 
             foreach (var row in accepted.Where(r => r.Current))
@@ -117,7 +127,8 @@ internal sealed class LicenceImporter(
                 LicenceId = payload.LicenceId,
                 Version = payload.Version,
                 Document = content,
-                ImportedAt = time.GetUtcNow(),
+                IssuedAt = payload.IssuedAt,
+                ImportedAt = now,
                 ImportedBy = source.User?.Value,
                 Current = true,
             });
@@ -139,28 +150,14 @@ internal sealed class LicenceImporter(
 
         AfterStore?.Invoke();
 
-        // A valid licence ends what was found tampered with.
+        // The licence is stored; what fails now is done by the next evaluation, which finds a licence that the record does not know.
         try
         {
-            await using var db = await dbFactory.CreateDbContextAsync(CancellationToken.None).ConfigureAwait(false);
-            await Findings.ClearTamperedAsync(db, time.GetUtcNow(), CancellationToken.None).ConfigureAwait(false);
+            reset = await records.AcceptAsync(payload, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             LicensingLog.ValidationFailed(logger, ex);
-        }
-
-        // A clock that jumped ahead and was corrected: a licence newer than every one accepted, issued by now, proves the time.
-        if ((lastIssued is null || payload.IssuedAt > lastIssued) && payload.IssuedAt <= time.GetUtcNow())
-        {
-            try
-            {
-                reset = await clockGuard.ResetAsync(CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                LicensingLog.ValidationFailed(logger, ex);
-            }
         }
 
         await RecordAsync("licence.activated", AuditOutcome.Success, source,
@@ -179,6 +176,9 @@ internal sealed class LicenceImporter(
 
         return new ImportedLicence(payload.LicenceId, payload.Version, reset);
     }
+
+    private DateTimeOffset? IssuedAt(LicenceRecord row) =>
+        row.IssuedAt ?? (LicenceDocument.Parse(row.Document, keys).TryGetValue(out var document, out _) ? document.Payload.IssuedAt : null);
 
     private async Task RecordAsync(string action, AuditOutcome outcome, Source source, JsonObject details, CancellationToken ct)
     {

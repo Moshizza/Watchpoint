@@ -39,6 +39,9 @@ internal sealed class FakeLog(TimeProvider time) : IEventLogWriter, IEventLogRea
 
     public bool Down { get; set; }
 
+    /// <summary>Gets or sets what happens when a record is in the log and its writer does not know it yet.</summary>
+    public Action<LogEnvelope>? Written { get; set; }
+
     public IReadOnlyList<LogReplacement> Unacknowledged => [];
 
     public List<LogRecord> Of(LogStream stream)
@@ -93,7 +96,12 @@ internal sealed class FakeLog(TimeProvider time) : IEventLogWriter, IEventLogRea
 
     public ValueTask<IReadOnlyList<long>> AppendAsync(IReadOnlyList<LogEnvelope> records, CancellationToken ct) => new([.. records.Select(r => Append(LogStream.Log, r))]);
 
-    public ValueTask<long> AppendGlobalAsync(LogStream stream, LogEnvelope record, CancellationToken ct) => new(Append(stream, record));
+    public ValueTask<long> AppendGlobalAsync(LogStream stream, LogEnvelope record, CancellationToken ct)
+    {
+        var sequence = Append(stream, record);
+        Written?.Invoke(record);
+        return new(sequence);
+    }
 
     public async IAsyncEnumerable<LogRecord> ReadGlobalAsync(LogStream stream, long fromSequence, [EnumeratorCancellation] CancellationToken ct)
     {

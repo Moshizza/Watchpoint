@@ -6,6 +6,7 @@ import { keptQuery } from '../shared/keptQuery.ts';
 import type { Page } from '../shared/queries.ts';
 import type {
   CalendarName,
+  ExportFolder,
   FormatInfo,
   Parameters,
   Recipient,
@@ -215,6 +216,11 @@ export function useRunNow() {
   return useScheduleChange((api, id: string) =>
     (api.POST as unknown as Send)(`${schedules}/{id}/run-now`, { params: { path: { id } } }),
   );
+}
+
+/** The folders a schedule can write to. */
+export function useExportFolders(enabled: boolean) {
+  return keptQuery(useApiQuery<List<ExportFolder>>(`${schedules}/folders`, undefined, { enabled }));
 }
 
 /** The people a schedule can be for, by a part of their name. */

@@ -5,6 +5,7 @@ using Watchpoint.Integration.Abstractions;
 using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Abstractions.Features;
 using Watchpoint.Integration.Abstractions.Model;
+using Watchpoint.Integration.Sdk.Net;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Values;
 
@@ -210,10 +211,12 @@ public abstract class ConnectorBase : IConnector
         var actual = exception is AggregateException agg && agg.InnerExceptions.Count == 1
             ? agg.InnerExceptions[0]
             : exception;
+        actual = actual is HttpRequestException { InnerException: AuthenticationException tls } ? tls : actual;
 
         return actual switch
         {
             SocketException => (FailureCategory.Unreachable, ConnectorMessage.Of("connection.unreachable", ("reason", actual.Message))),
+            ServerNameException name => (FailureCategory.TlsError, ConnectorMessage.Of("connection.tls_name", ("host", name.Host))),
             AuthenticationException => (FailureCategory.TlsError, ConnectorMessage.Of("connection.tls_error", ("reason", actual.Message))),
             TimeoutException => (FailureCategory.Timeout, ConnectorMessage.Of("connection.timeout", ("reason", actual.Message))),
             OperationCanceledException => (FailureCategory.ConnectionDown, ConnectorMessage.Of("connection.canceled", ("reason", actual.Message))),

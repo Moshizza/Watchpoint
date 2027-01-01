@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Secrets.Internal;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Secrets.Contracts;
 
@@ -85,11 +86,13 @@ public static class JoinedNodeSecrets
             CryptographicOperations.ZeroMemory(key);
         }
 
-        Directory.CreateDirectory(options.CertificatesDirectory);
         foreach (var (file, pem) in new[] { ("site-ca.crt", certificates.Ca), ("node.crt", certificates.Server), ("node-link.crt", certificates.Node) })
         {
-            File.WriteAllText(Path.Join(options.CertificatesDirectory, file), pem);
+            SiteCertificateService.WriteCertificate(Path.Join(options.CertificatesDirectory, file), pem);
         }
+
+        // Nobody issues these again: the names have to be there when the join says that it is done.
+        FinalName.FlushFolder(options.CertificatesDirectory);
 
         return Result.Success();
     }

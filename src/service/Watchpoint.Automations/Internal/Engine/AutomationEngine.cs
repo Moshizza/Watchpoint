@@ -569,6 +569,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 // The next engine goes on with it. It cannot know what a camera did: that is noted here.
+                await AskNotedCamerasAsync(id, inherited, sending).ConfigureAwait(false);
                 await NoteCamerasAsync(sending).ConfigureAwait(false);
                 return;
             }
@@ -591,6 +592,40 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
             if (of is { } ended)
             {
                 _work.Writer.TryWrite(new Work.Ended(ended.Automation, ended.Key));
+            }
+        }
+
+        /// <summary>
+        /// The stop came between the note that a step with a camera began and the question to the camera. The next engine would have to say that nobody knows, so the
+        /// camera is asked now; it has the same few seconds as one that was asked before.
+        /// </summary>
+        private async Task AskNotedCamerasAsync(AutomationRunId id, HashSet<Guid> inherited, List<Sending> sending)
+        {
+            try
+            {
+                if (Store.Find(id) is not { } run || Store.IsCancelled(id) || await engine._catalog.FindAsync(run.Automation, run.Version, noting).ConfigureAwait(false) is not { } compiled)
+                {
+                    return;
+                }
+
+                foreach (var acts in RunLogic.Next(compiled, run, Context(ObjectsOf(run)), mayBegin: false).OfType<RunMove.Acts>().Where(m => m.Step is Step.Snapshot or Step.Bookmark))
+                {
+                    if (run.Strands[acts.Strand].Current is { } current && !inherited.Contains(current.Record) && !sending.Exists(x => x.Step.Current.Record == current.Record))
+                    {
+                        var step = new StepAt(id, acts.Strand, current);
+                        sending.Add(new Sending(step, acts.Step, engine._time.GetTimestamp(), EffectAsync(compiled, step, acts, inherited: false)));
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // The time after the stop is over: the next engine says that nobody knows.
+            }
+#pragma warning disable CA1031 // The engine stops; the cameras that were asked are still noted.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                AutomationsLog.EngineFailed(engine._logger, ex);
             }
         }
 
@@ -669,13 +704,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                 return;
             }
 
-            var objects = RunLogic.Objects(run);
-            if (engine._devices.Of(run.Trigger, Now) is { } device)
-            {
-                objects["device"] = device;
-            }
-
-            var moves = RunLogic.Next(compiled, run, Context(objects), mayBegin: !run.IsHeld && !maintenance);
+            var moves = RunLogic.Next(compiled, run, Context(ObjectsOf(run)), mayBegin: !run.IsHeld && !maintenance);
             if (moves is [RunMove.Happens happens])
             {
                 if (!happens.Begins || !await RefusedAsync(compiled, run, live).ConfigureAwait(false))
@@ -690,7 +719,16 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
             {
                 if (!await RefusedAsync(compiled, run, live).ConfigureAwait(false))
                 {
-                    await WriteAsync(compiled, run, new RunEvent.StepStarted(effect.Strand, run.Steps + 1, effect.Step.Id, Volatile.Read(ref _observed))).ConfigureAwait(false);
+                    try
+                    {
+                        await WriteAsync(compiled, run, new RunEvent.StepStarted(effect.Strand, run.Steps + 1, effect.Step.Id, Volatile.Read(ref _observed))).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (effect.Step is Step.Snapshot or Step.Bookmark)
+                    {
+                        // The record can be in the log all the same: whoever ends this run here must know it.
+                        await engine._journal.CatchUpAsync(noting).ConfigureAwait(false);
+                        throw;
+                    }
                 }
 
                 return;
@@ -744,6 +782,17 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
 
             left = Shorter(left, maintenance || run.Holds?.Any(h => h.By is null) == true ? _look : TimeSpan.FromHours(1));
             await WaitAsync(Task.WhenAny([change, .. sending.Select(x => x.Result)]), left > TimeSpan.Zero ? left : TimeSpan.FromMilliseconds(1)).ConfigureAwait(false);
+        }
+
+        private Dictionary<string, Expressions.Contracts.IExprObject> ObjectsOf(RunState run)
+        {
+            var objects = RunLogic.Objects(run);
+            if (engine._devices.Of(run.Trigger, Now) is { } device)
+            {
+                objects["device"] = device;
+            }
+
+            return objects;
         }
 
         private static TimeSpan Shorter(TimeSpan a, TimeSpan b) => a < b ? a : b;

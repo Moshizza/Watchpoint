@@ -31,6 +31,9 @@ public static class StorageErrors
     /// <summary><c>storage.concurrency.conflict</c>.</summary>
     public const string ConcurrencyConflictCode = "storage.concurrency.conflict";
 
+    /// <summary><c>storage.write.busy</c>.</summary>
+    public const string WriteBusyCode = "storage.write.busy";
+
     /// <summary><c>storage.state.batch_too_large</c>.</summary>
     public const string StateBatchTooLargeCode = "storage.state.batch_too_large";
 
@@ -103,6 +106,10 @@ public static class StorageErrors
     /// <returns>The error.</returns>
     public static Error ConcurrencyConflict(string entity) =>
         Error.Create(ErrorKind.PreconditionFailed, ConcurrencyConflictCode, ("entity", entity));
+
+    /// <summary>The database ended the transaction because of another one (<see cref="WriteCollision"/>): nothing of it is written, the same request can be sent again.</summary>
+    /// <returns>The error.</returns>
+    public static Error WriteBusy() => Error.Create(ErrorKind.Conflict, WriteBusyCode);
 
     /// <summary>A module registered no context for the configured provider.</summary>
     /// <param name="module">The module.</param>

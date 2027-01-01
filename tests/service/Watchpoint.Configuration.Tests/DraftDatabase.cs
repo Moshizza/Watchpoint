@@ -37,3 +37,11 @@ internal sealed class DatabaseAwayException() : System.Data.Common.DbException("
 {
     public override bool IsTransient => true;
 }
+
+/// <summary>What the driver throws when the database ended the transaction because of another one. The connection stays.</summary>
+internal sealed class CollisionException() : System.Data.Common.DbException("planned: deadlock detected")
+{
+    public override bool IsTransient => true;
+
+    public override string SqlState => "40P01";
+}

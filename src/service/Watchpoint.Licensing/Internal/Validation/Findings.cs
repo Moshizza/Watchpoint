@@ -1,93 +1,79 @@
-using Microsoft.EntityFrameworkCore;
 using Watchpoint.Licensing.Contracts;
-using Watchpoint.Licensing.Internal.Storage;
 
 namespace Watchpoint.Licensing.Internal.Validation;
 
-/// <summary>
-/// The open findings (spec LIC §10): what was found and since when, so that a grace period starts once, whatever node
-/// evaluates and however often it restarts. A finding about one node's hardware or clock belongs to that node.
-/// </summary>
+/// <summary>What is wrong with the licence and since when (spec LIC §10): a time of grace starts once, whichever node evaluates.</summary>
 internal static class Findings
 {
     private const string Site = "";
 
-    /// <summary>The open findings of the site and of this node, by kind.</summary>
-    public static async Task<Dictionary<LicenceIssueKind, LicenceFindingRecord>> OpenAsync(LicensingDbContext db, string node, CancellationToken ct)
+    /// <summary>The time of grace of each kind that has one.</summary>
+    public static readonly IReadOnlyDictionary<LicenceIssueKind, TimeSpan> Grace = new Dictionary<LicenceIssueKind, TimeSpan>
     {
-        var open = await db.Findings.AsTracking().Where(f => f.ClearedAt == null && (f.Node == Site || f.Node == node))
-            .ToListAsync(ct).ConfigureAwait(false);
-        var found = new Dictionary<LicenceIssueKind, LicenceFindingRecord>();
-        foreach (var finding in open)
-        {
-            if (Enum.TryParse<LicenceIssueKind>(finding.Kind, out var kind))
-            {
-                found[kind] = finding;
-            }
-        }
+        [LicenceIssueKind.TemporaryOveruse] = TimeSpan.FromDays(30),
+        [LicenceIssueKind.TermExpired] = TimeSpan.FromDays(30),
+        [LicenceIssueKind.OnlineValidationOverdue] = TimeSpan.FromDays(7),
+        [LicenceIssueKind.FootprintMismatch] = TimeSpan.FromDays(14),
+        [LicenceIssueKind.NodeNotLicensed] = TimeSpan.FromDays(14),
+        [LicenceIssueKind.Tampered] = TimeSpan.FromDays(7),
+        [LicenceIssueKind.Unverifiable] = TimeSpan.FromDays(14),
+        [LicenceIssueKind.RecordsLost] = TimeSpan.FromDays(14),
+        [LicenceIssueKind.LicenceOutdated] = TimeSpan.FromDays(14),
+        [LicenceIssueKind.StateUnknown] = TimeSpan.FromDays(14),
+    };
 
-        return found;
-    }
+    /// <summary>A finding that comes back within this time goes on with the days it has left; those in between do not count.</summary>
+    public static readonly TimeSpan GoesOn = TimeSpan.FromDays(7);
+
+    /// <summary>What a finding has at least when it comes back for the first time.</summary>
+    public static readonly TimeSpan AtLeast = TimeSpan.FromDays(1);
+
+    /// <summary>The findings that concern a node: those of the site and its own. Of two of one kind the one that restricts first counts.</summary>
+    public static Dictionary<LicenceIssueKind, KeptFinding> Open(SiteRecord record, string node) => record.Findings.Where(f => Concerns(f, node))
+        .GroupBy(f => Enum.Parse<LicenceIssueKind>(f.Kind))
+        .ToDictionary(g => g.Key, g => g.OrderBy(f => f.EndedAt is null).ThenBy(f => f.GraceUntil ?? DateTimeOffset.MaxValue).First());
 
     /// <summary>
-    /// Opens what is raised for the first time and closes what is no longer raised. Tampering stays open until a valid
-    /// import (<see cref="ClearTamperedAsync"/>): the next evaluation no longer sees the edit, which was written over.
+    /// Opens what is raised for the first time, marks what has ended and closes what is no longer raised. What only a licence closes stays
+    /// (<see cref="SiteRecord.OnlyByLicence"/>), and so does a kind that only a newer version knows.
     /// </summary>
-    /// <returns>Since when each open finding is open, as stored.</returns>
-    public static async Task<Dictionary<LicenceIssueKind, DateTimeOffset>> ReconcileAsync(IDbContextFactory<LicensingDbContext> dbFactory, string node,
-        IReadOnlyList<LicenceIssue> raised, DateTimeOffset now, CancellationToken ct, Func<Task>? beforeStore = null)
+    public static SiteRecord Reconcile(SiteRecord record, string node, IReadOnlyList<LicenceIssue> raised)
     {
-        for (var attempt = 1; ; attempt++)
+        var open = Open(record, node);
+        var next = record.Findings.Where(f => !Concerns(f, node) || (SiteRecord.OnlyByLicence(f.Kind) && raised.All(i => i.Kind.ToString() != f.Kind))).ToList();
+        var past = record.Past.Where(f => record.Time - f.ClosedAt <= GoesOn).ToList();
+        foreach (var issue in raised.DistinctBy(i => i.Kind))
         {
-            await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-            var open = await OpenAsync(db, node, ct).ConfigureAwait(false);
-            var since = open.ToDictionary(f => f.Key, f => f.Value.Since);
-            foreach (var issue in raised.Where(i => !open.ContainsKey(i.Kind)).DistinctBy(i => i.Kind))
+            var of = Of(issue.Kind, node);
+            var known = open.GetValueOrDefault(issue.Kind) ?? Again(issue.Kind) ?? new KeptFinding(issue.Kind.ToString(), of, issue.Since, issue.GraceUntil, null);
+
+            // The time was fixed when the finding was opened; a row of an older version has none. A kind that has none any more restricts nothing.
+            var until = issue.GraceUntil is null ? null : known.GraceUntil ?? known.Since + (issue.GraceUntil - issue.Since);
+            next.Add(known with { Node = of, GraceUntil = until, EndedAt = until is null ? null : known.EndedAt ?? (record.Time > until ? record.Time : null) });
+        }
+
+        past.AddRange(open.Where(o => o.Value.GraceUntil is not null && !SiteRecord.OnlyByLicence(o.Value.Kind) && raised.All(i => i.Kind != o.Key))
+            .Select(o => new PastFinding(o.Value with { Node = Of(o.Key, node) }, record.Time)));
+        return record with { Findings = next, Past = past };
+
+        KeptFinding? Again(LicenceIssueKind kind)
+        {
+            if (past.Find(p => p.Finding.Kind == kind.ToString() && p.Finding.Node == Of(kind, node)) is not { } before)
             {
-                since[issue.Kind] = issue.Since;
-                db.Findings.Add(new LicenceFindingRecord
-                {
-                    Id = Guid.CreateVersion7(),
-                    Kind = issue.Kind.ToString(),
-                    Node = issue.Kind is LicenceIssueKind.FootprintMismatch or LicenceIssueKind.ClockRollback or LicenceIssueKind.NodeNotLicensed ? node : Site,
-                    Since = issue.Since,
-                });
+                return null;
             }
 
-            foreach (var (kind, finding) in open)
-            {
-                if (kind != LicenceIssueKind.Tampered && raised.All(i => i.Kind != kind))
-                {
-                    finding.ClearedAt = now;
-                    since.Remove(kind);
-                }
-            }
-
-            if (beforeStore is not null)
-            {
-                await beforeStore().ConfigureAwait(false);
-            }
-
-            try
-            {
-                await db.SaveChangesAsync(ct).ConfigureAwait(false);
-                return since;
-            }
-            catch (DbUpdateException ex) when (attempt == 1 && UniqueViolation.Is(ex))
-            {
-                // Another node opened the same finding at this moment: read it and go on with its start.
-            }
+            past.Remove(before);
+            var left = before.Finding.GraceUntil + (record.Time - before.ClosedAt);
+            var extend = !before.Finding.Extended && left < record.Time + AtLeast;
+            return before.Finding with { GraceUntil = extend ? record.Time + AtLeast : left, EndedAt = null, Extended = extend || before.Finding.Extended };
         }
     }
 
-    public static async Task ClearTamperedAsync(LicensingDbContext db, DateTimeOffset now, CancellationToken ct)
-    {
-        var tampered = nameof(LicenceIssueKind.Tampered);
-        foreach (var finding in await db.Findings.AsTracking().Where(f => f.ClearedAt == null && f.Kind == tampered).ToListAsync(ct).ConfigureAwait(false))
-        {
-            finding.ClearedAt = now;
-        }
+    private static bool Concerns(KeptFinding f, string node) => (f.Node == Site || f.Node == node) && Enum.TryParse<LicenceIssueKind>(f.Kind, out _);
 
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
-    }
+    private static string Of(LicenceIssueKind kind, string node) => OfNode(kind) ? node : Site;
+
+    private static bool OfNode(LicenceIssueKind kind) => kind is LicenceIssueKind.FootprintMismatch or LicenceIssueKind.ClockRollback or LicenceIssueKind.ClockAhead
+        or LicenceIssueKind.NodeNotLicensed;
 }

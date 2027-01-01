@@ -48,6 +48,9 @@ internal static partial class StorageLog
     [LoggerMessage(EventId = 1226, Level = LogLevel.Warning, Message = "Nothing written in {Part}: another node changed it and that could not be read")]
     public static partial void WriteRefused(ILogger logger, Exception exception, string part);
 
+    [LoggerMessage(EventId = 1232, Level = LogLevel.Warning, Message = "Nothing written in {Part}: the database ended the write because of another one")]
+    public static partial void WriteCollided(ILogger logger, Exception exception, string part);
+
     [LoggerMessage(EventId = 1227, Level = LogLevel.Critical,
         Message = "This is Watchpoint {Program}, but the database was migrated by Watchpoint {Database}, which it does not understand. This program changed nothing. Install Watchpoint {Database} here, or restore a backup made with {Program}")]
     public static partial void ProgramTooOld(ILogger logger, Version program, Version database);

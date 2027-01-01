@@ -98,7 +98,22 @@ internal sealed class FakeServers : IServerAvailability
 {
     public HashSet<DeviceId> Unavailable { get; } = [];
 
-    public bool IsServerUnavailable(DeviceId device) => Unavailable.Contains(device);
+    public HashSet<Guid> Gone { get; } = [];
+
+    public bool? IsServerUnavailable(Guid entity) => Gone.Contains(entity) ? null : Unavailable.Contains(DeviceId.From(entity));
+}
+
+internal sealed class FakeStates : Watchpoint.State.Contracts.IPartitionStates
+{
+    private readonly List<Watchpoint.State.Contracts.DeviceState> _states = [];
+
+    /// <summary>The state of a device and what its last events said, in their order.</summary>
+    public void Add(Guid entity, Connectivity connectivity, string[] faults, DateTimeOffset since, params (string Path, DateTimeOffset At)[] told) => _states.Add(new(
+        entity, Watchpoint.State.Contracts.EntityKind.Device, T.DoorType, new Dictionary<PropertyPath, Watchpoint.State.Contracts.PropertyState>(),
+        new(connectivity, faults, null, since, since), null!, false,
+        told.Select((t, i) => new Watchpoint.State.Contracts.LastEvent(EventPath.FromTrusted(t.Path), t.At, Severity.Normal, i + 1)).ToDictionary(e => e.Path), 1, since));
+
+    public IEnumerable<Watchpoint.State.Contracts.DeviceState> OfPartition(int partition) => _states.Where(s => Partitioning.Of(s.EntityId) == partition);
 }
 
 internal sealed class FakeSources : IEventSourceResolver

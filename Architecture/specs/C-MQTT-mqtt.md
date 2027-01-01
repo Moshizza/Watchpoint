@@ -59,7 +59,7 @@ Watchpoint.Integration.Mqtt/
 | `allowPlain` | boolean | false | permits plain TCP, does not choose it; its help text warns |
 | `tls.mode` | `system`, `customCa`, `pin` | system | `customCa` also checks the host name; no mode switches validation off |
 | `tls.customCaCertificate` | string (PEM) | null | required with `customCa` |
-| `tls.pinnedCertificateThumbprint` | string | null | SHA-256 fingerprint of the broker certificate, required with `pin` |
+| `tls.pinSha256` | string | null | SHA-256 of the SubjectPublicKeyInfo of the broker's certificate (K §9.4), hex or base64, required with `pin`; the name is then not checked |
 | `clientId` | string ≤ 64 | `watchpoint-<connectionId short>` | unique per broker; cluster failover reuses it (M9) |
 | `cleanSession` | boolean | false | persistent session so QoS 1/2 messages queued at the broker during reconnects are not lost; MQTT 5 session expiry 24 h (warning 5312 when the broker grants less) |
 | `keepAlive` | duration | PT30S | |

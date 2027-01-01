@@ -37,6 +37,9 @@ public sealed partial class EventLogDiskGuard(IEventLogDisk disk, TimeProvider t
     private bool _saidNoMargin;
     private int _blindRestarts;
 
+    /// <summary>Whether the last look found the store of the server switched off, with room on the disk.</summary>
+    private bool _switchedOff;
+
     /// <summary>When the server wrote again after a full disk, in ticks.</summary>
     private long _wroteAgain;
 
@@ -95,18 +98,29 @@ public sealed partial class EventLogDiskGuard(IEventLogDisk disk, TimeProvider t
         var writing = await disk.AskAsync(ct).ConfigureAwait(false);
         if (!writing.Answered)
         {
+            _switchedOff = false;
             return;
         }
 
         var now = time.GetUtcNow();
         if (writing.WriteError is not { } words)
         {
+            _switchedOff = false;
             Writes(now);
             return;
         }
 
         // The free space too: a member of a cluster does not name the cause.
         var full = EventLogDisk.IsFull(words) || _problem?.Full == true || disk.FreeBytes < Needed;
+
+        // A server that starts says the same for a moment: only one that says it at the next look too is meant.
+        var again = _switchedOff;
+        _switchedOff = !full && EventLogDisk.IsSwitchedOff(words);
+        if (_switchedOff && !again)
+        {
+            return;
+        }
+
         if (_problem is not { } problem || problem.Full != full)
         {
             _problem = new EventLogDiskProblem(full, words, _problem?.Since ?? now);
@@ -145,6 +159,7 @@ public sealed partial class EventLogDiskGuard(IEventLogDisk disk, TimeProvider t
         _next = now + _pause;
         LogRestarts(logger, disk.FreeBytes / Megabyte, _pause);
         _pause = _pause * 2 < _longestPause ? _pause * 2 : _longestPause;
+        _switchedOff = false;
         await disk.RestartAsync(ct).ConfigureAwait(false);
     }
 

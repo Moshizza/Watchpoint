@@ -126,6 +126,8 @@ public interface IClusterMembership
   create-or-update sends the update first; when two nodes start together, an update that meets the other node's create of
   the same bucket leaves **both** requests without an answer, and each waited 5 s per bucket (nats-server 2.15.2; found by
   T9.02e, CLU-I-021). With create first, two nodes own their partitions about 3 s after the start with the test timings.
+  **The name in use** (`10058`) says only that somebody asked for it: until the stream is made it cannot be read (PIP §5.1). So the bucket is read before it is
+  updated; when it cannot be read, no update is sent and the next try opens it. The store of files (§10) looks once more in the same way.
 - **Leader election after losing one server** (measured by T9.02e, 3 servers, the killed one leading `wp_members` and
   `wp_leases`): 4.5–6 s without an acknowledged write in 8 runs, half of them on a loaded machine; 0.5 s (one heartbeat)
   when it leads at most one of them. It stays below `QuorumLossTimeout`, so it is not reported as a loss.
@@ -402,7 +404,7 @@ Integration points (implemented in the owning modules by T9.01/T9.02):
 | IRT | `ConnectionManager` runs only owned connections; on gain: start connection (resync, catch-up); on loss: stop within the deadline (stop reason `irt.connection.notOwned`) |
 | CMD | Command queues are per partition → follow partition ownership; dispatch carries the connection lease token |
 | ALM/AUT timers | In partition state → restored by replay on gain |
-| Singletons | `scheduler` (SCH triggers), `automations` (AUT §7: the engine), `site-health` (HLT §6 events of the site-wide items), `retention` (HIS/AUD/FIL jobs), `reports.schedules`, `maintenance-timers`, `licensing.checkin`, `alarm-notifications` (reads the alarm records for messages, ALM §14.1), `notifications.dispatch` (workers can run on all nodes thanks to SKIP LOCKED — singleton only for summariser windows) |
+| Singletons | `scheduler` (SCH triggers), `automations` (AUT §7: the engine), `site-health` (HLT §6 events of the site-wide items), `retention` (HIS/AUD/FIL jobs), `reports.schedules`, `reports.export` (writes into the export folders, RPT §8.6), `maintenance-timers`, `licensing.checkin`, `alarm-notifications` (reads the alarm records for messages, ALM §14.1), `notifications.dispatch` (workers can run on all nodes thanks to SKIP LOCKED — singleton only for summariser windows) |
 
 A node that holds a connection but cannot run its package version (platform, refused, not yet fetched) shows why and keeps
 the lease (IRT §4.6). Handing the lease to a node that can run it is part of placement (T9.03).

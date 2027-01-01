@@ -1,6 +1,6 @@
 import { expect, test, type Browser } from '@playwright/test';
 import { adminLogin, adminPassword, ApiDriver, startNode, type RunningNode } from '../../e2e/harness/index.ts';
-import { launchChromium, openDesktopUi } from './support.ts';
+import { launchChromium, openDesktopUi, openSignInPage } from './support.ts';
 
 // Integration matrix §3, X-UIF-CFG-C-001: the draft flow of the configuration side in a browser, on the real API: the
 // desktop UI bundle with the headers the node serves it with. An editor that needs what the page's
@@ -105,6 +105,42 @@ test('X-UIF-UIO-C-001 between the tabs and the draft bar only the page scrolls: 
   await bar.getByRole('button', { name: 'Discard' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Discard' }).click();
   await expect(bar).toHaveCount(0);
+  await page.close();
+});
+
+test('X-UIF-CFG-C-002 the look of the site is chosen and published, and the program changes for everybody', async () => {
+  const page = await openDesktopUi(browser, node.url);
+  page.setDefaultTimeout(10_000);
+  const look = page.locator('html');
+  await expect(look).toHaveAttribute('data-skin', 'dawn');
+  const ground = () => page.getByTestId('app-shell').evaluate((element) => getComputedStyle(element).backgroundImage);
+  const before = await ground();
+  await page.getByRole('radio', { name: 'Configuration' }).click();
+  await page.getByRole('button', { name: 'New draft…' }).click();
+  await page.getByLabel('Draft name').fill('Look');
+  await page.getByRole('button', { name: 'Create' }).click();
+  await page.getByTestId('config-navigator').getByRole('link', { name: 'Appearance', exact: true }).click();
+  const editor = page.getByTestId('object-editor');
+  await editor.getByRole('radio', { name: 'Ocean' }).check();
+  await expect(editor.getByTestId('skin-sample')).toHaveAttribute('data-skin', 'ocean');
+  await editor.getByRole('button', { name: 'Save' }).click();
+  const bar = page.getByTestId('draft-bar');
+  await expect(bar).toContainText('1 change');
+  await expect(bar).toContainText('0 errors');
+  expect(await ground(), 'nothing changes before it is published').toBe(before);
+
+  await bar.getByRole('button', { name: 'Publish…' }).click();
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(page.getByTestId('publish-result')).toContainText('Published as version');
+  // Without a reload, and sooner than the client looks by itself.
+  await expect(look).toHaveAttribute('data-skin', 'ocean');
+  await expect(look).toHaveAttribute('data-theme', 'dark');
+  expect(await ground()).not.toBe(before);
+
+  // Somebody who has not signed in yet.
+  const other = await openSignInPage(browser, node.url);
+  await expect(other.locator('html')).toHaveAttribute('data-skin', 'ocean');
+  await other.close();
   await page.close();
 });
 

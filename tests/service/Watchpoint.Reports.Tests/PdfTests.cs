@@ -284,6 +284,16 @@ public sealed class PdfTests
         pages.ShouldAllBe(p => Letters(p).Length > 100);
     }
 
+    [Theory]
+    [InlineData("fr", "Rapport de test", "Période", "Créé le", "Fuseau horaire", "Alarmes", "Porte n° 119")]
+    [InlineData("ar", "تقرير تجريبي", "الموقع", "الفترة", "المنطقة الزمنية", "الإنذارات", "بوابة")]
+    public async Task RPT_I_002_The_text_of_a_report_can_be_taken_out_of_the_pdf(string culture, params string[] words)
+    {
+        using var pdf = await PrintAsync(await DocumentAsync(culture, new PageSetup()));
+        var text = string.Join('\n', pdf.GetPages().Select(p => Text(p, culture == "ar")));
+        words.ShouldAllBe(w => text.Contains(w));
+    }
+
     [Fact]
     public async Task RPT_U_047_Without_a_browser_or_its_sandbox_there_is_no_pdf_and_the_reason_is_known()
     {
@@ -392,6 +402,32 @@ public sealed class PdfTests
 
     /// <summary>The letters of a page without spaces.</summary>
     private static string Letters(UglyToad.PdfPig.Content.Page page) => string.Concat(page.Letters.Select(l => l.Value).Where(v => v.Trim().Length > 0));
+
+    /// <summary>
+    /// The text of a page as a reader takes it out: a glyph can be a part of a letter, and the file says beside it which text it stands for. The glyphs
+    /// of a line stand from left to right, so a line of Arabic is read from its end.
+    /// </summary>
+    private static string Text(UglyToad.PdfPig.Content.Page page, bool reversed)
+    {
+        static IEnumerable<UglyToad.PdfPig.Content.MarkedContentElement> All(UglyToad.PdfPig.Content.MarkedContentElement e) => e.Children.SelectMany(All).Prepend(e);
+        var said = page.GetMarkedContents().SelectMany(All).Where(e => e.ActualText is not null).SelectMany(e => e.Letters.Select(l => (l, e)))
+            .DistinctBy(x => x.l).ToDictionary(x => x.l, x => x.e, (IEqualityComparer<UglyToad.PdfPig.Content.Letter>)ReferenceEqualityComparer.Instance);
+        List<string> parts = [];
+        object? last = null;
+        foreach (var letter in page.Letters)
+        {
+            var element = said.GetValueOrDefault(letter);
+            if (element is null || element != last)
+            {
+                // A space beside a mark of direction is that mark.
+                parts.Add(string.Concat((element?.ActualText ?? letter.Value).Where(c => char.GetUnicodeCategory(c) != UnicodeCategory.Format)));
+            }
+
+            last = element;
+        }
+
+        return string.Concat(reversed ? parts.AsEnumerable().Reverse() : parts).Normalize(System.Text.NormalizationForm.FormKC);
+    }
 
     /// <summary>The processes were killed; the system needs a moment to end them.</summary>
     private static Task EndedAsync(string path)

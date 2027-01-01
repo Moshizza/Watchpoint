@@ -1,4 +1,5 @@
-import { useT } from '@watchpoint/i18n';
+import { useCulture, useT } from '@watchpoint/i18n';
+import { skinLabel, skinNames, standardSkin } from '@watchpoint/ui';
 import type { ReactNode } from 'react';
 import type { ObjectNames } from './configApi.ts';
 import { pointerSegments } from './problems.ts';
@@ -86,13 +87,14 @@ export interface Shown {
   name(id: string): string | undefined;
   /** The label of a field, e.g. `Name › fr`; the pointer itself when its editor has none. */
   field(path: string, type?: string): string;
-  /** A value: names for the ids of objects, else JSON. */
-  value(value: unknown): ReactNode;
+  /** The value of a field: the names of objects for their ids, and of the look as its page writes it; else JSON. */
+  value(value: unknown, path: string): ReactNode;
 }
 
 /** Shows fields and values of configuration documents with the names the server sent along (CFG §7.5). */
 export function useShown(names: ObjectNames = {}): Shown {
   const t = useT('app');
+  const { culture } = useCulture();
   const name = (id: string) => {
     const found = Object.hasOwn(names, id) ? names[id] : undefined;
     return found === undefined
@@ -132,7 +134,12 @@ export function useShown(names: ObjectNames = {}): Shown {
           ),
       ].join(' › ');
     },
-    value(value) {
+    value(value, path) {
+      // Without a name it is the standard look; a name this version does not know stays as it is written.
+      const skin = path === '/appearance/skin' ? skinNames.find((one) => one === (value ?? standardSkin)) : undefined;
+      if (skin !== undefined) {
+        return skinLabel(skin, culture);
+      }
       if (isObject(value)) {
         return <bdi>{name(value)}</bdi>;
       }

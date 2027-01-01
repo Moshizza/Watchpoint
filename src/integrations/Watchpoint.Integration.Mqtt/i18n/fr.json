@@ -5,6 +5,10 @@
         "mqtt": {
           "name": "Connecteur MQTT",
           "description": "Connecteur MQTT 5.0 et 3.1.1",
+          "mqtt": {
+            "flood_detected": "Le broker envoie plus de messages qu’il n’est possible d’en traiter, en dernier sur {topic} ; certains sont ignorés",
+            "command_timeout": "Le broker n’a pas confirmé la commande à temps. Elle a pu être exécutée : vérifiez l’équipement avant de la renvoyer"
+          },
           "messages": {
             "diagnostics": {
               "sniff": "{count} messages sur {filter} ({omitted} non affichés) :\n{samples}",
@@ -84,15 +88,15 @@
               },
               "mode": {
                 "label": "Vérification du certificat",
-                "description": "system : certificats reconnus par l’ordinateur ; customCa : votre autorité de certification ; pin : un certificat précis."
+                "description": "system : certificats reconnus par l’ordinateur ; customCa : votre autorité de certification ; pin : une clé précise. Le certificat doit porter le nom de l’hôte ; si c’est impossible, utilisez pin."
               },
               "customCaCertificate": {
                 "label": "Certificat de l’autorité (PEM)",
                 "description": "Certificat de votre autorité, pour la vérification customCa."
               },
-              "pinnedCertificateThumbprint": {
-                "label": "Empreinte du certificat épinglé",
-                "description": "Empreinte SHA-256 du certificat du broker, pour la vérification pin."
+              "pinSha256": {
+                "label": "Empreinte de clé publique (SHA-256)",
+                "description": "SHA-256 de la clé publique du broker (SubjectPublicKeyInfo), en hexadécimal ou base64, pour la vérification pin ; le nom du certificat n’est alors pas vérifié."
               }
             },
             "clientId": {

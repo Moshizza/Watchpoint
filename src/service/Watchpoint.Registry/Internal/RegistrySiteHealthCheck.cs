@@ -23,7 +23,7 @@ internal sealed class RegistrySiteHealthCheck(IRegistryReader reader, SiteId con
         {
             var data = new Dictionary<string, object> { ["reason"] = "siteId" };
             return Task.FromResult(HealthCheckResult.Unhealthy(
-                $"Registry site id {reader.Site.Id} differs from the configured Site:Id {configuredSiteId}.",
+                $"The database belongs to site {reader.Site.Id}, but this node is set up for site {configuredSiteId}: set Site:Id to the site of the database and start the node again.",
                 data: data));
         }
 

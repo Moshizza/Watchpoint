@@ -106,6 +106,7 @@ Default mapping: all four stores → database key `default` → provider `postgr
 | State | `wp_state` | `items`, `checkpoints` (§7.3) |
 | History | `wp_history` | see HIS |
 | Audit | `wp_audit` | see AUD |
+| of all three but State | `wp_bi` | views for BI tools, no tables (RPT §7.1) |
 
 Providers without schemas (MySQL, later) use table prefixes `<schema>__<table>`;
 `IStorageNaming` hides this from modules.
@@ -136,6 +137,7 @@ public interface IStorageProvider
     IHistoryStore CreateHistoryStore(DatabaseDefinition db);   // T2.13 (HIS §4–§7)
     IAuditStore CreateAuditStore(DatabaseDefinition db);   // T3.06 (AUD)
     IRevisionStore CreateRevisionStore(DatabaseDefinition db);   // T9.02m (§7.4)
+    IBiAccess CreateBiAccess(DatabaseDefinition db, IReadOnlyCollection<StoreKind> stores);   // #943 (RPT §7.1)
 }
 
 public sealed record ProviderCapabilities(
@@ -272,6 +274,9 @@ Rules:
   migrations are there. The audit and the history store do the same with their scripts, and read the version again each time, under their lock, because another node can be
   updated while this one runs. Only the partitions of the coming months are still made: they are room for data. If something is missing, the update of the newer version has not finished:
   1230, `storage.version.database_incomplete`, exit 75; the audit and the history store wait for it and try again.
+- **Views for BI tools** (`wp_bi`, RPT §7.1) hold on to the columns they read. When PostgreSQL refuses a migration for that reason (2BP01, 0A000), the runner drops
+  them (`IStorageProvider.MakeWayAsync`) and runs the module's migrations once more; the history and the audit store do the same with their scripts. The node makes
+  the views again by itself.
 - A migration failure stops start-up (`StorageStartupException`, exit 70) and leaves the lock released.
 - Start-up wait (`IStorageStartup.WaitForDatabasesAsync`): probes each database, retrying after
   1, 2, 4, 8, then every 15 s (`STO1202`) until `Database:StartupWait`; then
@@ -462,6 +467,38 @@ There is one mechanism for all of them, in the configuration database.
 | `wp_automations`: `versions`, `engine` | A version never changes and is read when a run needs it; the snapshot of the engine is read once at the start, afterwards every node follows the log (AUT §7.1) |
 | `wp_history`, `wp_state`, `wp_health.metrics_5m`; `wp_automations`: `runs`, `run_steps`, `history` | Data, not configuration |
 
+### 7.5 Two transactions that meet (#953)
+
+PostgreSQL ends one of two transactions that wait for each other (`40P01`), that cannot be put in an order (`40001`) or that waited too long for a lock (`55P03`). Then
+**nothing** of the ended one is written, and nothing is wrong with the database or the program. `WriteCollision.Is` is the one place that knows these codes, wherever
+in the chain of exceptions they are. The rule for every write of configuration and registry:
+
+- The whole transaction is refused with `409` and a code that ends in `.write.busy` (`registry.write.busy`, else `storage.write.busy`): never `500`, never "the database is away".
+- **The server does not repeat it**, neither a statement nor the whole write. The person, or the client with its key, sends it again: the refused attempt has left no row, no
+  entry of the audit trail and no event, and its answer is not kept under the `Idempotency-Key` (API §5.5).
+- One exception: a direct write that is refused because another node changed the part runs its check again, as §7.4 says.
+- Only these codes count: with them the database itself says that it ended the transaction. When nobody knows how it ended (the connection is lost at the commit), the answer stays
+  what it was (`500`, or `config.publish.unconfirmed`, CFG §7.3), never "send it again". A request that writes in several transactions may have done an earlier one:
+  so the text of `storage.write.busy` asks the person to look first.
+- What a collision ends *after* the commit (a reader, a follow-up) does not make a done write "busy".
+
+Who decides: `ConfigurationWriter` (1232), `RegistryWriter` (REG §6), the publish (CFG §7.3); for every other endpoint the pipeline of the API (API §4, 2038).
+
+### 7.6 A file that never replaces another one (#953)
+
+`FinalName` is the one place for a file that must be complete or absent and must not replace another one: the master key (SEC §6.2), files of the history archive (HIS), packages fetched
+from the shared catalogue (IRT §4.6).
+
+1. The content goes into a file with a name of its own (`<name>.<random>.tmp`) in the same folder and is flushed.
+2. `TryGiveName` gives it the name in **one step that the system refuses when the name is taken**: on Windows the move without replacing; on Linux a hard link, and where the file
+   system has none a rename that may not replace (`renameat2`). So of several processes exactly one gets the name, and the others still have their content and are told.
+   `File.Move` alone looks first and renames then on Linux.
+3. `FlushFolder` makes the name last through a power cut.
+
+An `IOException` of 2 and 3 carries the error number of the system in `HResult`, as those of .NET do: who tells a full or a read-only disk apart (RPT §8.6) does so at the last step too (#970).
+
+A file system that knows neither (some network and cloud folders) can only look first: there two that finish in the same moment are not kept apart.
+
 ## 8. Settings
 
 | Key | Type | Default | Notes |
@@ -492,6 +529,7 @@ There is one mechanism for all of them, in the configuration database.
 | `storage.version.nodes_too_old` | Conflict | Running nodes would not understand the database after this program migrated it (args `program`, `nodes`; §6.3) |
 | `storage.version.database_incomplete` | Conflict | A newer version began to update the database and did not finish (args `database`, `missing`; §6.3) |
 | `storage.concurrency.conflict` | PreconditionFailed | `row_version` mismatch on save (mapped by modules to `common.version.conflict`) |
+| `storage.write.busy` | Conflict | Another write was in the way and the database ended this one; nothing of that transaction is written (§7.5) |
 | `storage.state.batch_too_large` | Validation | > 5,000 items in one batch (args `count`, `max`) |
 | `storage.module.context_missing` | Validation | A module registered no context for the configured provider (args `module`, `provider`); start-up stops with exit 78 |
 | `storage.settings.invalid` | Validation | Storage settings invalid; field errors name the keys (unknown database key, `PasswordDev` outside Development, insecure remote TLS, port/pool out of range, bad `StartupWait`) |
@@ -519,6 +557,7 @@ There is one mechanism for all of them, in the configuration database.
 | 1229 | Warning | The other nodes could not be told in the database whether this program runs |
 | 1230 | Critical | The update of the database to a newer version has not finished: what this program misses (§6.3) |
 | 1231 | Information | The database is of a newer version: this program changes none of its tables (§6.3) |
+| 1232 | Warning | Nothing written in {Part}: the database ended the write because of another one (§7.5) |
 
 Metrics (`Watchpoint.Storage`): `watchpoint.storage.snapshot.duration` (ms, tag `consumer`),
 `watchpoint.storage.snapshot.items` (counter), `watchpoint.storage.pool.busy` (gauge, tag

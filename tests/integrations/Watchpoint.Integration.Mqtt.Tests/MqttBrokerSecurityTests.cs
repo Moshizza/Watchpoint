@@ -116,7 +116,7 @@ public sealed class MqttBrokerSecurityTests(MosquittoFixture fixture) : IClassFi
                 break;
             default:
                 settings = Settings(fixture.PasswordPort, null, "pin");
-                settings["tls"]!["pinnedCertificateThumbprint"] = new string('0', 64);
+                settings["tls"]!["pinSha256"] = new string('0', 64);
                 break;
         }
 
@@ -140,7 +140,7 @@ public sealed class MqttBrokerSecurityTests(MosquittoFixture fixture) : IClassFi
         }
 
         var pinned = Settings(fixture.PasswordPort, null, "pin");
-        pinned["tls"]!["pinnedCertificateThumbprint"] = fixture.ServerFingerprint;
+        pinned["tls"]!["pinSha256"] = fixture.ServerPin;
         var (withPin, _) = await CreateAsync(pinned, ("password", MosquittoFixture.Password));
         (await withPin.TestAsync(ct)).Success.ShouldBeTrue();
 

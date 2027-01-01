@@ -795,7 +795,7 @@ describe('locations', () => {
 });
 
 describe('appearance', () => {
-  it('UIF-U-237 an example shows the chosen look in the theme that is asked for; the look is a member of the site', async () => {
+  it('UIF-U-240 an example shows the chosen look in the theme that is asked for; the look is a member of the site', async () => {
     const h = await renderRegistry({ initialEntries: ['/config/appearance'], draft: draftOf() });
     const user = userEvent.setup();
     const editor = await screen.findByTestId('object-editor');

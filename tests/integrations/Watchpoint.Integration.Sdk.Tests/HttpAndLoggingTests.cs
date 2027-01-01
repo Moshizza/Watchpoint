@@ -74,8 +74,7 @@ public sealed class HttpAndLoggingTests
         var certReq = new CertificateRequest("CN=127.0.0.1", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
         using var cert = certReq.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddMinutes(30));
 
-        var publicKey = cert.GetPublicKey();
-        var validPinHex = Convert.ToHexString(SHA256.HashData(publicKey));
+        var validPinHex = Convert.ToHexString(SHA256.HashData(cert.PublicKey.ExportSubjectPublicKeyInfo()));
         var invalidPinHex = new string('0', 64);
 
         // Start local TLS server
@@ -282,5 +281,33 @@ public sealed class HttpAndLoggingTests
         using var client = SecureHttp.Instance.CreateClient(allowedOptions);
         client.ShouldNotBeNull();
         client.BaseAddress.ShouldBe(httpUri);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task INT_U_062_Secure_HTTP_follows_a_redirect_only_when_the_connector_wants_it(bool follow)
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var address = new Uri($"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/");
+        var ct = TestContext.Current.CancellationToken;
+        var server = Task.Run(async () =>
+        {
+            foreach (var answer in new[] { $"HTTP/1.1 302 Found\r\nLocation: {address}other\r\n", "HTTP/1.1 200 OK\r\n" }.Take(follow ? 2 : 1))
+            {
+                using var client = await listener.AcceptTcpClientAsync(ct);
+                await using var stream = client.GetStream();
+                await stream.ReadAtLeastAsync(new byte[4096], 1, true, ct);
+                await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(answer + "Content-Length: 0\r\nConnection: close\r\n\r\n"), ct);
+            }
+        }, ct);
+
+        var options = new HttpClientOptions(address, TimeSpan.FromSeconds(10), AllowHttp: true) { FollowRedirects = follow };
+        using var http = SecureHttp.Instance.CreateClient(options);
+        using var response = await http.GetAsync(address, ct);
+        await server;
+
+        response.StatusCode.ShouldBe(follow ? HttpStatusCode.OK : HttpStatusCode.Found);
     }
 }

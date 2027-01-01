@@ -51,6 +51,7 @@ public static class HealthModule
 
         services.AddSingleton<IHealthCollector>(sp => new NodeResourcesCollector(Self(sp), sp.GetService<INodeResourceSource>(), sp.GetService<INodeLoadSource>()));
         services.AddSingleton<IHealthCollector>(sp => new ClockCollector(Self(sp), sp.GetService<IClockOffsetSource>()));
+        services.AddSingleton<IHealthCollector>(sp => new SystemClockCollector(Self(sp), sp.GetService<ISystemClockSource>()));
         services.AddSingleton<IHealthCollector>(sp => new DatabaseCollector(sp.GetService<IDatabaseHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new HistoryJobsCollector(sp.GetService<IHistoryJobsHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new HistoryPassCollector(Self(sp), sp.GetService<IHistoryJobsHealthSource>()));
@@ -65,13 +66,14 @@ public static class HealthModule
         services.AddSingleton<IHealthCollector>(sp => new VideoCollector(sp.GetService<IVideoHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new ScriptsCollector(sp.GetService<IScriptHostHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new PdfCollector(Self(sp), sp.GetService<IPdfHealthSource>()));
+        services.AddSingleton<IHealthCollector>(sp => new ExportFolderCollector(Self(sp), sp.GetService<IExportFolderHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new FilesCollector(sp.GetService<IFilesHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new FileCopiesCollector(Self(sp), sp.GetService<IFilesHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new SecurityCollector(Self(sp), sp.GetService<ISecurityHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new LicenceCollector(sp.GetService<ILicenceHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new BackupsCollector(sp.GetService<IBackupHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new AutomationsCollector(sp.GetService<IAutomationHealthSource>()));
-        services.AddSingleton<IHealthCollector>(sp => new ConfigurationCollector(Self(sp), sp.GetService<ICalendarHealthSource>(), sp.GetService<IConfigurationRevisions>()));
+        services.AddSingleton<IHealthCollector>(sp => new ConfigurationCollector(Self(sp), sp.GetService<ICalendarHealthSource>(), sp.GetService<IConfigurationRevisions>(), sp.GetService<ISiteHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new NotificationsCollector(sp.GetService<INotificationHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new AlarmNotifierCollector(sp.GetService<IAlarmNotifierHealthSource>()));
 

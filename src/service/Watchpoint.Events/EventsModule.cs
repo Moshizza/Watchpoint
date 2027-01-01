@@ -68,6 +68,5 @@ public static class EventsModule
 /// <summary>Reads the server availability of a device from the state store.</summary>
 internal sealed class StateServerAvailability(IStateReader state) : IServerAvailability
 {
-    public bool IsServerUnavailable(Watchpoint.Kernel.Ids.DeviceId device) =>
-        state.Get(device.Value).TryGetValue(out var s, out _) && s.ServerUnavailable;
+    public bool? IsServerUnavailable(Guid entity) => state.Get(entity).TryGetValue(out var s, out _) ? s.ServerUnavailable : null;
 }

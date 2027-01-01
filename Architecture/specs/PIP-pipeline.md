@@ -736,12 +736,12 @@ Notes (T1.10):
   call subscribers for each record **in order**; then complete the ingest callers' awaits.
 - **Subscribers** (`IPartitionSubscriber`), registered by modules with an `Order`. Each module has its own
   order (list in the comment below; a new subscriber takes a free value); subscribers with an equal order would
-  run in registration order, so specs never share one:
+  run in registration order, so specs never share one (PIP-U-166 looks at all modules of the product):
 
 ```csharp
 public interface IPartitionSubscriber
 {
-    int Order { get; }                                            // STA 100, EVT 150, CMD 200, ALM 300, AUT 400, SCR 450, NOT 500
+    int Order { get; }                                            // STA 100, EVT 150, CMD 200, ALM 300, EVT live 350, AUT 400, SCR 450, NOT 500
     string Name { get; }
     // Called on the partition worker thread; must not do I/O; must be fast (< 1 ms typical).
     void OnRecords(PartitionContext context, IReadOnlyList<LogRecord> records);
@@ -776,6 +776,9 @@ public sealed class PartitionContext
 }
 ```
 
+- **One instance serves all partitions**, and their workers call it at once: one call at a time holds per partition only. What a
+  subscriber, a follower or a snapshot participant remembers about a partition is kept per partition; what all of them use is
+  thread-safe (#953).
 - Follow-up records emitted during a batch are appended as a new batch **before** the worker
   reads new input, so causality is preserved; follow-up depth limited to 4 (a 5th level is
   dropped with log 1640 Error — indicates a rule loop).
@@ -863,6 +866,9 @@ During the replay `PartitionContext.IsRecovering` is true:
   then appended, **unless a record with the same id was replayed** (it was appended before the stop).
   Subscribers therefore derive the id of a follow-up from its cause (e.g. UUID v5 of the cause record
   id and the rule), not from a random generator.
+
+A subscriber without a checkpoint that compares with what was before (`events.health`) takes it in `OnRecoveryCompleted` from STA's
+`IPartitionStates`: what it remembers itself is empty after a start, and old when another node had the partition meanwhile.
 
 Log 1610 is written per partition that replayed at least one record.
 

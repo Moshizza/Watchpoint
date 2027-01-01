@@ -192,7 +192,11 @@
         "scheduleChanged": "Planification de rapport modifiée",
         "scheduleDeleted": "Planification de rapport supprimée",
         "scheduleStopped": "Planification de rapport arrêtée : son propriétaire n’a pas les droits",
-        "sentExternal": "Rapport envoyé à un contact externe"
+        "sentExternal": "Rapport envoyé à un contact externe",
+        "exported": "Rapport enregistré dans un dossier d’export",
+        "biPasswordSet": "Accès des outils de BI activé",
+        "biPasswordRenewed": "Mot de passe des outils de BI renouvelé",
+        "biDisabled": "Accès des outils de BI désactivé"
       },
       "licence": {
         "activated": "Licence importée",
@@ -355,6 +359,12 @@
         "privacy": {
           "label": "Gérer la confidentialité",
           "description": "Traiter les demandes sur les données personnelles (export, effacement)."
+        },
+        "bi": {
+          "manage": {
+            "label": "Gérer l’accès des outils de BI",
+            "description": "Définir, renouveler et désactiver le mot de passe avec lequel les outils de BI lisent les vues de la base de données. Qui le possède voit les équipements, alarmes, événements et commandes de tout le site."
+          }
         }
       },
       "commands": {
@@ -852,6 +862,11 @@
       },
       "modemFault": {
         "title": "Un modem GSM ne peut pas envoyer"
+      }
+    },
+    "licence": {
+      "clockChanged": {
+        "title": "L’horloge d’un serveur a été modifiée"
       }
     }
   },
@@ -1512,7 +1527,8 @@
       "licence": "Licence",
       "notifications": "Notifications",
       "synoptics": "Plans",
-      "appearance": "Apparence"
+      "appearance": "Apparence",
+      "biAccess": "Accès des outils de BI"
     },
     "groups": {
       "integrations": "Intégrations",
@@ -3651,7 +3667,28 @@
         "reconnectTimeout": "Pas de connexion depuis trop longtemps ; nouvelles tentatives en cours",
         "isolatedDidNotStop": "Le connecteur ne s'est pas arrêté auparavant ; il s'exécute désormais dans son propre processus",
         "oldInstanceMayRun": "L'ancienne instance sur l'hôte distant est peut-être encore en cours d'exécution",
-        "oldInstanceStillEnding": "L'ancienne instance ne se termine pas ; la connexion redémarre une fois qu'elle l'est"
+        "oldInstanceStillEnding": "L'ancienne instance ne se termine pas ; la connexion redémarre une fois qu'elle l'est",
+        "upgrading": "La connexion passe à une autre version de son paquet",
+        "connectorError": "Le connecteur a échoué. Le journal du serveur en donne la raison",
+        "connectionDown": "La connexion n’est pas en marche, rien n’a donc été envoyé. Voyez son état sous Intégrations",
+        "deadlineExceeded": "Pas de réponse à temps. La commande a pu être exécutée : vérifiez l’équipement avant de la renvoyer",
+        "commandInterrupted": "La connexion s’est arrêtée pendant la commande. Elle a pu être exécutée : vérifiez l’équipement avant de la renvoyer",
+        "deviceNotImported": "La connexion ne connaît pas encore cet équipement, rien n’a donc été envoyé. Réessayez dans un instant",
+        "testTimeout": "Le test n’a pas reçu de réponse à temps. Vérifiez l’adresse et le port, et qu’aucun pare-feu ne bloque",
+        "invalidSettings": "Les paramètres ne sont pas valides. Corrigez-les et refaites le test",
+        "hostLink": "L’hôte d’intégration n’a pas répondu. La commande a pu être exécutée : vérifiez l’équipement avant de la renvoyer",
+        "hostRestarted": "L’hôte d’intégration s’est arrêté et redémarre. La connexion revient ensuite d’elle-même",
+        "hostUnreachable": "L’hôte d’intégration distant est injoignable. Vérifiez qu’il fonctionne et que le réseau est en service ; la connexion revient ensuite d’elle-même",
+        "hostRestartRefused": "Le connecteur a refusé de redémarrer dans son hôte d’intégration ({code}). Vérifiez les paramètres de la connexion"
+      },
+      "sdk": {
+        "unreachable": "Le système ne répond pas à cette adresse : {reason}",
+        "tls_name": "Le certificat du système ne porte pas le nom {host}. Donnez au système un certificat à ce nom, ou épinglez sa clé publique (SHA-256).",
+        "tls_error": "Pas de connexion sécurisée : {reason}",
+        "timeout": "Le système n’a pas répondu à temps : {reason}",
+        "canceled": "La connexion a été interrompue : {reason}",
+        "error": "Le connecteur a échoué : {reason}",
+        "closed": "Le système a fermé la connexion"
       },
       "failures": {
         "unreachable": "Le système ne répond pas à cette adresse.",
@@ -4220,8 +4257,12 @@
         "footprintMismatch": "Le matériel de ce nœud ne correspond plus",
         "nodeNotLicensed": "Un nœud n’est pas sous licence",
         "missing": "Il n’y a pas de licence",
-        "tampered": "Des données de licence ont été modifiées",
-        "clockRollback": "L’horloge a reculé",
+        "tampered": "Des données de licence ont été modifiées : importez une licence nouvellement délivrée",
+        "recordsLost": "Les données enregistrées de la licence de ce site sont absentes : importez une licence nouvellement délivrée",
+        "licenceOutdated": "La base de données contient une autre licence que la dernière de ce site : importez de nouveau la dernière",
+        "stateUnknown": "La licence ne peut pas être évaluée : vérifiez la base de données",
+        "clockRollback": "L’horloge de ce serveur est en retard",
+        "clockAhead": "L’horloge de ce serveur a avancé",
         "featureMissing": "Une fonctionnalité utilisée n’est pas sous licence",
         "trialEnding": "L’essai se termine bientôt",
         "unverifiable": "Cette version ne peut pas vérifier la licence"
@@ -5107,6 +5148,42 @@
         "server": "Salle des serveurs",
         "alarm": "Porte forcée"
       }
+    },
+    "biAccess": {
+      "intro": "Des outils comme Power BI ou Grafana peuvent lire des vues préparées de la base de données (schéma wp_bi). Ils ne peuvent rien modifier et ne voient aucune autre table.",
+      "scope": "Qui possède le mot de passe voit les équipements, emplacements, alarmes, événements et commandes de tout le site, quels que soient ses droits ici. Les données personnelles, les noms des utilisateurs et les textes saisis n’y figurent pas.",
+      "on": "L’accès est activé.",
+      "off": "L’accès est désactivé : personne ne peut se connecter avec ce nom d’utilisateur.",
+      "connect": "Pour se connecter",
+      "user": "Nom d’utilisateur",
+      "server": "Serveur",
+      "port": "Port",
+      "database": "Base de données",
+      "serverNote": "C’est l’adresse que Watchpoint utilise. Depuis un autre ordinateur, elle peut être différente, et la base de données doit accepter les connexions qui en viennent.",
+      "connections": "{count, plural, one {# connexion ouverte} many {# de connexions ouvertes} other {# connexions ouvertes}}",
+      "enable": "Activer",
+      "renew": "Nouveau mot de passe",
+      "disable": "Désactiver",
+      "renewTitle": "Créer un nouveau mot de passe ?",
+      "renewText": "Le mot de passe actuel cesse aussitôt de fonctionner et les connexions ouvertes sont coupées. Chaque outil de BI a besoin du nouveau.",
+      "disableTitle": "Désactiver l’accès ?",
+      "disableText": "Plus personne ne pourra se connecter avec ce nom d’utilisateur, et les connexions ouvertes sont coupées.",
+      "passwordTitle": "Mot de passe des outils de BI",
+      "passwordOnce": "Copiez le mot de passe maintenant. Il n’est affiché que cette fois et Watchpoint ne le conserve pas.",
+      "copy": "Copier",
+      "copied": "Copié",
+      "notReady": "Les vues ne sont pas encore créées. Cela prend quelques secondes après le premier démarrage. Si cela dure, consultez le journal du nœud.",
+      "unsafe": "La base de données a un utilisateur {role} qui peut faire plus que lire les vues, ou qui possède quelque chose. Watchpoint ne lui donne pas les vues. Un administrateur de la base de données doit le supprimer ou lui retirer ces droits.",
+      "notAllowed": "L’utilisateur de base de données de Watchpoint ne peut ni créer ni modifier d’utilisateurs, ce qui est courant avec une base de données gérée. Un administrateur de la base de données doit exécuter ces commandes avec psql. Watchpoint donne ensuite lui-même les vues à l’utilisateur, dans les 10 minutes.",
+      "commandsEnable": "Pour activer l’accès (psql demande un mot de passe de votre choix)",
+      "commandsRenew": "Pour définir un nouveau mot de passe",
+      "commandsDisable": "Pour désactiver l’accès",
+      "names": "Les noms des équipements et des emplacements sont affichés tels quels. Si l’un d’eux contient le nom d’une personne, quiconque a le mot de passe peut le lire.",
+      "everybody": "L’activation retire aussi certains droits à tous les utilisateurs de cette base de données qui ne les ont que parce que tout le monde les a : créer des tables temporaires, des tables dans le schéma public, des objets volumineux et, avec TimescaleDB, des tâches en arrière-plan. Watchpoint continue de fonctionner. Si d’autres programmes utilisent la même base de données, demandez d’abord à son administrateur.",
+      "lost": "Si un mot de passe a été créé mais que vous ne l’avez pas vu, créez-en un nouveau.",
+      "copyByHand": "Le navigateur n’autorise pas la copie ici. Le mot de passe est sélectionné : copiez-le avec le clavier.",
+      "open": "Quiconque peut se connecter à cette base de données, donc aussi {role}, peut encore y créer quelque chose, comme des objets volumineux ou des tâches en arrière-plan. Aucune donnée ne peut être lue ainsi. Watchpoint n’a pas le droit de retirer cela ; un administrateur de la base de données le peut.",
+      "commandsClose": "Pour retirer ces droits à tout le monde"
     }
   },
   "jobs": {
@@ -5152,6 +5229,7 @@
       "backup": "Dernière sauvegarde",
       "certificate": "Certificat {name} ({subject})",
       "clock": "Horloge de {node}",
+      "systemClock": "Horloge système de {node}",
       "clusterVersions": "Versions des nœuds",
       "clusterCopies": "Copies du journal d’événements",
       "clusterStop": "Arrêt de {node}",
@@ -5169,6 +5247,7 @@
       "databaseReplication": "Réplication de la base",
       "disk": "Disque {volume} de {node}",
       "configurationNode": "Configuration de {node}",
+      "configurationSite": "Site de {node}",
       "eventLogCluster": "Cluster du journal d’événements",
       "eventLogConsumer": "Consommateur {consumer} du journal",
       "eventLogPositions": "Positions du journal d'événements",
@@ -5196,6 +5275,7 @@
       "load": "Charge de {node}",
       "memory": "Mémoire de {node}",
       "pdf": "Documents PDF sur {node}",
+      "exportFolder": "Dossier d’export {folder} sur {node}",
       "pipelineBacklog": "File du pipeline sur {node}",
       "pipelineIngest": "Ingestion du pipeline sur {node}",
       "pipelineLatency": "Latence du pipeline sur {node}",
@@ -5222,6 +5302,8 @@
       "auditWaiting": "{count, plural, one {# enregistrement d’audit attend} other {# enregistrements d’audit attendent}} d’être écrits depuis {since}. Vérifiez la base de données.",
       "backupNever": "Aucune sauvegarde réussie pour l’instant.",
       "clockPeer": "Décalage de {offset} s par rapport à {peer}.",
+      "clockBehind": "L’horloge de ce serveur indique {clock}, alors que {expected} était déjà atteint. Réglez-la, et vérifiez le service de temps et la pile de l’horloge. La licence suit sa propre heure ; une horloge en retard ne restreint pas le site.",
+      "clockAhead": "L’horloge de ce serveur a avancé : elle indique {clock}, alors que {expected} était attendu. Si elle est juste, par exemple parce que le serveur était éteint, il n’y a rien à faire. Si elle est fausse, réglez-la dans la journée : ensuite, la licence la suit.",
       "clusterNoWitness": "Le cluster a deux serveurs de journal d’événements et aucun témoin : tant que l’un d’eux est arrêté, le système ne fonctionne qu’en partie, ou pas du tout. Ajoutez un troisième nœud ou un témoin.",
       "clusterOnlyLog": "Seul {node} garde le journal d’événements : l’autre nœud reprend le travail, mais tant que {node} est absent, les deux s’arrêtent. Ajoutez un troisième nœud ou un témoin.",
       "clusterVersions": "Les nœuds ont des versions différentes : {nodes}. Ils fonctionnent ensemble, mais terminez bientôt la mise à jour.",
@@ -5243,6 +5325,7 @@
       "clusterStandbyOver": "{node} est sans licence depuis le {until}. Si aucun autre nœud ne peut travailler, il prend encore le relais, mais sa configuration est verrouillée ; aucun autre nœud ne peut rejoindre le cluster. Demandez une licence qui le nomme.",
       "clusterRemoved": "{node} a été retiré le {at}. Il connaît encore les secrets de ce site : la clé maîtresse, la clé de l''autorité de certification et les mots de passe des bases de données. Si quelqu''un d''autre peut y avoir accès, changez-les ; l''aide explique comment. Confirmez ensuite en indiquant la raison.",
       "configurationBehind": "{parts, plural, one {# partie} other {# parties}} de la configuration n''ont pas pu être comparées aux autres nœuds depuis plus d''une minute : ce nœud travaille peut-être avec un état plus ancien. Le journal nomme ce qui manque.",
+      "configurationOtherSite": "Ce nœud est configuré pour le site {node}, mais la base de données appartient au site {database}. Indiquez {database} comme Site:Id dans les paramètres de ce nœud, puis redémarrez-le. Pour un nouveau site, utilisez une base de données vide.",
       "connectionFlooding": "La connexion submerge le pipeline.",
       "connectionReportsLost": "{count, plural, one {# message} other {# messages}} de la connexion {count, plural, one {a été perdu} other {ont été perdus}} depuis le démarrage du nœud, car ils arrivaient plus vite que le nœud ne les traite. Le dernier : {last}.",
       "connectionSilent": "La connexion n’a rien envoyé depuis longtemps.",
@@ -5272,6 +5355,12 @@
       "filesPurgesRemoved": "{node} a été retiré, mais son disque contient encore {count, plural, one {# fichier supprimé} other {# fichiers supprimés}}. Effacez ce disque, puis confirmez le retrait du nœud.",
       "pdfNotStarted": "Le navigateur qui crée les documents PDF ne démarre pas ; le journal indique pourquoi. Il n’y a pas de PDF sur ce nœud.",
       "pdfSandbox": "Le navigateur qui crée les documents PDF ne peut pas utiliser son bac à sable sur ce nœud ; il n’est donc pas utilisé et il n’y a pas de PDF. Autorisez les espaces de noms utilisateur non privilégiés pour le compte du service.",
+      "exportNotInSettings": "Une planification enregistre ses rapports dans ce dossier, mais il manque dans la configuration de ce nœud (Reports:Export:Folders). Tous les nœuds ont besoin des mêmes dossiers.",
+      "exportMissing": "Le dossier est introuvable. S’il se trouve sur un lecteur réseau, vérifiez qu’il est connecté.",
+      "exportNotWritable": "Le service n’a pas le droit d’écrire dans le dossier. Donnez ce droit à son compte.",
+      "exportFull": "Le dossier n’a plus de place. Libérez de l’espace ou agrandissez le disque.",
+      "exportSlow": "Le dossier ne répond pas à temps. Vérifiez le lecteur réseau et sa connexion.",
+      "exportFailed": "Le dossier n’a pas pu être utilisé ; le journal indique pourquoi.",
       "recordsAsideLost": "{count, plural, one {# enregistrement attend} other {# enregistrements attendent}} des appareils que ce nœud ne connaît pas encore, et des valeurs plus anciennes ont été abandonnées. Vérifiez la base de données.",
       "recordsAsideWaiting": "{count, plural, one {# enregistrement attend} other {# enregistrements attendent}} depuis {since} : ce nœud ne peut pas comparer ses appareils avec les autres nœuds. Vérifiez la base de données.",
       "scriptHostDown": "L’hôte de scripts est arrêté.",
@@ -5283,8 +5372,9 @@
       "historyArchiveWaiting": "{days, plural, one {# jour d’historique attend} other {# jours d’historique attendent}} l’archivage, sans progrès depuis {late, plural, one {# jour} other {# jours}}.",
       "historyArchiveFailing": "L’archivage a échoué {count, plural, one {# fois} other {# fois}} de suite (erreur {error}). {days, plural, one {# jour d’historique attend} other {# jours d’historique attendent}} dans la base, sans progrès depuis {late, plural, one {# jour} other {# jours}}.",
       "historyArchiveNotHere": "Ce nœud n’a pas d’archivage, mais un autre nœud en a un ou en avait un la semaine dernière. Ce nœud ne supprime pas l’ancien historique entre-temps. Réglez l’archivage de la même façon sur tous les nœuds.",
-      "licenceTampered": "La licence ou ses enregistrements ont été modifiés hors du produit. Importez une licence valide avant le {until}.",
+      "licenceTampered": "La licence ou ses enregistrements ont été modifiés hors du produit. Importez une licence nouvellement délivrée avant le {until}.",
       "licenceTrialEnding": "La période d'essai se termine le {until}. Importez une licence avant cette date : le site sera restreint à partir de ce jour.",
+      "licenceUnknown": "La licence ne peut pas être évaluée, en général parce que la base de données ne répond pas. Corrigez cela avant le {until} : ensuite, la licence restreint le produit.",
       "licenceUnverifiable": "Cette version ne peut pas vérifier la licence enregistrée (clé ou format inconnus). Mettez le produit à jour ou importez une licence actuelle avant le {until}.",
       "notificationsUnreached": "{count, plural, one {# message d’alarme n’a} other {# messages d’alarme n’ont}} atteint personne ces dernières 24 heures, le dernier le {latest}. L’historique de l’alarme dit pourquoi.",
       "notificationsLate": "Les messages d’alarme sont en retard : les alarmes depuis {since} attendent d’être envoyées.",
@@ -5760,6 +5850,11 @@
       "contactNote": "Les contacts externes reçoivent par e-mail les fichiers de votre rapport, créé avec vos droits. Chaque envoi est inscrit au journal d’audit.",
       "attach": "Envoyer aussi les fichiers par e-mail",
       "attachNote": "Chacun reçoit un message avec un lien. Les fichiers joints à un e-mail restent dans la boîte de réception, même si la personne perd le droit de les voir.",
+      "folder": "Enregistrer les fichiers dans un dossier du serveur",
+      "noFolder": "Aucun dossier",
+      "pattern": "Noms des fichiers",
+      "patternNote": "Ces mots sont remplacés : {schedule} (planification), {template} (rapport), {date}, {time} (heure). L’extension suit le format. Un fichier déjà présent est conservé ; le nouveau reçoit un numéro.",
+      "folderNote": "Votre rapport, créé avec vos droits, y est enregistré. Toute personne qui a accès au dossier peut le lire, même sans compte ici, et il n’y est pas supprimé. Chaque enregistrement est inscrit au journal d’audit.",
       "takeOver": "Si vous la modifiez, vous en devenez propriétaire et répondez de ses rapports. L’activer ou la désactiver ne change pas le propriétaire.",
       "readAgain": "Afficher la version enregistrée"
     },

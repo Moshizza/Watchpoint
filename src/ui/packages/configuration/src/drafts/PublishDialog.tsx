@@ -35,7 +35,7 @@ type Result = { kind: 'outcome'; outcome: PublishOutcome } | { kind: 'failed'; e
 export function PublishDialog(props: { draft: Draft; onClose: () => void }) {
   const t = useT('app');
   const codeText = useCodeText();
-  const { api, typeOf, reload, select } = useDrafts();
+  const { api, typeOf, reload, finish } = useDrafts();
   const timeZone = useUserTimeZone();
   const settings = useQuery({ queryKey: ['config', 'settings'], queryFn: () => api.settings() });
   const [comment, setComment] = useState('');
@@ -78,7 +78,7 @@ export function PublishDialog(props: { draft: Draft; onClose: () => void }) {
       });
       setResult({ kind: 'outcome', outcome });
       if (outcome.status === 'published') {
-        select(undefined);
+        finish();
       } else {
         await reload();
       }

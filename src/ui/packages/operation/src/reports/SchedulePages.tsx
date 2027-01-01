@@ -1,5 +1,5 @@
 import { ApiError } from '@watchpoint/api-client';
-import { ConfirmDialog } from '@watchpoint/ui';
+import { ConfirmDialog, Field, Select, TextInput } from '@watchpoint/ui';
 import { useId, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router';
 import { useSession } from '../auth/useSession.ts';
@@ -10,6 +10,7 @@ import { FormatChoice } from './FormatChoice.tsx';
 import {
   useCalendarNames,
   useDeleteSchedule,
+  useExportFolders,
   useRecipientNames,
   useRecipientSearch,
   useRunNow,
@@ -29,6 +30,7 @@ import {
   type ReportFormat,
   type ReportSchedule,
   type ReportTemplate,
+  type ScheduleExport,
   type ScheduleFields,
   type ScheduleTrigger,
   type TriggerForm,
@@ -367,6 +369,65 @@ function zones(current: string): string[] {
   return known.includes(current) || current === '' ? known : [current, ...known];
 }
 
+/** What the names of the files are made of when nothing else is chosen. */
+const defaultPattern = '{schedule} {date}';
+
+/** The folder of the node the report is written to, and how its files are called (RPT §8.6). */
+function ExportFields(props: { value: ScheduleExport | undefined; onChange: (value?: ScheduleExport) => void }) {
+  const { t, problem } = useReportText();
+  const folders = useExportFolders(true).data?.items;
+  const { value } = props;
+  if (folders === undefined || (folders.length === 0 && value === undefined)) {
+    return null;
+  }
+  // One that is not in the settings any more stays until another is chosen.
+  const known = folders.some((f) => f.name === value?.folder) || value === undefined;
+  const wrong = folders.find((f) => f.name === value?.folder)?.problemCode;
+  return (
+    <div className="flex max-w-md flex-col gap-1" data-testid="report-export">
+      <Field label={t('reportPages.schedules.folder')}>
+        <Select
+          value={value?.folder ?? ''}
+          onChange={(e) =>
+            props.onChange(
+              e.target.value === '' ? undefined : { folder: e.target.value, pattern: value?.pattern ?? defaultPattern },
+            )
+          }
+        >
+          <option value="">{t('reportPages.schedules.noFolder')}</option>
+          {[...folders.map((f) => f.name), ...(known ? [] : [value.folder])].map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      {value === undefined ? null : (
+        <>
+          {wrong == null ? null : <Problem>{problem(wrong)}</Problem>}
+          <Field
+            label={t('reportPages.schedules.pattern')}
+            hint={t('reportPages.schedules.patternNote', {
+              schedule: '{schedule}',
+              template: '{template}',
+              date: '{date}',
+              time: '{time}',
+            })}
+          >
+            <TextInput
+              dir="ltr"
+              maxLength={100}
+              value={value.pattern}
+              onChange={(e) => props.onChange({ ...value, pattern: e.target.value })}
+            />
+          </Field>
+          <p className="text-sm text-wp-text-muted">{t('reportPages.schedules.folderNote')}</p>
+        </>
+      )}
+    </div>
+  );
+}
+
 function ScheduleForm(props: {
   template: ReportTemplate;
   before?: ReportSchedule;
@@ -391,6 +452,7 @@ function ScheduleForm(props: {
   const [recipients, setRecipients] = useState<string[]>(before?.recipients ?? (me === undefined ? [] : [me]));
   const [contacts, setContacts] = useState<string[]>(before?.contacts ?? []);
   const [attach, setAttach] = useState(before?.attach ?? false);
+  const [folder, setFolder] = useState<ScheduleExport | undefined>(before?.export ?? undefined);
   const [enabled, setEnabled] = useState(before?.enabled ?? true);
   const [text, setText] = useState('');
   const search = useRecipientSearch(text, canManage);
@@ -398,7 +460,7 @@ function ScheduleForm(props: {
   const found = search.data?.items ?? [];
   const missing = missingParameters(template, parameters);
   const when = writeTrigger(trigger);
-  const nobody = canManage && recipients.length + contacts.length === 0;
+  const nobody = canManage && recipients.length + contacts.length === 0 && folder === undefined;
   const kindOf = (kind: 'user' | 'contact') => (kind === 'contact' ? t('reportPages.schedules.contact') : undefined);
   const named = (person: string) => {
     const known = [...chosen, ...found].find((r) => r.id === person);
@@ -423,7 +485,11 @@ function ScheduleForm(props: {
       ...(timeZone === '' ? {} : { timeZone }),
       ...(before?.culture == null ? {} : { culture: before.culture }),
       // Without the right to choose people the server takes the caller.
-      ...(canManage ? { recipients, contacts } : before === undefined ? {} : { recipients: before.recipients }),
+      ...(canManage
+        ? { recipients, contacts, ...(folder === undefined ? {} : { export: folder }) }
+        : before === undefined
+          ? {}
+          : { recipients: before.recipients }),
     };
     save.mutate(
       { fields, before },
@@ -514,6 +580,7 @@ function ScheduleForm(props: {
         </label>
         <p className="text-xs text-wp-text-muted">{t('reportPages.schedules.attachNote')}</p>
       </div>
+      {canManage ? <ExportFields value={folder} onChange={setFolder} /> : null}
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
         {t('reportPages.schedules.enabled')}

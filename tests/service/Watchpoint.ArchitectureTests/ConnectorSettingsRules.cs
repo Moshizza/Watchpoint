@@ -16,6 +16,7 @@ public sealed class ConnectorSettingsRules
     // Per connector folder: the source file and the class or method that reads the settings.
     private static readonly Dictionary<string, (string File, string Member)> _readers = new(StringComparer.Ordinal)
     {
+        ["Watchpoint.Integration.Cameras"] = ("src/CameraSettings.cs", "CameraSettingsParser"),
         ["Watchpoint.Integration.Modbus"] = ("src/ModbusConnector.cs", "ParseSettings"),
         ["Watchpoint.Integration.Mqtt"] = ("src/MqttSettingsParser.cs", "MqttSettingsParser"),
         ["Watchpoint.Integration.Ping"] = ("src/Targets.cs", "PingSettingsParser"),
@@ -25,7 +26,7 @@ public sealed class ConnectorSettingsRules
 
     private static readonly HashSet<string> _readingMethods = new(StringComparer.Ordinal)
     {
-        "TryGetProperty", "GetProperty", "Present", "Object", "Text", "Flag", "String", "Enum", "Int", "Number", "Bool", "Duration", "Array", "Strings",
+        "TryGetProperty", "GetProperty", "Present", "Object", "Text", "Flag", "String", "Enum", "Int", "Number", "Bool", "Duration", "Array", "Strings", "Url",
     };
 
     [Fact]

@@ -12,6 +12,8 @@ internal class LicensingDbContext(DbContextOptions options, StorageContextInfo i
 
     public DbSet<ClockGuardRecord> ClockGuard => Set<ClockGuardRecord>();
 
+    public DbSet<LicenceRecordRow> Records => Set<LicenceRecordRow>();
+
     public DbSet<StatusHistoryRecord> StatusHistory => Set<StatusHistoryRecord>();
 
     public DbSet<MobileSightingRecord> MobileSightings => Set<MobileSightingRecord>();
@@ -41,6 +43,7 @@ internal class LicensingDbContext(DbContextOptions options, StorageContextInfo i
             b.Property(e => e.LicenceId).HasColumnName("licence_id").IsRequired();
             b.Property(e => e.Version).HasColumnName("version");
             b.Property(e => e.Document).HasColumnName("document").IsRequired();
+            b.Property(e => e.IssuedAt).HasColumnName("issued_at");
             b.Property(e => e.ImportedAt).HasColumnName("imported_at");
             b.Property(e => e.ImportedBy).HasColumnName("imported_by");
             b.Property(e => e.Current).HasColumnName("current");
@@ -62,6 +65,16 @@ internal class LicensingDbContext(DbContextOptions options, StorageContextInfo i
             b.Property(e => e.Signature).HasColumnName("signature").IsRequired();
             b.Property(e => e.SigningKey).HasColumnName("signing_key").IsRequired();
             b.Property(e => e.Resets).HasColumnName("resets").IsConcurrencyToken();
+        });
+
+        modelBuilder.Entity<LicenceRecordRow>(b =>
+        {
+            b.ToTable("record");
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
+            b.Property(e => e.Count).HasColumnName("count").IsConcurrencyToken();
+            // Text, not jsonb: the signature covers these very bytes.
+            b.Property(e => e.Document).HasColumnName("document").IsRequired();
         });
 
         modelBuilder.Entity<StatusHistoryRecord>(b =>
@@ -88,6 +101,8 @@ internal class LicensingDbContext(DbContextOptions options, StorageContextInfo i
             b.Property(e => e.Kind).HasColumnName("kind").IsRequired();
             b.Property(e => e.Node).HasColumnName("node").IsRequired();
             b.Property(e => e.Since).HasColumnName("since");
+            b.Property(e => e.GraceUntil).HasColumnName("grace_until");
+            b.Property(e => e.EndedAt).HasColumnName("ended_at");
             b.Property(e => e.ClearedAt).HasColumnName("cleared_at");
             b.HasIndex(e => new { e.Kind, e.Node }).HasFilter("cleared_at IS NULL").IsUnique();
         });
@@ -175,6 +190,9 @@ internal sealed class LicenceRecord
 
     public string Document { get; set; } = "{}";
 
+    /// <summary>When the company issued it; none for a row of an older version.</summary>
+    public DateTimeOffset? IssuedAt { get; set; }
+
     public DateTimeOffset ImportedAt { get; set; }
 
     public Guid? ImportedBy { get; set; }
@@ -187,7 +205,7 @@ internal sealed class LicenceRecord
 
 /// <summary>
 /// The single clock guard row (spec LIC §7.6): the maximum UTC time ever observed, signed with a locally
-/// generated key kept in the same row (and mirrored to a file by <see cref="Validation.ClockGuard"/>) so a reset
+/// generated key kept in the same row (and mirrored to a file by <see cref="Validation.OldRecords"/>) so a reset
 /// of one without the other is detected as tampering.
 /// </summary>
 internal sealed class ClockGuardRecord
@@ -201,6 +219,18 @@ internal sealed class ClockGuardRecord
     public string SigningKey { get; set; } = string.Empty;
 
     public int Resets { get; set; }
+}
+
+/// <summary>The signed record of the site (spec LIC §7.7); a single row.</summary>
+internal sealed class LicenceRecordRow
+{
+    public int Id { get; set; }
+
+    /// <summary>How often it was written: a writer that read an earlier one reads again.</summary>
+    public long Count { get; set; }
+
+    /// <summary>A <see cref="Validation.SignedText"/> of a <see cref="Validation.SiteRecord"/>.</summary>
+    public string Document { get; set; } = string.Empty;
 }
 
 /// <summary>One recorded <c>LicenceStatus</c> transition (spec LIC §12), for history and troubleshooting.</summary>
@@ -234,6 +264,12 @@ internal sealed class LicenceFindingRecord
     public string Node { get; set; } = string.Empty;
 
     public DateTimeOffset Since { get; set; }
+
+    /// <summary>Until when its time of grace lasts, fixed when it was opened; none for a kind without one and for a row of an older version.</summary>
+    public DateTimeOffset? GraceUntil { get; set; }
+
+    /// <summary>When its time of grace was first seen to have ended; from then on the finding restricts (spec LIC §10).</summary>
+    public DateTimeOffset? EndedAt { get; set; }
 
     public DateTimeOffset? ClearedAt { get; set; }
 }

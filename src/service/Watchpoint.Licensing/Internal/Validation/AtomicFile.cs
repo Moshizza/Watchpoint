@@ -2,7 +2,7 @@ namespace Watchpoint.Licensing.Internal.Validation;
 
 /// <summary>
 /// Writes a small local file so that a stop in the middle, also a power cut, leaves the old content, never half of the new one. One writer
-/// at a time for each file: the run gate of the validator, or the gate of the clock guard.
+/// at a time for each file: the run gate of the validator, or the gate of the records.
 /// </summary>
 internal static class AtomicFile
 {

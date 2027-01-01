@@ -110,7 +110,7 @@ public sealed class WebClientHostingTests : IDisposable
     }
 
     [Fact]
-    public async Task API_U_119_Everybody_may_read_how_the_product_looks_here()
+    public async Task API_U_120_Everybody_may_read_how_the_product_looks_here()
     {
         await using var chosen = await ApiHost.StartAsync(_ => { }, services: s => s.AddSingleton<ISiteAppearanceProvider>(new Skin("ocean")));
         await using var standard = await ApiHost.StartAsync(_ => { }, services: s => s.AddSingleton<ISiteAppearanceProvider>(new Skin(null)));

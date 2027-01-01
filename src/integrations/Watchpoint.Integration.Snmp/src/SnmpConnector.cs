@@ -14,6 +14,7 @@ using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integration.Sdk;
 using Watchpoint.Integration.Sdk.Polling;
 using Watchpoint.Integration.Sdk.Resilience;
+using Watchpoint.Integration.Sdk.Settings;
 using Watchpoint.Integration.Snmp.Commands;
 using Watchpoint.Integration.Snmp.Mib;
 using Watchpoint.Integration.Snmp.Polling;
@@ -608,9 +609,9 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
             await running.WaitAsync(ct).ConfigureAwait(false);
         }
 
-        if (priority == CommandPriority.Background)
+        if (priority == CommandPriority.Background && runtime.OnTime())
         {
-            runtime.OnTime();
+            SnmpLog.OnTimeAgain(Logger, runtime.Agent.Id);
         }
 
         var completed = false;

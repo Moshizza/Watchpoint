@@ -211,6 +211,42 @@ public sealed class EventLogDiskGuardTests : IDisposable
         turns.Skip(25).Take(35).ShouldAllBe(t => t.Count == 0);
     }
 
+    [Fact]
+    public async Task HST_U_086_A_server_without_its_store_is_restarted_only_when_it_says_so_twice()
+    {
+        const string Off = "JetStream not enabled (10076)";
+        var guard = Guard();
+        guard.Prepare();
+        _disk.Done.Clear();
+
+        // It is starting: at the next look it writes, or it is gone and comes back.
+        _disk.Error = Off;
+        await LookAsync(guard);
+        _disk.Error = null;
+        await LookAsync(guard);
+        _disk.Error = Off;
+        await LookAsync(guard);
+        _disk.Answers = false;
+        await LookAsync(guard);
+        _disk.Answers = true;
+        await LookAsync(guard);
+        _disk.Done.ShouldBeEmpty();
+        guard.Problem.ShouldBeNull();
+        _logs.WithEventId(1177).ShouldBeEmpty();
+
+        // It really has none: at the second look, 10 s later.
+        await LookAsync(guard);
+        _disk.Done.ShouldBe(["restart"]);
+        guard.Problem!.Words.ShouldBe(Off);
+
+        // The disk is full: that is the reason, and there is nothing to wait for.
+        (_disk.Free, _disk.HasMargin) = (0, true);
+        _disk.Done.Clear();
+        guard = Guard();
+        await LookAsync(guard);
+        _disk.Done.ShouldBe(["give back", "restart"]);
+    }
+
     private EventLogDiskGuard Guard() => new(_disk, _time, Logger());
 
     private ILogger<EventLogDiskGuard> Logger() => LoggerFactory.Create(b => b.AddProvider(_logs)).CreateLogger<EventLogDiskGuard>();

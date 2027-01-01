@@ -11,6 +11,7 @@ using Watchpoint.Model.Contracts;
 using Watchpoint.Model.Documents;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Registry.Internal.Storage;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Registry.Internal;
 
@@ -23,8 +24,6 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
     internal static readonly TimeSpan LockWait = TimeSpan.FromSeconds(10);
 
     private static readonly string _lockWaitSetting = $"{(int)LockWait.TotalMilliseconds}ms";
-    private const string LockNotAvailable = "55P03";
-    private const string DeadlockDetected = "40P01";
 
     /// <summary>The origin of what the registry's own endpoints write.</summary>
     internal const string ApiOrigin = "api";
@@ -134,6 +133,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
             return RegistryErrors.BatchTooLarge(MaxBatchChanges);
         }
 
+        var committed = false;
         await _gate.WaitAsync(ct);
         try
         {
@@ -150,8 +150,14 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
             }
 
             await tx.CommitAsync(ct);
+            committed = true;
             Publish(done, batch, context);
             return Result.Success();
+        }
+        catch (Exception ex) when (!committed && WriteCollision.Is(ex))
+        {
+            // Nothing is written, and nothing is in memory: that comes after the commit.
+            return RegistryErrors.WriteBusy();
         }
         finally
         {
@@ -195,6 +201,11 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
 
             return new PreparedBatch(this, done, batch, context);
         }
+        catch (Exception ex) when (WriteCollision.Is(ex))
+        {
+            _gate.Release();
+            return RegistryErrors.WriteBusy();
+        }
         catch
         {
             _gate.Release();
@@ -236,7 +247,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                 DELETE FROM wp_registry.discovered_items d USING locked WHERE d.connection_id = {id.Value} AND d.native_id = locked.native_id
                 """, ct);
         }
-        catch (Exception ex) when (IsBusy(ex))
+        catch (Exception ex) when (WriteCollision.Is(ex))
         {
             return RegistryErrors.WriteBusy();
         }
@@ -1281,7 +1292,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                 row = await db.Revision.FromSqlRaw("SELECT id, value FROM wp_registry.revision WHERE id = 1 FOR UPDATE").AsTracking().SingleOrDefaultAsync(ct);
                 await db.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout TO DEFAULT", ct);
             }
-            catch (Exception ex) when (IsBusy(ex))
+            catch (Exception ex) when (WriteCollision.Is(ex))
             {
                 return RegistryErrors.WriteBusy();
             }
@@ -1299,9 +1310,6 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
 
         return row;
     }
-
-    /// <summary>Another transaction has the lock for too long, or waits for this one too and the database ended this one.</summary>
-    private static bool IsBusy(Exception ex) => (ex as DbException ?? ex.InnerException as DbException)?.SqlState is LockNotAvailable or DeadlockDetected;
 
     private async Task PersistChangesAsync(
         RegistryDbContext db,
