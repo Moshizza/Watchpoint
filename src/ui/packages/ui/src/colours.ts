@@ -201,20 +201,6 @@ export function signalsWith(skin: SkinName, theme: ThemeName, usable: Colours): 
   );
 }
 
-/** The colour nearest to a poor one that can be used in its place: lighter or darker, whichever is the smaller step. */
-export function nearestColour(skin: SkinName, theme: ColourTheme, own: Colours, name: string): string | undefined {
-  const colour = own[name] ?? '#808080';
-  for (let step = 1; step <= 100; step++) {
-    for (const end of ['#ffffff', '#000000']) {
-      const candidate = mix(end, colour, step / 100);
-      if (!poorColours(skin, theme, { ...own, [name]: candidate }).some((poor) => poor.name === name)) {
-        return candidate;
-      }
-    }
-  }
-  return undefined;
-}
-
 /** How people see: as most do, and without the red, green or blue receptors of the eye (Viénot 1999, Brettel 1997 simplified; linear light). */
 const visions: readonly (readonly Rgb[])[] = [
   [
@@ -239,31 +225,63 @@ const visions: readonly (readonly Rgb[])[] = [
   ],
 ];
 
-/** How far apart two colours look (OKLab) to whom they look most alike. */
-export function distance(a: string, b: string): number {
-  const lab = (colour: string, vision: readonly Rgb[]): Rgb => {
-    const light = rgb(colour).map(linear);
-    const [r = 0, g = 0, bl = 0] = vision.map((row) =>
-      Math.max(
-        0,
-        row.reduce((sum, share, i) => sum + share * (light[i] ?? 0), 0),
-      ),
-    );
-    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * bl);
-    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * bl);
-    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * bl);
-    return [
-      0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
-      1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
-      0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
-    ];
+/** A colour in OKLab, where equal steps look equal: how light it is, and two numbers for its hue and strength. */
+function oklab(colour: string, vision: readonly Rgb[]): Rgb {
+  const light = rgb(colour).map(linear);
+  const [r = 0, g = 0, b = 0] = vision.map((row) =>
+    Math.max(
+      0,
+      row.reduce((sum, share, i) => sum + share * (light[i] ?? 0), 0),
+    ),
+  );
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [
+    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+  ];
+}
+
+/** The way back; what the screen cannot show is the nearest it can. */
+function fromOklab([light, a, b]: Rgb): string {
+  const l = (light + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (light - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (light - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  const gamma = (c: number) => {
+    const shown = Math.min(1, Math.max(0, c));
+    return 255 * (shown <= 0.0031308 ? 12.92 * shown : 1.055 * shown ** (1 / 2.4) - 0.055);
   };
+  return hex([
+    gamma(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
+    gamma(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
+    gamma(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s),
+  ]);
+}
+
+/** How far apart two colours look to whom they look most alike. */
+export function distance(a: string, b: string): number {
   return Math.min(
     ...visions.map((vision) => {
-      const [x, y] = [lab(a, vision), lab(b, vision)];
+      const [x, y] = [oklab(a, vision), oklab(b, vision)];
       return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
     }),
   );
+}
+
+/** The colour nearest to a poor one that can be used in its place: the same, only as much lighter or darker as it needs. */
+export function nearestColour(skin: SkinName, theme: ColourTheme, own: Colours, name: string): string | undefined {
+  const [light, a, b] = oklab(own[name] ?? '#808080', visions[0] ?? []);
+  for (let step = 1; step <= 100; step++) {
+    for (const way of [1, -1]) {
+      const candidate = fromOklab([Math.min(1, Math.max(0, light + (way * step) / 100)), a, b]);
+      if (!poorColours(skin, theme, { ...own, [name]: candidate }).some((poor) => poor.name === name)) {
+        return candidate;
+      }
+    }
+  }
+  return undefined;
 }
 
 /** The colour a name has on the skin; a see-through area as it looks on the ground. */

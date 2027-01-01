@@ -271,7 +271,7 @@ describe('UI tokens test', () => {
         const offered = nearestColour(at, mode, given, name) ?? '';
         expect(poorColours(at, mode, { ...given, [name]: offered }).filter((one) => one.name === name)).toEqual([]);
         // A state stays the colour it was, only lighter or darker.
-        expect(areaNames.includes(name) || distance(offered, given[name] ?? '') < 0.4).toBe(true);
+        expect(areaNames.includes(name) || distance(offered, given[name] ?? '') < 0.35).toBe(true);
       }
     }
   });
@@ -280,5 +280,9 @@ describe('UI tokens test', () => {
     expect(distance('#d01c1c', '#2f7d1c')).toBeLessThan(0.1);
     expect(distance('#ff6b63', '#54d2e6')).toBeGreaterThan(0.15);
     expect(distance('#123456', '#123456')).toBe(0);
+    // The offered colour of a dark red is a lighter red, not a pale one.
+    expect(nearestColour('dawn', 'dark', { 'state-alarm': '#802020' }, 'state-alarm')).toMatch(
+      /^#[c-f][0-9a-f][4-7][0-9a-f][4-7][0-9a-f]$/,
+    );
   });
 });
