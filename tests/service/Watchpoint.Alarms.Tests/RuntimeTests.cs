@@ -1029,6 +1029,7 @@ public sealed class SystemAlarmTests : AlarmRig
         using var b = new SystemNode(this, stream, ownsB, audit: auditB);
         await a.StartAsync();
         await b.StartAsync();
+        await Eventually.UntilAsync(() => stream.Followers == 2, ct: Ct);
 
         (await a.Raise(alarm).WaitAsync(TimeSpan.FromSeconds(10), Ct)).ShouldBeTrue();
         var script = new AlarmActor(alarm.Identity, null, ClientKind.Api) { Request = Guid.NewGuid(), Script = alarm.Script };
