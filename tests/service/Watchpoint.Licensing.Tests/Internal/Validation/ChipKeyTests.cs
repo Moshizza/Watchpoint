@@ -154,6 +154,23 @@ public class ChipKeyTests
     }
 
     [Fact]
+    public async Task LIC_U_229_When_the_chips_of_all_nodes_changed_none_of_them_is_the_licensed_one()
+    {
+        var (site, _) = await LicensedSite.CreateWithKeysAsync(_key, _other);
+        using var _ = site;
+        foreach (var node in site.Nodes)
+        {
+            node.Chip.Key = FakeChip.NewKey("new " + node.Id);
+            await node.MoveAsync(FakeFootprintCollector.MatchingFootprint);
+        }
+
+        foreach (var node in site.Nodes)
+        {
+            (await node.EvaluateAsync()).Issues.ShouldHaveSingleItem().Kind.ShouldBe(FootprintMismatch);
+        }
+    }
+
+    [Fact]
     public async Task LIC_U_230_The_chip_of_a_virtual_machine_or_a_container_is_not_asked()
     {
         foreach (var kind in Enum.GetValues<VirtualisationKind>().Except([VirtualisationKind.None]))

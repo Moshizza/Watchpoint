@@ -59,4 +59,18 @@ public class FootprintMatcherTests
         match.MatchedCount.ShouldBe(3); // cpu, os, disk; board absent on both does not count, nic differs
         match.MatchedComponents.ShouldNotContain(FootprintComponentKind.Board);
     }
+
+    [Theory]
+    [InlineData("a", "a", false, true)]
+    [InlineData("a", "b", true, false)]
+    [InlineData("a", null, true, false)]
+    [InlineData(null, null, true, true)]
+    [InlineData(null, "b", true, true)]
+    [InlineData(null, "b", false, false)]
+    public void LIC_U_238_An_entry_names_a_machine_by_its_key_or_when_it_has_none_by_its_parts(string? licensed, string? machine, bool sameParts, bool named)
+    {
+        var parts = sameParts ? Full() : Footprint.Create(new Dictionary<FootprintComponentKind, string?>());
+
+        new NodeFootprint("node-1", Full(), licensed).Names(parts, machine).ShouldBe(named);
+    }
 }
