@@ -194,6 +194,10 @@ public sealed class NotificationsHostIntegrationTests(NotificationsNodeFixture n
         await Sql("UPDATE wp_config.version_entries SET after = replace(after::text, 'monday', 'Monday')::jsonb, before = replace(before::text, 'monday', 'Monday')::jsonb WHERE object_id = @id", id);
         Days((await Send(HttpMethod.Get, $"config/versions/{version}/objects/notifications.roster/{id}")).Body).ShouldBe(["monday", "friday"]);
         (await Send(HttpMethod.Get, $"config/versions/{version}")).Body.ToJsonString().ShouldNotContain("Monday", Case.Sensitive);
+
+        // The other tests count what they made themselves.
+        await Send(HttpMethod.Delete, "rosters/" + id);
+        await Send(HttpMethod.Delete, "notification-contacts/" + contact);
     }
 
     [Fact]
