@@ -26,10 +26,14 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
     private static readonly TimeSpan _keepEvery = TimeSpan.FromDays(1);
 
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private bool _started;
     private TimeSpan _off;
+    private UnknownState? _unknown;
+    private DateTimeOffset? _looked;
     private int? _resets;
-    private SiteRecord? _kept;
+    private NodeRecord? _kept;
     private RecordKey? _keyKept;
+    private long _keyLooked;
     private StoredStatus? _status;
 
     /// <summary>Gets the time of the licence.</summary>
@@ -104,7 +108,7 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
             return _status = node.Status;
         }
 
-        return keys.ReadRecord() is null ? _status = OldRecords.ReadStatus(options.LastStatusFilePath) : null;
+        return _status = keys.ReadRecord() is { } kept ? (IsOwn(kept) ? kept.Status : null) : OldRecords.ReadStatus(options.LastStatusFilePath);
     }
 
     /// <summary>Keeps the evaluation that belongs to a record that was written.</summary>
@@ -113,8 +117,45 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            _status = status;
-            WriteFile(record, await keys.CurrentAsync(ct).ConfigureAwait(false));
+            (_status, _unknown) = (status, null);
+            var key = await keys.CurrentAsync(ct).ConfigureAwait(false);
+            WriteFile(record, key);
+            await KeepAsync(record, key, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>The licence could not be evaluated. The time goes on all the same, with what this node has without the database.</summary>
+    /// <returns>The record as it would be now, when the node has one; the time of the licence; and since when nothing is known.</returns>
+    public async Task<(SiteRecord? Record, DateTimeOffset Now, UnknownState Unknown)> FailedAsync(CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var (file, key) = (ReadFile(), keys.Local);
+            var opened = key is null ? null : Open(file, key, NodePurpose, LicensingJsonContext.Default.NodeRecord);
+            var node = opened is not null && IsOwn(opened) ? opened : null;
+            var kept = keys.ReadRecord();
+            var record = Own(node?.Site, kept?.Site);
+            Start(record, node, kept, record is null ? OldRecords.Read(options) : null);
+            var leap = Clock.TakeLeap();
+            _off += leap;
+            var now = record is null ? Cut(Clock.Now) : Later(Cut(Clock.Now), record.Time);
+            var passed = now - (_looked ?? now) - leap;
+            _unknown = _unknown is null ? new UnknownState(now, TimeSpan.Zero) : _unknown with { For = _unknown.For + (passed > TimeSpan.Zero ? passed : TimeSpan.Zero) };
+            _looked = now;
+
+            // A file that does not open stays as it is, for when it can be held against the others.
+            if (key is not null && (file is null || opened is not null))
+            {
+                WriteFile(record, key);
+            }
+
+            KeepRecord(record);
+            return (record?.Pass(options.NodeId, now, _off), now, _unknown);
         }
         finally
         {
@@ -185,19 +226,18 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
         }
 
         var kept = keys.ReadRecord();
-        var copies = new[] { site, node?.Site, kept }.OfType<SiteRecord>().ToList();
-        var own = copies.Where(c => c.Site == options.SiteId).ToList();
+        var foreign = new[] { site, node?.Site, kept?.Site }.Any(c => c is not null && c.Site != options.SiteId);
+        var record = Own(site, node?.Site, kept?.Site);
         var changed = siteFault == Fault.Changed || nodeFault == Fault.Changed;
         var system = Cut(time.GetUtcNow());
         string? started = null;
-        var record = own.Count > 0 ? own.Aggregate(SiteRecord.Merge) : null;
         var lost = false;
 
         // A node that has none of its own yet reads what an older version left with it.
-        var files = node is null && kept is null ? OldRecords.Read(options) : null;
+        var files = node?.Site is null && kept?.Site is null ? OldRecords.Read(options) : null;
         if (record is null)
         {
-            lost = !changed && (siteFault == Fault.UnknownKey || nodeFault == Fault.UnknownKey || copies.Count > 0 || await keys.WereUsedAsync(ct).ConfigureAwait(false));
+            lost = !changed && (siteFault == Fault.UnknownKey || nodeFault == Fault.UnknownKey || foreign || await keys.WereUsedAsync(ct).ConfigureAwait(false));
             var (taken, found, tampered) = await OldRecords.TakeOverAsync(db, files ?? OldRecords.Read(options), system, trusted, ct).ConfigureAwait(false);
             record = taken with { Site = options.SiteId };
             changed |= tampered;
@@ -217,8 +257,7 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
             }
         }
 
-        var memory = node is not null && node.Site.Resets == record.Resets ? node.Clock : files?.Clock is { } old && old.Resets == record.Resets ? old.Clock : null;
-        Clock.Start(record.Time, memory);
+        Start(record, node, kept, files);
         if (_resets is { } known && record.Resets > known)
         {
             // Another node put the time right.
@@ -241,6 +280,30 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
         }
 
         return (record, started);
+    }
+
+    private SiteRecord? Own(params SiteRecord?[] copies)
+    {
+        var own = copies.OfType<SiteRecord>().Where(c => c.Site == options.SiteId).ToList();
+        return own.Count == 0 ? null : own.Aggregate(SiteRecord.Merge);
+    }
+
+    // What the node kept of its own, once after its start.
+    private void Start(SiteRecord? record, NodeRecord? node, NodeRecord? kept, OldFiles? files)
+    {
+        if (_started)
+        {
+            return;
+        }
+
+        _started = true;
+        var resets = record?.Resets ?? 0;
+        var own = new[] { node, kept }.FirstOrDefault(n => n is not null && IsOwn(n) && (n.Site?.Resets ?? 0) == resets);
+        var old = files?.Clock?.Resets == resets ? files.Clock : null;
+        Clock.Start(record?.Time ?? own?.Clock.Licence ?? old?.MaxSeenUtc, own?.Clock ?? old?.Clock);
+        _off = own?.Off ?? TimeSpan.Zero;
+        _looked = own?.Clock.Licence;
+        _unknown = new[] { node, kept }.Where(n => n is not null && IsOwn(n)).Select(n => n!.Unknown).MaxBy(u => u?.For);
     }
 
     private static DateTimeOffset Later(DateTimeOffset a, DateTimeOffset b) => a > b ? a : b;
@@ -307,11 +370,11 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
     }
 
     // The row is what counts: a disk that is full or read-only is logged, and the next write tries again.
-    private void WriteFile(SiteRecord record, RecordKey key)
+    private void WriteFile(SiteRecord? record, RecordKey key)
     {
         try
         {
-            var text = JsonSerializer.Serialize(new NodeRecord(options.NodeId, record, Clock.Keep(), _status), LicensingJsonContext.Default.NodeRecord);
+            var text = JsonSerializer.Serialize(Node(record), LicensingJsonContext.Default.NodeRecord);
             AtomicFile.Write(options.RecordFilePath, JsonSerializer.Serialize(SignedText.Sign(key, NodePurpose, text), LicensingJsonContext.Default.SignedText));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -325,21 +388,41 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
     {
         try
         {
-            if (_keyKept != key && await keys.KeepAsync(ct).ConfigureAwait(false))
+            // A vault can be restored while the nodes run.
+            if ((_keyKept != key || time.GetElapsedTime(_keyLooked) >= _keepEvery) && await keys.KeepAsync(ct).ConfigureAwait(false))
             {
-                _keyKept = key;
+                (_keyKept, _keyLooked) = (key, time.GetTimestamp());
             }
 
-            if (_kept is not { } last || record.Time - last.Time >= _keepEvery || record.Resets != last.Resets || record.TrialStart != last.TrialStart
-                || record.LastIssued != last.LastIssued || record.Validated != last.Validated || !record.Findings.SequenceEqual(last.Findings))
-            {
-                _kept = keys.WriteRecord(record) ? record : _kept;
-            }
+            KeepRecord(record);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             LicensingLog.StateNotStored(logger, ex);
         }
+    }
+
+    private NodeRecord Node(SiteRecord? record) => new(options.NodeId, record, Clock.Keep(), _status, _off, _unknown);
+
+    private void KeepRecord(SiteRecord? record)
+    {
+        var now = Node(record);
+        if (_kept is { } last && now.Clock.Licence - last.Clock.Licence < _keepEvery && (now.Unknown is null) == (last.Unknown is null) && Same(record, last.Site))
+        {
+            return;
+        }
+
+        try
+        {
+            _kept = keys.WriteRecord(now) ? now : _kept;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            LicensingLog.StateNotStored(logger, ex);
+        }
+
+        static bool Same(SiteRecord? a, SiteRecord? b) => ReferenceEquals(a, b) || (a is not null && b is not null && a.Resets == b.Resets && a.TrialStart == b.TrialStart
+            && a.LastIssued == b.LastIssued && a.Validated == b.Validated && a.Current == b.Current && a.Findings.SequenceEqual(b.Findings));
     }
 
     private async Task TellAsync(string reason, CancellationToken ct)

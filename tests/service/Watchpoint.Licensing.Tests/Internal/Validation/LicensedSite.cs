@@ -53,6 +53,7 @@ internal sealed record Reason(LicenceIssueKind Kind, int Days, Func<SiteNode, Ta
         new(LicenceIssueKind.NodeNotLicensed, 14, n => n.MoveAsync(FakeFootprintCollector.NonMatchingFootprint), n => n.MoveAsync(FakeFootprintCollector.MatchingFootprint)) { OfNode = true, Cluster = true },
         new(LicenceIssueKind.Tampered, 7, n => n.Site.ReplaceInLicenceAsync("watchpoint-licence/1", ""), n => n.RenewAsync()),
         new(LicenceIssueKind.RecordsLost, 14, n => n.LoseRecordsAsync(), n => n.RenewAsync()),
+        new(LicenceIssueKind.LicenceOutdated, 14, n => n.Site.LoseLicencesAsync(), async n => (await n.ImportAsync(n.Site.Licence)).ShouldBeSuccess()),
         new(LicenceIssueKind.Unverifiable, 14, n => n.Site.ReplaceInLicenceAsync(LicenceDbFixtures.KeyId, "lic-other"), n => n.Site.ReplaceInLicenceAsync("lic-other", LicenceDbFixtures.KeyId)),
     ];
 
@@ -172,6 +173,22 @@ internal sealed class LicensedSite : IDisposable
         await db.SaveChangesAsync(Ct);
     }
 
+    /// <summary>The licences of the database are those of an earlier day.</summary>
+    /// <param name="kept">How many there were.</param>
+    public async Task LoseLicencesAsync(int kept = 0)
+    {
+        await using var db = Database.CreateDbContext();
+        var rows = (await db.Licences.AsTracking().ToListAsync(Ct)).OrderBy(l => l.Id).ToList();
+        db.Licences.RemoveRange(rows.Skip(kept));
+        await db.SaveChangesAsync(Ct);
+        foreach (var row in rows.Take(kept))
+        {
+            row.Current = row == rows[kept - 1];
+        }
+
+        await db.SaveChangesAsync(Ct);
+    }
+
     /// <summary>The first node checks in, and the portal accepts it.</summary>
     public async Task CheckInAsync()
     {
@@ -270,6 +287,19 @@ internal sealed class SiteNode : IDisposable
 
     public Task<LicenceStatus> EvaluateAsync() => Validator.ValidateAsync(Ct);
 
+    /// <summary>The node runs for some time without the database, and tries to evaluate every two hours.</summary>
+    public async Task<LicenceStatus> RunAwayAsync(TimeSpan time)
+    {
+        for (var left = time; left > TimeSpan.Zero; left -= TimeSpan.FromHours(2))
+        {
+            await Should.ThrowAsync<InvalidOperationException>(EvaluateAsync);
+            Site.Time.Advance(left < TimeSpan.FromHours(2) ? left : TimeSpan.FromHours(2));
+        }
+
+        await Should.ThrowAsync<InvalidOperationException>(EvaluateAsync);
+        return new LicenceGate(Validator, Clock).Status;
+    }
+
     /// <summary>The node has other hardware and says so to the others, as it does before each evaluation.</summary>
     public Task MoveAsync(Footprint hardware)
     {
@@ -319,11 +349,11 @@ internal sealed class SiteNode : IDisposable
     }
 
     /// <summary>The server is switched off for some time and starts again.</summary>
-    public void Off(TimeSpan time)
+    public void Off(TimeSpan time, IDbContextFactory<LicensingDbContext>? database = null)
     {
         Site.Time.Advance(time);
         Machine.Start();
-        Restart();
+        Restart(database);
     }
 
     public Task<Result<ImportedLicence>> ImportAsync(string licence) => _importer.ImportAsync(licence, UserId.New(), Ct);
@@ -354,6 +384,12 @@ internal sealed class SiteNode : IDisposable
     {
         public DateOnly GetReleaseDate() => new(2026, 1, 1);
     }
+}
+
+/// <summary>A database that does not answer.</summary>
+internal sealed class Away : IDbContextFactory<LicensingDbContext>
+{
+    public LicensingDbContext CreateDbContext() => throw new InvalidOperationException("The database is away.");
 }
 
 /// <summary>The clock of one node: the true time, or ahead of it.</summary>

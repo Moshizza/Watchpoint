@@ -68,7 +68,7 @@ internal sealed class LicenceGate(LicenceValidator validator, TimeProvider time)
     }
 
     /// <inheritdoc />
-    public bool ReportSchedulesPaused => !validator.LastRunFailed && validator.Cached?.State is LicenceState.Restricted or LicenceState.Unlicensed;
+    public bool ReportSchedulesPaused => validator.Cached?.State is LicenceState.Restricted or LicenceState.Unlicensed;
 
     private bool Closed => Status.State is LicenceState.Unlicensed or LicenceState.Restricted;
 

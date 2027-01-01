@@ -3,7 +3,6 @@ using Shouldly;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Internal.Notices;
-using Watchpoint.Licensing.Internal.Storage;
 using Watchpoint.Licensing.Internal.Validation;
 using Xunit;
 using static Watchpoint.Licensing.Contracts.LicenceIssueKind;
@@ -21,9 +20,9 @@ public sealed class ReasonsTests
     [Fact]
     public void LIC_U_062_Every_kind_with_a_time_of_grace_is_in_the_table_of_these_tests()
     {
-        // The others have none: they restrict at once (Missing) or never.
+        // The others have none: they restrict at once (Missing) or never. StateUnknown cannot be told by an evaluation: UnknownStateTests.
         Enum.GetValues<LicenceIssueKind>().Except(Reason.All.Select(r => r.Kind))
-            .ShouldBe([QuotaExceeded, SupportExpired, Missing, FeatureMissing, TrialEnding, ClockRollback, ClockAhead], ignoreOrder: true);
+            .ShouldBe([QuotaExceeded, SupportExpired, Missing, FeatureMissing, TrialEnding, ClockRollback, ClockAhead, StateUnknown], ignoreOrder: true);
     }
 
     [Theory]
@@ -99,11 +98,11 @@ public sealed class ReasonsTests
         node.Restart();
         (await node.EvaluateAsync()).State.ShouldBe(LicenceState.Restricted);
 
-        // Without the database the node says what it last knew, and refuses nothing.
+        // Without the database the node goes on with what it last knew.
         node.Restart(new Away());
         await Should.ThrowAsync<InvalidOperationException>(node.EvaluateAsync);
         new LicenceGate(node.Validator, node.Clock).Status.State.ShouldBe(LicenceState.Restricted);
-        node.Guard.Closed.ShouldBeFalse();
+        node.Guard.Closed.ShouldBeTrue();
     }
 
     [Theory]
@@ -504,10 +503,5 @@ public sealed class ReasonsTests
 
         status.State.ShouldBe(LicenceState.Restricted);
         status.Issues.Select(i => i.Kind).ShouldBe([Tampered, Unverifiable], ignoreOrder: true);
-    }
-
-    private sealed class Away : IDbContextFactory<LicensingDbContext>
-    {
-        public LicensingDbContext CreateDbContext() => throw new InvalidOperationException("The database is away.");
     }
 }

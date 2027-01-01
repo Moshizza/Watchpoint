@@ -91,11 +91,11 @@ internal sealed class RecordKeys(ISecretVault vault, IBootstrapSecretStore store
             || (held is not null && (await vault.ReplaceAsync(held.Id, _owner, key.Value, null, ct).ConfigureAwait(false)).IsSuccess));
     }
 
-    public SiteRecord? ReadRecord()
+    public NodeRecord? ReadRecord()
     {
         try
         {
-            return Read(LocalRecord) is { } bytes ? JsonSerializer.Deserialize(bytes, LicensingJsonContext.Default.SiteRecord) : null;
+            return Read(LocalRecord) is { } bytes ? JsonSerializer.Deserialize(bytes, LicensingJsonContext.Default.NodeRecord) : null;
         }
         catch (JsonException)
         {
@@ -103,8 +103,8 @@ internal sealed class RecordKeys(ISecretVault vault, IBootstrapSecretStore store
         }
     }
 
-    public bool WriteRecord(SiteRecord record) =>
-        store.Write(LocalRecord, JsonSerializer.SerializeToUtf8Bytes(record, LicensingJsonContext.Default.SiteRecord)).IsSuccess;
+    public bool WriteRecord(NodeRecord record) =>
+        store.Write(LocalRecord, JsonSerializer.SerializeToUtf8Bytes(record, LicensingJsonContext.Default.NodeRecord)).IsSuccess;
 
     private byte[]? Read(string name)
     {
