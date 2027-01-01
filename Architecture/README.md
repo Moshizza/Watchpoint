@@ -369,7 +369,8 @@ Measured on 2026-12-31: **16.5 minutes**, with the integration tests in nine par
   either, so the planning step of `e2e` compares the list with the files on disk and fails for it.
 - **Drafts** run the quick jobs only (about 9 of the 60 runner minutes of a full run). The unit job of a draft also checks the texts of the
   error codes (API-I-014). Marking the pull request ready for review starts the
-  full run, and so does every push after that. `ci-ok` stays red on a draft with code changes and says why: a commit that had only the
+  full run, and so does every push after that. When both come in the same second, the later run cancels the earlier one, whichever that is: so a
+  run that was started as a draft asks whether the pull request still is one, and is a full run when it is not. `ci-ok` stays red on a draft with code changes and says why: a commit that had only the
   quick jobs is never green. For the full run on a draft, start the workflow by hand on its branch:
   `gh api -X POST repos/Moshizza/Watchpoint/actions/workflows/ci.yml/dispatches -f ref=<branch>`. It tests the branch as it is, not merged
   with `main`.

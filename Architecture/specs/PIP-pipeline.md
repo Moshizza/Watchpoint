@@ -736,12 +736,12 @@ Notes (T1.10):
   call subscribers for each record **in order**; then complete the ingest callers' awaits.
 - **Subscribers** (`IPartitionSubscriber`), registered by modules with an `Order`. Each module has its own
   order (list in the comment below; a new subscriber takes a free value); subscribers with an equal order would
-  run in registration order, so specs never share one:
+  run in registration order, so specs never share one (PIP-U-166 looks at all modules of the product):
 
 ```csharp
 public interface IPartitionSubscriber
 {
-    int Order { get; }                                            // STA 100, EVT 150, CMD 200, ALM 300, AUT 400, SCR 450, NOT 500
+    int Order { get; }                                            // STA 100, EVT 150, CMD 200, ALM 300, EVT live 350, AUT 400, SCR 450, NOT 500
     string Name { get; }
     // Called on the partition worker thread; must not do I/O; must be fast (< 1 ms typical).
     void OnRecords(PartitionContext context, IReadOnlyList<LogRecord> records);

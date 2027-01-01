@@ -1314,13 +1314,11 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
     private Task ReconcilePackageAsync(ConnectionRuntime runtime)
     {
         var connection = runtime.Connection;
-        if (IsPackageActive(connection))
-        {
-            return runtime.SetPackageAvailableAsync(true, "packageEnabled");
-        }
 
-        var absence = _packages.WhyNotActive(connection.PackageId, connection.PackageVersion) ?? new PackageAbsence(PackageAbsence.Missing);
-        return runtime.SetPackageAvailableAsync(false, absence.Reason, absence.Code);
+        // One question: between two the version can arrive.
+        return _packages.WhyNotActive(connection.PackageId, connection.PackageVersion) is { } absence
+            ? runtime.SetPackageAvailableAsync(false, absence.Reason, absence.Code)
+            : runtime.SetPackageAvailableAsync(true, "packageEnabled");
     }
 
     /// <summary>The timer of the reads: one runs at a time.</summary>

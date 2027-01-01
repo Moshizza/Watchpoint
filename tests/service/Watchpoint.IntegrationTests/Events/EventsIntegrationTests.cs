@@ -324,7 +324,7 @@ public sealed class EventsIntegrationTests(PostgresContainerFixture postgres, Na
 
     private sealed class NeverUnavailable : IServerAvailability
     {
-        public bool IsServerUnavailable(DeviceId device) => false;
+        public bool? IsServerUnavailable(Guid entity) => false;
     }
 
     private sealed class NoStates : Watchpoint.State.Contracts.IPartitionStates

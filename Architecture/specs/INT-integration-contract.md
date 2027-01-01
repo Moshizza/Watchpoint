@@ -48,6 +48,7 @@ Watchpoint.Integration.Sdk/
 ├── Net/TcpRequestClient.cs, FramedStream.cs, SecureHttp.cs, ServerNameException.cs
 ├── Resilience/ResiliencePresets.cs
 ├── Scheduling/RequestGate.cs
+├── Settings/JsonFields.cs
 └── Logging/RedactionExtensions.cs
 ```
 
@@ -356,7 +357,10 @@ public interface ISecureHttp
     HttpClient CreateClient(HttpClientOptions options);   // TLS policy from settings: system trust, custom CA (PEM), or SHA-256 public-key pin (§10); never "ignore errors"
 }
 public sealed record HttpClientOptions(Uri BaseAddress, TimeSpan Timeout, string? PinnedPublicKeySha256 = null,
-    string? CustomCaPem = null, bool AllowHttp = false /* only if the settings explicitly allow plain HTTP */);
+    string? CustomCaPem = null, bool AllowHttp = false /* only if the settings explicitly allow plain HTTP */)
+{
+    public bool FollowRedirects { get; init; } = true;   // false for a server that must not choose where the node connects to (C-RTSP)
+}
 
 public interface IInboundEndpoints
 {
@@ -483,6 +487,7 @@ A repeated `Connected` costs one small message to the runtime: no change of stat
 | `BoundedPager<T>` | "Read pages until done" with safety | `MaxPages` (default 10,000), delay on empty page (1 s), stop when a page is shorter than page size or a cursor repeats; throws `PagingLoopDetectedException` on repeated cursor |
 | `EnumMap<TVendor>` | Map vendor codes to Watchpoint enum codes | Unknown vendor codes → mapped to a declared fallback (`unknown`) and counted (metric + debug log), never exceptions |
 | `ValueConverters` | Scaling, byte order, BCD, bit extraction (for Modbus/BACnet) | Pure functions, unit-tested |
+| `JsonFields` | Reads settings with their defaults and bounds (T6.07; it was in SNMP) | Every problem is a field error with its JSON pointer |
 | `TcpRequestClient` | Request/response over TCP with framing | Connect timeout (default 5 s), read timeout, max frame size, cancellation; one connection reused with keep-alive or per-request mode |
 | `FramedStream` | Length-prefixed / delimiter framing over `PipeReader` | Max frame size enforced (default 1 MB) |
 | `SecureHttp` | `ISecureHttp`: HTTPS with one of three kinds of trust | **System trust**, the default. **Own CA** (`CustomCaPem`, one or more roots): the certificate was issued under one of them, also through intermediates that the server sends, is valid now, is meant for a server and carries the name of the address (`ServerCertificate`, K §9.4). **Pin** (`PinnedPublicKeySha256`, hex or base64, 32 bytes): SHA-256 of the certificate's SubjectPublicKeyInfo, the pin `openssl` and `curl` show; it names the one key that is trusted, so the name and the dates are not looked at. A certificate without the name fails with `ServerNameException`, whose text says that a pin is the way for a server that cannot have one. Nothing switches the check off |

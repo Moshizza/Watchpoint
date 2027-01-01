@@ -11,7 +11,7 @@ namespace Watchpoint.Pipeline.Contracts;
 /// </summary>
 public interface IPartitionSubscriber
 {
-    /// <summary>Gets the position among the subscribers: STA = 100, CMD = 200, ALM = 300, AUT = 400…</summary>
+    /// <summary>Gets the position among the subscribers: each has its own (the list is in the spec).</summary>
     int Order { get; }
 
     /// <summary>Gets the name used in logs, metrics and checkpoints.</summary>
