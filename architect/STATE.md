@@ -69,7 +69,7 @@ Small things, for whoever works near them:
 ## 3. How work goes
 - Chats write nothing in their own chat (owner, 31 Dec); they report to the architect only.
 - Open issues found by #941: #943 (running), #944 (running), #946 (done). T6.04 must also name SYN-U-077 and 078.
-- main is d8458a6d (#947, 1 January 05:32 UTC). Next runs: #980 (approved 3e751aeb, merges main now), #971 (approved 61d4fc66), #981 (read at a427ef19, three points open). GitHub can answer "Merge already in progress" for some minutes: wait and try again with the same head. #977 import: pairs of devices, after #937.
+- main is d8458a6d (#947). Order of runs: #971 (approved 61d4fc66 + main 403eed19; its run was red only by PIP_U_105, a fault of the fake broker, repair b4d0fad0 of #984 goes in), #980 (approved 763f7123, repair of a key file read at the same moment on Windows; one more Windows test asked for), #981 (approved 89460dfa), #984 (approved b9d4dcfd). #983 plan approved: no personal member in an alarm text; the purge clears the state too. Merge messages in scratch m971 m980 m981 m984.
 - Small, for whoever works there next: `FinalName` gives the error number in the text only; set `HResult`, then a full disk at the last step is told as full (#943). Without a browser 21 tests of `Reports.Tests` are skipped, also as root. After the first migration that changes a column of a BI view, look for the views.
 - Once a day the architect looks at the last nightly run of `main`: after #953 it is red when a build tool has a known serious hole.
 - Versions nobody raises by himself: ZAP and its rules in `StackTests.cs`; the codes of nats-server in PIP §5.1 are from 2.15.2, look at them with every upgrade.
