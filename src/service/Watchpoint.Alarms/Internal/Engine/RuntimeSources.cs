@@ -144,16 +144,17 @@ internal sealed class DeviceStateObject(DeviceState? state, Device? device, IReg
 /// <param name="registry">The registry.</param>
 /// <param name="catalog">The type catalogue.</param>
 /// <param name="personal">What is personal.</param>
+/// <param name="visible">The devices that give values; <see langword="null"/>: all, as for a rule.</param>
 /// <param name="personalDataOf">The devices whose personal data is known; <see langword="null"/>: of all, as for a rule.</param>
-internal sealed class StateDeviceSource(IStateReader states, IRegistryReader registry, ITypeCatalog catalog, PersonalData personal, IVisibleScope? personalDataOf) : IAlarmDeviceSource
+internal sealed class StateDeviceSource(IStateReader states, IRegistryReader registry, ITypeCatalog catalog, PersonalData personal, IVisibleScope? visible, IVisibleScope? personalDataOf) : IAlarmDeviceSource
 {
     public StateDeviceSource(IStateReader states, IRegistryReader registry, ITypeCatalog catalog, PersonalData personal)
-        : this(states, registry, catalog, personal, null)
+        : this(states, registry, catalog, personal, null, null)
     {
     }
 
     /// <inheritdoc/>
-    public IAlarmDeviceSource SeenBy(IVisibleScope personalDataOf) => new StateDeviceSource(states, registry, catalog, personal, personalDataOf);
+    public IAlarmDeviceSource SeenBy(IVisibleScope visible, IVisibleScope personalDataOf) => new StateDeviceSource(states, registry, catalog, personal, visible, personalDataOf);
 
     public IExprObject? Find(DeviceId id, DateTimeOffset at)
     {
@@ -178,7 +179,7 @@ internal sealed class StateDeviceSource(IStateReader states, IRegistryReader reg
         foreach (var link in registry.GetLinks(device, kind, direction))
         {
             var other = link.From == device ? link.To : link.From;
-            if (states.Get(other.Value).TryGetValue(out var state, out _) && state.Properties.TryGetValue(path, out var property) && property.Value.Without(Hide(other), state.Type, path) is { IsNull: false } value)
+            if (IsIn(visible, other) && states.Get(other.Value).TryGetValue(out var state, out _) && state.Properties.TryGetValue(path, out var property) && property.Value.Without(Hide(other), state.Type, path) is { IsNull: false } value)
             {
                 values.Add(value);
             }
@@ -187,7 +188,9 @@ internal sealed class StateDeviceSource(IStateReader states, IRegistryReader reg
         return values;
     }
 
-    private PersonalData? Hide(DeviceId device) => personalDataOf is null || personalDataOf.IsEverything || personalDataOf.Devices?.Contains(device) == true ? null : personal;
+    private static bool IsIn(IVisibleScope? scope, DeviceId device) => scope is null || scope.IsEverything || scope.Devices?.Contains(device) == true;
+
+    private PersonalData? Hide(DeviceId device) => IsIn(personalDataOf, device) ? null : personal;
 }
 
 /// <summary>Values of properties without their personal data.</summary>

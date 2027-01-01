@@ -213,7 +213,7 @@ goes over all properties of all standard types.
 
 | Way | What it does |
 |---|---|
-| State over REST (`/devices/…/state`), live topic `devices` | Masked for each reader and device. A device whose type has nothing personal costs one lookup per value |
+| State over REST (`/devices/…/state`), live topic `devices` | Masked for each reader and device. A condition on a property (`where=`) finds only devices where the reader may see its value. A device whose type has nothing personal costs one lookup per value |
 | Live topics `aggregates`, `synoptics`, `health` | Numbers and states only; a plan gets its values through `devices` |
 | State on the other node, `WP_LOG`, snapshots (STA §8) | Whole: nodes only, no reader. **Until #986** a value stays there until the next one replaces it, also past the limit for personal data |
 | Events: list, one event, live, export, search, filter by person, numbers | Masked for each event by the right for its device; a person is found and counted only there (EVT §7.1) |
@@ -222,7 +222,7 @@ goes over all properties of all standard types.
 | Views for BI | Left out: nobody's right can be asked (RPT §7.1) |
 | Commands: answer, live topics, journal | The observed value of a verification is recorded without (CMD §9) |
 | Alarms: title, timeline, and with them e-mail, SMS, push, webhook, export and report | A personal field never gets into a text, whoever reads it (ALM §7.1). Conditions of a rule compare with the whole value |
-| Trial of a condition (`/alarm-rules/test-condition`) | Not known but on devices whose personal data the caller may see |
+| Trial of a condition (`/alarm-rules/test-condition`) | Only devices the caller may see; personal data not known but on devices they may see it of |
 | Automations: start, conditions, texts, dry run | Not known without the right of the identity, in a dry run also of the tester (AUT §5.1) |
 | Scripts (`device.state()`, `prop()`, SCR) | The same, with the right of the identity of the script, through `PersonalData.Remove`; comes with the script API |
 | Messages about system events | Without the personal fields of the kind, and without any field of a kind nobody declared (NOT §4): recipients can be contacts without rights |

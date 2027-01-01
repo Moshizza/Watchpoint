@@ -195,6 +195,8 @@ public sealed class DeviceFieldTests
 
         public DeviceState? State { set => _state = value is null ? null : value with { EntityId = Ids.D1.Value }; }
 
+        public IReadOnlyList<DeviceLink> Links { get; set; } = [];
+
         public long Revision => 1;
 
         public Site Site => throw new NotSupportedException();
@@ -220,7 +222,7 @@ public sealed class DeviceFieldTests
         public DeviceEnrichment GetEnrichment(DeviceId id) => new(id, Device.DisplayName?.Default ?? Device.VendorName, Device.ServerId, Device.LocationId, "", [],
             [.. Device.Tags.Select(t => t == Ids.Vip ? "vip" : "public")], Device.Type, [], Device.Enabled, Device.Maintenance);
 
-        public IReadOnlyList<DeviceLink> GetLinks(DeviceId device, LinkKind? kind = null, LinkDirection direction = LinkDirection.Both) => [];
+        public IReadOnlyList<DeviceLink> GetLinks(DeviceId device, LinkKind? kind = null, LinkDirection direction = LinkDirection.Both) => [.. Links.Where(l => l.From == device || l.To == device)];
 
         public Result<DeviceLink> GetLink(LinkId id) => RegistryErrors.LinkNotFound(id.Value.ToString());
 

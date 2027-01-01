@@ -15,6 +15,7 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Model.Documents;
+using Watchpoint.Registry.Contracts;
 
 namespace Watchpoint.Alarms.Contracts;
 
@@ -140,7 +141,8 @@ public static class AlarmEndpoints
         rules.MapPost("/test-condition", async (TestConditionBody? body, RuleTools t, HttpContext h) =>
             body is not { Expression: { } expression, DeviceId: { } device }
                 ? HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt(body?.Expression is null ? "/expression" : "/deviceId")]))
-                : HttpResults.From(t.Test(expression, DeviceId.From(device), await h.CurrentUser().GetVisibleScopeAsync(PermissionCode.FromTrusted(PersonalData.Permission), h.RequestAborted).ConfigureAwait(false)), r => Results.Json(r, ApiJson.Options)))
+                : HttpResults.From(t.Test(expression, DeviceId.From(device), await h.CurrentUser().GetVisibleScopeAsync(PermissionCode.FromTrusted(RegistryEndpoints.ViewPermission), h.RequestAborted).ConfigureAwait(false),
+                    await h.CurrentUser().GetVisibleScopeAsync(PermissionCode.FromTrusted(PersonalData.Permission), h.RequestAborted).ConfigureAwait(false)), r => Results.Json(r, ApiJson.Options)))
             .RequirePermission(AlarmPermissions.ConfigEdit).ConfigurationEndpoint().Produces<ConditionTest>().WithName("AlarmRules_TestCondition").WithSummary("Evaluate an expression with the current values of a device");
 
         var overrides = endpoints.MapGroup("/api/v1/alarm-rule-overrides").WithTags("Alarm rules");

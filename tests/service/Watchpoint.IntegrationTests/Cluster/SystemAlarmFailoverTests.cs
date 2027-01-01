@@ -410,7 +410,7 @@ public sealed class SystemAlarmFailoverTests
 
         public IEnumerable<DeviceFacts> All() => [];
 
-        IAlarmDeviceSource IAlarmDeviceSource.SeenBy(Watchpoint.Api.Contracts.IVisibleScope personalDataOf) => this;
+        IAlarmDeviceSource IAlarmDeviceSource.SeenBy(Watchpoint.Api.Contracts.IVisibleScope visible, Watchpoint.Api.Contracts.IVisibleScope personalDataOf) => this;
 
         IExprObject? IAlarmDeviceSource.Find(DeviceId id, DateTimeOffset at) => null;
 

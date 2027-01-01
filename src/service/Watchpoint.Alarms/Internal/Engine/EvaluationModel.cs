@@ -92,7 +92,8 @@ internal interface IAlarmDeviceSource
     bool IsServerUnavailable(DeviceId device) => false;
 
     /// <summary>The same devices for somebody who is shown the result: personal data is not known but on the devices they may see it of (MOD §4.6).</summary>
+    /// <param name="visible">The devices they may see; others give no value.</param>
     /// <param name="personalDataOf">The devices whose personal data they may see.</param>
     /// <returns>The source to read from.</returns>
-    IAlarmDeviceSource SeenBy(Api.Contracts.IVisibleScope personalDataOf);
+    IAlarmDeviceSource SeenBy(Api.Contracts.IVisibleScope visible, Api.Contracts.IVisibleScope personalDataOf);
 }
