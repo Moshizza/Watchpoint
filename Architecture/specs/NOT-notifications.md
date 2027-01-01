@@ -294,7 +294,7 @@ A stored secret goes only to the address it was entered for: a change of host, p
 Settings: host, port, security (`startTls` default, `sslOnConnect`, `none` only with
 explicit flag), authentication (`none`, `password`, `oauth2` with provider `microsoft365` |
 `google` | `generic` — client credentials or refresh token stored in SEC), from address and
-display name, reply-to, max message size, TLS validation (system/custom CA/pin).
+display name, reply-to, max message size, TLS validation (system/custom CA/pin, K §9.4).
 MIME: multipart/alternative (text + HTML) with inline logo; attachments from FIL (≤ 20 MB total; who asks for the message checks that
 its recipient may have them);
 `Message-ID` with site domain; headers `Auto-Submitted: auto-generated`, `X-Watchpoint-Alarm`.

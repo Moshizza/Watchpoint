@@ -210,6 +210,7 @@ public abstract class ConnectorBase : IConnector
         var actual = exception is AggregateException agg && agg.InnerExceptions.Count == 1
             ? agg.InnerExceptions[0]
             : exception;
+        actual = actual is HttpRequestException { InnerException: AuthenticationException tls } ? tls : actual;
 
         return actual switch
         {

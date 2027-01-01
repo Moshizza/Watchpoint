@@ -2,12 +2,13 @@ using System.Net.Security;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Watchpoint.Integration.Abstractions.Context;
+using Watchpoint.Kernel.Security;
 
 namespace Watchpoint.Integration.Sdk.Net;
 
 /// <summary>
 /// Implements <see cref="ISecureHttp"/> creating <see cref="HttpClient"/> instances with strict TLS policies (INT §7.3, §10).
-/// Supports public key pin validation, custom CA validation, and refuses plain HTTP unless explicitly allowed.
+/// System trust, an own CA (<see cref="ServerCertificate.IsIssuedUnder"/>) or a pinned public key; plain HTTP only when it is allowed.
 /// Never ignores certificate errors.
 /// </summary>
 public sealed class SecureHttp : ISecureHttp
@@ -50,59 +51,36 @@ public sealed class SecureHttp : ISecureHttp
         return client;
     }
 
-    private static void ConfigureTls(SslClientAuthenticationOptions sslOptions, HttpClientOptions options)
+    private static void ConfigureTls(SslClientAuthenticationOptions tls, HttpClientOptions options)
     {
-        byte[]? expectedPinBytes = null;
+        var host = options.BaseAddress.IdnHost;
         if (!string.IsNullOrWhiteSpace(options.PinnedPublicKeySha256))
         {
-            expectedPinBytes = ParsePin(options.PinnedPublicKeySha256);
+            // The pin names the one key that is trusted: the name of the certificate and its dates say nothing more.
+            var pin = ParsePin(options.PinnedPublicKeySha256);
+            tls.RemoteCertificateValidationCallback = (_, certificate, _, _) =>
+                certificate is not null && CryptographicOperations.FixedTimeEquals(ServerCertificate.PublicKeySha256(certificate), pin);
         }
-
-        X509Certificate2? customCa = null;
-        if (!string.IsNullOrWhiteSpace(options.CustomCaPem))
+        else if (!string.IsNullOrWhiteSpace(options.CustomCaPem))
         {
-            customCa = X509Certificate2.CreateFromPem(options.CustomCaPem);
-        }
-
-        // If neither pin nor custom CA is provided, standard system trust applies (no custom callback needed).
-        if (expectedPinBytes is null && customCa is null)
-        {
-            return;
-        }
-
-        sslOptions.RemoteCertificateValidationCallback = (sender, certificate, chain, sslPolicyErrors) =>
-        {
-            if (certificate is null)
+            var roots = new X509Certificate2Collection();
+            roots.ImportFromPem(options.CustomCaPem);
+            if (roots.Count == 0)
             {
-                return false;
+                throw new ArgumentException("The PEM of the certificate authority holds no certificate.", nameof(options));
             }
 
-            // 1. If public-key pin is specified, validate it
-            if (expectedPinBytes is not null)
-            {
-                var cert2 = certificate as X509Certificate2 ?? new X509Certificate2(certificate);
-                var publicKey = cert2.GetPublicKey();
-                var hash = SHA256.HashData(publicKey);
-
-                return CryptographicOperations.FixedTimeEquals(hash, expectedPinBytes);
-            }
-
-            // 2. If custom CA is specified, build custom chain
-            if (customCa is not null)
-            {
-                var cert2 = certificate as X509Certificate2 ?? new X509Certificate2(certificate);
-                using var customChain = new X509Chain();
-                customChain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
-                customChain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
-                customChain.ChainPolicy.CustomTrustStore.Add(customCa);
-
-                var valid = customChain.Build(cert2);
-                return valid;
-            }
-
-            return sslPolicyErrors == SslPolicyErrors.None;
-        };
+            tls.RemoteCertificateValidationCallback = (_, certificate, sent, errors) =>
+                NameFits(errors, host) && ServerCertificate.IsIssuedUnder(certificate, sent, errors, roots);
+        }
+        else
+        {
+            tls.RemoteCertificateValidationCallback = (_, _, _, errors) => NameFits(errors, host) && errors == SslPolicyErrors.None;
+        }
     }
+
+    private static bool NameFits(SslPolicyErrors errors, string host) =>
+        (errors & SslPolicyErrors.RemoteCertificateNameMismatch) == 0 ? true : throw new ServerNameException(host);
 
     private static byte[] ParsePin(string pin)
     {
@@ -112,26 +90,20 @@ public sealed class SecureHttp : ISecureHttp
             cleaned = cleaned["sha256/".Length..];
         }
 
-        // Try hex or base64
+        // 32 bytes: 64 characters in hex, 44 in base64.
         try
         {
-            if (cleaned.Length == 64 && !cleaned.Contains('='))
+            var bytes = cleaned.Length == 64 ? Convert.FromHexString(cleaned) : Convert.FromBase64String(cleaned);
+            if (bytes.Length == SHA256.HashSizeInBytes)
             {
-                return Convert.FromHexString(cleaned);
+                return bytes;
             }
         }
         catch (FormatException)
         {
-            // fallback to base64
+            // Said below.
         }
 
-        try
-        {
-            return Convert.FromBase64String(cleaned);
-        }
-        catch (FormatException ex)
-        {
-            throw new ArgumentException($"Invalid SHA-256 public key pin format: '{pin}'. Must be hex or base64.", nameof(pin), ex);
-        }
+        throw new ArgumentException($"Invalid SHA-256 public key pin: '{pin}'. It must be 32 bytes in hex or base64.", nameof(pin));
     }
 }

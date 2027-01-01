@@ -6,6 +6,7 @@ using Shouldly;
 using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Abstractions.Features;
 using Watchpoint.Integration.Abstractions.Model;
+using Watchpoint.Integration.Sdk.Net;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Testing.Async;
@@ -451,6 +452,12 @@ public sealed class ConnectorBaseTests
 
         var (cat5, _) = connector.MapFailure(new InvalidOperationException("Something bad"));
         cat5.ShouldBe(FailureCategory.InternalError);
+
+        // An HTTP request hides the reason in its inner exception (INT-U-058).
+        var refused = new ServerNameException("vendor.example");
+        var (cat6, said) = connector.MapFailure(new HttpRequestException("The SSL connection could not be established", refused));
+        cat6.ShouldBe(FailureCategory.TlsError);
+        said.Args["reason"].ShouldBe(refused.Message);
     }
 
     private static async Task<(TestConnector Connector, FakeConnectorContext Context, Microsoft.Extensions.Time.Testing.FakeTimeProvider Clock)> ConnectedAsync()

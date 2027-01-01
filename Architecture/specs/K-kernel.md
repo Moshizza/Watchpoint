@@ -68,6 +68,8 @@ Watchpoint.Kernel/
 ├── Values/
 │   ├── WpValue.cs, WpValueKind.cs, GeoPoint.cs, Quality.cs, Connectivity.cs
 │   └── WpValueJsonConverter.cs (+ internal WpValueReader, CanonicalJson)
+├── Security/
+│   └── ServerCertificate.cs    the check of a server certificate under an own CA; the usual pin (§9.4)
 ├── PublicAPI.Shipped.txt, PublicAPI.Unshipped.txt   public API snapshot (PublicApiAnalyzers)
 └── KernelLog.cs                event ids 1000–1099 (LoggerMessage source-generated)
 
@@ -508,6 +510,16 @@ on failure.
 
 `Guard.NotNull`, `NotEmpty`, `InRange` — throw `ArgumentException` family; only for
 programming errors (parameters from code, not from users).
+
+### 9.4 `ServerCertificate` (namespace `Watchpoint.Kernel.Security`, #953)
+
+The one check of a server's certificate where the trust of the system is not used; the connectors' HTTP (INT §10), the
+notification channels (NOT) and the directory (IDN §8) share it.
+
+- `IsIssuedUnder(certificate, sent, errors, roots)`: the certificate carries the name of the address, is valid now, is meant for
+  a server (a certificate that names no usage is) and was issued under one of `roots`, also through intermediates that the
+  server sent. Revocation is not asked: an own CA mostly has no list that can be reached.
+- `PublicKeySha256(certificate)`: SHA-256 of the SubjectPublicKeyInfo, the pin `openssl` and `curl` show.
 
 ## 10. Values (`WpValue`)
 
