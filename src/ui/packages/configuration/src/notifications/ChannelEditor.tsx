@@ -2,15 +2,13 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
 import { useErrorText, useOperation, useTabs } from '@watchpoint/operation';
-import { ConfirmDialog } from '@watchpoint/ui';
-import { useEffect, useId, useRef, useState } from 'react';
+import { Button, ConfirmDialog, Field, Message, Radio, TextInput } from '@watchpoint/ui';
+import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { FieldDiff } from '../drafts/DiffView.tsx';
 import { useLeaveGuard } from '../forms/useLeaveGuard.tsx';
 import { FieldProblems } from '../forms/ObjectEditor.tsx';
-import { fieldClass } from '../registry/fields.tsx';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass, primaryButtonClass } from '../shared/Dialog.tsx';
 import { withValueAt } from '../shared/problems.ts';
 import { configPermissions } from '../shared/routes.ts';
 import { usePermission } from '../shared/usePermission.ts';
@@ -59,7 +57,6 @@ const wholeParts = new Set(['', '/kind', '/email', '/email/oAuth', '/sms', '/sms
 function TestForm(props: { channel: ChannelRecord; dirty: boolean }) {
   const t = useT('app');
   const { api } = useOperation();
-  const id = useId();
   const { kind, instanceId } = props.channel.document;
   const [address, setAddress] = useState('');
   const [busy, setBusy] = useState(false);
@@ -79,39 +76,38 @@ function TestForm(props: { channel: ChannelRecord; dirty: boolean }) {
   };
   return (
     <section aria-label={t('config.notifications.test')} className="flex flex-col gap-2 text-sm">
-      <h2 className="font-medium">{t('config.notifications.test')}</h2>
+      <h2 className="text-base font-semibold">{t('config.notifications.test')}</h2>
       <div className="flex flex-wrap items-end gap-2">
         {kind === 'webhook' ? null : (
-          <div className="flex flex-col gap-1">
-            <label htmlFor={id}>{t(`config.notifications.testTo.${kind}`)}</label>
-            <input
-              id={id}
+          <Field label={t(`config.notifications.testTo.${kind}`)}>
+            <TextInput
               dir="ltr"
               type={kind === 'email' ? 'email' : 'tel'}
-              className={fieldClass}
+              size="sm"
               value={address}
               onChange={(event) => {
                 setAddress(event.target.value);
               }}
             />
-          </div>
+          </Field>
         )}
-        <button
-          type="button"
-          className={buttonClass}
+        <Button
+          size="sm"
           disabled={busy || props.dirty || (kind !== 'webhook' && address.trim() === '')}
           onClick={() => void send()}
         >
           {t('config.notifications.sendTest')}
-        </button>
+        </Button>
       </div>
       {props.dirty ? <p className="text-wp-text-muted">{t('config.notifications.testSaveFirst')}</p> : null}
       {outcome === undefined ? null : (
-        <p role="status" data-testid="test-outcome" data-success={outcome.success}>
-          {outcome.success
-            ? t('config.notifications.testSent')
-            : t('config.notifications.testFailed', { detail: outcome.detail ?? '' })}
-        </p>
+        <div data-testid="test-outcome" data-success={outcome.success}>
+          <Message tone={outcome.success ? 'success' : 'error'}>
+            {outcome.success
+              ? t('config.notifications.testSent')
+              : t('config.notifications.testFailed', { detail: outcome.detail ?? '' })}
+          </Message>
+        </div>
       )}
       {error === undefined ? null : <PageError error={error} />}
     </section>
@@ -235,12 +231,11 @@ function Editor(props: { channel: ChannelRecord | undefined; canEdit: boolean })
     <div className="flex flex-col gap-4" data-testid="channel-editor">
       {props.canEdit ? (
         <div role="toolbar" aria-label={t('config.editor.toolbar')} className="flex items-center gap-2">
-          <button type="button" className={primaryButtonClass} disabled={!dirty || saving} onClick={() => void save()}>
+          <Button variant="primary" disabled={!dirty || saving} onClick={() => void save()}>
             {t('form.save')}
-          </button>
-          <button
-            type="button"
-            className={buttonClass}
+          </Button>
+          <Button
+            size="sm"
             disabled={!dirty || saving}
             onClick={() => {
               setDocument(stored?.document ?? newChannel(document.kind));
@@ -249,20 +244,19 @@ function Editor(props: { channel: ChannelRecord | undefined; canEdit: boolean })
             }}
           >
             {t('config.editor.revert')}
-          </button>
+          </Button>
           {stored === undefined ? null : (
-            <button
-              type="button"
-              className={buttonClass}
+            <Button
+              size="sm"
               disabled={saving}
               onClick={() => {
                 setDeleting(true);
               }}
             >
               {t('config.editor.delete')}
-            </button>
+            </Button>
           )}
-          {dirty ? <span className="text-xs text-wp-text-muted">{t('config.editor.unsavedMark')}</span> : null}
+          {dirty ? <span className="text-sm text-wp-text-muted">{t('config.editor.unsavedMark')}</span> : null}
         </div>
       ) : null}
       {saved && !dirty ? (
@@ -271,54 +265,51 @@ function Editor(props: { channel: ChannelRecord | undefined; canEdit: boolean })
         </p>
       ) : null}
       {error === undefined ? null : messages.length > 0 ? (
-        <div role="alert" className="text-sm text-wp-state-alarm-fg">
-          <p>{t('config.notifications.checkFields')}</p>
+        <Message tone="error" title={t('config.notifications.checkFields')}>
           <FieldProblems messages={messages.filter((m) => wholeParts.has(m.at)).map((m) => m.message)} />
-        </div>
+        </Message>
       ) : (
         <PageError error={error} />
       )}
       {error !== undefined && theirs !== undefined && stored !== undefined ? (
         <div role="group" aria-label={t('config.editor.conflict')} className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            className={buttonClass}
+          <Button
+            size="sm"
             onClick={() => {
               reload(true);
             }}
           >
             {t('config.editor.merge')}
-          </button>
-          <button
-            type="button"
-            className={buttonClass}
+          </Button>
+          <Button
+            size="sm"
             onClick={() => {
               reload(false);
             }}
           >
             {t('config.notifications.dropMine')}
-          </button>
+          </Button>
           <FieldDiff changes={shownChanges(channelChanges(stored.document, theirs.document))} />
         </div>
       ) : null}
       <fieldset ref={fields} disabled={!props.canEdit || saving} className="flex flex-col gap-4">
         {stored === undefined ? (
           <fieldset className="flex gap-4 text-sm">
-            <legend className="font-medium">{t('config.notifications.kind')}</legend>
+            <legend className="mb-1 font-semibold">{t('config.notifications.kind')}</legend>
             {channelKinds.map((kind: ChannelKind) => (
-              <label key={kind} className="flex items-center gap-1">
-                <input
-                  type="radio"
-                  name="channel-kind"
-                  checked={document.kind === kind}
-                  onChange={() => {
-                    setSecrets({});
-                    setError(undefined);
-                    setDocument({ ...newChannel(kind), instanceId: document.instanceId });
-                  }}
-                />
+              <Radio
+                key={kind}
+
+                name="channel-kind"
+                checked={document.kind === kind}
+                onChange={() => {
+                  setSecrets({});
+                  setError(undefined);
+                  setDocument({ ...newChannel(kind), instanceId: document.instanceId });
+                }}
+              >
                 {t(`config.notifications.kinds.${kind}`)}
-              </label>
+              </Radio>
             ))}
           </fieldset>
         ) : null}
@@ -371,7 +362,7 @@ export function ChannelEditorPage() {
       error={channels.error ?? undefined}
     >
       {channels.data === undefined ? null : channel === undefined && !isNew ? (
-        <p role="alert">{t('config.notifications.gone')}</p>
+        <Message tone="error">{t('config.notifications.gone')}</Message>
       ) : (
         <Editor key={id} channel={channel} canEdit={canEdit} />
       )}

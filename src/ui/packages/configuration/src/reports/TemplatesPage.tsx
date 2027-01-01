@@ -1,10 +1,11 @@
 import { useT } from '@watchpoint/i18n';
 import { TabLink, useTabs } from '@watchpoint/operation';
+import { Button, Table } from '@watchpoint/ui';
+import { Plus } from 'lucide-react';
 import { DraftLabel } from '../drafts/DraftMark.tsx';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { useNameText } from '../registry/queries.ts';
 import { ConfigPage } from '../shared/ConfigPage.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { usePermission } from '../shared/usePermission.ts';
 import { useTemplateSummaries } from './queries.ts';
 import { templateObjectType } from './reportTypes.ts';
@@ -29,41 +30,35 @@ export function TemplatesPage() {
       error={templates.error}
       toolbar={
         canEdit ? (
-          <button
-            type="button"
-            className={buttonClass}
+          <Button
+            variant="primary"
+            icon={<Plus aria-hidden="true" />}
             disabled={draft === undefined}
             onClick={() => {
               create();
             }}
           >
             {t('config.reports.new')}
-          </button>
+          </Button>
         ) : null
       }
     >
       {canEdit && draft === undefined ? (
         <p className="text-sm text-wp-text-muted">{t('config.editor.needsDraft')}</p>
       ) : null}
-      <table className="text-start text-sm" data-testid="report-templates">
+      <Table className="text-start" data-testid="report-templates">
         <thead>
           <tr>
-            <th scope="col" className="p-1 text-start">
-              {t('config.alarms.general.name')}
-            </th>
-            <th scope="col" className="p-1 text-start">
-              {t('config.reports.key')}
-            </th>
-            <th scope="col" className="p-1 text-start">
-              {t('config.reports.origin')}
-            </th>
+            <th scope="col">{t('config.alarms.general.name')}</th>
+            <th scope="col">{t('config.reports.key')}</th>
+            <th scope="col">{t('config.reports.origin')}</th>
             <th scope="col" />
           </tr>
         </thead>
         <tbody>
           {(templates.data ?? []).map((template) => (
-            <tr key={template.key} className="border-t border-wp-border" data-testid={`template-${template.key}`}>
-              <td className="p-1">
+            <tr key={template.key} data-testid={`template-${template.key}`}>
+              <td>
                 {template.id === null || template.id === undefined ? (
                   text(template.name)
                 ) : (
@@ -74,15 +69,14 @@ export function TemplatesPage() {
                   </TabLink>
                 )}
               </td>
-              <td className="p-1 font-mono" dir="ltr">
+              <td className="font-mono" dir="ltr">
                 {template.key}
               </td>
-              <td className="p-1">{t(template.standard ? 'config.reports.standard' : 'config.reports.own')}</td>
-              <td className="p-1">
+              <td>{t(template.standard ? 'config.reports.standard' : 'config.reports.own')}</td>
+              <td>
                 {canEdit ? (
-                  <button
-                    type="button"
-                    className={buttonClass}
+                  <Button
+                    size="sm"
                     disabled={draft === undefined}
                     aria-label={t('config.reports.copyOf', { name: text(template.name) })}
                     onClick={() => {
@@ -90,13 +84,13 @@ export function TemplatesPage() {
                     }}
                   >
                     {t('config.reports.copy')}
-                  </button>
+                  </Button>
                 ) : null}
               </td>
             </tr>
           ))}
         </tbody>
-      </table>
+      </Table>
     </ConfigPage>
   );
 }

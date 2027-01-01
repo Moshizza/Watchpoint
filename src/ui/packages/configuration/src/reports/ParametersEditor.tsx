@@ -34,7 +34,7 @@ export function ParametersEditor(props: {
   const { parts, parameters } = props;
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-xs text-wp-text-muted">{t('config.reports.parametersHelp')}</p>
+      <p className="text-sm text-wp-text-muted">{t('config.reports.parametersHelp')}</p>
       <Sortable
         testId="report-parameters-list"
         items={parameters}

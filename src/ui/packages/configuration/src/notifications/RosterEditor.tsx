@@ -1,16 +1,18 @@
 import { useT } from '@watchpoint/i18n';
 import { TabLink, useTabs } from '@watchpoint/operation';
+import { Button, Checkbox, IconButton, TextInput } from '@watchpoint/ui';
+import { Plus, Trash2 } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { useParams } from 'react-router';
 import { EditorSection } from '../alarms/alarmFields.tsx';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
 import { FieldProblems, ObjectEditor, type EditorParts } from '../forms/ObjectEditor.tsx';
-import { fieldClass } from '../registry/fields.tsx';
+import { ProblemField } from '../registry/fields.tsx';
 import { buttonClass } from '../shared/Dialog.tsx';
 import { fieldIdOf } from '../shared/problems.ts';
 import { configPermissions } from '../shared/routes.ts';
 import { usePermission } from '../shared/usePermission.ts';
-import { Field, ZoneSelect } from './Field.tsx';
+import { ZoneSelect } from './ZoneSelect.tsx';
 import { HeldInput, wholeNumber } from './HeldInput.tsx';
 import { RecipientsField, type Recipient } from './recipients.tsx';
 import {
@@ -39,53 +41,53 @@ function Shifts(props: {
     <div className="flex flex-col gap-2 text-sm">
       {shifts.map((shift, index) => (
         <fieldset key={index} className="flex flex-wrap items-center gap-2" data-testid="shift">
-          <legend className="font-medium">{t('config.notifications.rosters.shift')}</legend>
+          <legend className="mb-1 font-semibold">{t('config.notifications.rosters.shift')}</legend>
           {weekdays.map((day) => (
-            <label key={day} className="flex items-center gap-1">
-              <input
-                type="checkbox"
-                checked={shift.days?.includes(day) ?? false}
-                onChange={(event) => {
-                  set(index, {
-                    days: weekdays.filter((d) => (d === day ? event.target.checked : shift.days?.includes(d))),
-                  });
-                }}
-              />
+            <Checkbox
+              key={day}
+
+              checked={shift.days?.includes(day) ?? false}
+              onChange={(event) => {
+                set(index, {
+                  days: weekdays.filter((d) => (d === day ? event.target.checked : shift.days?.includes(d))),
+                });
+              }}
+            >
               {t(`config.notifications.rosters.days.${day}`)}
-            </label>
+            </Checkbox>
           ))}
           {(['start', 'end'] as const).map((side) => (
-            <label key={side} className="flex items-center gap-1">
-              {t(`config.notifications.rosters.${side}`)}
+            <ProblemField key={side} label={t(`config.notifications.rosters.${side}`)} className="max-w-xs">
               <HeldInput
                 type="time"
-                className={fieldClass}
                 value={shift[side].slice(0, 5)}
                 parse={(text) => (/^\d{2}:\d{2}$/.test(text) ? `${text}:00` : undefined)}
                 onValue={(time) => {
                   set(index, { [side]: time });
                 }}
               />
-            </label>
+            </ProblemField>
           ))}
           {shift.end <= shift.start ? (
-            <span className="text-xs text-wp-text-muted">{t('config.notifications.rosters.nextDay')}</span>
+            <span className="text-sm text-wp-text-muted">{t('config.notifications.rosters.nextDay')}</span>
           ) : null}
-          <button
-            type="button"
-            className={buttonClass}
+          <IconButton
+            variant="quiet"
+            label={t('config.notifications.rosters.removeShift')}
+            size="sm"
             onClick={() => {
               props.onChange(shifts.filter((_, i) => i !== index));
             }}
           >
-            {t('config.notifications.rosters.removeShift')}
-          </button>
+            <Trash2 aria-hidden="true" />
+          </IconButton>
           <FieldProblems messages={props.messagesAt(`/ranges/${String(index)}/days`)} />
         </fieldset>
       ))}
-      <button
-        type="button"
-        className={`${buttonClass} self-start`}
+      <Button
+        size="sm"
+        className="self-start"
+        icon={<Plus aria-hidden="true" />}
         onClick={() => {
           props.onChange([
             ...shifts,
@@ -94,7 +96,7 @@ function Shifts(props: {
         }}
       >
         {t('config.notifications.rosters.addShift')}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -146,68 +148,59 @@ function Entry(props: { parts: EditorParts; index: number; entry: RosterEntry })
         }}
       />
       {(entry.ranges ?? []).length === 0 ? (
-        <p className="text-xs text-wp-text-muted">{t('config.notifications.rosters.noShift')}</p>
+        <p className="text-sm text-wp-text-muted">{t('config.notifications.rosters.noShift')}</p>
       ) : null}
       <div className="flex flex-wrap gap-3">
         {(['from', 'to'] as const).map((side) => (
-          <Field
+          <ProblemField
             key={side}
             label={t(`config.notifications.rosters.${side === 'from' ? 'firstDay' : 'lastDay'}`)}
             messages={parts.messagesAt(`${at}/${side}`)}
           >
-            {(aria) => (
-              <input
-                {...aria}
-                type="date"
-                className={fieldClass}
-                value={entry[side] ?? ''}
-                onChange={(event) => {
-                  set({ [side]: event.target.value === '' ? null : event.target.value });
-                }}
-              />
-            )}
-          </Field>
-        ))}
-        <Field label={t('config.notifications.rosters.calendar')} messages={parts.messagesAt(`${at}/calendar`)}>
-          {(aria) => (
-            <input
-              {...aria}
-              className={fieldClass}
-              value={entry.calendar ?? ''}
+            <TextInput
+              type="date"
+              size="sm"
+              value={entry[side] ?? ''}
               onChange={(event) => {
-                set({ calendar: event.target.value === '' ? null : event.target.value });
+                set({ [side]: event.target.value === '' ? null : event.target.value });
               }}
             />
-          )}
-        </Field>
-        <Field label={t('config.notifications.rosters.order')}>
-          {(aria) => (
-            <HeldInput
-              {...aria}
-              type="number"
-              step={1}
-              className={`${fieldClass} w-24`}
-              value={String(entry.order)}
-              parse={wholeNumber()}
-              onValue={(order) => {
-                set({ order });
-              }}
-            />
-          )}
-        </Field>
+          </ProblemField>
+        ))}
+        <ProblemField label={t('config.notifications.rosters.calendar')} messages={parts.messagesAt(`${at}/calendar`)}>
+          <TextInput
+            size="sm"
+            value={entry.calendar ?? ''}
+            onChange={(event) => {
+              set({ calendar: event.target.value === '' ? null : event.target.value });
+            }}
+          />
+        </ProblemField>
+        <ProblemField label={t('config.notifications.rosters.order')}>
+          <HeldInput
+            type="number"
+            step={1}
+            className="w-24!"
+            value={String(entry.order)}
+            parse={wholeNumber()}
+            onValue={(order) => {
+              set({ order });
+            }}
+          />
+        </ProblemField>
       </div>
-      <p className="text-xs text-wp-text-muted">
+      <p className="text-sm text-wp-text-muted">
         {t(`config.notifications.rosters.${isSwap(entry) ? 'swapHint' : 'orderHint'}`)}
       </p>
-      <button
-        type="button"
-        className={`${buttonClass} self-start`}
+      <Button
+        size="sm"
+        className="self-start"
         onClick={() => {
           store(entries.filter((_, i) => i !== index));
         }}
       >
         {t('config.notifications.rosters.removeEntry')}
-      </button>
+      </Button>
     </EditorSection>
   );
 }
@@ -247,37 +240,31 @@ function RosterForm(props: { parts: EditorParts; isNew: boolean; swapOn: string 
   return (
     <div className="flex flex-col gap-4">
       <EditorSection title={t('config.notifications.rosters.general')}>
-        <Field
+        <ProblemField
           label={t('config.notifications.rosters.name')}
           id={fieldIdOf('/name') ?? ''}
           messages={parts.messagesAt('/name')}
         >
-          {(aria) => (
-            <input
-              {...aria}
-              className={fieldClass}
-              value={(parts.value['name'] as string | undefined) ?? ''}
-              onChange={(event) => {
-                set('name', event.target.value === '' ? undefined : event.target.value);
-              }}
-            />
-          )}
-        </Field>
-        <Field
+          <TextInput
+            size="sm"
+            value={(parts.value['name'] as string | undefined) ?? ''}
+            onChange={(event) => {
+              set('name', event.target.value === '' ? undefined : event.target.value);
+            }}
+          />
+        </ProblemField>
+        <ProblemField
           label={t('config.notifications.rosters.timeZone')}
           id={fieldIdOf('/timeZone') ?? ''}
           messages={parts.messagesAt('/timeZone')}
         >
-          {(aria) => (
-            <ZoneSelect
-              {...aria}
-              value={zone}
-              onChange={(next) => {
-                set('timeZone', next);
-              }}
-            />
-          )}
-        </Field>
+          <ZoneSelect
+            value={zone}
+            onChange={(next) => {
+              set('timeZone', next);
+            }}
+          />
+        </ProblemField>
         <RecipientsField
           label={t('config.notifications.rosters.fallback')}
           testId="roster-fallback"
@@ -289,7 +276,7 @@ function RosterForm(props: { parts: EditorParts; isNew: boolean; swapOn: string 
           none={t('config.notifications.rosters.noFallback')}
           max={50}
         />
-        <p className="text-xs text-wp-text-muted">{t('config.notifications.rosters.fallbackHint')}</p>
+        <p className="text-sm text-wp-text-muted">{t('config.notifications.rosters.fallbackHint')}</p>
         <FieldProblems messages={[...new Set(parts.messagesUnder('/fallback'))]} />
       </EditorSection>
       {entries.map((entry, index) => (
@@ -297,25 +284,23 @@ function RosterForm(props: { parts: EditorParts; isNew: boolean; swapOn: string 
       ))}
       <FieldProblems messages={parts.messagesAt('/entries')} />
       <div className="flex gap-2">
-        <button
-          type="button"
-          className={buttonClass}
+        <Button
+          size="sm"
           onClick={() => {
             const order = Math.max(0, ...entries.map((entry) => entry.order)) + 10;
             set('entries', [...entries, { order, recipients: [] }]);
           }}
         >
           {t('config.notifications.rosters.addEntry')}
-        </button>
-        <button
-          type="button"
-          className={buttonClass}
+        </Button>
+        <Button
+          size="sm"
           onClick={() => {
             addSwap(todayIn(zone === '' ? timeZone : zone));
           }}
         >
           {t('config.notifications.rosters.addSwap')}
-        </button>
+        </Button>
       </div>
     </div>
   );

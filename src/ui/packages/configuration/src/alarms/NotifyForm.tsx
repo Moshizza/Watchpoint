@@ -1,7 +1,6 @@
 import { useT } from '@watchpoint/i18n';
-import { useId } from 'react';
+import { Checkbox, Field, TextInput } from '@watchpoint/ui';
 import { RecipientsField, recipientKinds, RosterSteps } from '../notifications/recipients.tsx';
-import { fieldClass } from '../registry/fields.tsx';
 
 const channels = ['email', 'sms', 'webhook'] as const;
 
@@ -11,7 +10,6 @@ export function NotifyForm(props: {
   onChange(parameters: Record<string, unknown>): void;
 }) {
   const t = useT('app');
-  const templateId = useId();
   const { parameters } = props;
   const ticked = Array.isArray(parameters['channels']) ? (parameters['channels'] as string[]) : [];
   const recipients: unknown[] = Array.isArray(parameters['recipients']) ? (parameters['recipients'] as unknown[]) : [];
@@ -26,16 +24,16 @@ export function NotifyForm(props: {
       <fieldset className="flex flex-wrap gap-3 text-sm">
         <legend>{t('config.alarms.actions.fields.channels')}</legend>
         {channels.map((channel) => (
-          <label key={channel} className="flex items-center gap-1">
-            <input
-              type="checkbox"
-              checked={ticked.includes(channel)}
-              onChange={(event) => {
-                set('channels', event.target.checked ? [...ticked, channel] : ticked.filter((c) => c !== channel));
-              }}
-            />
+          <Checkbox
+            key={channel}
+
+            checked={ticked.includes(channel)}
+            onChange={(event) => {
+              set('channels', event.target.checked ? [...ticked, channel] : ticked.filter((c) => c !== channel));
+            }}
+          >
             {t(`config.alarms.actions.channelNames.${channel}`)}
-          </label>
+          </Checkbox>
         ))}
         {ticked.length === 0 ? (
           <span className="text-wp-text-muted">{t('config.alarms.actions.ownChannels')}</span>
@@ -58,17 +56,15 @@ export function NotifyForm(props: {
           set('recipients', next);
         }}
       />
-      <div className="flex max-w-xs flex-col gap-1 text-sm">
-        <label htmlFor={templateId}>{t('config.alarms.actions.fields.template')}</label>
-        <input
-          id={templateId}
-          className={fieldClass}
+      <Field label={t('config.alarms.actions.fields.template')} className="max-w-xs">
+        <TextInput
+          size="sm"
           value={typeof parameters['template'] === 'string' ? parameters['template'] : ''}
           onChange={(event) => {
             set('template', event.target.value);
           }}
         />
-      </div>
+      </Field>
     </div>
   );
 }

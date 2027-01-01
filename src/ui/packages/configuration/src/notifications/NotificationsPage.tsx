@@ -1,9 +1,10 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
 import { TabLink, useOperation, useTabs } from '@watchpoint/operation';
+import { Button, Table } from '@watchpoint/ui';
+import { Plus, TriangleAlert } from 'lucide-react';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { valueAt } from '../shared/problems.ts';
 import { configPermissions } from '../shared/routes.ts';
 import { usePermission } from '../shared/usePermission.ts';
@@ -30,11 +31,11 @@ function Channels(props: { channels: readonly ChannelRecord[] }) {
     return <p className="text-sm text-wp-text-muted">{t('config.notifications.noChannels')}</p>;
   }
   return (
-    <table className="w-full text-sm" data-testid="channels">
+    <Table data-testid="channels">
       <thead>
         <tr>
           {(['name', 'kind', 'quota', 'state'] as const).map((column) => (
-            <th key={column} scope="col" className="text-start">
+            <th key={column} scope="col">
               {t(`config.notifications.columns.${column}`)}
             </th>
           ))}
@@ -68,7 +69,7 @@ function Channels(props: { channels: readonly ChannelRecord[] }) {
             );
           })}
       </tbody>
-    </table>
+    </Table>
   );
 }
 
@@ -83,8 +84,11 @@ function Now(props: { duty: OnDuty | undefined }) {
     <>
       <People people={duty.onDuty} />
       {duty.usesFallback ? (
-        <span className="block text-wp-state-alarm-fg">
-          {t('config.notifications.rosters.onlyFallback')}: <People people={duty.fallback} />
+        <span className="flex items-center gap-1.5 font-semibold">
+          <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
+          <span>
+            {t('config.notifications.rosters.onlyFallback')}: <People people={duty.fallback} />
+          </span>
         </span>
       ) : null}
     </>
@@ -112,18 +116,18 @@ function Rosters(props: { canEdit: boolean }) {
   return (
     <section aria-label={t('config.notifications.rosters.title')} className="flex flex-col gap-2">
       <header className="flex items-center gap-2">
-        <h2 className="flex-1 font-medium">{t('config.notifications.rosters.title')}</h2>
+        <h2 className="flex-1 text-base font-semibold">{t('config.notifications.rosters.title')}</h2>
         {props.canEdit ? (
-          <button
-            type="button"
-            className={buttonClass}
+          <Button
+            size="sm"
+            icon={<Plus aria-hidden="true" />}
             disabled={draft === undefined}
             onClick={() => {
               navigate(`${rostersPath}/${crypto.randomUUID()}?new=1`);
             }}
           >
             {t('config.notifications.rosters.new')}
-          </button>
+          </Button>
         ) : null}
       </header>
       {props.canEdit && draft === undefined ? (
@@ -133,15 +137,11 @@ function Rosters(props: { canEdit: boolean }) {
       {rosters.data === undefined ? null : rosters.data.length === 0 ? (
         <p className="text-sm text-wp-text-muted">{t('config.notifications.rosters.none')}</p>
       ) : (
-        <table className="w-full text-sm" data-testid="rosters">
+        <Table data-testid="rosters">
           <thead>
             <tr>
-              <th scope="col" className="text-start">
-                {t('config.notifications.columns.name')}
-              </th>
-              <th scope="col" className="text-start">
-                {t('config.notifications.rosters.now')}
-              </th>
+              <th scope="col">{t('config.notifications.columns.name')}</th>
+              <th scope="col">{t('config.notifications.rosters.now')}</th>
               <td />
             </tr>
           </thead>
@@ -168,7 +168,7 @@ function Rosters(props: { canEdit: boolean }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </Table>
       )}
     </section>
   );
@@ -188,29 +188,29 @@ function Contacts(props: { canEdit: boolean }) {
   return (
     <section aria-label={t('config.notifications.contacts.title')} className="flex flex-col gap-2">
       <header className="flex items-center gap-2">
-        <h2 className="flex-1 font-medium">{t('config.notifications.contacts.title')}</h2>
+        <h2 className="flex-1 text-base font-semibold">{t('config.notifications.contacts.title')}</h2>
         {props.canEdit ? (
-          <button
-            type="button"
-            className={buttonClass}
+          <Button
+            size="sm"
+            icon={<Plus aria-hidden="true" />}
             disabled={draft === undefined}
             onClick={() => {
               navigate(`${contactsPath}/${crypto.randomUUID()}?new=1`);
             }}
           >
             {t('config.notifications.contacts.new')}
-          </button>
+          </Button>
         ) : null}
       </header>
       {contacts.error === null ? null : <PageError error={contacts.error} />}
       {contacts.data === undefined ? null : contacts.data.length === 0 ? (
         <p className="text-sm text-wp-text-muted">{t('config.notifications.contacts.none')}</p>
       ) : (
-        <table className="w-full text-sm" data-testid="contacts">
+        <Table data-testid="contacts">
           <thead>
             <tr>
               {(['name', 'email', 'phone'] as const).map((column) => (
-                <th key={column} scope="col" className="text-start">
+                <th key={column} scope="col">
                   {t(`config.notifications.contacts.${column}`)}
                 </th>
               ))}
@@ -233,7 +233,7 @@ function Contacts(props: { canEdit: boolean }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </Table>
       )}
     </section>
   );
@@ -251,17 +251,17 @@ export function NotificationsPage() {
     <ConfigPage path={notificationsRoot} title={t('config.sections.notifications')} error={channels.error ?? undefined}>
       <section aria-label={t('config.notifications.channels')} className="flex flex-col gap-2">
         <header className="flex items-center gap-2">
-          <h2 className="flex-1 font-medium">{t('config.notifications.channels')}</h2>
+          <h2 className="flex-1 text-base font-semibold">{t('config.notifications.channels')}</h2>
           {canEdit ? (
-            <button
-              type="button"
-              className={buttonClass}
+            <Button
+              size="sm"
+              icon={<Plus aria-hidden="true" />}
               onClick={() => {
                 navigate(`${notificationsRoot}/channels/new`);
               }}
             >
               {t('config.notifications.newChannel')}
-            </button>
+            </Button>
           ) : null}
         </header>
         {channels.data === undefined ? null : <Channels channels={channels.data} />}

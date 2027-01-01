@@ -54,7 +54,7 @@ export interface DialogProps {
 
 /**
  * A question or a form that must be answered first; it is open as long as it is drawn. Escape and the cross close it, a click beside it does
- * not: what was typed would be lost.
+ * not: what was typed would be lost. Where Escape means something else (the suggestions of a code editor), `data-own-escape` keeps it there.
  */
 export function Dialog({ title, onClose, children, footer, wide = false, testId, returnFocusTo }: DialogProps) {
   const t = useT('app');
@@ -74,9 +74,13 @@ export function Dialog({ title, onClose, children, footer, wide = false, testId,
             const first = panel.querySelector<HTMLElement>(
               ':is(input, textarea, select, button:not([data-close])):not(:disabled)',
             );
-            if (first !== null) {
+            // With the cross alone the panel has it: on the cross it would open its words.
+            event.preventDefault();
+            (first ?? panel).focus();
+          }}
+          onEscapeKeyDown={(event) => {
+            if ((event.target as Element | null)?.closest?.('[data-own-escape]') != null) {
               event.preventDefault();
-              first.focus();
             }
           }}
           onCloseAutoFocus={(event) => {

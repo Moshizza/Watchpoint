@@ -1,8 +1,8 @@
 import { ExprTypes, type ExpressionEnvironment, type PropertyInfo } from '@watchpoint/expressions';
 import { useT } from '@watchpoint/i18n';
+import { Button, Checkbox, Field, IconButton, Select, TextInput } from '@watchpoint/ui';
+import { Plus, Trash2 } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
-import { buttonClass } from '../shared/Dialog.tsx';
-import { fieldClass } from '../registry/fields.tsx';
 import {
   connectivityValues,
   triggerKinds,
@@ -76,9 +76,9 @@ function ValueInput(props: {
   const [capability, member] = props.propertyPath.split('.');
   if (props.property?.valueType === 'enum') {
     return (
-      <select
+      <Select
         aria-label={props.label}
-        className={fieldClass}
+        size="sm"
         disabled={props.disabled}
         value={props.value}
         onChange={(event) => {
@@ -95,14 +95,14 @@ function ValueInput(props: {
             </option>
           );
         })}
-      </select>
+      </Select>
     );
   }
   if (props.property?.valueType === 'boolean') {
     return (
-      <select
+      <Select
         aria-label={props.label}
-        className={fieldClass}
+        size="sm"
         disabled={props.disabled}
         value={props.value === 'true' ? 'true' : 'false'}
         onChange={(event) => {
@@ -111,13 +111,13 @@ function ValueInput(props: {
       >
         <option value="true">{t('config.alarms.trigger.yes')}</option>
         <option value="false">{t('config.alarms.trigger.no')}</option>
-      </select>
+      </Select>
     );
   }
   return (
-    <input
+    <TextInput
       aria-label={props.label}
-      className={fieldClass}
+      size="sm"
       disabled={props.disabled}
       inputMode={
         props.property?.valueType === 'integer' || props.property?.valueType === 'decimal' ? 'decimal' : 'text'
@@ -152,10 +152,10 @@ function ConditionRows(props: {
   const first = [...props.properties.keys()][0] ?? '';
   return (
     <div className="flex flex-col gap-2" data-testid="condition-builder">
-      <label className="flex items-center gap-2">
-        {t('config.alarms.trigger.join')}
-        <select
-          className={fieldClass}
+      <Field label={t('config.alarms.trigger.join')} className="max-w-xs">
+        <Select
+          size="sm"
+          className="w-auto!"
           disabled={props.disabled}
           value={props.condition.join}
           onChange={(event) => {
@@ -164,13 +164,14 @@ function ConditionRows(props: {
         >
           <option value="&&">{t('config.alarms.trigger.all')}</option>
           <option value="||">{t('config.alarms.trigger.any')}</option>
-        </select>
-      </label>
+        </Select>
+      </Field>
       {rows.map((row, index) => (
         <div key={index} className="flex flex-wrap items-center gap-2" data-testid={`condition-row-${index}`}>
-          <select
+          <Select
             aria-label={t('config.alarms.trigger.property', { index: index + 1 })}
-            className={fieldClass}
+            size="sm"
+            className="w-auto!"
             disabled={props.disabled}
             value={row.property}
             onChange={(event) => {
@@ -183,10 +184,11 @@ function ConditionRows(props: {
                 {label(path)}
               </option>
             ))}
-          </select>
-          <select
+          </Select>
+          <Select
             aria-label={t('config.alarms.trigger.operator', { index: index + 1 })}
-            className={fieldClass}
+            size="sm"
+            className="w-auto!"
             disabled={props.disabled}
             value={row.operator}
             onChange={(event) => {
@@ -198,7 +200,7 @@ function ConditionRows(props: {
                 {t(`config.alarms.trigger.operators.${operatorKey[operator]}`)}
               </option>
             ))}
-          </select>
+          </Select>
           <ValueInput
             property={props.properties.get(row.property)}
             propertyPath={row.property}
@@ -209,28 +211,30 @@ function ConditionRows(props: {
               setRow(index, { ...row, value });
             }}
           />
-          <button
-            type="button"
-            className={buttonClass}
+          <IconButton
+            variant="quiet"
+            label={t('config.alarms.trigger.removeRow')}
+            size="sm"
             disabled={props.disabled || rows.length === 1}
             onClick={() => {
               props.onChange({ ...props.condition, rows: rows.filter((_, at) => at !== index) });
             }}
           >
-            {t('config.alarms.trigger.removeRow')}
-          </button>
+            <Trash2 aria-hidden="true" />
+          </IconButton>
         </div>
       ))}
-      <button
-        type="button"
-        className={`${buttonClass} self-start`}
+      <Button
+        size="sm"
+        className="self-start"
+        icon={<Plus aria-hidden="true" />}
         disabled={props.disabled || first === ''}
         onClick={() => {
           props.onChange({ ...props.condition, rows: [...rows, { property: first, operator: '==', value: '' }] });
         }}
       >
         {t('config.alarms.trigger.addRow')}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -270,21 +274,19 @@ export function ConditionField(props: {
   return (
     <div className="flex flex-col gap-2" data-testid={props.testId ?? 'condition-field'}>
       <div className="flex items-center gap-2">
-        <span className="font-medium">{props.label}</span>
-        <label className="flex items-center gap-1">
-          <input
-            type="checkbox"
-            role="switch"
-            checked={advanced}
-            disabled={props.disabled || (advanced && !representable)}
-            onChange={(event) => {
-              setAdvanced(event.target.checked);
-            }}
-          />
+        <span className="font-semibold">{props.label}</span>
+        <Checkbox
+          role="switch"
+          checked={advanced}
+          disabled={props.disabled || (advanced && !representable)}
+          onChange={(event) => {
+            setAdvanced(event.target.checked);
+          }}
+        >
           {t('config.alarms.trigger.advanced')}
-        </label>
+        </Checkbox>
         {advanced && !representable ? (
-          <span className="text-xs text-wp-text-muted" data-testid="not-representable">
+          <span className="text-sm text-wp-text-muted" data-testid="not-representable">
             {t('config.alarms.trigger.notRepresentable')}
           </span>
         ) : null}
@@ -334,37 +336,37 @@ export function KindsField(props: {
   const all = [...new Set([...props.known, ...props.value])];
   return (
     <fieldset className="flex flex-col gap-1" aria-labelledby={legendId} data-testid={props.testId}>
-      <legend id={legendId} className="font-medium">
+      <legend id={legendId} className="mb-1 font-semibold">
         {props.label}
       </legend>
       <div className="flex flex-wrap gap-2">
         {all.map((kind) => (
-          <label key={kind} className="flex items-center gap-1">
-            <input
-              type="checkbox"
-              disabled={props.disabled}
-              checked={props.value.includes(kind)}
-              onChange={(event) => {
-                props.onChange(event.target.checked ? [...props.value, kind] : props.value.filter((k) => k !== kind));
-              }}
-            />
+          <Checkbox
+            key={kind}
+
+            disabled={props.disabled}
+            checked={props.value.includes(kind)}
+            onChange={(event) => {
+              props.onChange(event.target.checked ? [...props.value, kind] : props.value.filter((k) => k !== kind));
+            }}
+          >
             {eventKindText(text, kind)}
-          </label>
+          </Checkbox>
         ))}
       </div>
       <div className="flex items-center gap-2">
-        <input
+        <TextInput
           aria-label={t('config.alarms.trigger.otherKind')}
-          className={fieldClass}
+          size="sm"
+          className="w-auto!"
           disabled={props.disabled}
           value={other}
           onChange={(event) => {
             setOther(event.target.value);
           }}
         />
-        <button
-          type="button"
-          className={buttonClass}
+        <Button
+          size="sm"
           disabled={props.disabled || other.trim() === '' || props.value.includes(other.trim())}
           onClick={() => {
             props.onChange([...props.value, other.trim()]);
@@ -372,7 +374,7 @@ export function KindsField(props: {
           }}
         >
           {t('config.alarms.scope.add')}
-        </button>
+        </Button>
       </div>
     </fieldset>
   );
@@ -387,31 +389,28 @@ function EndField(props: {
   disabled?: boolean | undefined;
 }) {
   const t = useT('app');
-  const id = useId();
   const end = props.value;
   return (
     <div className="flex flex-col gap-2">
-      <label htmlFor={id} className="font-medium">
-        {t('config.alarms.trigger.end')}
-      </label>
-      <select
-        id={id}
-        className={fieldClass}
-        disabled={props.disabled}
-        value={end.type}
-        onChange={(event) => {
-          const type = event.target.value as EndMode['type'];
-          props.onChange(
-            type === 'event' ? { type, kinds: [] } : type === 'condition' ? { type, condition: '' } : { type },
-          );
-        }}
-      >
-        {(['immediate', 'event', 'condition', 'manual'] as const).map((type) => (
-          <option key={type} value={type}>
-            {t(`config.alarms.trigger.ends.${type}`)}
-          </option>
-        ))}
-      </select>
+      <Field label={t('config.alarms.trigger.end')} className="max-w-md">
+        <Select
+          size="sm"
+          disabled={props.disabled}
+          value={end.type}
+          onChange={(event) => {
+            const type = event.target.value as EndMode['type'];
+            props.onChange(
+              type === 'event' ? { type, kinds: [] } : type === 'condition' ? { type, condition: '' } : { type },
+            );
+          }}
+        >
+          {(['immediate', 'event', 'condition', 'manual'] as const).map((type) => (
+            <option key={type} value={type}>
+              {t(`config.alarms.trigger.ends.${type}`)}
+            </option>
+          ))}
+        </Select>
+      </Field>
       {end.type === 'event' ? (
         <KindsField
           label={t('config.alarms.trigger.endKinds')}
@@ -476,20 +475,15 @@ export function TriggerEditor(props: {
   disabled?: boolean | undefined;
 }) {
   const t = useT('app');
-  const kindId = useId();
   const trigger = props.value;
   const set = (next: RuleTrigger) => {
     props.onChange(next);
   };
   return (
     <div className="flex flex-col gap-3 text-sm" data-testid="trigger-editor">
-      <div className="flex flex-col gap-1">
-        <label htmlFor={kindId} className="font-medium">
-          {t('config.alarms.trigger.kind')}
-        </label>
-        <select
-          id={kindId}
-          className={fieldClass}
+      <Field label={t('config.alarms.trigger.kind')} className="max-w-md">
+        <Select
+          size="sm"
           disabled={props.disabled}
           value={trigger.type}
           onChange={(event) => {
@@ -501,8 +495,8 @@ export function TriggerEditor(props: {
               {t(`config.alarms.trigger.kinds.${kind}`)}
             </option>
           ))}
-        </select>
-      </div>
+        </Select>
+      </Field>
       {trigger.type === 'state' ? (
         <ConditionField
           label={t('config.alarms.trigger.condition')}
@@ -539,20 +533,20 @@ export function TriggerEditor(props: {
       ) : null}
       {trigger.type === 'count' ? (
         <>
-          <label className="flex items-center gap-2">
-            {t('config.alarms.trigger.count')}
-            <input
+          <Field label={t('config.alarms.trigger.count')} className="max-w-xs">
+            <TextInput
               type="number"
               min={2}
               max={1000}
-              className={`${fieldClass} w-24`}
+              size="sm"
+              className="w-24!"
               disabled={props.disabled}
               value={trigger.count}
               onChange={(event) => {
                 set({ ...trigger, count: Number(event.target.value) });
               }}
             />
-          </label>
+          </Field>
           <DurationField
             label={t('config.alarms.trigger.within')}
             value={trigger.within}
@@ -562,46 +556,43 @@ export function TriggerEditor(props: {
               set({ ...trigger, within: within ?? 'PT0S' });
             }}
           />
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              disabled={props.disabled}
-              checked={trigger.perDevice}
-              onChange={(event) => {
-                set({ ...trigger, perDevice: event.target.checked });
-              }}
-            />
+          <Checkbox
+            disabled={props.disabled}
+            checked={trigger.perDevice}
+            onChange={(event) => {
+              set({ ...trigger, perDevice: event.target.checked });
+            }}
+          >
             {t('config.alarms.trigger.perDevice')}
-          </label>
+          </Checkbox>
         </>
       ) : null}
       {trigger.type === 'health' ? (
         <>
           <fieldset className="flex flex-wrap gap-2" data-testid="health-connectivity">
-            <legend className="font-medium">{t('config.alarms.trigger.connectivity')}</legend>
+            <legend className="mb-1 font-semibold">{t('config.alarms.trigger.connectivity')}</legend>
             {connectivityValues.map((state) => (
-              <label key={state} className="flex items-center gap-1">
-                <input
-                  type="checkbox"
-                  disabled={props.disabled}
-                  checked={trigger.connectivity.includes(state)}
-                  onChange={(event) => {
-                    set({
-                      ...trigger,
-                      connectivity: event.target.checked
-                        ? [...trigger.connectivity, state]
-                        : trigger.connectivity.filter((value) => value !== state),
-                    });
-                  }}
-                />
+              <Checkbox
+                key={state}
+
+                disabled={props.disabled}
+                checked={trigger.connectivity.includes(state)}
+                onChange={(event) => {
+                  set({
+                    ...trigger,
+                    connectivity: event.target.checked
+                      ? [...trigger.connectivity, state]
+                      : trigger.connectivity.filter((value) => value !== state),
+                  });
+                }}
+              >
                 {t(`config.alarms.connectivity.${state}`)}
-              </label>
+              </Checkbox>
             ))}
           </fieldset>
-          <label className="flex flex-col gap-1">
-            {t('config.alarms.trigger.faults')}
-            <input
-              className={fieldClass}
+          <Field label={t('config.alarms.trigger.faults')}>
+            <TextInput
+              size="sm"
               disabled={props.disabled}
               value={trigger.anyFaults.join(', ')}
               onChange={(event) => {
@@ -614,7 +605,7 @@ export function TriggerEditor(props: {
                 });
               }}
             />
-          </label>
+          </Field>
         </>
       ) : null}
       {trigger.type === 'sequence' ? (
@@ -638,17 +629,15 @@ export function TriggerEditor(props: {
               set({ ...trigger, within: within ?? 'PT0S' });
             }}
           />
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              disabled={props.disabled}
-              checked={trigger.sameDevice}
-              onChange={(event) => {
-                set({ ...trigger, sameDevice: event.target.checked });
-              }}
-            />
+          <Checkbox
+            disabled={props.disabled}
+            checked={trigger.sameDevice}
+            onChange={(event) => {
+              set({ ...trigger, sameDevice: event.target.checked });
+            }}
+          >
             {t('config.alarms.trigger.sameDevice')}
-          </label>
+          </Checkbox>
         </>
       ) : null}
       {trigger.type === 'event' || trigger.type === 'count' || trigger.type === 'sequence' ? (
@@ -680,7 +669,7 @@ function SequenceSteps(props: {
   return (
     <ol className="flex flex-col gap-2" data-testid="sequence-steps">
       {props.steps.map((step, index) => (
-        <li key={index} className="flex flex-col gap-1 rounded border border-wp-border p-2">
+        <li key={index} className="flex flex-col gap-1 rounded border border-wp-border bg-wp-surface-raised p-3">
           <KindsField
             label={t('config.alarms.trigger.stepKinds', { index: index + 1 })}
             value={step.kinds}
@@ -691,40 +680,37 @@ function SequenceSteps(props: {
               set(index, { ...step, kinds });
             }}
           />
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              disabled={props.disabled || index === 0}
-              checked={step.absent}
-              onChange={(event) => {
-                set(index, { ...step, absent: event.target.checked });
-              }}
-            />
+          <Checkbox
+            disabled={props.disabled || index === 0}
+            checked={step.absent}
+            onChange={(event) => {
+              set(index, { ...step, absent: event.target.checked });
+            }}
+          >
             {t('config.alarms.trigger.absent')}
-          </label>
-          <button
-            type="button"
-            className={`${buttonClass} self-start`}
+          </Checkbox>
+          <Button
+            size="sm"
+            className="self-start"
             disabled={props.disabled || props.steps.length <= 2}
             onClick={() => {
               props.onChange(props.steps.filter((_, at) => at !== index));
             }}
           >
             {t('config.alarms.trigger.removeStep')}
-          </button>
+          </Button>
         </li>
       ))}
       <li>
-        <button
-          type="button"
-          className={buttonClass}
+        <Button
+          size="sm"
           disabled={props.disabled || props.steps.length >= 5}
           onClick={() => {
             props.onChange([...props.steps, { kinds: [], absent: false }]);
           }}
         >
           {t('config.alarms.trigger.addStep')}
-        </button>
+        </Button>
       </li>
     </ol>
   );

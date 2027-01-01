@@ -149,7 +149,7 @@ describe('alarm rule editor', () => {
     await user.clear(key);
     await user.type(key, 'Bad key');
     await waitFor(() => {
-      expect(document.getElementById('field-key-problems')?.textContent).toBe('The value has the wrong format.');
+      expect(document.getElementById('field-key-error')?.textContent).toBe('The value has the wrong format.');
     });
     await user.clear(key);
     await user.type(key, 'door.unlocked');

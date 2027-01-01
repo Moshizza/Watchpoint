@@ -1,4 +1,5 @@
 import { useT } from '@watchpoint/i18n';
+import { Radio } from '@watchpoint/ui';
 import type { ReactNode } from 'react';
 import { valueAt } from '../shared/problems.ts';
 import {
@@ -21,7 +22,7 @@ const textAt = (form: ChannelForm, at: string, fallback = '') => {
 function Section(props: { title: string; children: ReactNode }) {
   return (
     <section aria-label={props.title} className="flex flex-col gap-3">
-      <h2 className="font-medium">{props.title}</h2>
+      <h2 className="text-base font-semibold">{props.title}</h2>
       {props.children}
     </section>
   );
@@ -178,19 +179,19 @@ function ModemFields({ form }: { form: ChannelForm }) {
         {t('config.notifications.modemUntried')}
       </p>
       <fieldset className="flex gap-4 text-sm">
-        <legend className="font-medium">{t('config.notifications.fields.modemAt')}</legend>
+        <legend className="mb-1 font-semibold">{t('config.notifications.fields.modemAt')}</legend>
         {(['serial', 'gateway'] as const).map((place) => (
-          <label key={place} className="flex items-center gap-1">
-            <input
-              type="radio"
-              name="modem-at"
-              checked={gateway === (place === 'gateway')}
-              onChange={() => {
-                form.set('/sms/modem', place === 'gateway' ? { host: '' } : newSms('modem')['modem']);
-              }}
-            />
+          <Radio
+            key={place}
+
+            name="modem-at"
+            checked={gateway === (place === 'gateway')}
+            onChange={() => {
+              form.set('/sms/modem', place === 'gateway' ? { host: '' } : newSms('modem')['modem']);
+            }}
+          >
             {t(`config.notifications.modemPlaces.${place}`)}
-          </label>
+          </Radio>
         ))}
       </fieldset>
       {gateway ? (
