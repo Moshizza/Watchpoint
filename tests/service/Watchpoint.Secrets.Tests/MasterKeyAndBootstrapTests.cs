@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Secrets.Contracts;
 using Watchpoint.Secrets.Internal;
+using Watchpoint.Storage.Contracts;
 using Xunit;
 
 namespace Watchpoint.Secrets.Tests;
@@ -341,6 +342,31 @@ public sealed class MasterKeyAndBootstrapTests : IDisposable
         using var value = _harness.Bootstrap.Read("nats.token").Value;
 
         value.Use(v => Encoding.UTF8.GetString(v)).ShouldBe("value");
+    }
+
+    [Theory]
+    [InlineData(FileMasterKeyProvider.ProviderName)]
+    [InlineData(DpapiMasterKeyProvider.ProviderName)]
+    public void SEC_U_034_Who_reads_the_key_stops_no_other_start(string name)
+    {
+        var (second, path) = Provider(name);
+        string? winner = null;
+        FileStream? reader = null;
+        var (first, _) = Provider(name, () =>
+        {
+            using var key = second.LoadOrCreate();
+            winner = key.KeyId;
+            reader = FinalName.OpenRead(path);
+        });
+
+        // Its own key is written and comes too late, and meanwhile the other one is read.
+        using var got = first.LoadOrCreate();
+
+        using (reader.ShouldNotBeNull())
+        {
+            got.KeyId.ShouldBe(winner);
+            Directory.GetFiles(_harness.Options.SecretsDirectory).ShouldBe([path], "what it wrote is removed");
+        }
     }
 
     /// <summary>Windows renames a file through a handle that may delete it, and refuses each other reader that does not share that.</summary>
