@@ -165,6 +165,8 @@ message ScriptError {
   string message = 2;
   // Stack trace (positions in the compiled code; the node maps them with the source maps).
   string stack = 3;
+  // JSON with more about it (WatchpointError.details), or empty.
+  string details = 4;
 }
 
 // A script calls the API (executed by the node's gateway, T8.04).
@@ -175,6 +177,8 @@ message ApiCall {
   string method = 4;
   // JSON array of the arguments.
   string args = 5;
+  // The version whose code makes the call: it acts as the identity of that version.
+  int64 version = 6;
 }
 
 message ApiResult {

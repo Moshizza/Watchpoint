@@ -13,7 +13,7 @@
  * - Lengths of time say their unit in their name.
  *
  * The arguments of every call are checked against JSON Schemas made from this file by `tools/script-api-schemas`. The tags
- * `@minimum`, `@maximum`, `@minLength`, `@maxLength`, `@maxItems` and `@pattern` are part of them. `@i18n` holds the text of
+ * `@integer`, `@minimum`, `@maximum`, `@minLength`, `@maxLength`, `@maxItems` and `@pattern` are part of them. `@i18n` holds the text of
  * the editor in another language.
  */
 declare module "watchpoint" {
@@ -217,9 +217,9 @@ declare module "watchpoint" {
     /** @maxItems 5 */
     transition: AlarmTransition | AlarmTransition[];
     rule?: AlarmRuleKey;
-    /** @minimum 1 @maximum 1000 */
+    /** @integer @minimum 1 @maximum 1000 */
     minPriority?: number;
-    /** @minimum 1 @maximum 1000 */
+    /** @integer @minimum 1 @maximum 1000 */
     maxPriority?: number;
     scope?: DeviceSelector;
   }
@@ -264,7 +264,7 @@ declare module "watchpoint" {
   }
 
   export interface WebhookResponse {
-    /** @minimum 200 @maximum 599 */
+    /** @integer @minimum 200 @maximum 599 */
     status: number;
     /** At most 64 KB as JSON. */
     body?: Json;
@@ -380,7 +380,7 @@ declare module "watchpoint" {
     from: Time | Date;
     /** Left out: now. */
     to?: Time | Date;
-    /** @minimum 1 @maximum 86400 */
+    /** @integer @minimum 1 @maximum 86400 */
     bucketSeconds?: number;
   }
 
@@ -505,7 +505,7 @@ declare module "watchpoint" {
   export interface NewAlarm {
     /** @minLength 1 @maxLength 200 */
     title: string;
-    /** 1 to 1000, a higher number is more urgent. @minimum 1 @maximum 1000 */
+    /** 1 to 1000, a higher number is more urgent. @integer @minimum 1 @maximum 1000 */
     priority: number;
     /** The device it is about. Left out: an alarm of the system. */
     source?: DeviceRef;
@@ -519,14 +519,14 @@ declare module "watchpoint" {
   export interface AlarmQuery {
     /** @maxItems 5 */
     states?: Exclude<AlarmState, "closed">[];
-    /** @minimum 1 @maximum 1000 */
+    /** @integer @minimum 1 @maximum 1000 */
     minPriority?: number;
-    /** @minimum 1 @maximum 1000 */
+    /** @integer @minimum 1 @maximum 1000 */
     maxPriority?: number;
     rule?: AlarmRuleKey;
     /** Places, with everything in them. @maxItems 100 */
     locations?: (LocationName | Id)[];
-    /** At most this many; 100 when left out. @minimum 1 @maximum 500 */
+    /** At most this many; 100 when left out. @integer @minimum 1 @maximum 500 */
     limit?: number;
   }
 
@@ -646,7 +646,7 @@ declare module "watchpoint" {
     headers?: { [name: string]: string };
     /** A text is sent as it is, anything else as JSON. At most 1 MB. */
     body?: Json;
-    /** 30 when left out. @minimum 1 @maximum 30 */
+    /** 30 when left out. @integer @minimum 1 @maximum 30 */
     timeoutSeconds?: number;
   }
 
@@ -734,7 +734,7 @@ declare module "watchpoint" {
   }
 
   export interface RunOptions {
-    /** How long to wait; 60 when left out. After that `scr.api.timeout`; the run goes on. @minimum 1 @maximum 900 */
+    /** How long to wait; 60 when left out. After that `scr.api.timeout`; the run goes on. @integer @minimum 1 @maximum 900 */
     timeoutSeconds?: number;
   }
 

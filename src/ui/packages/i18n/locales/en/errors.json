@@ -888,7 +888,12 @@
   },
   "scr": {
     "api": {
+      "ambiguous_name": "\"{name}\" fits more than one; use the id.",
+      "forbidden": "The identity of the script may not do this ({permission}).",
+      "identity_unusable": "The identity of the script does not exist, is not a script user or is switched off.",
       "invalid_arguments": "The arguments of the script call are not valid.",
+      "not_found": "\"{name}\" was not found, or the identity of the script may not see it.",
+      "too_many_results": "There are more than {max} results; ask for less.",
       "unknown_method": "The script called an API method that does not exist."
     },
     "host": {
@@ -898,6 +903,7 @@
       "missing": "Scripting is not included in the licence of this site."
     },
     "limit": {
+      "calls": "The script makes more API calls than allowed ({max} per second).",
       "cpu": "The script used more CPU time than allowed.",
       "heap": "The script used more memory than allowed.",
       "pending": "The script has too many API calls waiting.",

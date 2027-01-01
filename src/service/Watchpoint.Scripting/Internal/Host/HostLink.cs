@@ -12,13 +12,14 @@ namespace Watchpoint.Scripting.Internal.Host;
 /// invocation results, and the scripts deployed in this session. When the session ends, everything pending fails with
 /// <c>scr.host.unavailable</c>.
 /// </summary>
-internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> writer)
+internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> writer, TimeProvider time)
 {
     private readonly Channel<NodeMessage> _out = Channel.CreateBounded<NodeMessage>(new BoundedChannelOptions(10_000) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
     private readonly ConcurrentDictionary<string, TaskCompletionSource<DeployResult>> _deploys = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _undeploys = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, TaskCompletionSource<InvocationResult>> _invocations = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<Guid, long> _deployed = new();
+    private readonly Dictionary<(Guid Script, long Version), (ScriptDocument Document, DateTimeOffset? Until)> _versions = [];
     private long _next;
     private volatile bool _ended;
 
@@ -32,10 +33,47 @@ internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> w
     public long DeployedVersion(Guid scriptId) => _deployed.TryGetValue(scriptId, out var version) ? version : 0;
 
     /// <summary>Records that a version runs in this session.</summary>
-    public void MarkDeployed(Guid scriptId, long version) => _deployed[scriptId] = version;
+    public void MarkDeployed(Guid scriptId, long version)
+    {
+        _deployed[scriptId] = version;
+        Retire(scriptId, version);
+    }
+
+    /// <summary>A version that did not load makes no calls.</summary>
+    public void MarkFailed(Guid scriptId, long version)
+    {
+        if (DeployedVersion(scriptId) != version)
+        {
+            lock (_versions)
+            {
+                _versions.Remove((scriptId, version));
+            }
+        }
+    }
 
     /// <summary>Records that a script no longer runs in this session.</summary>
     public void MarkUndeployed(Guid scriptId) => _deployed.TryRemove(scriptId, out _);
+
+    /// <summary>A version whose code may run in the host now: loading, active, or finishing its last invocations. Calls act as the identity of that version.</summary>
+    public ScriptDocument? Running(Guid scriptId, long version)
+    {
+        lock (_versions)
+        {
+            return _versions.TryGetValue((scriptId, version), out var found) && !(found.Until <= time.GetUtcNow()) ? found.Document : null;
+        }
+    }
+
+    /// <summary>Answers no more calls of a script: it was removed.</summary>
+    public void Forget(Guid scriptId)
+    {
+        lock (_versions)
+        {
+            foreach (var key in _versions.Keys.Where(k => k.Script == scriptId).ToList())
+            {
+                _versions.Remove(key);
+            }
+        }
+    }
 
     /// <summary>Writes node messages, in order, until the session ends.</summary>
     public async Task RunWriterAsync(CancellationToken ct)
@@ -52,6 +90,12 @@ internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> w
     /// <summary>Deploys a version and waits for the host's answer.</summary>
     public async Task<DeployResult> DeployAsync(ScriptDocument script, CancellationToken ct)
     {
+        // From here on, because the code outside of functions may make calls already.
+        lock (_versions)
+        {
+            _versions[(script.ScriptId, script.Version)] = (script, null);
+        }
+
         var id = NextId();
         var done = Pending(_deploys, id);
         var deploy = new Deploy
@@ -71,6 +115,7 @@ internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> w
     public async Task UndeployAsync(Guid scriptId, CancellationToken ct)
     {
         MarkUndeployed(scriptId);
+        Retire(scriptId, 0);
         var id = NextId();
         var done = Pending(_undeploys, id);
         await SendOrFailAsync(new NodeMessage { Undeploy = new Undeploy { RequestId = id, ScriptId = scriptId.ToString("D") } }, _undeploys, id, ct).ConfigureAwait(false);
@@ -169,6 +214,26 @@ internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> w
         RegistrationMs = (uint)limits.Registration.TotalMilliseconds,
         DrainMs = (uint)limits.Drain.TotalMilliseconds,
     };
+
+    /// <summary>The other versions may finish what they run, as long as the host lets them (SCR §6).</summary>
+    private void Retire(Guid scriptId, long active)
+    {
+        lock (_versions)
+        {
+            var now = time.GetUtcNow();
+            foreach (var (key, (document, until)) in _versions.Where(v => v.Key.Script == scriptId && v.Key.Version != active).ToList())
+            {
+                if (until <= now)
+                {
+                    _versions.Remove(key);
+                }
+                else
+                {
+                    _versions[key] = (document, until ?? now + document.Limits.Drain);
+                }
+            }
+        }
+    }
 
     private async ValueTask WriteAsync(NodeMessage message, CancellationToken ct)
     {

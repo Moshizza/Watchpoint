@@ -22,7 +22,7 @@ internal sealed record SeriesLine(Guid Device, string Property, IReadOnlyList<Se
 internal sealed class HistorySeriesReader(
     IHistoryQueries history, IKnownValues known, IRegistryReader registry, ITypeCatalog types, PolicyResolver policies, PersonalFields personal, HistorySettings settings,
     TimeProvider time,
-    IHistoryWindow? window = null)
+    IHistoryWindow? window = null) : IPropertyHistory
 {
     public const string Permission = "operate.history.view";
 
@@ -74,12 +74,50 @@ internal sealed class HistorySeriesReader(
             return restricted;
         }
 
-        // One time limit for the whole request, however many queries it takes.
+        return await WithinTimeAsync(user, stop => LinesAsync(user, items, from, to, bucket, stop), ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    async Task<Result<IReadOnlyList<SeriesPoint>>> IPropertyHistory.ReadAsync(ICurrentUser reader, SeriesQuery query, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        ArgumentNullException.ThrowIfNull(query);
+        if (query.Bucket is { } bucket)
+        {
+            return (await ReadAsync(reader, [(query.Device.Value, query.Path.Value)], query.From, query.To, (int)bucket.TotalSeconds, ct).ConfigureAwait(false)).TryGetValue(out var lines, out var error)
+                ? lines[0].Points is { } points ? points.Select(p => new SeriesPoint(p.Time, null, p.Min, p.Avg, p.Max, p.Count)).ToList() : HistoryErrors.SeriesNotFound()
+                : error;
+        }
+
+        if (HistoryRange.Check(query.From, query.To, time.GetUtcNow(), devices: true) is { } range)
+        {
+            return range;
+        }
+
+        return window.Refuse(query.From) is { } restricted ? restricted : await WithinTimeAsync(reader, stop => ChangesAsync(reader, query, stop), ct).ConfigureAwait(false);
+    }
+
+    private async Task<Result<IReadOnlyList<SeriesPoint>>> ChangesAsync(ICurrentUser reader, SeriesQuery query, CancellationToken ct)
+    {
+        await policies.RefreshAsync(ct).ConfigureAwait(false);
+        var scope = await reader.GetVisibleScopeAsync(PermissionCode.FromTrusted(Permission), ct).ConfigureAwait(false);
+        if (Recorded(scope, query.Device, query.Path.Value, numbers: false) is null)
+        {
+            return HistoryErrors.SeriesNotFound();
+        }
+
+        var read = await history.QuerySeriesAsync(query, ct).ConfigureAwait(false);
+        return read.TryGetValue(out var points, out _) && points.Count > IPropertyHistory.MaxChanges ? HistoryErrors.TooManyPoints(IPropertyHistory.MaxChanges) : read;
+    }
+
+    /// <summary>One time limit for the whole request, however many queries it takes.</summary>
+    private async Task<Result<T>> WithinTimeAsync<T>(ICurrentUser user, Func<CancellationToken, Task<Result<T>>> read, CancellationToken ct)
+    {
         using var deadline = new CancellationTokenSource(settings.TimeoutFor(user.ClientKind), time);
         using var both = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
         try
         {
-            return await LinesAsync(user, items, from, to, bucket, both.Token).ConfigureAwait(false);
+            return await read(both.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (deadline.IsCancellationRequested && !ct.IsCancellationRequested)
         {
@@ -148,11 +186,12 @@ internal sealed class HistorySeriesReader(
     }
 
     /// <summary>The device and the definition of a property the reader may have a series of; <see langword="null"/> for every other one.</summary>
-    private (Device Device, PropertyDefinition Definition)? Recorded(IVisibleScope scope, DeviceId id, string property) =>
+    private (Device Device, PropertyDefinition Definition)? Recorded(IVisibleScope scope, DeviceId id, string property, bool numbers = true) =>
         (scope.IsEverything || scope.Devices?.Contains(id) == true)
         && registry.GetDevice(id).TryGetValue(out var device, out _)
         && types.Get(device.Type).TryGetValue(out var type, out _)
-        && type.Properties.Values.FirstOrDefault(p => p.Path.Value == property) is { ValueType: "integer" or "decimal" } definition
+        && type.Properties.Values.FirstOrDefault(p => p.Path.Value == property) is { } definition
+        && (!numbers || definition.ValueType is "integer" or "decimal")
         && policies.Resolve(id, device.Type, property).Mode != HistoryMode.None
         && personal.OfProperty(property).Count == 0
             ? (device, definition)

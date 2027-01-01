@@ -888,7 +888,12 @@
   },
   "scr": {
     "api": {
+      "ambiguous_name": "« {name} » correspond à plusieurs éléments ; utilisez l’identifiant.",
+      "forbidden": "L’identité du script n’a pas le droit de faire cela ({permission}).",
+      "identity_unusable": "L’identité du script n’existe pas, n’est pas un utilisateur de script ou est désactivée.",
       "invalid_arguments": "Les arguments de l'appel du script ne sont pas valides.",
+      "not_found": "« {name} » est introuvable, ou l’identité du script ne peut pas le voir.",
+      "too_many_results": "Il y a plus de {max} résultats ; restreignez la demande.",
       "unknown_method": "Le script a appelé une méthode d'API qui n'existe pas."
     },
     "host": {
@@ -898,6 +903,7 @@
       "missing": "Les scripts ne font pas partie de la licence de ce site."
     },
     "limit": {
+      "calls": "Le script fait plus d’appels d’API que permis ({max} par seconde).",
       "cpu": "Le script a utilisé plus de temps processeur que permis.",
       "heap": "Le script a utilisé plus de mémoire que permis.",
       "pending": "Le script a trop d'appels d'API en attente.",

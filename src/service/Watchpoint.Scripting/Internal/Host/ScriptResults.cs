@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Scripting.Contracts;
 using Watchpoint.Scripting.HostProtocol;
@@ -10,7 +12,7 @@ internal static class ScriptResults
     /// <summary>The codes that are the script's fault and count towards suspension (SCR §5).</summary>
     private static readonly HashSet<string> _counted = new(StringComparer.Ordinal)
     {
-        ScriptErrors.ScriptError, ScriptErrors.LimitCpu, ScriptErrors.LimitHeap, ScriptErrors.LimitTimers, ScriptErrors.LimitPending,
+        ScriptErrors.ScriptError, ScriptErrors.LimitCpu, ScriptErrors.LimitHeap, ScriptErrors.LimitTimers, ScriptErrors.LimitPending, ScriptErrors.LimitCalls,
         ScriptErrors.PayloadTooLarge, ScriptErrors.ModuleNotAllowed, ScriptErrors.ApiInvalidArguments,
     };
 
@@ -63,4 +65,38 @@ internal static class ScriptResults
 
     public static ScriptInvocationResult Skipped(string message) =>
         new(ScriptInvocationOutcome.Skipped, string.Empty, ToError(new ScriptError { Code = ScriptErrors.HostUnavailable, Message = message }), 0, TimeSpan.Zero, TimeSpan.Zero);
+
+    /// <summary>What an error says besides its text, for <c>WatchpointError.details</c>: its arguments, and what does not fit in <c>fields</c>; empty when there is nothing.</summary>
+    public static string DetailsOf(Error error)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        if (error.Args.Count == 0 && error.FieldErrors.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var details = new JsonObject();
+        foreach (var (name, value) in error.Args)
+        {
+            details[name] = ValueOf(value);
+        }
+
+        if (error.FieldErrors.Count > 0)
+        {
+            details["fields"] = new JsonArray([.. error.FieldErrors.Select(f => (JsonNode)new JsonObject { ["path"] = f.Path, ["code"] = f.Code.Value })]);
+        }
+
+        return details.ToJsonString();
+    }
+
+    private static JsonValue? ValueOf(object? value) => value switch
+    {
+        null => null,
+        bool flag => JsonValue.Create(flag),
+        int number => JsonValue.Create(number),
+        long number => JsonValue.Create(number),
+        decimal number => JsonValue.Create(number),
+        double number => JsonValue.Create(number),
+        _ => JsonValue.Create(Convert.ToString(value, CultureInfo.InvariantCulture)),
+    };
 }

@@ -35,7 +35,7 @@
   let loading = true;
 
   class WatchpointError extends Error {
-    constructor(code, message, details) {
+    constructor(code, message, details = null) {
       super(message);
       this.name = 'WatchpointError';
       this.code = code;
@@ -82,6 +82,16 @@
       return (...args) => call(name + '.' + member, args);
     },
   });
+
+  // A device is what the node says about it, with methods that ask again (SCR §7). JSON leaves them out when it is an argument.
+  const methods = Object.freeze(Object.fromEntries(['state', 'prop', 'history', 'linked'].map((name) => [name, {
+    enumerable: false,
+    value(...args) {
+      const answer = call('device.' + name, [this.id, ...args]);
+      return name === 'linked' ? answer.then((all) => all.map(device)) : answer;
+    },
+  }])));
+  const device = (info) => Object.freeze(Object.defineProperties(info, methods));
 
   const on = new Proxy({}, {
     get(_, kind) {
@@ -133,7 +143,10 @@
     on,
     log,
     time: area('time', { now: () => new Date(), setTimeout, setInterval, clearTimeout: clearTimer, clearInterval: clearTimer }),
-    devices: area('devices'),
+    devices: area('devices', {
+      get: async (...args) => device(await call('devices.get', args)),
+      find: async (...args) => (await call('devices.find', args)).map(device),
+    }),
     commands: area('commands'),
     alarms: area('alarms'),
     events: area('events'),
@@ -141,7 +154,7 @@
     http: area('http'),
     storage: area('storage'),
     automations: area('automations'),
-    virtual: area('virtual'),
+    virtual: area('virtual', { define: async (...args) => device(await call('virtual.define', args)) }),
     messages: area('messages'),
     WatchpointError,
   });
@@ -204,14 +217,14 @@
       }
       Promise.resolve(result).then((v) => done(invocation, v), (e) => failed(invocation, e));
     },
-    resolve(id, ok, json, code, message) {
+    resolve(id, ok, json, code, message, details) {
       const call = pending.get(id);
       if (call === undefined) return;
       pending.delete(id);
       if (ok) {
         call.resolve(json.length === 0 ? undefined : JSON.parse(json));
       } else {
-        call.reject(new WatchpointError(code, message));
+        call.reject(new WatchpointError(code, message, details ? JSON.parse(details) : null));
       }
     },
     fire(id, last) {
