@@ -14,6 +14,7 @@ using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Format;
 using Watchpoint.Licensing.Internal.Activation;
 using Watchpoint.Licensing.Internal.Footprints;
+using Watchpoint.Licensing.Internal.Notices;
 using Watchpoint.Licensing.Internal.Portal;
 using Watchpoint.Licensing.Internal.Requests;
 using Watchpoint.Licensing.Internal.Storage;
@@ -56,6 +57,34 @@ public sealed record NodeFootprintDto(IReadOnlyDictionary<string, string?> Compo
 
 /// <summary>One accepted licence.</summary>
 public sealed record AcceptedLicenceDto(Guid Id, string LicenceId, int Version, DateTimeOffset ImportedAt, Guid? ImportedBy, bool Current);
+
+/// <summary>A warning or a test on its way to one person or endpoint.</summary>
+/// <param name="Status">Where it is.</param>
+/// <param name="At">Since when.</param>
+/// <param name="NextAttemptAt">When it is tried next, while it waits.</param>
+/// <param name="Error">Why it waits or failed: a code, or the words of the mail server.</param>
+public sealed record WarningStateDto(WarningStatus Status, DateTimeOffset At, DateTimeOffset? NextAttemptAt, string? Error);
+
+/// <summary>How one person is reached over one channel.</summary>
+/// <param name="Channel">The channel.</param>
+/// <param name="Problem"><c>noChannel</c>, <c>noAddress</c>, <c>notVerified</c>, or none.</param>
+/// <param name="Warning">The last warning.</param>
+/// <param name="Test">The last test.</param>
+public sealed record WarningReachDto(WarningChannelKind Channel, string? Problem, WarningStateDto? Warning, WarningStateDto? Test);
+
+/// <summary>A person who is warned, or a webhook endpoint (then there is no recipient).</summary>
+/// <param name="Recipient">The user or contact; a group when nobody is in it.</param>
+/// <param name="Name">The name; empty when it is not known.</param>
+/// <param name="Problem"><c>unknown</c>, <c>disabled</c>, <c>empty</c>, or none.</param>
+/// <param name="Channels">The channels.</param>
+public sealed record WarnedDto(WarningRecipient? Recipient, string Name, string? Problem, IReadOnlyList<WarningReachDto> Channels);
+
+/// <summary>The warnings to chosen people: the settings, the channels that can send, and everybody who is warned.</summary>
+/// <param name="Settings">The settings.</param>
+/// <param name="Names">The names of the chosen recipients, in their order; empty when not known.</param>
+/// <param name="Channels">The channels that can send.</param>
+/// <param name="People">Everybody who is warned: groups are opened.</param>
+public sealed record LicenceWarningsDto(LicenceWarningSettings Settings, IReadOnlyList<string> Names, IReadOnlyList<WarningChannel> Channels, IReadOnlyList<WarnedDto> People);
 
 /// <summary>The REST endpoints of licensing (spec LIC §11).</summary>
 public static class LicensingEndpoints
@@ -169,6 +198,24 @@ public static class LicensingEndpoints
         }).RequirePermission(Permission).ConfigurationEndpoint().Produces(StatusCodes.Status204NoContent).WithName("Licensing_CloseRequest")
             .WithSummary("Stop waiting for the portal's answer");
 
+        group.MapGet("warnings", async (HttpContext http, [FromServices] LicenceWarnings warnings) => await WarningsAsync(http, warnings).ConfigureAwait(false))
+            .RequirePermission(Permission).ConfigurationEndpoint().WithName("Licensing_Warnings")
+            .WithSummary("Who is warned about the licence, and what became of it").Produces<LicenceWarningsDto>();
+
+        group.MapPut("warnings", async (LicenceWarningSettings body, HttpContext http, [FromServices] WarningSettingsStore store, [FromServices] LicenceWarnings warnings) =>
+        {
+            var saved = await store.SaveAsync(body, http.ExpectedVersion(), http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false);
+            return saved.IsSuccess ? await WarningsAsync(http, warnings).ConfigureAwait(false) : HttpResults.Problem(saved.Error);
+        }).RequirePermission(Permission).ConfigurationEndpoint().Versioned().WithMetadata(new RequestSizeLimitAttribute(MaxRequestBytes))
+            .WithName("Licensing_SaveWarnings").WithSummary("Change who is warned about the licence").Produces<LicenceWarningsDto>();
+
+        group.MapPost("warnings/test", async Task<IResult> (HttpContext http, [FromServices] LicenceWarnings warnings) =>
+        {
+            var sent = await warnings.TestAsync(http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false);
+            return sent.IsSuccess ? Results.NoContent() : HttpResults.Problem(sent.Error);
+        }).RequirePermission(Permission).ConfigurationEndpoint().Produces(StatusCodes.Status204NoContent).WithName("Licensing_TestWarnings")
+            .WithSummary("Send a test to everybody who is warned, once a minute at most");
+
         // Optional to the binder, so that who may not call it is told that, and not that the draft is missing.
         group.MapGet("forecast", async Task<IResult> (Guid? draft, HttpContext http, [FromServices] IDraftService drafts,
             [FromServices] DraftForecast forecast) =>
@@ -188,6 +235,20 @@ public static class LicensingEndpoints
         return endpoints;
     }
 
+    private static async Task<IResult> WarningsAsync(HttpContext http, LicenceWarnings warnings)
+    {
+        static WarningStateDto? State(WarningOutcome? outcome) => outcome is null ? null : new WarningStateDto(outcome.Status, outcome.At, outcome.NextAttemptAt, outcome.Error);
+        static IReadOnlyList<WarningReachDto> Channels(IEnumerable<WarningView> views) =>
+            [.. views.Select(v => new WarningReachDto(v.Target.Channel, v.Target.Problem, State(v.Warning), State(v.Test)))];
+        var (settings, channels, names, people, views) = await warnings.ViewAsync(http.RequestAborted).ConfigureAwait(false);
+        var byPerson = views.Where(v => v.Target.Person is not null).ToLookup(v => v.Target.Person!.Recipient);
+        return HttpResults.Versioned(new LicenceWarningsDto(settings.Settings, names, channels,
+        [
+            .. people.Select(p => new WarnedDto(p.Recipient, p.Name, p.Problem, Channels(byPerson[p.Recipient]))),
+            .. views.Where(v => v.Target.Webhook is not null).Select(v => new WarnedDto(null, v.Target.Webhook!, null, Channels([v]))),
+        ]), settings.Version);
+    }
+
     private static LicenceRequestDto Dto(PreparedRequest r) => new(r.Id, r.Kind, r.Document, r.Sha256, r.Status, r.CreatedAt);
 
     // What the licence calls a node by its id, people call by its name.
@@ -203,12 +264,15 @@ public static class LicensingEndpoints
     {
         // What the licence says about the site is configuration: only its desktop client gets it.
         var user = http.CurrentUser();
-        var details = user.ClientKind == ClientKind.Desktop
-            && await user.HasPermissionAsync(PermissionCode.FromTrusted(Permission), http.RequestAborted).ConfigureAwait(false);
+        var manages = await user.HasPermissionAsync(PermissionCode.FromTrusted(Permission), http.RequestAborted).ConfigureAwait(false);
+        var details = user.ClientKind == ClientKind.Desktop && manages;
         var status = gate.Status;
+
+        // An end that is more than a week away is told to who manages the licence only.
+        var all = manages || status.EndIsForEverybody;
         return ApiResults.Ok(new LicenceStatusDto(
             status.State,
-            [.. status.Issues.Select(i => new LicenceIssueDto(i.Kind, i.Since, i.Ended && i.GraceUntil > status.EvaluatedAt ? status.EvaluatedAt : i.GraceUntil, details ? i.Details : null))],
+            [.. status.Issues.Where(i => all || i.Kind != LicenceIssueKind.TermEnding).Select(i => new LicenceIssueDto(i.Kind, i.Since, i.Ended && i.GraceUntil > status.EvaluatedAt ? status.EvaluatedAt : i.GraceUntil, details ? i.Details : null))],
             status.EvaluatedAt,
             details ? status.Licence : null,
             details ? status.Usage : null,

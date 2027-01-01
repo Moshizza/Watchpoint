@@ -4,6 +4,7 @@ using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Api.Internal.Live;
 using Watchpoint.Api.Internal.Live.Topics;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Testing.Async;
@@ -112,6 +113,31 @@ public sealed class LiveOrderTests
         client.Shown<SystemStateDto>("system")!.Maintenance.ShouldBeTrue();
     }
 
+    [Fact]
+    public async Task API_U_121_A_licence_banner_for_those_with_a_right_reaches_nobody_else()
+    {
+        await using var h = new LiveHarness([]);
+        var until = new DateTimeOffset(2027, 6, 1, 0, 0, 0, TimeSpan.Zero);
+        var system = new LiveSystemState(_info, new LiveConnections(h.Options, h.Metrics));
+        var (with, without) = (new LiveClientModel(_ => "system"), new LiveClientModel(_ => "system"));
+        await using var first = await StartAsync(new SystemTopic(system), new Rights(h.User, "config.licence"), with, "{}");
+        await using var second = await StartAsync(new SystemTopic(system), new Rights(h.User), without, "{}");
+
+        system.SetLicenceBanner("termEnding", until, PermissionCode.FromTrusted("config.licence"));
+        await Eventually.UntilAsync(() => with.DeltaSizes.Count == 1 && without.DeltaSizes.Count == 1, ct: Ct);
+        with.Shown<SystemStateDto>("system").ShouldBe(new SystemStateDto(_info.NodeId, "node", "1.0", false, "termEnding", null, until));
+        without.Shown<SystemStateDto>("system").ShouldBe(new SystemStateDto(_info.NodeId, "node", "1.0", false, null));
+
+        // A snapshot holds back the same.
+        var later = new LiveClientModel(_ => "system");
+        await using var third = await StartAsync(new SystemTopic(system), new Rights(h.User), later, "{}");
+        later.Shown<SystemStateDto>("system")!.LicenceBanner.ShouldBeNull();
+
+        system.SetLicenceBanner("termEnding", until);
+        await Eventually.UntilAsync(() => without.DeltaSizes.Count == 2, ct: Ct);
+        without.Shown<SystemStateDto>("system")!.LicenceBanner.ShouldBe("termEnding");
+    }
+
     private static readonly SystemInfo _info = new(Guid.NewGuid(), "node", "development", "1.0", [], []);
 
     private static async Task<ILiveSubscription> StartAsync(ILiveTopic topic, ICurrentUser user, LiveClientModel client, string filter)
@@ -119,6 +145,26 @@ public sealed class LiveOrderTests
         var subscription = (await topic.CreateAsync(user, JsonDocument.Parse(filter).RootElement, null, client, Ct)).Value;
         await subscription.StartAsync(Ct);
         return subscription;
+    }
+
+    /// <summary>A user with these permissions and no other.</summary>
+    private sealed class Rights(ICurrentUser user, params string[] held) : ICurrentUser
+    {
+        public bool IsAuthenticated => true;
+
+        public UserId UserId => user.UserId;
+
+        public SessionId SessionId => user.SessionId;
+
+        public ClientKind ClientKind => user.ClientKind;
+
+        public bool IsAdministrator => false;
+
+        public string Language => user.Language;
+
+        public ValueTask<bool> HasPermissionAsync(PermissionCode permission, CancellationToken ct) => ValueTask.FromResult(held.Contains(permission.Value));
+
+        public ValueTask<IVisibleScope> GetVisibleScopeAsync(PermissionCode permission, CancellationToken ct) => throw new NotSupportedException();
     }
 
     /// <summary>Jobs whose state and announcements the test controls.</summary>

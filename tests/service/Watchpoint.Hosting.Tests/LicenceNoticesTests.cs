@@ -33,4 +33,29 @@ public sealed class LicenceNoticesTests
             }
         }
     }
+
+    [Fact]
+    public void LIC_U_252_A_warning_to_a_chosen_person_has_one_recipient_one_channel_and_only_the_term_as_its_reason()
+    {
+        var until = new DateTimeOffset(2027, 1, 20, 10, 0, 0, TimeSpan.Zero);
+        var contact = new WarningRecipient(WarningRecipientKind.Contact, Guid.CreateVersion7());
+        foreach (var problem in Enum.GetValues<LicenceIssueKind>())
+        {
+            var id = Guid.NewGuid();
+            var request = LicenceWarningPort.Request(new LicenceWarning(id, contact, WarningChannelKind.Sms, null, LicenceNoticeKind.Grace, problem, until, "LIC-1"));
+
+            (request.Id, request.Kind).ShouldBe((id, NotificationKind.LicenceWarning));
+            request.Recipients.ShouldBe([new RecipientRef.Contact(new ContactId(contact.Id))]);
+            request.Channels.ShouldBe([ChannelKind.Sms]);
+            var licence = request.Model.GetProperty("licence");
+            licence.GetProperty("grace").GetBoolean().ShouldBeTrue();
+            licence.GetProperty("id").GetString().ShouldBe("LIC-1");
+            licence.TryGetProperty("problem", out _).ShouldBe(problem is LicenceIssueKind.TermExpired or LicenceIssueKind.OnlineValidationOverdue, problem.ToString());
+        }
+
+        var test = LicenceWarningPort.Request(new LicenceWarning(Guid.NewGuid(), null, WarningChannelKind.Webhook, "erp", null));
+        test.Kind.ShouldBe(NotificationKind.LicenceTest);
+        test.Recipients.ShouldBe([new RecipientRef.Address(ChannelKind.Webhook, "erp")]);
+        test.Model.EnumerateObject().ShouldBeEmpty();
+    }
 }

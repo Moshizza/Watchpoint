@@ -102,6 +102,9 @@ public static class LicensingModule
         services.Replace(ServiceDescriptor.Singleton<IConnectionAdmission>(sp => new ConnectionGuard(
             sp.GetRequiredService<LicenceGuard>(), () => FeaturesInUse(sp))));
         services.AddHostedService<LicenceBanner>();
+        services.TryAddSingleton<WarningSettingsStore>();
+        services.TryAddSingleton<LicenceWarnings>();
+        services.TryAddSingleton<ILicenceWarningsDue>(sp => sp.GetRequiredService<LicenceWarnings>());
         services.AddHostedService<LicenceNotifier>();
         services.TryAddSingleton<ILicenceStepUp>(sp => new OnceStepUp(
             (token, session) => sp.GetRequiredService<IAuthenticationService>().ValidateStepUp(token, session), sp.GetRequiredService<TimeProvider>()));

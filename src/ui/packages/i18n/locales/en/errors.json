@@ -978,7 +978,8 @@
     },
     "message": {
       "not_found": "Message {id} was not found.",
-      "not_dead_letter": "Message {id} is not a dead letter."
+      "not_dead_letter": "Message {id} is not a dead letter.",
+      "no_longer_due": "The licence was renewed before this message was sent."
     },
     "contact": {
       "not_found": "Contact {id} was not found.",
@@ -1048,6 +1049,10 @@
     "portal": {
       "not_configured": "No licensing portal is configured. Save the request as a file and upload it at the portal.",
       "unreachable": "The licensing portal does not answer. Try again later, or save the request as a file."
+    },
+    "warnings": {
+      "invalid": "These warnings cannot be saved. Check the recipients and the days.",
+      "test_too_soon": "A test was sent less than a minute ago. Wait a moment."
     }
   },
   "health": {

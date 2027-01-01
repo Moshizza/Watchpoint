@@ -160,6 +160,23 @@
       ],
       "sms": "{{#licence.ending}}ينتهي الترخيص في {{licence.until | date}}{{/licence.ending}}{{#licence.trialEnding}}تنتهي الفترة التجريبية في {{licence.until | date}}{{/licence.trialEnding}}{{#licence.grace}}مشكلة في الترخيص{{/licence.grace}}{{#licence.restricted}}الموقع مقيَّد: الترخيص{{/licence.restricted}}{{#licence.copied}}الترخيص مستخدم مرتين{{/licence.copied}}"
     },
+    "licence.warning": {
+      "subject": "{{#licence.ending}}{{site.name}}: ينتهي الترخيص في {{licence.until | date}}{{/licence.ending}}{{#licence.trialEnding}}{{site.name}}: تنتهي الفترة التجريبية في {{licence.until | date}}{{/licence.trialEnding}}{{#licence.grace}}{{site.name}}: مشكلة في الترخيص{{/licence.grace}}{{#licence.restricted}}{{site.name}}: الموقع مقيَّد بسبب الترخيص{{/licence.restricted}}",
+      "lines": [
+        "{{#licence.ending}}ينتهي ترخيص Watchpoint للموقع {{site.name}} في {{licence.until | date}}.{{/licence.ending}}{{#licence.trialEnding}}تنتهي الفترة التجريبية لبرنامج Watchpoint في الموقع {{site.name}} في {{licence.until | date}}.{{/licence.trialEnding}}{{#licence.grace}}هناك مشكلة في ترخيص Watchpoint للموقع {{site.name}}.{{/licence.grace}}{{#licence.restricted}}الموقع {{site.name}} مقيَّد بسبب ترخيص Watchpoint.{{/licence.restricted}}{{#licence.id}} الترخيص: {{licence.id}}.{{/licence.id}}",
+        "{{#licence.problem.termExpired}}انتهت مدة الترخيص. {{/licence.problem.termExpired}}{{#licence.problem.onlineValidationOverdue}}لم يمكن تأكيد الترخيص مع البوابة منذ مدة طويلة. {{/licence.problem.onlineValidationOverdue}}{{#licence.ending}}إذا لم يُجدَّد حتى ذلك الحين فستبدأ مهلة. وبعد انتهائها تُرفض تغييرات التهيئة والاتصالات الجديدة، وتستمر المراقبة والإنذارات.{{/licence.ending}}{{#licence.trialEnding}}إذا لم يتوفر ترخيص حتى ذلك الحين فستبدأ مهلة. وبعد انتهائها تُرفض تغييرات التهيئة والاتصالات الجديدة، وتستمر المراقبة والإنذارات.{{/licence.trialEnding}}{{#licence.grace}}إذا لم يتغير شيء فسيصبح الموقع مقيَّدًا في {{licence.until | date}}: تُرفض عندئذ تغييرات التهيئة والاتصالات الجديدة، وتستمر المراقبة والإنذارات.{{/licence.grace}}{{#licence.restricted}}تُرفض تغييرات التهيئة والاتصالات الجديدة إلى أن يصبح الترخيص سليمًا، وتستمر المراقبة والإنذارات.{{/licence.restricted}}",
+        "تصلك هذه الرسالة لأن هذا الموقع اختارك لتلقي التحذيرات المتعلقة بترخيصه."
+      ],
+      "sms": "{{#licence.ending}}{{site.name}}: ينتهي ترخيص Watchpoint{{#licence.id}} {{licence.id}}{{/licence.id}} في {{licence.until | date}}. من دون تجديد سيُقيَّد الموقع بعد مهلة.{{/licence.ending}}{{#licence.trialEnding}}{{site.name}}: تنتهي الفترة التجريبية لبرنامج Watchpoint في {{licence.until | date}}. من دون ترخيص سيُقيَّد الموقع بعد مهلة.{{/licence.trialEnding}}{{#licence.grace}}{{site.name}}: مشكلة في ترخيص Watchpoint{{#licence.id}} {{licence.id}}{{/licence.id}}. إذا لم يتغير شيء فسيُقيَّد الموقع في {{licence.until | date}}.{{/licence.grace}}{{#licence.restricted}}الموقع {{site.name}} مقيَّد بسبب ترخيص Watchpoint{{#licence.id}} {{licence.id}}{{/licence.id}}. تستمر المراقبة والإنذارات.{{/licence.restricted}}"
+    },
+    "licence.test": {
+      "subject": "{{site.name}}: اختبار تحذيرات الترخيص",
+      "lines": [
+        "هذا اختبار. اختارك الموقع {{site.name}} لتلقي التحذيرات المتعلقة بترخيص Watchpoint، وهكذا ستصلك.",
+        "لا يلزمك فعل أي شيء."
+      ],
+      "sms": "{{site.name}}: اختبار التحذيرات المتعلقة بترخيص Watchpoint. لا يلزمك فعل أي شيء."
+    },
     "config.publish_failed": {
       "subject": "لم يُنشر: {{draft.name}}",
       "lines": [
@@ -203,7 +220,9 @@
       "alarm.resolved": "إنذار ({{alarm.priorityLabel}}): انتهى السبب.",
       "alarm.closed": "تم إغلاق إنذار ({{alarm.priorityLabel}}).",
       "alarm.reminder": "إنذار ({{alarm.priorityLabel}}) ما زال مفتوحاً.",
-      "alarm.summary": "عدد الإنذارات {{summary.count}}: {{summary.priorities}}."
+      "alarm.summary": "عدد الإنذارات {{summary.count}}: {{summary.priorities}}.",
+      "licence.warning": "{{#licence.ending}}ينتهي ترخيص Watchpoint في {{licence.until | date}}.{{/licence.ending}}{{#licence.trialEnding}}تنتهي الفترة التجريبية لبرنامج Watchpoint في {{licence.until | date}}.{{/licence.trialEnding}}{{#licence.grace}}مشكلة في ترخيص Watchpoint: سيُقيَّد الموقع في {{licence.until | date}}.{{/licence.grace}}{{#licence.restricted}}الموقع مقيَّد بسبب ترخيص Watchpoint.{{/licence.restricted}}",
+      "licence.test": "اختبار التحذيرات المتعلقة بترخيص Watchpoint."
     }
   }
 }

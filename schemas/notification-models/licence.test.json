@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.watchpoint.dev/notification-models/licence.test/1.json",
+  "title": "Notification model: licence.test",
+  "description": "Placeholder data of the templates of this kind (spec NOT \u00a76.2). site and recipient are added by the router; there is no link.",
+  "type": "object",
+  "properties": {
+    "site": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "recipient": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "personal": true
+        }
+      }
+    }
+  }
+}
