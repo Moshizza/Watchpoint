@@ -244,6 +244,42 @@ class Changes(unittest.TestCase):
         for event in ("push", "workflow_dispatch"):
             self.assertFalse(changes.decide(event, [], draft=True)["quick"], event)
 
+    def test_a_run_started_as_draft_is_a_full_one_when_the_pull_request_is_ready_meanwhile(self):
+        # A push and "ready for review" in the same second: the later run cancels the earlier one, whichever it is. So the one that is left must be full.
+        asked = []
+
+        def answer(path):
+            asked.append(path)
+            return {"draft": False}
+
+        self.assertFalse(changes.still_draft(True, "970", answer))
+        self.assertEqual(["pulls/970"], asked)
+        self.assertTrue(changes.still_draft(True, "970", lambda path: {"draft": True}))
+
+        # Not a draft when it started: nobody is asked.
+        self.assertFalse(changes.still_draft(False, "970", lambda path: self.fail("asked")))
+
+    def test_without_an_answer_a_draft_stays_quick_and_ci_ok_red(self):
+        def broken(path):
+            raise OSError("no network")
+
+        for number, get in (("970", broken), ("970", lambda path: {}), ("970", lambda path: None), ("970", lambda path: {"draft": None}), ("", broken)):
+            with contextlib.redirect_stderr(io.StringIO()):
+                draft = changes.still_draft(True, number, get)
+            self.assertIs(draft, True)
+            outputs = {name: str(value).lower() for name, value in changes.decide("pull_request", ["src/a.cs"], draft).items()}
+            needs = {"changes": {"result": "success", "outputs": outputs}, "unit": {"result": "success"}, **{job: {"result": "skipped"} for job in ci_ok.FULL_ONLY}}
+            self.assertEqual(1, len(ci_ok.problems(needs)))
+
+    def test_the_workflow_hands_over_the_pull_request(self):
+        workflow = (pathlib.Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        job = workflow.split("\n  changes:\n")[1].split("\n  build:\n")[0]
+        for part in ("pull-requests: read", "NUMBER: ${{ github.event.pull_request.number }}", '"$DRAFT" "$NUMBER"'):
+            self.assertIn(part, job)
+        self.assertEqual(1, workflow.count("pull_request.draft"), "the draft of the event is old by the time a job runs")
+        self.assertEqual(1, len(re.findall(r"^concurrency:", workflow, re.MULTILINE)))
+        self.assertNotIn("draft", workflow.split("\nconcurrency:\n")[1].split("\npermissions:\n")[0], "one group: a second run beside it would be a second ci-ok of the same commit")
+
 
 class Proof(unittest.TestCase):
     TREE = "a" * 40

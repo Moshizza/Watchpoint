@@ -87,14 +87,27 @@ follow-up `event` records:
 | fault code added | `health.faultRaised` (fault; payload `fault`) |
 | fault code removed | `health.faultCleared` (info; payload `fault`) |
 
-Transitions caused by `ServerUnavailable` (server offline) are **not** duplicated per device: one
-`health.wentOffline` for the server only (devices get no event — avoids floods of thousands of
-events when a server drops).
+**A server that goes, and one that returns, is one event** (#970): `health.wentOffline` and later `health.cameOnline` of the server, and none of the devices that went and
+returned with it (`ServerUnavailable`, STA §6.1). What counts for a device is whether its outage was **told**:
+
+- Told offline → its return is always told, with the whole `downtime`, also when the server went away meanwhile or still counts as away. So an alarm or a flow that waits for the
+  end of a told outage always gets it, and a report finds both ends.
+- Went offline or unknown together with its server → no event, and none when it returns.
+- Still offline one minute after the server is back → `health.wentOffline` then, with the time at which the server was seen back; its return is told like any other.
+- Faults that come or clear while the server is away: what is different from what was told is told with the next health record after the outage, or after the same minute. What
+  came and cleared again meanwhile stays silent.
+- The fault events follow the state, also of a device that nobody reaches: when it goes `offline` or `unknown` and its health no longer names a fault, that is `health.faultCleared`
+  (at once, or after the minute), although nobody repaired anything; when the device is back with the fault, it is `health.faultRaised` again.
+- A device that was never heard from, or was unknown by itself, still gets `health.cameOnline`.
+
+The minute is looked at on the tick of the partition (`OnTick`, PIP §7.3). A device that says `offline` in the very moment in which its server does can be told before its partition has heard
+of the server; then both ends are told. A connector reports the devices of a server it cannot reach as `unknown`, as SNMP does, or says nothing about them.
 
 What was before is remembered per partition (PIP §7.3) and taken from the state (`IPartitionStates`, STA §5) when a partition is
-recovered: at a start, and when a node gains it. So a restart or a change of the node is no transition of its own: nothing goes
-offline a second time, and what comes online afterwards says since when it was offline. Not repeated: an event whose node stopped
-between the `health` record and the event; the state is right, the journal lacks the event.
+recovered: at a start, and when a node gains it. The last events of a device (`LastEvents`) say what was told. So a restart or a change of the node is no transition of its own:
+nothing goes offline a second time, and what comes online afterwards says since when it was offline. An event whose node stopped between the `health` record and
+the event is told by the next owner: `cameOnline` at once, `wentOffline` after the minute, both with the time of the health. Not repeated are `faultRaised` and `faultCleared`, lost in
+that way or hidden by a server when the partition moved: the state keeps the last event of each kind, not one for each fault.
 
 ## 6. System events
 
@@ -200,7 +213,7 @@ topic, exports). Person reference filters (`PersonRef`) require the permission t
 ## 8. Live topic `events`
 
 - Filter: same fields as `EventQuery` without time range, plus `"includeHealth": bool`.
-- Source: in-process subscriber on partition records of kinds `event`, `sysevent` (device-bound),
+- Source: in-process subscriber (Order 350: after alarms, before what acts on a record, AUT) on partition records of kinds `event`, `sysevent` (device-bound),
   `operator.note`, and (when included) `alarm.*`, `command.*`; plus the global records of WP_SYS, which
   **every node** follows on its own (`FollowAsync`, PIP §5.4) from the moment it starts. A durable consumer would share
   them: each event would reach the clients of one node at most. After an error the node goes on with the record after the last

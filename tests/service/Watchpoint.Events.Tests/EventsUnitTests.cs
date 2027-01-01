@@ -175,7 +175,7 @@ public sealed class HealthDerivationTests
 
         // What this node remembers is from before another node had the partition.
         Run(deriver, T.Health(_registry, T.Door, null, Connectivity.Online, minute: 0));
-        _states.Add(T.Door.Value, Connectivity.Offline, ["tamper"], T.Now.AddMinutes(1));
+        _states.Add(T.Door.Value, Connectivity.Offline, ["tamper"], T.Now.AddMinutes(1), ("health.wentOffline", T.Now.AddMinutes(1)));
         deriver.OnRecoveryCompleted(partition, 10);
 
         var emitted = Run(deriver,
@@ -196,6 +196,194 @@ public sealed class HealthDerivationTests
         var emitted = Run(deriver, T.Health(_registry, T.Door, null, Connectivity.Online, ["tamper", "battery"], minute: 1));
 
         emitted.Select(e => T.Derived(_registry, e).Body.Payload["fault"].AsString()).ShouldBe(["battery"]);
+    }
+
+    [Theory]
+    [InlineData(Connectivity.Offline)]
+    [InlineData(Connectivity.Unknown)] // as the SNMP connector says it of the devices of an agent that does not answer
+    public void EVT_U_054_A_server_that_returns_is_one_event_not_one_for_each_device(Connectivity away)
+    {
+        var deriver = Deriver();
+        var devices = Enumerable.Range(0, 200).Select(_ => DeviceId.New()).ToList();
+        Run(deriver, [T.Health(_registry, null, T.Server, Connectivity.Online), .. devices.Select(d => T.Health(_registry, d, null, Connectivity.Online))]);
+
+        _servers.Unavailable.UnionWith(devices);
+        var down = Run(deriver, [T.Health(_registry, null, T.Server, Connectivity.Offline, minute: 1), .. devices.Select(d => T.Health(_registry, d, null, away, minute: 1))]);
+        _servers.Unavailable.Clear();
+        var up = Run(deriver, [T.Health(_registry, null, T.Server, Connectivity.Online, minute: 5), .. devices.Select(d => T.Health(_registry, d, null, Connectivity.Online, minute: 5))]);
+
+        down.ShouldHaveSingleItem().Srv.ShouldBe(T.Server);
+        up.ShouldHaveSingleItem().Srv.ShouldBe(T.Server);
+        T.Derived(_registry, up[0]).Body.Payload["downtime"].AsDuration().ShouldBe(TimeSpan.FromMinutes(4));
+    }
+
+    [Fact]
+    public void EVT_U_055_A_device_told_offline_is_told_back_also_while_its_server_still_counts_as_away()
+    {
+        var deriver = Deriver();
+        Run(deriver, T.Health(_registry, T.Door, null, Connectivity.Online), T.Health(_registry, T.Door, null, Connectivity.Offline, minute: 1));
+
+        // Its server goes too and both return; the partition of the device has not heard of the server yet.
+        _servers.Unavailable.Add(T.Door);
+        var emitted = Run(deriver, T.Health(_registry, T.Door, null, Connectivity.Unknown, minute: 2), T.Health(_registry, T.Door, null, Connectivity.Online, minute: 6));
+
+        var (path, body) = T.Derived(_registry, emitted.ShouldHaveSingleItem());
+        path.ShouldBe("health.cameOnline");
+        body.Payload["downtime"].AsDuration().ShouldBe(TimeSpan.FromMinutes(5));
+    }
+
+    [Fact]
+    public void EVT_U_056_A_device_that_stays_away_when_its_server_is_back_is_told_after_a_minute()
+    {
+        var deriver = Deriver();
+        Run(deriver, T.Health(_registry, T.Door, null, Connectivity.Online));
+        _servers.Unavailable.Add(T.Door);
+        Run(deriver, T.Health(_registry, T.Door, null, Connectivity.Offline, reason: "timeout", minute: 1)).ShouldBeEmpty();
+        Tick(deriver, 3).ShouldBeEmpty("its server is away too");
+        _servers.Unavailable.Clear();
+        Tick(deriver, 4).ShouldBeEmpty("it may still return with its server");
+
+        // Saying again that it is offline, for another reason, does not give it more time.
+        Run(deriver, T.Health(_registry, T.Door, null, Connectivity.Offline, reason: "refused", minute: 4)).ShouldBeEmpty();
+        var late = Tick(deriver, 5).ShouldHaveSingleItem();
+        var (path, body) = T.Derived(_registry, late);
+        path.ShouldBe("health.wentOffline");
+        body.Payload["reason"].AsString().ShouldBe("refused");
+        body.Severity.ShouldBe(Severity.Offline);
+        (late.Ts, late.Dev, late.P).ShouldBe((T.Now.AddMinutes(4), T.Door, Partitioning.Of(T.Door)), "from when its server was back");
+        Tick(deriver, 9).ShouldBeEmpty("once");
+
+        var back = T.Derived(_registry, Run(deriver, T.Health(_registry, T.Door, null, Connectivity.Online, minute: 11)).ShouldHaveSingleItem());
+        back.Path.ShouldBe("health.cameOnline");
+        back.Body.Payload["downtime"].AsDuration().ShouldBe(TimeSpan.FromMinutes(10));
+    }
+
+    [Fact]
+    public void EVT_U_057_An_event_that_a_node_did_not_write_before_it_stopped_is_told_after_the_recovery()
+    {
+        // The node stopped between the record of the health and the event: the last events say something else than the health.
+        var (gone, back, told) = (T.Door, DeviceId.New(), DeviceId.New());
+        _states.Add(gone.Value, Connectivity.Offline, [], T.Now.AddMinutes(1), ("health.wentOffline", T.Now.AddMinutes(-9)), ("health.cameOnline", T.Now));
+        _states.Add(back.Value, Connectivity.Online, [], T.Now.AddMinutes(1), ("health.cameOnline", T.Now.AddMinutes(-9)), ("health.wentOffline", T.Now));
+        _states.Add(told.Value, Connectivity.Offline, [], T.Now.AddMinutes(1), ("health.wentOffline", T.Now.AddMinutes(1)));
+
+        List<LogEnvelope> first = [], second = [];
+        foreach (var emitted in new[] { first, second })
+        {
+            var deriver = Deriver();
+            foreach (var partition in new[] { gone, back, told }.Select(Partitioning.Of).Distinct())
+            {
+                deriver.OnRecoveryCompleted(partition, 10);
+                deriver.Tick(partition, T.Now.AddMinutes(2), emitted.Add);
+                deriver.Tick(partition, T.Now.AddMinutes(3), emitted.Add);
+                deriver.Tick(partition, T.Now.AddMinutes(4), emitted.Add);
+            }
+        }
+
+        first.Select(e => (e.Dev, T.Derived(_registry, e).Path, e.Ts)).ShouldBe(
+            [(gone, "health.wentOffline", T.Now.AddMinutes(1)), (back, "health.cameOnline", T.Now.AddMinutes(1))], ignoreOrder: true);
+        T.Derived(_registry, first.Single(e => e.Dev == back)).Body.Payload["downtime"].AsDuration().ShouldBe(TimeSpan.FromMinutes(1));
+        second.Select(e => e.Id).ShouldBe(first.Select(e => e.Id), "a node that stops again at the same place writes the same record");
+    }
+
+    [Fact]
+    public void EVT_U_058_Nothing_is_told_of_a_device_whose_connection_was_stopped_or_deleted_meanwhile()
+    {
+        var deriver = Deriver();
+        _servers.Unavailable.Add(T.Door);
+        Run(deriver, T.Health(_registry, T.Door, null, Connectivity.Offline));
+
+        // Stopped: the server stays away for good.
+        Tick(deriver, 1).ShouldBeEmpty();
+        Tick(deriver, 600).ShouldBeEmpty();
+
+        // Deleted: its state is gone.
+        _servers.Gone.Add(T.Door.Value);
+        Tick(deriver, 601).ShouldBeEmpty();
+        Tick(deriver, 609).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void EVT_U_059_Unknown_reported_just_before_the_server_counts_as_away_returns_without_a_word()
+    {
+        var deriver = Deriver();
+        Run(deriver, T.Health(_registry, T.Door, null, Connectivity.Online), T.Health(_registry, T.Door, null, Connectivity.Unknown, minute: 1)).Count.ShouldBe(1);
+        _servers.Unavailable.Add(T.Door);
+        Tick(deriver, 2).ShouldBeEmpty();
+        _servers.Unavailable.Clear();
+
+        Run(deriver, T.Health(_registry, T.Door, null, Connectivity.Online, minute: 3)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void EVT_U_060_Faults_that_change_while_the_server_is_away_are_told_when_it_is_back()
+    {
+        var deriver = Deriver();
+        Run(deriver, T.Health(_registry, T.Door, null, Connectivity.Online, ["tamper", "batteryLow"]));
+        _servers.Unavailable.Add(T.Door);
+        Run(deriver,
+            T.Health(_registry, T.Door, null, Connectivity.Online, ["batteryLow", "powerFail", "commFail"], minute: 1),
+            T.Health(_registry, T.Door, null, Connectivity.Online, ["batteryLow", "powerFail"], minute: 2)).ShouldBeEmpty();
+        Tick(deriver, 3).ShouldBeEmpty();
+        _servers.Unavailable.Clear();
+        Tick(deriver, 4).ShouldBeEmpty();
+
+        var late = Tick(deriver, 5);
+        late.Select(e => T.Derived(_registry, e)).Select(e => (e.Path, e.Body.Payload["fault"].AsString(), e.Body.Severity)).ShouldBe(
+            [("health.faultRaised", "powerFail", Severity.Fault), ("health.faultCleared", "tamper", Severity.Normal)], "what came and went meanwhile stays silent");
+        late.ShouldAllBe(e => e.Ts == T.Now.AddMinutes(4));
+        Tick(deriver, 9).ShouldBeEmpty("once");
+
+        // The same again in the next outage is another event.
+        Run(deriver, T.Health(_registry, T.Door, null, Connectivity.Online, ["batteryLow"], minute: 10)).Count.ShouldBe(1);
+        _servers.Unavailable.Add(T.Door);
+        Run(deriver, T.Health(_registry, T.Door, null, Connectivity.Online, ["batteryLow", "powerFail"], minute: 11)).ShouldBeEmpty();
+        _servers.Unavailable.Clear();
+        Tick(deriver, 12).ShouldBeEmpty();
+        Tick(deriver, 13).ShouldHaveSingleItem().Id.ShouldNotBe(late[0].Id);
+    }
+
+    [Fact]
+    public void EVT_U_061_A_fault_of_the_outage_is_told_by_the_first_word_of_the_device_after_it()
+    {
+        var deriver = Deriver();
+        Run(deriver, T.Health(_registry, T.Door, null, Connectivity.Online, ["tamper"]));
+        _servers.Unavailable.Add(T.Door);
+        Run(deriver, T.Health(_registry, T.Door, null, Connectivity.Unknown, [], minute: 1)).ShouldBeEmpty();
+        _servers.Unavailable.Clear();
+
+        Run(deriver, T.Health(_registry, T.Door, null, Connectivity.Online, ["tamper", "powerFail"], minute: 2)).Select(e => T.Derived(_registry, e))
+            .Select(e => (e.Path, e.Body.Payload["fault"].AsString())).ShouldBe([("health.faultRaised", "powerFail")], "the tamper was told and is still there");
+        Tick(deriver, 9).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void EVT_U_062_A_partition_that_moves_while_the_server_is_away_takes_along_what_was_told()
+    {
+        // Another node had the partition: this one knows only the state. One device went with its server, the other was told offline before.
+        var (hidden, told) = (T.Door, DeviceId.New());
+        _states.Add(hidden.Value, Connectivity.Offline, [], T.Now, ("health.cameOnline", T.Now.AddMinutes(-9)));
+        _states.Add(told.Value, Connectivity.Unknown, [], T.Now, ("health.cameOnline", T.Now.AddMinutes(-9)), ("health.wentOffline", T.Now.AddMinutes(-5)));
+        _servers.Unavailable.UnionWith([hidden, told]);
+        var deriver = Deriver();
+        foreach (var partition in new[] { hidden, told }.Select(Partitioning.Of).Distinct())
+        {
+            deriver.OnRecoveryCompleted(partition, 10);
+            deriver.Tick(partition, T.Now.AddMinutes(1), _ => throw new InvalidOperationException("Nothing to tell."));
+        }
+
+        _servers.Unavailable.Clear();
+        var emitted = Run(deriver, T.Health(_registry, hidden, null, Connectivity.Online, minute: 5), T.Health(_registry, told, null, Connectivity.Online, minute: 5));
+
+        emitted.ShouldHaveSingleItem().Dev.ShouldBe(told);
+        T.Derived(_registry, emitted[0]).Body.Payload["downtime"].AsDuration().ShouldBe(TimeSpan.FromMinutes(10));
+    }
+
+    private static List<LogEnvelope> Tick(HealthEventDeriver deriver, int minute)
+    {
+        List<LogEnvelope> emitted = [];
+        deriver.Tick(Partitioning.Of(T.Door), T.Now.AddMinutes(minute), emitted.Add);
+        return emitted;
     }
 }
 
