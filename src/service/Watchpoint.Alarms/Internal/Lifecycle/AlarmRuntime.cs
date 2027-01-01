@@ -285,7 +285,7 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
     }
 
     /// <summary>
-    /// The records of a partition that are not in the log never will be, because another node runs it: its alarms are set to what the log says.
+    /// The records of a partition that are not in the log never will be, because another node runs it or the log refused them: its alarms are set to what the log says.
     /// </summary>
     /// <param name="partition">The partition.</param>
     /// <param name="record">Only the alarm of this record.</param>

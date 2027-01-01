@@ -235,13 +235,12 @@ public sealed class OperationTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task PIP_U_118_A_single_node_runs_it_on_its_worker_and_sends_and_reads_nothing()
+    public async Task PIP_U_118_A_single_node_runs_it_on_its_worker_and_sends_nothing()
     {
         await using var single = new IngestHarness();
         var handler = new Handler(single);
         await using var operations = Operations(single, new SingleNodeWorkOwnership(), handler);
         await single.StartAsync();
-        single.Log.Broker.StateUnavailable = true;
 
         var result = await operations.InvokeAsync(_p, Handler.Operation, _id, Encoding.UTF8.GetBytes("closed"), Ct);
 
@@ -296,22 +295,66 @@ public sealed class OperationTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task PIP_U_170_A_single_node_says_that_a_record_is_lost_when_the_handler_asks_for_it()
+    public async Task PIP_U_170_A_single_node_says_that_a_record_was_refused()
     {
         await using var single = new IngestHarness();
-        var handler = new Handler(single) { MustBeKept = true };
+        var handler = new Handler(single);
         await using var operations = Operations(single, new SingleNodeWorkOwnership(), handler);
         await single.StartAsync();
 
         single.Log.Broker.PublishFault = (_, _) => Fakes.PublishFault.Rejected;
-        (await Should.ThrowAsync<PipelineException>(AskAsync())).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotConfirmedCode);
+        (await Should.ThrowAsync<PipelineException>(AloneAsync(single, operations, _id))).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotConfirmedCode);
+        handler.TakenBack.ShouldBe(1, "the handler takes back what it changed");
+
+        // The same press again is not done a second time, and another one is done.
+        single.Log.Broker.PublishFault = null;
+        (await Should.ThrowAsync<PipelineException>(AloneAsync(single, operations, _id))).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotConfirmedCode);
+        handler.Runs.ShouldBe(1);
+        (await AloneAsync(single, operations, Guid.NewGuid())).ShouldBe("ran closed");
+        handler.TakenBack.ShouldBe(1);
+        single.Records().Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task PIP_U_172_A_single_node_whose_log_is_away_answers_not_confirmed_and_done_to_the_same_press_when_it_is_back()
+    {
+        await using var single = new IngestHarness();
+        var handler = new Handler(single);
+        await using var operations = Operations(single, new SingleNodeWorkOwnership(), handler);
+        await single.StartAsync();
+
+        single.Log.Broker.PublishFault = (_, _) => Fakes.PublishFault.Lost;
+        (await Should.ThrowAsync<PipelineException>(AloneAsync(single, operations, _id))).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotConfirmedCode);
+
+        // What is asked for meanwhile waits behind it, and is not begun later when nobody waits for it any more.
+        (await Should.ThrowAsync<PipelineException>(AloneAsync(single, operations, Guid.NewGuid()))).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotConfirmedCode);
 
         single.Log.Broker.PublishFault = null;
-        (await AskAsync()).ShouldBe("ran closed", "asked again it is done");
-
-        async Task<string> AskAsync() =>
-            Encoding.UTF8.GetString((await operations.InvokeAsync(_p, Handler.Operation, Guid.NewGuid(), Encoding.UTF8.GetBytes("closed"), Ct)).Body.Span);
+        (await AloneAsync(single, operations, _id)).ShouldBe("ran closed");
+        (handler.Runs, handler.TakenBack, single.Records().Count).ShouldBe((1, 0, 1));
     }
+
+    [Fact]
+    public async Task PIP_U_173_A_single_node_does_not_do_it_twice_after_a_restart()
+    {
+        await using var single = new IngestHarness();
+        await using (var before = Operations(single, new SingleNodeWorkOwnership(), new Handler(single)))
+        {
+            await single.StartAsync();
+            (await AloneAsync(single, before, _id)).ShouldBe("ran closed");
+        }
+
+        await single.Router.StopAsync(Ct);
+        await using var restarted = new IngestHarness(null, null, false, null, single, null, new RecordingSubscriber("sta", 100));
+        await using var after = Operations(restarted, new SingleNodeWorkOwnership(), new Handler(single));
+        await restarted.StartAsync();
+
+        (await AloneAsync(restarted, after, _id)).ShouldBe("found closed");
+        single.Records().Count.ShouldBe(1);
+    }
+
+    private async Task<string> AloneAsync(IngestHarness single, PartitionOperations operations, Guid id) => Encoding.UTF8.GetString((await single.PumpAsync(
+        operations.InvokeAsync(_p, Handler.Operation, id, Encoding.UTF8.GetBytes("closed"), Ct), TimeSpan.FromMilliseconds(100))).Body.Span);
 
     private Guid RecordId() => PartitionOperation.RecordId(_id, _a.Door.Value, 0);
 
@@ -367,8 +410,8 @@ public sealed class OperationTests : IAsyncDisposable
 
         public Task<bool>? Written { get; set; }
 
-        /// <summary>A lost record must not be answered as done, on a single node either.</summary>
-        public bool MustBeKept { get; set; }
+        /// <summary>How often it was told that a record was refused.</summary>
+        public int TakenBack { get; private set; }
 
         /// <summary>It does not know enough yet.</summary>
         public bool NotYet { get; set; }
@@ -393,7 +436,7 @@ public sealed class OperationTests : IAsyncDisposable
                 context.Emit(node.Log.Envelope(1, node.Door) with { Id = id });
             }
 
-            return new PartitionOperationAnswer(Encoding.UTF8.GetBytes((found ? "found " : "ran ") + Encoding.UTF8.GetString(operation.Request.Span)), Written, MustBeKept);
+            return new PartitionOperationAnswer(Encoding.UTF8.GetBytes((found ? "found " : "ran ") + Encoding.UTF8.GetString(operation.Request.Span)), Written, () => TakenBack++);
         }
     }
 
