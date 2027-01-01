@@ -69,7 +69,7 @@ const warnings = {
     tell: { term: true, checkIn: true, grace: true, restriction: true },
   },
   names: ['Office'],
-  channels: [{ kind: 'email', instance: 'mail' }],
+  channels: [{ kind: 'email', instance: 'mail', room: true }],
   people: [
     {
       recipient: { kind: 'contact', id: 'c1' },
@@ -487,10 +487,15 @@ describe('licence panel', () => {
     await open({
       'GET /api/v1/licensing/warnings': warningsAnswer({
         ...warnings,
+        channels: [
+          { kind: 'email', instance: 'mail', room: true },
+          { kind: 'webhook', instance: 'erp', room: false },
+        ],
         people: [
           person('Ada', [
             reach({ warning: state({ error: 'licence_room', nextAttemptAt: '2026-12-25T09:00:00Z' }) }),
             reach({ channel: 'sms', problem: 'noChannel' }),
+            reach({ channel: 'webhook', problem: 'noRoom' }),
           ]),
           person('Bob', [
             reach({ problem: 'notVerified', test: state({ status: 'failed', error: '550 no mailbox' }) }),
@@ -511,17 +516,19 @@ describe('licence panel', () => {
     await waitFor(() => {
       expect(tests).toBe(1);
     });
+    expect(screen.getByText(/quota is too small/)).toBeDefined();
     const table = screen.getByTestId('warned-people');
     const rows = within(table)
       .getAllByRole('row')
       .slice(1)
       .map((row) => plain(row.textContent));
-    expect(rows).toHaveLength(5);
+    expect(rows).toHaveLength(6);
     expect(rows[0]).toMatch(/Ada.*E-mail.*Waiting.*kept for alarms.*Next attempt: .*None yet/);
     expect(rows[1]).toMatch(/SMS.*not set up/);
-    expect(rows[2]).toMatch(/Bob.*not verified.*Not delivered.*550 no mailbox/);
-    expect(rows[3]).toMatch(/Cleo.*Not sent.*renewed/);
-    expect(rows[4]).toMatch(/does not exist any more/);
+    expect(rows[2]).toMatch(/quota.*no room/);
+    expect(rows[3]).toMatch(/Bob.*not verified.*Not delivered.*550 no mailbox/);
+    expect(rows[4]).toMatch(/Cleo.*Not sent.*renewed/);
+    expect(rows[5]).toMatch(/does not exist any more/);
     expectNoUntranslatedText(screen.getByTestId('licence-warnings'));
   });
 

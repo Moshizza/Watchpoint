@@ -457,7 +457,8 @@ together, and a message is counted once, also when it is tried again or its node
 - **Messages about the licence** (`licence.*`, #963) count in the quotas, and take at most a tenth of each limit of the instance (at least one message), only while a quarter of it
   stays free; the last also holds for `perRecipientPerHour`. Else they wait for the next full hour (`error` = `licence_room`) and fail after 24 h. Why not beyond the quota, as
   Critical can: a quota may be a limit of the provider or of the costs, and what goes over it could stop the alarm messages of that day; a licence has weeks. That they wait is no
-  used-up quota: no event, no health warning.
+  used-up quota: no event, no health warning. With a limit so small that none ever fits (1 per hour or per recipient, 20 per day, which are all kept for Critical),
+  `INotificationReach` says so of the channel, and LIC hands over nothing (LIC §10).
 
 ## 12. Data, API
 

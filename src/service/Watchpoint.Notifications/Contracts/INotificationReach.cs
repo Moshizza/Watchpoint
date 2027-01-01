@@ -51,7 +51,8 @@ public enum AddressState
 /// <summary>A channel that can send.</summary>
 /// <param name="Kind">The kind.</param>
 /// <param name="Instance">The instance id.</param>
-public sealed record ReadyChannel(ChannelKind Kind, string Instance);
+/// <param name="LicenceRoom">Whether its quotas are large enough that a message about the licence can go out at all (spec NOT §11).</param>
+public sealed record ReadyChannel(ChannelKind Kind, string Instance, bool LicenceRoom = true);
 
 /// <summary>Says whether the reason of a warning still holds (wired by the host); asked before one is sent that waited (spec NOT §7).</summary>
 public interface INotificationStillDue

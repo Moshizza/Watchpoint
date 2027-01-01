@@ -23,11 +23,12 @@ public sealed class LicenceMessagesTests : IDisposable
     private const string Ending = """{"licence":{"ending":true,"until":"2027-01-20T10:00:00Z","id":"LIC-1"}}""";
 
     private readonly NotificationsHarness _h = new();
+    private readonly Guid _channel = Guid.CreateVersion7();
 
     public void Dispose() => _h.Dispose();
 
     private async Task ChannelAsync(QuotaSettings? quota = null) =>
-        await _h.Config.SaveChannelAsync(Guid.CreateVersion7(), new ChannelDocument(Email, ChannelKind.Email, Email: new EmailSettings("smtp.example.com", "wp@example.com"), Quota: quota), Ct);
+        await _h.Config.SaveChannelAsync(_channel, new ChannelDocument(Email, ChannelKind.Email, Email: new EmailSettings("smtp.example.com", "wp@example.com"), Quota: quota), Ct);
 
     private async Task<Guid> SendAsync(NotificationKind kind, string to = "office@example.com", NotificationPriority priority = NotificationPriority.Normal)
     {
@@ -199,7 +200,7 @@ public sealed class LicenceMessagesTests : IDisposable
         var (group, empty) = (_h.Groups.Add(ada, bob), _h.Groups.Add());
         var keeper = ContactId.New();
         (await _h.Config.SaveContactAsync(keeper, new ContactDocument("Keeper", "keeper@example.com", null, null, null, null, null), null, Ct)).IsSuccess.ShouldBeTrue();
-        var reach = new NotificationReach(_h.Resolver, _h.Config, _h.Verified, _h.Outbox, _h.Clock, _h.Groups);
+        var reach = Reach();
 
         var people = await reach.PeopleAsync([new RecipientRef.Group(group), new RecipientRef.User(ada), new RecipientRef.User(off), new RecipientRef.User(UserId.New()),
             new RecipientRef.Group(empty), new RecipientRef.Contact(keeper)], Ct);
@@ -215,6 +216,27 @@ public sealed class LicenceMessagesTests : IDisposable
         var request = await SendAsync(NotificationKind.LicenceTest);
         (await reach.MessagesAsync([request, Guid.NewGuid()], Ct)).ShouldHaveSingleItem().Status.ShouldBe(MessageStatus.Queued);
     }
+
+    [Fact]
+    public async Task NOT_U_138_A_quota_that_never_has_room_for_one_about_the_licence_is_told_of_the_channel()
+    {
+        // First the quotas with which one message goes when nothing else is sent: one that waits would take the place of the next.
+        foreach (var (quota, room) in new[]
+        {
+            (new QuotaSettings(PerDay: 21), true), (new QuotaSettings(PerHour: 2), true), (new QuotaSettings(PerDay: 20), false), (new QuotaSettings(PerHour: 1), false),
+            (new QuotaSettings(PerRecipientPerHour: 1), false),
+        })
+        {
+            await ChannelAsync(quota);
+            (await Reach().ChannelsAsync(Ct))[0].LicenceRoom.ShouldBe(room, quota.ToString());
+            _h.Clock.Advance(TimeSpan.FromDays(2));
+            await SendAsync(NotificationKind.LicenceTest);
+            await DrainAsync();
+            (await StatusAsync(NotificationKind.LicenceTest))[^1].Status.ShouldBe(room ? MessageStatus.Sent : MessageStatus.Queued, quota.ToString());
+        }
+    }
+
+    private NotificationReach Reach() => new(_h.Resolver, _h.Config, _h.Verified, _h.Outbox, _h.Clock, _h.Groups);
 
     private async Task DrainAsync()
     {

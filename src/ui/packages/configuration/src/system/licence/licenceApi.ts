@@ -112,7 +112,7 @@ export interface Warnings {
   settings: WarningSettings;
   /** The names of `settings.recipients`, in their order. */
   names: string[];
-  channels: { kind: WarningChannel; instance: string }[];
+  channels: { kind: WarningChannel; instance: string; room: boolean }[];
   /** Everybody who is warned, groups opened; a webhook endpoint has no recipient. */
   people: {
     recipient: { kind: string; id: string } | null;

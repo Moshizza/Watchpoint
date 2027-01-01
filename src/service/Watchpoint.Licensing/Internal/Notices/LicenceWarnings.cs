@@ -20,7 +20,7 @@ namespace Watchpoint.Licensing.Internal.Notices;
 /// <param name="Problem">Why nothing can be sent now; <see langword="null"/> when nothing is in the way.</param>
 internal sealed record WarningTarget(string Key, WarnedPerson? Person, WarningChannelKind Channel, string? Webhook, string? Problem)
 {
-    public const string NoChannel = "noChannel", NoAddress = "noAddress", NotVerified = "notVerified";
+    public const string NoChannel = "noChannel", NoRoom = "noRoom", NoAddress = "noAddress", NotVerified = "notVerified";
 }
 
 /// <summary>What the page shows of a target: the last warning and the last test.</summary>
@@ -180,10 +180,15 @@ internal sealed class LicenceWarnings(IDbContextFactory<LicensingDbContext> dbFa
 
     private static List<WarningTarget> Targets(LicenceWarningSettings settings, IReadOnlyList<WarnedPerson> people, IReadOnlyList<WarningChannel> channels)
     {
+        string? Blocked(WarningChannelKind kind, string? hook = null) => channels.FirstOrDefault(c => c.Kind == kind && (hook is null || c.Instance == hook)) switch
+        {
+            null => WarningTarget.NoChannel,
+            { Room: false } => WarningTarget.NoRoom,
+            _ => null,
+        };
         string? Problem(WarningChannelKind channel, WarningAddress address) =>
-            !channels.Any(c => c.Kind == channel) ? WarningTarget.NoChannel
-            : address == WarningAddress.Missing ? WarningTarget.NoAddress
-            : address == WarningAddress.NotVerified ? WarningTarget.NotVerified : null;
+            Blocked(channel) ?? (address == WarningAddress.Missing ? WarningTarget.NoAddress
+            : address == WarningAddress.NotVerified ? WarningTarget.NotVerified : null);
         var targets = new List<WarningTarget>();
         foreach (var person in people.Where(p => p.Problem is null))
         {
@@ -200,7 +205,7 @@ internal sealed class LicenceWarnings(IDbContextFactory<LicensingDbContext> dbFa
         }
 
         targets.AddRange(settings.Webhooks.Select(hook => new WarningTarget($"{nameof(WarningChannelKind.Webhook)}:{hook}", null, WarningChannelKind.Webhook, hook,
-            channels.Any(c => c.Kind == WarningChannelKind.Webhook && c.Instance == hook) ? null : WarningTarget.NoChannel)));
+            Blocked(WarningChannelKind.Webhook, hook))));
         return targets;
     }
 

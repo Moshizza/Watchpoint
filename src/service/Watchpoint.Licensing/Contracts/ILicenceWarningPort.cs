@@ -77,7 +77,8 @@ public enum WarningChannelKind
 /// <summary>A channel that can send.</summary>
 /// <param name="Kind">The kind.</param>
 /// <param name="Instance">Its name in the notifications.</param>
-public sealed record WarningChannel(WarningChannelKind Kind, string Instance);
+/// <param name="Room">Whether its sending quotas let a message about the licence through at all.</param>
+public sealed record WarningChannel(WarningChannelKind Kind, string Instance, bool Room = true);
 
 /// <summary>Whether a person has an address that may be used.</summary>
 public enum WarningAddress

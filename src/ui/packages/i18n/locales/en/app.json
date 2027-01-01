@@ -4384,6 +4384,7 @@
         "how": "How",
         "ready": "Set up",
         "notReady": "Not set up: nothing is sent over it yet.",
+        "noRoom": "Its sending quota is too small for messages about the licence: none is sent over it.",
         "channels": {
           "email": "E-mail",
           "sms": "SMS",
@@ -4415,6 +4416,7 @@
         "never": "None yet",
         "problems": {
           "noChannel": "This channel is not set up.",
+          "noRoom": "The sending quota of this channel leaves no room for messages about the licence.",
           "noAddress": "No address",
           "notVerified": "The address is not verified: the person does this in their profile.",
           "unknown": "This recipient does not exist any more.",

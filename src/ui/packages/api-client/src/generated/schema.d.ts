@@ -10569,6 +10569,8 @@ export interface components {
         WarningChannel: {
             kind: components["schemas"]["WarningChannelKind"];
             instance: string;
+            /** @default true */
+            room: boolean;
         };
         /** @enum {unknown} */
         WarningChannelKind: "email" | "sms" | "webhook";

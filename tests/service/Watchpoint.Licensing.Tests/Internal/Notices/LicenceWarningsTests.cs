@@ -188,6 +188,12 @@ public sealed class LicenceWarningsTests : IDisposable
         (await SentAfterAsync(TimeSpan.Zero, node)).ShouldBeEmpty();
         (await node.ViewAsync(Ct)).Views.ShouldAllBe(v => v.Target.Problem == "noChannel");
 
+        // A quota that never lets one through: it is not handed over, so that it does not wait for nothing.
+        _port.Channels.AddRange([new WarningChannel(WarningChannelKind.Email, "email", Room: false), new WarningChannel(WarningChannelKind.Webhook, "erp", Room: false)]);
+        (await SentAfterAsync(TimeSpan.FromMinutes(1), node)).ShouldBeEmpty();
+        (await node.ViewAsync(Ct)).Views.Select(v => v.Target.Problem).ShouldBe(["noRoom", "noChannel", "noRoom", "noChannel", "noRoom"]);
+        _port.Channels.Clear();
+
         _port.Channels.Add(new WarningChannel(WarningChannelKind.Email, "email"));
         _port.Failure = new InvalidOperationException("no database");
         (await SentAfterAsync(TimeSpan.FromMinutes(1), node)).ShouldBeEmpty();

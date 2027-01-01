@@ -73,7 +73,10 @@ export function Warnings() {
     save.reset();
     setEdit({ settings: { ...settings, ...part }, days: text, etag: edit === undefined ? data.etag : edit.etag });
   };
-  const ready = (kind: string) => data.channels.some((c) => c.kind === kind);
+  const stateOf = (kind: string, instance?: string) => {
+    const channel = data.channels.find((c) => c.kind === kind && (instance === undefined || c.instance === instance));
+    return t(`config.licence.warnings.${channel === undefined ? 'notReady' : channel.room ? 'ready' : 'noRoom'}`);
+  };
   const webhooks = [
     ...new Set([...data.channels.filter((c) => c.kind === 'webhook').map((c) => c.instance), ...settings.webhooks]),
   ];
@@ -119,7 +122,7 @@ export function Warnings() {
               <Checkbox
                 key={kind}
                 checked={settings[kind]}
-                hint={t(ready(kind) ? 'config.licence.warnings.ready' : 'config.licence.warnings.notReady')}
+                hint={stateOf(kind)}
                 onChange={(event) => {
                   change({ [kind]: event.target.checked });
                 }}
@@ -131,11 +134,7 @@ export function Warnings() {
               <Checkbox
                 key={instance}
                 checked={settings.webhooks.includes(instance)}
-                hint={t(
-                  data.channels.some((c) => c.kind === 'webhook' && c.instance === instance)
-                    ? 'config.licence.warnings.ready'
-                    : 'config.licence.warnings.notReady',
-                )}
+                hint={stateOf('webhook', instance)}
                 onChange={(event) => {
                   change({
                     webhooks: event.target.checked

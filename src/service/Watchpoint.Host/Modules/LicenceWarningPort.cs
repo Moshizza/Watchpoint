@@ -15,7 +15,7 @@ internal sealed class LicenceWarningPort(INotificationService notifications, INo
     public Task<IReadOnlyList<string>> NamesAsync(IReadOnlyList<WarningRecipient> recipients, CancellationToken ct) => reach.NamesAsync([.. recipients.Select(Ref)], ct);
 
     public async Task<IReadOnlyList<WarningChannel>> ChannelsAsync(CancellationToken ct) =>
-        [.. from channel in await reach.ChannelsAsync(ct).ConfigureAwait(false) let kind = Kind(channel.Kind) where kind is not null select new WarningChannel(kind.Value, channel.Instance)];
+        [.. from channel in await reach.ChannelsAsync(ct).ConfigureAwait(false) let kind = Kind(channel.Kind) where kind is not null select new WarningChannel(kind.Value, channel.Instance, channel.LicenceRoom)];
 
     public async Task SendAsync(LicenceWarning warning, CancellationToken ct)
     {

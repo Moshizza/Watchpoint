@@ -47,7 +47,7 @@ internal sealed class NotificationReach(RecipientResolver recipients, Notificati
         var snapshot = await config.GetAsync(ct).ConfigureAwait(false);
         StoredChannel?[] single = [MessageFactory.Instance(snapshot, ChannelKind.Email, string.Empty), MessageFactory.Instance(snapshot, ChannelKind.Sms, string.Empty)];
         return [.. single.OfType<StoredChannel>().Concat(snapshot.Channels.Values.Where(c => c.Document is { Kind: ChannelKind.Webhook, Enabled: true })
-            .OrderBy(c => c.Document.InstanceId, StringComparer.Ordinal)).Select(c => new ReadyChannel(c.Document.Kind, c.Document.InstanceId))];
+            .OrderBy(c => c.Document.InstanceId, StringComparer.Ordinal)).Select(c => new ReadyChannel(c.Document.Kind, c.Document.InstanceId, QuotaLimits.Of(c.Document).LicenceFits))];
     }
 
     public async Task<IReadOnlyList<NotificationMessageDto>> MessagesAsync(IReadOnlyCollection<Guid> requests, CancellationToken ct) =>

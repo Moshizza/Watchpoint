@@ -413,7 +413,7 @@ account needed) and webhook endpoints. Each can be reached by e-mail, by SMS or 
   told something about a cause (the same end, the same grace period), in the time of the licence. A step counts as told when that was after it began. So other days
   do not repeat a warning, and somebody who is added gets the present step.
 - Who holds `config.licence` **is not told the same twice**: when the notice of the same step has a message for that person and channel, it counts as the warning.
-- **Somebody who cannot be reached** (channel not set up, no address, address of a user not verified) gets no message that fails: nothing is stored, and it is looked at every minute
+- **Somebody who cannot be reached** (channel not set up, its sending quota too small for a message about the licence (NOT §11), no address, address of a user not verified) gets no message that fails: nothing is stored, and it is looked at every minute
   while the warning holds. The page says who and why.
 - A warning that waited in the outbox is **dropped when its cause is gone**, as after a renewal (NOT §7); not one about a single node, which the others do not see.
 - The message has the name of the site, the id of the licence (none for the trial), the date and what happens then, and **nothing else**: of the problems only the end of the term

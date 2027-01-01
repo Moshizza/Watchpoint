@@ -46,6 +46,12 @@ internal sealed record QuotaLimits(int? PerHour, int? PerDay, int? PerRecipientP
     /// <summary>Up to where a limit may be used with a message about the licence: a quarter stays free.</summary>
     public static int? WithQuarterFree(int? limit) => limit is { } l ? (int)(l * 3L / 4) : null;
 
+    /// <summary>Gets up to where the day may be used with a message about the licence: what is kept for Critical stays free, too.</summary>
+    public int? LicencePerDay => PerDayForOthers is { } others ? Math.Min(others, WithQuarterFree(PerDay)!.Value) : null;
+
+    /// <summary>Gets whether a message about the licence can go out at all, when nothing else is sent.</summary>
+    public bool LicenceFits => LicencePerDay is not <= 0 && WithQuarterFree(PerHour) is not <= 0 && WithQuarterFree(PerRecipientPerHour) is not <= 0;
+
     public static QuotaLimits Of(ChannelDocument channel)
     {
         ArgumentNullException.ThrowIfNull(channel);
@@ -202,7 +208,7 @@ internal sealed class QuotaGate(
         [
             ("day", Key("licenceDay", channel.InstanceId), day, QuotaLimits.ForLicence(limits.PerDay)),
             ("hour", Key("licenceHour", channel.InstanceId), hour, QuotaLimits.ForLicence(limits.PerHour)),
-            ("day", Key("day", channel.InstanceId), day, limits.PerDayForOthers is { } others ? Math.Min(others, QuotaLimits.WithQuarterFree(limits.PerDay)!.Value) : null),
+            ("day", Key("day", channel.InstanceId), day, limits.LicencePerDay),
             ("hour", Key("hour", channel.InstanceId), hour, QuotaLimits.WithQuarterFree(limits.PerHour)),
         ];
         foreach (var counter in counters)

@@ -4384,6 +4384,7 @@
         "how": "Comment",
         "ready": "Configuré",
         "notReady": "Non configuré : rien n’est encore envoyé par ce canal.",
+        "noRoom": "Son quota d’envoi est trop petit pour les messages sur la licence : aucun n’est envoyé par ce canal.",
         "channels": {
           "email": "E-mail",
           "sms": "SMS",
@@ -4415,6 +4416,7 @@
         "never": "Aucun",
         "problems": {
           "noChannel": "Ce canal n’est pas configuré.",
+          "noRoom": "Le quota d’envoi de ce canal ne laisse pas de place aux messages sur la licence.",
           "noAddress": "Pas d’adresse",
           "notVerified": "L’adresse n’est pas vérifiée : la personne le fait dans son profil.",
           "unknown": "Ce destinataire n’existe plus.",
