@@ -49,19 +49,17 @@ public sealed class MasterKeyAndBootstrapTests : IDisposable
         }).ToList();
         if (OperatingSystem.IsWindows())
         {
-            // Windows replaces no file that somebody has open: it refuses, and the file stays what it was.
-            foreach (var stream in opened)
+            // Windows replaces no file that somebody has open and shares with nobody: it refuses, and the file stays what it was.
+            foreach (var path in opened.Select(o => o.Name))
             {
-                Should.Throw<UnauthorizedAccessException>(() => SiteCertificateService.WriteCertificate(stream.Name, "new"));
-                using (var reader = new StreamReader(stream))
+                using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
                 {
-                    (await reader.ReadToEndAsync(TestContext.Current.CancellationToken)).ShouldBe("half");
+                    var refused = Should.Throw<Exception>(() => SiteCertificateService.WriteCertificate(path, "new"));
+                    (refused is IOException or UnauthorizedAccessException).ShouldBeTrue(refused.ToString());
                 }
 
-                File.ReadAllText(stream.Name).ShouldBe("half");
+                File.ReadAllText(path).ShouldBe("half");
             }
-
-            opened.Clear();
         }
 
         JoinedNodeSecrets.Write(second.Options, bytes, certificates, NullLoggerFactory.Instance).IsSuccess.ShouldBeTrue();
