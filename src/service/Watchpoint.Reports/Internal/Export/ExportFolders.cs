@@ -1,8 +1,8 @@
 using System.Collections.Concurrent;
-using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Watchpoint.Reports.Contracts;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Reports.Internal.Export;
 
@@ -114,13 +114,18 @@ internal sealed partial class ExportFolders(IOptions<ExportOptions> options, Tim
             {
                 limit.ThrowIfCancellationRequested();
                 var name = file.Name;
-                while (!TryRename(file.Temporary, Path.Combine(path, name + file.Extension)))
+                while (!FinalName.TryGiveName(file.Temporary, Path.Combine(path, name + file.Extension)))
                 {
                     // Taken since it was chosen.
                     name = FreeName(path, file.Name, file.Extension, null)!;
                 }
 
                 names.Add(name + file.Extension);
+            }
+
+            if (files.Count > 0)
+            {
+                FinalName.FlushFolder(path); // Else a power cut can take the names of files that count as exported.
             }
 
             return Task.FromResult<IReadOnlyList<string>>(names);
@@ -307,50 +312,6 @@ internal sealed partial class ExportFolders(IOptions<ExportOptions> options, Tim
         }
     }
 
-    /// <summary>Gives a file its name, unless that is taken.</summary>
-    private static bool TryRename(string from, string to)
-    {
-        if (OperatingSystem.IsLinux())
-        {
-            const int CurrentFolder = -100, NoReplace = 1;
-            try
-            {
-                if (RenameAt2(CurrentFolder, from, CurrentFolder, to, NoReplace) == 0)
-                {
-                    return true;
-                }
-
-                if (Marshal.GetLastPInvokeError() == 17)
-                {
-                    return false;
-                }
-            }
-            catch (EntryPointNotFoundException)
-            {
-                // An older C library.
-            }
-
-            // Not every share knows it. Only one node writes at a time, so looking first is enough there.
-            if (IsTaken(to))
-            {
-                return false;
-            }
-
-            File.Move(from, to, overwrite: true);
-            return true;
-        }
-
-        try
-        {
-            File.Move(from, to, overwrite: false);
-            return true;
-        }
-        catch (IOException) when (IsTaken(to))
-        {
-            return false;
-        }
-    }
-
     /// <summary>What a node that stopped left behind.</summary>
     private void Sweep(string folder) => Remove([.. new DirectoryInfo(folder).EnumerateFiles(Prefix + "*.tmp").Where(f => f.LastWriteTimeUtc < time.GetUtcNow().UtcDateTime.AddDays(-1))
         .Select(f => new PreparedFile(f.FullName, string.Empty, string.Empty))]);
@@ -369,9 +330,6 @@ internal sealed partial class ExportFolders(IOptions<ExportOptions> options, Tim
             }
         }
     }
-
-    [LibraryImport("libc", EntryPoint = "renameat2", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
-    private static partial int RenameAt2(int fromFolder, string from, int toFolder, string to, uint flags);
 
     [LoggerMessage(EventId = 3282, Level = LogLevel.Warning, Message = "The export folder {Folder} does not work: {Problem}")]
     private partial void LogProblem(string folder, string problem, Exception? exception);

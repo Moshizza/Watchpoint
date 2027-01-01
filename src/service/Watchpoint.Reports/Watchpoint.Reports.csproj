@@ -2,7 +2,6 @@
 
   <PropertyGroup>
     <RootNamespace>Watchpoint.Reports</RootNamespace>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks> <!-- LibraryImport: rename without overwriting in an export folder -->
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <Description>Reports: template model, data source catalogue, execution within the reader's rights, rendering (spec RPT).</Description>
   </PropertyGroup>

@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Schemas } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
-import { ConfirmDialog } from '@watchpoint/ui';
+import { Button, ConfirmDialog } from '@watchpoint/ui';
 import { useRef, useState } from 'react';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass, Dialog, primaryButtonClass } from '../shared/Dialog.tsx';
+import { Dialog } from '../shared/Dialog.tsx';
 import { configPermissions } from '../shared/routes.ts';
 import { usePermission } from '../shared/usePermission.ts';
 import { useSystemApi } from './systemApi.ts';
@@ -37,9 +37,9 @@ function PasswordDialog(props: { password: string; onClose(): void }) {
       onClose={props.onClose}
       testId="bi-password"
       footer={
-        <button type="button" className={primaryButtonClass} onClick={props.onClose}>
+        <Button variant="primary" onClick={props.onClose}>
           {t('dialog.close')}
-        </button>
+        </Button>
       }
     >
       <p className="text-sm">{t('config.biAccess.passwordOnce')}</p>
@@ -52,9 +52,9 @@ function PasswordDialog(props: { password: string; onClose(): void }) {
         >
           {props.password}
         </output>
-        <button type="button" className={buttonClass} onClick={() => void copy()}>
+        <Button onClick={() => void copy()}>
           {copied === 'yes' ? t('config.biAccess.copied') : t('config.biAccess.copy')}
-        </button>
+        </Button>
       </div>
       {copied === 'byHand' ? (
         <p className="text-sm text-wp-state-warning-fg" role="status">
@@ -187,9 +187,8 @@ export function BiAccessPage() {
               {anyOn && manageable ? <p>{t('config.biAccess.lost')}</p> : null}
               {manageable ? (
                 <div className="flex gap-2">
-                  <button
-                    type="button"
-                    className={primaryButtonClass}
+                  <Button
+                    variant="primary"
                     disabled={!settable || busy}
                     onClick={() => {
                       if (anyOn) {
@@ -200,18 +199,16 @@ export function BiAccessPage() {
                     }}
                   >
                     {anyOn ? t('config.biAccess.renew') : t('config.biAccess.enable')}
-                  </button>
+                  </Button>
                   {anyOn ? (
-                    <button
-                      type="button"
-                      className={buttonClass}
+                    <Button
                       disabled={busy}
                       onClick={() => {
                         setAsking('disable');
                       }}
                     >
                       {t('config.biAccess.disable')}
-                    </button>
+                    </Button>
                   ) : null}
                 </div>
               ) : null}

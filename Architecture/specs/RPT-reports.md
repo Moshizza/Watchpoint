@@ -456,7 +456,8 @@ A schedule can write the files of **the owner's report** into a folder: a local 
 - **Names** come from a pattern of at most 100 characters: text with `{schedule}`, `{template}`, `{date}` and `{time}` (when the report was due, in its time
   zone), `{schedule} {date}` when nothing is said. The result is one name and never a way: what separates folders, control characters and what Windows does not allow are replaced on every
   system, a device name of Windows (`CON`, `NUL`…) gets a `_`, and it has at most 200 bytes. A pattern with an unknown placeholder or a character a name may not have is refused (`reports.export.pattern_invalid`).
-- **A file appears complete or not at all**: it is written under a hidden name (`.watchpoint-….tmp`), flushed, and then gets its own. What a node that was
+- **A file appears complete or not at all**: it is written under a hidden name (`.watchpoint-….tmp`), flushed, and then gets its own (`FinalName`, STO §7.6); the folder is flushed
+  before the report counts as exported. What a node that was
   stopped left behind is removed after a day.
 - **Nothing is overwritten.** Is there another file of that name, the new one is called `name (2)`, and the log and the audit entry say so. A file
   with the same content under that name is this report already, and is not written again. Linux and Windows refuse the name in the same step in which it is given; on a share that cannot do this, the

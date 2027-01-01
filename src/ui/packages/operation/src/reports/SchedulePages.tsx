@@ -1,5 +1,5 @@
 import { ApiError } from '@watchpoint/api-client';
-import { ConfirmDialog } from '@watchpoint/ui';
+import { ConfirmDialog, Field, Select, TextInput } from '@watchpoint/ui';
 import { useId, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router';
 import { useSession } from '../auth/useSession.ts';
@@ -375,7 +375,6 @@ const defaultPattern = '{schedule} {date}';
 /** The folder of the node the report is written to, and how its files are called (RPT §8.6). */
 function ExportFields(props: { value: ScheduleExport | undefined; onChange: (value?: ScheduleExport) => void }) {
   const { t, problem } = useReportText();
-  const id = useId();
   const folders = useExportFolders(true).data?.items;
   const { value } = props;
   if (folders === undefined || (folders.length === 0 && value === undefined)) {
@@ -386,48 +385,42 @@ function ExportFields(props: { value: ScheduleExport | undefined; onChange: (val
   const wrong = folders.find((f) => f.name === value?.folder)?.problemCode;
   return (
     <div className="flex max-w-md flex-col gap-1" data-testid="report-export">
-      <label htmlFor={`${id}-folder`} className="text-xs">
-        {t('reportPages.schedules.folder')}
-      </label>
-      <select
-        id={`${id}-folder`}
-        className={input}
-        value={value?.folder ?? ''}
-        onChange={(e) =>
-          props.onChange(
-            e.target.value === '' ? undefined : { folder: e.target.value, pattern: value?.pattern ?? defaultPattern },
-          )
-        }
-      >
-        <option value="">{t('reportPages.schedules.noFolder')}</option>
-        {[...folders.map((f) => f.name), ...(known ? [] : [value.folder])].map((name) => (
-          <option key={name} value={name}>
-            {name}
-          </option>
-        ))}
-      </select>
+      <Field label={t('reportPages.schedules.folder')}>
+        <Select
+          value={value?.folder ?? ''}
+          onChange={(e) =>
+            props.onChange(
+              e.target.value === '' ? undefined : { folder: e.target.value, pattern: value?.pattern ?? defaultPattern },
+            )
+          }
+        >
+          <option value="">{t('reportPages.schedules.noFolder')}</option>
+          {[...folders.map((f) => f.name), ...(known ? [] : [value.folder])].map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </Select>
+      </Field>
       {value === undefined ? null : (
         <>
           {wrong == null ? null : <Problem>{problem(wrong)}</Problem>}
-          <label htmlFor={`${id}-pattern`} className="text-xs">
-            {t('reportPages.schedules.pattern')}
-          </label>
-          <input
-            id={`${id}-pattern`}
-            className={input}
-            dir="ltr"
-            maxLength={100}
-            value={value.pattern}
-            onChange={(e) => props.onChange({ ...value, pattern: e.target.value })}
-          />
-          <p className="text-xs text-wp-text-muted">
-            {t('reportPages.schedules.patternNote', {
+          <Field
+            label={t('reportPages.schedules.pattern')}
+            hint={t('reportPages.schedules.patternNote', {
               schedule: '{schedule}',
               template: '{template}',
               date: '{date}',
               time: '{time}',
             })}
-          </p>
+          >
+            <TextInput
+              dir="ltr"
+              maxLength={100}
+              value={value.pattern}
+              onChange={(e) => props.onChange({ ...value, pattern: e.target.value })}
+            />
+          </Field>
           <p className="text-sm text-wp-text-muted">{t('reportPages.schedules.folderNote')}</p>
         </>
       )}
