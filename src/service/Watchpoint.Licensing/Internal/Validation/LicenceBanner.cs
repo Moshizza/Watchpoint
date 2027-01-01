@@ -36,6 +36,6 @@ internal sealed class LicenceBanner(ILicenceGate gate, ILiveSystemPublisher publ
             _ => null,
         };
         var ends = code is "trialEnding" or "termEnding";
-        publisher.SetLicenceBanner(code, ends ? status.Licence?.ValidUntil : null, ends && !TermNotice.ForEverybody(status) ? _manage : null);
+        publisher.SetLicenceBanner(code, ends ? status.Licence?.ValidUntil : null, ends && !status.EndIsForEverybody ? _manage : null);
     }
 }

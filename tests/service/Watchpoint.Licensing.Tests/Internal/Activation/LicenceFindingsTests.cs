@@ -146,12 +146,12 @@ public sealed class LicenceFindingsTests : IDisposable
         _node.Time.Advance(TimeSpan.FromDays(1));
         await EvaluateAsync();
         await EvaluateAsync();
-        TermNotice.ForEverybody(changes.ShouldHaveSingleItem()).ShouldBeTrue();
+        changes.ShouldHaveSingleItem().EndIsForEverybody.ShouldBeTrue();
 
         (await _node.Importer.ImportAsync(Document(2, "03"), UserId.New(), Ct)).ShouldBeSuccess();
         await EvaluateAsync();
         changes[^1].Licence!.ValidUntil.ShouldBe(end.AddDays(2));
-        TermNotice.ForEverybody(changes[^1]).ShouldBeFalse();
+        changes[^1].EndIsForEverybody.ShouldBeFalse();
     }
 
     [Fact]

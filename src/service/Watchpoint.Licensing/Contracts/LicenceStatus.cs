@@ -132,4 +132,11 @@ public sealed record NodeFootprintMatch(string NodeId, int MatchedCount, bool? C
 /// <param name="Licence">The active licence's summary, or <see langword="null"/> when none (trial or unlicensed).</param>
 /// <param name="Usage">The current usage snapshot.</param>
 /// <param name="EvaluatedAt">When this status was computed.</param>
-public sealed record LicenceStatus(LicenceState State, IReadOnlyList<LicenceIssue> Issues, LicenceSummary? Licence, Usage Usage, DateTimeOffset EvaluatedAt);
+public sealed record LicenceStatus(LicenceState State, IReadOnlyList<LicenceIssue> Issues, LicenceSummary? Licence, Usage Usage, DateTimeOffset EvaluatedAt)
+{
+    /// <summary>
+    /// Gets whether an announced end is told to everybody who is signed in: in its last seven days. Before, only who holds
+    /// <c>config.licence</c> is told (spec LIC §11).
+    /// </summary>
+    public bool EndIsForEverybody => Licence?.ValidUntil is not { } end || end - EvaluatedAt <= TimeSpan.FromDays(7);
+}

@@ -97,11 +97,12 @@ public sealed class HealthSourceTests
 
     [Theory]
     [InlineData(LicenceState.Licensed, LicenceIssueKind.TermEnding, LicenceHealthState.TermEnding)]
+    [InlineData(LicenceState.Licensed, LicenceIssueKind.TermEnding, LicenceHealthState.TermAnnounced, 8)]
     [InlineData(LicenceState.Licensed, LicenceIssueKind.TrialEnding, LicenceHealthState.TermEnding)]
     [InlineData(LicenceState.Trial, LicenceIssueKind.TrialEnding, LicenceHealthState.TrialEnding)]
-    public void HLT_U_123_The_licence_source_hands_over_the_announced_end_with_its_date(LicenceState state, LicenceIssueKind issue, LicenceHealthState expected)
+    public void HLT_U_123_The_licence_source_hands_over_the_announced_end_with_its_date(LicenceState state, LicenceIssueKind issue, LicenceHealthState expected, int days = 7)
     {
-        var end = _start.AddDays(5);
+        var end = _start.AddDays(days);
         var status = new LicenceStatus(state, [new LicenceIssue(issue, _start, null, new Dictionary<string, object?>())],
             new LicenceSummary("L-1", 1, "professional", LicenceModelKind.Subscription, end, []), Usage.Empty(_start), _start);
 

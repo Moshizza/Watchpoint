@@ -208,7 +208,7 @@ public static class LicensingEndpoints
         var status = gate.Status;
 
         // An end that is more than a week away is told to who manages the licence only.
-        var all = manages || TermNotice.ForEverybody(status);
+        var all = manages || status.EndIsForEverybody;
         return ApiResults.Ok(new LicenceStatusDto(
             status.State,
             [.. status.Issues.Where(i => all || i.Kind != LicenceIssueKind.TermEnding).Select(i => new LicenceIssueDto(i.Kind, i.Since, i.Ended && i.GraceUntil > status.EvaluatedAt ? status.EvaluatedAt : i.GraceUntil, details ? i.Details : null))],

@@ -509,8 +509,11 @@ public enum LicenceHealthState
     /// <summary>The licence cannot be evaluated and the grace period runs.</summary>
     Unknown,
 
-    /// <summary>The term of the licence ends soon.</summary>
+    /// <summary>The term of the licence ends within days: everybody is told.</summary>
     TermEnding,
+
+    /// <summary>The term of the licence ends within weeks: who manages it is told, and nothing is wrong yet.</summary>
+    TermAnnounced,
 }
 
 /// <summary>Usage of one licensed quota.</summary>

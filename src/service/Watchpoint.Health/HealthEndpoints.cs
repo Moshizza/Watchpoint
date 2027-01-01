@@ -30,7 +30,11 @@ public static class HealthEndpoints
         ArgumentNullException.ThrowIfNull(endpoints);
         var api = endpoints.MapGroup("/api/v1/health").WithTags("Health");
 
-        endpoints.MapGet("/api/v1/health", ([FromServices] HealthService service) => ApiResults.Ok(service.Snapshot()))
+        endpoints.MapGet("/api/v1/health", async (HttpContext http, [FromServices] HealthService service) =>
+            {
+                var now = service.Snapshot();
+                return ApiResults.Ok(now with { Items = await LicenceTerm.ForAsync(now.Items, http.CurrentUser(), http.RequestAborted).ConfigureAwait(false) });
+            })
             .WithTags("Health").RequirePermission(HealthPermissions.View).OperationRead().Produces<HealthSnapshot>().WithName("Health_Get").WithSummary("Current cluster snapshot");
 
         // The item id is a query parameter: ids hold paths and names with "/", which a route segment cannot carry.

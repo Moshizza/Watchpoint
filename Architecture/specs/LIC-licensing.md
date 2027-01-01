@@ -331,8 +331,8 @@ public enum LicenceIssueKind { QuotaExceeded, TemporaryOveruse, SupportExpired, 
 | QuotaExceeded (projected) | — | Publish refused (`licensing.quota.exceeded` with numbers) | — |
 | TemporaryOveruse (usage > quota without publish, e.g. failover in M9, devices re-enabled by import) | 30 days | Banner | Restricted |
 | SupportExpired | — | Info banner; newer versions refused by DEP | — |
-| TermEnding (#963: the licence ends within 30 days) | — | Health warning, a line on the licence page, banner with the date (§11): nothing is refused; gone with a renewed licence | — |
-| TrialEnding (the trial, or an imported trial or demo, ends within 7 days) | — | The same, for everybody | — |
+| TermEnding (#963: the licence ends within 30 days) | — | A line on the licence page, banner with the date (§11), in the last 7 days a health warning: nothing is refused; gone with a renewed licence | — |
+| TrialEnding (the trial, or an imported trial or demo, ends within 7 days) | — | The same as in the last 7 days | — |
 | TermExpired / trial / demo expired | 30 days | Daily banner + notification | Restricted |
 | OnlineValidationOverdue | until day 30; 14 days from now when the site was off and it is first seen after day 27 | Banner from day 23 | Restricted |
 | FootprintMismatch (local node) | 14 days | Banner, full mode | Restricted |
@@ -428,7 +428,8 @@ UIF page *Configuration → System → Licence* (`config.licence`):
 The screens show the licence banner codes of the live `system` topic: `trial`, `trialEnding`, `termEnding`, `grace`, `restricted`,
 `unlicensed`; the first that holds of restricted or unlicensed, grace, and an announced end. `trialEnding` and `termEnding` come with
 the date of the end. **Who is told of a `TermEnding`** (#963): until seven days before the end only who holds `config.licence`, in the banner
-and in `GET /licensing/status`; from then on everybody who is signed in. The days are counted in the time of the licence (§7.6). The
+in `GET /licensing/status` and in the text of the health item `licence`, which stays `Ok` until then: a site is not in a worse state
+because its licence ends in three weeks. From then on everybody who is signed in. The days are counted in the time of the licence (§7.6). The
 banner is a line of the page: it makes no sound and covers no alarm.
 
 - Status card (state, issues with remaining grace days, licence id/version, model, dates,

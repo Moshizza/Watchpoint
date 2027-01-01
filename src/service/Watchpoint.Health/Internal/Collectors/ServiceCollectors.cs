@@ -309,7 +309,7 @@ internal sealed class LicenceCollector(ILicenceHealthSource? source) : IHealthCo
                     LicenceHealthState.Unverifiable => Texts.Says("licenceUnverifiable", ("until", s.GraceUntil)),
                     LicenceHealthState.Unknown => Texts.Says("licenceUnknown", ("until", s.GraceUntil)),
                     LicenceHealthState.TrialEnding => Texts.Says("licenceTrialEnding", ("until", s.GraceUntil)),
-                    LicenceHealthState.TermEnding => Texts.Says("licenceTermEnding", ("until", s.GraceUntil)),
+                    LicenceHealthState.TermEnding or LicenceHealthState.TermAnnounced => Texts.Says("licenceTermEnding", ("until", s.GraceUntil)),
                     LicenceHealthState.Tampered => Texts.Says("licenceTampered", ("until", s.GraceUntil)),
                     _ => null,
                 },
