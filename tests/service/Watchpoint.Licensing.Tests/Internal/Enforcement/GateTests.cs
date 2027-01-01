@@ -115,7 +115,7 @@ public sealed class GateTests : IDisposable
     }
 
     [Fact]
-    public async Task LIC_U_121_A_licence_that_is_not_known_restricts_nothing()
+    public async Task LIC_U_121_A_licence_that_is_not_known_restricts_nothing_and_lifts_no_restriction()
     {
         // Not evaluated yet.
         (await PublishAsync("registry.location", EntryOperation.Create, null, """{"name":"a"}""")).ShouldBeEmpty();
@@ -127,7 +127,7 @@ public sealed class GateTests : IDisposable
         _node.Database.Dispose();
         await Should.ThrowAsync<Exception>(() => _node.Validator.ValidateAsync(Ct));
 
-        _guard.Closed.ShouldBeFalse();
+        _guard.Closed.ShouldBeTrue();
     }
 
     [Fact]

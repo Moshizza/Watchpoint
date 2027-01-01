@@ -17,6 +17,9 @@ public sealed class ReasonsTests
 
     public static TheoryData<LicenceIssueKind> Kinds => [.. Reason.All.Select(r => r.Kind)];
 
+    /// <summary>An older version does not find that the database holds another licence than the last one.</summary>
+    public static TheoryData<LicenceIssueKind> KindsOfOlderVersions => [.. Reason.All.Select(r => r.Kind).Where(k => k != LicenceOutdated)];
+
     [Fact]
     public void LIC_U_062_Every_kind_with_a_time_of_grace_is_in_the_table_of_these_tests()
     {
@@ -33,7 +36,7 @@ public sealed class ReasonsTests
         var (site, node) = await LicensedSite.CreateAsync(reason);
         using var _ = site;
 
-        // The second time it begins anew, with its whole time.
+        // The second time, more than a week later, it begins anew, with its whole time.
         for (var round = 0; round < 2; round++)
         {
             await reason.BeginAsync(node);
@@ -67,6 +70,8 @@ public sealed class ReasonsTests
             var after = await node.EvaluateAsync();
             (after.State, node.Guard.Closed).ShouldBe((LicenceState.Licensed, false));
             after.Issues.ShouldBeEmpty();
+            site.Time.Advance(Findings.GoesOn + _moment);
+            (await node.EvaluateAsync()).Issues.ShouldBeEmpty();
 
             void Tell(LicenceStatus status, int day) => told.AddRange(LicenceDue.Of(status, site.Time.GetUtcNow())
                 .Where(n => n.Problem == kind && seen.Add(n.Id)).Select(n => (day, n.Kind)));
@@ -426,7 +431,7 @@ public sealed class ReasonsTests
     }
 
     [Theory]
-    [MemberData(nameof(Kinds))]
+    [MemberData(nameof(KindsOfOlderVersions))]
     public async Task LIC_U_165_A_site_that_was_restricted_before_the_update_stays_so(LicenceIssueKind kind)
     {
         var reason = Reason.Of(kind);

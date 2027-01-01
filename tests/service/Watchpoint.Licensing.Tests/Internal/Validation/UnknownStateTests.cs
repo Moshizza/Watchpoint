@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Shouldly;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Licensing.Contracts;
@@ -210,5 +211,41 @@ public class UnknownStateTests
         // After more than a week it is a new one.
         await UseAsync(false, 8 * _day);
         Left(await UseAsync(true, _day)).ShouldBe(29 * _day);
+    }
+
+    [Fact]
+    public async Task LIC_U_210_A_vault_that_is_restored_while_the_node_runs_gets_the_key_back_within_a_day()
+    {
+        var (site, node) = await LicensedSite.CreateAsync();
+        using var _ = site;
+        var key = site.Vault.Secrets.ShouldHaveSingleItem().Value.Value;
+        site.Vault.Secrets.Clear();
+
+        await RunAsync(site, node, 25 * _hour);
+
+        site.Vault.Secrets.ShouldHaveSingleItem().Value.Value.ShouldBe(key);
+        node.Validator.Cached!.Issues.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task LIC_U_211_A_check_in_of_an_older_version_during_an_update_changes_nothing_and_the_next_one_counts()
+    {
+        var (site, node) = await LicensedSite.CreateAsync(Reason.Of(OnlineValidationOverdue));
+        using var _ = site;
+        await site.CheckInAsync();
+        await RunAsync(site, node, 22 * _day);
+
+        // That version writes its row and nothing else.
+        await using (var db = site.Database.CreateDbContext())
+        {
+            var row = await db.CheckIns.AsTracking().SingleAsync(Ct);
+            row.LastSuccessAt = site.Time.GetUtcNow();
+            await db.SaveChangesAsync(Ct);
+        }
+
+        (await RunAsync(site, node, 2 * _day)).Issues.ShouldHaveSingleItem().Kind.ShouldBe(OnlineValidationOverdue);
+        node.Guard.Closed.ShouldBeFalse();
+        await site.CheckInAsync();
+        (await node.EvaluateAsync()).Issues.ShouldBeEmpty();
     }
 }

@@ -107,12 +107,19 @@ public sealed class LicenceFindingsTests : IDisposable
     public async Task LIC_U_108_A_site_that_had_a_licence_gets_no_trial()
     {
         (await _node.Importer.ImportAsync(Licence(), UserId.New(), Ct)).ShouldBeSuccess();
+        await EvaluateAsync();
         await using (var db = _node.Database.CreateDbContext())
         {
             await db.Licences.ExecuteUpdateAsync(s => s.SetProperty(l => l.Current, false), Ct);
         }
 
-        (await EvaluateAsync()).State.ShouldBe(LicenceState.Unlicensed);
+        // Two weeks to import it again, without the features and the limits of a trial, then nothing.
+        var status = await EvaluateAsync();
+        (status.State, status.Licence).ShouldBe((LicenceState.Grace, null));
+        status.Issues.ShouldHaveSingleItem().Kind.ShouldBe(LicenceIssueKind.LicenceOutdated);
+        _node.Validator.CachedQuotas!.DeviceUnits.ShouldBe(200m);
+        _node.Time.Advance(TimeSpan.FromDays(14) + TimeSpan.FromMinutes(1));
+        (await EvaluateAsync()).State.ShouldBe(LicenceState.Restricted);
     }
 
     [Fact]
