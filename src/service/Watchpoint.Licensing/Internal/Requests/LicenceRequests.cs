@@ -94,7 +94,7 @@ internal sealed class LicenceRequests(
         var document = LicenceRequestFile.Canonical(new LicenceRequestDocument(
             LicenceRequestFile.DocumentFormat, id, form.Kind, code, current,
             new RequestSite(site.Name.Default, installation.Current, site.DefaultTimezone, country),
-            [.. members.Select(m => new NodeFootprint(m.Id, known[m.Id]))],
+            [.. members.Select(m => known[m.Id])],
             new RequestUsage(used.DeviceUnits, used.DesktopSeats, used.WebSeats, used.MobileUsers, used.Nodes, used.RemoteHosts,
                 [.. used.Features.Order(StringComparer.Ordinal)]),
             _version, now, message));

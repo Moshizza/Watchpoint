@@ -1,5 +1,5 @@
-import { ConfirmDialog } from '@watchpoint/ui';
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { Button, ConfirmDialog, Field, TextArea } from '@watchpoint/ui';
+import { useRef, useState, type ReactNode } from 'react';
 import { CommandForm, hasParameters, parameterDefaults } from './CommandForm.tsx';
 import { commandKey, commandParameterKey, type AvailableCommand } from './model.ts';
 import { StepUpDialog } from './StepUpDialog.tsx';
@@ -54,7 +54,6 @@ export function useCommandPrompt(
   fixed: { readonly preset?: Readonly<Record<string, unknown>>; readonly note?: string } = {},
 ): { start: () => void; element: ReactNode } {
   const { t, commandName, argumentText } = useOperationText();
-  const reasonId = useId();
   const [phase, setPhase] = useState<Phase>('idle');
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [reason, setReason] = useState('');
@@ -147,21 +146,17 @@ export function useCommandPrompt(
   const element = (
     <>
       {phase === 'parameters' ? (
-        <div data-testid="command-parameters" className="flex flex-col gap-2 p-3 rounded border border-wp-border">
+        <div
+          data-testid="command-parameters"
+          className="flex flex-col gap-3 rounded border border-wp-border bg-wp-surface p-3"
+        >
           {told}
           <CommandForm available={openFields()} values={values} onChange={setValues} />
           <div className="flex justify-end gap-2">
-            <button type="button" onClick={reset} className="px-3 py-1 text-sm cursor-pointer">
-              {t('dialog.cancel')}
-            </button>
-            <button
-              type="button"
-              data-testid="command-parameters-send"
-              onClick={() => afterParameters(values)}
-              className="px-3 py-1 text-sm rounded bg-wp-state-normal text-white cursor-pointer"
-            >
+            <Button onClick={reset}>{t('dialog.cancel')}</Button>
+            <Button variant="primary" data-testid="command-parameters-send" onClick={() => afterParameters(values)}>
               {t('commands.send')}
-            </button>
+            </Button>
           </div>
         </div>
       ) : null}
@@ -188,26 +183,24 @@ export function useCommandPrompt(
         isDestructive={needs.effectiveRisk === 'critical'}
         confirmDisabled={needsReason && reason.trim() === ''}
       >
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-3">
           {told}
           {needs.effectiveRisk === 'critical' ? (
-            <p className="text-xs text-wp-state-alarm">{t('commands.critical')}</p>
+            <p className="text-sm font-semibold">{t('commands.critical')}</p>
           ) : null}
-          <label htmlFor={reasonId} className="text-sm font-medium">
-            {needsReason ? t('commands.reason') : t('commands.reasonOptional')}
-          </label>
-          <textarea
-            id={reasonId}
-            data-testid="command-reason"
+          <Field
+            label={needsReason ? t('commands.reason') : t('commands.reasonOptional')}
             required={needsReason}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            rows={2}
-            className="px-2 py-1 rounded border border-wp-border bg-wp-bg text-sm"
-          />
-          {needsReason && reason.trim() === '' ? (
-            <span className="text-xs text-wp-text-muted">{t('commands.reasonRequired')}</span>
-          ) : null}
+            hint={needsReason && reason.trim() === '' ? t('commands.reasonRequired') : undefined}
+          >
+            <TextArea
+              data-testid="command-reason"
+              required={needsReason}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              rows={2}
+            />
+          </Field>
         </div>
       </ConfirmDialog>
 

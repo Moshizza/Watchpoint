@@ -1,7 +1,7 @@
 import { cva, type VariantProps } from 'class-variance-authority';
 import { LoaderCircle } from 'lucide-react';
 import type { ComponentProps, ReactNode } from 'react';
-import { cn, focusRing } from '../utils.ts';
+import { cn, focusRing, navItem } from '../utils.ts';
 import { Tooltip } from './Tooltip.tsx';
 
 /** The look of a button, for a link that must look like one; everything else takes `Button`. */
@@ -84,5 +84,33 @@ export function IconButton({ label, variant, size, className, children, ...rest 
         {children}
       </button>
     </Tooltip>
+  );
+}
+
+export interface NavButtonProps extends ComponentProps<'button'> {
+  /** One is there now. */
+  current?: boolean;
+}
+
+/** An entry of a list one goes somewhere with. Where it is a link, the link takes `navItem()`. */
+export function NavButton({ current = false, className, ...rest }: NavButtonProps) {
+  return (
+    <button
+      type="button"
+      aria-current={current ? 'page' : undefined}
+      className={cn(navItem(current), className)}
+      {...rest}
+    />
+  );
+}
+
+/** A button inside something that has its own look (the arrow of a tree row): it brings no colour, line or height of its own. */
+export function BareButton({ className, ...rest }: ComponentProps<'button'>) {
+  return (
+    <button
+      type="button"
+      className={cn('cursor-pointer disabled:cursor-not-allowed', focusRing, className)}
+      {...rest}
+    />
   );
 }

@@ -20,6 +20,7 @@ export * from './components/Toaster.tsx';
 export * from './components/QrCode.tsx';
 export * from './components/Button.tsx';
 export * from './components/Choice.tsx';
+export * from './components/CopyText.tsx';
 export * from './components/Field.tsx';
 export * from './components/Panels.tsx';
 export * from './components/Popups.tsx';

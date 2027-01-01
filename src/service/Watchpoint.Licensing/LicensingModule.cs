@@ -48,11 +48,15 @@ public static class LicensingModule
         {
             services.TryAddSingleton<IWindowsHardwareInfo, WmiWindowsHardwareInfo>();
             services.TryAddSingleton<IFootprintCollector, WindowsFootprintCollector>();
+            services.TryAddSingleton<IChip, WindowsChip>();
         }
         else
         {
             services.TryAddSingleton<IFootprintCollector>(_ => new LinuxFootprintCollector());
+            services.TryAddSingleton<IChip>(_ => new LinuxChip());
         }
+
+        services.TryAddSingleton<ChipKeys>();
 
         services.TryAddSingleton<RecordKeys>();
         services.TryAddSingleton(sp => ActivatorUtilities.CreateInstance<LicenceRecords>(sp, TrustedKeys.Embedded));

@@ -1,5 +1,5 @@
 import { ApiError } from '@watchpoint/api-client';
-import { ConfirmDialog, Field, Select, TextInput } from '@watchpoint/ui';
+import { Button, Checkbox, ConfirmDialog, Field, Select, Table, TextInput } from '@watchpoint/ui';
 import { useId, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router';
 import { useSession } from '../auth/useSession.ts';
@@ -36,7 +36,7 @@ import {
   type TriggerForm,
 } from './model.ts';
 import { CalendarSelect, ParameterForm } from './ParameterForm.tsx';
-import { button, input, Loaded, primary, Problem, ReportsFrame } from './parts.tsx';
+import { Loaded, Problem, ReportsFrame } from './parts.tsx';
 import { reportPermissions } from './permissions.ts';
 import { PickMany } from './PickMany.tsx';
 import { RunTable, useTemplateName } from './RunPages.tsx';
@@ -94,49 +94,46 @@ export function SchedulesPage() {
     <ReportsFrame active="schedules" title={t('reportPages.schedules.title')}>
       <p className="text-sm text-wp-text-muted">{t('reportPages.schedules.hint')}</p>
       {canManage ? (
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />
+        <Checkbox checked={all} onChange={(e) => setAll(e.target.checked)}>
           {t('reportPages.schedules.all')}
-        </label>
+        </Checkbox>
       ) : null}
       <Loaded query={schedules}>
         {({ items }) =>
           items.length === 0 ? (
             <p className="text-sm text-wp-text-muted">{t('reportPages.schedules.none')}</p>
           ) : (
-            <table className="w-full text-start text-sm" data-testid="report-schedules">
+            <Table data-testid="report-schedules">
               <thead>
-                <tr className="border-b border-wp-border text-xs">
-                  <th className="p-1 text-start">{t('reportPages.schedules.name')}</th>
-                  <th className="p-1 text-start">{t('reportPages.runs.report')}</th>
-                  <th className="p-1 text-start">{t('reportPages.schedules.when')}</th>
-                  <th className="p-1 text-start">{t('reportPages.schedules.next')}</th>
-                  {all ? <th className="p-1 text-start">{t('reportPages.schedules.owner')}</th> : null}
+                <tr>
+                  <th>{t('reportPages.schedules.name')}</th>
+                  <th>{t('reportPages.runs.report')}</th>
+                  <th>{t('reportPages.schedules.when')}</th>
+                  <th>{t('reportPages.schedules.next')}</th>
+                  {all ? <th>{t('reportPages.schedules.owner')}</th> : null}
                 </tr>
               </thead>
               <tbody>
                 {items.map((schedule) => (
-                  <tr key={schedule.id} className="border-b border-wp-border align-top" data-testid="report-schedule">
-                    <td className="p-1">
+                  <tr key={schedule.id} data-testid="report-schedule">
+                    <td>
                       <TabLink to={`/reports/schedules/${schedule.id}`} className="underline">
                         {schedule.name}
                       </TabLink>
                       {schedule.problemCode == null ? null : <Problem>{problem(schedule.problemCode)}</Problem>}
                     </td>
-                    <td className="p-1">{templateName(schedule.template)}</td>
-                    <td className="p-1">{when(schedule.trigger)}</td>
-                    <td className="p-1">
+                    <td>{templateName(schedule.template)}</td>
+                    <td>{when(schedule.trigger)}</td>
+                    <td>
                       {schedule.enabled ? time(schedule.nextRunAt, schedule.timeZone) : t('reportPages.schedules.off')}
                     </td>
                     {all ? (
-                      <td className="p-1">
-                        {owners?.find((o) => o.id === schedule.owner)?.name ?? t('reportPages.unknown')}
-                      </td>
+                      <td>{owners?.find((o) => o.id === schedule.owner)?.name ?? t('reportPages.unknown')}</td>
                     ) : null}
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </Table>
           )
         }
       </Loaded>
@@ -208,12 +205,12 @@ function ScheduleDetails({ schedule }: { schedule: ReportSchedule }) {
         {t('reportPages.schedules.ownedBy', { name: nameOf(schedule.owner) })}
       </p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={button} disabled={now.isPending} onClick={() => now.mutate(schedule.id)}>
+        <Button disabled={now.isPending} onClick={() => now.mutate(schedule.id)}>
           {t('reportPages.schedules.runNow')}
-        </button>
-        <button type="button" className={button} disabled={remove.isPending} onClick={() => setAsking(true)}>
+        </Button>
+        <Button disabled={remove.isPending} onClick={() => setAsking(true)}>
           {t('reportPages.schedules.delete')}
-        </button>
+        </Button>
       </div>
       {failure ? <Problem>{errorText(failure)}</Problem> : null}
       <ConfirmDialog
@@ -257,76 +254,53 @@ function TriggerFields(props: { value: TriggerForm; onChange: (value: TriggerFor
   const { value } = props;
   const set = (patch: Partial<TriggerForm>) => props.onChange({ ...value, ...patch });
   const labelled = (name: string, field: ReactNode) => (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={`${id}-${name}`} className="text-xs">
-        {t(`reportPages.when.${name}Label`)}
-      </label>
+    <Field id={`${id}-${name}`} label={t(`reportPages.when.${name}Label`)}>
       {field}
-    </div>
+    </Field>
   );
   return (
     <div className="flex flex-wrap items-end gap-3" data-testid="report-trigger">
       {labelled(
         'kind',
-        <select
-          id={`${id}-kind`}
-          className={input}
-          value={value.kind}
-          onChange={(e) => set({ kind: e.target.value as TriggerForm['kind'] })}
-        >
+        <Select value={value.kind} onChange={(e) => set({ kind: e.target.value as TriggerForm['kind'] })}>
           {(['daily', 'weekly', 'monthly', 'calendar', 'cron'] as const).map((kind) => (
             <option key={kind} value={kind}>
               {t(`reportPages.when.kind.${kind}`)}
             </option>
           ))}
-        </select>,
+        </Select>,
       )}
       {value.kind === 'weekly' ? (
-        <fieldset className="flex flex-wrap gap-2">
-          <legend className="text-xs">{t('reportPages.when.daysLabel')}</legend>
+        <fieldset className="flex flex-wrap gap-x-4">
+          <legend className="text-sm font-semibold">{t('reportPages.when.daysLabel')}</legend>
           {[1, 2, 3, 4, 5, 6, 0].map((day) => (
-            <label key={day} className="flex items-center gap-1 text-sm">
-              <input
-                type="checkbox"
-                checked={value.days.includes(day)}
-                onChange={(e) =>
-                  set({ days: e.target.checked ? [...value.days, day] : value.days.filter((d) => d !== day) })
-                }
-              />
+            <Checkbox
+              key={day}
+              checked={value.days.includes(day)}
+              onChange={(e) =>
+                set({ days: e.target.checked ? [...value.days, day] : value.days.filter((d) => d !== day) })
+              }
+            >
               {weekday(day, culture, 'long')}
-            </label>
+            </Checkbox>
           ))}
         </fieldset>
       ) : null}
       {value.kind === 'monthly'
         ? labelled(
             'day',
-            <select
-              id={`${id}-day`}
-              className={input}
-              value={value.day}
-              onChange={(e) => set({ day: Number(e.target.value) })}
-            >
+            <Select value={value.day} onChange={(e) => set({ day: Number(e.target.value) })}>
               {/* A later day does not come in every month. */}
               {Array.from({ length: Math.max(28, value.day) }, (_, i) => i + 1).map((day) => (
                 <option key={day} value={day}>
                   {day}
                 </option>
               ))}
-            </select>,
+            </Select>,
           )
         : null}
       {value.kind === 'daily' || value.kind === 'weekly' || value.kind === 'monthly'
-        ? labelled(
-            'time',
-            <input
-              id={`${id}-time`}
-              type="time"
-              className={input}
-              value={value.time}
-              onChange={(e) => set({ time: e.target.value })}
-            />,
-          )
+        ? labelled('time', <TextInput type="time" value={value.time} onChange={(e) => set({ time: e.target.value })} />)
         : null}
       {value.kind === 'calendar' ? (
         <>
@@ -336,24 +310,18 @@ function TriggerFields(props: { value: TriggerForm; onChange: (value: TriggerFor
           )}
           {labelled(
             'edge',
-            <select
-              id={`${id}-edge`}
-              className={input}
-              value={value.edge}
-              onChange={(e) => set({ edge: e.target.value as 'start' | 'end' })}
-            >
+            <Select value={value.edge} onChange={(e) => set({ edge: e.target.value as 'start' | 'end' })}>
               <option value="end">{t('reportPages.when.edgeEnd')}</option>
               <option value="start">{t('reportPages.when.edgeStart')}</option>
-            </select>,
+            </Select>,
           )}
         </>
       ) : null}
       {value.kind === 'cron'
         ? labelled(
             'cron',
-            <input
-              id={`${id}-cron`}
-              className={`${input} font-mono`}
+            <TextInput
+              className="font-mono"
               value={value.expression}
               onChange={(e) => set({ expression: e.target.value })}
             />,
@@ -439,7 +407,6 @@ function ScheduleForm(props: {
   const { template } = props;
   // The version the form was filled with: what somebody else saved meanwhile is not overwritten.
   const [before, setBefore] = useState(props.before);
-  const id = useId();
   const permissions = usePermissions();
   const canManage = permissions.has(reportPermissions.manage);
   const me = useSession()?.user?.id;
@@ -505,7 +472,7 @@ function ScheduleForm(props: {
   const conflict = save.error instanceof ApiError && save.error.code === 'common.version.conflict';
   return (
     <form
-      className="flex flex-col gap-4 rounded border border-wp-border p-3"
+      className="flex flex-col gap-4 rounded-lg border border-wp-border bg-wp-surface p-4"
       data-testid="report-schedule-form"
       onSubmit={(event) => {
         event.preventDefault();
@@ -513,32 +480,20 @@ function ScheduleForm(props: {
       }}
     >
       <p className="text-sm">{name(template.name)}</p>
-      <div className="flex max-w-md flex-col gap-1">
-        <label htmlFor={`${id}-name`} className="text-xs">
-          {t('reportPages.schedules.name')}
-        </label>
-        <input
-          id={`${id}-name`}
-          className={input}
-          maxLength={100}
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-      </div>
+      <Field label={t('reportPages.schedules.name')} className="max-w-md">
+        <TextInput maxLength={100} value={title} onChange={(e) => setTitle(e.target.value)} />
+      </Field>
       <TriggerFields value={trigger} onChange={setTrigger} />
-      <div className="flex max-w-md flex-col gap-1">
-        <label htmlFor={`${id}-zone`} className="text-xs">
-          {t('reportPages.schedules.timeZone')}
-        </label>
-        <select id={`${id}-zone`} className={input} value={timeZone} onChange={(e) => setTimeZone(e.target.value)}>
+      <Field label={t('reportPages.schedules.timeZone')} className="max-w-md">
+        <Select value={timeZone} onChange={(e) => setTimeZone(e.target.value)}>
           {before === undefined ? <option value="">{t('reportPages.schedules.myTimeZone')}</option> : null}
           {zones(timeZone).map((zone) => (
             <option key={zone} value={zone}>
               {zone}
             </option>
           ))}
-        </select>
-      </div>
+        </Select>
+      </Field>
       <ParameterForm template={template} value={parameters} dates={false} onChange={setParameters} />
       <FormatChoice value={formats} onChange={setFormats} />
       {canManage ? (
@@ -573,25 +528,24 @@ function ScheduleForm(props: {
       {contacts.length === 0 ? null : (
         <p className="text-sm text-wp-text-muted">{t('reportPages.schedules.contactNote')}</p>
       )}
-      <div>
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={attach} onChange={(e) => setAttach(e.target.checked)} />
-          {t('reportPages.schedules.attach')}
-        </label>
-        <p className="text-xs text-wp-text-muted">{t('reportPages.schedules.attachNote')}</p>
-      </div>
+      <Checkbox
+        checked={attach}
+        onChange={(e) => setAttach(e.target.checked)}
+        hint={t('reportPages.schedules.attachNote')}
+      >
+        {t('reportPages.schedules.attach')}
+      </Checkbox>
       {canManage ? <ExportFields value={folder} onChange={setFolder} /> : null}
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+      <Checkbox checked={enabled} onChange={(e) => setEnabled(e.target.checked)}>
         {t('reportPages.schedules.enabled')}
-      </label>
+      </Checkbox>
       {before !== undefined && me !== undefined && before.owner !== me ? (
         <p className="text-sm">{t('reportPages.schedules.takeOver')}</p>
       ) : null}
       <div className="flex items-center gap-3">
-        <button
+        <Button
           type="submit"
-          className={primary}
+          variant="primary"
           disabled={
             save.isPending ||
             title.trim() === '' ||
@@ -602,7 +556,7 @@ function ScheduleForm(props: {
           }
         >
           {t('reportPages.save')}
-        </button>
+        </Button>
         {save.isSuccess ? (
           <span role="status" className="text-sm">
             {t('reportPages.saved')}
@@ -615,9 +569,9 @@ function ScheduleForm(props: {
         </Problem>
       )}
       {conflict ? (
-        <button type="button" className={`${button} self-start`} onClick={() => props.onReadAgain?.()}>
+        <Button className="self-start" onClick={() => props.onReadAgain?.()}>
           {t('reportPages.schedules.readAgain')}
-        </button>
+        </Button>
       ) : null}
     </form>
   );

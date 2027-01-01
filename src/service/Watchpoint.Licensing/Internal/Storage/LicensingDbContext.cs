@@ -152,6 +152,7 @@ internal class LicensingDbContext(DbContextOptions options, StorageContextInfo i
             b.Property(e => e.NodeId).HasColumnName("node_id");
             b.Property(e => e.Version).HasColumnName("version");
             b.Property(e => e.Components).HasColumnName("components").IsRequired();
+            b.Property(e => e.ChipKey).HasColumnName("chip_key");
             b.Property(e => e.SeenAt).HasColumnName("seen_at");
         });
 
@@ -332,6 +333,8 @@ internal sealed class NodeFootprintRecord
     public int Version { get; set; }
 
     public string Components { get; set; } = "{}";
+
+    public string? ChipKey { get; set; }
 
     public DateTimeOffset SeenAt { get; set; }
 }

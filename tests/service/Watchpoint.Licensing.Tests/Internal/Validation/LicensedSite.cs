@@ -106,6 +106,8 @@ internal sealed class LicensedSite : IDisposable
 
     private bool Subscription { get; }
 
+    private bool NamesKeys { get; init; }
+
     private bool Online { get; }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -124,6 +126,23 @@ internal sealed class LicensedSite : IDisposable
 
         (await node.EvaluateAsync()).ShouldSatisfyAllConditions(s => s.State.ShouldBe(LicenceState.Licensed), s => s.Issues.ShouldBeEmpty());
         return (site, node);
+    }
+
+    /// <summary>A site whose licence names the key in the chip of each node, as the request for it did.</summary>
+    public static async Task<(LicensedSite Site, SiteNode Node)> CreateWithKeysAsync(params string[] keys)
+    {
+        var site = new LicensedSite(subscription: false, online: false, cluster: keys.Length > 1) { NamesKeys = true };
+        await site.UseAsync(Units);
+        foreach (var (index, key) in keys.Index())
+        {
+            var node = await site.AddNodeAsync(index);
+            node.Chip.Key = key;
+            await node.MoveAsync(FakeFootprintCollector.MatchingFootprint);
+        }
+
+        await site.Nodes[0].RenewAsync();
+        (await site.Nodes[0].EvaluateAsync()).ShouldSatisfyAllConditions(s => s.State.ShouldBe(LicenceState.Licensed), s => s.Issues.ShouldBeEmpty());
+        return (site, site.Nodes[0]);
     }
 
     public async Task<SiteNode> AddNodeAsync(int index)
@@ -173,7 +192,8 @@ internal sealed class LicensedSite : IDisposable
             installationId: ImportHarness.Site.ToString(),
             modelJson: Subscription ? $$"""{"kind":"subscription","termEnd":"{{Text(TermEnd)}}"}""" : """{"kind":"perpetual"}""",
             quotasJson: $$"""{"deviceUnits":{{Units}},"nodes":2}""",
-            version: ++_version));
+            version: ++_version,
+            nodesJson: NamesKeys ? JsonSerializer.Serialize(_nodes.Select(n => n.Named), JsonSerializerOptions.Web) : null));
     }
 
     public async Task ReplaceInLicenceAsync(string from, string to)
@@ -248,19 +268,26 @@ internal sealed class SiteNode : IDisposable
     private readonly string _id;
     private readonly Hardware _hardware = new();
     private readonly NodeFootprints _footprints;
+    private readonly ChipKeys _keys;
     private LicenceImporter _importer = null!;
 
     public SiteNode(LicensedSite site, string id)
     {
         (Site, _id, Clock, Machine) = (site, id, new NodeClock(site.Time), new FakeMachine(site.Time));
         Directory.CreateDirectory(_folder);
-        _footprints = new NodeFootprints(site.Database, _hardware, Clock, new LicensingOptions { NodeId = id });
+        _keys = new ChipKeys(Chip, _hardware, Clock, NullLogger<ChipKeys>.Instance);
+        _footprints = new NodeFootprints(site.Database, _hardware, Clock, new LicensingOptions { NodeId = id }, _keys);
         Restart();
     }
 
     public LicensedSite Site { get; }
 
     public string Id => _id;
+
+    public FakeChip Chip { get; } = new();
+
+    /// <summary>The entry of this node in a licence that is made now.</summary>
+    public NodeFootprint Named => new(_id, _hardware.Now, Chip.Fault is null ? Chip.Key : null);
 
     public NodeClock Clock { get; }
 
@@ -295,10 +322,13 @@ internal sealed class SiteNode : IDisposable
             new FakeFeatureUsageSource(), Clock, cluster: Site.Members);
         Validator = new LicenceValidator(database, _hardware, Records, Usage, new InstallationIdProvider(ImportHarness.Site, Path.Combine(_folder, "installation-id")),
             new LongAgo(), Clock, NullLogger<LicenceValidator>.Instance, LicenceDbFixtures.Trusted, trial: false, options: new LicensingOptions { NodeId = _id }, footprints: _footprints, cluster: Site.Members,
-            second: new SecondCount(Site.Stored, Site.Classes));
+            second: new SecondCount(Site.Stored, Site.Classes), chip: _keys);
         Guard = new LicenceGuard(Validator, LicenceDbFixtures.Trusted);
         _importer = new LicenceImporter(database, Validator, Records, LicenceDbFixtures.Trusted, new RecordingAudit(), Clock, NullLogger<LicenceImporter>.Instance);
     }
+
+    /// <summary>What the licence does while the node starts.</summary>
+    public Task StartAsync() => new ValidationScheduler(Validator, new LicensingOptions { NodeId = _id }, Clock, NullLogger<ValidationScheduler>.Instance, _footprints, Site.Members).RunAtStartAsync(Ct);
 
     public Task<LicenceStatus> EvaluateAsync() => Validator.ValidateAsync(Ct);
 
@@ -404,6 +434,8 @@ internal sealed class SiteNode : IDisposable
         public Footprint Now { get; set; } = FakeFootprintCollector.MatchingFootprint;
 
         public Result<Footprint> Collect() => Now;
+
+        public VirtualisationKind Virtualisation() => VirtualisationKind.None;
     }
 
     private sealed class LongAgo : IReleaseDateProvider

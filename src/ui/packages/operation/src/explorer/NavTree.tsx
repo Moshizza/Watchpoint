@@ -1,5 +1,6 @@
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
 import { useT } from '@watchpoint/i18n';
+import { BareButton } from '@watchpoint/ui';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { dragsDevice } from '../shared/dragDevice.ts';
@@ -188,11 +189,10 @@ export function NavTree(props: {
             }}
           >
             {node.hasChildren ? (
-              <button
-                type="button"
+              <BareButton
                 tabIndex={-1}
                 aria-label={expanded.has(node.id) ? t('tree.collapse') : t('tree.expand')}
-                className="flex size-6 shrink-0 cursor-pointer items-center justify-center text-wp-text-muted"
+                className="flex size-6 shrink-0 items-center justify-center text-wp-text-muted"
                 onClick={(event) => {
                   event.stopPropagation();
                   toggle(node);
@@ -203,7 +203,7 @@ export function NavTree(props: {
                 ) : (
                   <ChevronRight size={16} className="rtl:rotate-180" />
                 )}
-              </button>
+              </BareButton>
             ) : (
               <span className="size-6 shrink-0" />
             )}

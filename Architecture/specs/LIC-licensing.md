@@ -39,7 +39,7 @@ Watchpoint.Licensing.Format/            (no dependencies beyond Kernel; referenc
 Watchpoint.Licensing/
 ├── Contracts/ILicenceService.cs, LicenceStatus.cs, Usage.cs, ILicenceGate.cs, LicensingErrors.cs
 ├── Internal/
-│   ├── Footprints/IFootprintCollector.cs, WindowsFootprintCollector.cs, LinuxFootprintCollector.cs, ContainerHostId.cs, VirtualisationDetector.cs
+│   ├── Footprints/IFootprintCollector.cs, WindowsFootprintCollector.cs, LinuxFootprintCollector.cs, ContainerHostId.cs, VirtualisationDetector.cs, ChipKeys.cs, LinuxChip.cs, WindowsChip.cs
 │   ├── Validation/LicenceValidator.cs, ClockGuard.cs, ValidationScheduler.cs
 │   ├── Usage/UsageCalculator.cs (units, seats, features), Forecast.cs (draft projection)
 │   ├── Requests/RequestBuilder.cs, PortalClient.cs, RequestFileWriter.cs (.wprq), RequestPoller.cs
@@ -62,7 +62,8 @@ Watchpoint.Licensing/
     "customer": { "id": "C-0456", "name": "Example Bank" }, "partner": { "id": "P-0012", "name": "…" },
     "site": { "name": "Head office", "installationId": "0192…" },
     "type": "hardwareBound",                       // hardwareBound | onlineValidated
-    "nodes": [ { "nodeId": "…", "footprint": { "v": 1, "components": { "board": "…hash…", "cpu": "…", "os": "…", "disk": "…", "nic": "…" } } } ],
+    "nodes": [ { "nodeId": "…", "footprint": { "v": 1, "components": { "board": "…hash…", "cpu": "…", "os": "…", "disk": "…", "nic": "…" } },
+                 "chipKey": "…SHA-256…" } ],   // chipKey: only where the node has one (§5.4)
     "model": { "kind": "perpetual", "supportUntil": "2027-11-03" },   // perpetual | subscription {termEnd} | trial | demo | nfr | developer {expiresAt}
     "edition": "professional",
     "quotas": { "deviceUnits": 500, "desktopSeats": 8, "webSeats": 5, "mobileUsers": 10, "nodes": 2, "remoteHosts": 5 },
@@ -104,8 +105,9 @@ the node or appear in logs.
 | `nic` | MAC of the **primary NIC**: physical (not virtual/VPN/loopback/Hyper-V/Docker), Ethernet or Wi-Fi, lowest numeric MAC among those | same rule with `/sys/class/net/*/device` present | |
 
 Context (not matched): OS name/version, Watchpoint version, node role, virtualisation kind
-(`none`, `hyperv`, `vmware`, `kvm`, `xen`, `virtualbox`, `container`; from `/proc/1/cgroup` and `/.dockerenv` (Docker) or `/run/.containerenv` (Podman) first, because a
-container sees the SMBIOS of its host, then from SMBIOS manufacturer/product).
+(`none`, `hyperv`, `vmware`, `kvm`, `xen`, `virtualbox`, `container`, `other`; from `/proc/1/cgroup` and `/.dockerenv` (Docker) or `/run/.containerenv` (Podman) first, because a
+container sees the SMBIOS of its host, then from SMBIOS manufacturer/product; `other` for the clouds and other products known by name, and on Linux for every
+machine whose processor says that it is virtual).
 
 ### 5.2 Matching
 
@@ -123,6 +125,22 @@ components match").
   3-of-5 rule applies.
 - No host-id file in a container → footprint invalid (`licensing.footprint.container_without_hostid`);
   only online-validated licences work there.
+
+### 5.4 The key in the security chip
+
+A physical server with a TPM 2.0 chip has a key in it that never leaves it ([ADR-005](../decisions/ADR-005-licence-chip-key.md)).
+
+- `chipKey` in an entry of `nodes` names it: the SHA-256 of the public key (`SubjectPublicKeyInfo`), 64 lower-case hexadecimal digits. At each evaluation of a licence that names one, the chip signs
+  a random value with its key. **For an entry with `chipKey` the key decides**; the five parts are collected and shown, and do not count. An entry without it goes by the parts (§5.2).
+- Linux: the device `/dev/tpmrm0`, which the service must be allowed to use (group `tss`); the chip makes the same ECDSA P-256 key every time, and nothing is stored.
+  Windows: a key of the machine in the "Microsoft Platform Crypto Provider"; **off** until it was tried with a real chip (`WindowsChip.InUse`, [real-machines.md](../tests/real-machines.md)).
+- No key (`ChipState`): `missing` (no chip, or switched off), `virtual` (a virtual machine or a container, whose chip can move with it and is not asked), `unusable` (it does not answer within 5 s, or
+  the service may not use it; the log says so once), `notSupported` (this version does not use it on this system). The licence then goes by the parts, and the licence page says why.
+  A licence that checks in with the portal is the firmer choice there; the page names it only when sites can have one.
+- A chip that did not answer in time is not waited for again: what it says later counts at the next evaluation. So it holds up the start of a node for 5 s at most.
+- A server that has the parts of an entry and not its key has the finding `FootprintMismatch` (in a cluster of which another node is licensed: `NodeNotLicensed`), with the reason `chip_key` (cleared, switched off,
+  or another mainboard) or `chip_unusable`: 14 days of full use, a message with the cause, and the request for a new licence one click away. It ends by itself when the key is back. ADR-005 §4 lists
+  what an honest site can meet.
 
 ## 6. Usage and quotas (T7.01)
 
@@ -409,7 +427,7 @@ The page shows the licence banner codes of the live `system` topic: `trial`, `tr
 `unlicensed`.
 
 - Status card (state, issues with remaining grace days, licence id/version, model, dates,
-  edition), nodes table (footprint match x/5 per node), features list, usage vs quotas (device units, seats by
+  edition), nodes table (footprint match x/5 per node, and its chip where the licence names a key; §5.4), features list, usage vs quotas (device units, seats by
   kind, mobile users, nodes, remote hosts) with a draft forecast
   line ("publishing the current draft adds 12.4 units → 503.4 / 500"); devices and device units by licence class and by category of the type, counted in the same
   pass as the total (`usage.unitsByClass`, `usage.unitsByCategory`).
@@ -440,7 +458,7 @@ The page shows the licence banner codes of the live `system` topic: `trial`, `tr
 
 Tables `wp_licensing`: `licences` (id, licence_id, version, document jsonb, imported_at,
 imported_by, current bool, accepted_installation_id, issued_at), `requests` (id, kind, document text, sha256, status, created_at, created_by, message, next_poll_at, failures, tell_until), `check_in` (one row: licence_id, last_success_at, next_at, failures, flag),
-`installation_key` (one row: secret_id, public_key), `node_footprints` (node_id, version, components, seen_at),
+`installation_key` (one row: secret_id, public_key), `node_footprints` (node_id, version, components, chip_key, seen_at),
 `record` (one row: count, document = the signed record, §7.7), `status_history` (at, state, issues jsonb; a row when either changes).
 Only read since the record: `trial`, `licence_findings`, `clock_guard`; they go with the first version that no older one is updated to.
 
@@ -454,7 +472,7 @@ Only read since the record: `trial`, `licence_findings`, `clock_guard`; they go 
 
 Errors: `licensing.licence.invalid_signature`, `licensing.licence.unknown_key`,
 `licensing.licence.format_unsupported`, `licensing.licence.no_release_key`, `licensing.licence.footprint_mismatch` (args node,
-matched), `licensing.licence.installation_mismatch`, `licensing.licence.expired`,
+matched), `licensing.licence.chip_key_mismatch` (args node), `licensing.licence.installation_mismatch`, `licensing.licence.expired`,
 `licensing.licence.too_large`, `licensing.licence.superseded` (args version), `licensing.licence.import_conflict`,
 `licensing.quota.exceeded` (args quota, used, projected, limit), `licensing.seats.exhausted`,
 `licensing.feature.missing` (args feature), `licensing.restricted.connection`, `licensing.restricted.history`,
@@ -481,6 +499,7 @@ matched), `licensing.licence.installation_mismatch`, `licensing.licence.expired`
 | 3429 | Warning | The device units of the licence do not agree: {First} in the registry, {Second} in the database |
 | 3430 | Warning | The limits of the licence do not agree: {First} evaluated, {Second} read from the licence |
 | 3431 | Warning | Another machine writes the licence records as node {Node} |
+| 3432 | Warning | The security chip of this server cannot be used; it is asked again at every evaluation of the licence |
 
 Metrics: `watchpoint.licensing.units.used` / `.limit` (gauges), `watchpoint.licensing.seats.used`
 (gauge by kind), `watchpoint.licensing.state` (gauge enum).

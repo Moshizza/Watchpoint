@@ -36,7 +36,7 @@ export function AlarmWorkspace(props: { undocked?: boolean }) {
         />
       </div>
       {openId === undefined ? null : (
-        <aside className="w-[28rem] max-w-[50%] shrink-0 overflow-auto border-s border-wp-border ps-3">
+        <aside className="w-[28rem] max-w-[45%] shrink-0 overflow-auto border-s border-wp-border ps-3">
           <AlarmDetails key={openId} id={openId} raisedAt={openRaisedAt} onClose={close} />
         </aside>
       )}

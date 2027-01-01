@@ -4,16 +4,8 @@ import { memo } from 'react';
 import { dragsDevice } from '../shared/dragDevice.ts';
 import { useAlarms, useAlarmSource } from './AlarmsContext.tsx';
 import { isUnacknowledged, type AlarmItem } from './model.ts';
+import { groundOf } from './ground.ts';
 import { useAlarmText } from './text.ts';
-
-/** An alarm that waits for somebody has the colour of its priority on the whole row; a band the site has made itself is neutral. */
-const waiting: Record<string, string> = {
-  critical: 'border-wp-prio-critical bg-wp-prio-critical-bg',
-  high: 'border-wp-prio-high bg-wp-prio-high-bg',
-  medium: 'border-wp-prio-medium bg-wp-prio-medium-bg',
-  low: 'border-wp-prio-low bg-wp-prio-low-bg',
-  info: 'border-wp-prio-info bg-wp-prio-info-bg',
-};
 
 export interface AlarmRowProps {
   alarm: AlarmItem;
@@ -41,8 +33,8 @@ function Owner({ alarm }: { alarm: AlarmItem }) {
 
 /** The parts of a row; the head of the list has the same. */
 export const parts = {
-  row: 'flex h-full items-center gap-3 px-3',
-  what: 'flex min-w-0 flex-1 items-center gap-3',
+  row: 'flex h-full items-center gap-3 px-3 @max-xl:gap-2',
+  what: 'flex min-w-0 flex-1 items-center gap-3 @max-xl:gap-2',
   when: 'flex w-40 shrink-0 flex-col',
   who: 'flex w-36 shrink-0 flex-col @max-2xl:hidden',
   count: 'w-10 shrink-0 text-end @max-3xl:hidden',
@@ -77,7 +69,7 @@ export const AlarmRow = memo(function AlarmRow(props: AlarmRowProps) {
       className={cn(
         parts.row,
         'rounded border text-sm',
-        waits ? (waiting[alarm.band] ?? 'border-wp-control bg-wp-surface-raised') : 'border-transparent bg-wp-surface',
+        waits ? groundOf(alarm.band) : 'border-transparent bg-wp-surface',
         focused && 'outline-2 -outline-offset-2 outline-wp-accent',
       )}
     >
@@ -95,10 +87,10 @@ export const AlarmRow = memo(function AlarmRow(props: AlarmRowProps) {
             {text}
           </span>
           <div className={cn('flex min-w-0 gap-1.5 text-xs', quiet)}>
-            <span role="gridcell" className="shrink-0" data-testid="alarm-source">
+            <span role="gridcell" className="truncate" data-testid="alarm-source">
               {source.name}
             </span>
-            <span role="gridcell" className="min-w-0 truncate">
+            <span role="gridcell" className="min-w-0 flex-1 truncate @max-sm:hidden">
               {source.path.join(' › ')}
             </span>
           </div>

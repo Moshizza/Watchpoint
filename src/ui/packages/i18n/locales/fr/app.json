@@ -75,8 +75,12 @@
   "error": {
     "generic": "Une erreur inattendue est survenue",
     "traceId": "ID de suivi",
-    "copyTraceId": "Copier l'identifiant de suivi",
-    "copied": "Copié dans le presse-papiers"
+    "copyTraceId": "Copier l'identifiant de suivi"
+  },
+  "copy": {
+    "copy": "Copier",
+    "copied": "Copié",
+    "byHand": "Le navigateur n’autorise pas la copie ici. Le texte est sélectionné : copiez-le avec le clavier."
   },
   "audit": {
     "action": {
@@ -2565,8 +2569,6 @@
       "codeValidity": "Valable pendant (minutes)",
       "codeOnce": "Saisissez ce code sur le poste. Il n'est affiché qu'une fois.",
       "codeExpires": "Expire {at}",
-      "copy": "Copier",
-      "copied": "Copié",
       "revoke": "Révoquer",
       "revokeNamed": "Révoquer {name}",
       "revokeTitle": "Révoquer {name} ?",
@@ -4240,6 +4242,16 @@
       "match": "{matched} composants matériels sur 5 correspondent",
       "features": "Fonctionnalités",
       "noFeatures": "Aucune fonctionnalité optionnelle n’est utilisée.",
+      "rehost": "Demander une nouvelle licence",
+      "chip": {
+        "matches": "La puce de sécurité a la clé de la licence",
+        "differs": "Cette entrée désigne une clé que la puce de sécurité de ce serveur n’a pas",
+        "present": "Ce serveur a une puce de sécurité. La demande indique sa clé : la licence appartient alors à ce serveur, et un nouveau disque ou une nouvelle carte réseau ne demande pas de nouvelle licence.",
+        "missing": "Ce serveur n’a pas de puce de sécurité, ou elle est désactivée. La licence se fonde sur les composants matériels.",
+        "virtual": "Ceci est une machine virtuelle ou un conteneur. La licence se fonde sur les composants matériels.",
+        "unusable": "La puce de sécurité de ce serveur n’est pas utilisable pour le moment. Une licence demandée maintenant se fonde sur les composants matériels.",
+        "notSupported": "Cette version n’utilise pas la puce de sécurité sur ce système. La licence se fonde sur les composants matériels."
+      },
       "states": {
         "trial": "Essai",
         "licensed": "Sous licence",
@@ -4255,6 +4267,8 @@
         "termExpired": "La durée de la licence est terminée",
         "onlineValidationOverdue": "Aucune vérification auprès du portail depuis un moment",
         "footprintMismatch": "Le matériel de ce nœud ne correspond plus",
+        "chipKey": "La puce de sécurité de ce serveur n’a plus la clé de la licence : la puce a été effacée ou désactivée, ou la carte mère a été changée. Demandez une nouvelle licence pour ce serveur.",
+        "chipUnusable": "La puce de sécurité de ce serveur ne répond pas, ou Watchpoint n’a pas le droit de l’utiliser. Redémarrez le serveur ; si cela ne suffit pas, demandez une nouvelle licence pour lui.",
         "nodeNotLicensed": "Un nœud n’est pas sous licence",
         "missing": "Il n’y a pas de licence",
         "tampered": "Des données de licence ont été modifiées : importez une licence nouvellement délivrée",
@@ -5173,8 +5187,6 @@
       "disableText": "Plus personne ne pourra se connecter avec ce nom d’utilisateur, et les connexions ouvertes sont coupées.",
       "passwordTitle": "Mot de passe des outils de BI",
       "passwordOnce": "Copiez le mot de passe maintenant. Il n’est affiché que cette fois et Watchpoint ne le conserve pas.",
-      "copy": "Copier",
-      "copied": "Copié",
       "notReady": "Les vues ne sont pas encore créées. Cela prend quelques secondes après le premier démarrage. Si cela dure, consultez le journal du nœud.",
       "unsafe": "La base de données a un utilisateur {role} qui peut faire plus que lire les vues, ou qui possède quelque chose. Watchpoint ne lui donne pas les vues. Un administrateur de la base de données doit le supprimer ou lui retirer ces droits.",
       "notAllowed": "L’utilisateur de base de données de Watchpoint ne peut ni créer ni modifier d’utilisateurs, ce qui est courant avec une base de données gérée. Un administrateur de la base de données doit exécuter ces commandes avec psql. Watchpoint donne ensuite lui-même les vues à l’utilisateur, dans les 10 minutes.",
@@ -5184,7 +5196,6 @@
       "names": "Les noms des équipements et des emplacements sont affichés tels quels. Si l’un d’eux contient le nom d’une personne, quiconque a le mot de passe peut le lire.",
       "everybody": "L’activation retire aussi certains droits à tous les utilisateurs de cette base de données qui ne les ont que parce que tout le monde les a : créer des tables temporaires, des tables dans le schéma public, des objets volumineux et, avec TimescaleDB, des tâches en arrière-plan. Watchpoint continue de fonctionner. Si d’autres programmes utilisent la même base de données, demandez d’abord à son administrateur.",
       "lost": "Si un mot de passe a été créé mais que vous ne l’avez pas vu, créez-en un nouveau.",
-      "copyByHand": "Le navigateur n’autorise pas la copie ici. Le mot de passe est sélectionné : copiez-le avec le clavier.",
       "open": "Quiconque peut se connecter à cette base de données, donc aussi {role}, peut encore y créer quelque chose, comme des objets volumineux ou des tâches en arrière-plan. Aucune donnée ne peut être lue ainsi. Watchpoint n’a pas le droit de retirer cela ; un administrateur de la base de données le peut.",
       "commandsClose": "Pour retirer ces droits à tout le monde"
     }

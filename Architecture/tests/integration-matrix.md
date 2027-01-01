@@ -175,6 +175,7 @@ Run the generated client and live client against a real node (compose stack).
 | X-API-ALM-C-001 | Live `alarms` topic snapshot equals `GET /alarms` for the same filter |
 | X-API-CMD-C-001 | Live `commands` topic delivers every transition of a REST-requested command in order |
 | X-UIO-ALM-C-001 | UI alarm console (real API, FakeLiveHub disabled) shows a simulator alarm and acknowledges it (Playwright component test against compose stack) |
+| X-UIO-ALM-C-002 | Enter held down on a button of the real UI presses it once |
 
 ## 4. Contract tests (M3)
 

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
 import { StepUpDialog } from '@watchpoint/operation';
 import { ConfirmDialog } from '@watchpoint/ui';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useUserTimeZone } from '../../drafts/PublishDialog.tsx';
 import { PageError } from '../../shared/ConfigPage.tsx';
 import { buttonClass, primaryButtonClass } from '../../shared/Dialog.tsx';
@@ -25,13 +25,20 @@ function save(blob: Blob, fileName: string): void {
 }
 
 /** Request a licence: the form, the preview of everything that leaves, then a file or online; and the history. */
-export function Requests() {
+export function Requests({ kind = 'activation' }: { kind?: RequestKind }) {
   const t = useT('app');
   const api = useLicenceApi();
   const queryClient = useQueryClient();
   const { culture } = useCulture();
   const timeZone = useUserTimeZone();
-  const [form, setForm] = useState<RequestForm>(emptyForm);
+  const [form, setForm] = useState<RequestForm>({ ...emptyForm, kind });
+  const kindField = useRef<HTMLSelectElement>(null);
+  // Opened from a finding: the form is further down the page.
+  useEffect(() => {
+    if (kind !== 'activation') {
+      kindField.current?.focus();
+    }
+  }, [kind]);
   const [preview, setPreview] = useState<PreparedRequest | undefined>(undefined);
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState<string | undefined>(undefined);
@@ -66,6 +73,11 @@ export function Requests() {
     <section className="flex flex-col gap-2 rounded border border-wp-border bg-wp-surface p-3" data-testid="requests">
       <h2 className="font-semibold">{t('config.licence.request.title')}</h2>
       {failure === null ? null : <PageError error={failure} />}
+      {list.data === undefined ? null : (
+        <p className="text-sm text-wp-text-muted" data-testid="licence-chip">
+          {t(`config.licence.chip.${list.data.chip}`)}
+        </p>
+      )}
       <form
         className="flex flex-col gap-2"
         onSubmit={(event) => {
@@ -76,6 +88,7 @@ export function Requests() {
         <label className="flex flex-col gap-1 text-sm">
           {t('config.licence.request.kind')}
           <select
+            ref={kindField}
             className={fieldClass}
             value={form.kind}
             onChange={(event) => {

@@ -129,4 +129,16 @@ public class LinuxFootprintCollectorTests
             footprint.Get(kind).ShouldNotBeNull();
         }
     }
+
+    [Theory]
+    [InlineData("fpu vme hypervisor sse", VirtualisationKind.Other)]
+    [InlineData("fpu vme sse", VirtualisationKind.None)]
+    public void LIC_U_234_A_processor_of_a_virtual_machine_says_so(string flags, object expected)
+    {
+        using var root = new TempRoot();
+        root.Write("Somebody", "sys", "class", "dmi", "id", "sys_vendor");
+        root.Write(CpuInfo + "\nflags\t\t: " + flags + "\n", "proc", "cpuinfo");
+
+        new LinuxFootprintCollector(root.Path).Virtualisation().ShouldBe((VirtualisationKind)expected);
+    }
 }

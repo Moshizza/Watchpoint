@@ -1,6 +1,7 @@
 import { useMutation } from '@tanstack/react-query';
 import { useCulture, useT } from '@watchpoint/i18n';
 import { StepUpDialog, useOperation } from '@watchpoint/operation';
+import { CopyText } from '@watchpoint/ui';
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import { DurationField } from '../alarms/alarmFields.tsx';
@@ -358,7 +359,6 @@ export function WebhookSecret() {
   const trigger = published?.document['trigger'];
   const isPublished = isMembers(trigger) && trigger['kind'] === 'webhook';
   const [asking, setAsking] = useState(false);
-  const [copied, setCopied] = useState(false);
   const make = useMutation({
     // Not kept when the page is left: it is shown this once.
     gcTime: 0,
@@ -387,7 +387,6 @@ export function WebhookSecret() {
           className={`${buttonClass} self-start`}
           disabled={make.isPending}
           onClick={() => {
-            setCopied(false);
             setAsking(true);
           }}
         >
@@ -400,22 +399,7 @@ export function WebhookSecret() {
       {secret === undefined ? null : (
         <div role="status" className="flex flex-col gap-1 rounded border border-wp-border p-2">
           <p>{t('config.automations.webhook.once')}</p>
-          <div className="flex flex-wrap items-center gap-2">
-            <code dir="ltr" className="select-all break-all">
-              {secret}
-            </code>
-            <button
-              type="button"
-              className={buttonClass}
-              onClick={() => {
-                void navigator.clipboard.writeText(secret).then(() => {
-                  setCopied(true);
-                });
-              }}
-            >
-              {t(copied ? 'config.workstations.copied' : 'config.workstations.copy')}
-            </button>
-          </div>
+          <CopyText text={secret} testId="webhook-secret-value" />
         </div>
       )}
       {asking ? (

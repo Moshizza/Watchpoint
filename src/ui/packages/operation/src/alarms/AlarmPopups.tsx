@@ -1,16 +1,16 @@
+import { Button, cn, IconButton, PriorityBars } from '@watchpoint/ui';
 import { X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { TabLink } from '../shell/TabLink.tsx';
 import { usePopups, type Popup } from '../shell/popups.tsx';
 import { useAlarms, useAlarmSource } from './AlarmsContext.tsx';
+import { groundOf } from './ground.ts';
 import { useAlarmDetail } from './hooks.ts';
-import { bandRank, defaultBands, type AlarmItem } from './model.ts';
+import { bandRank, defaultBands, isUnacknowledged, type AlarmItem } from './model.ts';
 import { useAlarmText } from './text.ts';
 
 /** The cards on the screen at once; the others are counted (UIO §9.2). */
 export const maxAlarmPopups = 3;
-
-const button = 'rounded border border-wp-border px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-wp-accent';
 
 function Card({ alarm, onOpen, onClose }: { alarm: AlarmItem; onOpen(): void; onClose(): void }) {
   const { t, title, band, time } = useAlarmText();
@@ -22,31 +22,36 @@ function Card({ alarm, onOpen, onClose }: { alarm: AlarmItem; onOpen(): void; on
       aria-label={t('alarms.popup.notification', { band: band(alarm.band), title: words })}
       data-testid="alarm-popup"
       data-band={alarm.band}
-      className="flex flex-col gap-2 rounded border border-wp-border bg-wp-surface-raised p-3 text-wp-text shadow-lg"
+      className={cn(
+        'flex flex-col gap-2 rounded-lg border p-3 text-wp-text shadow-lg',
+        isUnacknowledged(alarm) ? groundOf(alarm.band) : 'border-wp-control bg-wp-surface',
+      )}
     >
       <div className="flex items-start gap-2">
-        <p className="min-w-0 flex-1 font-medium" dir="auto">
+        <p className="min-w-0 flex-1 font-bold" dir="auto">
           {words}
         </p>
-        <button
-          type="button"
-          aria-label={t('alarms.popup.close', { title: words })}
-          className="rounded p-1 focus:outline-none focus:ring-2 focus:ring-wp-accent"
+        <IconButton
+          label={t('alarms.popup.close', { title: words })}
+          variant="quiet"
+          size="sm"
+          className="-me-1 -mt-1 text-wp-text"
           onClick={onClose}
         >
-          <X size={14} aria-hidden="true" />
-        </button>
+          <X aria-hidden="true" />
+        </IconButton>
       </div>
-      <p className="flex flex-wrap gap-x-3 text-xs text-wp-text-muted">
-        <span className={bandRank(alarm.band) <= 1 ? 'font-semibold text-wp-state-alarm-fg' : 'font-semibold'}>
+      <p className="flex flex-wrap items-center gap-x-3 text-xs">
+        <span className="inline-flex items-center gap-2 font-semibold">
+          <PriorityBars band={alarm.band} />
           {band(alarm.band)}
         </span>
         {alarm.device === null ? null : <span dir="auto">{name}</span>}
         <time dateTime={alarm.raisedAt}>{time(alarm.raisedAt, siteZone)}</time>
       </p>
-      <button type="button" className={`${button} self-start`} onClick={onOpen}>
+      <Button size="sm" className="self-start" onClick={onOpen}>
         {t('alarms.popup.open')}
-      </button>
+      </Button>
     </article>
   );
 }
@@ -143,14 +148,14 @@ export function AlarmPopups() {
       {rest.length === 0 ? null : (
         <div
           data-testid="alarm-popups-more"
-          className="flex flex-wrap items-center gap-2 rounded border border-wp-border bg-wp-surface-raised p-3 text-sm text-wp-text shadow-lg"
+          className="flex flex-wrap items-center gap-2 rounded-lg border border-wp-control bg-wp-surface p-3 text-sm text-wp-text shadow-lg"
         >
           <TabLink to="/alarms" className="min-w-0 flex-1 underline">
             {t('alarms.popup.more', { count: rest.length })}
           </TabLink>
-          <button type="button" className={button} onClick={() => close(up)}>
+          <Button size="sm" onClick={() => close(up)}>
             {t('alarms.popup.closeAll')}
-          </button>
+          </Button>
           <ul className="flex w-full flex-wrap gap-x-3 text-xs text-wp-text-muted">
             {counts.map(({ name, count }) => (
               <li key={name}>{t('alarms.popup.inBand', { band: band(name), count })}</li>
