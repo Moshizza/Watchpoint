@@ -21,6 +21,7 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Testing;
+using Watchpoint.Kernel.Text;
 using Watchpoint.Testing.Live;
 using Xunit;
 using static Watchpoint.Health.Tests.Readings;
@@ -99,6 +100,35 @@ public sealed class ApiTests : IDisposable
             using var body = JsonDocument.Parse(await answer.Content.ReadAsStringAsync(Ct));
             body.RootElement.GetProperty("item").GetString().ShouldBe(id);
         }
+    }
+
+    [Fact]
+    public async Task HLT_U_124_the_end_of_a_licence_that_is_weeks_away_is_told_to_who_manages_it_only()
+    {
+        HealthItem Licence(HealthStatus status, string id = "licence", string category = HealthCategories.Licence) =>
+            new(id, category, Message.Of("health.label"), status, [], Message.Of("health.text"), null, T0);
+        HealthSnapshot Snapshot(params HealthItem[] items) => new(T0, HealthStatus.Ok, [], items, []);
+        var state = new HealthLiveState();
+        state.Publish(Snapshot(Licence(HealthStatus.Ok), Licence(HealthStatus.Ok, "files", HealthCategories.Files)));
+        static string[] Texts(IEnumerable<HealthItem> items) => [.. items.Where(i => i.Message is not null).Select(i => i.Id)];
+        var (manages, other) = (new RecordingSink(), new RecordingSink());
+        await using var first = (await new HealthTopic(state, null!).CreateAsync(new Viewer(), default, null, manages, Ct)).ShouldBeSuccess();
+        await using var second = (await new HealthTopic(state, null!).CreateAsync(new Viewer(managesLicence: false), default, null, other, Ct)).ShouldBeSuccess();
+        await first.StartAsync(Ct);
+        await second.StartAsync(Ct);
+
+        Texts(Read<HealthSnapshot>(manages.Snapshots.ShouldHaveSingleItem()).Items).ShouldBe(["licence", "files"]);
+        Texts(Read<HealthSnapshot>(other.Snapshots.ShouldHaveSingleItem()).Items).ShouldBe(["files"]);
+
+        // The last week is for everybody.
+        state.Publish(Snapshot(Licence(HealthStatus.Warning)));
+        await second.SettledAsync();
+        Texts(Read<HealthDelta>(other.Deltas.ShouldHaveSingleItem().Item2).Changed).ShouldBe(["licence"]);
+
+        // Announced again, by a licence with another end.
+        state.Publish(Snapshot(Licence(HealthStatus.Ok)));
+        await second.SettledAsync();
+        Texts(Read<HealthDelta>(other.Deltas[^1].Item2).Changed).ShouldBeEmpty();
     }
 
     [Fact]
@@ -315,7 +345,7 @@ public sealed class ApiTests : IDisposable
         public Task<Result> ChangeOwnPasswordAsync(UserId id, string currentPassword, string newPassword, SessionId? currentSession, CancellationToken ct) => throw new NotSupportedException();
     }
 
-    private sealed class Viewer : ICurrentUser
+    private sealed class Viewer(bool managesLicence = true) : ICurrentUser
     {
         public bool IsAuthenticated => true;
 
@@ -329,7 +359,7 @@ public sealed class ApiTests : IDisposable
 
         public string Language => "en";
 
-        public ValueTask<bool> HasPermissionAsync(PermissionCode permission, CancellationToken ct) => ValueTask.FromResult(true);
+        public ValueTask<bool> HasPermissionAsync(PermissionCode permission, CancellationToken ct) => ValueTask.FromResult(managesLicence || permission.Value != "config.licence");
 
         public ValueTask<IVisibleScope> GetVisibleScopeAsync(PermissionCode permission, CancellationToken ct) =>
             ValueTask.FromResult<IVisibleScope>(EverythingScope.Instance);

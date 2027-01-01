@@ -60,7 +60,7 @@ public enum LicenceIssueKind
     /// <summary>A package or option feature key used is not included in the licence.</summary>
     FeatureMissing,
 
-    /// <summary>The automatic trial ends within seven days.</summary>
+    /// <summary>The automatic trial, or an imported trial or demo licence, ends within seven days.</summary>
     TrialEnding,
 
     /// <summary>
@@ -86,6 +86,9 @@ public enum LicenceIssueKind
 
     /// <summary>The same licence is used by another machine or installation.</summary>
     LicenceCopied,
+
+    /// <summary>The term of the licence ends within thirty days; it restricts nothing.</summary>
+    TermEnding,
 }
 
 /// <summary>One active issue of the current <see cref="LicenceStatus"/> (spec LIC §10).</summary>
@@ -129,4 +132,11 @@ public sealed record NodeFootprintMatch(string NodeId, int MatchedCount, bool? C
 /// <param name="Licence">The active licence's summary, or <see langword="null"/> when none (trial or unlicensed).</param>
 /// <param name="Usage">The current usage snapshot.</param>
 /// <param name="EvaluatedAt">When this status was computed.</param>
-public sealed record LicenceStatus(LicenceState State, IReadOnlyList<LicenceIssue> Issues, LicenceSummary? Licence, Usage Usage, DateTimeOffset EvaluatedAt);
+public sealed record LicenceStatus(LicenceState State, IReadOnlyList<LicenceIssue> Issues, LicenceSummary? Licence, Usage Usage, DateTimeOffset EvaluatedAt)
+{
+    /// <summary>
+    /// Gets whether an announced end is told to everybody who is signed in: in its last seven days. Before, only who holds
+    /// <c>config.licence</c> is told (spec LIC §11).
+    /// </summary>
+    public bool EndIsForEverybody => Licence?.ValidUntil is not { } end || end - EvaluatedAt <= TimeSpan.FromDays(7);
+}

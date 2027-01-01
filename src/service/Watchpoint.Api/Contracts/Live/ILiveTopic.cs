@@ -132,7 +132,9 @@ public interface ILiveSystemPublisher
 
     /// <summary>Sets the licence banner state; <c>system</c> subscriptions receive a delta.</summary>
     /// <param name="banner">The banner code, <see langword="null"/> for none.</param>
-    void SetLicenceBanner(string? banner);
+    /// <param name="until">The date the banner is about, if any.</param>
+    /// <param name="only">The permission one must hold to be told; <see langword="null"/> tells everybody.</param>
+    void SetLicenceBanner(string? banner, DateTimeOffset? until = null, PermissionCode? only = null);
 
     /// <summary>Sets what the screens of this node have to say about its cluster; <c>system</c> subscriptions receive a delta.</summary>
     /// <param name="alert">The code (<c>drainedAlone</c>), <see langword="null"/> for none.</param>

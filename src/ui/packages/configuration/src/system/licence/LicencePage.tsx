@@ -9,6 +9,7 @@ import { ImportLicence } from './ImportLicence.tsx';
 import { useLicenceApi } from './licenceApi.ts';
 import { Requests } from './Requests.tsx';
 import { StatusCard, UsageCards } from './StatusCards.tsx';
+import { Warnings } from './Warnings.tsx';
 
 /** *Configuration → System → Licence* (LIC §11, `config.licence`). */
 export function LicencePage() {
@@ -49,6 +50,7 @@ export function LicencePage() {
         )}
         {allowed ? (
           <>
+            <Warnings />
             <Requests key={rehosts} kind={rehosts === 0 ? 'activation' : 'rehost'} />
             <ImportLicence />
           </>

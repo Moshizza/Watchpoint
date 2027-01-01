@@ -22,6 +22,10 @@ const issueText = ({ kind, details }: LicenceIssue): string =>
 const isHardware = ({ kind, details }: LicenceIssue): boolean =>
   kind === 'footprintMismatch' || details?.reason === 'chip_key' || details?.reason === 'chip_unusable';
 
+/** When the time of an issue is over: that of its grace, or the end that it announces. */
+const endOf = (issue: LicenceIssue, { licence }: LicenceStatus): string | null =>
+  issue.kind === 'termEnding' || issue.kind === 'trialEnding' ? (licence?.validUntil ?? null) : issue.graceUntil;
+
 /** State, issues with their remaining days, and the licence (LIC §11). */
 export function StatusCard({ status, onRehost }: { status: LicenceStatus; onRehost?: (() => void) | undefined }) {
   const t = useT('app');
@@ -44,32 +48,34 @@ export function StatusCard({ status, onRehost }: { status: LicenceStatus; onReho
       >
         {status.issues.length === 0 ? null : (
           <ul className="text-sm">
-            {status.issues.map((issue) => (
-              <li
-                key={issue.kind}
-                className="flex flex-wrap items-center gap-2"
-                data-testid={`licence-issue-${issue.kind}`}
-              >
-                <span>{t(issueText(issue))}</span>
-                {typeof issue.details?.first === 'number' && typeof issue.details.second === 'number' ? (
-                  <span>
-                    {t('config.licence.counts', { first: issue.details.first, second: issue.details.second })}
-                  </span>
-                ) : null}
-                {issue.graceUntil === null ? null : (
-                  <span className="font-semibold">
-                    {daysLeft(issue.graceUntil, now) === 0
-                      ? t('config.licence.graceOver')
-                      : t('config.licence.daysLeft', { count: daysLeft(issue.graceUntil, now) })}
-                  </span>
-                )}
-                {onRehost === undefined || !isHardware(issue) ? null : (
-                  <Button size="sm" onClick={onRehost}>
-                    {t('config.licence.rehost')}
-                  </Button>
-                )}
-              </li>
-            ))}
+            {status.issues
+              .map((issue) => [issue, endOf(issue, status)] as const)
+              .map(([issue, until]) => (
+                <li
+                  key={issue.kind}
+                  className="flex flex-wrap items-center gap-2"
+                  data-testid={`licence-issue-${issue.kind}`}
+                >
+                  <span>{t(issueText(issue))}</span>
+                  {typeof issue.details?.first === 'number' && typeof issue.details.second === 'number' ? (
+                    <span>
+                      {t('config.licence.counts', { first: issue.details.first, second: issue.details.second })}
+                    </span>
+                  ) : null}
+                  {until === null ? null : (
+                    <span className="font-semibold">
+                      {daysLeft(until, now) === 0
+                        ? t('config.licence.graceOver')
+                        : t('config.licence.daysLeft', { count: daysLeft(until, now) })}
+                    </span>
+                  )}
+                  {onRehost === undefined || !isHardware(issue) ? null : (
+                    <Button size="sm" onClick={onRehost}>
+                      {t('config.licence.rehost')}
+                    </Button>
+                  )}
+                </li>
+              ))}
           </ul>
         )}
         {licence === null ? null : (

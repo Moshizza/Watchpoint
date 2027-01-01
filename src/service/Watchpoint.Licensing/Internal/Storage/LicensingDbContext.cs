@@ -30,6 +30,10 @@ internal class LicensingDbContext(DbContextOptions options, StorageContextInfo i
 
     public DbSet<CheckInRecord> CheckIns => Set<CheckInRecord>();
 
+    public DbSet<WarningSettingsRecord> WarningSettings => Set<WarningSettingsRecord>();
+
+    public DbSet<WarningToldRecord> WarningsTold => Set<WarningToldRecord>();
+
     protected override void OnModuleModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("wp_licensing");
@@ -166,6 +170,30 @@ internal class LicensingDbContext(DbContextOptions options, StorageContextInfo i
             b.Property(e => e.NextAt).HasColumnName("next_at");
             b.Property(e => e.Failures).HasColumnName("failures");
             b.Property(e => e.Flag).HasColumnName("flag");
+        });
+
+        modelBuilder.Entity<WarningSettingsRecord>(b =>
+        {
+            b.ToTable("warning_settings");
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
+            b.Property(e => e.Version).HasColumnName("version").IsConcurrencyToken();
+            b.Property(e => e.Document).HasColumnName("document").IsRequired();
+            b.Property(e => e.UpdatedAt).HasColumnName("updated_at");
+            b.Property(e => e.UpdatedBy).HasColumnName("updated_by");
+        });
+
+        modelBuilder.Entity<WarningToldRecord>(b =>
+        {
+            b.ToTable("warnings_told");
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
+            b.Property(e => e.Cause).HasColumnName("cause").IsRequired();
+            b.Property(e => e.Target).HasColumnName("target").IsRequired();
+            b.Property(e => e.RequestId).HasColumnName("request_id");
+            b.Property(e => e.ToldAt).HasColumnName("told_at");
+            b.HasIndex(e => e.RequestId);
+            b.HasIndex(e => e.ToldAt);
         });
 
         modelBuilder.Entity<MobileSightingRecord>(b =>
@@ -353,4 +381,37 @@ internal sealed class CheckInRecord
     public int Failures { get; set; }
 
     public string? Flag { get; set; }
+}
+
+/// <summary>Who is warned about the licence, how and when (spec LIC §10); a single row, none until it is changed.</summary>
+internal sealed class WarningSettingsRecord
+{
+    public int Id { get; set; }
+
+    public long Version { get; set; }
+
+    /// <summary>A <see cref="Contracts.LicenceWarningSettings"/>.</summary>
+    public string Document { get; set; } = "{}";
+
+    public DateTimeOffset UpdatedAt { get; set; }
+
+    public Guid UpdatedBy { get; set; }
+}
+
+/// <summary>A warning, or a test, that was handed over for one person or endpoint and one channel (spec LIC §10).</summary>
+internal sealed class WarningToldRecord
+{
+    /// <summary>Made of the cause, the step and the target: the same on every node.</summary>
+    public Guid Id { get; set; }
+
+    public string Cause { get; set; } = string.Empty;
+
+    /// <summary>The ids of the person and the name of the channel; no address.</summary>
+    public string Target { get; set; } = string.Empty;
+
+    /// <summary>The request of the notifications that told it.</summary>
+    public Guid RequestId { get; set; }
+
+    /// <summary>In the time of the licence.</summary>
+    public DateTimeOffset ToldAt { get; set; }
 }

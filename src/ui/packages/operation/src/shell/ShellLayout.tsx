@@ -20,7 +20,7 @@ import { GlobalSearch } from './GlobalSearch.tsx';
 import { TabBar } from './TabBar.tsx';
 import { TabView, TabsProvider, operationSide, useTabs, type TabSide } from './tabs.tsx';
 import { UserMenu } from './UserMenu.tsx';
-import { ClusterBanner, LicenceBanner, useSystemCodes } from './LicenceBanner.tsx';
+import { ClusterBanner, LicenceBanner, type SystemCodes, useSystemCodes } from './LicenceBanner.tsx';
 import { useLiveStatus } from './useLiveStatus.ts';
 import { PopupArea } from './PopupArea.tsx';
 import { PopupsProvider } from './popups.tsx';
@@ -64,12 +64,12 @@ function LiveStatus() {
   );
 }
 
-function Header({ licence }: { licence: string | undefined }) {
+function Header({ codes }: { codes: SystemCodes }) {
   const { extensions } = useOperation();
   return (
     <div className="flex w-full flex-wrap items-center justify-end gap-2">
       <LiveStatus />
-      <LicenceBanner code={licence} placement="top" />
+      <LicenceBanner shown={codes} placement="top" />
       <span className="flex-1" />
       {extensions.map((extension) =>
         extension.topBar === undefined ? null : <Fragment key={extension.id}>{extension.topBar}</Fragment>,
@@ -182,18 +182,18 @@ function SideFrame() {
   const bottom = extensions.find((extension) => extension.bottomPanel !== undefined)?.bottomPanel;
   const shown = side === operationSide ? undefined : extensions.find((e) => e.side?.id === side)?.side;
   const navigator = shown?.navigator;
-  const { licence, cluster } = useSystemCodes();
+  const codes = useSystemCodes();
   return (
     <AppShell
       brand={<Brand />}
-      header={<Header licence={licence} />}
+      header={<Header codes={codes} />}
       navigator={navigator ?? <Navigator />}
       // Only operation selects a device: on another side the panel would stay empty, and its pages need the room.
       {...(shown === undefined ? { contextPanel: <ContextPanel /> } : {})}
       banner={
         <>
-          <ClusterBanner code={cluster} />
-          <LicenceBanner code={licence} placement="full" />
+          <ClusterBanner code={codes.cluster} />
+          <LicenceBanner shown={codes} placement="full" />
           <ExtensionBanners />
           <SmallScreenNotice />
         </>

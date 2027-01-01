@@ -49,6 +49,12 @@ public readonly record struct NotificationKind(string Value)
     /// <summary>The licence ends, or has a problem that restricts the site.</summary>
     public static NotificationKind LicenceDue { get; } = new("licence.due");
 
+    /// <summary>The same for the people the site chose, who may have no account: names the site, the licence and the date, and has no link (spec LIC §10).</summary>
+    public static NotificationKind LicenceWarning { get; } = new("licence.warning");
+
+    /// <summary>A test of the warnings about the licence.</summary>
+    public static NotificationKind LicenceTest { get; } = new("licence.test");
+
     /// <summary>A scheduled publish of the configuration did not take place: for who scheduled it.</summary>
     public static NotificationKind PublishFailed { get; } = new("config.publish_failed");
 
@@ -65,22 +71,28 @@ public readonly record struct NotificationKind(string Value)
     public static IReadOnlyList<NotificationKind> All { get; } =
     [
         AlarmRaised, AlarmEscalated, AlarmAcknowledged, AlarmResolved, AlarmClosed, AlarmReminder, AlarmSummary, MaintenanceStarted, MaintenanceReminder, MaintenanceEnded, ReportReady, ReportFailed, ReportStopped,
-        LicenceAnswered, LicenceDue, PublishFailed, SystemEvent, Custom, ContactVerification,
+        LicenceAnswered, LicenceDue, LicenceWarning, LicenceTest, PublishFailed, SystemEvent, Custom, ContactVerification,
     ];
 
     /// <summary>Gets a value indicating whether the kind is about an alarm (visibility check and alarm timeline apply).</summary>
     public bool IsAlarm => Value?.StartsWith("alarm.", StringComparison.Ordinal) == true;
 
+    /// <summary>Gets a value indicating whether it is about the licence: it goes after every other message of its channel, and takes a small part of the quota (spec NOT §7, §11).</summary>
+    public bool IsLicence => Value?.StartsWith("licence.", StringComparison.Ordinal) == true;
+
+    /// <summary>Gets a value indicating whether it is for people who may have no account: no link into the product, nothing else about the site.</summary>
+    public bool ForOutsiders => this == LicenceWarning || this == LicenceTest;
+
     /// <summary>Gets a value indicating whether maintenance suppression lets the kind through (<c>maintenance.*</c>, <c>system.*</c>, <c>licence.*</c>, verification codes).</summary>
     public bool PassesMaintenance => Value is not null && (Value.StartsWith("maintenance.", StringComparison.Ordinal) || Value.StartsWith("system.", StringComparison.Ordinal)
-        || Value.StartsWith("licence.", StringComparison.Ordinal)
+        || IsLicence
         || Value == "contact.verification");
 
     /// <summary>Gets a value indicating whether it is for its recipients alone, so that subscriptions do not apply (<c>report.*</c>, <c>licence.*</c>, <c>config.*</c>, verification codes).</summary>
-    public bool RecipientsOnly => Value is not null && (Value.StartsWith("report.", StringComparison.Ordinal) || Value.StartsWith("config.", StringComparison.Ordinal) || Value.StartsWith("licence.", StringComparison.Ordinal) || Value == "contact.verification");
+    public bool RecipientsOnly => Value is not null && (Value.StartsWith("report.", StringComparison.Ordinal) || Value.StartsWith("config.", StringComparison.Ordinal) || IsLicence || Value == "contact.verification");
 
     /// <summary>Gets a value indicating whether quiet hours delay rather than drop it by default (<c>report.*</c>, <c>licence.*</c>, <c>config.*</c>).</summary>
-    public bool DelayedByDefault => Value is not null && (Value.StartsWith("report.", StringComparison.Ordinal) || Value.StartsWith("config.", StringComparison.Ordinal) || Value.StartsWith("licence.", StringComparison.Ordinal));
+    public bool DelayedByDefault => Value is not null && (Value.StartsWith("report.", StringComparison.Ordinal) || Value.StartsWith("config.", StringComparison.Ordinal) || IsLicence);
 
     /// <summary>Gets a value indicating whether the name is well-formed (lowercase letters, digits and dots, 1–64 characters).</summary>
     public bool IsValid => !string.IsNullOrEmpty(Value) && Value.Length <= 64 && Value.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '.' or '_')

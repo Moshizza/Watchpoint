@@ -113,6 +113,8 @@ public static class NotificationsModule
             sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<NotificationRouter>>(),
             sp.GetRequiredService<UnreachedReport>(), sp.GetService<IMaintenanceStatus>(), sp.GetRequiredService<IOnCallResolver>()));
         services.TryAddSingleton<INotificationService>(sp => sp.GetRequiredService<NotificationRouter>());
+        services.TryAddSingleton<INotificationReach>(sp => new NotificationReach(sp.GetRequiredService<RecipientResolver>(), sp.GetRequiredService<NotificationConfigStore>(),
+            sp.GetRequiredService<VerifiedAddresses>(), sp.GetRequiredService<OutboxStore>(), sp.GetRequiredService<TimeProvider>(), sp.GetService<IUserGroupService>()));
         services.TryAddSingleton(sp => new RetryPolicy([.. sp.GetRequiredService<IOptions<NotificationsOptions>>().Value.RetryDelays],
             sp.GetRequiredService<IOptions<NotificationsOptions>>().Value.CriticalFallbackAfter));
         services.TryAddSingleton(sp => new AlarmTimeline(sp.GetService<IEventLogWriter>(), sp.GetService<ILogRecordTypeRegistry>(),
