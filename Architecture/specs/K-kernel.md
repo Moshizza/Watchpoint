@@ -520,6 +520,7 @@ notification channels (NOT) and the directory (IDN §8) share it.
   a server (a certificate that names no usage is) and was issued under one of `roots`, also through intermediates that the
   server sent. Revocation is not asked: an own CA mostly has no list that can be reached.
 - `PublicKeySha256(certificate)`: SHA-256 of the SubjectPublicKeyInfo, the pin `openssl` and `curl` show.
+- `ParsePin(text)`: a pin as a person writes it, 32 bytes in hex (also with colons) or base64, also after `sha256/`; else `null`.
 
 ## 10. Values (`WpValue`)
 

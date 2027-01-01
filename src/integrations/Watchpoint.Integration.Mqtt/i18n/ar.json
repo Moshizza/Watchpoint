@@ -84,15 +84,15 @@
               },
               "mode": {
                 "label": "التحقق من الشهادة",
-                "description": "system: الشهادات الموثوقة على الحاسوب؛ customCa: سلطة الشهادات الخاصة بك؛ pin: شهادة محددة بعينها."
+                "description": "system: الشهادات الموثوقة على الحاسوب؛ customCa: سلطة الشهادات الخاصة بك؛ pin: مفتاح محدد بعينه. يجب أن تحمل الشهادة اسم المضيف؛ وإذا تعذر ذلك فاستخدم pin."
               },
               "customCaCertificate": {
                 "label": "شهادة سلطة التصديق (PEM)",
                 "description": "شهادة سلطتك، للتحقق من نوع customCa."
               },
-              "pinnedCertificateThumbprint": {
-                "label": "بصمة الشهادة المثبّتة",
-                "description": "بصمة SHA-256 لشهادة الوسيط، للتحقق من نوع pin."
+              "pinSha256": {
+                "label": "بصمة المفتاح العام (SHA-256)",
+                "description": "قيمة SHA-256 للمفتاح العام للوسيط (SubjectPublicKeyInfo) بصيغة hex أو base64، للتحقق من نوع pin؛ ولا يُتحقق عندها من اسم الشهادة."
               }
             },
             "clientId": {

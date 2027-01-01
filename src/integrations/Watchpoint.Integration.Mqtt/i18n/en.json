@@ -84,15 +84,15 @@
               },
               "mode": {
                 "label": "Certificate check",
-                "description": "system: certificates trusted by the computer; customCa: your own certificate authority; pin: one exact certificate."
+                "description": "system: certificates trusted by the computer; customCa: your own certificate authority; pin: one exact key. The certificate must carry the name of the host; when it cannot, use pin."
               },
               "customCaCertificate": {
                 "label": "CA certificate (PEM)",
                 "description": "Certificate of your authority, for the customCa check."
               },
-              "pinnedCertificateThumbprint": {
-                "label": "Pinned certificate fingerprint",
-                "description": "SHA-256 fingerprint of the broker certificate, for the pin check."
+              "pinSha256": {
+                "label": "Public key pin (SHA-256)",
+                "description": "SHA-256 of the broker's public key (SubjectPublicKeyInfo), hex or base64, for the pin check; the name of the certificate is then not checked."
               }
             },
             "clientId": {

@@ -49,4 +49,23 @@ public static class ServerCertificate
         using var copy = X509CertificateLoader.LoadCertificate(certificate.GetRawCertData());
         return SHA256.HashData(copy.PublicKey.ExportSubjectPublicKeyInfo());
     }
+
+    /// <summary>Reads a pin as a person writes it: hex (also with colons) or base64, with or without <c>sha256/</c> before it.</summary>
+    /// <param name="text">The text.</param>
+    /// <returns>The 32 bytes, or <c>null</c> when it is no pin.</returns>
+    public static byte[]? ParsePin(string? text)
+    {
+        var pin = text?.Trim() ?? string.Empty;
+        pin = pin.StartsWith("sha256/", StringComparison.OrdinalIgnoreCase) ? pin["sha256/".Length..] : pin;
+        var hex = pin.Replace(":", string.Empty, StringComparison.Ordinal);
+        try
+        {
+            var bytes = hex.Length == 2 * SHA256.HashSizeInBytes ? Convert.FromHexString(hex) : Convert.FromBase64String(pin);
+            return bytes.Length == SHA256.HashSizeInBytes ? bytes : null;
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+    }
 }

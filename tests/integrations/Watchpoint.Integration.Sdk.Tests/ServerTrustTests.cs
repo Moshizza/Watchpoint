@@ -44,6 +44,8 @@ public sealed class ServerTrustTests : IDisposable
         refused.Host.ShouldBe("127.0.0.1");
         refused.Message.ShouldContain("pin its public key");
         (await AskAsync(server, [])).ShouldBeOfType<ServerNameException>("the same with the trust of the system");
+        (await AskAsync(server, [], ca: Pem(_root), host: "localhost")).ShouldBeOfType<ServerNameException>()
+            .Host.ShouldBe("localhost", "the host of this request, not of the base address");
     }
 
     [Fact]
@@ -81,17 +83,17 @@ public sealed class ServerTrustTests : IDisposable
     private static string Pem(Issued issued) => issued.Certificate.ExportCertificatePem();
 
     /// <summary>One request to a TLS listener on 127.0.0.1: why it was refused, or null.</summary>
-    private static async Task<Exception?> AskAsync(Issued server, X509Certificate2Collection sent, string? ca = null, string? pin = null)
+    private static async Task<Exception?> AskAsync(Issued server, X509Certificate2Collection sent, string? ca = null, string? pin = null, string host = "127.0.0.1")
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         var answering = AnswerAsync(listener, SslStreamCertificateContext.Create(server.Certificate, sent, offline: true));
-        using var client = SecureHttp.Instance.CreateClient(new HttpClientOptions(
-            new Uri($"https://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/"), TimeSpan.FromSeconds(10), pin, ca));
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        using var client = SecureHttp.Instance.CreateClient(new HttpClientOptions(new Uri($"https://127.0.0.1:{port}/"), TimeSpan.FromSeconds(10), pin, ca));
         Exception? refused = null;
         try
         {
-            (await client.GetStringAsync(string.Empty, Ct)).ShouldBe("OK");
+            (await client.GetStringAsync(new Uri($"https://{host}:{port}/"), Ct)).ShouldBe("OK");
         }
         catch (HttpRequestException ex)
         {

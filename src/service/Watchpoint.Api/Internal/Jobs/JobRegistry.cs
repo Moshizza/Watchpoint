@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -7,7 +8,7 @@ using Watchpoint.Kernel.Results;
 namespace Watchpoint.Api.Internal.Jobs;
 
 /// <summary>In-memory job registry (spec API §5.6); finished jobs are dropped 24 h after they end.</summary>
-internal sealed class JobRegistry(TimeProvider time) : IJobRegistry, IDisposable
+internal sealed class JobRegistry(TimeProvider time, ILogger<JobRegistry> logger) : IJobRegistry, IDisposable
 {
     public static readonly TimeSpan Retention = TimeSpan.FromHours(24);
 
@@ -89,10 +90,11 @@ internal sealed class JobRegistry(TimeProvider time) : IJobRegistry, IDisposable
         {
             entry.Update(i => i with { Status = JobStatus.Cancelled, FinishedAt = i.FinishedAt ?? time.GetUtcNow() });
         }
-#pragma warning disable CA1031 // A failing job is recorded as failed; nothing else may observe the exception.
+#pragma warning disable CA1031 // A failing job is recorded as failed; the exception goes to the log only.
         catch (Exception ex)
 #pragma warning restore CA1031
         {
+            ApiLog.JobFailed(logger, entry.Info.Kind, entry.Info.Id, ex);
             entry.Update(i => i with { Status = JobStatus.Failed, Error = Error.Internal(ex.GetType().Name), FinishedAt = time.GetUtcNow() });
         }
     }

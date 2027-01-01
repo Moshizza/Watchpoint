@@ -3644,6 +3644,15 @@
         "oldInstanceMayRun": "L'ancienne instance sur l'hôte distant est peut-être encore en cours d'exécution",
         "oldInstanceStillEnding": "L'ancienne instance ne se termine pas ; la connexion redémarre une fois qu'elle l'est"
       },
+      "sdk": {
+        "unreachable": "Le système ne répond pas à cette adresse : {reason}",
+        "tls_name": "Le certificat du système ne porte pas le nom {host}. Donnez au système un certificat à ce nom, ou épinglez sa clé publique (SHA-256).",
+        "tls_error": "Pas de connexion sécurisée : {reason}",
+        "timeout": "Le système n’a pas répondu à temps : {reason}",
+        "canceled": "La connexion a été interrompue : {reason}",
+        "error": "Le connecteur a échoué : {reason}",
+        "closed": "Le système a fermé la connexion"
+      },
       "failures": {
         "unreachable": "Le système ne répond pas à cette adresse.",
         "authenticationFailed": "Le système a refusé le nom d'utilisateur, le mot de passe ou la clé.",

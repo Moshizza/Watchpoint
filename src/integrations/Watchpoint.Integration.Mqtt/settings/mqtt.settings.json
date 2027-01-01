@@ -12,7 +12,7 @@
         "enabled": { "type": "boolean", "default": true },
         "mode": { "type": "string", "enum": ["system", "customCa", "pin"], "default": "system" },
         "customCaCertificate": { "type": "string" },
-        "pinnedCertificateThumbprint": { "type": "string" }
+        "pinSha256": { "type": "string" }
       }
     },
     "clientId": { "type": "string", "maxLength": 64 },

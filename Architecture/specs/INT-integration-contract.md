@@ -442,7 +442,8 @@ public abstract class ConnectorBase : IConnector
 Behaviour guaranteed by the base class:
 
 - Reconnection with back-off and jitter; `Health.Report` at each transition with a reason
-  (`ConnectorMessage` from exceptions mapped by `MapFailure(Exception)` overridable).
+  (`ConnectorMessage` from exceptions mapped by `MapFailure(Exception)` overridable). The keys of the SDK (`connection.…`) have texts in the
+  application itself (`config.integrations.sdk.…`, en/fr/ar); a text of the package goes before.
 - Polls registered through `Context.Scheduler` are paused while disconnected (unless
   `RunWhenDisconnected`).
 - On disconnection, the base class reports `ServerHealth(Unknown)` for the root server with

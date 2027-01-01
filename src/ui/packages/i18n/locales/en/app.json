@@ -3644,6 +3644,15 @@
         "oldInstanceMayRun": "The earlier instance on the remote host may still be running",
         "oldInstanceStillEnding": "The earlier instance does not end; the connection starts again when it has"
       },
+      "sdk": {
+        "unreachable": "The system does not answer at this address: {reason}",
+        "tls_name": "The certificate of the system does not carry the name {host}. Give the system a certificate with this name, or pin its public key (SHA-256).",
+        "tls_error": "No secure connection: {reason}",
+        "timeout": "The system did not answer in time: {reason}",
+        "canceled": "The connection was broken off: {reason}",
+        "error": "The connector failed: {reason}",
+        "closed": "The system closed the connection"
+      },
       "failures": {
         "unreachable": "The system does not answer at this address.",
         "authenticationFailed": "The system refused the user name, password or key.",
