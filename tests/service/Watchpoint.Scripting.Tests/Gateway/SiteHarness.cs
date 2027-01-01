@@ -19,6 +19,7 @@ using Watchpoint.Registry.Contracts;
 using Watchpoint.Scripting.Contracts;
 using Watchpoint.Scripting.Internal.Gateway;
 using Watchpoint.Scripting.Internal.Storage;
+using Watchpoint.Scripting.Tests.Objects;
 using Watchpoint.State.Contracts;
 using Watchpoint.Storage.Contracts;
 using Xunit;
@@ -62,7 +63,7 @@ internal sealed class SiteHarness : IDisposable
         States = new FakeStates(Registry);
         var names = new SiteNames(Registry);
         Gateway = new ScriptApiGateway(
-            [new DevicesArea(Registry, States, History, types, new PersonalData(types), names, new Selectors(names, types), Time), new TimeArea(Calendars, Registry, Time), .. more.Length > 0 ? more : [new StorageArea(Storage)]],
+            [new DevicesArea(Registry, States, History, types, new PersonalData(types), names, new Selectors(names, types), Time), new TimeArea(Calendars, Registry, Time), .. more.Length > 0 ? more : [new StorageArea(Storage), new HttpArea(Scripts, Targets, Time, NullLogger<HttpArea>.Instance, Vault)]],
             new ScriptSchemas(), new CallRates(Time), new ScriptErrorTexts(), Users, Rights, Time, NullLogger.Instance);
     }
 
@@ -104,10 +105,19 @@ internal sealed class SiteHarness : IDisposable
 
     public FakeStorage Storage { get; } = new();
 
+    public FakeScripts Scripts { get; } = new();
+
+    public FakeTargets Targets { get; } = new();
+
+    public FakeVault Vault { get; } = new();
+
+    /// <summary>Gets the HTTP entries of the script.</summary>
+    public List<Guid> HttpEndpoints { get; } = [];
+
     public ScriptApiGateway Gateway { get; }
 
     public Task<Result<string>> CallAsync(string method, string arguments, UserId? identity = null) =>
-        Gateway.DispatchAsync(new ScriptApiCall(Script, "doors", 1, identity ?? Robot, "1", method, arguments), Ct);
+        Gateway.DispatchAsync(new ScriptApiCall(Script, "doors", 1, identity ?? Robot, "1", method, arguments) { HttpEndpoints = [.. HttpEndpoints] }, Ct);
 
     public Task<Result<string>> DispatchAsync(ScriptApiCall call) => Gateway.DispatchAsync(call, Ct);
 
@@ -217,6 +227,14 @@ internal sealed class FakeStorage : IScriptStorage
 
     public Task<IReadOnlyList<string>> ListAsync(Guid script, string prefix, string? after, int max, CancellationToken ct) => Task.FromResult<IReadOnlyList<string>>(
         [.. Values.Keys.Where(k => k.Script == script).Select(k => k.Key).Where(k => k.StartsWith(prefix, StringComparison.Ordinal) && string.CompareOrdinal(k, after) > 0).Order(StringComparer.Ordinal).Take(max)]);
+}
+
+/// <summary>What is refused besides what never is allowed.</summary>
+internal sealed class FakeTargets : IScriptHttpTargets
+{
+    public Func<System.Net.IPEndPoint, bool> Refused { get; set; } = _ => false;
+
+    public Task<Func<System.Net.IPEndPoint, bool>> RefusedAsync(CancellationToken ct) => Task.FromResult(Refused);
 }
 
 internal sealed class FakeCalendars : IScriptCalendars

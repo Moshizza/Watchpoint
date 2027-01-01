@@ -59,7 +59,7 @@ public sealed class GatewayTests
         using var site = new SiteHarness();
 
         // Each goes away with the part of T8.04 that brings it.
-        string[] later = ["alarms.", "automations.", "commands.", "events.", "http.", "messages.", "notify.", "virtual."];
+        string[] later = ["alarms.", "automations.", "commands.", "events.", "messages.", "notify.", "virtual."];
         var declared = new ScriptSchemas().Methods.Where(m => !later.Any(l => m.StartsWith(l, StringComparison.Ordinal)));
 
         site.Gateway.Methods.ShouldBe(declared, ignoreOrder: true);
