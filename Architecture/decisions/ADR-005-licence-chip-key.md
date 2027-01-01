@@ -9,7 +9,7 @@
 
 ## 1. Context
 
-An offline licence names its servers by five hashed parts, of which three must match (LIC §5.2). Most servers have a TPM 2.0 chip that can keep a key which
+An offline licence names its servers by five hashed parts, of which three must match (LIC §5.2). Many servers have a TPM 2.0 chip, on the mainboard or in the processor, that can keep a key which
 never leaves it. The licence shall name that key. Questions: which library, on Windows and Linux; whether a counter in the chip can back the time and the records;
 and what happens to an honest client when the chip is missing, cleared or replaced.
 
@@ -52,9 +52,9 @@ make a counter of its own was found.
 
 | What happens | What the site sees |
 |---|---|
-| The chip is cleared (also by some firmware updates), a new mainboard, a new server | `FootprintMismatch`: 14 days of full use, a message that says what happened, and the request for a new licence (Rehost) one click away. The request has the new key |
+| The chip is cleared (also by some firmware updates), a new mainboard, a new server; a new processor, when the chip is a part of it | `FootprintMismatch`: 14 days of full use, a message that says what happened, and the request for a new licence (Rehost) one click away. The request has the new key |
 | The chip does not answer, or the service may not use it | The same finding, which ends by itself when it answers again |
-| A disk, network card or processor is replaced, a backup restored on the same server | Nothing |
+| A disk or a network card is replaced, a backup restored on the same server | Nothing |
 | The database or the server's disk moves to another server | As a new server |
 | A cluster | Each node has its own key; the request names all of them (`node_footprints` gets a column). A node whose key the licence does not have is `NodeNotLicensed` as today; the others are not touched |
 
