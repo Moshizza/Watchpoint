@@ -34,7 +34,7 @@ public sealed class SecureHttp : ISecureHttp
             throw new InvalidOperationException($"Unsupported URI scheme '{options.BaseAddress.Scheme}'. Only HTTP and HTTPS are supported.");
         }
 
-        var handler = new SocketsHttpHandler();
+        var handler = new SocketsHttpHandler { AllowAutoRedirect = options.FollowRedirects };
 
         if (isHttps)
         {

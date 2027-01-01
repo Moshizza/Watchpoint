@@ -14,6 +14,7 @@ using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integration.Sdk;
 using Watchpoint.Integration.Sdk.Polling;
 using Watchpoint.Integration.Sdk.Resilience;
+using Watchpoint.Integration.Sdk.Settings;
 using Watchpoint.Integration.Snmp.Commands;
 using Watchpoint.Integration.Snmp.Mib;
 using Watchpoint.Integration.Snmp.Polling;

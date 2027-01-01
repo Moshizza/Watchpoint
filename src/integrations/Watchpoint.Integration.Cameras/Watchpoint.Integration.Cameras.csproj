@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- IP cameras without a VMS: ONVIF and plain RTSP (Architecture/specs/C-RTSP-rtsp-onvif.md). -->
+  <PropertyGroup>
+    <RootNamespace>Watchpoint.Integration.Cameras</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Watchpoint.Integration.Cameras.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Watchpoint.Integration.Abstractions\Watchpoint.Integration.Abstractions.csproj" />
+    <ProjectReference Include="..\Watchpoint.Integration.Sdk\Watchpoint.Integration.Sdk.csproj" />
+  </ItemGroup>
+
+</Project>

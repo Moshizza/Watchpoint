@@ -43,7 +43,9 @@ Watchpoint.Integration.Cameras/
 ├── i18n/, docs/
 └── src/
     ├── CamerasConnector.cs (ICommandExecutor for ptz.gotoPreset/home, IVideoProvider, IDiscovery, IDiagnostics)
-    ├── Onvif/SoapClient.cs, WsSecurity.cs, DeviceService.cs, MediaService.cs, Media2Service.cs, PtzService.cs, EventsService.cs (PullPoint), Faults.cs
+    ├── CameraException.cs (why a request failed: the only text of an error)
+    ├── Auth/CameraCredentials.cs, DigestChallenge.cs (RFC 7616), Authenticator.cs, AccessGuard.cs (§5.6)
+    ├── Onvif/OnvifClient.cs (SOAP 1.2, pictures), SafeXml.cs, WsSecurity.cs, CameraAddress.cs, DeviceService.cs, MediaService.cs, PtzService.cs, EventsService.cs (PullPoint)
     ├── Discovery/WsDiscoveryProbe.cs (UDP multicast 239.255.255.250:3702)
     ├── Rtsp/RtspProbe.cs (OPTIONS/DESCRIBE with digest auth, SDP codec parsing)
     ├── Cameras/CameraSession.cs (per camera: capabilities, profiles cache, time offset, event subscription)
@@ -87,7 +89,7 @@ when the camera has no PTZ service or `ptz: off`.
    timestamps — cameras reject drift > 5 s otherwise); drift > 10 s reported as health fault
    `clockDrift`.
 2. `GetServices` (fallback `GetCapabilities`) → service URLs (Media, Media2, PTZ, Events),
-   rewritten to the configured address when cameras report internal IPs (NAT).
+   used at the configured address (§5.7).
 3. `GetDeviceInformation` → attributes.
 4. Media2 `GetProfiles` (fallback Media ver10) → choose main/sub by resolution and codec;
    `GetStreamUri` (RTSP over TCP/UDP unicast) and `GetSnapshotUri`, cached; refreshed on
@@ -104,8 +106,7 @@ when the camera has no PTZ service or `ptz: off`.
 7. Health: `healthInterval` GetSystemDateAndTime; 3 failures → device offline; RTSP probe of
    main URL every 10 min (DESCRIBE) → fault `commFail` on stream failure while SOAP works.
 
-Authentication: WS-UsernameToken PasswordDigest (nonce + created + password SHA-1 as required by
-ONVIF) on every request; HTTP Digest on 401 (some firmwares); credentials never logged.
+Authentication: §5.6.
 
 ### 5.3 Plain RTSP mode
 
@@ -131,6 +132,27 @@ WS-Discovery Probe (`dn:NetworkVideoTransmitter`) on selected interfaces, collec
 ProbeMatches for 3 s (two probes), parse XAddrs and scopes (name, hardware, location) → result
 list in the wizard with "add selected" (pre-filled settings rows). Cameras on other subnets: add
 by address. Discovery only on demand (wizard/diagnostics), never periodic.
+
+### 5.6 User and password
+
+- **How they are sent.** As a WS-UsernameToken with PasswordDigest (by the clock of the camera, §5.2.1) until the camera answers 401; from then on as HTTP digest and
+  no token any more: ONVIF wants one of the two, never both. RTSP always uses the header. Digest is MD5 or SHA-256, the better of what the camera offers.
+- **In clear** (Basic) only over TLS, or when the camera has `allowBasic` in the settings; else the failure is `ClearPasswordOnly`.
+- **A refused password** is not sent again by anybody, neither for a person nor by a poll, until 2, 4, 8 … 60 min have passed; then the supervision of the camera tries
+  once (`AccessGuard`, one for SOAP and pictures, one for RTSP: many cameras have two lists of users). Cameras lock a user after a few refusals. What needs no user goes
+  on. One try is one request with a token, or the two of a digest.
+- They are in no log, error, diagnostic result or address. An error has a text of ours (`CameraException`) and at most a code of the camera, of letters and digits;
+  the reason a camera writes is dropped.
+
+### 5.7 What a camera says is not trusted
+
+- **Sizes**: 1 MiB for an answer to SOAP, 5 MiB for a picture, 64 KiB for one to RTSP. The time limit holds for the whole answer.
+- **XML** without DTD and external entities, at most 64 levels deep. Elements are found by their local name.
+- **Addresses**: of a reported address only the path, the query and the port are used. The host is the configured one, for services and pictures the scheme too; a
+  stream is `rtsp` or `rtsps`. The port of the device service as the camera reports it stands for the configured one, since a router may have translated it; any other
+  port is used as reported. Anything else is as if the camera had reported nothing.
+- **Redirects** are not followed (`HttpClientOptions.FollowRedirects`).
+- **No connection is kept** between two requests: there are thousands of cameras, and many of them take only a few connections.
 
 ## 6. Connection test
 

@@ -367,3 +367,5 @@ const Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.Pic
 const Watchpoint.Integration.Abstractions.Features.Video.VideoSnapshot.MaxBytes = 5242880 -> int
 static Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.PictureTooLargeError() -> Watchpoint.Kernel.Results.Error!
 Watchpoint.Integration.Abstractions.Context.IDeviceMap.Disabled.get -> System.Collections.Generic.IReadOnlySet<Watchpoint.Integration.Abstractions.Model.DeviceKey>!
+Watchpoint.Integration.Abstractions.Context.HttpClientOptions.FollowRedirects.get -> bool
+Watchpoint.Integration.Abstractions.Context.HttpClientOptions.FollowRedirects.init -> void
