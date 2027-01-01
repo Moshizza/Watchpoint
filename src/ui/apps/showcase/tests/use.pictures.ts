@@ -131,6 +131,30 @@ test('UIC-U-093 a dialog keeps the focus, stays when one clicks beside it, and g
   await expect(focused(page)).toHaveText('New place');
 });
 
+test('UIC-U-118 the words of a button come with the mouse and the keyboard, not when a closed dialog gives the focus back', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const button = page.getByRole('button', { name: 'Edit', exact: true }).first();
+  const words = page.getByRole('tooltip');
+  await button.hover();
+  await expect(words).toHaveText('Edit');
+  // As after a dialog that the mouse opened and closed.
+  await button.click();
+  await page.mouse.click(5, 5);
+  await expect(words).toHaveCount(0);
+  await button.evaluate((element) => {
+    element.blur();
+    element.focus();
+  });
+  await expect(button).toBeFocused();
+  await expect(words).toHaveCount(0);
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await expect(button).toBeFocused();
+  await expect(words).toHaveText('Edit');
+});
+
 test('UIC-U-093 at 200 % zoom nothing is cut and the page scrolls down only', async ({ page }) => {
   // What a window of 1280 px shows at 200 %.
   await page.setViewportSize({ width: 640, height: 360 });
