@@ -42,7 +42,7 @@ Watchpoint.Integration.Cameras/
 ├── types/cameras.server.json (connection root; cameras use the standard `video.camera` type)
 ├── i18n/, docs/
 └── src/
-    ├── CamerasConnector.cs (ICommandExecutor for ptz.gotoPreset/home, IVideoProvider, IDiscovery, IDiagnostics)
+    ├── CamerasConnector.cs (ICommandExecutor for ptz.gotoPreset/home, IVideoProvider, IDiagnostics)
     ├── CameraException.cs (why a request failed: the only text of an error)
     ├── Auth/CameraCredentials.cs, DigestChallenge.cs (RFC 7616), Authenticator.cs, AccessGuard.cs (§5.6)
     ├── Onvif/OnvifClient.cs (SOAP 1.2, pictures), SafeXml.cs, WsSecurity.cs, CameraAddress.cs, DeviceService.cs, MediaService.cs, PtzService.cs, EventsService.cs (PullPoint)
@@ -183,12 +183,16 @@ gateway frame grab (VID §10 fallback).
 
 Commands: `ptz.gotoPreset` and `ptz.home` are the same operations; `health.refresh` is a round at once (§5.2) and succeeds whatever it finds.
 
-### 5.5 Discovery (`IDiscovery`)
+### 5.5 Discovery
 
-WS-Discovery Probe (`dn:NetworkVideoTransmitter`) on selected interfaces, collect
-ProbeMatches for 3 s (two probes), parse XAddrs and scopes (name, hardware, location) → result
-list in the wizard with "add selected" (pre-filled settings rows). Cameras on other subnets: add
-by address. Discovery only on demand (wizard/diagnostics), never periodic.
+WS-Discovery (`WsDiscoveryProbe`), only when a person starts the diagnostic action `discover`, never by itself. Not `IDiscovery`: that gives the inventory of a connection,
+and the cameras of this one are those of its settings. A list with "add selected" in the wizard is not built; the result is text.
+
+- **Question**: a Probe for `dn:NetworkVideoTransmitter` to 239.255.255.250:3702, from every IPv4 address of the node (at most 16, interfaces that are up, without loopback) or the
+  given one. The same one again after 500 ms; answers are taken for 3 s. IPv4 only.
+- **An answer** counts when it names the question (`RelatesTo`). Anybody in the network can send one: the camera is offered on the address that the answer came from, with the port and
+  the path that it reports for that address, else for another one, `https` before `http`. Name, model and place are read from the scopes `onvif://www.onvif.org/…`. At most 500 cameras.
+- **Result**: the cameras that are not in the connection yet, and how many are. Cameras in other networks are added by their address.
 
 ### 5.6 User and password
 
@@ -214,18 +218,30 @@ by address. Discovery only on demand (wizard/diagnostics), never periodic.
 
 ## 6. Connection test
 
-For up to 5 cameras a round (§5.2) with sessions of its own, that reports and keeps nothing → steps with plain messages ("Camera 'Entrance' answers ONVIF but
-rejects the password — check the camera user has the ONVIF 'operator' role").
+For up to 5 cameras a round (§5.2) with sessions of its own, that reports and keeps nothing. The message is the one of the first camera that does not work
+(`messages.problem.<reason>`: what is wrong and what to do), since the message is what the interface shows. The test fails when none works. The result of each camera is in the steps.
 
 ## 7. Diagnostics
 
+Items: `camerasOnline`, `camerasDegraded`, `camerasOffline`, `camerasUnknown` (not asked yet), each a number.
+
 | Action | Arguments | Result |
 |---|---|---|
-| `discover` | `{ interface? }` | WS-Discovery results |
-| `probe` | `{ cameraId }` | Services, profiles (resolution, codec, fps, bitrate), PTZ spaces, event topics |
-| `topics` | `{ cameraId }` | Event topics seen and mapping |
-| `snapshot` | `{ cameraId }` | Snapshot preview (stored as diagnostics file) |
-| `rtsp` | `{ url }` | OPTIONS/DESCRIBE result and SDP |
+| `discover` | `{ interface? }`: an IPv4 address of the node | §5.5 |
+| `probe` | `{ cameraId }` | Services, profiles (token, name, codec, resolution, fps, bitrate, sound, PTZ), the chosen ones, what PTZ can do |
+| `topics` | `{ cameraId }` | The topics the camera can send (`GetEventProperties`, at most 256), those received since the start, and what each is used for |
+| `rtsp` | `{ cameraId }` | For main and sub stream the address without its query, and codec and sound or why there is none |
+
+None changes a camera. When the camera fails, the result is the same text as in its state. A password that was refused is not sent again (§5.6). `rtsp` takes a camera
+and no URL: a person would write the password into one, and the node would connect to any address.
+
+| Error code | When |
+|---|---|
+| `cameras.diagnostics.unknown_camera` | The connection has no such camera |
+| `cameras.diagnostics.switched_off` | The device is switched off: it is not contacted |
+| `cameras.diagnostics.without_onvif` | `probe` or `topics` for a camera with RTSP only |
+| `cameras.diagnostics.unknown_interface` | The node does not have the address; argument `interfaces` names those it has |
+| `cameras.diagnostics.unknown_action` | No such action |
 
 ## 8. Observability
 
@@ -240,7 +256,6 @@ rejects the password — check the camera user has the ONVIF 'operator' role").
 | 5506 | Error | The supervision of camera {CameraId} failed once and goes on |
 | 5507 | Information | Camera connector started: {Onvif} cameras with ONVIF, {Rtsp} with RTSP only |
 | 5508 | Warning | Camera {CameraId} gives no events: {Error} |
-| 5510 | Warning | Camera {CameraId} event subscription failed: {Fault} |
 | 5520 | Information | WS-Discovery found {Count} devices on {Interface} |
 
 ## 9. Tests
@@ -271,8 +286,8 @@ rejects the password — check the camera user has the ONVIF 'operator' role").
 | RTSP-I-002 | I | PTZ continuous move, presets, click to centre and command through a real node against the test device (the lock: VID-I-012) |
 | RTSP-I-003 | I | Motion events through PullPoint → events and alarm rule |
 | RTSP-I-004 | I | The camera forgets the subscription, as after a restart → a new one |
-| RTSP-I-005 | I | WS-Discovery finds the test device on the container network |
-| RTSP-I-006 | I | Manual check list against real cameras (lab, not CI): at least 3 brands — results recorded in `docs/integrations/cameras-compatibility.md` |
+| RTSP-I-005 | I | WS-Discovery finds a camera in a network of the node, by multicast |
+| RTSP-I-006 | I | With real cameras, not in CI ([real-machines.md](../tests/real-machines.md)): at least 3 brands, results in [ip-cameras.md](../../docs/integrations/ip-cameras.md) |
 | RTSP-C | C | Conformance suite with `OnvifTestDevice` as `IVendorSimulator` |
 
 ## 10. Tasks

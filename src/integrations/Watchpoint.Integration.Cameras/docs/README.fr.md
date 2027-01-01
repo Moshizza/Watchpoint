@@ -10,7 +10,9 @@ Caméras qui ne dépendent pas d'un système de gestion vidéo. Chaque caméra e
 3. Ajoutez les caméras : avec leur adresse (type `onvif`), ou avec l'adresse de leur flux (type `rtsp`). N'écrivez jamais un utilisateur ou
    un mot de passe dans une adresse.
 4. Les caméras sans HTTPS nécessitent **Autoriser HTTP sans chiffrement**. Pour une caméra ayant son propre certificat, saisissez l'empreinte de clé publique.
-5. Lancez le test de connexion. Il indique pour chaque caméra ce qui ne va pas et que faire.
+   Enregistrée et démarrée sans caméra, la connexion peut les rechercher : **Diagnostics**, **Rechercher des caméras**. Elle trouve celles des
+   réseaux du nœud.
+5. Lancez le test de connexion. Il essaie les cinq premières caméras et indique que faire pour la première qui ne fonctionne pas.
 
 ## États
 

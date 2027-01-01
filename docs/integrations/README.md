@@ -9,6 +9,12 @@ These documents test the [integration design](../modules/integrations.md) and th
 | Video | Milestone XProtect | [milestone-xprotect.md](milestone-xprotect.md) |
 | Intrusion | Vanderbilt SPC | [vanderbilt-spc.md](vanderbilt-spc.md) |
 
+Guides for connections that are built:
+
+| System | Document |
+|---|---|
+| IP cameras (ONVIF, RTSP) without a video management system | [ip-cameras.md](ip-cameras.md) |
+
 Second intrusion integration planned: Honeywell Galaxy (older serial/gateway interfaces —
 a good test of the design on legacy systems), then Aritech ATS.
 

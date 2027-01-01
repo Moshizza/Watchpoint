@@ -10,7 +10,9 @@ Cameras that are not behind a video management system. Every camera is a device 
 3. Add the cameras: with their address (type `onvif`), or with the address of their stream (type `rtsp`). Never write a user or a
    password into an address.
 4. Cameras without HTTPS need **Allow HTTP without encryption**. For a camera with a certificate of its own enter the public key pin.
-5. Run the connection test. It says for each camera what is wrong and what to do.
+   Saved and started without cameras, the connection can search for them: **Diagnostics**, **Search for cameras**. It finds those in the networks
+   of the node.
+5. Run the connection test. It tries the first five cameras and says what to do about the first one that does not work.
 
 ## States
 
