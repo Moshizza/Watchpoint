@@ -33172,7 +33172,9 @@
           "trialEnding",
           "unverifiable",
           "clockAhead",
-          "recordsLost"
+          "recordsLost",
+          "licenceOutdated",
+          "stateUnknown"
         ]
       },
       "LicenceModelKind": {

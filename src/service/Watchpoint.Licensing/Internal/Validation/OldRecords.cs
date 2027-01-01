@@ -72,6 +72,7 @@ internal static class OldRecords
             Time = now,
             TrialStart = starts.Min(),
             Validated = checkIn?.LastSuccessAt is { } success && checkIn.LicenceId == current?.LicenceId && !(imported > success) ? success : imported,
+            Current = current is null ? null : new LicenceVersion(current.LicenceId, current.Version),
             Licences = licences.GroupBy(l => l.LicenceId, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Max(l => l.Version), StringComparer.Ordinal),
             LastIssued = licences.Select(l => l.IssuedAt ?? (LicenceDocument.Parse(l.Document, keys).TryGetValue(out var document, out _) ? document.Payload.IssuedAt : null)).Max(),
             Findings = [.. open.Where(f => f.Kind is not (nameof(LicenceIssueKind.ClockRollback) or nameof(LicenceIssueKind.ClockAhead))).Select(Keep)],

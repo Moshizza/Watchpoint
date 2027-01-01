@@ -18,7 +18,15 @@ internal static class Findings
         [LicenceIssueKind.Tampered] = TimeSpan.FromDays(7),
         [LicenceIssueKind.Unverifiable] = TimeSpan.FromDays(14),
         [LicenceIssueKind.RecordsLost] = TimeSpan.FromDays(14),
+        [LicenceIssueKind.LicenceOutdated] = TimeSpan.FromDays(14),
+        [LicenceIssueKind.StateUnknown] = TimeSpan.FromDays(14),
     };
+
+    /// <summary>A finding that comes back within this time goes on with the days it has left; those in between do not count.</summary>
+    public static readonly TimeSpan GoesOn = TimeSpan.FromDays(7);
+
+    /// <summary>What a finding has at least when it comes back for the first time.</summary>
+    public static readonly TimeSpan AtLeast = TimeSpan.FromDays(1);
 
     /// <summary>The findings that concern a node: those of the site and its own. Of two of one kind the one that restricts first counts.</summary>
     public static Dictionary<LicenceIssueKind, KeptFinding> Open(SiteRecord record, string node) => record.Findings.Where(f => Concerns(f, node))
@@ -33,20 +41,38 @@ internal static class Findings
     {
         var open = Open(record, node);
         var next = record.Findings.Where(f => !Concerns(f, node) || (SiteRecord.OnlyByLicence(f.Kind) && raised.All(i => i.Kind.ToString() != f.Kind))).ToList();
+        var past = record.Past.Where(f => record.Time - f.ClosedAt <= GoesOn).ToList();
         foreach (var issue in raised.DistinctBy(i => i.Kind))
         {
-            var of = OfNode(issue.Kind) ? node : Site;
-            var known = open.GetValueOrDefault(issue.Kind) ?? new KeptFinding(issue.Kind.ToString(), of, issue.Since, issue.GraceUntil, null);
+            var of = Of(issue.Kind, node);
+            var known = open.GetValueOrDefault(issue.Kind) ?? Again(issue.Kind) ?? new KeptFinding(issue.Kind.ToString(), of, issue.Since, issue.GraceUntil, null);
 
             // The time was fixed when the finding was opened; a row of an older version has none. A kind that has none any more restricts nothing.
             var until = issue.GraceUntil is null ? null : known.GraceUntil ?? known.Since + (issue.GraceUntil - issue.Since);
             next.Add(known with { Node = of, GraceUntil = until, EndedAt = until is null ? null : known.EndedAt ?? (record.Time > until ? record.Time : null) });
         }
 
-        return record with { Findings = next };
+        past.AddRange(open.Where(o => o.Value.GraceUntil is not null && !SiteRecord.OnlyByLicence(o.Value.Kind) && raised.All(i => i.Kind != o.Key))
+            .Select(o => new PastFinding(o.Value with { Node = Of(o.Key, node) }, record.Time)));
+        return record with { Findings = next, Past = past };
+
+        KeptFinding? Again(LicenceIssueKind kind)
+        {
+            if (past.Find(p => p.Finding.Kind == kind.ToString() && p.Finding.Node == Of(kind, node)) is not { } before)
+            {
+                return null;
+            }
+
+            past.Remove(before);
+            var left = before.Finding.GraceUntil + (record.Time - before.ClosedAt);
+            var extend = !before.Finding.Extended && left < record.Time + AtLeast;
+            return before.Finding with { GraceUntil = extend ? record.Time + AtLeast : left, EndedAt = null, Extended = extend || before.Finding.Extended };
+        }
     }
 
     private static bool Concerns(KeptFinding f, string node) => (f.Node == Site || f.Node == node) && Enum.TryParse<LicenceIssueKind>(f.Kind, out _);
+
+    private static string Of(LicenceIssueKind kind, string node) => OfNode(kind) ? node : Site;
 
     private static bool OfNode(LicenceIssueKind kind) => kind is LicenceIssueKind.FootprintMismatch or LicenceIssueKind.ClockRollback or LicenceIssueKind.ClockAhead
         or LicenceIssueKind.NodeNotLicensed;

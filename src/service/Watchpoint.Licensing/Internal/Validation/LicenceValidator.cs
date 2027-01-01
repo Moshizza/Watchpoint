@@ -48,6 +48,7 @@ internal sealed class LicenceValidator : IDisposable
     private readonly Lock _gate = new();
     private readonly SemaphoreSlim _runGate = new(1, 1);
     private LicenceStatus? _cached;
+    private LicenceStatus? _evaluated;
     private readonly TrustedKeys _keys;
     private readonly bool _trial;
     private readonly string _node;
@@ -107,6 +108,9 @@ internal sealed class LicenceValidator : IDisposable
             }
         }
     }
+
+    /// <summary>How long the licence cannot be evaluated before anybody is told: a database that restarts is no news.</summary>
+    public static readonly TimeSpan UnknownNotice = TimeSpan.FromHours(1);
 
     /// <summary>Gets whether the last evaluation failed: what was known may no longer be so.</summary>
     public bool LastRunFailed { get; private set; }
@@ -192,11 +196,78 @@ internal sealed class LicenceValidator : IDisposable
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             LastRunFailed = true;
+            await GoOnAsync(ct).ConfigureAwait(false);
             throw;
         }
         finally
         {
             _runGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Without an evaluation the state last known goes on (spec LIC §7): what was found runs out, and after two weeks of running without any
+    /// evaluation the site is restricted until there is one.
+    /// </summary>
+    private async Task GoOnAsync(CancellationToken ct)
+    {
+        try
+        {
+            var (record, now, unknown) = await _records.FailedAsync(ct).ConfigureAwait(false);
+            var known = _evaluated ?? LastKnown;
+            var open = record is null ? [] : Findings.Open(record, _node);
+            var issues = (known?.Issues ?? []).Where(i => i.Kind is not (LicenceIssueKind.ClockRollback or LicenceIssueKind.ClockAhead)).Select(i =>
+            {
+                var until = open.GetValueOrDefault(i.Kind)?.GraceUntil ?? i.GraceUntil;
+                return i with { GraceUntil = until, Ended = i.Ended || now > until };
+            }).ToList();
+            AddClock(issues, new Dictionary<LicenceIssueKind, DateTimeOffset>(), now);
+            if (unknown.For >= UnknownNotice)
+            {
+                var left = Findings.Grace[LicenceIssueKind.StateUnknown] - unknown.For;
+                issues.Add(new LicenceIssue(LicenceIssueKind.StateUnknown, unknown.Since, now + left, new Dictionary<string, object?>()) { Ended = left <= TimeSpan.Zero });
+            }
+
+            var state = known?.State is LicenceState.Restricted or LicenceState.Unlicensed ? known.State
+                : issues.Any(i => i.Ended) ? LicenceState.Restricted
+                : issues.Any(i => i.GraceUntil is not null) ? LicenceState.Grace
+                : known?.State ?? LicenceState.Unknown;
+            Publish(new LicenceStatus(state, issues, known?.Licence, known?.Usage ?? Usage.Empty(now), now));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LicensingLog.ValidationFailed(_logger, ex);
+        }
+    }
+
+    private void Publish(LicenceStatus status)
+    {
+        LicenceStatus? old;
+        lock (_gate)
+        {
+            old = _cached;
+            _cached = status;
+        }
+
+        if (old is null || old.State != status.State || !SameIssueKinds(old.Issues, status.Issues))
+        {
+            StatusChanged?.Invoke(status);
+        }
+    }
+
+    private void AddClock(List<LicenceIssue> issues, Dictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now)
+    {
+        if (_records.Clock.Behind is not null)
+        {
+            // Told, and nothing more: the licence does not depend on the system clock.
+            Add(issues, previous, now, LicenceIssueKind.ClockRollback, ("clockUtc", _time.GetUtcNow()), ("maxSeenUtc", now));
+            LicensingLog.ClockRollback(_logger, _time.GetUtcNow(), now);
+        }
+
+        if (_records.Clock.Ahead is { } ahead)
+        {
+            Add(issues, previous, now, LicenceIssueKind.ClockAhead, ("clockUtc", _time.GetUtcNow()),
+                ("expectedUtc", _time.GetUtcNow() - ahead.By), ("countsFromUtc", _time.GetUtcNow() + ahead.Left));
         }
     }
 
@@ -241,6 +312,13 @@ internal sealed class LicenceValidator : IDisposable
             Add(issues, previous, now, harmless ? LicenceIssueKind.Unverifiable : LicenceIssueKind.Tampered, ("reason", refused.Code.Value));
         }
 
+        // A database that was put back to an earlier day: the site had another licence, or any at all.
+        var outdated = record.Current is { } last && refused is null && (licenceRow is null || licenceRow.LicenceId != last.Id || licenceRow.Version != last.Version);
+        if (outdated)
+        {
+            Add(issues, previous, now, LicenceIssueKind.LicenceOutdated, ("licenceId", record.Current!.Id), ("version", record.Current.Version));
+        }
+
         EvaluatedLicence = licenceRow?.Id;
         LicenceSummary? summary = null;
         if (document is not null)
@@ -257,21 +335,21 @@ internal sealed class LicenceValidator : IDisposable
             CachedQuotas = new UsageQuotas(resolvedQuotas.DeviceUnits, resolvedQuotas.DesktopSeats, resolvedQuotas.WebSeats, resolvedQuotas.MobileUsers, resolvedQuotas.Nodes, resolvedQuotas.RemoteHosts);
             CachedFeatures = new HashSet<string>(Editions.ResolveFeatures(document.Payload.Edition, document.Payload.Features), StringComparer.Ordinal);
         }
-        else if (licenceRow is null)
+        else if (licenceRow is null && !outdated)
         {
             CachedQuotas = null;
             CachedFeatures = new HashSet<string>(StringComparer.Ordinal);
         }
         else
         {
-            // Not being readable repairs nothing: what was found before goes on, with its own time.
+            // Not being readable, or not being there any more, repairs nothing: what was found before goes on, with its own time.
             foreach (var kind in _saidByTheLicence.Where(k => open.ContainsKey(k) && issues.All(i => i.Kind != k)))
             {
                 Add(issues, previous, now, kind);
             }
         }
 
-        // A licence that is stored and cannot be read keeps the limits last known during its grace (none known: nothing
+        // A licence that is stored and cannot be read, or that the database has lost, keeps the limits last known during its grace (none known: nothing
         // is limited until it ends).
         var inTrial = false;
         if (licenceRow is null)
@@ -282,7 +360,7 @@ internal sealed class LicenceValidator : IDisposable
                 record = await _records.UpdateAsync(static r => r with { TrialStart = r.TrialStart ?? r.Time }, ct).ConfigureAwait(false);
             }
 
-            if (_trial && record.TrialStart is { } started && now < started + TrialService.Length)
+            if (_trial && !outdated && record.TrialStart is { } started && now < started + TrialService.Length)
             {
                 inTrial = true;
                 // The trial limits device units (and, at a new connection, integrations): no seat limit (spec LIC §9).
@@ -294,7 +372,7 @@ internal sealed class LicenceValidator : IDisposable
                     Add(issues, previous, now, LicenceIssueKind.TrialEnding, ("validUntil", started + TrialService.Length));
                 }
             }
-            else
+            else if (!outdated)
             {
                 Add(issues, previous, now, LicenceIssueKind.Missing);
             }
@@ -306,18 +384,7 @@ internal sealed class LicenceValidator : IDisposable
             ValidateQuotas(document, usage, issues, previous, now);
         }
 
-        if (_records.Clock.Behind is not null)
-        {
-            // Told, and nothing more: the licence does not depend on the system clock.
-            Add(issues, previous, now, LicenceIssueKind.ClockRollback, ("clockUtc", _time.GetUtcNow()), ("maxSeenUtc", now));
-            LicensingLog.ClockRollback(_logger, _time.GetUtcNow(), now);
-        }
-
-        if (_records.Clock.Ahead is { } ahead)
-        {
-            Add(issues, previous, now, LicenceIssueKind.ClockAhead, ("clockUtc", _time.GetUtcNow()),
-                ("expectedUtc", _time.GetUtcNow() - ahead.By), ("countsFromUtc", _time.GetUtcNow() + ahead.Left));
-        }
+        AddClock(issues, previous, now);
 
         // What was written over is no longer seen, and still open.
         foreach (var (kind, finding) in open.Where(f => SiteRecord.OnlyByLicence(f.Value.Kind) && issues.All(i => i.Kind != f.Key)))
@@ -351,18 +418,8 @@ internal sealed class LicenceValidator : IDisposable
             LicensingLog.IssueGrace(_logger, issue.Kind, issue.GraceUntil);
         }
 
-        LicenceStatus? old;
-        lock (_gate)
-        {
-            old = _cached;
-            _cached = status;
-        }
-
-        if (old is null || old.State != status.State || !SameIssueKinds(old.Issues, status.Issues))
-        {
-            StatusChanged?.Invoke(status);
-        }
-
+        _evaluated = status;
+        Publish(status);
         return status;
     }
 
@@ -547,7 +604,7 @@ internal sealed class LicenceValidator : IDisposable
             return LicenceState.Unlicensed;
         }
 
-        if ((licenceRow is null && !inTrial) || issues.Any(i => i.Ended))
+        if ((licenceRow is null && !inTrial && issues.All(i => i.Kind != LicenceIssueKind.LicenceOutdated)) || issues.Any(i => i.Ended))
         {
             return LicenceState.Restricted;
         }
