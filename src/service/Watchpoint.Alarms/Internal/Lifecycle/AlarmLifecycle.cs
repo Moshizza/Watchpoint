@@ -100,13 +100,15 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
     }
 
     /// <summary>Returns the alarms changed and the ones removed since the previous call (snapshot contribution).</summary>
-    /// <returns>The changes.</returns>
+    /// <returns>The changes, without what somebody asked for and is not in the log yet: that is told again when it is.</returns>
     public (IReadOnlyList<Alarm> Upserts, IReadOnlyList<AlarmId> Deletes) TakeChanges()
     {
-        var upserts = _changed.Where(id => Alarms.TryGetValue(id, out var a) && a.IsOpen).Select(id => Alarms[id]).ToList();
-        var deletes = _removed.ToList();
-        _changed.Clear();
-        _removed.Clear();
+        var waiting = _changed.Union(_removed).Select(id => Unlogged.BeforeAsked(id)).OfType<Alarm>().ToDictionary(a => a.Id);
+        var upserts = _changed.Where(id => !waiting.ContainsKey(id) && Alarms.TryGetValue(id, out var a) && a.IsOpen).Select(id => Alarms[id]).ToList();
+        var deletes = _removed.Where(id => !waiting.ContainsKey(id)).ToList();
+        _changed.IntersectWith(waiting.Keys);
+        _removed.IntersectWith(waiting.Keys);
+        upserts.AddRange(waiting.Values.Where(a => a.IsOpen));
         return (upserts, deletes);
     }
 

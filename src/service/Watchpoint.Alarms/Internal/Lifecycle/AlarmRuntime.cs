@@ -103,12 +103,13 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
     public void Publish(IAlarmEmitter context, IReadOnlyList<AlarmTransition> transitions, int key = 0, bool replayed = false, Guid? operation = null)
     {
         ArgumentNullException.ThrowIfNull(context);
+        var asked = operation is not null && transitions is [{ Kind: not "alarm.raised" }, ..];
         for (var i = 0; i < transitions.Count; i++)
         {
             var envelope = codec.Envelope(transitions[i], key + i, operation,
                 Actions.AlarmNotifications.Of(transitions[i], Rule(transitions[i].Alarm.RuleId), notifications));
             var lifecycle = Partition(context.Partition);
-            lifecycle.Unlogged.Add(envelope, lifecycle.TakeBefore(transitions[i]), transitions[i].Alarm);
+            lifecycle.Unlogged.Add(envelope, lifecycle.TakeBefore(transitions[i]), transitions[i].Alarm, asked);
             if (transitions[i].Alarm.Source.Device is null)
             {
                 systemLog?.Append(context.Partition, envelope);

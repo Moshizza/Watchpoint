@@ -233,7 +233,8 @@ public abstract class AlarmRig : IDisposable
         codec.Register();
         _runtime = new AlarmRuntime(_rules, codec, registry, notifications: _hook, procedures: _procedures);
         _rights = new AlarmActionRights(_granted);
-        _service = new AlarmService(_runtime, new FakeOperations(new AlarmActionHandler(_runtime, _rights, new FixedTime(_t0)), _partitions), _rights, new FixedTime(_t0));
+        var log = new FakeOperations(new AlarmActionHandler(_runtime, _rights, new FixedTime(_t0)), _partitions) { Kept = record => _runtime.Written(record.P, record) };
+        _service = new AlarmService(_runtime, log, _rights, new FixedTime(_t0));
         _query = new AlarmQuery(_runtime, _h.Facts, _bands);
     }
 

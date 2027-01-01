@@ -94,6 +94,8 @@ internal sealed class CommandOperationHandler(CommandProcessor processor, Comman
 
     public string Name => OperationName;
 
+    public IReadOnlyList<string> RepeatedKinds => ["command.*"];
+
     public PartitionOperationAnswer? Run(PartitionContext context, PartitionOperation operation) => Run(new PartitionEmitter(context), operation);
 
     /// <summary>The last record an operation writes for a command when it is done.</summary>

@@ -353,6 +353,46 @@ public sealed class OperationTests : IAsyncDisposable
         single.Records().Count.ShouldBe(1);
     }
 
+    [Fact]
+    public async Task PIP_U_174_On_a_single_node_what_may_not_wait_for_the_log_is_done_at_once_also_right_after_a_start()
+    {
+        await using var single = new IngestHarness();
+        var handler = new Handler(single) { AtOnce = true };
+        await using var operations = Operations(single, new SingleNodeWorkOwnership(), handler);
+        await single.StartAsync();
+        single.Log.Broker.StateUnavailable = true;
+        single.Log.Broker.PublishFault = (_, _) => Fakes.PublishFault.Lost;
+
+        // Without a step of the clock.
+        var result = await operations.InvokeAsync(_p, Handler.Operation, _id, Encoding.UTF8.GetBytes("closed"), Ct).WaitAsync(TestTimeouts.Default, Ct);
+        Encoding.UTF8.GetString(result.Body.Span).ShouldBe("ran closed");
+        single.Log.Broker.StateUnavailable = false;
+        single.Log.Broker.PublishFault = null;
+    }
+
+    [Fact]
+    public async Task PIP_U_175_A_single_node_reads_the_log_once_for_all_partitions_and_only_what_operations_write()
+    {
+        await using var single = new IngestHarness();
+        await using var operations = Operations(single, new SingleNodeWorkOwnership(), new Handler(single) { Silent = true });
+        await single.Log.Writer.AppendAsync([single.Log.Envelope(1, single.Door)], Ct);
+        await single.StartAsync();
+        var before = single.Log.Broker.Reads.Count;
+
+        for (var partition = 0; partition < 3; partition++)
+        {
+            await single.PumpAsync(operations.InvokeAsync(partition, Handler.Operation, Guid.NewGuid(), Encoding.UTF8.GetBytes("closed"), Ct), TimeSpan.FromMilliseconds(100));
+        }
+
+        single.Log.Broker.Reads.Skip(before).Where(filter => filter.Contains(".log.", StringComparison.Ordinal)).ShouldHaveSingleItem().ShouldEndWith($"wp.log.*.{RecordKinds.Health}");
+
+        // One whose operations nobody repeats after a restart reads nothing.
+        await using var unread = Operations(single, new SingleNodeWorkOwnership(), new Handler(single) { RepeatedKinds = [], Silent = true });
+        before = single.Log.Broker.Reads.Count;
+        await single.PumpAsync(unread.InvokeAsync(_p, Handler.Operation, Guid.NewGuid(), Encoding.UTF8.GetBytes("closed"), Ct), TimeSpan.FromMilliseconds(100));
+        single.Log.Broker.Reads.Count.ShouldBe(before);
+    }
+
     private async Task<string> AloneAsync(IngestHarness single, PartitionOperations operations, Guid id) => Encoding.UTF8.GetString((await single.PumpAsync(
         operations.InvokeAsync(_p, Handler.Operation, id, Encoding.UTF8.GetBytes("closed"), Ct), TimeSpan.FromMilliseconds(100))).Body.Span);
 
@@ -404,6 +444,12 @@ public sealed class OperationTests : IAsyncDisposable
 
         public string Name => Operation;
 
+        public IReadOnlyList<string> RepeatedKinds { get; init; } = [RecordKinds.Health];
+
+        public bool AtOnce { get; init; }
+
+        public bool Silent { get; init; }
+
         public int Runs => Volatile.Read(ref _runs);
 
         public Exception? Failure { get; set; }
@@ -431,7 +477,7 @@ public sealed class OperationTests : IAsyncDisposable
 
             var id = PartitionOperation.RecordId(operation.Id, node.Door.Value, 0);
             var found = operation.IsRecorded(id);
-            if (!found)
+            if (!found && !Silent)
             {
                 context.Emit(node.Log.Envelope(1, node.Door) with { Id = id });
             }

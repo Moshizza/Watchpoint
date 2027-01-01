@@ -96,6 +96,9 @@ internal sealed class AlarmActionHandler(AlarmRuntime runtime, AlarmActionRights
     public string Name => OperationName;
 
     /// <inheritdoc />
+    public IReadOnlyList<string> RepeatedKinds => ["alarm.*"];
+
+    /// <inheritdoc />
     public PartitionOperationAnswer Run(PartitionContext context, PartitionOperation operation) => Run(new PartitionEmitter(context), operation);
 
     /// <summary>Runs an action.</summary>

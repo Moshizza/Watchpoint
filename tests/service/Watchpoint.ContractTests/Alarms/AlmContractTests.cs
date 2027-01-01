@@ -117,6 +117,14 @@ public sealed class AlmContractTests(PostgresContainerFixture postgres)
         await Eventually.UntilAsync(async () => await PressAsync(admin, $"{alarm.Id.Value}/acknowledge", new { }, press) is null, TestTimeouts.Container, "the same press is done", ct: Ct);
         Shown().State.ShouldBe(AlarmState.Acknowledged);
         (await node.ReadLogAsync(Ct)).Where(r => r.Envelope.Corr.Alarm == alarm.Id).Select(r => r.Envelope.Kind).ShouldBe(["alarm.raised", "alarm.acknowledged"]);
+
+        // An alarm that comes up does not wait for the log: it is shown, and its record follows.
+        log.Stall();
+        var failed = await node.Get<IAutomationAlarms>().RaiseAsync(
+            new AutomationAlarm(AlarmId.New(), AutomationId.New(), AutomationRunId.New(), "Night check", 200, devices[0], Error: "aut.step.timed_out"), Ct);
+        AlarmSteps.Active(node).ShouldContain(a => a.Id == failed.Value);
+        log.Resume();
+        await Eventually.UntilAsync(async () => (await node.ReadLogAsync(Ct)).Any(r => r.Envelope.Corr.Alarm == failed.Value), TestTimeouts.Container, "the record follows", ct: Ct);
     }
 
     /// <summary>One press on an alarm; returns the code of the refusal.</summary>

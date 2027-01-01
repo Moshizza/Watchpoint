@@ -57,6 +57,8 @@ public sealed class AutomationAlarmTests : AlarmRig
         var record = _partitions.Records.Where(r => r.Corr.Alarm == asked.Id).ShouldHaveSingleItem();
         (record.Kind, record.Dev, record.Corr.AutomationRun).ShouldBe(("alarm.raised", Ids.D1, _run));
 
+        new AutomationAlarmHandler(_runtime, _granted, _time).AtOnce.ShouldBeTrue("on one server it does not wait for the log");
+
         // Another step raises another alarm, also with the same words; one that is closed is not raised again.
         (await RaisedAsync(Gate())).Id.ShouldNotBe(asked.Id);
         (await _actions.FinishAsync(asked.Id, _actor, null, Ct)).IsSuccess.ShouldBeTrue();

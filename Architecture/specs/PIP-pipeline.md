@@ -1042,13 +1042,18 @@ What a person asks for is decided by the owner of the partition, whichever node 
   changed; the caller gets `not_confirmed`, also for the same id again, and a new operation begins from what the log says.
 - **No late operation.** The caller waits 5 s (attempts of 2 s, 100 ms apart). The owner does not start one that was asked for more than 3 s ago: 5 s
   less 2 s that the clocks of the nodes may differ.
-- **Cost** (#997). One server, log on the same machine, median of 400 actions: an action on an alarm 1.7 → 2.4 ms; a command 5.3 → 4.6 ms, which waited for its record
-  before too. The first operation of a partition after a start reads its last 11 min: 0.76 s instead of 0.14 s with 20,000 records there. With three servers nothing changed.
+- **What may not wait for the log** (`AtOnce`, #997). On a single node such an operation runs without the reading below and its answer comes when it ran; the record follows.
+  For an alarm that an automation raises (ALM §9.1): waiting is for who asked, never for showing an alarm.
+- **Cost** (#997). One server, log on the same machine, median before → after: an action on an alarm 1.7 → 1.9 ms (400 actions); a command 5.3 → 5.0 ms (200), which
+  waited for its record before too. The first operation after a start waits for the reading: 0.04 s with 20,000 records in the last 11 min, 1.0 s with the 3.3 million of a busy
+  site (5,000 a second); an alarm raised meanwhile was shown after 8 ms. A longer reading is not waited for: after 5 s the answer is `not_taken`, nothing was changed, and the
+  reading goes on for the next one. With three servers nothing changed.
 - **Two outcomes without an answer.** `pipeline.operation.not_taken`: no node has begun it. `pipeline.operation.not_confirmed`: it may
   have been done, or its handler failed (1682); asked again **with the same id** it is not done twice.
 - **The same id again** within 10 min joins the running operation or gets its answer at the same owner. At another owner the log decides: the ids of its
   records come from the id of the operation (`PartitionOperation.RecordId`), and an owner that has run the partition for less than 10 min reads the
-  last 11 min of it once before the first operation. Where they begin is a search by time (`FindSequenceAsync`); that it
+  last 11 min of it once before the first operation. A single node began all partitions together: it reads once for all of them, and only the kinds its operations
+  write (`RepeatedKinds`: `alarm.*`, `command.*`), outside the workers, so no alarm waits for it. Where they begin is a search by time (`FindSequenceAsync`); that it
   finds nothing counts only when that is proven (§5.4), otherwise it is asked again. `IsRecorded` tells the
   handler that it is done. A worker never runs the same operation twice, also
   when its record was refused: what the handler changed in memory is still there.

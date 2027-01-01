@@ -36,6 +36,18 @@ public interface IPartitionOperationHandler
     string Name { get; }
 
     /// <summary>
+    /// Gets the kinds of records that tell a single node, after a restart, that it did an operation already, e.g. <c>alarm.*</c>; empty when nobody asks for the same
+    /// operation again after a restart. A node in a cluster looks at all records of the partition.
+    /// </summary>
+    IReadOnlyList<string> RepeatedKinds => [];
+
+    /// <summary>
+    /// Gets a value indicating whether a single node runs it without looking at the log first and answers when it ran: for what must not wait for the log, such as an
+    /// alarm that comes up.
+    /// </summary>
+    bool AtOnce => false;
+
+    /// <summary>
     /// Runs an operation. The ids of the records it emits come from <see cref="PartitionOperation.RecordId"/>, and what is
     /// <see cref="PartitionOperation.IsRecorded"/> already is answered as done.
     /// </summary>

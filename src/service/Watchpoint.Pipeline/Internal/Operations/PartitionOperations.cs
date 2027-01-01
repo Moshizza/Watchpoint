@@ -39,6 +39,7 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
     private readonly ConcurrentDictionary<(int Partition, Guid Id), Attempt> _attempts = new();
     private readonly (PartitionWorker? Worker, Task<IReadOnlySet<Guid>> Ids)[] _recorded = new (PartitionWorker?, Task<IReadOnlySet<Guid>>)[Partitioning.PartitionCount];
     private readonly Lock _recordedGate = new();
+    private (long Began, Task<IReadOnlySet<Guid>> Ids)? _alone;
     private readonly PartitionListeners? _listeners;
     private long _tidied;
 
@@ -195,7 +196,8 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
                 return new OperationReply(OperationOutcome.NotTaken, default);
             }
 
-            var recorded = await RecordedAsync(partition, worker).WaitAsync(worker.Stopped).ConfigureAwait(false);
+            var atOnce = handler.AtOnce && !_ownership.IsClustered;
+            var recorded = atOnce ? null : await RecordedAsync(partition, worker, handler).WaitAsync(worker.Stopped).ConfigureAwait(false);
             var dropped = 0L;
             var answer = await worker.InvokeAsync(
                 context =>
@@ -212,6 +214,11 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
             if (answer is null)
             {
                 return Volatile.Read(ref state) == Running ? OperationReply.NotYet : new OperationReply(OperationOutcome.NotTaken, default);
+            }
+
+            if (atOnce)
+            {
+                return new OperationReply(OperationOutcome.Done, answer.Body);
             }
 
             // The worker appends what was emitted before it takes the next work.
@@ -249,10 +256,15 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
     /// The ids of the records an earlier owner may have written for an operation that is repeated now. Nothing once the partition has run here for
     /// longer than a repeat is recognised: then this node knows the answers itself.
     /// </summary>
-    private Task<IReadOnlySet<Guid>> RecordedAsync(int partition, PartitionWorker worker)
+    private Task<IReadOnlySet<Guid>> RecordedAsync(int partition, PartitionWorker worker, IPartitionOperationHandler handler)
     {
         lock (_recordedGate)
         {
+            if (!_ownership.IsClustered)
+            {
+                return RecordedAloneAsync(worker, handler);
+            }
+
             if (_time.GetElapsedTime(worker.StartedAt) > PartitionOperation.Remembered)
             {
                 _recorded[partition] = default;
@@ -262,7 +274,7 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
             var (known, ids) = _recorded[partition];
             if (!ReferenceEquals(known, worker) || ids.IsFaulted || ids.IsCanceled)
             {
-                ids = ReadRecordedAsync(partition, worker.Stopped);
+                ids = ReadRecordedAsync(partition, [], worker.Stopped);
                 _recorded[partition] = (worker, ids);
             }
 
@@ -270,7 +282,27 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
         }
     }
 
-    private async Task<IReadOnlySet<Guid>> ReadRecordedAsync(int partition, CancellationToken ct)
+    /// <summary>
+    /// The same on a single node, which owns all partitions since its start: one reading for all of them, and only of what its operations write. A busy site has
+    /// millions of records in this time, and each partition would search them all.
+    /// </summary>
+    private Task<IReadOnlySet<Guid>> RecordedAloneAsync(PartitionWorker worker, IPartitionOperationHandler handler)
+    {
+        if (handler.RepeatedKinds.Count == 0 || _time.GetElapsedTime(worker.StartedAt) > PartitionOperation.Remembered)
+        {
+            return Task.FromResult<IReadOnlySet<Guid>>(new HashSet<Guid>());
+        }
+
+        if (_alone is not { } alone || alone.Began < worker.StartedAt || alone.Ids.IsFaulted || alone.Ids.IsCanceled)
+        {
+            string[] kinds = [.. _handlers.Value.Values.SelectMany(h => h.RepeatedKinds).Distinct(StringComparer.Ordinal)];
+            _alone = alone = (_time.GetTimestamp(), ReadRecordedAsync(null, kinds, worker.Stopped));
+        }
+
+        return alone.Ids;
+    }
+
+    private async Task<IReadOnlySet<Guid>> ReadRecordedAsync(int? partition, IReadOnlyList<string> kinds, CancellationToken ct)
     {
         var from = _time.GetUtcNow() - _readBack;
 
@@ -284,7 +316,7 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
             var end = await _reader.GetRecoverySequenceAsync(stream, ct).ConfigureAwait(false);
             if (await _reader.FindSequenceAsync(stream, of, from, end, ct).ConfigureAwait(false) is { } first)
             {
-                var records = of is { } p ? _reader.ReadPartitionsAsync(new HashSet<int> { p }, first, end, ct) : _reader.ReadGlobalAsync(stream, first, end, ct);
+                var records = of is { } p ? _reader.ReadPartitionsAsync(new HashSet<int> { p }, first, end, ct) : _reader.ReadKindsAsync(stream, kinds, first, end, ct);
                 await foreach (var record in records.ConfigureAwait(false))
                 {
                     ids.Add(record.Envelope.Id);

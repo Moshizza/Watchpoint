@@ -611,6 +611,8 @@ of each `alarm.*` record, with its time and detail as in a replay, and the live 
   The same holds for an action of a person whose record the log refuses for good (PIP §8.3, #997): an alarm is not shown acknowledged when the log does not know
   it, and the person reads that the action could not be confirmed. While the log only does not answer, the node that runs the partition keeps showing the transition,
   because the record is written as soon as the log is back; other nodes show it from then on.
+  The stored state (§9) never has an action of a person that is not in the log: a node that stops meanwhile finds the alarm as it was before, never acknowledged or closed
+  without a record. What the alarm did itself stays in it, the raising most of all.
 - **Memory.** Closed alarms are forgotten after the same time as on the owner (`OnFollowedTick`). No snapshot is written for them.
 - Actions of an operator go to the node that runs the partition of the alarm (§7.3).
 
