@@ -27,13 +27,14 @@ public sealed class LicenceClockTests
     private DateTimeOffset True => _true.GetUtcNow();
 
     // The service stops and starts; the machine as well when it was off.
-    private void Start(TimeSpan stopped, bool off, DateTimeOffset? seen = null)
+    private void Start(TimeSpan stopped, bool off, DateTimeOffset? seen = null, TimeSpan running = default)
     {
         var kept = _clock.Keep();
         _true.Advance(stopped);
         if (off)
         {
             _machine.Start();
+            _true.Advance(running);
         }
 
         _clock = new LicenceClock(_system, _machine);
@@ -60,6 +61,47 @@ public sealed class LicenceClockTests
             (_clock.Now - start).ShouldBeGreaterThan((True - begun) * 0.98);
             _clock.Behind.ShouldNotBeNull();
         }
+    }
+
+    [Theory]
+    [InlineData(0.5)]
+    [InlineData(5)]
+    [InlineData(90 * 24)]
+    public void LIC_U_187_A_start_that_the_system_does_not_count_is_no_change_of_the_clock(double off)
+    {
+        _machine.Certain = false;
+        _true.Advance(_hour);
+
+        // Off, and then running for longer than before when the service looks.
+        Start(TimeSpan.FromHours(off), off: true, running: 2 * _hour);
+
+        if (off < 24)
+        {
+            _clock.TakeChange().ShouldBeNull();
+            _clock.Ahead.ShouldBeNull();
+        }
+        else
+        {
+            // After a long pause nobody knows, and that is what is said.
+            _clock.TakeChange()!.AtStart.ShouldBeTrue();
+        }
+
+        _true.Advance(25 * _hour);
+        Near(True);
+        _clock.Ahead.ShouldBeNull();
+    }
+
+    [Fact]
+    public void LIC_U_187_A_restart_of_the_service_alone_is_still_measured_there()
+    {
+        _machine.Certain = false;
+        _true.Advance(_hour);
+
+        Start(30 * _hour, off: false);
+
+        Near(True);
+        _clock.TakeChange().ShouldBeNull();
+        _clock.TakeLeap().ShouldBe(TimeSpan.Zero);
     }
 
     [Theory]

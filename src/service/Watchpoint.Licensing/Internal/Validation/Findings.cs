@@ -43,7 +43,7 @@ internal static class Findings
     /// <param name="beforeStore">Called before the write, for tests of what another node does meanwhile.</param>
     /// <returns>Of each open finding, as stored: since when it is open, until when its time of grace lasts, and whether that has ended.</returns>
     public static async Task<Dictionary<LicenceIssueKind, (DateTimeOffset Since, DateTimeOffset? GraceUntil, bool Ended)>> ReconcileAsync(IDbContextFactory<LicensingDbContext> dbFactory, string node,
-        IReadOnlyList<LicenceIssue> raised, DateTimeOffset now, (TimeSpan Node, TimeSpan Site) pause, CancellationToken ct, Func<Task>? beforeStore = null)
+        IReadOnlyList<LicenceIssue> raised, DateTimeOffset now, LicencePause pause, CancellationToken ct, Func<Task>? beforeStore = null)
     {
         for (var attempt = 1; ; attempt++)
         {

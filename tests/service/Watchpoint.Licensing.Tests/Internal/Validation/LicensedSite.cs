@@ -331,9 +331,12 @@ internal sealed class FakeMachine(TimeProvider time) : IMachineRun
     /// <summary>Whether the system says which start it is.</summary>
     public bool Known { get; set; } = true;
 
+    public bool Certain { get; set; } = true;
+
     public string? Boot => Known ? _boot.ToString(CultureInfo.InvariantCulture) : null;
 
     public TimeSpan Uptime => time.GetElapsedTime(_start);
 
-    public void Start() => (_boot, _start) = (_boot + 1, time.GetTimestamp());
+    /// <summary>It starts again; where that is not certain, the system says the same number as before.</summary>
+    public void Start() => (_boot, _start) = (Certain ? _boot + 1 : _boot, time.GetTimestamp());
 }

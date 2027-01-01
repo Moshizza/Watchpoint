@@ -6,6 +6,9 @@ internal interface IMachineRun
     /// <summary>Gets an id of this start of the machine, or <see langword="null"/> when the system gives none.</summary>
     string? Boot { get; }
 
+    /// <summary>Gets whether every start surely has another id.</summary>
+    bool Certain { get; }
+
     /// <summary>Gets how long it has been running.</summary>
     TimeSpan Uptime { get; }
 }
@@ -17,6 +20,9 @@ internal sealed class MachineRun : IMachineRun
     private const string Windows = @"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management\PrefetchParameters";
 
     public string? Boot { get; } = Read();
+
+    // The number of Windows belongs to its prefetcher. Nothing promises that it goes up when that is switched off, or after a fast start.
+    public bool Certain => !OperatingSystem.IsWindows();
 
     public TimeSpan Uptime => TimeSpan.FromMilliseconds(Environment.TickCount64);
 

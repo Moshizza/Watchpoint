@@ -271,6 +271,37 @@ public sealed class LicenceTimeTests
         (await RunAsync(site, node, 20 * _day)).State.ShouldBe(LicenceState.Restricted);
     }
 
+    [Theory]
+    [InlineData(TemporaryOveruse)]
+    [InlineData(FootprintMismatch)]
+    public async Task LIC_U_188_A_stop_before_the_pause_is_counted_loses_nothing_of_the_time_of_grace(LicenceIssueKind kind)
+    {
+        var reason = Reason.Of(kind);
+        var (site, node) = await LicensedSite.CreateAsync(reason);
+        using var _ = site;
+        await reason.BeginAsync(node);
+        await RunAsync(site, node, 4 * _day);
+        node.Off(100 * _day);
+        await node.ClockGuard.CheckAsync(Ct);
+
+        // The time is stored, and the service stops before the findings are, twice.
+        site.Time.Advance(LicenceClock.Hold + _hour);
+        for (var stop = 0; stop < 2; stop++)
+        {
+            await node.ClockGuard.CheckAsync(Ct);
+            node.Restart();
+        }
+
+        var back = await node.EvaluateAsync();
+        back.State.ShouldBe(LicenceState.Grace);
+        var left = back.Issues.ShouldHaveSingleItem().GraceUntil!.Value - back.EvaluatedAt;
+        left.ShouldBe((reason.Days - 4) * _day, _day + (2 * _hour));
+
+        // Counted once.
+        node.Restart();
+        (await node.EvaluateAsync()).Issues.ShouldHaveSingleItem().GraceUntil.ShouldBe(back.Issues[0].GraceUntil);
+    }
+
     private sealed class Events : ILicenceClockEvents
     {
         public bool Fail { get; set; }

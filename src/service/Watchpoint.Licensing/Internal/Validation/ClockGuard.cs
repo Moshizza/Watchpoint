@@ -14,7 +14,14 @@ namespace Watchpoint.Licensing.Internal.Validation;
 /// <param name="SigningKey">The signing key (base64).</param>
 /// <param name="Resets">How often the guard was reset; a record of an earlier count no longer counts.</param>
 /// <param name="Clock">What this node keeps of its own clock; none in a file of an older version.</param>
-internal sealed record ClockGuardFileRecord(DateTimeOffset MaxSeenUtc, string Signature, string SigningKey, int Resets = 0, ClockMemory? Clock = null);
+/// <param name="Pause">The time off that is not counted yet.</param>
+internal sealed record ClockGuardFileRecord(DateTimeOffset MaxSeenUtc, string Signature, string SigningKey, int Resets = 0, ClockMemory? Clock = null, LicencePause? Pause = null);
+
+/// <summary>How long this node, and the whole site, did not run.</summary>
+internal sealed record LicencePause(TimeSpan Node, TimeSpan Site)
+{
+    public static readonly LicencePause None = new(TimeSpan.Zero, TimeSpan.Zero);
+}
 
 /// <summary>The outcome of a clock guard check (spec LIC §7.6).</summary>
 /// <param name="MaxSeenUtc">The time of the licence (<see cref="LicenceClock"/>): the latest that counts.</param>
@@ -39,7 +46,8 @@ internal sealed class ClockGuard(IDbContextFactory<LicensingDbContext> dbFactory
     private const int Attempts = 3;
 
     private int? _resets;
-    private (TimeSpan Node, TimeSpan Site) _pause;
+    private LicencePause? _pause;
+    private ClockGuardFileRecord? _written;
 
     /// <summary>Gets the time of the licence.</summary>
     public LicenceClock Clock { get; } = new(time, machine ?? new MachineRun());
@@ -140,16 +148,39 @@ internal sealed class ClockGuard(IDbContextFactory<LicensingDbContext> dbFactory
         // The site did not run only when no other node went on with its time meanwhile.
         var leap = Clock.TakeLeap();
         var site = dbRecord is { } row && row.Resets == resets && now - row.MaxSeenUtc < leap ? now - row.MaxSeenUtc : leap;
-        _pause = (_pause.Node + leap, _pause.Site + (site > LicenceClock.Usual ? site : TimeSpan.Zero));
+        _pause ??= fileRecord?.Pause ?? LicencePause.None;
+        _pause = new LicencePause(_pause.Node + leap, _pause.Site + (site > LicenceClock.Usual ? site : TimeSpan.Zero));
         await PersistAsync(db, dbRecord, key, now, resets, ct).ConfigureAwait(false);
         return new ClockGuardResult(now, Clock.Behind is not null, tampered);
     }
 
-    /// <summary>How long this node, and the whole site, did not run: of that the times of grace do not count. It is told until <see cref="PauseCounted"/>.</summary>
-    public (TimeSpan Node, TimeSpan Site) Pause => _pause;
+    /// <summary>The time off that the times of grace do not know yet. It is kept, also over a restart, until <see cref="PauseCountedAsync"/>.</summary>
+    public LicencePause Pause => _pause ?? LicencePause.None;
 
-    /// <summary>The pause was added to the times of grace.</summary>
-    public void PauseCounted() => _pause = default;
+    /// <summary>A pause was added to the times of grace.</summary>
+    /// <param name="counted">The pause.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task PauseCountedAsync(LicencePause counted, CancellationToken ct)
+    {
+        if (counted == LicencePause.None)
+        {
+            return;
+        }
+
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            _pause = new LicencePause(Pause.Node - counted.Node, Pause.Site - counted.Site);
+            if (_written is { } last)
+            {
+                WriteFile(last with { Pause = _pause });
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
 
     /// <summary>
     /// Starts again from the current time (spec LIC §9): the clock was ahead and has been corrected. The count of resets
@@ -206,8 +237,20 @@ internal sealed class ClockGuard(IDbContextFactory<LicensingDbContext> dbFactory
             await pause().ConfigureAwait(false);
         }
 
+        // The file goes first: it alone holds the pause, and a row with the new time would hide it after a stop between the two. A reset counts
+        // only once the row has it.
+        var record = new ClockGuardFileRecord(maxSeen, signature, keyBase64, resets, Clock.Keep(), _pause);
+        var reset = existing is not null && resets > db.Entry(existing).Property(r => r.Resets).OriginalValue;
+        if (!reset)
+        {
+            WriteFile(record);
+        }
+
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        WriteFile(new ClockGuardFileRecord(maxSeen, signature, keyBase64, resets, Clock.Keep()));
+        if (reset)
+        {
+            WriteFile(record);
+        }
     }
 
     private ClockGuardFileRecord? ReadFile()
@@ -236,6 +279,7 @@ internal sealed class ClockGuard(IDbContextFactory<LicensingDbContext> dbFactory
         }
 
         AtomicFile.Write(filePath, JsonSerializer.Serialize(record, LicensingJsonContext.Default.ClockGuardFileRecord));
+        _written = record;
     }
 
     // A record that was never reset is signed as before, so that the records of older versions still verify.

@@ -333,8 +333,9 @@ internal sealed class LicenceValidator : IDisposable
             Add(issues, previous, now, LicenceIssueKind.Tampered, ("since", tampering.Since));
         }
 
-        var found = await Findings.ReconcileAsync(_dbFactory, _node, issues, now, _clockGuard.Pause, ct).ConfigureAwait(false);
-        _clockGuard.PauseCounted();
+        var pause = _clockGuard.Pause;
+        var found = await Findings.ReconcileAsync(_dbFactory, _node, issues, now, pause, ct).ConfigureAwait(false);
+        await _clockGuard.PauseCountedAsync(pause, ct).ConfigureAwait(false);
         for (var i = 0; i < issues.Count; i++)
         {
             if (found.TryGetValue(issues[i].Kind, out var stored))

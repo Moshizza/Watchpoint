@@ -174,7 +174,9 @@ At start (phase `Edge`, before connections start in phase `Connections`, HST §5
    database and after a stop between the writes, so they are merged: the larger value that verifies counts. A record that
    does not verify → `Tampered`. Signed times are cut to the microsecond, which is what the database keeps. The file also holds what the node needs to find
    a change that happened while the service was stopped: its system clock, the start of the machine (boot id) and its running time, and the steps that
-   do not count yet.
+   do not count yet. On Windows the number of the start is not certain to go up (prefetch switched off, fast start): there the start reckoned from clock and
+   running time must be the same too, and what does not fit is taken for a start of which nothing is known. The file also keeps a pause (§10) until the
+   times of grace have it, so that a stop in between loses nothing; it is written before the row.
    **A change of the system clock** of more than five minutes, in either direction, found while the service runs (every 15 s) or at its next start, is told:
    the system event `licence.clockChanged { node, before, after, seconds, atStart, more }`, the audit entry `licence.clockChanged` with the same, and the health
    item `node.<id>.systemClock` (HLT §5), a warning that an alarm rule can use. At most once an hour on a node; `more` counts the changes told
@@ -297,7 +299,7 @@ issued is a licence that was never in this site and was issued after every one a
 issued, and what was found at a time that is still to come (the clock was ahead). What is still wrong is then found again, with its whole time;
 a finding with time left keeps it. An end that has passed (a term, the trial, the days since the last check-in) is compared with the time of the licence
 (§7.6), so that it stays passed while the clock is behind. **A time of grace is a time of running**: how long the site was off (for a finding of one node: how
-long that node was off) is added to `grace_until`, so nobody comes back from a pause and finds the time over. What ended during the pause (a term, the
+long that node was off) is added to `grace_until`, so nobody comes back from a pause and finds the time over. Two nodes that return in the same moment may both add it. What ended during the pause (a term, the
 days since the last check-in) is found after it, and then has its whole time. A finding is closed when an evaluation no longer raises it, except `Tampered`, which only a valid import
 closes (the edit that was found has been written over by then). While the stored licence cannot be read (`Tampered`, `Unverifiable`), what was
 found before about it, its use, its check-in and its nodes stays open with its own time: nothing says that it was repaired. The first

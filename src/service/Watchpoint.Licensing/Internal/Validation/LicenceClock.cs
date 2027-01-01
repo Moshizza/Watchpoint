@@ -116,7 +116,7 @@ internal sealed class LicenceClock(TimeProvider time, IMachineRun machine)
             }
 
             (_licence, _steps, _toldAt, _untold) = (memory?.Licence ?? latest, [.. memory?.Steps ?? []], memory?.ToldAt, memory?.Untold);
-            if (memory?.Boot is { } boot && boot == machine.Boot && machine.Uptime >= memory.Uptime)
+            if (memory is not null && SameRun(memory))
             {
                 // The machine has run all the time: its own counter says how long the service was away.
                 Advance(memory.Wall, machine.Uptime - memory.Uptime, atStart: false);
@@ -223,6 +223,12 @@ internal sealed class LicenceClock(TimeProvider time, IMachineRun machine)
             _toldAt = null;
         }
     }
+
+    // Where the id alone is not certain, the start reckoned from clock and uptime must be the same as well. A clock that was changed while the service was
+    // stopped does not fit either: it is then taken for a start, like one of which nothing is known.
+    private bool SameRun(ClockMemory memory) =>
+        memory.Boot is { } boot && boot == machine.Boot && machine.Uptime >= memory.Uptime
+        && (machine.Certain || ((_wall - machine.Uptime) - (memory.Wall - memory.Uptime)).Duration() <= Usual);
 
     private static DateTimeOffset Later(DateTimeOffset a, DateTimeOffset b) => a > b ? a : b;
 
