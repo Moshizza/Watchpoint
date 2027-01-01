@@ -56,6 +56,7 @@ internal sealed class LicenceValidator : IDisposable
     private readonly IClusterMembership? _cluster;
     private readonly SecondCount? _second;
     private DateTimeOffset? _differ;
+    private decimal? _counted;
 
     /// <summary>Creates the validator.</summary>
     public LicenceValidator(
@@ -264,43 +265,56 @@ internal sealed class LicenceValidator : IDisposable
         }
     }
 
-    /// <summary>The registry of this node and the database must come to the same use; for a moment they may not (spec LIC §6).</summary>
-    private async Task CountAgainAsync(decimal first, List<LicenceIssue> issues, Dictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now, CancellationToken ct)
+    /// <summary>
+    /// The registry of this node and the database must come to the same use; for a moment they may not (spec LIC §6). When it lasts it is told, and the
+    /// larger one is held against the limit.
+    /// </summary>
+    /// <returns>The use that is held against the limit.</returns>
+    private async Task<decimal> CountAgainAsync(decimal first, List<LicenceIssue> issues, Dictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now, CancellationToken ct)
     {
         if (_second is null)
         {
-            return;
+            return first;
         }
 
         decimal second;
         try
         {
-            second = await _second.DeviceUnitsAsync(ct).ConfigureAwait(false);
+            _counted = second = await _second.DeviceUnitsAsync(ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // Nothing is known of it now: what was found stays.
             LicensingLog.UsageRecomputeFailed(_logger, ex);
-            if (previous.ContainsKey(LicenceIssueKind.CountsDiffer))
+            if (!previous.ContainsKey(LicenceIssueKind.CountsDiffer))
             {
-                Add(issues, previous, now, LicenceIssueKind.CountsDiffer);
+                return first;
             }
 
-            return;
+            if (_counted is not { } last || last == first)
+            {
+                Add(issues, previous, now, LicenceIssueKind.CountsDiffer);
+                return first;
+            }
+
+            second = last;
         }
 
         if (first == second)
         {
             _differ = null;
-            return;
+            return first;
         }
 
         _differ ??= now;
         LicensingLog.CountsDiffer(_logger, first, second);
-        if (previous.ContainsKey(LicenceIssueKind.CountsDiffer) || now - _differ >= CountsSettle)
+        if (!previous.ContainsKey(LicenceIssueKind.CountsDiffer) && now - _differ < CountsSettle)
         {
-            Add(issues, previous, now, LicenceIssueKind.CountsDiffer, ("first", first), ("second", second));
+            return first;
         }
+
+        Add(issues, previous, now, LicenceIssueKind.CountsDiffer, ("first", first), ("second", second));
+        return Math.Max(first, second);
     }
 
     private void AddClock(List<LicenceIssue> issues, Dictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now)
@@ -424,13 +438,14 @@ internal sealed class LicenceValidator : IDisposable
         }
 
         var usage = await _usageCalculator.ComputeAsync(ct).ConfigureAwait(false);
+        var units = await CountAgainAsync(usage.DeviceUnits, issues, previous, now, ct).ConfigureAwait(false);
         if (document is not null)
         {
-            ValidateQuotas(document, usage, issues, previous, now);
+            ValidateQuotas(document, usage with { DeviceUnits = units }, issues, previous, now);
         }
 
-        await CountAgainAsync(usage.DeviceUnits, issues, previous, now, ct).ConfigureAwait(false);
-        var copied = _records.OtherMachine ? "node" : document?.Payload.Type == LicenceType.OnlineValidated && await db.CheckIns.AnyAsync(c => c.Flag == "duplicate", ct).ConfigureAwait(false) ? "portal" : null;
+        var copied = _records.OtherMachine ? "node" : document?.Payload is { Type: LicenceType.OnlineValidated } online
+            && await db.CheckIns.AnyAsync(c => c.Flag == "duplicate" && c.LicenceId == online.LicenceId, ct).ConfigureAwait(false) ? "portal" : null;
         if (copied is not null)
         {
             // Told, and nothing more: nobody can say here which of the two is the right one.
@@ -652,7 +667,8 @@ internal sealed class LicenceValidator : IDisposable
 
     private static LicenceState ComputeState(LicenceRecord? licenceRow, bool inTrial, IReadOnlyList<LicenceIssue> issues)
     {
-        if (licenceRow is null && !inTrial && issues.All(i => i.Kind is LicenceIssueKind.Missing or LicenceIssueKind.ClockRollback or LicenceIssueKind.ClockAhead))
+        if (licenceRow is null && !inTrial && issues.All(i => i.Kind is LicenceIssueKind.Missing or LicenceIssueKind.ClockRollback or LicenceIssueKind.ClockAhead
+            or LicenceIssueKind.CountsDiffer or LicenceIssueKind.LicenceCopied))
         {
             return LicenceState.Unlicensed;
         }

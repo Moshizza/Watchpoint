@@ -18,13 +18,13 @@ public class LimitsAndCopiesTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task LIC_U_212_Two_counts_that_do_not_agree_are_told_when_it_lasts()
+    public async Task LIC_U_212_Two_counts_that_do_not_agree_are_told_when_it_lasts_and_restrict_nothing()
     {
         var (site, node) = await LicensedSite.CreateAsync();
         using var _ = site;
 
         // A change is in the database a moment before the node has it.
-        site.Stored.More = 3;
+        site.Stored.More = -3;
         (await node.EvaluateAsync()).Issues.ShouldBeEmpty();
         site.Time.Advance(TimeSpan.FromMinutes(20));
         site.Stored.More = 0;
@@ -34,17 +34,63 @@ public class LimitsAndCopiesTests
         (await node.EvaluateAsync()).Issues.ShouldBeEmpty();
         site.Time.Advance(_hour);
         var issue = (await node.EvaluateAsync()).Issues.ShouldHaveSingleItem();
-        (issue.Kind, issue.Details["first"], issue.Details["second"]).ShouldBe((CountsDiffer, 10m, 9m));
+        (issue.Kind, issue.GraceUntil, issue.Details["first"], issue.Details["second"]).ShouldBe((CountsDiffer, null, 10m, 9m));
 
         // A restart does not hide it, and a count that fails repairs nothing and stops nothing.
         node.Restart();
         (await node.EvaluateAsync()).Issues.ShouldHaveSingleItem().Since.ShouldBe(issue.Since);
         site.Stored.Away = true;
-        (await node.EvaluateAsync()).Issues.ShouldHaveSingleItem().GraceUntil.ShouldBe(issue.GraceUntil);
-        (site.Stored.Away, site.Stored.More) = (false, 0);
+        (await node.EvaluateAsync()).Issues.ShouldHaveSingleItem().Since.ShouldBe(issue.Since);
+        site.Stored.Away = false;
+        await site.PassAsync(40 * _day);
+        (await node.EvaluateAsync()).State.ShouldBe(LicenceState.Licensed);
+        site.Stored.More = 0;
         (await node.EvaluateAsync()).Issues.ShouldBeEmpty();
         site.Stored.Away = true;
-        (await node.EvaluateAsync()).State.ShouldBe(LicenceState.Licensed);
+        (await node.EvaluateAsync()).Issues.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(0, 2)]
+    [InlineData(2, -2)]
+    public async Task LIC_U_219_The_larger_of_two_counts_is_held_against_the_limit_when_it_lasts(int inMemory, int moreStored)
+    {
+        var (site, node) = await LicensedSite.CreateAsync();
+        using var _ = site;
+        await site.UseAsync(LicensedSite.Units + inMemory);
+        site.Stored.More = moreStored;
+        if (inMemory == 0)
+        {
+            (await node.EvaluateAsync()).Issues.ShouldBeEmpty();
+        }
+
+        await node.EvaluateAsync();
+        site.Time.Advance(LicenceValidator.CountsSettle);
+        var status = await node.EvaluateAsync();
+
+        (status.State, string.Join(' ', status.Issues.Select(i => i.Kind).Order())).ShouldBe((LicenceState.Grace, "TemporaryOveruse CountsDiffer"));
+        status.Issues.Single(i => i.Kind == TemporaryOveruse).Details["used"].ShouldBe(LicensedSite.Units + 2m);
+        await site.PassAsync(31 * _day);
+        (await node.EvaluateAsync()).State.ShouldBe(LicenceState.Restricted);
+    }
+
+    [Fact]
+    public async Task LIC_U_220_A_node_whose_counts_agree_does_not_close_what_another_node_found()
+    {
+        var (site, node) = await LicensedSite.CreateAsync(Reason.Of(NodeNotLicensed));
+        using var _ = site;
+        var other = site.Nodes.Single(n => n != node);
+        site.Stored.More = -1;
+        await node.EvaluateAsync();
+        site.Time.Advance(LicenceValidator.CountsSettle);
+        var since = (await node.EvaluateAsync()).Issues.ShouldHaveSingleItem().Since;
+
+        site.Stored.More = 0;
+        (await other.EvaluateAsync()).Issues.ShouldBeEmpty();
+        (await OldVersion.ReadAsync(site.Database)).Findings.ShouldHaveSingleItem().ShouldSatisfyAllConditions(f => f.Kind.ShouldBe(nameof(CountsDiffer)), f => f.Node.ShouldBe(node.Id));
+        site.Stored.More = -1;
+        site.Time.Advance(TimeSpan.FromMinutes(10));
+        (await node.EvaluateAsync()).Issues.ShouldHaveSingleItem().Since.ShouldBe(since);
     }
 
     [Fact]
@@ -151,11 +197,15 @@ public class LimitsAndCopiesTests
         await FlagAsync(null);
         (await node.EvaluateAsync()).Issues.ShouldBeEmpty();
 
-        async Task FlagAsync(string? flag)
+        // What was said about a licence that is no longer here says nothing about this one.
+        await FlagAsync("duplicate", "L-before");
+        (await node.EvaluateAsync()).Issues.ShouldBeEmpty();
+
+        async Task FlagAsync(string? flag, string? licence = null)
         {
             await using var db = site.Database.CreateDbContext();
             var row = db.CheckIns.Single();
-            row.Flag = flag;
+            (row.Flag, row.LicenceId) = (flag, licence ?? row.LicenceId);
             db.Update(row);
             await db.SaveChangesAsync(Ct);
         }

@@ -55,7 +55,6 @@ internal sealed record Reason(LicenceIssueKind Kind, int Days, Func<SiteNode, Ta
         new(LicenceIssueKind.Tampered, 7, n => n.Site.ReplaceInLicenceAsync("watchpoint-licence/1", ""), n => n.RenewAsync()),
         new(LicenceIssueKind.RecordsLost, 14, n => n.LoseRecordsAsync(), n => n.RenewAsync()),
         new(LicenceIssueKind.LicenceOutdated, 14, n => n.Site.LoseLicencesAsync(), async n => (await n.ImportAsync(n.Site.Licence)).ShouldBeSuccess()),
-        new(LicenceIssueKind.CountsDiffer, 30, n => n.DifferAsync(3), n => n.DifferAsync(0)),
         new(LicenceIssueKind.Unverifiable, 14, n => n.Site.ReplaceInLicenceAsync(LicenceDbFixtures.KeyId, "lic-other"), n => n.Site.ReplaceInLicenceAsync("lic-other", LicenceDbFixtures.KeyId)),
     ];
 
@@ -302,14 +301,6 @@ internal sealed class SiteNode : IDisposable
     }
 
     public Task<LicenceStatus> EvaluateAsync() => Validator.ValidateAsync(Ct);
-
-    /// <summary>The database has so many doors more than the registry of the node, for long enough to be told.</summary>
-    public async Task DifferAsync(int more)
-    {
-        Site.Stored.More = more;
-        await EvaluateAsync();
-        Site.Time.Advance(LicenceValidator.CountsSettle);
-    }
 
     /// <summary>The row of the record is an earlier one, as after a restore.</summary>
     public async Task PutBackAsync(SiteRecord record)

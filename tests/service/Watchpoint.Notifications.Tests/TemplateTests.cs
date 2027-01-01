@@ -89,7 +89,7 @@ public sealed class TemplateTests : IDisposable
     public void NOT_U_124_Every_message_about_the_licence_says_one_thing_in_every_language()
     {
         string[] answers = ["issued", "rejected", "needsCorrection", "importRefused"];
-        string[] problems = ["termExpired", "temporaryOveruse", "onlineValidationOverdue", "footprintMismatch", "nodeNotLicensed", "missing", "tampered", "recordsLost", "licenceOutdated", "stateUnknown", "countsDiffer", "clockRollback", "unverifiable"];
+        string[] problems = ["termExpired", "temporaryOveruse", "onlineValidationOverdue", "footprintMismatch", "nodeNotLicensed", "missing", "tampered", "recordsLost", "licenceOutdated", "stateUnknown", "clockRollback", "unverifiable"];
         static string Licence(string flag, string? problem = null) =>
             JsonSerializer.Serialize(new { licence = new Dictionary<string, object> { [flag] = true, ["until"] = "2027-01-20T10:00:00Z", ["problem"] = new Dictionary<string, bool> { [problem ?? "none"] = true } } });
         (string Kind, string[] Models)[] all =

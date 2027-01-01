@@ -60,9 +60,6 @@
             "stateUnknown": {
               "type": "boolean"
             },
-            "countsDiffer": {
-              "type": "boolean"
-            },
             "clockRollback": {
               "type": "boolean"
             },

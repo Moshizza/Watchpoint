@@ -4343,6 +4343,7 @@
         }
       },
       "graceOver": "période de grâce terminée",
+      "counts": "{first} comptés par ce serveur, {second} dans la base de données",
       "editions": {
         "essential": "Essential",
         "professional": "Professional",
@@ -5210,6 +5211,7 @@
       "certificate": "Certificat {name} ({subject})",
       "clock": "Horloge de {node}",
       "systemClock": "Horloge système de {node}",
+      "licenceCount": "Appareils sous licence de {node}",
       "clusterVersions": "Versions des nœuds",
       "clusterCopies": "Copies du journal d’événements",
       "clusterStop": "Arrêt de {node}",
@@ -5355,6 +5357,7 @@
       "licenceTampered": "La licence ou ses enregistrements ont été modifiés hors du produit. Importez une licence nouvellement délivrée avant le {until}.",
       "licenceTrialEnding": "La période d'essai se termine le {until}. Importez une licence avant cette date : le site sera restreint à partir de ce jour.",
       "licenceUnknown": "La licence ne peut pas être évaluée, en général parce que la base de données ne répond pas. Corrigez cela avant le {until} : ensuite, la licence restreint le produit.",
+      "licenceCountsDiffer": "Ce serveur compte {here} unités d’appareils, et la base de données en contient {stored}. Le plus grand nombre compte pour la licence. Redémarrez le service et contactez l’assistance si cela persiste.",
       "licenceUnverifiable": "Cette version ne peut pas vérifier la licence enregistrée (clé ou format inconnus). Mettez le produit à jour ou importez une licence actuelle avant le {until}.",
       "notificationsUnreached": "{count, plural, one {# message d’alarme n’a} other {# messages d’alarme n’ont}} atteint personne ces dernières 24 heures, le dernier le {latest}. L’historique de l’alarme dit pourquoi.",
       "notificationsLate": "Les messages d’alarme sont en retard : les alarmes depuis {since} attendent d’être envoyées.",
