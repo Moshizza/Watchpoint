@@ -207,7 +207,7 @@ public static class LicensingEndpoints
         var status = gate.Status;
         return ApiResults.Ok(new LicenceStatusDto(
             status.State,
-            [.. status.Issues.Select(i => new LicenceIssueDto(i.Kind, i.Since, i.GraceUntil, details ? i.Details : null))],
+            [.. status.Issues.Select(i => new LicenceIssueDto(i.Kind, i.Since, i.Ended && i.GraceUntil > status.EvaluatedAt ? status.EvaluatedAt : i.GraceUntil, details ? i.Details : null))],
             status.EvaluatedAt,
             details ? status.Licence : null,
             details ? status.Usage : null,

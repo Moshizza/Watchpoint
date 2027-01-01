@@ -238,7 +238,7 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
   A check-in on its way when the node stops has 5 s more for the answer and 2 s for saving it and its licence (#924). An answer flagging `revoked` or `duplicate` is
   audited and is not a successful check-in. A next check-in, or the next question about a request, that is planned further ahead than is ever waited was planned
   by a wrong clock and is due at once. Valid for 30 days from the last successful one (or the first import of that
-  version), then restricted mode (grace banners from day 23).
+  version), then restricted mode (grace banners from day 23); a site that was off all the time has 14 days more (§10).
 - **Trial** (`TrialService`): the first evaluation of an installation that never had a licence starts it: Professional
   features, 50 units, 2 integrations, 30 days; no seat limit (nor any other quota); watermark banner. Its start is kept in the database and in a file of each
   node, signed (HMAC, the key with the record); the earliest record that verifies counts, so removing one starts no
@@ -262,7 +262,7 @@ public enum LicenceIssueKind { QuotaExceeded, TemporaryOveruse, SupportExpired, 
 | TemporaryOveruse (usage > quota without publish, e.g. failover in M9, devices re-enabled by import) | 30 days | Banner | Restricted |
 | SupportExpired | — | Info banner; newer versions refused by DEP | — |
 | TermExpired / trial / demo expired | 30 days | Daily banner + notification | Restricted |
-| OnlineValidationOverdue | until day 30 | Banner from day 23 | Restricted |
+| OnlineValidationOverdue | until day 30; 14 days from now when the site was off and it is first seen after day 27 | Banner from day 23 | Restricted |
 | FootprintMismatch (local node) | 14 days | Banner, full mode | Restricted |
 | NodeNotLicensed (cluster member) | 14 days | The node is on standby: it works only when no other node can (CLU §4.6) | Still so, and `Restricted` on that node; no other node joins. Never out of the cluster: a site keeps its alarms |
 | Missing | none (after trial) | — | Restricted |
@@ -276,7 +276,12 @@ members than `quotas.nodes`: those the licence names come first, then the older 
 
 **Findings**: each issue is stored as a finding with its start (`licence_findings`), so a grace period starts once,
 whichever node evaluates and however often it restarts. `FootprintMismatch`, `ClockRollback` and `NodeNotLicensed`
-belong to the node they are about. A finding is closed when an evaluation no longer raises it, except `Tampered`, which only a valid import
+belong to the node they are about. The end of its time is fixed when it is opened (`grace_until`). **A finding whose time has ended is marked**
+(`ended_at`) and restricts the site until its cause is repaired or a newly issued licence is imported, whatever the clock of the server says then. Newly
+issued is a licence that was never in this site and was issued after every one accepted so far; it closes what had ended and began before it was
+issued, and what was found at a time that is still to come (the clock was ahead). What is still wrong is then found again, with its whole time;
+a finding with time left keeps it. An end that has passed (a term, the trial, the days since the last check-in) is compared with the latest time seen
+(§7.6), so that it stays passed while the clock is behind. A finding is closed when an evaluation no longer raises it, except `Tampered`, which only a valid import
 closes (the edit that was found has been written over by then). While the stored licence cannot be read (`Tampered`, `Unverifiable`), what was
 found before about it, its use, its check-in and its nodes stays open with its own time: nothing says that it was repaired. The first
 evaluation that can read it closes what no longer holds. Of several issues each has its own time, and the first that ends restricts the site.
@@ -370,9 +375,9 @@ The page shows the licence banner codes of the live `system` topic: `trial`, `tr
 ## 12. Data, settings, errors, observability
 
 Tables `wp_licensing`: `licences` (id, licence_id, version, document jsonb, imported_at,
-imported_by, current bool, accepted_installation_id), `requests` (id, kind, document text, sha256, status, created_at, created_by, message, next_poll_at, failures, tell_until), `check_in` (one row: licence_id, last_success_at, next_at, failures, flag),
+imported_by, current bool, accepted_installation_id, issued_at), `requests` (id, kind, document text, sha256, status, created_at, created_by, message, next_poll_at, failures, tell_until), `check_in` (one row: licence_id, last_success_at, next_at, failures, flag),
 `installation_key` (one row: secret_id, public_key), `node_footprints` (node_id, version, components, seen_at), `trial` (installation_id, started_at, signature, signing_key),
-`licence_findings` (kind, node, since, cleared_at; one open per kind and node),
+`licence_findings` (kind, node, since, grace_until, ended_at, cleared_at; one open per kind and node),
 `clock_guard` (max_seen_utc, signature, resets), `status_history` (at, state, issues jsonb; a row when either changes).
 
 | Key | Default |
@@ -439,7 +444,7 @@ Metrics: `watchpoint.licensing.units.used` / `.limit` (gauges), `watchpoint.lice
 | LIC-U-051…055 | Import: success replaces current and keeps history; each refusal reason (signature, footprint x/5 node, expired, installation mismatch); never replaces valid licence with invalid |
 | LIC-U-056…058 | Check-in: schedule, newer licence applied, revoked/duplicate flags, 30-day tolerance and day-23 banners |
 | LIC-U-059…061 | Trial: creation and limits (LIC-U-106, LIC-U-123, LIC-U-126), watermark (LIC-U-142), reuse refused (LIC-U-107, LIC-U-108) |
-| LIC-U-062…070 | Enforcement table, for each issue kind with a time of grace: every such kind is tested (062); its begin, what is told, no restriction before its time, the restriction, the way back, twice (063); restarts, also without the database (064); another node takes over (065); two at once, each with its own time (066); what a restricted site refuses and what goes on (067); a clock corrected by less than a day (068), one that was days ahead (069). 070 is free |
+| LIC-U-062…070 | Enforcement table, for each issue kind with a time of grace: every such kind is tested (062); its begin, what is told, no restriction before its time, the restriction, the way back, twice (063); restarts, also without the database (064); another node takes over (065); two at once, each with its own time (066); what a restricted site refuses and what goes on (067); a clock corrected by less than a day (068), one that was days ahead (069); a restricted site stays so whatever its clock says, until the reason is repaired (070) |
 | LIC-U-071 | CFG quota gate refuses publish with numbers; licence object still publishable in restricted mode |
 | LIC-U-072 | Seat admission: refuses new sessions over quota, never closes existing, emergency admin seat |
 | LIC-U-073 | Feature gate: new connections of unlicensed packages refused; existing keep running with banner |

@@ -6,7 +6,8 @@ namespace Watchpoint.Licensing.Internal.Validation;
 
 /// <summary>
 /// The open findings (spec LIC §10): what was found and since when, so that a grace period starts once, whatever node
-/// evaluates and however often it restarts. A finding about one node's hardware or clock belongs to that node.
+/// evaluates and however often it restarts. A finding about one node's hardware or clock belongs to that node. One whose time has ended is marked:
+/// it restricts until it is closed, whatever the clock says then.
 /// </summary>
 internal static class Findings
 {
@@ -33,24 +34,38 @@ internal static class Findings
     /// Opens what is raised for the first time and closes what is no longer raised. Tampering stays open until a valid
     /// import (<see cref="ClearTamperedAsync"/>): the next evaluation no longer sees the edit, which was written over.
     /// </summary>
-    /// <returns>Since when each open finding is open, as stored.</returns>
-    public static async Task<Dictionary<LicenceIssueKind, DateTimeOffset>> ReconcileAsync(IDbContextFactory<LicensingDbContext> dbFactory, string node,
+    /// <returns>Of each open finding, as stored: since when it is open, until when its time of grace lasts, and whether that has ended.</returns>
+    public static async Task<Dictionary<LicenceIssueKind, (DateTimeOffset Since, DateTimeOffset? GraceUntil, bool Ended)>> ReconcileAsync(IDbContextFactory<LicensingDbContext> dbFactory, string node,
         IReadOnlyList<LicenceIssue> raised, DateTimeOffset now, CancellationToken ct, Func<Task>? beforeStore = null)
     {
         for (var attempt = 1; ; attempt++)
         {
             await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
             var open = await OpenAsync(db, node, ct).ConfigureAwait(false);
-            var since = open.ToDictionary(f => f.Key, f => f.Value.Since);
-            foreach (var issue in raised.Where(i => !open.ContainsKey(i.Kind)).DistinctBy(i => i.Kind))
+            var found = new Dictionary<LicenceIssueKind, (DateTimeOffset Since, DateTimeOffset? GraceUntil, bool Ended)>();
+            foreach (var issue in raised.DistinctBy(i => i.Kind))
             {
-                since[issue.Kind] = issue.Since;
+                if (open.TryGetValue(issue.Kind, out var known))
+                {
+                    // The time was fixed when the finding was opened; a row of an older version has none.
+                    var until = known.GraceUntil ?? known.Since + (issue.GraceUntil - issue.Since);
+                    if (known.EndedAt is null && now > until)
+                    {
+                        known.EndedAt = now;
+                    }
+
+                    found[issue.Kind] = (known.Since, until, known.EndedAt is not null);
+                    continue;
+                }
+
+                found[issue.Kind] = (issue.Since, issue.GraceUntil, false);
                 db.Findings.Add(new LicenceFindingRecord
                 {
                     Id = Guid.CreateVersion7(),
                     Kind = issue.Kind.ToString(),
                     Node = issue.Kind is LicenceIssueKind.FootprintMismatch or LicenceIssueKind.ClockRollback or LicenceIssueKind.NodeNotLicensed ? node : Site,
                     Since = issue.Since,
+                    GraceUntil = issue.GraceUntil,
                 });
             }
 
@@ -59,7 +74,6 @@ internal static class Findings
                 if (kind != LicenceIssueKind.Tampered && raised.All(i => i.Kind != kind))
                 {
                     finding.ClearedAt = now;
-                    since.Remove(kind);
                 }
             }
 
@@ -71,7 +85,7 @@ internal static class Findings
             try
             {
                 await db.SaveChangesAsync(ct).ConfigureAwait(false);
-                return since;
+                return found;
             }
             catch (DbUpdateException ex) when (attempt == 1 && UniqueViolation.Is(ex))
             {
@@ -84,6 +98,21 @@ internal static class Findings
     {
         var tampered = nameof(LicenceIssueKind.Tampered);
         foreach (var finding in await db.Findings.AsTracking().Where(f => f.ClearedAt == null && f.Kind == tampered).ToListAsync(ct).ConfigureAwait(false))
+        {
+            finding.ClearedAt = now;
+        }
+
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// A newly issued licence closes what restricted the site when it was issued, on every node, and what was found while the clock was ahead. What is
+    /// still wrong is found again with its whole time; what has time left keeps it.
+    /// </summary>
+    public static async Task ClearEndedAsync(LicensingDbContext db, DateTimeOffset issued, DateTimeOffset now, CancellationToken ct)
+    {
+        foreach (var finding in (await db.Findings.AsTracking().Where(f => f.ClearedAt == null).ToListAsync(ct).ConfigureAwait(false))
+            .Where(f => (f.EndedAt is not null && f.Since < issued) || (f.Since > now && issued <= now)))
         {
             finding.ClearedAt = now;
         }

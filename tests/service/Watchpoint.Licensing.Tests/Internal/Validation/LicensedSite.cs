@@ -67,6 +67,11 @@ internal sealed class LicensedSite : IDisposable
     private readonly List<SiteNode> _nodes = [];
     private int _version;
 
+    /// <summary>The licence that was made last.</summary>
+    public string Licence { get; private set; } = "";
+
+    public IReadOnlyList<SiteNode> Nodes => _nodes;
+
     private LicensedSite(bool subscription, bool online, bool cluster)
     {
         (Subscription, Online) = (subscription, online);
@@ -145,7 +150,7 @@ internal sealed class LicensedSite : IDisposable
         }
 
         LastCheckIn = Time.GetUtcNow();
-        return LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(
+        return Licence = LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(
             issuedAt: Text(Time.GetUtcNow()),
             type: Online ? "onlineValidated" : "hardwareBound",
             installationId: ImportHarness.Site.ToString(),
@@ -163,7 +168,7 @@ internal sealed class LicensedSite : IDisposable
         await db.SaveChangesAsync(Ct);
     }
 
-    public async Task CheckInAsync()
+    public async Task CheckInAsync(DateTimeOffset? at = null)
     {
         await using var db = Database.CreateDbContext();
         var row = await db.CheckIns.AsTracking().SingleOrDefaultAsync(Ct);
@@ -173,7 +178,7 @@ internal sealed class LicensedSite : IDisposable
             db.CheckIns.Add(row);
         }
 
-        row.LastSuccessAt = LastCheckIn = Time.GetUtcNow();
+        row.LastSuccessAt = LastCheckIn = at ?? Time.GetUtcNow();
         await db.SaveChangesAsync(Ct);
     }
 
@@ -250,7 +255,9 @@ internal sealed class SiteNode : IDisposable
         Clock.Ahead = TimeSpan.Zero;
     }
 
-    public async Task RenewAsync() => (await _importer.ImportAsync(Site.NextLicence(), UserId.New(), Ct)).ShouldBeSuccess();
+    public Task<Result<ImportedLicence>> ImportAsync(string licence) => _importer.ImportAsync(licence, UserId.New(), Ct);
+
+    public async Task RenewAsync() => (await ImportAsync(Site.NextLicence())).ShouldBeSuccess();
 
     public void Dispose()
     {
