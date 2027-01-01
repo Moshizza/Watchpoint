@@ -71,6 +71,8 @@ export function themeOf(theme: ThemeName, skin: SkinName = standardSkin): ThemeV
     ...Object.entries(shape.radius).map(([name, value]) => [`--wp-radius-${name}`, value]),
     ['--wp-row', shape.row],
     ['--wp-gap', shape.gap],
+    // Coloured text without an area starts where the text above it does.
+    ['--wp-chip-pad', chip === chips.plain ? '0px' : '0.625rem'],
     ...signalVariables('state', signals.states, chip),
     ...signalVariables('prio', signals.priorities, chip),
   ]) as ThemeVariables;
@@ -93,6 +95,8 @@ export function applyTheme(
   for (const [name, value] of Object.entries(themeOf(known, skin))) {
     element.style.setProperty(name, value);
   }
+  // What the browser draws by itself: calendars, open lists, scroll bars.
+  element.style.colorScheme = known === 'light' ? 'light' : 'dark';
   element.setAttribute('data-theme', known);
   element.setAttribute('data-skin', skin);
 }

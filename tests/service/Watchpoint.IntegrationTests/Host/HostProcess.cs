@@ -41,6 +41,16 @@ internal sealed class HostProcess : IAsyncDisposable, INodeLog
 
     public bool HasExited => _process.HasExited;
 
+    /// <summary>How long the host kept the processors busy since it started.</summary>
+    public TimeSpan ProcessorTime
+    {
+        get
+        {
+            _process.Refresh();
+            return _process.TotalProcessorTime;
+        }
+    }
+
     /// <summary>Gets the last lines (at most 200) the host wrote to its standard output and error, for diagnostics.</summary>
     public string Output => _output.ToString();
 

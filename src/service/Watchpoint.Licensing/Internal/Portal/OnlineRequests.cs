@@ -118,7 +118,7 @@ internal sealed class OnlineRequests(IDbContextFactory<LicensingDbContext> dbFac
             var now = time.GetUtcNow();
             var open = await db.Requests.Where(r => r.Status == LicenceRequests.Submitted).Select(r => new { r.Id, r.NextPollAt })
                 .ToListAsync(ct).ConfigureAwait(false);
-            due = [.. open.Where(r => r.NextPollAt is null || r.NextPollAt <= now).OrderBy(r => r.NextPollAt).Take(PollsPerTick).Select(r => r.Id)];
+            due = [.. open.Where(r => Backoff.IsDue(r.NextPollAt, now, PollCeiling)).OrderBy(r => r.NextPollAt).Take(PollsPerTick).Select(r => r.Id)];
         }
 
         foreach (var id in due)

@@ -2,10 +2,10 @@
 """Known security holes in the npm packages (Architecture/README.md §10.2). Runs `pnpm audit` and lists every advisory.
 
 Fails for severity "high" or "critical" in a package that ships: a runtime dependency of a workspace package, or one of
-SHIPPED_DEV_PACKAGES. Everything else is a warning, and so is a registry that cannot be asked. One advisory can be accepted
-until a date in audit-exceptions.json.
+SHIPPED_DEV_PACKAGES. Everything else is a warning, and so is a registry that cannot be asked. The nightly run fails for a tool too:
+nobody reads the warnings of a green job. One advisory can be accepted until a date in audit-exceptions.json.
 
-Usage: audit.py
+Usage: audit.py [--tools-fail]
 """
 
 import datetime
@@ -67,7 +67,7 @@ def accepted(exceptions, today):
     return ids, problems
 
 
-def judge(everything, runtime, exceptions, today):
+def judge(everything, runtime, exceptions, today, tools_fail=False):
     """Lines to print, and whether the check fails."""
     ids, problems = accepted(exceptions, today)
     ships = shipped(everything, runtime)
@@ -80,7 +80,7 @@ def judge(everything, runtime, exceptions, today):
                 f"(fixed in {advisory['patched_versions']}) {key}, {'ships' if key in ships else 'tool'}")
         if key in ids:
             lines.append(f"accepted: {text}")
-        elif key in ships and advisory["severity"] in FAILING:
+        elif (key in ships or tools_fail) and advisory["severity"] in FAILING:
             lines.append(f"::error::{text}")
             failed = True
         else:
@@ -92,7 +92,7 @@ def judge(everything, runtime, exceptions, today):
     return lines, failed
 
 
-def main():
+def main(arguments):
     everything, problem = audit()
     runtime = None
     if everything is not None:
@@ -101,10 +101,10 @@ def main():
         print(f"::warning::The packages were not checked, the registry gave no report ({problem}).")
         return 0
     exceptions = json.loads(EXCEPTIONS.read_text(encoding="utf-8"))
-    lines, failed = judge(everything, runtime, exceptions, datetime.date.today())
+    lines, failed = judge(everything, runtime, exceptions, datetime.date.today(), "--tools-fail" in arguments)
     print("\n".join(lines))
     return 1 if failed else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

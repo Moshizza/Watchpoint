@@ -11,4 +11,9 @@ internal static class Backoff
         var delay = doubled > ceiling ? ceiling : doubled;
         return delay * (0.9 + (RandomNumberGenerator.GetInt32(0, 2001) / 10000.0));
     }
+
+    /// <summary>
+    /// Whether the planned time has come. One that lies further ahead than is ever waited was planned by a clock that was wrong: it counts as come.
+    /// </summary>
+    public static bool IsDue(DateTimeOffset? planned, DateTimeOffset now, TimeSpan ceiling) => planned is not { } at || at <= now || at - now > ceiling * 1.1;
 }

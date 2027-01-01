@@ -1,9 +1,9 @@
 using System.Data;
-using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Storage.Contracts;
 using Watchpoint.Video.Contracts;
 using Watchpoint.Video.Internal.Storage;
 
@@ -12,8 +12,6 @@ namespace Watchpoint.Video.Internal.Exports;
 /// <summary>The exports in the database. Every change names the state it starts from: a node that lost the connection meanwhile changes nothing.</summary>
 internal sealed class ExportStore(IDbContextFactory<VideoDbContext> factory)
 {
-    private const string SerializationFailure = "40001";
-
     /// <summary>How many exports of a person did not end.</summary>
     public async Task<int> CountOpenAsync(UserId requester, CancellationToken ct)
     {
@@ -87,7 +85,7 @@ internal sealed class ExportStore(IDbContextFactory<VideoDbContext> factory)
             await transaction.CommitAsync(ct).ConfigureAwait(false);
             return true;
         }
-        catch (Exception ex) when ((ex as DbException ?? ex.InnerException as DbException)?.SqlState == SerializationFailure)
+        catch (Exception ex) when (WriteCollision.Is(ex))
         {
             return false;
         }

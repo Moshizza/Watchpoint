@@ -27,7 +27,7 @@ public sealed class IntegrationRuntimeModule : IWatchpointModule
         var version = Assembly.GetExecutingAssembly().GetName().Version ?? new Version(1, 0, 0);
         var options = new IntegrationsOptions
         {
-            BuiltinPath = section["BuiltinPath"] is { Length: > 0 } builtin ? builtin : Path.Combine(AppContext.BaseDirectory, "integrations-builtin"),
+            BuiltinPath = section["BuiltinPath"] is { Length: > 0 } builtin ? Path.GetFullPath(builtin) : Path.Combine(AppContext.BaseDirectory, "integrations-builtin"),
             PackagesPath = context.Paths.Packages,
             CachePath = Path.Combine(integrations, ".cache"),
             DevKeysPath = Path.Combine(integrations, "dev-keys"),

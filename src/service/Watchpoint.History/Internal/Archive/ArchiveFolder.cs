@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Watchpoint.Storage.Contracts;
 
@@ -16,7 +15,7 @@ internal sealed class ArchiveException(string reason) : Exception("The history a
 /// The archive below one folder (spec HIS §11): <c>events/2026/11/03.parquet</c>, further rows of the day in <c>03.2.parquet</c>. A file has
 /// its name only once it is flushed and read back.
 /// </summary>
-internal sealed partial class ArchiveFolder(string root, IArchiveFormat format)
+internal sealed class ArchiveFolder(string root, IArchiveFormat format)
 {
     /// <summary>Holds the identity of the archive: a share that is not mounted is an empty folder without it.</summary>
     public const string Marker = "watchpoint-archive-id";
@@ -44,15 +43,23 @@ internal sealed partial class ArchiveFolder(string root, IArchiveFormat format)
     public async Task SetIdAsync(Guid id, CancellationToken ct)
     {
         var path = Path.Combine(root, Marker);
-        var file = new FileStream(path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None, BufferSize, useAsync: true);
-        await using (file.ConfigureAwait(false))
+        var temporary = FinalName.TemporaryFor(path);
+        try
         {
-            await file.WriteAsync(System.Text.Encoding.ASCII.GetBytes(id.ToString("D")), ct).ConfigureAwait(false);
-            file.Flush(flushToDisk: true);
-        }
+            var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, BufferSize, useAsync: true);
+            await using (file.ConfigureAwait(false))
+            {
+                await file.WriteAsync(System.Text.Encoding.ASCII.GetBytes(id.ToString("D")), ct).ConfigureAwait(false);
+                file.Flush(flushToDisk: true);
+            }
 
-        File.Move(path + ".tmp", path, overwrite: false);
-        FlushFolders(root);
+            GiveName(temporary, path);
+        }
+        catch
+        {
+            TryDelete(temporary);
+            throw;
+        }
     }
 
     /// <summary>The numbers and full paths of the files of a day.</summary>
@@ -145,12 +152,12 @@ internal sealed partial class ArchiveFolder(string root, IArchiveFormat format)
     {
         var relative = RelativePath(table.Table, day, number);
         var path = FullPath(relative);
-        var temporary = path + ".tmp";
+        var temporary = FinalName.TemporaryFor(path);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         try
         {
             using var written = new ArchiveDigest(table.Columns.Count);
-            var output = new FileStream(temporary, FileMode.Create, FileAccess.ReadWrite, FileShare.None, BufferSize, useAsync: true);
+            var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, BufferSize, useAsync: true);
             await using (output.ConfigureAwait(false))
             {
                 await format.WriteAsync(output, table, Metadata(table.Table, day), DigestedAsync(rows, written), ct).ConfigureAwait(false);
@@ -160,8 +167,7 @@ internal sealed partial class ArchiveFolder(string root, IArchiveFormat format)
 
             var count = written.Rows;
             var (hash, bytes) = await VerifyAsync(temporary, table, written.Finish(), ct).ConfigureAwait(false);
-            File.Move(temporary, path, overwrite: false);
-            FlushFolders(Path.GetDirectoryName(path)!);
+            GiveName(temporary, path);
             return new HistoryArchiveFile(number, relative, count, bytes, hash);
         }
         catch
@@ -169,6 +175,18 @@ internal sealed partial class ArchiveFolder(string root, IArchiveFormat format)
             TryDelete(temporary);
             throw;
         }
+    }
+
+    /// <summary>The last step. Another process that was faster keeps its file: the next pass finds it.</summary>
+    private void GiveName(string temporary, string path)
+    {
+        if (!FinalName.TryGiveName(temporary, path))
+        {
+            throw new ArchiveException("file_exists");
+        }
+
+        FlushFolders(Path.GetDirectoryName(path)!);
+        FinalName.RemoveLeft(path);
     }
 
     private static async IAsyncEnumerable<HistoryArchiveRows> DigestedAsync(IAsyncEnumerable<HistoryArchiveRows> rows, ArchiveDigest digest)
@@ -233,35 +251,9 @@ internal sealed partial class ArchiveFolder(string root, IArchiveFormat format)
             return;
         }
 
-        const int NotSupported = 22; // EINVAL: some network shares cannot flush a folder.
         for (string? current = folder; current is not null && current.Length >= root.TrimEnd('/').Length; current = Path.GetDirectoryName(current))
         {
-            var descriptor = Open(current, 0);
-            if (descriptor < 0)
-            {
-                throw new IOException($"Cannot open an archive folder (errno {Marshal.GetLastPInvokeError()}).");
-            }
-
-            try
-            {
-                if (FSync(descriptor) != 0 && Marshal.GetLastPInvokeError() is not NotSupported and var error)
-                {
-                    throw new IOException($"Cannot flush an archive folder (errno {error}).");
-                }
-            }
-            finally
-            {
-                _ = Close(descriptor);
-            }
+            FinalName.FlushFolder(current);
         }
     }
-
-    [LibraryImport("libc", EntryPoint = "open", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
-    private static partial int Open(string path, int flags);
-
-    [LibraryImport("libc", EntryPoint = "fsync", SetLastError = true)]
-    private static partial int FSync(int descriptor);
-
-    [LibraryImport("libc", EntryPoint = "close", SetLastError = true)]
-    private static partial int Close(int descriptor);
 }

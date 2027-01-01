@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
@@ -104,10 +105,25 @@ public sealed class PingIntegrationTests
     private static HttpCheck Http() => new(SecureHttp.Instance, new TestSecretAccessor(new Dictionary<string, string> { [HttpCheck.SecretField] = KestrelTarget.Secret }),
         TlsCertificateProbe.Instance, TimeProvider.System);
 
+    /// <summary>The clock of the machine; it notes how long each pause is to be.</summary>
+    private sealed class RecordingTime : TimeProvider
+    {
+        private readonly ConcurrentQueue<TimeSpan> _pauses = new();
+
+        public IReadOnlyCollection<TimeSpan> Pauses => _pauses;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            _pauses.Enqueue(dueTime);
+            return base.CreateTimer(callback, state, dueTime, period);
+        }
+    }
+
     [Fact]
     public async Task PING_I_001_Icmp_against_localhost_and_an_unroutable_address()
     {
-        var icmp = new IcmpCheck(SystemEchoSender.Instance, DnsResolver.Instance, TimeProvider.System, IcmpCheck.DefaultSpacing);
+        var time = new RecordingTime();
+        var icmp = new IcmpCheck(SystemEchoSender.Instance, DnsResolver.Instance, time, IcmpCheck.DefaultSpacing);
         if (!await icmp.PermittedAsync(CancellationToken.None))
         {
             Assert.Skip("ICMP is not permitted on this host (no unprivileged ICMP socket and no ping utility)");
@@ -116,7 +132,10 @@ public sealed class PingIntegrationTests
         var up = await icmp.RunAsync(Target(CheckKind.Icmp, "127.0.0.1", samples: 3), CancellationToken.None);
         (up.Success, up.LossPercent).ShouldBe((true, 0d));
         up.TimeMs!.Value.ShouldBeLessThan(100);
-        up.ElapsedMs.ShouldBeGreaterThanOrEqualTo(400, "3 echos spaced 200 ms apart");
+
+        // The pauses as asked for, not as measured: a timer counts whole milliseconds and may end a part of one early. What is measured is the whole round.
+        time.Pauses.ShouldBe([TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(200)], "3 echos spaced 200 ms apart");
+        up.ElapsedMs.ShouldBeGreaterThan(300);
 
         var localhost = await icmp.RunAsync(Target(CheckKind.Icmp, "localhost", samples: 1), CancellationToken.None);
         localhost.Success.ShouldBeTrue();

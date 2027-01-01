@@ -902,7 +902,7 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-U-056 | Shelve expiry closes/resolves when condition normal |
 | ALM-U-057 | Unshelve manual |
 | ALM-U-058 | Records emitted for every transition with actor |
-| ALM-U-059 | Operator actions executed on the alarm's partition |
+| ALM-U-059 | Operator actions executed on the alarm's partition: one test with ALM-U-058 |
 | ALM-U-060 | Active alarms query filters (priority, states, location, mine, unassigned) |
 | ALM-U-061 | Counters by band |
 | ALM-U-062 | Recently closed in 24 h cache |

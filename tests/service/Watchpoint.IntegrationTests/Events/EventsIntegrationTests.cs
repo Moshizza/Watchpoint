@@ -308,11 +308,11 @@ public sealed class EventsIntegrationTests(PostgresContainerFixture postgres, Na
     public async Task EVT_I_002_Health_events_are_derived_end_to_end_when_a_device_goes_offline()
     {
         var rig = await StartAsync(nameof(EVT_I_002_Health_events_are_derived_end_to_end_when_a_device_goes_offline));
-        var deriver = new HealthEventDeriver(rig.Pipeline.Registry, new NeverUnavailable());
+        var deriver = new HealthEventDeriver(rig.Pipeline.Registry, new NeverUnavailable(), new NoStates());
         var offline = Device(rig, RecordKinds.Health, new HealthRecordBody(Connectivity.Offline, [], "timeout"));
         List<LogEnvelope> derived = [];
 
-        deriver.Process([new LogRecord(1, offline)], derived.Add);
+        deriver.Process(offline.P, [new LogRecord(1, offline)], derived.Add);
         await rig.Pipeline.Writer.AppendAsync([offline, .. derived], Ct);
 
         var items = await WaitForAsync(rig, Window(Now()), list => list.Any(e => e.Kind == "health.wentOffline"));
@@ -325,6 +325,11 @@ public sealed class EventsIntegrationTests(PostgresContainerFixture postgres, Na
     private sealed class NeverUnavailable : IServerAvailability
     {
         public bool IsServerUnavailable(DeviceId device) => false;
+    }
+
+    private sealed class NoStates : Watchpoint.State.Contracts.IPartitionStates
+    {
+        public IEnumerable<Watchpoint.State.Contracts.DeviceState> OfPartition(int partition) => [];
     }
 
     [Fact]

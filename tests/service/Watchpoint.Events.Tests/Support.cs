@@ -101,6 +101,17 @@ internal sealed class FakeServers : IServerAvailability
     public bool IsServerUnavailable(DeviceId device) => Unavailable.Contains(device);
 }
 
+internal sealed class FakeStates : Watchpoint.State.Contracts.IPartitionStates
+{
+    private readonly List<Watchpoint.State.Contracts.DeviceState> _states = [];
+
+    public void Add(Guid entity, Connectivity connectivity, string[] faults, DateTimeOffset since) => _states.Add(new(
+        entity, Watchpoint.State.Contracts.EntityKind.Device, T.DoorType, new Dictionary<PropertyPath, Watchpoint.State.Contracts.PropertyState>(),
+        new(connectivity, faults, null, since, since), null!, false, new Dictionary<EventPath, Watchpoint.State.Contracts.LastEvent>(), 1, since));
+
+    public IEnumerable<Watchpoint.State.Contracts.DeviceState> OfPartition(int partition) => _states.Where(s => Partitioning.Of(s.EntityId) == partition);
+}
+
 internal sealed class FakeSources : IEventSourceResolver
 {
     public Dictionary<DeviceId, ResolvedSource> Devices { get; } = [];

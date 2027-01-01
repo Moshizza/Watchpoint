@@ -219,7 +219,7 @@ describe('packages', () => {
     const dialog = await screen.findByRole('dialog');
     expect(dialog.textContent).toContain('removed from every node');
     const confirm = within(dialog).getByRole('button', { name: 'Remove' });
-    expect(confirm.className).toContain('bg-wp-state-alarm');
+    expect(within(screen.getByTestId('confirm-dialog')).getByTestId('destructive-sign')).toBeTruthy();
     await user.click(confirm);
     expect(await screen.findByText(/used by 2 connections and cannot be removed/)).toBeTruthy();
     expect(sent(h, 'DELETE', `/api/v1/packages/${acme}/versions/1.10.0`)).toHaveLength(1);
@@ -1201,7 +1201,7 @@ describe('connection details', () => {
         connections: withInventory(inventory),
       });
       const alert = await within(await screen.findByTestId('connection-inventory')).findByRole('alert');
-      expect(alert.textContent).toContain('Another node is writing a large change to the registry');
+      expect(alert.textContent).toContain('Something else is being saved in the registry');
       expect(alert.textContent).toContain('What is in stays');
       expect(within(screen.getByTestId('connection-inventory')).queryAllByRole('progressbar')).toHaveLength(
         inventory.run === null ? 0 : 1,

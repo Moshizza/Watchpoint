@@ -488,6 +488,7 @@ Metrics: `watchpoint.config.publishes` by `outcome` (`published`, `invalid`, `co
 approval: an approval counts for the publish it was given for. The caller gets the reason and the draft keeps it as a warning, in place of the reason of an earlier try:
 
 - a module refused → the module's own error (for example `registry.write.busy`);
+- another write was in the way and the database ended this one → `409 storage.write.busy` (STO §7.5);
 - the database went away → `503 config.publish.database_lost`;
 - the caller left → `config.publish.interrupted`; anything else → `config.publish.failed` (arg `reason`).
 

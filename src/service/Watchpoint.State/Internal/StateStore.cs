@@ -18,7 +18,7 @@ namespace Watchpoint.State.Internal;
 /// <see cref="SetServerUnavailable"/>) must be called only on the worker thread of the partition it names — the
 /// single writer per partition (spec STA §6.1) — so none of them takes a lock.
 /// </summary>
-internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
+internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource, IPartitionStates
 {
     private static readonly IReadOnlyDictionary<PropertyPath, PropertyState> _emptyProperties = new Dictionary<PropertyPath, PropertyState>();
     private static readonly IReadOnlyDictionary<EventPath, LastEvent> _emptyLastEvents = new Dictionary<EventPath, LastEvent>();
@@ -825,6 +825,9 @@ internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
             SetServerUnavailable(partition, state.EntityId, IsServerChainUnavailable(device.ServerId), now);
         }
     }
+
+    /// <inheritdoc />
+    public IEnumerable<DeviceState> OfPartition(int partition) => _partitions[partition].Snapshot();
 
     /// <inheritdoc />
     public void ProvideLastValues(int partition, ILastValueSink sink)

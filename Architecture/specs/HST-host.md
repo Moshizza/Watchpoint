@@ -94,7 +94,7 @@ database (STO §8) and says so (log 1107); it does not refuse, because the defau
 | `Node:Roles` | list | `["front","integration","pipeline","history","media"]` | subset of CLU roles |
 | `Node:Environment` | enum | `Production` | `Production`, `Development` (refused when running as a service or with the production `Paths:Data`, §12) |
 | `Site:Id` | uuid | generated at first start and written back to `watchpoint.json` (T1.18s) | v7 uuid; names the installation as a whole: shared by every node of a site (copied by `wpctl cluster join`, M9), forms the access token issuer (IDN §6.2) |
-| `Paths:Data` | path | Windows `C:\ProgramData\Watchpoint`, Linux `/var/lib/watchpoint`, container `/var/lib/watchpoint` | writable at start |
+| `Paths:Data` | path | Windows `C:\ProgramData\Watchpoint`, Linux `/var/lib/watchpoint`, container `/var/lib/watchpoint` | writable at start. In all `Paths:*` a relative path counts from the folder the node was started in |
 | `Paths:Logs` | path | `<Data>/logs` (Linux: `/var/log/watchpoint`) | writable |
 | `Paths:Packages` | path | `<Data>/integrations` | |
 | `Paths:Files` | path | `<Data>/files` | File store blobs (FIL §5) |
