@@ -181,6 +181,25 @@ describe('device state store', () => {
     expect(state?.isStale).toBe(false);
   });
 
+  it('UIC-U-122 the time of the last change is the one the node sends with a change', async () => {
+    const { subscriptions, wrapper, runFrame } = setup();
+    const view = renderHook(() => useDeviceStates(['d1']), { wrapper });
+    await vi.advanceTimersByTimeAsync(100);
+    const handlers = subscriptions[0]?.handlers;
+    const delta = (...raw: unknown[]) => {
+      handlers?.onDelta(handlers.decodeDeltaItem?.(raw as never), raw[1] as number);
+      runFrame();
+      return view.result.current.get('d1')?.updatedAt;
+    };
+    handlers?.onSnapshot([handlers.decodeSnapshotItem?.(deviceItem('d1') as never)], 1, true);
+    runFrame();
+
+    const at = new Date('2026-11-03T09:05:00Z');
+    expect(delta(...deltaItem('d1', 2), [at, 0])).toBe('2026-11-03T09:05:00.000Z');
+    // A node of the version before sends none.
+    expect(delta(...deltaItem('d1', 3))).toBe('2026-11-03T09:05:00.000Z');
+  });
+
   it('UIC-U-023 useAggregates subscribes and updates counts', async () => {
     const { subscriptions, wrapper, runFrame } = setup();
     const scopes = [{ kind: 'location', id: 'AAAA-1' }];

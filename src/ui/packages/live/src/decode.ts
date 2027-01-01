@@ -106,6 +106,8 @@ export interface DeviceDelta {
   readonly health: HealthState | null;
   readonly overall: DeviceState['overall'] | null;
   readonly serverUnavailable: boolean | null;
+  /** When the state last changed; null from a node of an older version. */
+  readonly updatedAt: string | null;
 }
 
 export function decodeDeviceDelta(raw: Raw): DeviceDelta {
@@ -116,6 +118,7 @@ export function decodeDeviceDelta(raw: Raw): DeviceDelta {
     health: raw[3] === null || raw[3] === undefined ? null : health(raw[3]),
     overall: maybeText(raw[4]) as DeviceDelta['overall'],
     serverUnavailable: typeof raw[5] === 'boolean' ? raw[5] : null,
+    updatedAt: isoOf(raw[6]),
   };
 }
 

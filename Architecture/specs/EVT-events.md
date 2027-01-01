@@ -106,7 +106,9 @@ of the server; then both ends are told. A connector reports the devices of a ser
 
 What was before is remembered per partition (PIP §7.3) and taken from the state (`IPartitionStates`, STA §5) when a partition is
 recovered: at a start, and when a node gains it. The last events of a device (`LastEvents`) say what was told. So a restart or a change of the node is no transition of its own:
-nothing goes offline a second time, and what comes online afterwards says since when it was offline. An event whose node stopped between the `health` record and
+nothing goes offline a second time, and what comes online afterwards says since when it was offline. Whether the server of a device is away is taken from the
+state too (`ServerUnavailable`), before the first record and the first tick: a server that returns right after the restart brings its devices back without an event (#996).
+Not kept is that a device went with a server that is already back: when the node stops between the return of a server and that of its `unknown` devices, each still gets `health.cameOnline`. An event whose node stopped between the `health` record and
 the event is told by the next owner: `cameOnline` at once, `wentOffline` after the minute, both with the time of the health. Not repeated are `faultRaised` and `faultCleared`, lost in
 that way or hidden by a server when the partition moved: the state keeps the last event of each kind, not one for each fault.
 

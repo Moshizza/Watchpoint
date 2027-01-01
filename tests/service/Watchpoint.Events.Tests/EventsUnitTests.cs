@@ -380,6 +380,35 @@ public sealed class HealthDerivationTests
         T.Derived(_registry, emitted[0]).Body.Payload["downtime"].AsDuration().ShouldBe(TimeSpan.FromMinutes(10));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EVT_U_066_A_server_that_returns_right_after_a_recovery_brings_its_devices_back_without_a_word(bool tick)
+    {
+        // All are unknown in the state that was read back; the server of the last one was there.
+        var (hidden, told, itself) = (T.Door, DeviceId.New(), DeviceId.New());
+        _states.Add(hidden.Value, Connectivity.Unknown, [], T.Now, ("health.cameOnline", T.Now.AddMinutes(-9)));
+        _states.Add(told.Value, Connectivity.Unknown, [], T.Now, ("health.cameOnline", T.Now.AddMinutes(-9)), ("health.wentOffline", T.Now.AddMinutes(-5)));
+        _states.Add(itself.Value, Connectivity.Unknown, [], T.Now, ("health.cameOnline", T.Now.AddMinutes(-9)));
+        _states.ServerAway.UnionWith([hidden.Value, told.Value]);
+        _servers.Unavailable.UnionWith([hidden, told]);
+        var deriver = Deriver();
+        foreach (var partition in new[] { hidden, told, itself }.Select(Partitioning.Of).Distinct())
+        {
+            deriver.OnRecoveryCompleted(partition, 10);
+            if (tick)
+            {
+                deriver.Tick(partition, T.Now.AddMinutes(1), _ => throw new InvalidOperationException("Nothing to tell."));
+            }
+        }
+
+        _servers.Unavailable.Clear();
+        var emitted = Run(deriver, [.. new[] { hidden, told, itself }.Select(d => T.Health(_registry, d, null, Connectivity.Online, minute: 2))]);
+
+        emitted.Select(e => (e.Dev, T.Derived(_registry, e).Path)).ShouldBe([(told, "health.cameOnline"), (itself, "health.cameOnline")]);
+        T.Derived(_registry, emitted[0]).Body.Payload["downtime"].AsDuration().ShouldBe(TimeSpan.FromMinutes(7));
+    }
+
     private static List<LogEnvelope> Tick(HealthEventDeriver deriver, int minute)
     {
         List<LogEnvelope> emitted = [];
