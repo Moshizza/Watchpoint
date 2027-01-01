@@ -149,7 +149,11 @@ function TypeStep(props: { choice: Choice | undefined; onChoose(choice: Choice):
                     version: record.version,
                   })}
                 </span>
-                {record.signedByDevelopmentKey ? <SignatureMark record={record} /> : null}
+                {record.signedByDevelopmentKey ? (
+                  <span>
+                    <SignatureMark record={record} />
+                  </span>
+                ) : null}
               </BareButton>
             </li>
           );

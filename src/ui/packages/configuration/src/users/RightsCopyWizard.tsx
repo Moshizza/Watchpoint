@@ -17,12 +17,12 @@ import {
   TextArea,
   TextInput,
 } from '@watchpoint/ui';
-import { Check, Minus, Pencil, Plus } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { draftRoute } from '../drafts/DraftBar.tsx';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
 import { useLocationPaths, useNameText, useServerRecords, useTagRecords } from '../registry/queries.ts';
+import { ChangeSign, type ChangeKind } from '../shared/ChangeSign.tsx';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
 import { Caution } from '../shared/Refusal.tsx';
 import { CompareUsers } from './CompareUsers.tsx';
@@ -79,24 +79,21 @@ function useNow(active: boolean): number {
   return now;
 }
 
-const diffSigns: Record<string, { className: string; Icon: typeof Plus }> = {
-  Added: { className: 'text-wp-state-normal-fg', Icon: Plus },
-  Removed: { className: 'text-wp-state-alarm-fg', Icon: Minus },
-  Changed: { className: 'text-wp-state-warning-fg', Icon: Pencil },
-};
+const changeKinds: Record<string, ChangeKind> = { Added: 'added', Removed: 'removed', Changed: 'changed' };
 
-/** One grant change: colour, sign and word (UIF-U-108: never colour alone). */
+/** One grant change: sign and word, without a colour of a state (UIF-U-108). */
 function DiffLine(props: { diff: GrantDiff }) {
   const t = useT('app');
   const text = usePermissionText();
   const scopeText = useScopeText();
-  const { className, Icon } = diffSigns[props.diff.kind] ?? { className: '', Icon: Check };
+  const kind = changeKinds[props.diff.kind] ?? 'changed';
   const grant = props.diff.after ?? props.diff.before;
   return (
-    <li className={`flex items-center gap-2 ${className}`} data-diff={props.diff.kind}>
-      <Icon aria-hidden="true" className="size-4 shrink-0" />
-      <span className="font-semibold">{t(`config.users.copy.diff.${props.diff.kind}`)}</span>
-      <span>{grant === null ? '' : text.label(grant.permission)}</span>
+    <li className="flex items-center gap-2" data-diff={props.diff.kind}>
+      <ChangeSign kind={kind} word={t(`config.users.copy.diff.${props.diff.kind}`)} />
+      <span className={kind === 'removed' ? 'line-through' : undefined}>
+        {grant === null ? '' : text.label(grant.permission)}
+      </span>
       <span className="text-wp-text-muted">{grant === null ? '' : scopeText(grant.scope)}</span>
     </li>
   );

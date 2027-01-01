@@ -227,12 +227,12 @@ describe('drafts', () => {
     const groups = await within(view).findAllByTestId('diff-group');
     expect(groups.map((group) => group.getAttribute('aria-label'))).toEqual(['Locations', 'Tag']);
     const first = within(groups[0] as HTMLElement);
-    expect(first.getByRole('img', { name: 'Update' })).toBeTruthy();
+    expect(first.getByText('Update')).toBeTruthy();
     const diff = first.getByTestId('field-diff');
     expect(within(diff).getByText('Name')).toBeTruthy();
     expect(within(diff).getByText('"Lobby"')).toBeTruthy();
     expect(within(diff).getByText('"Main lobby"')).toBeTruthy();
-    expect(within(groups[1] as HTMLElement).getByRole('img', { name: 'Create' })).toBeTruthy();
+    expect(within(groups[1] as HTMLElement).getByText('Create')).toBeTruthy();
 
     await user.click(first.getByRole('button', { name: 'Revert' }));
     await waitFor(() => expect(reverted).toEqual([{ ifMatch: '"4"' }]));

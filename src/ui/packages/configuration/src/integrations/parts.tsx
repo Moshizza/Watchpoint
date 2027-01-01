@@ -164,9 +164,9 @@ export function IntegrationTabs(props: { current: 'connections' | 'packages' | '
 /** One line of a description list. */
 export function Fact(props: { label: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col">
+    <div className="flex min-w-0 flex-col">
       <dt className="text-xs text-wp-text-muted">{props.label}</dt>
-      <dd className="text-sm">{props.children}</dd>
+      <dd className="text-sm wrap-anywhere">{props.children}</dd>
     </div>
   );
 }

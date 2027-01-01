@@ -490,7 +490,7 @@ export function SettingsForm(props: {
     return <p className="text-sm text-wp-text-muted">{t('config.integrations.settings.none')}</p>;
   }
   return (
-    <div className="flex flex-col gap-3" data-testid="settings-form">
+    <div className="flex max-w-3xl flex-col gap-3" data-testid="settings-form">
       {groups.map((group) => {
         const own = shown.filter((field) => field.group === group);
         if (own.length === 0) {
@@ -692,7 +692,7 @@ export function SecretsForm(props: {
     />
   );
   return (
-    <div data-testid="secrets-form">
+    <div className="max-w-3xl" data-testid="secrets-form">
       <Card title={t('config.integrations.settings.secrets')}>
         {fields.map((field) => {
           const label = texts.secretLabel(connector.packageId, connector.serverType, field.id);

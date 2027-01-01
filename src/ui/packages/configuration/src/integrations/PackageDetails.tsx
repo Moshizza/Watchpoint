@@ -229,35 +229,37 @@ export function PackageDetailsPage() {
             <Caution>{t('config.integrations.packages.developmentWarning')}</Caution>
           </div>
         ) : null}
-        <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          <Fact label={t('config.integrations.packages.version')}>{record.version}</Fact>
-          <Fact label={t('config.integrations.packages.state')}>
-            <PackageStateMark state={shownState(record, all)} />
-          </Fact>
-          <Fact label={t('config.integrations.packages.signature')}>
-            <SignatureMark record={record} />
-          </Fact>
-          <Fact label={t('config.integrations.packages.vendor')}>
-            {record.vendor === '' ? t('config.integrations.unknown') : record.vendor}
-          </Fact>
-          <Fact label={t('config.integrations.packages.id')}>
-            <code dir="ltr">{record.id}</code>
-          </Fact>
-          <Fact label={t('config.integrations.packages.source')}>
-            {t(`config.integrations.packages.sources.${record.source}`)}
-          </Fact>
-          <Fact label={t('config.integrations.packages.licence')}>
-            {record.licence.class === '' ? t('config.integrations.unknown') : record.licence.class}
-          </Fact>
-          <Fact label={t('config.integrations.packages.platforms')}>
-            <span dir="ltr">{record.platforms.join(', ')}</span>
-          </Fact>
-          <Fact label={t('config.integrations.packages.isolation')}>
-            {t(
-              `config.integrations.packages.isolations.${record.isolation === 'inProcessAllowed' ? 'inProcessAllowed' : 'isolatedRequired'}`,
-            )}
-          </Fact>
-        </dl>
+        <Card>
+          <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <Fact label={t('config.integrations.packages.version')}>{record.version}</Fact>
+            <Fact label={t('config.integrations.packages.state')}>
+              <PackageStateMark state={shownState(record, all)} />
+            </Fact>
+            <Fact label={t('config.integrations.packages.signature')}>
+              <SignatureMark record={record} />
+            </Fact>
+            <Fact label={t('config.integrations.packages.vendor')}>
+              {record.vendor === '' ? t('config.integrations.unknown') : record.vendor}
+            </Fact>
+            <Fact label={t('config.integrations.packages.id')}>
+              <code dir="ltr">{record.id}</code>
+            </Fact>
+            <Fact label={t('config.integrations.packages.source')}>
+              {t(`config.integrations.packages.sources.${record.source}`)}
+            </Fact>
+            <Fact label={t('config.integrations.packages.licence')}>
+              {record.licence.class === '' ? t('config.integrations.unknown') : record.licence.class}
+            </Fact>
+            <Fact label={t('config.integrations.packages.platforms')}>
+              <span dir="ltr">{record.platforms.join(', ')}</span>
+            </Fact>
+            <Fact label={t('config.integrations.packages.isolation')}>
+              {t(
+                `config.integrations.packages.isolations.${record.isolation === 'inProcessAllowed' ? 'inProcessAllowed' : 'isolatedRequired'}`,
+              )}
+            </Fact>
+          </dl>
+        </Card>
         <Card title={t('config.integrations.packages.connectors')}>
           <ul className="flex flex-col gap-1 text-sm">
             {record.connectors.map((connector) => (
