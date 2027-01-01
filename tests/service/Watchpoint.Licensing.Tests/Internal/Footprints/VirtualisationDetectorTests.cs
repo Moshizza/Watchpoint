@@ -76,4 +76,12 @@ public class VirtualisationDetectorTests
         VirtualisationDetector.Detect(new SmbiosInfo(manufacturer, product), null, hasContainerFile: true).ShouldBe(VirtualisationKind.Container);
         VirtualisationDetector.Detect(new SmbiosInfo(manufacturer, product), "0::/kubepods/besteffort/pod123", hasContainerFile: false).ShouldBe(VirtualisationKind.Container);
     }
+
+    [Theory]
+    [InlineData("Amazon EC2", "m7g.large")]
+    [InlineData("Google", "Google Compute Engine")]
+    [InlineData("OpenStack Foundation", "OpenStack Nova")]
+    [InlineData("Parallels Software International Inc.", "Parallels Virtual Platform")]
+    public void LIC_U_234_Other_virtual_machines_are_known_by_name(string manufacturer, string product) =>
+        VirtualisationDetector.Detect(new SmbiosInfo(manufacturer, product), null, false).ShouldBe(VirtualisationKind.Other);
 }

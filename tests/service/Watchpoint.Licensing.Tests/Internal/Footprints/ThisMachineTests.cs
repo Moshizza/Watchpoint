@@ -1,4 +1,7 @@
+using System.Runtime.Versioning;
+using System.Security.Cryptography;
 using Shouldly;
+using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Format;
 using Watchpoint.Licensing.Internal.Footprints;
 using Xunit;
@@ -34,6 +37,49 @@ public sealed class ThisMachineTests
         else
         {
             found.ShouldContain(FootprintComponentKind.Cpu);
+        }
+    }
+
+    [Fact]
+    public void LIC_I_013_The_chip_of_this_machine_answers_the_same_twice_or_refuses()
+    {
+        // No server of the tests has a chip for certain; what a real one does is in Architecture/tests/real-machines.md.
+        if (!OperatingSystem.IsWindows())
+        {
+            new LinuxChip("/dev/tpmrm0-none").Read().State.ShouldBe(ChipState.Missing);
+            return;
+        }
+
+        new WindowsChip().Read().State.ShouldBe(ChipState.NotSupported);
+        var name = "Watchpoint test " + Guid.NewGuid().ToString("N");
+        var chip = new WindowsChip(inUse: true, name);
+        try
+        {
+            var first = chip.Read();
+            chip.Read().ShouldBe(first);
+            TestContext.Current.SendDiagnosticMessage("This machine has a chip that Windows can use.");
+        }
+        catch (CryptographicException ex)
+        {
+            TestContext.Current.SendDiagnosticMessage("No chip that Windows can use: {0}", ex.Message);
+        }
+        finally
+        {
+            Forget(name);
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static void Forget(string name)
+    {
+        try
+        {
+            using var key = CngKey.Open(name, new CngProvider("Microsoft Platform Crypto Provider"), CngKeyOpenOptions.MachineKey);
+            key.Delete();
+        }
+        catch (CryptographicException)
+        {
+            // None was made.
         }
     }
 
