@@ -1,0 +1,123 @@
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Shouldly;
+using Watchpoint.Configuration.Contracts;
+using Watchpoint.Host.Modules;
+using Watchpoint.Identity.Contracts;
+using Watchpoint.IntegrationTests.Integrations;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Scripting.Contracts;
+using Watchpoint.Testing.Async;
+using Watchpoint.Testing.Containers;
+using Xunit;
+
+namespace Watchpoint.IntegrationTests.Configuration;
+
+/// <summary>Scripts as documents end to end (spec SCR §6, §7): published, run in the real script host of the node, answered by the real gateway.</summary>
+[Trait("layer", "I")]
+[Trait("spec", "SCR")]
+public sealed class ScriptObjectTests(PostgresContainerFixture postgres) : ModuleConfigTestBase(postgres)
+{
+    private const string Code = """
+        import { devices, time } from "watchpoint";
+        import { version } from "./lib/version.js";
+        let calls = 0;
+        export async function read(name) { const door = await devices.get(name); return { id: door.id, type: door.type, version, calls: ++calls }; }
+        export async function night() { return await time.inSchedule("nights"); }
+        """;
+
+    [Fact]
+    public async Task SCR_I_007_A_published_script_runs_in_the_node_and_reaches_it_only_with_the_rights_of_its_identity()
+    {
+        // The node restarts in this process with the same signing key: the library must not sign with the one of the node before.
+        Microsoft.IdentityModel.Tokens.CryptoProviderFactory.Default.CacheSignatureProviders = false;
+        await using var node = await StartAsync("scr007", new() { ["Identity:Mfa:RequireFor"] = "none" }, services => services.AddSingleton<IScriptingLicence, Licensed>(),
+            new SchedulingModule(), new StateModule(), new HistoryModule(), new EventsModule(), new IdentityModule(), new CommandsModule(), new RightsModule(), new AlarmsModule(), new ScriptingModule());
+        var admin = await UserAsync(node, "admin1", administrator: true);
+        var door = await DoorAsync(node);
+        var robot = Guid.CreateVersion7();
+        var script = Guid.CreateVersion7();
+        var scripts = node.Services.GetRequiredService<IScriptHost>();
+        string Script(int version, bool enabled = true) => JsonSerializer.Serialize(new
+        {
+            key = "doors",
+            name = new { @default = "Doors" },
+            enabled,
+            identity = robot,
+            entry = "main.js",
+            files = new Dictionary<string, string> { ["main.js"] = Code, ["lib/version.js"] = $"export const version = {version};" },
+        });
+        async Task<ScriptInvocationResult> CallAsync(string handler, string arguments) => await scripts.InvokeAsync(new ScriptInvocation(script, "export:" + handler, arguments, DateTimeOffset.UtcNow), Ct);
+        Task RunsAsync(long version) =>
+            Eventually.UntilAsync(() => Task.FromResult(scripts.GetState(script) is { Deployed: true } state && state.Version == version), TimeSpan.FromSeconds(60), $"version {version} runs", ct: Ct);
+
+        await PublishAsync(node, admin,
+            ("identity.user", robot, EntryOperation.Create, """{"login":"door-robot","displayName":"Door robot","kind":"script","authSource":"none"}"""),
+            ("scheduling.calendar", Guid.CreateVersion7(), EntryOperation.Create, """{"key":"nights","name":{"default":"Nights"}}"""));
+
+        // It can do what its identity may do, so who publishes it has to prove who they are.
+        var draft = await DraftAsync(node, admin, ("scripts.script", script, EntryOperation.Create, Script(1)));
+        draft.Problems.ShouldBeEmpty();
+        (await TryPublishAsync(node, draft)).Error.Code.Value.ShouldBe("identity.stepup.required");
+        await PublishWithProofAsync(node, admin, ("scripts.script", script, EntryOperation.Create, Script(1)));
+        await RunsAsync(1);
+
+        // Without a right the door does not exist for it; with one it does, and no longer when the right is taken away.
+        var refused = await CallAsync("read", "\"Door 1\"");
+        refused.Error.ShouldNotBeNull().ToString().ShouldContain("Door 1", customMessage: node.Problems());
+        (await CallAsync("night", "null")).Result.ShouldBe("false", node.Problems());
+        await PublishAsync(node, admin, ("rights.grants", robot, EntryOperation.Create, """{"grants":[{"permission":"operate.devices.view","scope":{"everything":true}}]}"""));
+        (await CallAsync("read", "\"Door 1\"")).Result.ShouldBe($$"""{"id":"{{door.Value:D}}","type":"ac.door","version":1,"calls":1}""", node.Problems());
+
+        await PublishAsync(node, admin, ("rights.grants", robot, EntryOperation.Delete, null));
+        (await CallAsync("read", "\"Door 1\"")).Error.ShouldNotBeNull();
+        await PublishAsync(node, admin, ("rights.grants", robot, EntryOperation.Create, """{"grants":[{"permission":"operate.devices.view","scope":{"everything":true}}]}"""));
+
+        // A new version takes over; what was published runs again after the node starts.
+        await PublishWithProofAsync(node, admin, ("scripts.script", script, EntryOperation.Update, Script(2)));
+        await RunsAsync(2);
+        (await CallAsync("read", "\"Door 1\"")).Result!.ShouldContain("\"version\":2,\"calls\":1");
+        await node.RestartAsync(Ct);
+        scripts = node.Services.GetRequiredService<IScriptHost>();
+        await RunsAsync(2);
+        (await CallAsync("read", "\"Door 1\"")).Result!.ShouldContain("\"version\":2,\"calls\":1");
+
+        // Undoing the last publish is a new version too, and needs the proof as well.
+        var last = await node.ScalarAsync<long>("SELECT max(version) FROM wp_config.versions", Ct);
+        var id = (await node.Services.GetRequiredService<IVersionService>().CreateRollbackDraftAsync(last, admin, restore: false, Ct)).Value;
+        await PublishWithProofAsync(node, (await node.Services.GetRequiredService<IDraftService>().GetAsync(id, admin, Ct)).Value);
+        await RunsAsync(3);
+        (await CallAsync("read", "\"Door 1\"")).Result!.ShouldContain("\"version\":1,\"calls\":1");
+
+        // Two scripts may exchange their keys in one publish.
+        var other = Guid.CreateVersion7();
+        await PublishWithProofAsync(node, admin, ("scripts.script", other, EntryOperation.Create, Script(1).Replace("\"doors\"", "\"other\"", StringComparison.Ordinal)));
+        await PublishWithProofAsync(node, admin, ("scripts.script", script, EntryOperation.Update, Script(1).Replace("\"doors\"", "\"other\"", StringComparison.Ordinal)),
+            ("scripts.script", other, EntryOperation.Update, Script(1)));
+        await PublishAsync(node, admin, ("scripts.script", other, EntryOperation.Delete, null));
+        await RunsAsync(4);
+        await Eventually.UntilAsync(() => Task.FromResult(scripts.GetState(other) is null), TimeSpan.FromSeconds(30), "the deleted one ended", ct: Ct);
+
+        // Its identity stays as long as it is there; switching it off needs no proof and ends it.
+        (await DraftAsync(node, admin, ("identity.user", robot, EntryOperation.Delete, null))).Problems.ShouldContain(p => p.Code == ConfigurationErrors.ReferenceInUse);
+        await PublishAsync(node, admin, ("scripts.script", script, EntryOperation.Update, Script(3, enabled: false)));
+        await Eventually.UntilAsync(() => Task.FromResult(scripts.GetState(script) is null), TimeSpan.FromSeconds(30), "it ended", ct: Ct);
+        (await CallAsync("read", "\"Door 1\"")).Outcome.ShouldBe(ScriptInvocationOutcome.Refused);
+    }
+
+    private static async Task PublishWithProofAsync(ConnectionNode node, UserId owner, params (string Type, Guid Id, EntryOperation Operation, string? Json)[] entries) =>
+        await PublishWithProofAsync(node, await DraftAsync(node, owner, entries));
+
+    private static async Task PublishWithProofAsync(ConnectionNode node, Draft draft)
+    {
+        var session = ((SignInOutcome.Signed)(await SignInAsync(node, "admin1", ClientKind.Desktop)).Value).Tokens.Session;
+        var proof = (await node.Services.GetRequiredService<IAuthenticationService>().StepUpAsync(session, new StepUpRequest(UserPassword), Ct)).Value;
+        var result = await node.Services.GetRequiredService<IDraftPublisher>().PublishDraftAsync(draft.Id, draft.Owner, draft.Version, null, null, new PublishProof(proof.StepUpToken, session), Ct);
+        result.IsSuccess.ShouldBeTrue(result.IsSuccess ? null : result.Error.Code.Value + " " + string.Join("; ", draft.Problems.Select(p => p.Code + " " + p.Path)) + Environment.NewLine + node.Problems());
+    }
+
+    private sealed class Licensed : IScriptingLicence
+    {
+        public bool IsScriptingLicensed => true;
+    }
+}

@@ -27,6 +27,8 @@ public static class ModuleObjectTypes
 
     private static readonly ObjectTypePermissions _automations = new(PermissionCode.FromTrusted("config.automations.view"), PermissionCode.FromTrusted("config.automations.edit"));
 
+    private static readonly ObjectTypePermissions _scripts = new(PermissionCode.FromTrusted("config.scripts.view"), PermissionCode.FromTrusted("config.scripts.edit"));
+
     private static readonly TabularColumn _nameColumn = Column("/name/default", "Name", "Nom", "الاسم");
 
     private static LocalizedName Header(string en, string fr, string ar) =>
@@ -141,8 +143,16 @@ public static class ModuleObjectTypes
         { SupportsSoftLock = true, MatchKey = "/key" },
     ];
 
+    /// <summary>SCR: the scripts. The module says what the schema cannot: names of files, the entry and the identity (SCR §6).</summary>
+    public static IReadOnlyList<ObjectTypeDefinition> Scripting { get; } =
+    [
+        new("scripts.script", "Scripts", _scripts, S("""{"type":"object","required":["key","name","identity","entry","files"],"additionalProperties":false,"properties":{"key":{"type":"string","pattern":"^[a-z][a-z0-9-]{1,63}$"},"name":@NAME,"description":{"type":"string","maxLength":2000},"enabled":{"type":"boolean","default":true},"identity":@UUID,"entry":{"type":"string","minLength":1,"maxLength":200},"files":{"type":"object","additionalProperties":{"type":"string"}},"skipStaleAfter":{"type":"integer","minimum":1,"maximum":86400},"limits":{"type":"object","additionalProperties":false,"properties":{"heapMb":{"type":"integer","minimum":8,"maximum":512},"cpuMs":{"type":"integer","minimum":50,"maximum":10000},"cpuSharePercent":{"type":"integer","minimum":1,"maximum":100},"concurrent":{"type":"integer","minimum":1,"maximum":32},"timers":{"type":"integer","minimum":0,"maximum":1000}}}}}"""),
+            [new("/identity", "identity.user")])
+        { SupportsSoftLock = true, MatchKey = "/key" },
+    ];
+
     /// <summary>All the types, in the order publishing applies them (catalogue order: registry first).</summary>
-    public static IReadOnlyList<ObjectTypeDefinition> All { get; } = [.. Registry, .. Integrations, .. Scheduling, .. Identity, .. History, .. Automations];
+    public static IReadOnlyList<ObjectTypeDefinition> All { get; } = [.. Registry, .. Integrations, .. Scheduling, .. Identity, .. History, .. Automations, .. Scripting];
 
     /// <summary>Describes the object types of the existing modules over a document source.</summary>
     /// <param name="source">The live documents.</param>

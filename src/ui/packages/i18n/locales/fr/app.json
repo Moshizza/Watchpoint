@@ -541,6 +541,16 @@
         "licence": {
           "label": "Gérer la licence",
           "description": "Consulter la page de licence, demander une licence et en importer une."
+        },
+        "scripts": {
+          "view": {
+            "label": "Voir les scripts",
+            "description": "Voir les scripts et leur code dans la configuration."
+          },
+          "edit": {
+            "label": "Modifier les scripts",
+            "description": "Créer et modifier des scripts. Qui publie un script fait agir son utilisateur et doit avoir tous ses droits."
+          }
         }
       },
       "reports": {
@@ -871,6 +881,14 @@
     "licence": {
       "clockChanged": {
         "title": "L’horloge d’un serveur a été modifiée"
+      }
+    },
+    "scripts": {
+      "notDeployed": {
+        "title": "Un script publié ne s'exécute pas"
+      },
+      "suspended": {
+        "title": "Un script a été suspendu après des échecs répétés"
       }
     }
   },
