@@ -27,7 +27,7 @@ const area = 'rounded-lg ring-1 ring-wp-frame-border shadow';
  */
 const drawer =
   'max-lg:absolute max-lg:top-[calc(3.5rem+2*var(--wp-gap))] max-lg:bottom-(--wp-gap) max-lg:z-20 max-lg:max-w-[85vw] max-lg:rounded-lg ' +
-  'max-lg:bg-wp-surface max-lg:shadow-xl max-lg:ring-1 max-lg:ring-wp-control';
+  'max-lg:shadow-xl max-lg:ring-1 max-lg:ring-wp-control';
 
 export function AppShell(props: AppShellProps) {
   const { brand, header, banner, navigator, children, contextPanel, bottomPanel, className } = props;
@@ -87,6 +87,7 @@ export function AppShell(props: AppShellProps) {
                 className={cn(
                   'flex min-h-0 flex-col overflow-y-auto max-lg:start-(--wp-gap) max-lg:w-72 lg:flex-1',
                   drawer,
+                  'max-lg:bg-(--wp-side-over)',
                   open !== 'navigator' && 'max-lg:hidden',
                 )}
               >
@@ -129,6 +130,7 @@ export function AppShell(props: AppShellProps) {
                   'flex w-80 shrink-0 flex-col overflow-y-auto bg-wp-panel max-lg:end-(--wp-gap)',
                   area,
                   drawer,
+                  'max-lg:bg-(--wp-panel-over)',
                   open !== 'context' && 'max-lg:hidden',
                 )}
               >

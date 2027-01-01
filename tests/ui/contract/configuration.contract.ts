@@ -144,6 +144,13 @@ test('X-UIF-CFG-C-002 the look of the site is chosen and published, and the prog
   await expect(look).toHaveAttribute('data-theme', 'dark');
   expect(await ground()).not.toBe(before);
   expect(await side(page)).toBe('#101c2c');
+  // On a narrow window too, where the navigator lies over the page.
+  const size = page.viewportSize() ?? { width: 1280, height: 720 };
+  await page.setViewportSize({ width: 900, height: 720 });
+  await page.getByRole('button', { name: 'Open or close the navigator' }).click();
+  const drawer = page.getByTestId('app-shell-navigator');
+  expect(await drawer.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe('rgb(16, 28, 44)');
+  await page.setViewportSize(size);
 
   // Somebody who has not signed in yet.
   const other = await openSignInPage(browser, node.url);

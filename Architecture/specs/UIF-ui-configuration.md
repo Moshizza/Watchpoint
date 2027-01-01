@@ -459,6 +459,7 @@ zone, the channels to use and notes. A contact that a roster names is not delete
   label, scope summary, schedule, constraints chips, source (manual / copied from X / directory
   mapping) with link to the copy operation; add/edit through **GrantDialog**:
   permission tree picker (family → permission, with descriptions and "sensitive" warnings),
+  where the permission of a command has the name its device type gives the command, or its code when no type names it,
   scope builder (same component as alarms, kinds allowed by the permission's scope kind),
   schedule calendar picker, constraints allowed by the definition. Escalation errors from the
   server are shown next to the grant (`rights.escalation.denied` with reason).

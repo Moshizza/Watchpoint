@@ -274,7 +274,7 @@ without a reload.
 
 | Token group | Variables |
 |---|---|
-| Surfaces | `--wp-bg`, `--wp-surface`, `--wp-surface-raised`, `--wp-selected`; `--wp-ground` (behind everything, may be a gradient); `--wp-frame` and `--wp-menu` (may be see-through), `--wp-frame-border`; `--wp-side`, `--wp-bar`, `--wp-list`, `--wp-panel`, the areas of the screen, a frame unless the site has a colour for them; `--wp-blur` (menus and popups only, never over or beside live video) |
+| Surfaces | `--wp-bg`, `--wp-surface`, `--wp-surface-raised`, `--wp-selected`; `--wp-ground` (behind everything, may be a gradient); `--wp-frame` and `--wp-menu` (may be see-through), `--wp-frame-border`; `--wp-side`, `--wp-bar`, `--wp-list`, `--wp-panel`, the areas of the screen, a frame unless the site has a colour for them; `--wp-side-over`, `--wp-panel-over`, the same two on a narrow window, where they lie over the page: the surface in place of a frame; `--wp-blur` (menus and popups only, never over or beside live video) |
 | Lines | `--wp-border` (decoration), `--wp-control` (border of a control) |
 | Text | `--wp-text`, `--wp-text-muted`, `--wp-text-inverse` |
 | Accent | `--wp-accent`, `--wp-accent-fg`: links, focus rings and outlines; `--wp-primary`, `--wp-primary-fg`: the main button |

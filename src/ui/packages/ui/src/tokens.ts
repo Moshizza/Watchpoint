@@ -55,6 +55,8 @@ export function themeOf(theme: ThemeName, skin: SkinName = standardSkin, own?: O
     ...Object.entries(look.colours).map(([name, value]) => [`--wp-${name}`, value]),
     ['--wp-ground', look.ground],
     ...areaNames.slice(1).map((name) => [`--wp-${name}`, usable[name] ?? 'var(--wp-frame)']),
+    // On a narrow window these two lie over the page and must not be see-through.
+    ...['side', 'panel'].map((name) => [`--wp-${name}-over`, usable[name] ?? 'var(--wp-surface)']),
     ...(usable['ground'] === undefined
       ? []
       : [

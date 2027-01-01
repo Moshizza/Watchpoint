@@ -203,6 +203,14 @@ describe('UI tokens test', () => {
     expect(Object.keys(usableColours(skin, theme, { [theme]: own }))).toEqual(one.usable);
   });
 
+  it('UIC-U-128 a side that lies over the page is in the colour of the site, and never see-through without one', () => {
+    for (const skin of skinNames) {
+      const own = themeOf('dark', skin, { dark: { side: '#101010' } });
+      expect([own['--wp-side-over'], own['--wp-panel-over']]).toEqual(['#101010', 'var(--wp-surface)']);
+      expect(themeOf('high-contrast', skin, { dark: { side: '#101010' } })['--wp-side-over']).toBe('var(--wp-surface)');
+    }
+  });
+
   it('UIC-U-124 whatever colours a site has, everything reads: what could not be read is that of the skin', () => {
     // The same colours at every run.
     let seed = 7;
