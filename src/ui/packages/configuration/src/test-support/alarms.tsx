@@ -9,7 +9,7 @@ import {
   type TypeDefinition,
 } from '../alarms/alarmApi.ts';
 import { MonacoContext, type CelEditorInstance, type MonacoRuntime } from '../alarms/CelEditor.tsx';
-import type { CelMarker, CelModel, CelPosition } from '../alarms/celLanguage.ts';
+import type { CelMarker, CelModel, CelPosition, MonacoApi } from '../alarms/celLanguage.ts';
 import { devicesData, renderRegistry, type RegistryOptions } from './registry.tsx';
 
 const n = (text: string) => ({ default: text, translations: {} });
@@ -276,10 +276,7 @@ export interface FakeMonaco {
   editors: FakeEditor[];
   languages: string[];
   tokens: Map<string, unknown>;
-  completion: Map<
-    string,
-    { provideCompletionItems(model: CelModel, position: CelPosition): { suggestions: unknown[] } }
-  >;
+  completion: Map<string, Parameters<MonacoApi['languages']['registerCompletionItemProvider']>[1]>;
   hover: Map<string, { provideHover(model: CelModel, position: CelPosition): unknown }>;
   markers: Map<CelModel, CelMarker[]>;
   /** Those that were set, the last one counts. */
