@@ -127,7 +127,7 @@ public sealed class PdfTests
     }
 
     [Theory]
-    [InlineData("Target.createTarget")]
+    [InlineData("Page.enable")]
     [InlineData("Page.getFrameTree")]
     [InlineData("Page.setDocumentContent")]
     [InlineData("document.fonts.ready")]
@@ -190,6 +190,38 @@ public sealed class PdfTests
         var cells = string.Concat(Enumerable.Range(0, 6).Select(i => $"<td>Porte n° {i} بوابة</td>"));
         (await Hanging(path, slow, o => o.MemoryLimitMb = 4096, quiet: 3).RenderAsync("<table>" + string.Concat(Enumerable.Repeat($"<tr>{cells}</tr>", 6_000)) + "</table>", output, R.Ct)).ShouldBeSuccess();
         slow.Starts.ShouldBe(1);
+        await NothingLeftAsync(path);
+    }
+
+    [Fact]
+    public async Task RPT_U_084_The_document_is_made_in_the_page_that_the_browser_starts_with()
+    {
+        var path = Browser();
+
+        // A browser that is asked for a new page never answers: nothing waits for one.
+        var hangs = new Hangs("Target.createTarget", times: int.MaxValue);
+        using var output = new MemoryStream();
+        (await Hanging(path, hangs).RenderAsync("<p>Once</p>", output, R.Ct)).ShouldBeSuccess();
+        hangs.Starts.ShouldBe(1);
+        using var pdf = PdfDocument.Open(output.ToArray());
+        Letters(pdf.GetPages().ShouldHaveSingleItem()).ShouldBe("Once");
+        await NothingLeftAsync(path);
+    }
+
+    [Fact]
+    public async Task RPT_U_084_A_browser_without_a_page_opens_one()
+    {
+        var path = Browser();
+        var opened = 0;
+        var browser = new PdfBrowser(Options.Create(new PdfOptions { Browser = path }), TimeProvider.System, new Said())
+        {
+            Wire = (pipe, _) => new WithoutPage(pipe, () => opened++),
+        };
+        using var output = new MemoryStream();
+        (await browser.RenderAsync("<p>Once</p>", output, R.Ct)).ShouldBeSuccess();
+        opened.ShouldBe(1);
+        using var pdf = PdfDocument.Open(output.ToArray());
+        Letters(pdf.GetPages().ShouldHaveSingleItem()).ShouldBe("Once");
         await NothingLeftAsync(path);
     }
 
@@ -518,6 +550,71 @@ public sealed class PdfTests
 
                 Lost?.Invoke();
             });
+    }
+
+    /// <summary>Closes the page that the browser starts with before the library asks for it.</summary>
+    private sealed class WithoutPage(IConnectionTransport pipe, Action opened) : IConnectionTransport
+    {
+        private readonly TaskCompletionSource _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private string? _page;
+
+        public event EventHandler<TransportClosedEventArgs>? Closed
+        {
+            add => pipe.Closed += value;
+            remove => pipe.Closed -= value;
+        }
+
+        public event EventHandler<MessageReceivedEventArgs>? MessageReceived
+        {
+            add
+            {
+                pipe.MessageReceived += Read;
+                pipe.MessageReceived += value;
+            }
+
+            remove
+            {
+                pipe.MessageReceived -= value;
+                pipe.MessageReceived -= Read;
+            }
+        }
+
+        public bool IsClosed => pipe.IsClosed;
+
+        public async Task SendAsync(byte[] message)
+        {
+            var text = Encoding.UTF8.GetString(message);
+            if (text.Contains("Target.setAutoAttach", StringComparison.Ordinal) && Interlocked.Exchange(ref _page, null) is { } page)
+            {
+                await pipe.SendAsync(Encoding.UTF8.GetBytes("{\"id\":1000000,\"method\":\"Target.closeTarget\",\"params\":{\"targetId\":\"" + page + "\"}}"));
+                await _closed.Task.WaitAsync(R.Ct);
+            }
+
+            if (text.Contains("Target.createTarget", StringComparison.Ordinal))
+            {
+                opened();
+            }
+
+            await pipe.SendAsync(message);
+        }
+
+        public void StopReading() => pipe.StopReading();
+
+        public void Dispose() => pipe.Dispose();
+
+        private void Read(object? sender, MessageReceivedEventArgs e)
+        {
+            using var json = JsonDocument.Parse(e.Message);
+            var method = json.RootElement.TryGetProperty("method", out var m) ? m.GetString() : null;
+            if (method == "Target.targetCreated" && json.RootElement.GetProperty("params").GetProperty("targetInfo") is var info && info.GetProperty("type").GetString() == "page" && !_closed.Task.IsCompleted)
+            {
+                _page = info.GetProperty("targetId").GetString();
+            }
+            else if (method == "Target.targetDestroyed")
+            {
+                _closed.TrySetResult();
+            }
+        }
     }
 
     private sealed class Losing(IConnectionTransport pipe, string command, Action lost, Task? late = null) : IConnectionTransport
