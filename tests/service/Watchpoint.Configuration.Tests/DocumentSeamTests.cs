@@ -85,7 +85,6 @@ public sealed class DocumentSeamTests
     private static EntryRequest Entry(long n, params Guid[] files) => new(
         ConfigHarness.Ref(Type, n), EntryOperation.Create, null, JsonSerializer.SerializeToElement(new { files }));
 
-    /// <summary>A type whose documents point softly at <c>points</c> and use the files of <c>files</c> as backgrounds.</summary>
     [Fact]
     public async Task CFG_U_185_A_document_takes_the_spelling_of_its_type_when_it_comes_in()
     {
@@ -106,6 +105,7 @@ public sealed class DocumentSeamTests
         Assert.Equal(ImportAction.Unchanged, Assert.Single(report.Items).Action);
     }
 
+    /// <summary>A type whose documents point softly at <c>points</c> and use the files of <c>files</c> as backgrounds.</summary>
     private sealed class PlanType : IConfigurableObjectType
     {
         /// <summary>A type that writes its member <c>kind</c> in small letters.</summary>
