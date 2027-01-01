@@ -210,4 +210,26 @@ public sealed class OperationTests : IAsyncDisposable
         _a.Operations.Asked.Count.ShouldBe(3 + 10);
         _a.Operations.Asked.ShouldAllBe(o => o.Bytes <= 512 * 1024);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CMD_U_164_The_key_of_a_request_the_log_refused_does_not_say_accepted_and_the_next_press_is_done_once(bool elsewhere)
+    {
+        var node = elsewhere ? _a : _b;
+        _b.Partitions.LogRefuses = _ => true;
+        node.Operations.LosesAnswer = _ => true;
+        (await node.Service.RequestAsync(node.Request(key: "k"), Ct)).ShouldFailWith(PipelineErrors.OperationNotConfirmedCode);
+        _b.Log.ShouldBeEmpty();
+
+        // Still refused: nobody is told that there is a command.
+        (await node.Service.RequestAsync(node.Request(key: "k"), Ct)).ShouldFailWith(PipelineErrors.OperationNotConfirmedCode);
+
+        _b.Partitions.LogRefuses = null;
+        node.Operations.LosesAnswer = _ => false;
+        var accepted = await node.AcceptAsync(node.Request(key: "k"));
+        (await node.AcceptAsync(node.Request(key: "k"))).Id.ShouldBe(accepted.Id);
+        _b.Log.Select(r => (r.Envelope.Kind, r.Envelope.Corr.Command)).ShouldBe([(CommandRecordKinds.Requested, accepted.Id), (CommandRecordKinds.Queued, accepted.Id)]);
+        node.Command(accepted.Id).State.ShouldBe(CommandState.Queued);
+    }
 }

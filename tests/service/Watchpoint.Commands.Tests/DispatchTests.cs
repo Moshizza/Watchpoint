@@ -103,6 +103,39 @@ public sealed class DispatchTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task CMD_U_165_A_device_gets_a_command_once_also_when_the_log_takes_its_result_late()
+    {
+        var id = await QueueAsync(_h.Door);
+        await UntilCallsAsync(1);
+
+        // The log does not take the result.
+        _h.Partitions.LogRefuses = kind => kind == CommandRecordKinds.Succeeded;
+        _h.Operations.LosesAnswer = _ => true;
+        _h.Channel.Complete(id.Value, ConnectorCommandResult.Succeeded());
+        var asked = _h.Operations.Steps;
+        await Eventually.UntilAsync(
+            () =>
+            {
+                _h.Time.Advance(TimeSpan.FromMilliseconds(100));
+                return _h.Operations.Steps > asked + 2;
+            },
+            ct: Ct);
+        _h.Command(id).State.ShouldBe(CommandState.Dispatched, "nobody is told that it failed");
+
+        _h.Partitions.LogRefuses = null;
+        _h.Operations.LosesAnswer = _ => false;
+        await Eventually.UntilAsync(
+            () =>
+            {
+                _h.Time.Advance(TimeSpan.FromMilliseconds(100));
+                return _h.Command(id).State == CommandState.Succeeded;
+            },
+            ct: Ct);
+        CalledIds().ShouldBe([id]);
+        _h.RecordsOf(id).Count(r => r.Envelope.Kind == CommandRecordKinds.Succeeded).ShouldBe(1);
+    }
+
+    [Fact]
     public async Task CMD_U_129_A_command_whose_connector_stopped_under_it_has_an_unknown_outcome()
     {
         var id = await QueueAsync(_h.Door);

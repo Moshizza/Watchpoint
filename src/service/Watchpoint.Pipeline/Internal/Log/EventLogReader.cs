@@ -45,6 +45,10 @@ internal sealed class EventLogReader(
                 broker, _naming.StreamName(stream), [_naming.StreamSubjects(stream)], fromSequence, toSequence, options, timeProvider, logger, ct)
             : throw new ArgumentOutOfRangeException(nameof(stream), stream, "ReadGlobalAsync reads WP_CFG, WP_SYS or WP_AUT only.");
 
+    public IAsyncEnumerable<LogRecord> ReadKindsAsync(LogStream stream, IReadOnlyList<string> kinds, long fromSequence, long toSequence, CancellationToken ct) =>
+        LogReplay.ReadAsync(
+            broker, _naming.StreamName(stream), _naming.KindFilters(stream, kinds), fromSequence, toSequence, options, timeProvider, logger, ct);
+
     public async ValueTask<long> GetRecoverySequenceAsync(LogStream stream, CancellationToken ct) =>
         (await StateAsync(stream, ct, recovery: true).ConfigureAwait(false)).LastSequence;
 

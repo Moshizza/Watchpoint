@@ -57,6 +57,7 @@
     <Compile Include="../Watchpoint.IntegrationTests/Host/SerialHostProcesses.cs" Link="Shared/SerialHostProcesses.cs" />
     <Compile Include="../Watchpoint.IntegrationTests/Api/LiveClient.cs" Link="Shared/LiveClient.cs" />
     <Compile Include="../Watchpoint.IntegrationTests/Integrations/RemoteHostProcess.cs" Link="Shared/RemoteHostProcess.cs" />
+    <Compile Include="../Watchpoint.IntegrationTests/Pipeline/StallingRelay.cs" Link="Shared/StallingRelay.cs" />
     <Compile Include="../Watchpoint.IntegrationTests/Cluster/NatsTestCluster.cs" Link="Shared/NatsTestCluster.cs" />
     <Compile Include="../Watchpoint.IntegrationTests/Cluster/CuttableLink.cs" Link="Shared/CuttableLink.cs" />
     <Compile Include="../Watchpoint.IntegrationTests/Video/Go2rtcBinary.cs" Link="Shared/Go2rtcBinary.cs" />

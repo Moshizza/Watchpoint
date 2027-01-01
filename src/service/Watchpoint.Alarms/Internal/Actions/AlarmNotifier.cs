@@ -351,6 +351,9 @@ internal sealed class AlarmNoteHandler(AlarmRuntime runtime, TimeProvider time) 
     public string Name => OperationName;
 
     /// <inheritdoc />
+    public IReadOnlyList<string> RepeatedKinds => ["alarm.*"];
+
+    /// <inheritdoc />
     public PartitionOperationAnswer Run(PartitionContext context, PartitionOperation operation) => Run(new PartitionEmitter(context), operation);
 
     /// <summary>Writes the note.</summary>

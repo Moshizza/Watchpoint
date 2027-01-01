@@ -71,6 +71,39 @@ public sealed class SnapshotTests : AlarmRig
 
     [Fact]
     [Trait("layer", "U")]
+    public void ALM_U_289_A_node_that_stops_keeps_an_alarm_but_not_what_a_person_did_when_that_is_not_in_the_log()
+    {
+        var rule = Load();
+        var alarm = Raise(rule, Ids.D1);
+        var closing = Raise(Load("closing"), Ids.D1);
+        _alarms.Collect(alarm.Partition);
+        var emitter = new FakeEmitter(alarm.Partition, _t0, _partitions.Records);
+        var lifecycle = _runtime.Partition(alarm.Partition);
+        _runtime.Publish(emitter, lifecycle.Acknowledge(alarm.Id, _op, _t0).Value, operation: Guid.NewGuid());
+        var acknowledged = _partitions.Records[^1];
+        _runtime.Publish(emitter, lifecycle.Comment(alarm.Id, _op, "on my way", null, _t0).Value, operation: Guid.NewGuid());
+        var commented = _partitions.Records[^1];
+        _runtime.Handle(emitter, [new AlarmRequest.Resolve(closing.RuleId, Ids.D1, _t0, false)]);
+        _runtime.Publish(emitter, lifecycle.Finish(closing.Id, _op, null, _t0).Value, operation: Guid.NewGuid());
+
+        // The alarm itself is worth more than its record: it stays when the log does not have it.
+        _runtime.Handle(emitter, [new AlarmRequest.Raise(Load("raised").Id, Ids.D1, _t0, false, 400, "event")]);
+
+        var restarted = Restored(_rules, rule, _alarms.Collect(alarm.Partition).Upserts, alarm.Partition);
+        restarted.Partitions.SelectMany(p => p.All).Where(a => a.IsOpen).Select(a => (a.RuleKey, a.AcknowledgedBy)).ShouldBe(
+            [("forced", null), ("closing", null), ("raised", null)], ignoreOrder: true);
+
+        // What the log has by the next time is kept, up to there.
+        _runtime.Written(alarm.Partition, acknowledged);
+        _alarms.Collect(alarm.Partition).Upserts.Count.ShouldBe(2);
+        _runtime.Written(alarm.Partition, commented);
+        var last = _alarms.Collect(alarm.Partition).Upserts;
+        Restored(_rules, rule, last, alarm.Partition).Find(alarm.Id)!.AcknowledgedBy.ShouldBe(_op.User);
+        _alarms.Collect(alarm.Partition).Deletes.ShouldBeEmpty("the closing is not in the log");
+    }
+
+    [Fact]
+    [Trait("layer", "U")]
     public async Task ALM_U_069_Closed_alarms_are_removed_from_snapshots()
     {
         var rule = Load();

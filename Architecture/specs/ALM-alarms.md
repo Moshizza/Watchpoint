@@ -608,6 +608,13 @@ of each `alarm.*` record, with its time and detail as in a replay, and the live 
   not listen (ALM-U-200). The list of the popups listens to take an entry away: the alarm was acknowledged or closed.
 - **What never reached the log.** The lists show a transition at once. When another node runs the partition before its record is written, the
   alarm goes back to what the log says and the open lists get a fresh snapshot (`UnloggedTransitions`; system alarms: when log 2645 drops the record).
+  The same holds for an action of a person whose record the log refuses for good (PIP §8.3, #997): an alarm is not shown acknowledged when the log does not know
+  it, and the person reads that the action could not be confirmed. While the log only does not answer, the node that runs the partition keeps showing the transition,
+  because the record is written as soon as the log is back; other nodes show it from then on.
+  An alarm that an automation raises on a single node is shown at once, before its record, as long as the worker of its partition does not already wait for the log; otherwise as
+  soon as the log is back, and the step of the run stays under way until then. In a cluster it is raised with its record.
+  The stored state (§9) never has an action of a person that is not in the log: a node that stops meanwhile finds the alarm as it was before, never acknowledged or closed
+  without a record. What the alarm did itself stays in it, the raising most of all.
 - **Memory.** Closed alarms are forgotten after the same time as on the owner (`OnFollowedTick`). No snapshot is written for them.
 - Actions of an operator go to the node that runs the partition of the alarm (§7.3).
 

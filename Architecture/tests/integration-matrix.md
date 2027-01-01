@@ -164,6 +164,7 @@ Run the generated client and live client against a real node (compose stack).
 | X-CMD-MOD-C-001 | Every standard command definition's arguments schema accepted by MOD validation with defaults |
 | X-CMD-PIP-C-001 | Command records ordered with the device's observations in its partition |
 | X-ALM-PIP-C-001 | Alarm follow-up records appended before the next input record of the partition |
+| X-ALM-PIP-C-002 | One server: an action whose record the log refuses or does not confirm is not "done" and, refused, not shown; the same press when the log is back is done once; an alarm an automation raises while the log is away is shown at once (#997) |
 | X-ALM-STA-C-001 | State rules evaluated on real STA values for each standard type template |
 | X-ALM-EXP-C-001 | Every standard rule template compiles with the real expression compiler against the standard library |
 | X-ALM-SCH-C-001 | Rule with ActiveCalendar switches at calendar edges with real SCH triggers |

@@ -1,3 +1,6 @@
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
 using NodaTime;
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
@@ -6,11 +9,14 @@ using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.ContractTests.Integrations;
 using Watchpoint.Files.Contracts;
+using Watchpoint.Hosting;
 using Watchpoint.Integration.Simulator.Engine;
+using Watchpoint.IntegrationTests.Pipeline;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Pipeline.Internal;
 using Watchpoint.Scheduling;
 using Watchpoint.State.Contracts;
 using Watchpoint.Testing.Async;
@@ -67,6 +73,67 @@ public sealed class AlmContractTests(PostgresContainerFixture postgres)
                 $"only follow-ups after input {i} ({values[i]}): {string.Join(", ", partition.Select(r => r.Envelope.Kind))}");
         }
 
+    }
+
+    [Fact]
+    public async Task X_ALM_PIP_C_002_On_one_server_an_action_says_done_only_when_its_record_is_kept()
+    {
+        StallingRelay? relay = null;
+        await using var node = await ContractNode.StartAsync(postgres, nameof(X_ALM_PIP_C_002_On_one_server_an_action_says_done_only_when_its_record_is_kept), Ct, new ContractNodeOptions
+        {
+            After = services => services
+                .AddSingleton(_ => relay!)
+                .Decorate<NatsEndpoint>((server, sp) =>
+                {
+                    relay = new StallingRelay(server.Url);
+                    return new NatsEndpoint(sp.GetRequiredService<StallingRelay>().Url, null); // made before its clients, so the node ends it after them
+                })
+                .Decorate<PipelineOptions>((options, _) =>
+                {
+                    options.MaxMessageSize = 64 * 1024;
+                    return options;
+                }),
+        });
+        using var admin = await node.AdminAsync(Ct);
+        var (connection, devices) = await AlarmSteps.DevicesAsync(node, ("generic.binary-input", null));
+        await AlarmSteps.SaveAsync(node, AlarmSteps.Rule("contract.input.kept", new RuleScope(Devices: [devices[0]]), new RuleTrigger.OnState("device.binaryValue.value")));
+        await IngestAsync(node, [Observe(devices[0], connection, _binary, WpValue.Bool(true))]);
+        var alarm = await AlarmSteps.UntilAsync(node, a => a.Source.Device == devices[0], "the alarm");
+        Alarm Shown() => AlarmSteps.Active(node).Single(a => a.Id == alarm.Id);
+
+        // The log refuses the record for good: a transition carries the whole alarm, and this comment makes it too large.
+        var limit = node.Get<PipelineOptions>();
+        limit.MaxMessageSize = 4 * 1024;
+        (await PressAsync(admin, $"{alarm.Id.Value}/comment", new { text = new string('\u20ac', 2000) }, Guid.NewGuid())).ShouldBe(PipelineErrors.OperationNotConfirmedCode);
+        Shown().ShouldBe(alarm, "the log does not have it, so it is not shown");
+        limit.MaxMessageSize = 64 * 1024;
+
+        // The log does not answer: nobody is told that it is done, and the same press again does not do it twice.
+        var log = node.Get<StallingRelay>();
+        log.Stall();
+        var press = Guid.NewGuid();
+        (await PressAsync(admin, $"{alarm.Id.Value}/acknowledge", new { }, press)).ShouldBe(PipelineErrors.OperationNotConfirmedCode);
+        log.Resume();
+        await Eventually.UntilAsync(async () => await PressAsync(admin, $"{alarm.Id.Value}/acknowledge", new { }, press) is null, TestTimeouts.Container, "the same press is done", ct: Ct);
+        Shown().State.ShouldBe(AlarmState.Acknowledged);
+        (await node.ReadLogAsync(Ct)).Where(r => r.Envelope.Corr.Alarm == alarm.Id).Select(r => r.Envelope.Kind).ShouldBe(["alarm.raised", "alarm.acknowledged"]);
+
+        // An alarm that comes up does not wait for the log: it is shown, and its record follows.
+        log.Stall();
+        var failed = await node.Get<IAutomationAlarms>().RaiseAsync(
+            new AutomationAlarm(AlarmId.New(), AutomationId.New(), AutomationRunId.New(), "Night check", 200, devices[0], Error: "aut.step.timed_out"), Ct);
+        AlarmSteps.Active(node).ShouldContain(a => a.Id == failed.Value);
+        log.Resume();
+        await Eventually.UntilAsync(async () => (await node.ReadLogAsync(Ct)).Any(r => r.Envelope.Corr.Alarm == failed.Value), TestTimeouts.Container, "the record follows", ct: Ct);
+    }
+
+    /// <summary>One press on an alarm; returns the code of the refusal.</summary>
+    private static async Task<string?> PressAsync(HttpClient user, string path, object body, Guid press)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri("api/v1/alarms/" + path, UriKind.Relative)) { Content = JsonContent.Create(body) };
+        request.Headers.Add("Idempotency-Key", press.ToString());
+        using var response = await user.SendAsync(request, Ct);
+        return response.IsSuccessStatusCode ? null : JsonNode.Parse(await response.Content.ReadAsStringAsync(Ct))!["code"]!.GetValue<string>();
     }
 
     [Fact]

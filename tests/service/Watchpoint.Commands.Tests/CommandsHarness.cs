@@ -648,6 +648,9 @@ internal sealed class FakePartitions(CommandProcessor processor, TimeProvider ti
     /// <summary>Awaited between the work and the append: widens the window in which a racing update could interleave.</summary>
     public Func<Task>? BetweenWorkAndAppend { get; set; }
 
+    /// <summary>The kinds of records the log refuses for good: the worker goes on without them.</summary>
+    public Func<string, bool>? LogRefuses { get; set; }
+
     /// <summary>Whether this node owns a partition (cluster); <see langword="null"/>: every partition (one node).</summary>
     public Func<int, bool>? Owns { get; set; }
 
@@ -710,6 +713,11 @@ internal sealed class FakePartitions(CommandProcessor processor, TimeProvider ti
 
     private void Append(int partition, List<LogEnvelope> envelopes)
     {
+        if (LogRefuses is { } refuses)
+        {
+            envelopes = [.. envelopes.Where(e => !refuses(e.Kind))];
+        }
+
         if (envelopes.Count == 0)
         {
             return;
