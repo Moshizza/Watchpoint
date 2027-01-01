@@ -1,0 +1,30 @@
+{
+  "name": "@watchpoint/showcase",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Every shared part of @watchpoint/ui on one page, in every skin and theme: for development and its picture tests, never shipped (spec UIC §9.3).",
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "pictures": "playwright test"
+  },
+  "dependencies": {
+    "@watchpoint/i18n": "workspace:*",
+    "@watchpoint/ui": "workspace:*",
+    "lucide-react": "1.70.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/node": "24.19.2",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "axe-core": "4.14.0",
+    "tailwindcss": "4.3.5",
+    "vite": "8.3.7"
+  }
+}

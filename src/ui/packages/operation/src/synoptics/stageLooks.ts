@@ -28,8 +28,8 @@ interface Deps {
  */
 const signs: Partial<Record<LiveLook['state'], string>> = {
   alarm: 'circle-alert',
-  fault: 'triangle-alert',
-  warning: 'info',
+  fault: 'octagon-x',
+  warning: 'triangle-alert',
   maintenance: 'wrench',
   disabled: 'ban',
   offline: 'power-off',

@@ -2075,6 +2075,7 @@
         "info": "Information",
         "triangle-alert": "Warning",
         "octagon-alert": "Danger",
+        "octagon-x": "Fault",
         "circle-alert": "Alarm",
         "circle-check": "In order",
         "circle-x": "Not in order",
