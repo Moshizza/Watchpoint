@@ -199,6 +199,6 @@ async function switchOn(page: Page): Promise<void> {
 
 async function confirmIdentity(page: Page): Promise<void> {
   const dialog = page.getByRole('dialog', { name: 'Confirm your identity' });
-  await dialog.getByLabel('Password').fill(adminPassword);
+  await dialog.getByLabel('Password', { exact: true }).fill(adminPassword);
   await dialog.getByRole('button', { name: 'Verify' }).click();
 }
