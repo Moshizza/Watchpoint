@@ -272,7 +272,8 @@ export function AlarmAlerts(props: { children: ReactNode }) {
     preferences.write('alarms.mutedUntil', until);
     setNow(Date.now());
     setMutedUntil(until);
-    tellMuted({ body: { durationSeconds: muteMs / 1000 } });
+    // Its own key: a press after an answer that was lost is another one, not a repeat.
+    tellMuted({ body: { durationSeconds: muteMs / 1000 }, headers: { 'Idempotency-Key': crypto.randomUUID() } });
   }, [preferences, tellMuted]);
   const unmute = useCallback(() => {
     preferences.write('alarms.mutedUntil', 0);

@@ -114,13 +114,15 @@ describe('alarm sounds', () => {
 
   it('UIO-U-213 one press of mute is told to the service once; the sound is off also when that fails', async () => {
     const told: unknown[] = [];
+    const keys: (string | null)[] = [];
     const sounds = soundSpy();
     const h = await start({
       platform: { playSound: sounds.playSound },
       permissions: ['alarms.mute'],
       routes: {
-        'POST /api/v1/alarms/sound/mute': ({ body }) => {
+        'POST /api/v1/alarms/sound/mute': ({ body, request }) => {
           told.push(body);
+          keys.push(request.headers.get('Idempotency-Key'));
           throw new TypeError('Failed to fetch');
         },
       },
@@ -134,6 +136,14 @@ describe('alarm sounds', () => {
     await frame();
     expect(told).toHaveLength(1);
     expect(screen.getByTestId('alarm-muted')).toBeTruthy();
+
+    // Pressed again after an answer that was lost: another press, not a repeat of the first.
+    fireEvent.click(screen.getByRole('button', { name: 'Unmute' }));
+    fireEvent.click(await screen.findByTestId('alarm-mute'));
+    await waitFor(() => expect(told).toHaveLength(2));
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBeTruthy();
+    expect(keys[1]).not.toBe(keys[0]);
   });
 
   it('UIO-U-057 mute 5 min requires permission; indicator shown', async () => {

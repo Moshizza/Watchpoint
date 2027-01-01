@@ -494,9 +494,10 @@ none; severity Sensitive), `shelved` and `transferred` (also to take it). For sc
   first start after the update can therefore write what people did in the last minutes before it. A node that is killed can lose what it had not handed to the audit, unless the record is read again
   by the next owner.
 - **Actions of an alarm** (§14) do not acknowledge, close, shelve or transfer; an automation that one of them starts can, and is the actor then.
-- **Many at once.** One record for each alarm. The queue has room for 10,000 (`AuditOutbox`); what has none is lost and logged (2657).
+- **Many at once.** One record for each alarm. The queue has room for 10,000 (`AuditOutbox`); what has none is lost and logged (2657). Measured with PostgreSQL on 4 cores (#1020), all put
+  in the queue at once: 5 people with 1,000 alarms each fill half of it, 10 people almost all of it (9,925); nothing was lost, and it was empty again after 0.3 s and 0.6 s. While the audit does not answer it only fills.
 - **`alarms.muted`** is no record of an alarm: the sound is a matter of the screens of one person (UIO §9). The screen is silent at once and then tells the service
-  (`POST /api/v1/alarms/sound/mute { durationSeconds }`, 1 s to 1 h, `204`), which writes one record for one press: the person, the workstation, the session, for how long and until when. When the service cannot be reached, or
+  (`POST /api/v1/alarms/sound/mute { durationSeconds }`, 1 s to 1 h, `204`), which writes one record for one press (each press has an `Idempotency-Key` of its own): the person, the workstation, the session, for how long and until when. When the service cannot be reached, or
   refuses writes, the sound is off all the same and the audit does not have it. That the sound is switched on again is not in the audit.
 - **Health.** What waits is in `security.auditBacklog.<node>` (HLT §5).
 
