@@ -72,7 +72,7 @@ Small things, for whoever works near them:
 - #942 is merged (main 4bf69d39, 1 January). Next runs, as they get ready: #947 and #956, then #957, #959 (with #955), #961 (with #958, #960).
 - Once a day the architect looks at the last nightly run of `main`: after #953 it is red when a build tool has a known serious hole.
 - Versions nobody raises by himself: ZAP and its rules in `StackTests.cs`; the codes of nats-server in PIP §5.1 are from 2.15.2, look at them with every upgrade.
-- After #944: a task of its own, a signed proof of time from the portal.
+- Owner, 1 January: the licence portal (its code is in main, T7.03 and T7.04) is the last thing: what is left of it (keys, hosting, domain, sign-in of customers, T7.05, the signed proof of time for #964) comes after development and tests, when there is a first version that can be sold. Ask the owner nothing about it before. One thing cannot wait for the portal but only for the first release build: the real signing key, whose public half is built in (`EmbeddedKeys.ReleaseKeys` is empty).
 1. You write the task into the status file of an agent. For anything big the agent sends a plan first, you approve it with points.
 2. The agent opens a **draft** pull request. Drafts run only the quick checks, so a red `ci-ok` is normal there. It writes `review <PR> <full head>`.
 3. You read the whole change once and answer `approved <PR> <full head>` with numbered points, or what must change.
