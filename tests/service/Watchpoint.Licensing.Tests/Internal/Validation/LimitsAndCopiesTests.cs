@@ -76,7 +76,7 @@ public class LimitsAndCopiesTests
         using var _ = site;
         await node.EvaluateAsync();
         var twin = await site.AddTwinAsync();
-        for (var hour = 0; hour < 3; hour++)
+        for (var hour = 0; hour < 4; hour++)
         {
             await twin.EvaluateAsync();
             await node.EvaluateAsync();
@@ -96,7 +96,7 @@ public class LimitsAndCopiesTests
     }
 
     [Fact]
-    public async Task LIC_U_216_A_restart_a_restored_database_and_a_second_node_are_no_copy()
+    public async Task LIC_U_216_A_restart_a_restored_database_a_second_node_and_a_process_that_still_stops_are_no_copy()
     {
         var (site, node) = await LicensedSite.CreateAsync(Reason.Of(NodeNotLicensed));
         using var _ = site;
@@ -124,6 +124,18 @@ public class LimitsAndCopiesTests
         }
 
         (await node.EvaluateAsync()).Issues.ShouldBeEmpty();
+
+        // The old process still writes for some minutes after the new one has started.
+        var next = await site.AddTwinAsync();
+        for (var minute = 0; minute < 3; minute++)
+        {
+            (await next.EvaluateAsync()).Issues.ShouldBeEmpty();
+            (await node.EvaluateAsync()).Issues.ShouldBeEmpty();
+            site.Time.Advance(TimeSpan.FromMinutes(1));
+        }
+
+        site.Time.Advance(_hour);
+        (await next.EvaluateAsync()).Issues.ShouldBeEmpty();
     }
 
     [Fact]

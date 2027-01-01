@@ -214,8 +214,8 @@ At start (phase `Edge`, before connections start in phase `Connections`, HST §5
    a newer one is. Meanwhile the older licence counts, or without any the limits last known. It starts no trial.
 9. **A licence that is used twice** → `LicenceCopied`, which restricts nothing: nobody here can say which of the two is the right one. It is raised where the two can
    see each other or the portal: the last check-in was answered with `duplicate` (§9), or another machine writes the record as the same node. For
-   that the record holds the run (one start of the service) in which each node last wrote; another run at two moments at least ten minutes apart
-   within a day is another machine. A restart, a restored database and another node of the cluster are none. Nothing searches the network for others.
+   that the record holds the run (one start of the service) in which each node last wrote; another run that still writes ten minutes after it was
+   seen first is another machine, until it has not been seen for a day. A restart, a restored database and another node of the cluster are none. Nothing searches the network for others.
 10. Compute `LicenceStatus` (§10) and publish `licensing.statusChanged` on WP_SYS when it changes.
 
 Each evaluation is also stored in the file of the node (state, issues, licence summary, quotas, features).

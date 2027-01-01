@@ -27,9 +27,8 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Guid _run = Guid.NewGuid();
-    private DateTimeOffset? _otherFirst;
-    private DateTimeOffset? _otherLast;
-    private bool _wrote;
+    private (long First, long Last, TimeSpan Apart)? _other;
+    private long? _wrote;
     private bool _started;
     private TimeSpan _off;
     private UnknownState? _unknown;
@@ -44,12 +43,12 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
     public LicenceClock Clock { get; } = new(time, machine ?? new MachineRun());
 
     /// <summary>
-    /// Gets whether another machine writes as this node (spec LIC §7): it was seen at two moments apart. Once is no proof: a database that was put back
-    /// shows an earlier run of this node.
+    /// Gets whether another machine writes as this node (spec LIC §7): it still wrote some time after it was seen first. Once is no proof: an earlier run
+    /// of this node may have written while it stopped.
     /// </summary>
-    public bool OtherMachine => _otherLast - _otherFirst >= OtherApart && time.GetUtcNow() - _otherLast < _keepEvery;
+    public bool OtherMachine => _other is { } other && other.Apart >= OtherApart && time.GetElapsedTime(other.Last) < _keepEvery;
 
-    /// <summary>How far apart the two moments are at least.</summary>
+    /// <summary>How long it must go on at least.</summary>
     public static readonly TimeSpan OtherApart = TimeSpan.FromMinutes(10);
 
     /// <summary>Called between the read and the write of the row, for tests of what another node does meanwhile.</summary>
@@ -206,7 +205,7 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
         }
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        _wrote = true;
+        _wrote = time.GetTimestamp();
         if (record.Resets > before)
         {
             Clock.Reset();
@@ -300,19 +299,17 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
     // Since this run wrote, only it writes as this node.
     private void LookForOther(SiteRecord loaded)
     {
-        if (!_wrote || !loaded.Runs.TryGetValue(options.NodeId, out var run) || run == _run)
+        if (_wrote is not { } wrote || !loaded.Runs.TryGetValue(options.NodeId, out var run) || run == _run)
         {
             return;
         }
 
-        var now = time.GetUtcNow();
-        if (_otherLast is not { } last || now - last >= _keepEvery)
-        {
-            _otherFirst = now;
-        }
-
+        // What is in the row now was written after this run wrote last, and nobody knows how long after.
         var before = OtherMachine;
-        _otherLast = now;
+        var now = time.GetTimestamp();
+        _other = _other is { } other && time.GetElapsedTime(other.Last, now) < _keepEvery
+            ? (other.First, now, time.GetElapsedTime(other.First, wrote))
+            : (now, now, TimeSpan.Zero);
         if (OtherMachine && !before)
         {
             LicensingLog.OtherMachine(logger, options.NodeId);
