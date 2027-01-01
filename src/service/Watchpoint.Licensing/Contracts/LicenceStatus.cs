@@ -121,7 +121,7 @@ public sealed record LicenceSummary(
 /// <param name="NodeId">The node id.</param>
 /// <param name="MatchedCount">The number of matched components (0-5).</param>
 /// <param name="ChipKey">Whether this node has the key in its chip that the licence names, or <see langword="null"/> when it names none (spec LIC §5.4).</param>
-public sealed record NodeFootprintMatch(string NodeId, int MatchedCount, bool? ChipKey = null);
+public sealed record NodeFootprintMatch(string NodeId, int MatchedCount, bool? ChipKey);
 
 /// <summary>The node's full licensing status (spec LIC §10), cached by <see cref="ILicenceGate"/>.</summary>
 /// <param name="State">The overall state.</param>

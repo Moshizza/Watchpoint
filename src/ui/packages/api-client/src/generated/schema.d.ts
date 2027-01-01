@@ -8145,7 +8145,7 @@ export interface components {
             nodeId: string;
             /** Format: int32 */
             matchedCount: number;
-            chipKey?: null | boolean;
+            chipKey: null | boolean;
         };
         NodeHealth: {
             /** Format: uuid */

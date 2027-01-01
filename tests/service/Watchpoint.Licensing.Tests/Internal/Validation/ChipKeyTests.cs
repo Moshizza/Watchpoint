@@ -1,4 +1,6 @@
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
@@ -6,6 +8,7 @@ using Watchpoint.Kernel.Testing;
 using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Format;
 using Watchpoint.Licensing.Internal.Footprints;
+using Watchpoint.Licensing.Internal.Storage;
 using Watchpoint.Licensing.Internal.Validation;
 using Xunit;
 using static Watchpoint.Licensing.Contracts.LicenceIssueKind;
@@ -199,6 +202,29 @@ public class ChipKeyTests
         chip.Fault = new IOException();
         (await keys.ReadAsync(Ct)).State.ShouldBe(ChipState.Unusable);
         log.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task LIC_U_236_The_last_evaluation_of_a_version_without_the_key_is_read()
+    {
+        var (site, node) = await LicensedSite.CreateAsync();
+        using var _ = site;
+        var stored = JsonSerializer.SerializeToNode(node.Records.ReadStatus()!, LicensingJsonContext.Default.StoredStatus)!.ToJsonString();
+        stored.ShouldContain("chipKey");
+
+        var read = JsonSerializer.Deserialize(stored.Replace(",\"chipKey\":null", "", StringComparison.Ordinal), LicensingJsonContext.Default.StoredStatus)!;
+
+        read.Licence!.NodeMatches.ShouldBe([new NodeFootprintMatch("node-1", 5, ChipKey: null)]);
+    }
+
+    [Fact]
+    public void LIC_U_237_A_chip_that_signs_with_another_key_than_it_shows_is_not_believed()
+    {
+        using var shown = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var used = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+
+        ChipProof.Of(shown, shown.SignHash).Key.ShouldBe(NodeFootprint.ChipKeyOf(shown.ExportSubjectPublicKeyInfo()));
+        Should.Throw<CryptographicException>(() => ChipProof.Of(shown, used.SignHash));
     }
 
     private static void Change(FakeChip chip, string change) => (chip.Key, chip.Fault) = change switch

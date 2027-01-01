@@ -34162,7 +34162,8 @@
       "NodeFootprintMatch": {
         "required": [
           "nodeId",
-          "matchedCount"
+          "matchedCount",
+          "chipKey"
         ],
         "type": "object",
         "properties": {

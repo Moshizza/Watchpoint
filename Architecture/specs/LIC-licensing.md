@@ -498,6 +498,7 @@ matched), `licensing.licence.installation_mismatch`, `licensing.licence.expired`
 | 3429 | Warning | The device units of the licence do not agree: {First} in the registry, {Second} in the database |
 | 3430 | Warning | The limits of the licence do not agree: {First} evaluated, {Second} read from the licence |
 | 3431 | Warning | Another machine writes the licence records as node {Node} |
+| 3432 | Warning | The security chip of this server cannot be used; it is asked again at every evaluation of the licence |
 
 Metrics: `watchpoint.licensing.units.used` / `.limit` (gauges), `watchpoint.licensing.seats.used`
 (gauge by kind), `watchpoint.licensing.state` (gauge enum).
