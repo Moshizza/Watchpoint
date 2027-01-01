@@ -84,6 +84,42 @@ public static class ScriptErrors
     /// <summary>Too many API calls in a short time.</summary>
     public const string LimitCalls = "scr.limit.calls";
 
+    /// <summary>Too many HTTP requests in a minute, or at once (args <c>max</c>, <c>pending</c>).</summary>
+    public const string LimitHttp = "scr.limit.http";
+
+    /// <summary>The address is not one of the HTTP entries of the script.</summary>
+    public const string HttpEndpointNotAllowed = "scr.http.endpoint_not_allowed";
+
+    /// <summary>The entry does not allow this method (args <c>method</c>).</summary>
+    public const string HttpMethodNotAllowed = "scr.http.method_not_allowed";
+
+    /// <summary>The script may not set this header (args <c>header</c>).</summary>
+    public const string HttpHeaderNotAllowed = "scr.http.header_not_allowed";
+
+    /// <summary>The name leads to an address that scripts never reach.</summary>
+    public const string HttpAddressNotAllowed = "scr.http.address_not_allowed";
+
+    /// <summary>There was no whole answer in time (args <c>seconds</c>).</summary>
+    public const string HttpTimeout = "scr.http.timeout";
+
+    /// <summary>The request failed before there was an answer. What went wrong is in the log of the node only.</summary>
+    public const string HttpFailed = "scr.http.failed";
+
+    /// <summary>The address of an entry is not a plain https address.</summary>
+    public const string EndpointAddress = "scr.endpoint.address";
+
+    /// <summary>A header of an entry cannot be sent, or Watchpoint sets it itself (args <c>header</c>).</summary>
+    public const string EndpointHeader = "scr.endpoint.header";
+
+    /// <summary>A header that carries a secret is given as an ordinary value (args <c>header</c>).</summary>
+    public const string EndpointHeaderSecret = "scr.endpoint.header_secret";
+
+    /// <summary>The secret of a header is too short, or cannot be sent (args <c>header</c>, <c>min</c>).</summary>
+    public const string EndpointSecretUnusable = "scr.endpoint.secret_unusable";
+
+    /// <summary>The certificate authority or the pin cannot be read.</summary>
+    public const string EndpointTls = "scr.endpoint.tls";
+
     /// <summary>What the script stores would be more than it may have (args <c>megabytes</c>). Nothing was written.</summary>
     public const string LimitStorage = "scr.limit.storage";
 

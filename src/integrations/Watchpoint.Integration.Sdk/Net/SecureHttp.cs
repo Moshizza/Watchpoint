@@ -25,14 +25,15 @@ public sealed class SecureHttp : ISecureHttp
     /// allows it, checked with the addresses the name has at that moment, and never through a proxy, which would look up the name itself.
     /// </summary>
     /// <param name="options">The client options.</param>
-    /// <param name="refused">Addresses that are refused besides, such as those of the nodes.</param>
+    /// <param name="refused">Addresses and ports that are refused besides, such as those of the nodes.</param>
     /// <returns>The client.</returns>
-    public static HttpClient CreateGuardedClient(HttpClientOptions options, Func<IPAddress, bool> refused)
+    public static HttpClient CreateGuardedClient(HttpClientOptions options, Func<IPEndPoint, bool> refused)
     {
         ArgumentNullException.ThrowIfNull(refused);
         return Create(options, handler =>
         {
             handler.UseProxy = false;
+            handler.UseCookies = false;
             handler.ConnectCallback = (context, ct) => OutboundAddresses.ConnectAsync(context.DnsEndPoint, refused, ct);
         });
     }

@@ -37,6 +37,8 @@
     <ProjectReference Include="../Watchpoint.Api/Watchpoint.Api.csproj" />
     <ProjectReference Include="../Watchpoint.Configuration/Watchpoint.Configuration.csproj" />
     <ProjectReference Include="../Watchpoint.Rights/Watchpoint.Rights.csproj" />
+    <ProjectReference Include="../Watchpoint.Secrets/Watchpoint.Secrets.csproj" />
+    <ProjectReference Include="../../integrations/Watchpoint.Integration.Sdk/Watchpoint.Integration.Sdk.csproj" />
     <ProjectReference Include="../Watchpoint.Storage/Watchpoint.Storage.csproj" />
     <ProjectReference Include="../Watchpoint.History/Watchpoint.History.csproj" />
     <ProjectReference Include="../Watchpoint.Identity/Watchpoint.Identity.csproj" />

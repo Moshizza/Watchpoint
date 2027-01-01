@@ -14,4 +14,7 @@ public sealed record ScriptApiCall(Guid ScriptId, string ScriptKey, long Version
 {
     /// <summary>Gets how many calls of the script may be pending at once.</summary>
     public int MaxPending { get; init; } = ScriptLimits.Default.MaxPendingCalls;
+
+    /// <summary>Gets the HTTP entries that the version may use (SCR §9).</summary>
+    public IReadOnlyList<Guid> HttpEndpoints { get; init; } = [];
 }

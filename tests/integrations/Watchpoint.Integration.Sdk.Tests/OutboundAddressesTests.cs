@@ -84,11 +84,11 @@ public sealed class OutboundAddressesTests
         (await client.GetStringAsync(address, Ct)).ShouldBe("hello");
         await serving;
 
-        using var refusing = Guarded(address, own.Equals);
+        using var refusing = Guarded(address, e => e.Address.Equals(own) && e.Port == address.Port);
         (await Should.ThrowAsync<HttpRequestException>(() => refusing.GetAsync(address, Ct))).InnerException.ShouldBeOfType<AddressRefusedException>();
     }
 
-    private static HttpClient Guarded(Uri address, Func<IPAddress, bool> refused) =>
+    private static HttpClient Guarded(Uri address, Func<IPEndPoint, bool> refused) =>
         SecureHttp.CreateGuardedClient(new HttpClientOptions(address, TimeSpan.FromSeconds(10), AllowHttp: true) { FollowRedirects = false }, refused);
 
     private static async Task ServeOnceAsync(TcpListener listener)

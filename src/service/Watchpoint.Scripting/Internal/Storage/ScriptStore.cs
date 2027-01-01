@@ -5,9 +5,9 @@ using Watchpoint.Storage.Contracts;
 namespace Watchpoint.Scripting.Internal.Storage;
 
 /// <summary>What a publish writes (spec CFG §7.1).</summary>
-/// <param name="Written">The scripts created or replaced, with their new versions.</param>
-/// <param name="Replaced">The scripts that go or are replaced, with the versions they must still have.</param>
-internal sealed record ScriptWrite(IReadOnlyList<ScriptRecord> Written, IReadOnlyList<(Guid Id, long Version)> Replaced);
+/// <param name="Written">The scripts and HTTP entries created or replaced, with their new versions.</param>
+/// <param name="Replaced">Those that go or are replaced, with the versions they must still have.</param>
+internal sealed record ScriptWrite(IReadOnlyList<PublishedRecord> Written, IReadOnlyList<PublishedRecord> Replaced);
 
 /// <summary>The published scripts.</summary>
 internal interface IScriptStore
@@ -21,8 +21,11 @@ internal interface IScriptStore
     /// <summary>Whether a script other than those given has a key.</summary>
     Task<bool> HasKeyAsync(string key, IReadOnlyCollection<Guid> except, CancellationToken ct);
 
+    /// <summary>Reads every HTTP entry (SCR §9), by id.</summary>
+    Task<IReadOnlyList<EndpointRecord>> ListEndpointsAsync(CancellationToken ct);
+
     /// <summary>Writes changes within the publish transaction.</summary>
-    /// <exception cref="StorageException"><c>storage.concurrency.conflict</c>: a script changed meanwhile.</exception>
+    /// <exception cref="StorageException"><c>storage.concurrency.conflict</c>: one of them changed meanwhile.</exception>
     Task WriteAsync(ScriptWrite write, DbConnection connection, DbTransaction transaction, CancellationToken ct);
 }
 
@@ -50,6 +53,12 @@ internal sealed class ScriptStore(IDbContextFactory<ScriptingDbContext> factory,
         return await db.Scripts.AnyAsync(s => s.Key == key && !except.Contains(s.Id), ct).ConfigureAwait(false);
     }
 
+    public async Task<IReadOnlyList<EndpointRecord>> ListEndpointsAsync(CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        return await db.Endpoints.OrderBy(s => s.Id).ToListAsync(ct).ConfigureAwait(false);
+    }
+
     public async Task WriteAsync(ScriptWrite write, DbConnection connection, DbTransaction transaction, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(write);
@@ -58,22 +67,24 @@ internal sealed class ScriptStore(IDbContextFactory<ScriptingDbContext> factory,
         await db.Database.UseTransactionAsync(transaction, ct).ConfigureAwait(false);
 
         // Replaced rows leave first, so that scripts may exchange their keys.
-        foreach (var (id, version) in write.Replaced)
+        foreach (var old in write.Replaced)
         {
-            if (await db.Scripts.Where(s => s.Id == id && s.Version == version).ExecuteDeleteAsync(ct).ConfigureAwait(false) == 0)
+            var rows = old is ScriptRecord ? db.Scripts.Where(s => s.Id == old.Id && s.Version == old.Version).ExecuteDeleteAsync(ct)
+                : db.Endpoints.Where(s => s.Id == old.Id && s.Version == old.Version).ExecuteDeleteAsync(ct);
+            if (await rows.ConfigureAwait(false) == 0)
             {
-                throw new StorageException(StorageErrors.ConcurrencyConflict(nameof(ScriptRecord)));
+                throw new StorageException(StorageErrors.ConcurrencyConflict(old.GetType().Name));
             }
         }
 
-        db.Scripts.AddRange(write.Written);
+        db.AddRange(write.Written);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
 
         var now = time.GetUtcNow();
         var there = write.Written.Select(s => s.Id).ToList();
         await db.Uses.Where(u => there.Contains(u.ScriptId) && u.DeletedAt != null).ExecuteUpdateAsync(u => u.SetProperty(x => x.DeletedAt, (DateTimeOffset?)null), ct).ConfigureAwait(false);
         await db.Uses.Where(u => u.DeletedAt == null && !db.Scripts.Any(s => s.Id == u.ScriptId)).ExecuteUpdateAsync(u => u.SetProperty(x => x.DeletedAt, now), ct).ConfigureAwait(false);
-        var old = now - KeepsAfterDelete;
-        await db.Uses.Where(u => u.DeletedAt < old).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        var before = now - KeepsAfterDelete;
+        await db.Uses.Where(u => u.DeletedAt < before).ExecuteDeleteAsync(ct).ConfigureAwait(false);
     }
 }

@@ -906,15 +906,30 @@
       "entry_missing": "Le fichier « {name} », par lequel le script commence, n'existe pas.",
       "too_large": "Le script est trop grand : au plus {files} fichiers et {kilobytes} Ko au total."
     },
+    "endpoint": {
+      "address": "L'adresse doit commencer par https:// et n'avoir ni nom d'utilisateur, ni ?, ni #.",
+      "header": "L'en-tête {header} ne peut pas être utilisé ici : son nom ou sa valeur ne peut pas être envoyé, ou Watchpoint le définit lui-même.",
+      "header_secret": "L'en-tête {header} ressemble à un identifiant secret. Saisissez-le comme en-tête secret.",
+      "secret_unusable": "Le secret de {header} doit avoir au moins {min} caractères, uniquement des lettres, chiffres et signes ASCII simples.",
+      "tls": "L'autorité de certification ou l'empreinte est illisible."
+    },
     "host": {
       "unavailable": "L'hôte de scripts n'est pas disponible pour le moment."
+    },
+    "http": {
+      "address_not_allowed": "L'adresse mène à un endroit que les scripts ne peuvent pas atteindre.",
+      "endpoint_not_allowed": "L'adresse ne fait pas partie des entrées HTTP de ce script.",
+      "failed": "La requête a échoué ; l'autre système n'a pas répondu.",
+      "header_not_allowed": "Le script ne peut pas définir l'en-tête {header}.",
+      "method_not_allowed": "L'entrée HTTP n'autorise pas {method}.",
+      "timeout": "L'autre système n'a pas répondu en {seconds} secondes."
     },
     "identity": {
       "unusable": "{reason, select, not_script {Le script ne peut agir que comme utilisateur de script, pas comme une personne.} reserved {Cet utilisateur appartient à Watchpoint. Choisissez un utilisateur de script à vous.} disabled {L'utilisateur du script est désactivé ou n'est pas valide actuellement.} other {L'utilisateur du script n'existe pas.}}",
       "not_delegable": "Vous ne pouvez pas faire agir {identity} : cet utilisateur a des droits que vous n'avez pas."
     },
     "key": {
-      "duplicate": "Un autre script a déjà la clé {key}."
+      "duplicate": "Un autre script ou une autre entrée HTTP a déjà la clé {key}."
     },
     "licence": {
       "missing": "Les scripts ne font pas partie de la licence de ce site."
@@ -923,6 +938,7 @@
       "calls": "Le script fait plus d’appels d’API que permis ({max} par seconde).",
       "cpu": "Le script a utilisé plus de temps processeur que permis.",
       "heap": "Le script a utilisé plus de mémoire que permis.",
+      "http": "Le script envoie plus de requêtes HTTP que permis ({max} par minute, {pending} à la fois).",
       "pending": "Le script a trop d'appels d'API en attente.",
       "queue": "Le script a trop d'exécutions en attente ; celle-ci a été abandonnée.",
       "storage": "Le script conserve plus que permis ({megabytes} Mo en tout).",

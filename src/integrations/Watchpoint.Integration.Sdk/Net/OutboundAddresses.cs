@@ -64,10 +64,10 @@ public static class OutboundAddresses
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The connection.</returns>
     /// <exception cref="AddressRefusedException">One of its addresses is not allowed.</exception>
-    internal static async ValueTask<Stream> ConnectAsync(DnsEndPoint endpoint, Func<IPAddress, bool>? refused, CancellationToken ct)
+    internal static async ValueTask<Stream> ConnectAsync(DnsEndPoint endpoint, Func<IPEndPoint, bool> refused, CancellationToken ct)
     {
         var addresses = await Dns.GetHostAddressesAsync(endpoint.Host, ct).ConfigureAwait(false);
-        if (addresses.Length == 0 || !addresses.All(a => IsAllowed(a, refused)))
+        if (addresses.Length == 0 || !addresses.All(a => IsAllowed(a, x => refused(new IPEndPoint(x, endpoint.Port)))))
         {
             throw new AddressRefusedException();
         }
