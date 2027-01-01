@@ -1,21 +1,61 @@
 import { useT } from '@watchpoint/i18n';
-import { AlertCircle, AlertTriangle, Ban, CheckCircle, HelpCircle, PowerOff, Wrench, Zap } from 'lucide-react';
-import type { ElementType } from 'react';
+import { AlertTriangle, Ban, Check, CircleDashed, OctagonX, PowerOff, Wrench, Zap } from 'lucide-react';
+import type { ComponentProps, ElementType } from 'react';
 import { cn } from '../utils.ts';
 
 export type OverallState =
   'alarm' | 'fault' | 'warning' | 'normal-active' | 'normal' | 'maintenance' | 'disabled' | 'offline' | 'unknown';
 
+/** The only sign that is filled: one finds it first, also without colour. */
+function AlarmSign(props: ComponentProps<'svg'>) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" {...props}>
+      <path
+        fillRule="evenodd"
+        d="M12 1a11 11 0 1 1 0 22a11 11 0 0 1 0-22M10.6 7v6a1.4 1.4 0 0 0 2.8 0V7a1.4 1.4 0 0 0-2.8 0M12 15.8a1.6 1.6 0 1 0 0 3.2a1.6 1.6 0 0 0 0-3.2"
+      />
+    </svg>
+  );
+}
+
+/** A form of its own for each state, the same as on a plan (spec SYN §7.1): several share a colour, or nearly. */
 export const STATE_ICONS: Record<OverallState, ElementType> = {
-  alarm: AlertCircle,
-  fault: AlertTriangle,
+  alarm: AlarmSign,
+  fault: OctagonX,
   warning: AlertTriangle,
   'normal-active': Zap,
-  normal: CheckCircle,
+  normal: Check,
   maintenance: Wrench,
   disabled: Ban,
   offline: PowerOff,
-  unknown: HelpCircle,
+  unknown: CircleDashed,
+};
+
+/** As the skin writes a state in a list: coloured text, on a tint, or on the full colour. */
+const chips: Record<OverallState, string> = {
+  alarm: 'bg-wp-state-alarm-chip-bg text-wp-state-alarm-chip-fg px-(--wp-chip-pad)',
+  fault: 'bg-wp-state-fault-chip-bg text-wp-state-fault-chip-fg px-(--wp-chip-pad)',
+  warning: 'bg-wp-state-warning-chip-bg text-wp-state-warning-chip-fg px-(--wp-chip-pad)',
+  'normal-active': 'bg-wp-state-normal-active-chip-bg text-wp-state-normal-active-chip-fg px-(--wp-chip-pad)',
+  maintenance: 'bg-wp-state-maintenance-chip-bg text-wp-state-maintenance-chip-fg px-(--wp-chip-pad)',
+  disabled: 'bg-wp-state-disabled-chip-bg text-wp-state-disabled-chip-fg px-(--wp-chip-pad)',
+  offline: 'bg-wp-state-offline-chip-bg text-wp-state-offline-chip-fg px-(--wp-chip-pad)',
+  unknown: 'bg-wp-state-unknown-chip-bg text-wp-state-unknown-chip-fg px-(--wp-chip-pad)',
+  // Nothing to do: it must not call for the eye in a long list.
+  normal: 'text-wp-text-muted px-(--wp-chip-pad)',
+};
+
+/** The sign alone; `normal` is a quiet dot, so that a long list stays calm. */
+const signs: Record<OverallState, string> = {
+  alarm: 'text-wp-state-alarm',
+  fault: 'text-wp-state-fault',
+  warning: 'text-wp-state-warning',
+  'normal-active': 'text-wp-state-normal-active',
+  maintenance: 'text-wp-state-maintenance',
+  disabled: 'text-wp-state-disabled',
+  offline: 'text-wp-state-offline',
+  unknown: 'text-wp-state-unknown',
+  normal: 'text-wp-state-normal',
 };
 
 export interface StateBadgeProps {
@@ -26,7 +66,7 @@ export interface StateBadgeProps {
 
 export function StateBadge({ state, showText = true, className }: StateBadgeProps) {
   const t = useT('common');
-  const Icon = STATE_ICONS[state] ?? HelpCircle;
+  const Icon = STATE_ICONS[state] ?? CircleDashed;
   const label = t(`states.${state}`);
 
   return (
@@ -36,22 +76,12 @@ export function StateBadge({ state, showText = true, className }: StateBadgeProp
       data-testid="state-badge"
       data-state={state}
       className={cn(
-        'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border border-transparent select-none',
-        state === 'alarm' && 'bg-wp-state-alarm-bg text-wp-state-alarm-fg border-wp-state-alarm',
-        state === 'fault' && 'bg-wp-state-fault-bg text-wp-state-fault-fg border-wp-state-fault',
-        state === 'warning' && 'bg-wp-state-warning-bg text-wp-state-warning-fg border-wp-state-warning',
-        state === 'normal-active' &&
-          'bg-wp-state-normal-active-bg text-wp-state-normal-active-fg border-wp-state-normal-active',
-        state === 'normal' && 'bg-wp-state-normal-bg text-wp-state-normal-fg border-wp-state-normal',
-        state === 'maintenance' &&
-          'bg-wp-state-maintenance-bg text-wp-state-maintenance-fg border-wp-state-maintenance',
-        state === 'disabled' && 'bg-wp-state-disabled-bg text-wp-state-disabled-fg border-wp-state-disabled',
-        state === 'offline' && 'bg-wp-state-offline-bg text-wp-state-offline-fg border-wp-state-offline',
-        state === 'unknown' && 'bg-wp-state-unknown-bg text-wp-state-unknown-fg border-wp-state-unknown',
+        'inline-flex items-center gap-1.5 rounded-chip py-0.5 text-sm font-semibold select-none',
+        chips[state] ?? chips.unknown,
         className,
       )}
     >
-      <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+      <Icon className="size-4 shrink-0" aria-hidden="true" />
       {showText && <span>{label}</span>}
     </span>
   );
@@ -62,29 +92,66 @@ export interface StateDotProps {
   className?: string;
 }
 
+/** A state where there is no room for its word; the word is read out, and stands beside it or near. */
 export function StateDot({ state, className }: StateDotProps) {
   const t = useT('common');
-  const label = t(`states.${state}`);
-
+  const Icon = STATE_ICONS[state] ?? CircleDashed;
   return (
     <span
       role="status"
-      aria-label={label}
+      aria-label={t(`states.${state}`)}
       data-testid="state-dot"
       data-state={state}
       className={cn(
-        'inline-block w-2.5 h-2.5 rounded-full shrink-0',
-        state === 'alarm' && 'bg-wp-state-alarm',
-        state === 'fault' && 'bg-wp-state-fault',
-        state === 'warning' && 'bg-wp-state-warning',
-        state === 'normal-active' && 'bg-wp-state-normal-active',
-        state === 'normal' && 'bg-wp-state-normal',
-        state === 'maintenance' && 'bg-wp-state-maintenance',
-        state === 'disabled' && 'bg-wp-state-disabled',
-        state === 'offline' && 'bg-wp-state-offline',
-        state === 'unknown' && 'bg-wp-state-unknown',
+        'inline-flex size-3.5 shrink-0 items-center justify-center',
+        signs[state] ?? signs.unknown,
         className,
       )}
-    />
+    >
+      {state === 'normal' ? (
+        <span className="size-2 rounded-full bg-current" />
+      ) : (
+        <Icon className="size-full" strokeWidth={2.75} aria-hidden="true" />
+      )}
+    </span>
+  );
+}
+
+export type PriorityBand = 'critical' | 'high' | 'medium' | 'low' | 'info';
+
+/** How many of the four bars are full, and their colour. */
+const bands: Record<PriorityBand, { full: number; bar: string }> = {
+  critical: { full: 4, bar: 'bg-wp-prio-critical' },
+  high: { full: 3, bar: 'bg-wp-prio-high' },
+  medium: { full: 2, bar: 'bg-wp-prio-medium' },
+  low: { full: 1, bar: 'bg-wp-prio-low' },
+  info: { full: 0, bar: 'bg-wp-prio-info' },
+};
+
+export interface PriorityBadgeProps {
+  band: PriorityBand;
+  /** Without the word it is only for places where the word is beside it; screen readers get it always. */
+  showText?: boolean;
+  className?: string;
+}
+
+/** A priority: bars that rise, and its word. So "high" is not taken for a fault, which has the same colour and a cross. */
+export function PriorityBadge({ band, showText = true, className }: PriorityBadgeProps) {
+  const t = useT('app');
+  const { full, bar } = bands[band] ?? bands.info;
+  const label = t(`alarms.bands.${band}`);
+  return (
+    <span
+      data-testid="priority-badge"
+      data-band={band}
+      className={cn('inline-flex items-center gap-2 text-sm font-semibold', className)}
+    >
+      <span aria-hidden="true" className="inline-flex h-4 items-end gap-0.5">
+        {['h-1/4', 'h-2/4', 'h-3/4', 'h-full'].map((height, index) => (
+          <span key={height} className={cn('w-0.75 rounded-[1px]', height, bar, index >= full && 'opacity-30')} />
+        ))}
+      </span>
+      <span className={showText ? undefined : 'sr-only'}>{label}</span>
+    </span>
   );
 }

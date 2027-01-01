@@ -22,6 +22,7 @@ it.each([
   ['literal-strings.tsx', 'wp/no-literal-strings'],
   ['physical-classes.tsx', 'wp/no-physical-direction-classes'],
   ['direct-fetch.ts', 'wp/no-direct-fetch'],
+  ['raw-controls.tsx', 'wp/shared-parts'],
   ['test-names.test.ts', 'wp/test-id-name'],
 ])('UIC-U-002 fixture %s triggers %s', (file, rule) => {
   expect(results.get(file)).toContain(rule);

@@ -16,6 +16,7 @@ import { useCulture, useT } from '@watchpoint/i18n';
 import { ArrowDown, ArrowUp, ArrowUpDown, RefreshCw } from 'lucide-react';
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '../utils.ts';
+import { Button } from './Button.tsx';
 
 /** What the grid uses of the table library: nothing is registered that no grid needs. */
 const features = tableFeatures({
@@ -220,7 +221,7 @@ export function DataGrid<TData extends object>({
                       // Its click reaches the cell's handler, so the whole cell stays the mouse target.
                       <button
                         type="button"
-                        className="flex cursor-pointer items-center gap-1 rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-wp-text"
+                        className="flex cursor-pointer items-center gap-1 rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-wp-accent"
                       >
                         {label}
                         <span className="text-wp-text-muted">
@@ -311,13 +312,9 @@ export function DataGrid<TData extends object>({
 
       {hasNextPage && onFetchNextPage && (
         <div className="p-2 border-t border-wp-border bg-wp-surface flex justify-center">
-          <button
-            type="button"
-            onClick={() => onFetchNextPage()}
-            className="px-3 py-1 text-xs rounded border border-wp-border hover:bg-wp-surface-raised cursor-pointer text-wp-text"
-          >
+          <Button size="sm" onClick={() => onFetchNextPage()}>
             {t('datagrid.loadMore')}
-          </button>
+          </Button>
         </div>
       )}
 
