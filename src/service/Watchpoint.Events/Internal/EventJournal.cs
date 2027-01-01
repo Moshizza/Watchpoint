@@ -20,7 +20,7 @@ internal sealed class EventJournal(IHistoryQueries history, OperatorNotes notes)
             return EventErrors.RangeTooLarge(EventJournalLimits.MaxQueryDays);
         }
 
-        if (query.PersonRef is not null && !query.CanViewPersonalData)
+        if (query.PersonRef is not null && !query.SeesPersonalData)
         {
             return CommonErrors.Forbidden(PermissionCode.FromTrusted(EventPermissions.PersonalDataView));
         }
@@ -53,7 +53,6 @@ internal sealed class EventJournal(IHistoryQueries history, OperatorNotes notes)
         var window = new Contracts.EventQuery(created.Value - TimeSpan.FromMinutes(10), created.Value + TimeSpan.FromMinutes(10), Scope: scope)
         {
             CanViewSystemEvents = true,
-            CanViewPersonalData = true,
         };
         var mapped = Map(window) with { IncludeAlarmActivity = true, IncludeCommandActivity = true };
         string? cursor = null;
@@ -90,9 +89,13 @@ internal sealed class EventJournal(IHistoryQueries history, OperatorNotes notes)
             categories = [.. allowed.Where(c => c != Watchpoint.History.Contracts.EventCategory.System)];
         }
 
-        HistoryScope? scope = q.Scope is { IsEverything: false } s
-            ? new HistoryScope(null, [.. (s.Devices ?? new HashSet<DeviceId>())])
-            : null;
+        // Who looks for a person finds, and counts, only events whose personal data they may see (spec EVT §7.1).
+        HistoryScope? scope = (DevicesOf(q.Scope), q.PersonRef is null ? null : DevicesOf(q.PersonalDataOf)) switch
+        {
+            (null, null) => null,
+            ({ } seen, { } personal) => new HistoryScope(null, [.. seen.Intersect(personal)]),
+            var (seen, personal) => new HistoryScope(null, [.. (seen ?? personal)!]),
+        };
         return new HistoryQuery(
             q.From, q.To, categories, q.Kinds, q.MinSeverity, q.LocationsSubtree, q.Servers, q.Entities, q.Tags, q.PersonRef, q.Operator, q.Text,
             q.IncludeAlarmActivity, q.IncludeCommandActivity, scope, q.Descending);
@@ -104,6 +107,9 @@ internal sealed class EventJournal(IHistoryQueries history, OperatorNotes notes)
     /// <returns><see langword="true"/> when visible.</returns>
     internal static bool Visible(Contracts.EventQuery q, JournalEvent e) =>
         q.CanViewSystemEvents || e.Source is not null;
+
+    private static IReadOnlySet<DeviceId>? DevicesOf(Watchpoint.Api.Contracts.IVisibleScope? scope) =>
+        scope is { IsEverything: false } ? scope.Devices ?? new HashSet<DeviceId>() : null;
 
     private static DateTimeOffset? TimeOf(Guid id)
     {

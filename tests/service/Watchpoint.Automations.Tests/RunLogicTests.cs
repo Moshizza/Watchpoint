@@ -219,7 +219,7 @@ public sealed class RunLogicTests : IDisposable
         {
             var compiled = Compile(d => { Node(d, 1)["condition"] = condition; });
             var objects = RunLogic.Objects(Start(compiled));
-            objects["device"] = new DeviceObject(_h.States.Get(_h.DoorA1.Value).Value, device, _h.TypeOf(_h.DoorA1), registry, _h.Time.GetUtcNow());
+            objects["device"] = new DeviceObject(_h.States.Get(_h.DoorA1.Value).Value, device, _h.TypeOf(_h.DoorA1), registry, _h.Time.GetUtcNow(), (_, value) => value);
             return compiled.Expressions["/nodes/1/condition"].Evaluate(new FlowContext(_h.Time.GetUtcNow(), SiteTimeZone.FromIana("UTC").Value, objects, (_, _) => false)).AsCondition();
         }
 
@@ -245,7 +245,7 @@ public sealed class RunLogicTests : IDisposable
         {
             var compiled = compiler.Compile(v.Source, new ExpressionEnvironment { DeviceTypes = v.CompiledFor, AttributesUnchecked = v.Stored }, ExpectedType.Bool);
             compiled.Success.ShouldBeTrue(v.Id);
-            var objects = new Dictionary<string, IExprObject> { ["device"] = new DeviceObject(v.State, v.Of(device), v.Type, _h.Registry, now) };
+            var objects = new Dictionary<string, IExprObject> { ["device"] = new DeviceObject(v.State, v.Of(device), v.Type, _h.Registry, now, (_, value) => value) };
             compiled.Expression!.Evaluate(new FlowContext(now, SiteTimeZone.FromIana("UTC").Value, objects, (_, _) => false)).AsCondition().ShouldBe(v.Result, v.Id);
         }
     }
@@ -256,7 +256,7 @@ public sealed class RunLogicTests : IDisposable
         _h.States.Unknown.Add(_h.DoorA1.Value);
         var trigger = new Dictionary<string, WpValue> { ["device"] = WpValue.String(_h.DoorA1.Value.ToString("D")) };
 
-        var device = new TriggerDevice(_h.Registry, _h.Types, _h.States).Of(trigger, _h.Time.GetUtcNow()).ShouldNotBeNull();
+        var device = _h.Devices.Of(trigger, _h.Time.GetUtcNow()).ShouldNotBeNull();
 
         device.TryGetMember("type", out var type).ShouldBeTrue();
         type.ShouldBe(WpValue.String("ac.door"));

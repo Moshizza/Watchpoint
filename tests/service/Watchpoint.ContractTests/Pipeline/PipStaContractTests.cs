@@ -267,7 +267,7 @@ public sealed class PipStaContractTests(PostgresContainerFixture postgres)
     {
         var states = node.Get<IStateReader>();
         return [.. new[] { site.Server.Id.Value }.Concat(site.Doors.Concat(site.Analogs).Select(d => d.Id.Value))
-            .Select(id => Canonical(JsonNode.Parse(DeviceStateJson.ToJson(states.Get(id).Value with { UpdatedAt = default })))!.ToJsonString())];
+            .Select(id => Canonical(JsonNode.Parse(DeviceStateJson.ToJson(states.Get(id).Value with { UpdatedAt = default }, null)))!.ToJsonString())];
     }
 
     private static JsonNode? Canonical(JsonNode? node) => node switch

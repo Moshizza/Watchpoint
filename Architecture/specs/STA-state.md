@@ -476,7 +476,10 @@ Health check `ready` (`state-recovery`): recovery completed (every partition rep
 ## 12. Security
 
 Readers filter with RGT visible sets before returning data (API layer). Event payloads are not
-kept in state (only `LastEvents` metadata), so personal data is not stored in snapshots.
+kept in state (only `LastEvents` metadata), but a **property** can hold personal data, such as the holder in `accessEvents.lastAccess`: the state and its
+snapshots have it whole. It leaves the node masked, by the right `operate.personalData.view` for the device (MOD §4.6): over REST and in the topic
+`devices`, which asks for the covered devices when it resolves its set and again when rights change. A value stays in the state until the next one
+replaces it; that it is cleared after the limit for personal data, and when a person is erased, comes with #986.
 
 ## 13. Tests
 

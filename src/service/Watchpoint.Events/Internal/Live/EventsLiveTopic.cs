@@ -132,12 +132,12 @@ internal sealed partial class EventsLiveTopic(EventsTopic topic, ILogger<EventsL
     {
         var scope = await user.GetVisibleScopeAsync(PermissionCode.FromTrusted(EventPermissions.View), ct).ConfigureAwait(false);
         var system = await user.HasPermissionAsync(PermissionCode.FromTrusted(EventPermissions.SystemEventsView), ct).ConfigureAwait(false);
-        var personal = await user.HasPermissionAsync(PermissionCode.FromTrusted(EventPermissions.PersonalDataView), ct).ConfigureAwait(false);
+        var personal = await user.GetVisibleScopeAsync(PermissionCode.FromTrusted(EventPermissions.PersonalDataView), ct).ConfigureAwait(false);
         return new Rights(scope, system, personal);
     }
 
     /// <summary>What the subscriber may see at one moment.</summary>
-    private sealed record Rights(IVisibleScope Scope, bool SystemEvents, bool PersonalData)
+    private sealed record Rights(IVisibleScope Scope, bool SystemEvents, IVisibleScope PersonalData)
     {
         public bool Visible(JournalEvent e) =>
             e.Source is not { } source
@@ -145,7 +145,7 @@ internal sealed partial class EventsLiveTopic(EventsTopic topic, ILogger<EventsL
                 : Scope.IsEverything || Scope.Devices?.Contains(DeviceId.From(source.EntityId)) == true;
     }
 
-    internal static EventLiveItem ItemOf(JournalEvent e, bool personalData)
+    internal static EventLiveItem ItemOf(JournalEvent e, IVisibleScope personalData)
     {
         var dto = EventsEndpoints.ToDto(PersonalDataMasker.Apply(e, personalData));
         return new EventLiveItem(dto.Id, dto.ReceivedTime, JsonSerializer.Serialize(dto, ApiJson.Options));
@@ -233,7 +233,7 @@ internal sealed partial class EventsLiveTopic(EventsTopic topic, ILogger<EventsL
             var query = new Contracts.EventQuery(default, default, Scope: rights.Scope)
             {
                 CanViewSystemEvents = rights.SystemEvents,
-                CanViewPersonalData = rights.PersonalData,
+                PersonalDataOf = rights.PersonalData,
             };
             var snapshot = await owner._topic.SnapshotAsync(inner, query, ct).ConfigureAwait(false);
             IReadOnlyList<object> items = snapshot.TryGetValue(out var events, out var error)

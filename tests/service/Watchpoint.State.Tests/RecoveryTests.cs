@@ -542,7 +542,7 @@ public sealed class RecoveryTests
     }
 
     private static List<string> Normalised(StateFixture fixture, IEnumerable<Guid> ids) =>
-        [.. ids.Select(id => DeviceStateJson.ToJson(fixture.Store.Get(id).Value with { UpdatedAt = default }))];
+        [.. ids.Select(id => DeviceStateJson.ToJson(fixture.Store.Get(id).Value with { UpdatedAt = default }, null))];
 
     private sealed class RecordingSink : ILastValueSink
     {

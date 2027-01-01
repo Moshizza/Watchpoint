@@ -281,7 +281,9 @@ the results of the commands too (`corr.automationRun`), whichever node runs the 
 - **Before every step** the identity is checked: disabled, deleted or out of its dates → the run ends with `aut.identity.unusable`. An automation
   that was switched off lets its runs end; a deleted one cancels them at the next step (`aut.run.automation_deleted`).
 - **`safety` whose identity lost `commands.priority.critical`**: the run goes on, its commands with normal priority; a health warning (§11).
-- **Personal data.** The trigger can carry personal fields of an event (§5.1), and a flow can copy them. `WP_AUT` keeps its records as long as
+- **Personal data.** The trigger can carry personal fields of an event (§5.1), and a flow can copy them. Personal members of a **property** (MOD §4.6) follow the same right,
+  `operate.personalData.view` of the identity for the device: without it they are **not known** in the start, in conditions and in texts, as if the system had not reported
+  them, and never a text `"•••"` that a condition could compare with. `WP_AUT` keeps its records as long as
   `WP_LOG` (`Log:Retention`), so the window that an export or erase states (HIS §12) holds for both. The snapshot has the values of open runs
   only, 14 days at most (`maxDuration`, and the time it was held, 7 days each). The history of the runs (§7.6) has no values that can be personal.
 
@@ -492,7 +494,7 @@ it would do.
   not have.
 - **An event of the past** as the start (`sampleRecordId`, T8.02), instead of `trigger`: the journal is read with the rights of the caller, and one they may not see is not found
   (`events.not_found`). It must fit the start (its kind, its devices). It gives the time, kind, severity and fields it gave then; the device is looked up as it is now. A field with
-  personal data that the caller or the identity may not see stays empty, and the answer says so (`assumed`).
+  personal data that the caller or the identity may not see stays empty, and the answer says so (`assumed`). Personal members of properties are not known either when one of the two lacks the right.
 
 ## 9. Editor (T8.02)
 

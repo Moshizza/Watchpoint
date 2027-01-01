@@ -211,6 +211,32 @@ public sealed class TriggerTests : IDisposable
     }
 
     [Fact]
+    public void AUT_U_233_Personal_data_of_a_property_is_not_known_without_the_right()
+    {
+        const string LastAccess = "accessEvents.lastAccess";
+        var jane = WpValue.Object(JsonSerializer.SerializeToElement(new { result = "granted", holderName = "Jane Doe" }));
+        _h.States.Set(_h.DoorA1, LastAccess, jane);
+        var trigger = new Dictionary<string, WpValue> { ["device"] = WpValue.String(_h.DoorA1.Value.ToString("D")) };
+        string Seen(params UserId[] readers)
+        {
+            _h.Devices.Of(trigger, _h.Time.GetUtcNow(), readers).ShouldNotBeNull().TryGetMember(LastAccess, out var value).ShouldBeTrue();
+            return value.ToString();
+        }
+
+        Seen(_h.Robot).ShouldContain("Jane Doe");
+        _h.Rights.Denied.Add((_h.Robot, "operate.personalData.view", _h.DoorA1));
+        Seen(_h.Robot).ShouldContain("granted");
+        Seen(_h.Robot).ShouldNotContain("holderName", customMessage: "there is no text to compare with");
+
+        // In a dry run the tester reads the values: both must have the right.
+        Seen(_h.Alice).ShouldContain("Jane Doe");
+        Seen(_h.Alice, _h.Robot).ShouldNotContain("Jane Doe");
+        _h.Rights.Denied.Clear();
+        _h.Rights.Denied.Add((_h.Alice, "operate.personalData.view", _h.DoorA1));
+        Seen(_h.Alice, _h.Robot).ShouldNotContain("Jane Doe");
+    }
+
+    [Fact]
     public async Task AUT_U_100_A_record_from_before_the_publish_does_not_start_the_automation()
     {
         // After a stop the node looks at records again; the automation was published after one of them.

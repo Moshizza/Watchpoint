@@ -15,7 +15,7 @@ namespace Watchpoint.Events.Contracts;
 /// <param name="Servers">The servers.</param>
 /// <param name="Entities">The devices or servers.</param>
 /// <param name="Tags">The tags.</param>
-/// <param name="PersonRef">A holder or credential reference; needs personal data permission.</param>
+/// <param name="PersonRef">A holder or credential reference; needs the personal data permission, and finds only events of devices it covers.</param>
 /// <param name="Operator">The operator who wrote a note or acted.</param>
 /// <param name="Text">A text search over payloads and notes.</param>
 /// <param name="IncludeAlarmActivity">Whether alarm records are included.</param>
@@ -43,8 +43,11 @@ public sealed record EventQuery(
     /// <summary>Gets a value indicating whether the caller holds <c>admin.systemEvents.view</c> (system events without a source).</summary>
     public bool CanViewSystemEvents { get; init; }
 
-    /// <summary>Gets a value indicating whether the caller holds <c>operate.personalData.view</c>.</summary>
-    public bool CanViewPersonalData { get; init; }
+    /// <summary>Gets the devices whose personal data the caller may see (<c>operate.personalData.view</c>); <see langword="null"/>: of none.</summary>
+    public IVisibleScope? PersonalDataOf { get; init; }
+
+    /// <summary>Gets a value indicating whether the caller may see personal data of any device.</summary>
+    internal bool SeesPersonalData => PersonalDataOf is { } of && (of.IsEverything || of.Devices is { Count: > 0 });
 }
 
 /// <summary>Limits of the journal.</summary>
@@ -79,5 +82,5 @@ public static class EventPermissions
     public const string SystemEventsView = "admin.systemEvents.view";
 
     /// <summary>See unmasked personal data.</summary>
-    public const string PersonalDataView = "operate.personalData.view";
+    public const string PersonalDataView = Watchpoint.Model.Contracts.PersonalData.Permission;
 }

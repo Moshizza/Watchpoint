@@ -181,13 +181,16 @@ public sealed class HistoryPrivacyTests : IDisposable
             [
                 _h.Property(1, "credential.last", WpValue.Object(json.RootElement.Clone())),
                 _h.Property(2, "other.last", WpValue.Object(json.RootElement.Clone())),
+                _h.Property(3, "unheard.last", WpValue.Object(json.RootElement.Clone())),
             ],
             Ct);
 
         var rows = _h.Store.PropertyWrites.ShouldHaveSingleItem();
         rows[0].VJson.ShouldNotBeNull().ShouldNotContain("Ann Example");
         rows[0].VJson.ShouldNotBeNull().ShouldContain("granted");
+        rows[0].VJson.ShouldNotBeNull().ShouldNotContain("holderNote", customMessage: "a member no schema names");
         rows[1].VJson.ShouldNotBeNull().ShouldContain("Ann Example");
+        rows[2].VJson.ShouldNotBeNull().ShouldNotContain("Ann Example", customMessage: "a property no type declares");
     }
 
     [Fact]

@@ -1,7 +1,7 @@
-using System.Buffers;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Watchpoint.History.Internal.Policies;
+using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Storage.Contracts;
@@ -17,7 +17,7 @@ internal sealed class PropertyWriter(
     IHistoryEnrichment enrichment,
     PolicyResolver policies,
     LastStoredCache cache,
-    Privacy.PersonalFields personal,
+    Watchpoint.Model.Contracts.PersonalData personal,
     IHistoryStore store,
     Gaps.GapRecorder gaps,
     ILogger logger,
@@ -58,7 +58,7 @@ internal sealed class PropertyWriter(
 
             var source = enrichment.ForDevice(device);
             var policy = source is null ? PropertyHistoryPolicy.EveryChange : policies.Resolve(device, source.TypeRef, body.Path);
-            var columns = ValueColumns.From(WithoutPersonal(body.Path, body.Value));
+            var columns = ValueColumns.From(WithoutPersonal(source?.TypeRef, body));
             if (source is not null && policies.IsNumber(source.TypeRef, body.Path))
             {
                 // With mode "none" the value is not known from its first change on: until then the one stored before holds.
@@ -134,30 +134,9 @@ internal sealed class PropertyWriter(
     }
 
     /// <summary>
-    /// An object without its personal members (spec HIS §12): a property row has no place that only readers with the personal data
-    /// permission see. The event that comes with it keeps the name; the state shows the value whole.
+    /// A value without what is personal in it (spec HIS §12): a property row has no place that only readers with the right see. The event that comes with it
+    /// keeps the name.
     /// </summary>
-    private WpValue WithoutPersonal(string path, WpValue value)
-    {
-        if (!value.TryAsObject(out var members) || personal.OfProperty(path) is not { Count: > 0 } fields
-            || !members.EnumerateObject().Any(m => fields.Contains(m.Name, StringComparer.Ordinal)))
-        {
-            return value;
-        }
-
-        var buffer = new ArrayBufferWriter<byte>();
-        using (var writer = new Utf8JsonWriter(buffer))
-        {
-            writer.WriteStartObject();
-            foreach (var member in members.EnumerateObject().Where(m => !fields.Contains(m.Name, StringComparer.Ordinal)))
-            {
-                member.WriteTo(writer);
-            }
-
-            writer.WriteEndObject();
-        }
-
-        using var document = JsonDocument.Parse(buffer.WrittenMemory);
-        return WpValue.Object(document.RootElement.Clone());
-    }
+    private WpValue WithoutPersonal(Watchpoint.Model.Contracts.TypeRef? type, PropertyRecordBody body) =>
+        PropertyPath.Parse(body.Path).TryGetValue(out var path, out _) ? personal.Remove(type, path, body.Value) : body.Value;
 }

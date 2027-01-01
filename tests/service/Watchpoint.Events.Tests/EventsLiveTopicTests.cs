@@ -11,6 +11,7 @@ using Watchpoint.History.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Values;
+using Watchpoint.Model.Contracts;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Testing.Ids;
 using Watchpoint.Testing.Time;
@@ -62,12 +63,39 @@ public sealed class EventsLiveTopicTests
         var dto = Dto((EventLiveItem)delta.Item);
         dto["kind"]!.GetValue<string>().ShouldBe("credential.granted");
         dto["masked"]!.GetValue<bool>().ShouldBeTrue();
-        dto["payload"]!["holder"]!["v"]!.GetValue<string>().ShouldBe(PersonalDataMasker.MaskText);
+        dto["payload"]!["holder"]!["v"]!.GetValue<string>().ShouldBe(PersonalData.MaskText);
         // The two events above it were dropped: the next delta is the next matching, visible event.
         inner.Publish(T.Event("doorPosition.forced", source: T.Source()));
         var next = await sink.NextDeltaAsync();
         Dto((EventLiveItem)next.Item)["kind"]!.GetValue<string>().ShouldBe("doorPosition.forced");
         next.Sequence.ShouldBe(delta.Sequence + 1);
+    }
+
+    [Fact]
+    public async Task EVT_U_064_The_live_list_shows_personal_data_only_of_devices_the_reader_may_see_it_of()
+    {
+        const string Personal = """{"holder":{"k":"str","v":"Ana"}}""";
+        var inner = Topic();
+        _history.Events.Add(T.Row(time: T.Now.AddSeconds(-5), personal: Personal));
+        var user = new User(new FakeScope(true), systemEvents: true, personalData: false) { Personal = new FakeScope(false, T.Door2) };
+        var sink = new Sink();
+        await using var subscription = (await new EventsLiveTopic(inner, NullLogger<EventsLiveTopic>.Instance).CreateAsync(user, Json("{}"), resumeFrom: null, sink, CancellationToken.None)).Value;
+        await subscription.StartAsync(CancellationToken.None);
+        Dto((EventLiveItem)sink.Snapshots.ShouldHaveSingleItem()[0])["masked"]!.GetValue<bool>().ShouldBeTrue();
+
+        async Task<string> Next(EventSource? source)
+        {
+            inner.Publish(T.Event(source: source, payload: new Dictionary<string, WpValue> { ["holder"] = WpValue.String("Ana") }, personal: ["holder"]));
+            return Dto((EventLiveItem)(await sink.NextDeltaAsync()).Item)["payload"]!["holder"]!["v"]!.GetValue<string>();
+        }
+
+        (await Next(T.Source(T.Door2))).ShouldBe("Ana");
+        (await Next(T.Source())).ShouldBe(PersonalData.MaskText);
+        (await Next(null)).ShouldBe(PersonalData.MaskText, "an event without a device needs the right for the whole site");
+        user.Personal = new FakeScope(true);
+        (await Next(null)).ShouldBe("Ana");
+        user.Personal = new FakeScope(false);
+        (await Next(T.Source(T.Door2))).ShouldBe(PersonalData.MaskText, "a right taken away holds for the next message");
     }
 
     [Fact]
@@ -109,7 +137,7 @@ public sealed class EventsLiveTopicTests
         var log = new UnstoredLog(registry) { Answers = false };
         var topic = new EventsTopic(
             new EventJournal(_history, new OperatorNotes(new RecordingLog(), registry, _clock)), _clock,
-            unstored: new UnstoredEvents(log, log, registry, new RecordProjector(registry, new FakeSources(), new FakeCatalog()), NullLogger<UnstoredEvents>.Instance));
+            unstored: new UnstoredEvents(log, log, registry, new RecordProjector(registry, new FakeSources(), new PersonalData(new FakeCatalog())), NullLogger<UnstoredEvents>.Instance));
         async Task<IEnumerable<Guid>> SnapshotAsync()
         {
             using var subscription = topic.Subscribe(new EventFilter());
@@ -269,6 +297,9 @@ public sealed class EventsLiveTopicTests
     {
         public IVisibleScope Scope { get; set; } = scope;
 
+        /// <summary>Where the reader may see personal data.</summary>
+        public IVisibleScope Personal { get; set; } = new FakeScope(personalData);
+
         /// <summary>The rights cannot be read.</summary>
         public bool Unreadable { get; set; }
 
@@ -288,12 +319,12 @@ public sealed class EventsLiveTopicTests
             permission.Value switch
             {
                 EventPermissions.SystemEventsView => systemEvents,
-                EventPermissions.PersonalDataView => personalData,
+                EventPermissions.PersonalDataView => Personal.IsEverything || Personal.Devices!.Count > 0,
                 _ => true,
             });
 
         public ValueTask<IVisibleScope> GetVisibleScopeAsync(PermissionCode permission, CancellationToken ct) =>
-            Unreadable ? throw new TimeoutException("rights") : ValueTask.FromResult(Scope);
+            Unreadable ? throw new TimeoutException("rights") : ValueTask.FromResult(permission.Value == EventPermissions.PersonalDataView ? Personal : Scope);
     }
 
     private sealed class Sink : ILiveSink

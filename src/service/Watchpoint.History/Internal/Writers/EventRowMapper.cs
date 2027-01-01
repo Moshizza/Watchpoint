@@ -7,7 +7,7 @@ using Watchpoint.Storage.Contracts;
 namespace Watchpoint.History.Internal.Writers;
 
 /// <summary>Maps <c>event</c>, <c>sysevent</c> and <c>operator.note</c> records to event rows (spec HIS §4–§5).</summary>
-internal sealed class EventRowMapper(ILogRecordTypeRegistry registry, IHistoryEnrichment enrichment, ITypeCatalog catalog, Privacy.PersonalFields declared)
+internal sealed class EventRowMapper(ILogRecordTypeRegistry registry, IHistoryEnrichment enrichment, PersonalData personalData)
 {
     /// <summary>Maps one record; <see langword="null"/> for a kind that is not an event.</summary>
     /// <param name="record">The record.</param>
@@ -23,7 +23,7 @@ internal sealed class EventRowMapper(ILogRecordTypeRegistry registry, IHistoryEn
             case RecordKinds.Event:
                 {
                     var body = record.BodyAs<EventRecordBody>(registry);
-                    var personal = PersonalFieldsOf(source, body.Path);
+                    var personal = personalData.OfEvent(source?.TypeRef, body.Path, body.Payload.Keys);
                     var category = body.Path.StartsWith("health.", StringComparison.Ordinal) ? EventCategory.Health : EventCategory.Device;
                     var dot = body.Path.IndexOf('.', StringComparison.Ordinal);
                     var titleKey = dot > 0
@@ -55,19 +55,6 @@ internal sealed class EventRowMapper(ILogRecordTypeRegistry registry, IHistoryEn
             default:
                 return null;
         }
-    }
-
-    /// <summary>The fields the type of the source declares; for an unknown source or type, what any type declares for the event.</summary>
-    private IReadOnlyCollection<string> PersonalFieldsOf(HistorySource? source, string path)
-    {
-        if (source is null || !EventPath.Parse(path).TryGetValue(out var eventPath, out _)
-            || !catalog.Get(source.TypeRef).TryGetValue(out var type, out _)
-            || !type.Events.TryGetValue(eventPath, out var definition))
-        {
-            return declared.OfEvent(path);
-        }
-
-        return definition.PersonalDataFields;
     }
 
     private static HistoryEventRow Build(

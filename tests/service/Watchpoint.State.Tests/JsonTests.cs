@@ -19,7 +19,7 @@ public sealed class JsonTests
     {
         var state = BuildState(serverUnavailable: false);
 
-        var json = DeviceStateJson.ToJson(state);
+        var json = DeviceStateJson.ToJson(state, null);
 
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
@@ -47,10 +47,33 @@ public sealed class JsonTests
     {
         var state = BuildState(serverUnavailable: true);
 
-        var dto = DeviceStateJson.ToDto(state);
+        var dto = DeviceStateJson.ToDto(state, null);
 
         dto.Properties["doorPosition.position"].Quality.ShouldBe(Quality.Stale);
         state.Properties[TestTypes.Position].Quality.ShouldBe(Quality.Good); // the stored quality is unchanged
+    }
+
+    [Fact]
+    public void STA_U_106_Personal_data_is_masked_in_the_json_form_for_who_may_not_see_it()
+    {
+        var catalog = new Fakes.FakeTypeCatalog();
+        catalog.Add(TestTypes.DoorWithAccess());
+        var state = BuildState(serverUnavailable: false) with
+        {
+            Properties = new Dictionary<PropertyPath, PropertyState>
+            {
+                [TestTypes.LastAccess] = new(TestTypes.LastAccess, TestTypes.Access("Ann Example"), Quality.Good, _at, _at, _at, 1, null),
+            },
+        };
+
+        string Holder(PersonalData? hide)
+        {
+            using var document = JsonDocument.Parse(DeviceStateJson.ToJson(state, hide));
+            return document.RootElement.GetProperty("properties").GetProperty(TestTypes.LastAccess.Value).GetProperty("value").GetProperty("v").GetProperty("holderName").GetString()!;
+        }
+
+        Holder(null).ShouldBe("Ann Example");
+        Holder(new PersonalData(catalog)).ShouldBe(PersonalData.MaskText);
     }
 
     private static DeviceState BuildState(bool serverUnavailable)
