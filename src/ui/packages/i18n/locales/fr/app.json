@@ -3642,7 +3642,19 @@
         "reconnectTimeout": "Pas de connexion depuis trop longtemps ; nouvelles tentatives en cours",
         "isolatedDidNotStop": "Le connecteur ne s'est pas arrêté auparavant ; il s'exécute désormais dans son propre processus",
         "oldInstanceMayRun": "L'ancienne instance sur l'hôte distant est peut-être encore en cours d'exécution",
-        "oldInstanceStillEnding": "L'ancienne instance ne se termine pas ; la connexion redémarre une fois qu'elle l'est"
+        "oldInstanceStillEnding": "L'ancienne instance ne se termine pas ; la connexion redémarre une fois qu'elle l'est",
+        "upgrading": "La connexion passe à une autre version de son paquet",
+        "connectorError": "Le connecteur a échoué. Le journal du serveur en donne la raison",
+        "connectionDown": "La connexion n’est pas en marche, rien n’a donc été envoyé. Voyez son état sous Intégrations",
+        "deadlineExceeded": "Pas de réponse à temps. La commande a pu être exécutée : vérifiez l’équipement avant de la renvoyer",
+        "commandInterrupted": "La connexion s’est arrêtée pendant la commande. Elle a pu être exécutée : vérifiez l’équipement avant de la renvoyer",
+        "deviceNotImported": "La connexion ne connaît pas encore cet équipement, rien n’a donc été envoyé. Réessayez dans un instant",
+        "testTimeout": "Le test n’a pas reçu de réponse à temps. Vérifiez l’adresse et le port, et qu’aucun pare-feu ne bloque",
+        "invalidSettings": "Les paramètres ne sont pas valides. Corrigez-les et refaites le test",
+        "hostLink": "L’hôte d’intégration n’a pas répondu. La commande a pu être exécutée : vérifiez l’équipement avant de la renvoyer",
+        "hostRestarted": "L’hôte d’intégration s’est arrêté et redémarre. La connexion revient ensuite d’elle-même",
+        "hostUnreachable": "L’hôte d’intégration distant est injoignable. Vérifiez qu’il fonctionne et que le réseau est en service ; la connexion revient ensuite d’elle-même",
+        "hostRestartRefused": "Le connecteur a refusé de redémarrer dans son hôte d’intégration ({code}). Vérifiez les paramètres de la connexion"
       },
       "sdk": {
         "unreachable": "Le système ne répond pas à cette adresse : {reason}",

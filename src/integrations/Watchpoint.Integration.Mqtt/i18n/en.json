@@ -5,6 +5,10 @@
         "mqtt": {
           "name": "MQTT Connector",
           "description": "MQTT 5.0 and 3.1.1 connector",
+          "mqtt": {
+            "flood_detected": "The broker sends more messages than can be processed, last on {topic}; some are left out",
+            "command_timeout": "The broker did not confirm the command in time. It may have been carried out: look at the device before you send it again"
+          },
           "messages": {
             "diagnostics": {
               "sniff": "{count} messages on {filter} ({omitted} not shown):\n{samples}",

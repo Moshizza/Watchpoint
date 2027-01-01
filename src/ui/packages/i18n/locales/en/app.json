@@ -3642,7 +3642,19 @@
         "reconnectTimeout": "No connection for too long; still trying",
         "isolatedDidNotStop": "The connector did not stop before; it now runs in a process of its own",
         "oldInstanceMayRun": "The earlier instance on the remote host may still be running",
-        "oldInstanceStillEnding": "The earlier instance does not end; the connection starts again when it has"
+        "oldInstanceStillEnding": "The earlier instance does not end; the connection starts again when it has",
+        "upgrading": "The connection is being upgraded to another version of its package",
+        "connectorError": "The connector failed. The log of the server says why",
+        "connectionDown": "The connection is not running, so nothing was sent. Look at its state under Integrations",
+        "deadlineExceeded": "No answer in time. The command may have been carried out: look at the device before you send it again",
+        "commandInterrupted": "The connection stopped while the command was under way. It may have been carried out: look at the device before you send it again",
+        "deviceNotImported": "The connection does not know this device yet, so nothing was sent. Try again in a moment",
+        "testTimeout": "The test had no answer in time. Check the address and the port, and that no firewall is in between",
+        "invalidSettings": "The settings are not valid. Correct them and test again",
+        "hostLink": "The integration host did not answer. The command may have been carried out: look at the device before you send it again",
+        "hostRestarted": "The integration host stopped and is started again. The connection then comes back by itself",
+        "hostUnreachable": "The remote integration host cannot be reached. Check that it runs and that the network between is up; the connection then comes back by itself",
+        "hostRestartRefused": "The connector refused to start again in its integration host ({code}). Check the settings of the connection"
       },
       "sdk": {
         "unreachable": "The system does not answer at this address: {reason}",
