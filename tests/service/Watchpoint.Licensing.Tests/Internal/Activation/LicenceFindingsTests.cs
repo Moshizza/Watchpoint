@@ -116,7 +116,7 @@ public sealed class LicenceFindingsTests : IDisposable
     }
 
     [Fact]
-    public async Task LIC_U_109_A_licence_that_cannot_be_read_keeps_its_limits_for_three_days_that_start_once()
+    public async Task LIC_U_109_A_licence_that_cannot_be_read_keeps_its_limits_for_seven_days_that_start_once()
     {
         (await _node.Importer.ImportAsync(Licence(), UserId.New(), Ct)).ShouldBeSuccess();
         var gate = new LicenceGate(_node.Validator, _node.Time);
@@ -126,11 +126,11 @@ public sealed class LicenceFindingsTests : IDisposable
         var found = await EvaluateAsync();
 
         found.State.ShouldBe(LicenceState.Grace);
-        found.Issues.ShouldHaveSingleItem().GraceUntil.ShouldBe(since + TimeSpan.FromDays(3));
+        found.Issues.ShouldHaveSingleItem().GraceUntil.ShouldBe(since + TimeSpan.FromDays(7));
         gate.CheckQuota(QuotaName.DeviceUnits, 200m).Allowed.ShouldBeTrue();
 
         // A restart and another node: the same start.
-        _node.Time.Advance(TimeSpan.FromDays(2));
+        _node.Time.Advance(TimeSpan.FromDays(6));
         await EvaluateAsync();
         using var other = new ImportHarness(_node, trial: true, node: "node-b");
         var elsewhere = await EvaluateAsync(other);

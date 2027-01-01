@@ -128,7 +128,7 @@ internal sealed record SiteRecord
         {
             Licences = new Dictionary<string, int>(Licences, StringComparer.Ordinal) { [licence.LicenceId] = licence.Version },
             LastIssued = Latest(LastIssued, licence.IssuedAt),
-            Validated = record.Time,
+            Validated = newly ? record.Time : Latest(Validated, licence.IssuedAt),
             Findings = newly ? [.. record.Findings.Where(f => !Closes(f))] : record.Findings,
         };
 
@@ -162,5 +162,5 @@ internal sealed record SiteRecord
     private static DateTimeOffset? Latest(DateTimeOffset? a, DateTimeOffset? b) => a is null || b > a ? b : a;
 }
 
-/// <summary>What a node keeps in its file: its copy of the record, its clock and its last evaluation.</summary>
-internal sealed record NodeRecord(SiteRecord Site, ClockMemory Clock, StoredStatus? Status);
+/// <summary>What a node keeps in its file: whose it is, its copy of the record, its clock and its last evaluation.</summary>
+internal sealed record NodeRecord(string Node, SiteRecord Site, ClockMemory Clock, StoredStatus? Status);

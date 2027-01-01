@@ -188,7 +188,7 @@ At start (phase `Edge`, before connections start in phase `Connections`, HST §5
    and no backup in clear. Every write reads all copies, merges them and writes them again; the row goes up by one each time, and a writer that read an
    earlier one reads again. What counts of two copies: the newer one, and of the time the later, of the start of the trial the earlier, of the licences all.
    - **A copy that is missing or older** is made good from the others and is no finding: a restored database, a replaced disk, a node that was off, a damaged file,
-     a stop between two writes, a vault that was restored or has a new master key.
+     a file that was written for another node (a machine made from an image, a node that joined again under a new id), a stop between two writes, a vault that was restored or has a new master key.
    - **A copy that was changed**, so that its signature no longer fits → `Tampered`. It is not used.
    - **No copy is left** although the site had one → `RecordsLost`, with what the rest of the database still shows.
    - **Only the database is left, and it is more than a day old** (a backup on a new server): a finding in it has at least 14 days from now, also one that had
@@ -267,7 +267,7 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
   A check-in on its way when the node stops has 5 s more for the answer and 2 s for saving it and its licence (#924). An answer flagging `revoked` or `duplicate` is
   audited and is not a successful check-in. A next check-in, or the next question about a request, that is planned further ahead than is ever waited was planned
   by a wrong clock and is due at once. Valid for 30 days from the last successful one (or the first import of that
-  version), then restricted mode (grace banners from day 23); a site that was off all the time has 14 days more (§10).
+  version; of one that is not newly issued, §10, the day it was issued), then restricted mode (grace banners from day 23); a site that was off all the time has 14 days more (§10).
 - **Trial**: the first evaluation of an installation that never had a licence starts it: Professional
   features, 50 units, 2 integrations, 30 days; no seat limit (nor any other quota); watermark banner. Its start is kept in the record (§7.7); the earliest one that verifies counts, so removing one starts no
   second trial. From seven days before its end it is announced (issue `TrialEnding`: health warning, banner). When it is
@@ -293,7 +293,7 @@ public enum LicenceIssueKind { QuotaExceeded, TemporaryOveruse, SupportExpired, 
 | FootprintMismatch (local node) | 14 days | Banner, full mode | Restricted |
 | NodeNotLicensed (cluster member) | 14 days | The node is on standby: it works only when no other node can (CLU §4.6) | Still so, and `Restricted` on that node; no other node joins. Never out of the cluster: a site keeps its alarms |
 | Missing | none (after trial) | — | Restricted |
-| Tampered | 3 days | Banner, health error; the limits last known; import a newly issued licence | Restricted |
+| Tampered | 7 days | Banner, health error; the limits last known; import a newly issued licence | Restricted |
 | RecordsLost (what the site kept about its licence is gone or cannot be checked, §7.7) | 14 days | Banner; full use; import a newly issued licence | Restricted |
 | Unverifiable (a key or a format that this build does not know) | 14 days | Banner; the limits last known | Restricted |
 | ClockRollback (the system clock of a node is behind the time of the licence, §7) | — | Health warning, system event, audit entry, a line on the licence page: nothing depends on that clock | — |
@@ -316,7 +316,8 @@ long that node was off) is added to `graceUntil`, so nobody comes back from a pa
 days since the last check-in) is found after it, and then has its whole time. A finding is closed when an evaluation no longer raises it, except `Tampered` and `RecordsLost`, which only a newly issued licence
 closes (what was found has been written over by then). While the stored licence cannot be read (`Tampered`, `Unverifiable`), what was
 found before about it, its use, its check-in and its nodes stays open with its own time: nothing says that it was repaired. The first
-evaluation that can read it closes what no longer holds. Of several issues each has its own time, and the first that ends restricts the site.
+evaluation that can read it closes what no longer holds. Of several issues each has its own time, and the first that ends restricts the site;
+so it is with two findings of one kind, one of the site and one of the node, which become one.
 
 `Tampered` needs a proof, and only these raise it: the stored current licence, read from the database, has a wrong
 signature under a known key or cannot be read as a licence at all;

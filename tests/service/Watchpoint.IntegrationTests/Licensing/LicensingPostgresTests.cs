@@ -80,7 +80,7 @@ public sealed class LicensingPostgresTests(PostgresContainerFixture postgres)
         var vault = new FakeSecretVault();
         using var first = LicenceDbFixtures.Records(factory, folder, time, vault);
         var written = await first.UpdateAsync(
-            r => r.Raise(LicenceIssueKind.Tampered, TimeSpan.FromDays(3)) with { TrialStart = r.Time }, Ct);
+            r => r.Raise(LicenceIssueKind.Tampered, TimeSpan.FromDays(7)) with { TrialStart = r.Time }, Ct);
 
         // Another node has nothing but the database.
         using var second = LicenceDbFixtures.Records(factory, folder + "-2", time, vault, node: "second");

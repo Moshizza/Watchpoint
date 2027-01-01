@@ -258,8 +258,8 @@ acknowledged and notified in all cases.
 | SUP expired | Everything works; newer versions cannot be installed |
 | Subscription / trial / online-validation expired | 30-day grace with daily banners and notifications to configurators, then **restricted mode**: supervision continues (alarms, events, video live, commands), but configuration changes are blocked except licence import, history older than 7 days is not viewable, and a permanent banner is shown |
 | Footprint mismatch (hardware change) | 14-day grace in full mode, then restricted mode |
-| Licence missing or tampered | Restricted mode with banner (after the trial period for new installs) |
-| What the site keeps about its licence was changed, or is gone everywhere | 3 days of grace when it was changed, 14 when it is gone, then restricted mode; a newly issued licence ends it. One lost copy (a replaced disk, a restored database or vault, a node that was off) changes nothing |
+| Licence missing | Restricted mode with banner (after the trial period for new installs) |
+| The licence or what the site keeps about it was changed, or what it keeps is gone everywhere | 7 days of grace when it was changed, 14 when it is gone, then restricted mode; a newly issued licence ends it. One lost copy (a replaced disk, a restored database or vault, a node that was off) changes nothing |
 | A backup is restored on a new server | Nothing is restricted at once: at least 14 days to put in order what the backup shows |
 | The clock of a server is changed or wrong | A health warning, an event and an audit entry say so. The licence goes by its own time, so a clock that is set back neither restricts the site nor gives a licence more time; one that is ahead counts after a day |
 

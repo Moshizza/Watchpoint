@@ -5348,7 +5348,7 @@
       "historyArchiveWaiting": "{days, plural, one {# jour d’historique attend} other {# jours d’historique attendent}} l’archivage, sans progrès depuis {late, plural, one {# jour} other {# jours}}.",
       "historyArchiveFailing": "L’archivage a échoué {count, plural, one {# fois} other {# fois}} de suite (erreur {error}). {days, plural, one {# jour d’historique attend} other {# jours d’historique attendent}} dans la base, sans progrès depuis {late, plural, one {# jour} other {# jours}}.",
       "historyArchiveNotHere": "Ce nœud n’a pas d’archivage, mais un autre nœud en a un ou en avait un la semaine dernière. Ce nœud ne supprime pas l’ancien historique entre-temps. Réglez l’archivage de la même façon sur tous les nœuds.",
-      "licenceTampered": "La licence ou ses enregistrements ont été modifiés hors du produit. Importez une licence valide avant le {until}.",
+      "licenceTampered": "La licence ou ses enregistrements ont été modifiés hors du produit. Importez une licence nouvellement délivrée avant le {until}.",
       "licenceTrialEnding": "La période d'essai se termine le {until}. Importez une licence avant cette date : le site sera restreint à partir de ce jour.",
       "licenceUnverifiable": "Cette version ne peut pas vérifier la licence enregistrée (clé ou format inconnus). Mettez le produit à jour ou importez une licence actuelle avant le {until}.",
       "notificationsUnreached": "{count, plural, one {# message d’alarme n’a} other {# messages d’alarme n’ont}} atteint personne ces dernières 24 heures, le dernier le {latest}. L’historique de l’alarme dit pourquoi.",

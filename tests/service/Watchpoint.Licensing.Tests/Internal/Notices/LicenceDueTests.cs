@@ -64,7 +64,7 @@ public sealed class LicenceDueTests
     [Theory]
     [InlineData(LicenceIssueKind.TemporaryOveruse, 30)]
     [InlineData(LicenceIssueKind.TermExpired, 30)]
-    [InlineData(LicenceIssueKind.Tampered, 3)]
+    [InlineData(LicenceIssueKind.Tampered, 7)]
     public void LIC_U_152_An_issue_that_comes_and_goes_is_told_once_a_day_at_most_on_all_nodes_together(LicenceIssueKind kind, int graceDays)
     {
         // It begins again every three hours, and the second node sees it seven seconds later.

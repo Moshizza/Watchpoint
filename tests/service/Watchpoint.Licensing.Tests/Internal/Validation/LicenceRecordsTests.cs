@@ -40,7 +40,8 @@ public class LicenceRecordsTests : IDisposable
         (await OldVersion.ReadAsync(_dbFactory)).Time.ShouldBe(_time.GetUtcNow());
         var file = JsonNode.Parse(await File.ReadAllTextAsync(FilePath, Ct))!;
         var key = RecordKey.Of(_vault.Secrets.ShouldHaveSingleItem().Value.Value);
-        new SignedText((string)file["key"]!, (string)file["text"]!, (string)file["signature"]!).Verifies(key, "node:local").ShouldBeTrue();
+        new SignedText((string)file["key"]!, (string)file["text"]!, (string)file["signature"]!).Verifies(key, "node").ShouldBeTrue();
+        ((string?)JsonNode.Parse((string)file["text"]!)!["node"]).ShouldBe("local");
     }
 
     [Fact]

@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Shouldly;
 using Watchpoint.Licensing.Contracts;
+using Watchpoint.Licensing.Format;
 using Watchpoint.Licensing.Internal.Validation;
 using Xunit;
 using static Watchpoint.Licensing.Contracts.LicenceIssueKind;
@@ -289,5 +290,61 @@ public class RecordCopiesTests
 
         record.Findings.ShouldHaveSingleItem().Kind.ShouldBe("SomethingNew");
         record.More!["later"].GetInt32().ShouldBe(7);
+    }
+
+    [Fact]
+    public async Task LIC_U_207_The_file_of_another_node_is_no_copy_of_this_one()
+    {
+        var (site, first) = await LicensedSite.CreateAsync(Reason.Of(NodeNotLicensed));
+        using var _ = site;
+        var second = site.Nodes[1];
+        (await second.EvaluateAsync()).Issues.ShouldBeEmpty();
+        first.Clock.Ahead = -5 * _day;
+        (await first.EvaluateAsync()).Issues.ShouldHaveSingleItem().Kind.ShouldBe(ClockRollback);
+
+        // A machine made from the image of the other one, and a node that left and joined again under a new id.
+        File.Copy(first.RecordFile, second.RecordFile, overwrite: true);
+        second.Restart();
+
+        second.Validator.LastKnown.ShouldBeNull();
+        (await second.EvaluateAsync()).ShouldSatisfyAllConditions(s => s.State.ShouldBe(LicenceState.Licensed), s => s.Issues.ShouldBeEmpty());
+        second.Restart();
+        second.Validator.LastKnown!.Issues.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task LIC_U_208_Of_a_finding_that_is_there_for_the_site_and_for_the_node_the_first_to_restrict_counts()
+    {
+        var (site, node, _) = await WithOveruseAsync(_day);
+        using var _1 = site;
+        var now = site.Time.GetUtcNow();
+        await node.Records.UpdateAsync(
+            r => r with { Findings = [.. r.Findings, r.Findings[0] with { Node = "node-0", GraceUntil = now + (3 * _day) }, r.Findings[0] with { Node = "other", GraceUntil = now }] },
+            Ct);
+
+        var status = await node.EvaluateAsync();
+
+        status.Issues.ShouldHaveSingleItem().GraceUntil.ShouldBe(now + (3 * _day));
+        var kept = (await OldVersion.ReadAsync(site.Database)).Findings;
+        kept.Select(f => (f.Node, f.GraceUntil)).ShouldBe([("other", now), ("", now + (3 * _day))], ignoreOrder: true);
+        (await RunAsync(site, node, 4 * _day)).State.ShouldBe(LicenceState.Restricted);
+        await site.UseAsync(LicensedSite.Units);
+        (await node.EvaluateAsync()).Issues.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(null, 3)]
+    [InlineData(20, 3)]
+    [InlineData(2, 2)]
+    public void LIC_U_209_A_licence_that_is_not_newly_issued_proves_the_site_only_at_the_day_it_was_issued(int? validatedDaysAgo, int expectedDaysAgo)
+    {
+        var now = new DateTimeOffset(2026, 6, 1, 8, 0, 0, TimeSpan.Zero);
+        var issued = now - (3 * _day);
+        var old = LicenceDocument.Parse(LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(licenceId: "LIC-OTHER",
+            issuedAt: issued.ToString("O", System.Globalization.CultureInfo.InvariantCulture))), LicenceDbFixtures.Trusted).Value.Payload;
+        var record = new SiteRecord { Time = now, LastIssued = now - _day, Validated = validatedDaysAgo is { } days ? now - (days * _day) : null };
+
+        record.Accept(old, now).Validated.ShouldBe(now - (expectedDaysAgo * _day));
+        (record with { LastIssued = now - (40 * _day) }).Accept(old, now).Validated.ShouldBe(now);
     }
 }

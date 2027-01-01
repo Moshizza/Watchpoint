@@ -21,11 +21,11 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
     private const int RowId = 1;
     private const int Attempts = 5;
     private const string SitePurpose = "site";
+    private const string NodePurpose = "node";
 
     private static readonly TimeSpan _keepEvery = TimeSpan.FromDays(1);
 
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly string _filePurpose = "node:" + options.NodeId;
     private TimeSpan _off;
     private int? _resets;
     private SiteRecord? _kept;
@@ -99,7 +99,7 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
     /// <summary>The last evaluation of this node, also without the database.</summary>
     public StoredStatus? ReadStatus()
     {
-        if (keys.Local is { } key && Open(ReadFile(), key, _filePurpose, LicensingJsonContext.Default.NodeRecord) is { } node)
+        if (keys.Local is { } key && Open(ReadFile(), key, NodePurpose, LicensingJsonContext.Default.NodeRecord) is { } node && IsOwn(node))
         {
             return _status = node.Status;
         }
@@ -177,7 +177,13 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
             (site, siteFault) = (null, Fault.Changed);
         }
 
-        var (node, nodeFault) = await OpenAsync(ReadFile(), _filePurpose, LicensingJsonContext.Default.NodeRecord, ct).ConfigureAwait(false);
+        var (node, nodeFault) = await OpenAsync(ReadFile(), NodePurpose, LicensingJsonContext.Default.NodeRecord, ct).ConfigureAwait(false);
+        if (node is not null && !IsOwn(node))
+        {
+            // The machine was made from the image of another one, or this node was another one before.
+            node = null;
+        }
+
         var kept = keys.ReadRecord();
         var copies = new[] { site, node?.Site, kept }.OfType<SiteRecord>().ToList();
         var own = copies.Where(c => c.Site == options.SiteId).ToList();
@@ -286,6 +292,8 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
         }
     }
 
+    private bool IsOwn(NodeRecord node) => node.Node == options.NodeId;
+
     private string? ReadFile()
     {
         try
@@ -303,8 +311,8 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
     {
         try
         {
-            var text = JsonSerializer.Serialize(new NodeRecord(record, Clock.Keep(), _status), LicensingJsonContext.Default.NodeRecord);
-            AtomicFile.Write(options.RecordFilePath, JsonSerializer.Serialize(SignedText.Sign(key, _filePurpose, text), LicensingJsonContext.Default.SignedText));
+            var text = JsonSerializer.Serialize(new NodeRecord(options.NodeId, record, Clock.Keep(), _status), LicensingJsonContext.Default.NodeRecord);
+            AtomicFile.Write(options.RecordFilePath, JsonSerializer.Serialize(SignedText.Sign(key, NodePurpose, text), LicensingJsonContext.Default.SignedText));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

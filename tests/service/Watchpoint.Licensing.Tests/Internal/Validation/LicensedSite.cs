@@ -51,7 +51,7 @@ internal sealed record Reason(LicenceIssueKind Kind, int Days, Func<SiteNode, Ta
         new(LicenceIssueKind.OnlineValidationOverdue, 7, n => n.Site.PassAsync(n.Site.LastCheckIn.AddDays(23) - n.Site.Time.GetUtcNow()), n => n.Site.CheckInAsync()) { Online = true },
         new(LicenceIssueKind.FootprintMismatch, 14, n => n.MoveAsync(FakeFootprintCollector.NonMatchingFootprint), n => n.MoveAsync(FakeFootprintCollector.MatchingFootprint)) { OfNode = true },
         new(LicenceIssueKind.NodeNotLicensed, 14, n => n.MoveAsync(FakeFootprintCollector.NonMatchingFootprint), n => n.MoveAsync(FakeFootprintCollector.MatchingFootprint)) { OfNode = true, Cluster = true },
-        new(LicenceIssueKind.Tampered, 3, n => n.Site.ReplaceInLicenceAsync("watchpoint-licence/1", ""), n => n.RenewAsync()),
+        new(LicenceIssueKind.Tampered, 7, n => n.Site.ReplaceInLicenceAsync("watchpoint-licence/1", ""), n => n.RenewAsync()),
         new(LicenceIssueKind.RecordsLost, 14, n => n.LoseRecordsAsync(), n => n.RenewAsync()),
         new(LicenceIssueKind.Unverifiable, 14, n => n.Site.ReplaceInLicenceAsync(LicenceDbFixtures.KeyId, "lic-other"), n => n.Site.ReplaceInLicenceAsync("lic-other", LicenceDbFixtures.KeyId)),
     ];
