@@ -58,10 +58,16 @@ the common names; `info` maps to `normal`.
 | Command name / confirmation text | `capabilities.<capId>.commands.<cmdId>.name`, `….confirm` |
 | Command parameter | `capabilities.<capId>.commands.<cmdId>.parameters.<paramId>.name` |
 | Event name / title template | `capabilities.<capId>.events.<evtId>.name`, `….title` (ICU, may use payload fields as arguments) |
+| Event title without optional fields | `capabilities.<capId>.events.<evtId>.titlePlain` |
 | Type name / description | `types.<typeId>.name`, `types.<typeId>.description` |
 | Type attribute | `types.<typeId>.attributes.<attrId>.name` |
 | Package display name | `packages.<packageId>.name` |
 | Connector settings field | `packages.<packageId>.connectors.<serverType>.settings.<fieldPath>.name` / `.help` |
+
+An event may lack every payload field that is not in `required`, and a field of `personalData` can be masked or erased later.
+A title that names such a field needs a `titlePlain`, which names only `device` and the fields that are always there. The
+history and the export show it when a field of the title has no value, so events stored before the text existed read well too.
+The texts of a package from before `titlePlain` keep working: the `name` of the event is shown instead.
 
 The packages shipped so far use `packages.<packageId>.settings.<field>.label` / `.description` for their
 settings (one text per field name); clients accept both forms, the table's first (UIF §7).
@@ -431,6 +437,7 @@ Cross-document checks (`ILibraryValidator`):
 | `scm.command.effect_property_unknown` | `expectedEffect.property` not found in the type |
 | `scm.property.writable_without_setter` | `writable: true` without `set<Prop>` command |
 | `scm.i18n.key_missing` | Derived key missing in a culture (error for `en`, warning for `fr`/`ar` unless `--strict-i18n`) |
+| `scm.i18n.title_field_optional` | The title of an event names an optional field and there is no usable `titlePlain` in that culture (warning, error with `--strict-i18n`: an installed package stays usable) |
 | `scm.symbol.missing` / `scm.symbol.unsafe` | SVG missing for a state / contains script, external ref, raster |
 | `scm.type.duplicate` / `scm.capability.duplicate` | Same id+version twice |
 | `scm.manifest.file_hash_mismatch` / `file_unlisted` / `file_missing` | Package folder checks |
@@ -443,7 +450,7 @@ Cross-document checks (`ILibraryValidator`):
 
 Required translation keys (§3.2) per document: capability name and description; each property
 name and enum value; each command name, its parameters, and `confirm` when the risk is not
-`normal` or `riskByArgument` is set; each event name and title; type name, description and own
+`normal` or `riskByArgument` is set; each event name and title, and `titlePlain` where the title needs it; type name, description and own
 attributes; `packages.<id>.name` for a package. Reader failures of individual documents are
 reported with the reader's field-error codes and paths.
 

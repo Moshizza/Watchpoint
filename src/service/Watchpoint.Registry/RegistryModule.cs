@@ -65,6 +65,7 @@ public static class RegistryModule
             ?? throw new InvalidOperationException("The registry writer does not write in a caller's transaction."));
         services.TryAddSingleton<IInventoryReconciler, InventoryReconciler>();
         services.TryAddSingleton<IDiscoveredDevices, DiscoveredDevices>();
+        services.TryAddSingleton<IRegistryDeviceCounts, RegistryDeviceCounts>();
 
         return services;
     }

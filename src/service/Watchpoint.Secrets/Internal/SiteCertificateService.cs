@@ -45,7 +45,7 @@ internal sealed class SiteCertificateService(
         {
             // Read each time (once per start and change of the known nodes): the key is not kept in memory for it.
             using var key = LoadKey(LinkKeyName) ?? ECDsa.Create(ECCurve.NamedCurves.nistP256);
-            using var stored = File.Exists(LinkPath) && bootstrap.Exists(LinkKeyName) ? X509CertificateLoader.LoadCertificateFromFile(LinkPath) : null;
+            using var stored = File.Exists(LinkPath) && bootstrap.Exists(LinkKeyName) ? X509CertificateLoader.LoadCertificate(SecureFiles.ReadAll(LinkPath)) : null;
             if (stored is not null && stored.NotAfter.ToUniversalTime() - clock.GetUtcNow().UtcDateTime >= RenewBefore && IsOf(stored, key))
             {
                 return new NodeLinkCertificate(stored.ExportCertificatePem(), key.ExportPkcs8PrivateKeyPem(), _ca!.ExportCertificatePem());
@@ -152,7 +152,7 @@ internal sealed class SiteCertificateService(
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecretsException)
                 {
-                    // A full disk, or on Windows somebody who reads the file: the one in use is valid for weeks, the next check tries again.
+                    // A full disk, or on Windows a program that reads the file and shares it with nobody: the one in use is valid for weeks, the next check tries again.
                     SecretsLog.NodeCertificateNotRenewed(logger, _server.NotAfter.ToUniversalTime(), ex);
                 }
             }
@@ -165,7 +165,7 @@ internal sealed class SiteCertificateService(
     {
         if (File.Exists(CaPath) && bootstrap.Exists(CaKeyName))
         {
-            return WithStoredKey(X509CertificateLoader.LoadCertificateFromFile(CaPath), CaKeyName);
+            return WithStoredKey(X509CertificateLoader.LoadCertificate(SecureFiles.ReadAll(CaPath)), CaKeyName);
         }
 
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -190,7 +190,7 @@ internal sealed class SiteCertificateService(
         }
 
         // A renewal that was cut after its key was stored leaves the older certificate: it is done again.
-        using (var stored = X509CertificateLoader.LoadCertificateFromFile(NodePath))
+        using (var stored = X509CertificateLoader.LoadCertificate(SecureFiles.ReadAll(NodePath)))
         using (var key = LoadKey(NodeKeyName)!)
         {
             if (!IsOf(stored, key))
@@ -199,7 +199,7 @@ internal sealed class SiteCertificateService(
             }
         }
 
-        var certificate = WithStoredKey(X509CertificateLoader.LoadCertificateFromFile(NodePath), NodeKeyName);
+        var certificate = WithStoredKey(X509CertificateLoader.LoadCertificate(SecureFiles.ReadAll(NodePath)), NodeKeyName);
         return certificate.NotAfter.ToUniversalTime() - clock.GetUtcNow().UtcDateTime < RenewBefore ? null : certificate;
     }
 
@@ -425,7 +425,7 @@ internal sealed class SiteCertificateService(
             stream.Flush(flushToDisk: true);
         }
 
-        File.Move(temp, path, overwrite: true);
+        FileReplacement.Replace(temp, path);
     }
 
     /// <summary>A copy whose private key works with SslStream on every OS (re-imported from PKCS#12).</summary>

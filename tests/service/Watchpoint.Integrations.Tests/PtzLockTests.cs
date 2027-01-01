@@ -53,7 +53,7 @@ public sealed class PtzLockTests : IAsyncDisposable
 
         refused.Code.Value.ShouldBe(PtzErrors.Locked);
         refused.Args["by"].ShouldBe("Alice");
-        refused.Args["until"].ShouldBe(_clock.GetUtcNow().AddSeconds(30).ToString("o"));
+        refused.Args["until"].ShouldBe(_clock.GetUtcNow().AddSeconds(30));
         _done.Count.ShouldBe(2);
         (await MoveAsync(Bob, _home, camera: "cam-2")).Value.Taken.ShouldBeTrue("another camera");
     }

@@ -34,8 +34,8 @@ public sealed record LicenceRequestDto(Guid Id, RequestKind Kind, string Documen
 /// <summary>One line of the request history.</summary>
 public sealed record LicenceRequestSummaryDto(Guid Id, RequestKind Kind, string Status, DateTimeOffset CreatedAt, Guid CreatedBy, string? Message);
 
-/// <summary>The request history, newest first.</summary>
-public sealed record LicenceRequestListDto(IReadOnlyList<LicenceRequestSummaryDto> Items, bool Online);
+/// <summary>The request history, newest first; whether requests can go online, and whether this node has a key in its chip that a licence can name.</summary>
+public sealed record LicenceRequestListDto(IReadOnlyList<LicenceRequestSummaryDto> Items, bool Online, ChipState Chip);
 
 /// <summary>Sends a previewed request: its SHA-256 and a step-up proof.</summary>
 public sealed record SubmitRequestBody(string? Sha256, string? StepUpToken);
@@ -121,11 +121,12 @@ public static class LicensingEndpoints
             .WithName("Licensing_PrepareRequest").WithSummary("Prepare a licence request; nothing is sent").Produces<LicenceRequestDto>();
 
         group.MapGet("requests", async (HttpContext http, [FromServices] LicenceRequests requests,
-                [FromServices] OnlineRequests online) =>
+                [FromServices] OnlineRequests online, [FromServices] ChipKeys chip) =>
             {
+                var read = chip.Last ?? await chip.ReadAsync(http.RequestAborted).ConfigureAwait(false);
                 var list = await requests.ListAsync(http.RequestAborted).ConfigureAwait(false);
                 return ApiResults.Ok(new LicenceRequestListDto(
-                    [.. list.Select(r => new LicenceRequestSummaryDto(r.Id, r.Kind, r.Status, r.CreatedAt, r.CreatedBy, r.Message))], online.Available));
+                    [.. list.Select(r => new LicenceRequestSummaryDto(r.Id, r.Kind, r.Status, r.CreatedAt, r.CreatedBy, r.Message))], online.Available, read.State));
             })
             .RequirePermission(Permission).ConfigurationEndpoint().WithName("Licensing_Requests").WithSummary("Licence request history")
             .Produces<LicenceRequestListDto>();

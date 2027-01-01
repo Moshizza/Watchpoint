@@ -22,6 +22,7 @@ using Watchpoint.Licensing.Tests.Internal.Requests;
 using Watchpoint.Licensing.Tests.Internal.UsageCalculation;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Model.Documents;
+using Watchpoint.Registry.Contracts;
 using Xunit;
 
 namespace Watchpoint.Licensing.Tests.Internal.Validation;
@@ -92,6 +93,8 @@ internal sealed class LicensedSite : IDisposable
 
     public FakeRegistryReader Registry { get; } = new();
 
+    public FakeDeviceCounts Stored => field ??= new FakeDeviceCounts(Registry, _door);
+
     public FakeLicenceClassResolver Classes { get; } = new();
 
     public FakeMembership? Members { get; }
@@ -102,6 +105,8 @@ internal sealed class LicensedSite : IDisposable
     public DateTimeOffset LastCheckIn { get; private set; }
 
     private bool Subscription { get; }
+
+    private bool NamesKeys { get; init; }
 
     private bool Online { get; }
 
@@ -123,12 +128,38 @@ internal sealed class LicensedSite : IDisposable
         return (site, node);
     }
 
+    /// <summary>A site whose licence names the key in the chip of each node, as the request for it did.</summary>
+    public static async Task<(LicensedSite Site, SiteNode Node)> CreateWithKeysAsync(params string[] keys)
+    {
+        var site = new LicensedSite(subscription: false, online: false, cluster: keys.Length > 1) { NamesKeys = true };
+        await site.UseAsync(Units);
+        foreach (var (index, key) in keys.Index())
+        {
+            var node = await site.AddNodeAsync(index);
+            node.Chip.Key = key;
+            await node.MoveAsync(FakeFootprintCollector.MatchingFootprint);
+        }
+
+        await site.Nodes[0].RenewAsync();
+        (await site.Nodes[0].EvaluateAsync()).ShouldSatisfyAllConditions(s => s.State.ShouldBe(LicenceState.Licensed), s => s.Issues.ShouldBeEmpty());
+        return (site, site.Nodes[0]);
+    }
+
     public async Task<SiteNode> AddNodeAsync(int index)
     {
         var node = new SiteNode(this, Members?.Ids[index] ?? "node-" + index.ToString(CultureInfo.InvariantCulture));
         _nodes.Add(node);
         await node.MoveAsync(FakeFootprintCollector.MatchingFootprint);
         return node;
+    }
+
+    /// <summary>A second machine that runs as the first node.</summary>
+    public async Task<SiteNode> AddTwinAsync()
+    {
+        var twin = new SiteNode(this, _nodes[0].Id);
+        _nodes.Add(twin);
+        await twin.MoveAsync(FakeFootprintCollector.MatchingFootprint);
+        return twin;
     }
 
     public Task PassAsync(TimeSpan time)
@@ -161,7 +192,8 @@ internal sealed class LicensedSite : IDisposable
             installationId: ImportHarness.Site.ToString(),
             modelJson: Subscription ? $$"""{"kind":"subscription","termEnd":"{{Text(TermEnd)}}"}""" : """{"kind":"perpetual"}""",
             quotasJson: $$"""{"deviceUnits":{{Units}},"nodes":2}""",
-            version: ++_version));
+            version: ++_version,
+            nodesJson: NamesKeys ? JsonSerializer.Serialize(_nodes.Select(n => n.Named), JsonSerializerOptions.Web) : null));
     }
 
     public async Task ReplaceInLicenceAsync(string from, string to)
@@ -236,17 +268,26 @@ internal sealed class SiteNode : IDisposable
     private readonly string _id;
     private readonly Hardware _hardware = new();
     private readonly NodeFootprints _footprints;
+    private readonly ChipKeys _keys;
     private LicenceImporter _importer = null!;
 
     public SiteNode(LicensedSite site, string id)
     {
         (Site, _id, Clock, Machine) = (site, id, new NodeClock(site.Time), new FakeMachine(site.Time));
         Directory.CreateDirectory(_folder);
-        _footprints = new NodeFootprints(site.Database, _hardware, Clock, new LicensingOptions { NodeId = id });
+        _keys = new ChipKeys(Chip, _hardware, Clock, NullLogger<ChipKeys>.Instance);
+        _footprints = new NodeFootprints(site.Database, _hardware, Clock, new LicensingOptions { NodeId = id }, _keys);
         Restart();
     }
 
     public LicensedSite Site { get; }
+
+    public string Id => _id;
+
+    public FakeChip Chip { get; } = new();
+
+    /// <summary>The entry of this node in a licence that is made now.</summary>
+    public NodeFootprint Named => new(_id, _hardware.Now, Chip.Fault is null ? Chip.Key : null);
 
     public NodeClock Clock { get; }
 
@@ -280,12 +321,27 @@ internal sealed class SiteNode : IDisposable
         Usage = new UsageCalculator(Site.Registry, Site.Classes, new FakeSessionRegistry(), new FakeMobileUserSightings(), new FakeRemoteHostsSource(),
             new FakeFeatureUsageSource(), Clock, cluster: Site.Members);
         Validator = new LicenceValidator(database, _hardware, Records, Usage, new InstallationIdProvider(ImportHarness.Site, Path.Combine(_folder, "installation-id")),
-            new LongAgo(), Clock, NullLogger<LicenceValidator>.Instance, LicenceDbFixtures.Trusted, trial: false, options: new LicensingOptions { NodeId = _id }, footprints: _footprints, cluster: Site.Members);
-        Guard = new LicenceGuard(Validator);
+            new LongAgo(), Clock, NullLogger<LicenceValidator>.Instance, LicenceDbFixtures.Trusted, trial: false, options: new LicensingOptions { NodeId = _id }, footprints: _footprints, cluster: Site.Members,
+            second: new SecondCount(Site.Stored, Site.Classes), chip: _keys);
+        Guard = new LicenceGuard(Validator, LicenceDbFixtures.Trusted);
         _importer = new LicenceImporter(database, Validator, Records, LicenceDbFixtures.Trusted, new RecordingAudit(), Clock, NullLogger<LicenceImporter>.Instance);
     }
 
+    /// <summary>What the licence does while the node starts.</summary>
+    public Task StartAsync() => new ValidationScheduler(Validator, new LicensingOptions { NodeId = _id }, Clock, NullLogger<ValidationScheduler>.Instance, _footprints, Site.Members).RunAtStartAsync(Ct);
+
     public Task<LicenceStatus> EvaluateAsync() => Validator.ValidateAsync(Ct);
+
+    /// <summary>The row of the record is an earlier one, as after a restore.</summary>
+    public async Task PutBackAsync(SiteRecord record)
+    {
+        await using var db = Site.Database.CreateDbContext();
+        var row = await db.Records.AsTracking().SingleAsync(Ct);
+        var key = RecordKey.Of(Site.Vault.Secrets.Single().Value.Value);
+        (row.Count, row.Document) = (record.Count, JsonSerializer.Serialize(
+            SignedText.Sign(key, "site", JsonSerializer.Serialize(record, LicensingJsonContext.Default.SiteRecord)), LicensingJsonContext.Default.SignedText));
+        await db.SaveChangesAsync(Ct);
+    }
 
     /// <summary>The node runs for some time without the database, and tries to evaluate every two hours.</summary>
     public async Task<LicenceStatus> RunAwayAsync(TimeSpan time)
@@ -378,12 +434,26 @@ internal sealed class SiteNode : IDisposable
         public Footprint Now { get; set; } = FakeFootprintCollector.MatchingFootprint;
 
         public Result<Footprint> Collect() => Now;
+
+        public VirtualisationKind Virtualisation() => VirtualisationKind.None;
     }
 
     private sealed class LongAgo : IReleaseDateProvider
     {
         public DateOnly GetReleaseDate() => new(2026, 1, 1);
     }
+}
+
+/// <summary>The devices of the database: those of the registry, and some more.</summary>
+internal sealed class FakeDeviceCounts(FakeRegistryReader registry, TypeRef door) : IRegistryDeviceCounts
+{
+    public int More { get; set; }
+
+    public bool Away { get; set; }
+
+    public Task<IReadOnlyDictionary<TypeRef, int>> CountEnabledAsync(CancellationToken ct) => Away
+        ? throw new InvalidOperationException("The registry is away.")
+        : Task.FromResult<IReadOnlyDictionary<TypeRef, int>>(new Dictionary<TypeRef, int> { [door] = registry.Devices.Count + More });
 }
 
 /// <summary>A database that does not answer.</summary>

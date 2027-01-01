@@ -192,6 +192,9 @@ bootstrap file, then delete the old key.
 - Standard names: `database.<key>` (database passwords), `nats.token`, `cluster.join` (M9).
 - Migration step (runs once, phase Infrastructure): if `<Data>/nats/token` exists (HST
   §7.4), import it as `nats.token` and delete the file.
+- This file and the certificates of §7 are replaced in one step that another process which reads them does not hinder, and that does not hinder it: a reader has the whole file of before or the
+  whole new one. On Windows that is the rename with POSIX semantics, and every reader of ours shares the deletion; where a file system does not know that rename, or another program shares the file
+  with nobody, the write fails and says so, and the file of before stays.
 
 ### 6.4 Join of a cluster node (T9.01b, CLU §4)
 

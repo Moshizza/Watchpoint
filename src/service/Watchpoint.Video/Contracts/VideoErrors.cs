@@ -79,7 +79,7 @@ public static class VideoErrors
 
     internal static Error SnapshotLimitReachedError(int max) => Error.Create(ErrorKind.TooManyRequests, SnapshotLimitReached, ("max", max));
 
-    internal static Error LookbackExceededError(DateTimeOffset earliest) => Error.Forbidden(LookbackExceeded, ("earliest", earliest.ToString("o")));
+    internal static Error LookbackExceededError(DateTimeOffset earliest) => Error.Forbidden(LookbackExceeded, ("earliest", earliest));
 
     internal static Error PlaybackLimitReachedError(int max) => Error.Create(ErrorKind.TooManyRequests, PlaybackLimitReached, ("max", max));
 

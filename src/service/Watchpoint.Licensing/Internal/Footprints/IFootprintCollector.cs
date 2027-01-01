@@ -13,4 +13,8 @@ internal interface IFootprintCollector
     /// </summary>
     /// <returns>The footprint, or an error.</returns>
     Result<Footprint> Collect();
+
+    /// <summary>Whether the node is a virtual machine or a container: the chip of one is not used (spec LIC §5.4).</summary>
+    /// <returns>What it runs in.</returns>
+    VirtualisationKind Virtualisation();
 }

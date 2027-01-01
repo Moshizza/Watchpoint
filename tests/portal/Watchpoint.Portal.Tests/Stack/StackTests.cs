@@ -186,7 +186,8 @@ public sealed class StackTests(StackFixture stack) : IClassFixture<StackFixture>
             var page = new Uri(card.GetProperty("uri").GetString()!).PathAndQuery;
             using var answer = await viewer.SendAsync(HttpMethod.Get, page);
             var number = card.GetProperty("evidence").GetString()!;
-            CardNumbers.OnlyInNamesAndIds(await answer.Content.ReadAsStringAsync(PortalHarness.Ct), number).ShouldBeTrue($"{number} in {page}");
+            var content = await answer.Content.ReadAsStringAsync(PortalHarness.Ct);
+            CardNumbers.OnlyInNamesAndIds(content, number).ShouldBeTrue($"{number} in {page}:\n{CardNumbers.Around(content, number)}");
         }
 
         alerts.Where(a => a.GetProperty("pluginid").GetString() != "10062").ShouldAllBe(a => a.GetProperty("riskcode").GetString() != "3" && a.GetProperty("riskcode").GetString() != "2");

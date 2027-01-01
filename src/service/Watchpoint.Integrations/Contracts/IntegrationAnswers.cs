@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Xml;
@@ -18,7 +17,7 @@ internal sealed record MessageDto(string Key, IReadOnlyDictionary<string, string
     public static MessageDto? OrNull(Message? message) => message is null ? null : Of(message);
 
     public static MessageDto Of(Message message) =>
-        new(message.Key, message.Args.ToDictionary(a => a.Key, a => Convert.ToString(a.Value, CultureInfo.InvariantCulture), StringComparer.Ordinal));
+        new(message.Key, message.Args.ToDictionary(a => a.Key, a => ArgumentText.Of(a.Value), StringComparer.Ordinal));
 }
 
 /// <summary>A connection with its status. <c>secrets</c>: the secrets that are set, each as <c>set</c>: never a value, never a secret id. <c>describeInterval</c>: an ISO 8601 duration.</summary>

@@ -36,6 +36,9 @@ public enum LicenceNoticeKind
 
     /// <summary>The site is restricted because of a problem.</summary>
     Restricted,
+
+    /// <summary>The licence is used by another machine or installation as well.</summary>
+    Copied,
 }
 
 /// <summary>Something to tell about the licence.</summary>

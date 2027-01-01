@@ -1,7 +1,8 @@
 import { useCulture } from '@watchpoint/i18n';
 import { StateBadge, type OverallState } from '@watchpoint/ui';
-import { translateOr, useOperationText } from '../commands/text.ts';
+import { useOperationText } from '../commands/text.ts';
 import { titleArgs, unwrap, type EventSeverity, type JournalEventDto } from './model.ts';
+import { titleText } from './titleText.ts';
 
 const badge: Record<EventSeverity, OverallState> = {
   unknown: 'unknown',
@@ -52,7 +53,7 @@ export function useEventTitle() {
   const argsOf = useTitleArgs();
   return (event: JournalEventDto) => {
     const args = argsOf(event);
-    return translateOr(t, `types:${event.title.key}`, translateOr(t, event.title.key, event.kind, args), args);
+    return titleText(t, event, args);
   };
 }
 

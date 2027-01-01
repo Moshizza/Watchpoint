@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -275,7 +274,7 @@ internal static class ConnectionColumns
                 }
                 else
                 {
-                    writer.WriteString(name, Convert.ToString(value, CultureInfo.InvariantCulture));
+                    writer.WriteString(name, ArgumentText.Of(value));
                 }
             }
 

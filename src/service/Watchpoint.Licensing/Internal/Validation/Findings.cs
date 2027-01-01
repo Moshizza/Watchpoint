@@ -75,5 +75,5 @@ internal static class Findings
     private static string Of(LicenceIssueKind kind, string node) => OfNode(kind) ? node : Site;
 
     private static bool OfNode(LicenceIssueKind kind) => kind is LicenceIssueKind.FootprintMismatch or LicenceIssueKind.ClockRollback or LicenceIssueKind.ClockAhead
-        or LicenceIssueKind.NodeNotLicensed;
+        or LicenceIssueKind.NodeNotLicensed or LicenceIssueKind.CountsDiffer or LicenceIssueKind.LicenceCopied;
 }

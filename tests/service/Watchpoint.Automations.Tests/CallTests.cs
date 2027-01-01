@@ -278,6 +278,7 @@ public sealed class CallTests : IDisposable
 
         // The time of the step is over: the other one goes on.
         (await RunAsync(Called("b", """{ "id": "long", "type": "wait", "duration": "PT5M" }"""), waits)).ShouldBe(AutomationErrors.StepTimedOut);
+        await _s.UntilAsync(() => node.Store.Open().Count < 2, "the node has read that the first one ended");
         node.Store.Open().ShouldHaveSingleItem().Automation.Value.ShouldBe(b);
 
         // One after the other: a call that is not waited for is done when it has its place.
@@ -320,7 +321,7 @@ public sealed class CallTests : IDisposable
         await _s.UntilAsync(() => second.Store.Open().Count == 2, "again");
         var alice = new Caller(H.Users.Add("Alice", UserKind.Person), SessionId.New(), ClientKind.Web);
         (await second.Control.CancelAsync(caller, alice, Harness.Ct)).IsSuccess.ShouldBeTrue();
-        await _s.UntilAsync(() => _s.Ended().Count == 3, "cancelled");
+        await _s.UntilAsync(() => _s.Ended().Count == 3 && second.Store.Open().Count < 2, "cancelled, and the node has read it");
         second.Store.Open().ShouldHaveSingleItem().Automation.Value.ShouldBe(b);
     }
 
