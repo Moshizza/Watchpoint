@@ -136,6 +136,14 @@ public interface IConfigurableObjectType
     /// <summary>Gets the JSON Schema subset the documents must satisfy (see <c>DocumentSchema</c> in the spec), or <see langword="null"/> for none.</summary>
     JsonElement? Schema { get; }
 
+    /// <summary>
+    /// Gives a document the spelling this type writes, e.g. of the values of enums. A draft or a version may hold one that was written before, or by a client that
+    /// spells otherwise: the configuration module asks for every document it takes in or reads back, so that what leaves the service is always spelled the same.
+    /// </summary>
+    /// <param name="content">The document.</param>
+    /// <returns>The same document; unchanged when it is not one of this type.</returns>
+    JsonElement Respell(JsonElement content) => content;
+
     /// <summary>Loads a live object.</summary>
     /// <param name="id">The object id.</param>
     /// <param name="ct">The cancellation token.</param>

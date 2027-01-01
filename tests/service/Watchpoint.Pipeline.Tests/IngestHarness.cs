@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model;
 using Watchpoint.Model.Contracts;
@@ -34,6 +35,8 @@ internal sealed class IngestHarness : IAsyncDisposable
     public static readonly PropertyPath Position = PropertyPath.FromTrusted("doorPosition.position");
     public static readonly PropertyPath Temperature = PropertyPath.FromTrusted("measurement.value");
     public static readonly PropertyPath Tampered = PropertyPath.FromTrusted("tamper.tampered");
+    public static readonly PropertyPath LastAccess = PropertyPath.FromTrusted("accessEvents.lastAccess");
+    public static readonly EventPath Granted = EventPath.FromTrusted("accessEvents.granted");
     public static readonly EventPath Forced = EventPath.FromTrusted("doorPosition.forced");
 
     private static readonly Lazy<ModelFixture> _model = new(ModelFixture.Load);
@@ -101,9 +104,10 @@ internal sealed class IngestHarness : IAsyncDisposable
             Log.Options, Time, LoggerFactory.CreateLogger<EventLogWatcher>());
         var consumers = new LogConsumerFactory(Log.Broker, Log.Options, Time, LoggerFactory, Watcher);
         Aside = new RecordsAside(new RegistryOfThisNode(Directory, Unknown), CatchUp, Log.Registry, Time, LoggerFactory.CreateLogger<RecordsAside>());
+        var personal = new PersonalData(new DoorsOnly(DoorType));
         Router = new PartitionRouter(
             Options, Log.Options, Log.Writer, Log.Reader, Log.Registry, subscribers, lastValues ?? [], SideEffects, Time, Metrics,
-            LoggerFactory.CreateLogger<PartitionRouter>(), ownership, subscribers.Any(s => s is IPartitionFollower) ? consumers : null, Identity = new SwitchableIdentity(Watcher), Aside);
+            LoggerFactory.CreateLogger<PartitionRouter>(), ownership, subscribers.Any(s => s is IPartitionFollower) ? consumers : null, Identity = new SwitchableIdentity(Watcher), Aside, new PersonalValues(() => personal, () => Directory, Limit));
         _ids = otherNode is null ? 0 : 500_000;
         Transport = otherNode?.Transport ?? new InMemoryObservationTransport(Time);
         if (ownership is { IsClustered: true })
@@ -140,6 +144,9 @@ internal sealed class IngestHarness : IAsyncDisposable
     public PipelineMetrics Metrics { get; }
 
     public FakeDirectory Directory { get; } = new();
+
+    /// <summary>The limit of the site for personal data; none unless a test sets it.</summary>
+    public SiteLimit Limit { get; } = new();
 
     public FloodingRecorder Flooding { get; } = new();
 
@@ -297,10 +304,18 @@ internal sealed class IngestHarness : IAsyncDisposable
                 [Position] = Enum(Position, "closed", "open", "heldOpen", "forced", "unknown"),
                 [Temperature] = new(Temperature, "decimal", [], "Cel", null, 2, null, null, null, false, everyChange, null, null, null),
                 [Tampered] = new(Tampered, "boolean", [], null, null, null, null, null, null, false, everyChange, null, null, null),
+                [LastAccess] = new(
+                    LastAccess, "object", [], null, null, null, null, null,
+                    new ParameterSchema(JsonDocument.Parse("""{"type":"object","properties":{"result":{"type":"string"},"holderName":{"type":"string"},"holderRef":{"type":"string"}}}""").RootElement),
+                    false, everyChange, null, null, null),
                 [faults.Path] = faults,
             };
             var noFields = new ParameterSchema(JsonDocument.Parse("""{"type":"object","properties":{}}""").RootElement);
-            var doorEvents = new Dictionary<EventPath, EventDefinition> { [Forced] = new(Forced, Severity.Alarm, noFields, []) };
+            var doorEvents = new Dictionary<EventPath, EventDefinition> 
+            {
+                [Forced] = new(Forced, Severity.Alarm, noFields, []),
+                [Granted] = new(Granted, Severity.Normal, new ParameterSchema(JsonDocument.Parse("""{"type":"object","properties":{"holderName":{"type":"string"}}}""").RootElement), ["holderName"]),
+            };
             return new ModelFixture(
                 provider.GetRequiredService<IValueValidator>(),
                 Type("ac.door", TypeRole.Device, doorProperties, doorEvents, noFields),
@@ -337,6 +352,36 @@ internal sealed class IngestHarness : IAsyncDisposable
             };
         }
     }
+}
+
+/// <summary>The limit for personal data, as a test sets it.</summary>
+internal sealed class SiteLimit : IPersonalDataLimit
+{
+    public TimeSpan? Limit { get; set; }
+}
+
+/// <summary>A catalogue with one type.</summary>
+internal sealed class DoorsOnly(DeviceTypeDefinition door) : ITypeCatalog
+{
+    public event EventHandler<CatalogChangedEventArgs>? Changed
+    {
+        add { }
+        remove { }
+    }
+
+    public long Revision => 1;
+
+    public Result<DeviceTypeDefinition> Get(TypeRef type) => type == door.Ref ? door : Error.NotFound("model.type.not_found", ("type", type.ToString()));
+
+    public IReadOnlyList<DeviceTypeDefinition> List(TypeQuery query) => [door];
+
+    public Result<DeviceTypeDefinition> GetLatest(TypeId id, int major) => throw new NotSupportedException();
+
+    public Result<CapabilityDefinition> GetCapability(CapabilityId id, SemVersion version) => throw new NotSupportedException();
+
+    public Task<Result<CatalogChange>> RegisterPackageAsync(PackageId package, SemVersion packageVersion, PackageTypeDocuments documents, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<Result> UnregisterPackageAsync(PackageId package, SemVersion packageVersion, CancellationToken ct) => throw new NotSupportedException();
 }
 
 internal static class IngestResultExtensions

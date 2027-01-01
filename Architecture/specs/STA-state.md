@@ -252,6 +252,41 @@ public sealed record StateChange(Guid EntityId, long Sequence, IReadOnlyList<Pro
   validate `Where`'s value against the property's declared type, only that the path is known;
   a future task may tighten this when the API layer needs it).
 
+### 6.7 Personal data leaves the state (#986)
+
+No property keeps a personal member (MOD §4.6) longer than the limit of the site (HIS §8, §12), nor after the person was erased. Clearing takes out the
+personal members and the references to a person (`holderRef`, `credentialRef`): the history puts a pseudonym there, the state has no use for one.
+
+- **The record** `property.cleared` `{ path, upTo, value }` (PIP §5.3) is written by the owner of the partition. It has the value as it is from now on, so
+  every node gets the same, whatever its catalogue knows, and it names nobody. It is no `property` record: nothing happened at the device, so triggers,
+  alarm rules and the history do not see a change. Quality and times of the property stay. The change feed tells open screens.
+- **`ClearedUpTo`** of the property stays with it, also behind newer values, in snapshots and at a change of the owner. It only moves forward: a later clearing
+  up to an earlier time (an erase, then the limit for a member declared personal since) leaves it. It is a time and no personal data, and
+  no API shows it. The change detection gets it at recovery (PIP §7.2): a value with a source time not later, or without one, comes in without its person.
+- **The limit**: the owner looks through a partition at its first tick, then every hour, and at once when the limit changed. What counts is the source time; of a
+  value without one, the time of receipt. `upTo` is the time of the look minus the limit. Until this node has read the limit (`IPersonalDataLimit`, from
+  HIS) nothing is cleared. So a name lives at most an hour longer than the limit.
+- **A type this node does not know** counts as in MOD §4.6: what nobody declares is cleared too. Once the type is known, the next report brings back what is
+  not personal.
+- **A device without source times**: its values keep the person until something of the property is cleared for the first time; after that they come in without
+  it, because nobody can tell a repeated old report from a new one. The events of the device show the name to those with the right. No
+  connector of ours sends such a property.
+- **An erase** (`IStatePrivacy`, HIS §12) is an operation on every partition (PIP §8.3). It clears the properties whose value has the reference of the person;
+  `upTo` is now, or the source time of the value when that clock runs ahead. When it ran far ahead, the property shows no person until that time has passed:
+  nobody can tell earlier whether a report is new. Repeating it is harmless. A value that has only a name, and no reference, is not found.
+- **Complete or not done**: an erase ends well only when every partition confirmed it. When one has no owner at that moment, or does not confirm, the request
+  fails (`pipeline.operation.not_taken`, `.not_confirmed`) although others are cleared already; asked again, it does what is left.
+- **Two versions side by side**: a node of an older version skips the record, so it would keep the name. Therefore an erase is refused before it starts while the
+  nodes have different versions (`events.erase.mixed_versions`, the nodes as in the health item `cluster.versions`, CLU §10). The limit needs no refusal: what an
+  older node kept or handed on is cleared at the next look of a newer one.
+- **No change for anybody who waits for one**: `changedAgo`, the times of the property, its quality and `updatedAt` of the device (the lists' "last changed") stay, no trigger and no alarm rule gets it. An open
+  screen gets the new value through the topic `devices`.
+- **Old snapshots**: the stored state has the name until the next snapshot (`State:SnapshotInterval`, 5 s), longer only while writing it fails or the
+  partition is left out because records wait for the registry (§8.1); it
+  is one row per device that is replaced, so no older one remains beside it. A recovery from a snapshot of before the clearing reads the record from the log
+  after it and ends cleared. When the log is lost in between, the limit clears again at the first look; an erase has to be repeated, as after a restore.
+- **What still has the name**: the event log for its window and backups, as HIS §12 says for all personal data.
+
 ## 7. API (owned by STA)
 
 | Method and path | Permission (M3) | Description |
@@ -478,8 +513,8 @@ Health check `ready` (`state-recovery`): recovery completed (every partition rep
 Readers filter with RGT visible sets before returning data (API layer). Event payloads are not
 kept in state (only `LastEvents` metadata), but a **property** can hold personal data, such as the holder in `accessEvents.lastAccess`: the state and its
 snapshots have it whole. It leaves the node masked, by the right `operate.personalData.view` for the device (MOD §4.6): over REST and in the topic
-`devices`, which asks for the covered devices when it resolves its set and again when rights change. A value stays in the state until the next one
-replaces it; that it is cleared after the limit for personal data, and when a person is erased, comes with #986.
+`devices`, which asks for the covered devices when it resolves its set and again when rights change. After the
+limit for personal data, and when a person is erased, it is cleared (§6.7).
 
 ## 13. Tests
 

@@ -14,6 +14,7 @@ using Watchpoint.History.Internal.Queries;
 using Watchpoint.History.Internal.Storage;
 using Watchpoint.History.Internal.Writers;
 using Watchpoint.Kernel.Time;
+using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.History;
@@ -69,6 +70,8 @@ public static class HistoryModule
         services.AddLoggingAuditSink(); // AUD replaces it
         services.AddSingleton<Internal.Privacy.PersonalFields>();
         services.AddSingleton<Internal.Privacy.PseudonymKeys>();
+        services.AddSingleton<Internal.Privacy.PersonalDataLimit>();
+        services.AddSingleton<IPersonalDataLimit>(sp => sp.GetRequiredService<Internal.Privacy.PersonalDataLimit>());
         services.AddSingleton<Internal.Privacy.PrivacyPurger>();
         services.AddSingleton<Internal.Archive.HistoryArchiver>();
         services.AddSingleton<IHistoryPrivacy, Internal.Privacy.HistoryPrivacy>();

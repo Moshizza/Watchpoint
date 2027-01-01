@@ -21,6 +21,7 @@ public sealed class HistoryPrivacyTests : IDisposable
     private readonly FakeVault _vault = new();
     private readonly RecordingAudit _audit = new();
     private readonly HistoryPassLog _passes;
+    private readonly PersonalDataLimit _limit = new();
     private readonly PrivacyPurger _purger;
     private readonly ILoggerFactory _loggers;
 
@@ -29,7 +30,7 @@ public sealed class HistoryPrivacyTests : IDisposable
         _loggers = LoggerFactory.Create(b => b.AddProvider(_h.Logs));
         _passes = new HistoryPassLog(_h.Settings, _h.Time);
         _purger = new PrivacyPurger(
-            _h.Store, new PersonalFields(_h.Catalog), new PseudonymKeys(_vault), _h.Settings, _h.Time, _audit, _passes, _loggers.CreateLogger<PrivacyPurger>());
+            _h.Store, new PersonalFields(_h.Catalog), new PseudonymKeys(_vault), _h.Settings, _h.Time, _audit, _passes, _loggers.CreateLogger<PrivacyPurger>(), _limit);
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -43,6 +44,18 @@ public sealed class HistoryPrivacyTests : IDisposable
     {
         _loggers.Dispose();
         _h.Dispose();
+    }
+
+    [Fact]
+    public async Task HIS_U_100_Every_node_tells_its_live_state_the_limit_also_while_another_one_purges()
+    {
+        _limit.Limit.ShouldBeNull();
+        Store.Busy = true;
+
+        (await _purger.TickAsync(Ct)).ShouldBeTrue();
+
+        _limit.Limit.ShouldBe(TimeSpan.FromDays(90));
+        PersonalData.References.ShouldBe(HistoryPersonReferences.Fields, "the live state clears what the history replaces");
     }
 
     [Fact]

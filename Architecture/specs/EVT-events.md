@@ -254,7 +254,7 @@ A filter on a person (`PersonRef`) requires the permission, and finds and counts
 ## 10. Errors, observability
 
 Errors: `events.query.range_too_large`, `events.not_found`, `events.note.too_long`,
-`events.export.too_many_rows` (limit 1,000,000 rows), `events.live.resume_expired` (the
+`events.export.too_many_rows` (limit 1,000,000 rows), `events.erase.mixed_versions` (409, arg `nodes`, HIS §12), `events.live.resume_expired` (the
 requested resume point is older than the log retention).
 
 | EventId | Level | Message |

@@ -12,6 +12,7 @@ namespace Watchpoint.Pipeline.Internal.Partitions;
 internal sealed class LastValueCache : ILastValueSink
 {
     private readonly Dictionary<(Guid Target, PropertyPath Property), (WpValue Value, Quality Quality)> _properties = [];
+    private readonly Dictionary<(Guid Target, PropertyPath Property), DateTimeOffset> _cleared = [];
     private readonly Dictionary<Guid, HealthRecordBody> _health = [];
 
     public int Count => _properties.Count + _health.Count;
@@ -31,8 +32,18 @@ internal sealed class LastValueCache : ILastValueSink
 
     public HealthRecordBody? GetHealth(Guid target) => _health.GetValueOrDefault(target);
 
-    public void SetProperty(Guid target, PropertyPath path, WpValue value, Quality quality) =>
+    /// <summary>Up to when the personal data of a property was cleared (spec STA §6.7), or <see langword="null"/>.</summary>
+    public DateTimeOffset? ClearedUpTo(Guid target, PropertyPath property) => _cleared.TryGetValue((target, property), out var upTo) ? upTo : null;
+
+    /// <summary>Sets a value; what was cleared before stays cleared, also when a later clearing goes less far (an erase, then the limit).</summary>
+    public void SetProperty(Guid target, PropertyPath path, WpValue value, Quality quality, DateTimeOffset? clearedUpTo = null)
+    {
         _properties[(target, path)] = (value, quality);
+        if (clearedUpTo is { } upTo && !(ClearedUpTo(target, path) > upTo))
+        {
+            _cleared[(target, path)] = upTo;
+        }
+    }
 
     public void SetHealth(Guid target, HealthRecordBody health)
     {
@@ -60,6 +71,7 @@ internal sealed class LastValueCache : ILastValueSink
         foreach (var key in _properties.Keys.Where(k => gone.Contains(k.Target)).ToList())
         {
             _properties.Remove(key);
+            _cleared.Remove(key);
         }
 
         foreach (var target in gone)
@@ -70,7 +82,7 @@ internal sealed class LastValueCache : ILastValueSink
         return gone.Count;
     }
 
-    /// <summary>Applies a record read from the log (recovery replay).</summary>
+    /// <summary>Applies a record read from the log (recovery replay), or one that a subscriber emitted.</summary>
     public void Apply(LogRecord record, ILogRecordTypeRegistry registry)
     {
         var envelope = record.Envelope;
@@ -87,6 +99,14 @@ internal sealed class LastValueCache : ILastValueSink
                 if (path.IsSuccess)
                 {
                     SetProperty(target, path.Value, body.Value, body.Quality);
+                }
+
+                break;
+            case RecordKinds.PropertyCleared:
+                var cleared = record.BodyAs<PropertyClearedBody>(registry);
+                if (PropertyPath.Parse(cleared.Path).TryGetValue(out var of, out _) && TryGetProperty(target, of, out _, out var kept))
+                {
+                    SetProperty(target, of, cleared.Value, kept, cleared.UpTo);
                 }
 
                 break;

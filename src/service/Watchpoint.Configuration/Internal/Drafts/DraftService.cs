@@ -103,7 +103,7 @@ internal sealed class DraftService(
 
         // Secrets of the new content go to the vault first; they are taken back when the change does not go through.
         var entryId = existing?.EntryId ?? Guid.CreateVersion7();
-        JsonElement? content = request.Operation == EntryOperation.Delete ? null : request.Content;
+        JsonElement? content = request.Operation == EntryOperation.Delete ? null : types.Respell(request.Ref.Type, request.Content);
         IReadOnlyList<DraftSecretRef> created = [];
         if (content is { ValueKind: JsonValueKind.Object } raw)
         {
@@ -350,7 +350,7 @@ internal sealed class DraftService(
 
             var existing = index.TryGetValue(request.Ref, out var position) ? slots[position] : null;
             var entryId = existing?.EntryId ?? Guid.CreateVersion7();
-            JsonElement? content = request.Operation == EntryOperation.Delete ? null : request.Content;
+            JsonElement? content = request.Operation == EntryOperation.Delete ? null : types.Respell(request.Ref.Type, request.Content);
             if (content is { ValueKind: JsonValueKind.Object } raw && raw.GetRawText().Contains("\"$secret\"", StringComparison.Ordinal))
             {
                 if (!(await secrets.StoreAsync(id, entryId, raw, ct).ConfigureAwait(false)).TryGetValue(out var stored, out var secretError))

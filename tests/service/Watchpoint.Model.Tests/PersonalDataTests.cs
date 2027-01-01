@@ -86,6 +86,31 @@ public class PersonalDataTests
     }
 
     [Fact]
+    public void MOD_U_047_A_cleared_value_has_neither_the_person_nor_a_reference_to_them()
+    {
+        var access = Json($$"""{"result":"granted","holderName":"{{Name}}","holderRef":"h-1","credentialRef":"c-1","more":[{"holderRef":"h-1","n":1}]}""");
+        foreach (var type in new[] { Reader, _unknown, null })
+        {
+            var cleared = Text(_personal.Clear(type, _lastAccess, access));
+            cleared.ShouldNotContain(Name);
+            cleared.ShouldNotContain("h-1");
+            cleared.ShouldNotContain("c-1");
+            cleared.ShouldContain("granted");
+        }
+
+        var position = PropertyPath.FromTrusted("doorPosition.position");
+        _personal.Clear(Reader, position, WpValue.Enum("open")).ShouldBe(WpValue.Enum("open"));
+        _personal.Clear(Reader, PropertyPath.FromTrusted("accessEvents.holderRef"), WpValue.String("h-1")).IsNull.ShouldBeTrue();
+
+        PersonalData.RefersTo(_lastAccess, access, "h-1").ShouldBeTrue();
+        PersonalData.RefersTo(_lastAccess, access, "c-1").ShouldBeTrue();
+        PersonalData.RefersTo(_lastAccess, WpValue.List([access]), "h-1").ShouldBeTrue();
+        PersonalData.RefersTo(_lastAccess, access, "granted").ShouldBeFalse("only the references name a person");
+        PersonalData.RefersTo(_lastAccess, access, "H-1").ShouldBeFalse();
+        PersonalData.RefersTo(position, WpValue.Enum("open"), "open").ShouldBeFalse();
+    }
+
+    [Fact]
     public void MOD_U_046_Over_all_types_no_property_repeats_a_personal_field_in_clear()
     {
         var checkedFields = 0;
