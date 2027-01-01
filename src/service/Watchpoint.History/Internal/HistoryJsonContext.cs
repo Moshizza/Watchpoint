@@ -30,7 +30,10 @@ internal sealed record HistoryAlarmTimelineBody(AlarmHistoryState State, int Pri
 /// <param name="Command">The command.</param>
 /// <param name="Alarm">The alarm.</param>
 /// <param name="AutomationRun">The automation run.</param>
-internal sealed record HistoryCorrelation(Guid? Command, Guid? Alarm, Guid? AutomationRun);
+/// <param name="Script">The script.</param>
+/// <param name="ScriptRun">Its run.</param>
+/// <param name="ScriptDepth">How many runs of scripts led here.</param>
+internal sealed record HistoryCorrelation(Guid? Command, Guid? Alarm, Guid? AutomationRun, Guid? Script = null, Guid? ScriptRun = null, int? ScriptDepth = null);
 
 /// <summary>A policy document of <c>wp_historyconfig.policy_overrides</c>.</summary>
 /// <param name="Mode">The mode.</param>

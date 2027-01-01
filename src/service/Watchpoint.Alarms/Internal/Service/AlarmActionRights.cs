@@ -66,8 +66,8 @@ internal sealed class AlarmActionRights(IAlarmAuthorizer authorizer)
             return Error.Forbidden(AlarmErrors.Forbidden, ("permission", permission));
         }
 
-        // Closing an alarm that nobody has answered for answers for it as well.
-        if (action.Kind == AlarmActionVerb.Finish && alarm.State is AlarmState.Active or AlarmState.ActiveResolved && !Holds(actor, AlarmPermissions.Acknowledge, alarm).Allowed)
+        // Closing an alarm that nobody has answered for answers for it as well. A script always needs both rights: whether it works does not hang on who was faster.
+        if (action.Kind == AlarmActionVerb.Finish && (actor.Script is not null || alarm.State is AlarmState.Active or AlarmState.ActiveResolved) && !Holds(actor, AlarmPermissions.Acknowledge, alarm).Allowed)
         {
             return Error.Forbidden(AlarmErrors.Forbidden, ("permission", AlarmPermissions.Acknowledge));
         }

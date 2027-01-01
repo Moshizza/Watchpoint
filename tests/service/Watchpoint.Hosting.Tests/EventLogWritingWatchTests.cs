@@ -257,7 +257,7 @@ public sealed class EventLogWritingWatchTests : IDisposable
         {
         }
 
-        public void SetLicenceBanner(string? banner)
+        public void SetLicenceBanner(string? banner, DateTimeOffset? until = null, PermissionCode? only = null)
         {
         }
 

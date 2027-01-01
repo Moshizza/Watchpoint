@@ -148,7 +148,9 @@
         "closedWithoutReport": "Alarm closed without report",
         "shelved": "Alarm shelved",
         "transferred": "Alarm transferred",
-        "muted": "Alarm muted"
+        "muted": "Alarm muted",
+        "raised": "Alarm raised by a script",
+        "commented": "Alarm commented by a script"
       },
       "secrets": {
         "created": "Secret created",
@@ -313,6 +315,12 @@
         "mute": {
           "label": "Mute alarm sounds",
           "description": "Silence the alarm sounds."
+        },
+        "raise": {
+          "script": {
+            "label": "Raise alarms from scripts",
+            "description": "Let a script raise alarms of its own on these devices, or without a device. Its user must be able to see them too."
+          }
         }
       },
       "admin": {
@@ -1004,6 +1012,9 @@
     "licence": {
       "trial": "Trial licence.",
       "trialEnding": "The trial ends soon. Import a licence.",
+      "trialEndingOn": "The trial ends on {date}. Import a licence.",
+      "termEnding": "The licence ends soon. Ask for a renewal.",
+      "termEndingOn": "The licence ends on {date}. Import the renewed one before then. Supervision continues in any case.",
       "grace": "The licence needs attention. The site keeps working meanwhile.",
       "restricted": "The site is restricted: supervision continues, new configuration is refused.",
       "unlicensed": "The site has no licence: supervision continues, new configuration is refused."
@@ -4299,6 +4310,7 @@
         "clockAhead": "The clock of this server went forward",
         "featureMissing": "A feature in use is not licensed",
         "trialEnding": "The trial ends soon",
+        "termEnding": "The licence ends soon: import the renewed one before its end",
         "unverifiable": "This version cannot verify the licence"
       },
       "models": {
@@ -4389,6 +4401,67 @@
         "essential": "Essential",
         "professional": "Professional",
         "enterprise": "Enterprise"
+      },
+      "warnings": {
+        "title": "Warnings",
+        "hint": "The people named here are told when the licence of this site needs something. Whoever may manage the licence is always told, also without being named here, and gets each message only once.",
+        "who": "Who is warned",
+        "nobody": "Nobody else is warned yet.",
+        "how": "How",
+        "ready": "Set up",
+        "notReady": "Not set up: nothing is sent over it yet.",
+        "noRoom": "Its sending quota is too small for messages about the licence: none is sent over it.",
+        "channels": {
+          "email": "E-mail",
+          "sms": "SMS",
+          "webhook": "Webhook"
+        },
+        "webhook": "Webhook: {name}",
+        "channelsPage": "Set up mail server, SMS and webhooks",
+        "channelsElsewhere": "The mail server, SMS and webhooks are set up under Configuration → Notifications, by somebody with the right to do so.",
+        "when": "When",
+        "days": "Days before the end",
+        "daysHint": "At least one number from 1 to {max}, for example 30, 14, 7, 1.",
+        "daysWrong": "Enter 1 to 10 whole numbers from 1 to {max}.",
+        "daily": "Every day during a grace period",
+        "dailyHint": "Otherwise on its first and its last day.",
+        "what": "What",
+        "subjects": {
+          "term": "End of the subscription, trial or demo",
+          "checkIn": "Online check of the licence is overdue",
+          "grace": "Start and end of a grace period",
+          "restriction": "The site is restricted"
+        },
+        "save": "Save",
+        "discard": "Discard changes",
+        "test": "Send a test",
+        "name": "Name",
+        "channel": "Channel",
+        "lastWarning": "Last warning",
+        "lastTest": "Last test",
+        "never": "None yet",
+        "problems": {
+          "noChannel": "This channel is not set up.",
+          "noRoom": "The sending quota of this channel leaves no room for messages about the licence.",
+          "noAddress": "No address",
+          "notVerified": "The address is not verified: the person does this in their profile.",
+          "unknown": "This recipient does not exist any more.",
+          "disabled": "This user is disabled.",
+          "empty": "Nobody is in this group.",
+          "noChannelChosen": "No channel is chosen."
+        },
+        "statuses": {
+          "waiting": "Waiting",
+          "sent": "Handed over",
+          "failed": "Not delivered",
+          "notSent": "Not sent"
+        },
+        "waits": {
+          "licence_room": "It waits for room in the sending quota, which is kept for alarms.",
+          "quota": "The sending quota is used up.",
+          "quiet_hours": "Quiet hours"
+        },
+        "next": "Next attempt: {time}"
       }
     },
     "notifications": {
@@ -5435,6 +5508,7 @@
       "historyArchiveNotHere": "This node has no archive, but another node has one or had one in the last week. This node removes no old history meanwhile. Set the archive the same on every node.",
       "licenceTampered": "The licence or its records were changed outside the product. Import a newly issued licence before {until}.",
       "licenceTrialEnding": "The trial ends on {until}. Import a licence before then: the site is restricted from that day.",
+      "licenceTermEnding": "The licence ends on {until}. Import the renewed one before then: 30 days later the site is restricted.",
       "licenceUnknown": "The licence cannot be evaluated, usually because the database does not answer. Put that right before {until}: after that the licence restricts the product.",
       "licenceCountsDiffer": "This server counts {here} device units, and the database has {stored}. The larger number counts for the licence. Restart the service, and contact support if it stays.",
       "licenceUnverifiable": "This version cannot verify the stored licence (unknown key or format). Update the product or import a current licence before {until}.",

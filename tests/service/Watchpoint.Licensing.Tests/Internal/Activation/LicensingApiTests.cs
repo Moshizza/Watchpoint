@@ -15,6 +15,7 @@ using Watchpoint.Kernel.Results;
 using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Internal.Activation;
 using Watchpoint.Licensing.Internal.Footprints;
+using Watchpoint.Licensing.Internal.Notices;
 using Watchpoint.Licensing.Internal.Portal;
 using Watchpoint.Licensing.Internal.Requests;
 using Watchpoint.Licensing.Internal.UsageCalculation;
@@ -31,6 +32,7 @@ public sealed class LicensingApiTests : IAsyncLifetime
     private readonly Tokens _tokens = new();
     private readonly Permissions _permissions = new();
     private readonly Portal.FakePortal _portal = new();
+    private readonly Notices.FakeWarningPort _warnings = new();
     private WebApplication _app = null!;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -62,6 +64,10 @@ public sealed class LicensingApiTests : IAsyncLifetime
         services.AddSingleton(sp => new PortalClient(Portal.FakePortal.Address, _portal));
         services.AddSingleton(sp => new OnlineRequests(_node.Database, sp.GetRequiredService<PortalClient>(),
             new InstallationKey(_node.Database, new Requests.FakeSecretVault(), _node.Audit), _node.Importer, _node.Audit, _node.Time));
+        services.AddSingleton<Watchpoint.Audit.Contracts.IAuditSink>(_node.Audit);
+        services.AddSingleton<WarningSettingsStore>();
+        services.AddSingleton<ILicenceWarningPort>(_warnings);
+        services.AddSingleton<LicenceWarnings>();
         services.AddSingleton<ILicenceStepUp>(new OnceStepUp((token, _) => token.StartsWith("proof", StringComparison.Ordinal)
             ? Result.Success() : IdentityErrors.StepUpRequired(), _node.Time));
         services.AddWatchpointApi(builder.Configuration, new SystemInfo(Guid.CreateVersion7(), "node-1", "development", "1.0.0", [], []), isProduction: false);
@@ -118,6 +124,23 @@ public sealed class LicensingApiTests : IAsyncLifetime
         details.GetProperty("quotas").ValueKind.ShouldBe(JsonValueKind.Object);
         details.GetProperty("licensedFeatures").ValueKind.ShouldBe(JsonValueKind.Array);
         details.GetProperty("nodeNames").ValueKind.ShouldBe(JsonValueKind.Object);
+    }
+
+    [Theory]
+    [InlineData(8, false)]
+    [InlineData(7, true)]
+    public async Task LIC_U_242_The_end_of_a_licence_is_told_to_everybody_in_its_last_week_and_before_to_who_manages_it(int days, bool everybody)
+    {
+        var end = _node.Time.GetUtcNow().AddDays(days);
+        var document = LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(modelJson: $$"""{"kind":"subscription","termEnd":"{{end:O}}"}"""));
+        (await _node.Importer.ImportAsync(document, UserId.New(), Ct)).IsSuccess.ShouldBeTrue();
+        await _node.Validator.ValidateAsync(Ct);
+        using var client = Client();
+        async Task<string?[]> IssuesAsync() => [.. (await client.GetFromJsonAsync<JsonElement>("/api/v1/licensing/status", Ct)).GetProperty("issues").EnumerateArray().Select(i => i.GetProperty("kind").GetString())];
+
+        (await IssuesAsync()).ShouldBe(["termEnding"]);
+        _permissions.Allow = false;
+        (await IssuesAsync()).ShouldBe(everybody ? ["termEnding"] : []);
     }
 
     [Fact]
@@ -180,6 +203,58 @@ public sealed class LicensingApiTests : IAsyncLifetime
         list.GetProperty("online").GetBoolean().ShouldBeTrue();
         list.GetProperty("chip").GetString().ShouldBe("present");
         list.GetProperty("items")[0].GetProperty("status").GetString().ShouldBe("submitted");
+    }
+
+    [Fact]
+    public async Task LIC_U_251_The_warnings_need_config_licence_and_work_on_a_restricted_site()
+    {
+        const string Path = "/api/v1/licensing/warnings";
+        using var client = Client();
+        await _node.Validator.ValidateAsync(Ct);
+        _permissions.Allow = false;
+        (await client.GetAsync(Path, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await client.PutAsJsonAsync(Path, new { }, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await client.PostAsync(Path + "/test", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+        _permissions.Allow = true;
+        (await client.GetFromJsonAsync<JsonElement>("/api/v1/licensing/status", Ct)).GetProperty("state").GetString().ShouldBe("unlicensed");
+        var first = await client.GetAsync(Path, Ct);
+        var body = await first.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        body.GetProperty("settings").GetProperty("daysBefore").EnumerateArray().Select(d => d.GetInt32()).ShouldBe([30, 14, 7, 1]);
+
+        var office = _warnings.Person("Office");
+        async Task<HttpResponseMessage> PutAsync(object settings, string? version)
+        {
+            using var put = new HttpRequestMessage(HttpMethod.Put, Path) { Content = JsonContent.Create(settings) };
+            if (version is not null)
+            {
+                put.Headers.TryAddWithoutValidation("If-Match", version);
+            }
+
+            return await client.SendAsync(put, Ct);
+        }
+
+        var settings = new
+        {
+            recipients = new[] { new { kind = "contact", id = office.Id } },
+            email = true,
+            sms = false,
+            webhooks = Array.Empty<string>(),
+            daysBefore = new[] { 10 },
+            dailyInGrace = true,
+            tell = new { term = true, checkIn = true, grace = true, restriction = true },
+        };
+        (await PutAsync(settings, null)).StatusCode.ShouldBe(HttpStatusCode.PreconditionRequired);
+        (await PutAsync(new { }, first.Headers.ETag!.Tag)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        var saved = await PutAsync(settings, first.Headers.ETag!.Tag);
+        saved.StatusCode.ShouldBe(HttpStatusCode.OK, await saved.Content.ReadAsStringAsync(Ct));
+        (await PutAsync(settings, first.Headers.ETag!.Tag)).StatusCode.ShouldBe(HttpStatusCode.PreconditionFailed);
+
+        (await client.PostAsync(Path + "/test", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await client.PostAsync(Path + "/test", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var person = (await client.GetFromJsonAsync<JsonElement>(Path, Ct)).GetProperty("people")[0];
+        person.GetProperty("name").GetString().ShouldBe("Office");
+        person.GetProperty("channels")[0].GetProperty("test").GetProperty("status").GetString().ShouldBe("sent");
     }
 
     private sealed class Permissions : IPermissionEvaluator

@@ -92,7 +92,7 @@ public sealed class AuditTests : IAsyncDisposable
         CommandIssuer[] issuers =
         [
             new CommandIssuer.Automation(automation, TestIds.Of<AutomationRunId>(1), _h.Operator),
-            new CommandIssuer.Script(script, _h.Operator),
+            new CommandIssuer.Script(script, _h.Operator, TestIds.Of<ScriptRunId>(7)),
             new CommandIssuer.AlarmAction(alarm, rule, _h.Operator),
             new CommandIssuer.Federation(link, "remote.user", _h.Operator),
         ];
@@ -111,6 +111,7 @@ public sealed class AuditTests : IAsyncDisposable
             (ActorKind.Script, script.Value),
         ]);
         records.Take(4).ShouldAllBe(r => r.Details!.Value.GetProperty("runsAs").GetString() == _h.Operator.Value.ToString("D"));
+        records.Take(4).Select(r => r.Details!.Value.TryGetProperty("run", out var run) ? run.GetString() : null).ShouldBe([null, TestIds.Uuid(7).ToString("D"), null, null]);
         records[2].Objects.ShouldContain(new AuditObjectRef("alarm", alarm.Value));
         (records[3].Actor.DisplayName, records[3].Actor.Via).ShouldBe(("remote.user", "federation link " + link.Value.ToString("D")));
     }

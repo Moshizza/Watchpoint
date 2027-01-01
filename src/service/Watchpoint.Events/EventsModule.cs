@@ -53,6 +53,7 @@ public static class EventsModule
         services.AddSingleton<IPartitionSubscriber, LiveEventSubscriber>();
         services.AddHostedService<SystemStreamFeeder>();
         services.AddSingleton<EventExporter>();
+        services.AddSingleton<ITitleTexts, TitleTexts>();
         services.AddSingleton(sp => new ExportFiles(exportDirectory, sp.GetRequiredService<TimeProvider>()));
         services.AddHostedService(sp => sp.GetRequiredService<ExportFiles>());
         services.AddSingleton(sp => new EventExportService(

@@ -98,7 +98,7 @@ export const recipientKinds = ['group', 'user', 'contact', 'roster', 'address'] 
 export type RecipientKind = (typeof recipientKinds)[number];
 
 /** The names of recipients, and those that fit a text. */
-function useRecipientNames(recipients: readonly unknown[], text: string) {
+function useRecipientNames(recipients: readonly unknown[], text: string, sent: Readonly<Record<string, string>> = {}) {
   const t = useT('app');
   const parts = recipients.map(partsOf);
   const contacts = useNamed('notification-contacts');
@@ -115,7 +115,7 @@ function useRecipientNames(recipients: readonly unknown[], text: string) {
       contact: contacts.find((c) => c.id === id)?.name,
       roster: rosters.find((r) => r.id === id)?.name,
     };
-    return kind in known ? (known[kind] ?? t('reportPages.unknown')) : id;
+    return kind in known ? (known[kind] ?? (sent[`${kind}:${id}`] || t('reportPages.unknown'))) : id;
   };
   const matches = (name: string) => name.toLowerCase().includes(text.toLowerCase());
   const found: { kind: RecipientKind; id: string; name: string }[] = [
@@ -138,16 +138,22 @@ export function RecipientsField(props: {
   /** Shown when nobody is chosen. */
   none: string;
   max: number;
+  /** Names that came with the recipients, by `kind:id`, for a caller who may not read the lists. */
+  names?: Readonly<Record<string, string>>;
 }) {
   const t = useT('app');
   const [text, setText] = useState('');
-  const { parts, nameOf, found, more } = useRecipientNames(props.recipients, text.trim());
+  const { parts, nameOf, found, more } = useRecipientNames(props.recipients, text.trim(), props.names);
   const note = (kind: string) => t(`config.alarms.actions.recipientKinds.${kind}`);
   return (
     <PickMany
       label={props.label}
       testId={props.testId}
-      chosen={parts.map((p) => ({ id: `${p.kind}:${p.id}`, name: nameOf(p), note: note(p.kind) }))}
+      chosen={parts.map((p) => ({
+        id: `${p.kind}:${p.id}`,
+        name: nameOf(p),
+        note: note(p.kind),
+      }))}
       found={found
         .filter((f) => props.kinds.includes(f.kind))
         .map((f) => ({ id: `${f.kind}:${f.id}`, name: f.name, note: note(f.kind) }))}

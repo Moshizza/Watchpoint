@@ -28,8 +28,8 @@ public sealed class HostContractTests(PostgresContainerFixture postgres)
     private const int NodeReady = 1120;
     private const int ShutdownTaskCompleted = 1130;
 
-    /// <summary>The stores' schemas (STO §4.1): not module schemas.</summary>
-    private static readonly string[] _storeSchemas = ["wp_state", "wp_history", "wp_audit"];
+    /// <summary>The stores' schemas (STO §4.1), and that of the views for BI tools, which a background task makes (RPT §7.1): no module migrates them.</summary>
+    private static readonly string[] _storeSchemas = ["wp_state", "wp_history", "wp_audit", "wp_bi"];
 
     /// <summary>How long a whole host may take to start (or to stop because it cannot).</summary>
     private static readonly TimeSpan _startLimit = TimeSpan.FromSeconds(90);

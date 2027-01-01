@@ -69,6 +69,12 @@ public static class LicensingErrors
     /// <summary>What is to be sent is not what was previewed.</summary>
     public const string RequestChanged = "licensing.request.changed";
 
+    /// <summary>A setting of the warnings is not allowed (the field says which).</summary>
+    public const string WarningsInvalid = "licensing.warnings.invalid";
+
+    /// <summary>A test of the warnings was sent less than a minute ago.</summary>
+    public const string WarningsTestTooSoon = "licensing.warnings.test_too_soon";
+
     /// <summary>The request was already sent or answered.</summary>
     public const string RequestNotOpen = "licensing.request.not_open";
 }

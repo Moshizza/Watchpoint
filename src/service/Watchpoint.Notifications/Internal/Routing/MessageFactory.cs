@@ -125,6 +125,11 @@ internal sealed class MessageFactory(TemplateCatalog catalog, ITemplateRenderer 
     public JsonObject? Links(NotificationRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (request.Kind.ForOutsiders)
+        {
+            return null;
+        }
+
         var web = options.Value.PublicWebUrl?.TrimEnd('/');
         var scheme = options.Value.MobileLinkScheme;
         var alarm = request.Context.AlarmId;

@@ -350,6 +350,9 @@ internal sealed class TestAuthorizer : ICommandAuthorizer
 
     public Error? Denial { get; set; }
 
+    /// <summary>Has the last word for a device.</summary>
+    public Func<Device, CommandAuthorization, CommandAuthorization>? Decide { get; set; }
+
     public bool MayMissChanges { get; set; }
 
     public int Calls { get; private set; }
@@ -367,9 +370,10 @@ internal sealed class TestAuthorizer : ICommandAuthorizer
             return CommandAuthorization.Deny(denial);
         }
 
-        return Allowed.TryGetValue(issuer.Identity, out var constraints)
+        var decision = Allowed.TryGetValue(issuer.Identity, out var constraints)
             ? CommandAuthorization.Allow(constraints)
             : CommandAuthorization.Deny(CommonErrors.Forbidden(FallbackCommandAuthorizer.Permission(command)));
+        return Decide?.Invoke(device, decision) ?? decision;
     }
 
     public bool CanApprove(UserId approver, Command command, DateTimeOffset now) => Approvers.Contains(approver);

@@ -210,7 +210,7 @@ Body (`LogEnvelope`, JSON profile `Log`):
 Rules:
 
 - **Deterministic serialisation**: every member is written, in the order above, without
-  whitespace; absent values are `null`; ids are lowercase UUIDs; times are UTC with milliseconds.
+  whitespace (only `corr.script` `{ id, run, depth }` is left out when no script caused the record, SCR §7); absent values are `null`; ids are lowercase UUIDs; times are UTC with milliseconds.
 - **Forward compatibility**: readers ignore members they do not know and accept missing optional
   ones (`src`, `p`, `dev`, `srv`, `origin`, `corr`), so members can be added without a version
   change. A change readers cannot ignore increments `Wp-Envelope`; a record with a newer envelope

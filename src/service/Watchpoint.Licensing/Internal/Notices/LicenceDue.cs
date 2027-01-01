@@ -30,7 +30,7 @@ internal static class LicenceDue
             var step = left <= _day ? 1 : left <= _lastWeek ? 7 : left <= TimeSpan.FromDays(30) && !trial ? 30 : 0;
             if (step > 0)
             {
-                yield return new LicenceNotice(IdOf($"end|{licence.LicenceId}|{Second(end)}|{step}"), trial ? LicenceNoticeKind.TrialEnding : LicenceNoticeKind.Ending, Until: end);
+                yield return new LicenceNotice(IdOf($"{EndOf(licence.LicenceId, end)}|{step}"), trial ? LicenceNoticeKind.TrialEnding : LicenceNoticeKind.Ending, Until: end);
             }
         }
 
@@ -44,7 +44,7 @@ internal static class LicenceDue
 
             // One id per kind and date, whatever the exact start: an issue that comes and goes begins anew each time, and nodes see it
             // seconds apart. The restriction has an id of its own: another node's reminder of that day must not take its place.
-            if (issue.Kind == LicenceIssueKind.Missing || issue.Ended || issue.GraceUntil <= now)
+            if (IsOver(issue, now))
             {
                 // Only what restricts the site says so: a last known state may be older than the repair.
                 if (status.State is LicenceState.Restricted or LicenceState.Unlicensed)
@@ -62,9 +62,15 @@ internal static class LicenceDue
         }
     }
 
+    /// <summary>Whether an issue has no time of grace left.</summary>
+    public static bool IsOver(LicenceIssue issue, DateTimeOffset now) => issue.Kind == LicenceIssueKind.Missing || issue.Ended || issue.GraceUntil <= now;
+
+    /// <summary>The name of the end of a licence.</summary>
+    public static string EndOf(string licence, DateTimeOffset end) => $"end|{licence}|{Second(end)}";
+
     public static Guid IdOf(string cause) => new(SHA256.HashData(Encoding.UTF8.GetBytes("licence|" + cause)).AsSpan(0, 16));
 
-    private static string Date(DateTimeOffset at) => at.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    public static string Date(DateTimeOffset at) => at.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     // The database keeps less of a time than the memory has.
     private static string Second(DateTimeOffset at) => at.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);

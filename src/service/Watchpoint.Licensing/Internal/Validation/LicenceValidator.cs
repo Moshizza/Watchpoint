@@ -275,7 +275,7 @@ internal sealed class LicenceValidator : IDisposable
             _cached = status;
         }
 
-        if (old is null || old.State != status.State || !SameIssueKinds(old.Issues, status.Issues))
+        if (old is null || old.State != status.State || !SameIssueKinds(old.Issues, status.Issues) || TermNotice.Said(old) != TermNotice.Said(status))
         {
             StatusChanged?.Invoke(status);
         }
@@ -442,7 +442,7 @@ internal sealed class LicenceValidator : IDisposable
                 Limits = new LicenceLimits(new UsageQuotas(TrialService.DeviceUnits, DesktopSeats: null, WebSeats: null, MobileUsers: null, Nodes: null, RemoteHosts: null),
                     new HashSet<string>(Editions.ResolveFeatures(TrialEdition, []), StringComparer.Ordinal));
                 summary = new LicenceSummary("trial", 0, TrialEdition, LicenceModelKind.Trial, started + TrialService.Length, []);
-                if (started + TrialService.Length - now <= TrialService.EndingNotice)
+                if (started + TrialService.Length - now <= TermNotice.LastWeek)
                 {
                     Add(issues, previous, now, LicenceIssueKind.TrialEnding, ("validUntil", started + TrialService.Length));
                 }
@@ -566,6 +566,10 @@ internal sealed class LicenceValidator : IDisposable
         if (validUntil is { } end && now > end)
         {
             Add(issues, previous, now, LicenceIssueKind.TermExpired, ("validUntil", end));
+        }
+        else if (validUntil is { } ending && TermNotice.Of(payload.Model.Kind, ending, now) is { } soon)
+        {
+            Add(issues, previous, now, soon, ("validUntil", ending));
         }
 
         if (payload.Model is { Kind: LicenceModelKind.Perpetual, SupportUntil: { } supportUntil } && _releaseDate.GetReleaseDate() > supportUntil)

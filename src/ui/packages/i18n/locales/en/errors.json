@@ -210,7 +210,10 @@
     },
     "outcome_unknown": "The command was sent but its outcome is unknown; check the device before retrying.",
     "requester_right_lost": "The command was not sent: whoever requested it no longer has the right to it.",
-    "approver_right_lost": "The command was not sent: whoever approved it no longer has the right to approve it."
+    "approver_right_lost": "The command was not sent: whoever approved it no longer has the right to approve it.",
+    "step_up": {
+      "not_possible": "The right to this command asks for a new confirmation of identity at each use. Only a person can give one, not a script."
+    }
   },
   "config": {
     "draft": {
@@ -898,7 +901,8 @@
       "invalid_arguments": "The arguments of the script call are not valid.",
       "not_found": "\"{name}\" was not found, or the identity of the script may not see it.",
       "too_many_results": "There are more than {max} results; ask for less.",
-      "unknown_method": "The script called an API method that does not exist."
+      "unknown_method": "The script called an API method that does not exist.",
+      "not_confirmed": "It is not known whether this was done: the event log did not answer in time, and it may still happen. Calling again asks for it a second time."
     },
     "document": {
       "file_name": "\"{name}\" cannot be the name of a file. Use letters, digits, _ and -, folders with /, and .js at the end.",
@@ -906,15 +910,30 @@
       "entry_missing": "The file \"{name}\", with which the script begins, is not there.",
       "too_large": "The script is too large: at most {files} files and {kilobytes} KB together."
     },
+    "endpoint": {
+      "address": "The address must begin with https:// and have no user name, no ? and no #.",
+      "header": "The header {header} cannot be used here: its name or value cannot be sent, or Watchpoint sets it itself.",
+      "header_secret": "The header {header} looks like a credential. Enter it as a secret header.",
+      "secret_unusable": "The secret of {header} must have at least {min} characters, and only letters, digits and signs of plain ASCII.",
+      "tls": "The certificate authority or the fingerprint cannot be read."
+    },
     "host": {
       "unavailable": "The script host is not available right now."
+    },
+    "http": {
+      "address_not_allowed": "The address leads to a place that scripts may not reach.",
+      "endpoint_not_allowed": "The address is not one of the HTTP entries of this script.",
+      "failed": "The request failed; the other system gave no answer.",
+      "header_not_allowed": "The script may not set the header {header}.",
+      "method_not_allowed": "The HTTP entry does not allow {method}.",
+      "timeout": "The other system did not answer within {seconds} seconds."
     },
     "identity": {
       "unusable": "{reason, select, not_script {The script can only act as a script user, not as a person.} reserved {This user belongs to Watchpoint itself. Choose a script user of your own.} disabled {The script user of the script is disabled or not valid now.} other {The script user of the script does not exist.}}",
       "not_delegable": "You cannot let {identity} act: this user has rights that you do not have."
     },
     "key": {
-      "duplicate": "Another script already has the key {key}."
+      "duplicate": "Another script or HTTP entry already has the key {key}."
     },
     "licence": {
       "missing": "Scripting is not included in the licence of this site."
@@ -923,9 +942,13 @@
       "calls": "The script makes more API calls than allowed ({max} per second).",
       "cpu": "The script used more CPU time than allowed.",
       "heap": "The script used more memory than allowed.",
+      "http": "The script sends more HTTP requests than allowed ({max} per minute, {pending} at once).",
       "pending": "The script has too many API calls waiting.",
       "queue": "The script has too many invocations waiting; this one was dropped.",
-      "timers": "The script has too many active timers."
+      "storage": "The script stores more than allowed ({megabytes} MB in all).",
+      "storage_value": "One stored value may have at most {kilobytes} KB.",
+      "timers": "The script has too many active timers.",
+      "alarms": "The script raises more than {max} alarms in one minute."
     },
     "module": {
       "not_allowed": "The script imports a module that is not allowed."
@@ -978,7 +1001,8 @@
     },
     "message": {
       "not_found": "Message {id} was not found.",
-      "not_dead_letter": "Message {id} is not a dead letter."
+      "not_dead_letter": "Message {id} is not a dead letter.",
+      "no_longer_due": "The licence was renewed before this message was sent."
     },
     "contact": {
       "not_found": "Contact {id} was not found.",
@@ -1048,6 +1072,10 @@
     "portal": {
       "not_configured": "No licensing portal is configured. Save the request as a file and upload it at the portal.",
       "unreachable": "The licensing portal does not answer. Try again later, or save the request as a file."
+    },
+    "warnings": {
+      "invalid": "These warnings cannot be saved. Check the recipients and the days.",
+      "test_too_soon": "A test was sent less than a minute ago. Wait a moment."
     }
   },
   "health": {

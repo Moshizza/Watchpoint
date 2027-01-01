@@ -311,7 +311,7 @@ internal sealed class CommandProcessor
 
                 if (refused.GroupId is { } group)
                 {
-                    GroupSink?.ChildRefused(group, refused.Id, envelope.Dev, at);
+                    GroupSink?.ChildRefused(group, refused.Id, envelope.Dev, at, refused.Error.Code);
                 }
 
                 return null;

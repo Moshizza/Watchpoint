@@ -43,6 +43,10 @@ public static class CommandErrors
     /// <returns>The error.</returns>
     public static Error ReasonRequired() => Error.Validation("commands.reason.required", [FieldError.Create("/reason", ErrorCode.FromTrusted("commands.reason.required"))]);
 
+    /// <summary><c>commands.step_up.not_possible</c>: the right asks for a fresh proof at each use, which only a person can give.</summary>
+    /// <returns>The error.</returns>
+    public static Error StepUpNotPossible() => Error.Forbidden("commands.step_up.not_possible");
+
     /// <summary><c>commands.connection.missing</c>: the device's server has no connection.</summary>
     /// <param name="id">The device.</param>
     /// <returns>The error.</returns>

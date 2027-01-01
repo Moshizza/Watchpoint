@@ -82,7 +82,8 @@ packages/configuration/src/
 - `usePermission(code, target?)` hook: uses `/me/permissions` for "anywhere" checks; editors
   that depend on scope ask the API (`/users/{myId}/effective`, RGT §12) lazily, and server errors remain the
   authority (403 shows a translated message, never a crash).
-- `ConfigBanner`: maintenance active (MNT §5.5), approval waiting for me, licence banners (M7).
+- Licence page, part *Warnings* (#963, LIC §11): `RecipientsField` of the alarm actions, and a table of who is reached how.
+- `ConfigBanner`: maintenance active (MNT §5.5), approval waiting for me, licence banners (M7; codes, dates and who sees them: LIC §11).
 
 ## 5. Drafts and editing (T3.10)
 

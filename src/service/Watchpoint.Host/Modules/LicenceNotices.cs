@@ -50,7 +50,7 @@ internal sealed class LicenceNotices(INotificationService notifications, IUserDi
             new NotificationContext(notice.Id, new NotificationIssuer("Licensing")), Id: notice.Id);
     }
 
-    private static string Camel<T>(T value)
+    internal static string Camel<T>(T value)
         where T : struct, Enum => JsonNamingPolicy.CamelCase.ConvertName(value.ToString());
 
     private List<RecipientRef> Recipients()

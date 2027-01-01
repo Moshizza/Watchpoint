@@ -65,6 +65,7 @@ public static class CommandsModule
         services.AddSingleton<CommandValidator>();
         services.AddSingleton<CommandService>();
         services.AddSingleton<ICommandService>(sp => sp.GetRequiredService<CommandService>());
+        services.AddSingleton<ICommandOutcomes, CommandOutcomes>();
         services.AddHostedService<MissingChildren>();
         services.AddLiveTopic<Internal.Live.CommandsTopic>();
         services.AddLiveTopic<Internal.Live.ApprovalsTopic>();

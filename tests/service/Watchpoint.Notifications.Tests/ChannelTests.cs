@@ -274,7 +274,7 @@ public sealed class ChannelTests : IDisposable
                     }
                     else
                     {
-                        json.RootElement.GetProperty("blocks").GetArrayLength().ShouldBe(3);
+                        json.RootElement.GetProperty("blocks").GetArrayLength().ShouldBe(kind.ForOutsiders ? 2 : 3); // Without a button.
                     }
                 }
 

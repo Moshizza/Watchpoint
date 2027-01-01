@@ -46,7 +46,8 @@ public sealed record CommandGroupProgressBody(CommandId GroupId, CommandGroupCou
 /// <param name="Id">The child command.</param>
 /// <param name="State">The state it ended in.</param>
 /// <param name="At">When it ended.</param>
-public sealed record CommandGroupChildEnd(int Target, CommandId Id, CommandState State, DateTimeOffset At);
+/// <param name="Refusal">The code of the check that refused it, if one did.</param>
+public sealed record CommandGroupChildEnd(int Target, CommandId Id, CommandState State, DateTimeOffset At, string? Refusal = null);
 
 /// <summary>
 /// The counters of a group (spec CMD §10). <see cref="Succeeded"/> counts the children that succeeded, verified or not;
@@ -79,4 +80,5 @@ public sealed record CommandGroup(CommandId Id, CommandPath Path, CommandIssuer 
 /// <param name="Target">The device.</param>
 /// <param name="CommandId">The child command (also for a refused child).</param>
 /// <param name="State">Its state.</param>
-public sealed record CommandGroupChild(DeviceId Target, CommandId? CommandId, CommandState State);
+/// <param name="Refusal">The code of the check that refused it; <see langword="null"/> when none did, and for records from before it was kept.</param>
+public sealed record CommandGroupChild(DeviceId Target, CommandId? CommandId, CommandState State, string? Refusal = null);

@@ -61,7 +61,7 @@ internal sealed class AutomationAlarms(AlarmRuntime runtime, IPartitionOperation
     }
 }
 
-/// <summary>Raises the alarms of automations on the worker of their partition: that of the device, or of the rule for a system alarm.</summary>
+/// <summary>Raises the alarms of automations and scripts on the worker of their partition: that of the device, or of the rule for a system alarm.</summary>
 /// <param name="runtime">The alarms.</param>
 /// <param name="authorizer">The rights of the identities.</param>
 /// <param name="time">The clock.</param>
@@ -98,7 +98,7 @@ internal sealed class AutomationAlarmHandler(AlarmRuntime runtime, IAlarmAuthori
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(operation);
         var alarm = JsonSerializer.Deserialize(operation.Request.Span, AlarmJson.Info<AutomationAlarm>())!;
-        var (rule, source, now) = (RuleOf(alarm), new AlarmSource(alarm.Device, alarm.Automation), time.GetUtcNow());
+        var (rule, source, now) = (RuleOf(alarm), new AlarmSource(alarm.Device, alarm.Automation, alarm.Script?.Id), time.GetUtcNow());
         var lifecycle = runtime.Partition(context.Partition);
         if (lifecycle.Find(alarm.Id) is not null)
         {
@@ -106,7 +106,7 @@ internal sealed class AutomationAlarmHandler(AlarmRuntime runtime, IAlarmAuthori
         }
 
         // One that was open already when an earlier owner of the partition counted this failure in it.
-        if (lifecycle.All.FirstOrDefault(a => a.Source.Automation == alarm.Automation && operation.IsRecorded(PartitionOperation.RecordId(operation.Id, a.Id.Value, 0))) is { } counted)
+        if (lifecycle.All.FirstOrDefault(a => a.Source.Automation == alarm.Automation && a.Source.Script == alarm.Script?.Id && operation.IsRecorded(PartitionOperation.RecordId(operation.Id, a.Id.Value, 0))) is { } counted)
         {
             return Answer(counted.Id);
         }
@@ -126,12 +126,15 @@ internal sealed class AutomationAlarmHandler(AlarmRuntime runtime, IAlarmAuthori
             RaisedAt = now,
             LastOccurrenceAt = now,
         };
-        if (alarm.Identity is { } identity && !authorizer.Decide(identity, AlarmPermissions.View, wanted).Allowed)
+        if (alarm.Identity is { } identity
+            && new[] { alarm.Script is null ? null : AlarmPermissions.RaiseByScript, AlarmPermissions.View }.FirstOrDefault(p => p is not null && !authorizer.Decide(identity, p, wanted).Allowed) is { } missing)
         {
             // Nobody raises an alarm that they could not see themselves.
-            return new PartitionOperationAnswer(Json(new AutomationAlarmOutcome(null, OperationError.From(Error.Forbidden(AlarmErrors.Forbidden, ("permission", AlarmPermissions.View))))));
+            return new PartitionOperationAnswer(Json(new AutomationAlarmOutcome(null, OperationError.From(Error.Forbidden(AlarmErrors.Forbidden, ("permission", missing))))));
         }
 
+        // What a script does, its identity does; an automation acts as the service.
+        var actor = alarm.Script is null ? AlarmActor.System with { Run = alarm.Run } : new AlarmActor(alarm.Identity, null, Identity.Contracts.ClientKind.Api) { Script = alarm.Script };
         if (alarm.CountedIn is { } last)
         {
             if (lifecycle.Occur(last, now) is not { } occurred)
@@ -139,7 +142,7 @@ internal sealed class AutomationAlarmHandler(AlarmRuntime runtime, IAlarmAuthori
                 return new PartitionOperationAnswer(Json(new AutomationAlarmOutcome(null, null)));
             }
 
-            runtime.Publish(context, [occurred with { Actor = AlarmActor.System with { Run = alarm.Run }, Detail = new Dictionary<string, object?>(StringComparer.Ordinal) { ["text"] = alarm.Text } }],
+            runtime.Publish(context, [occurred with { Actor = actor, Detail = new Dictionary<string, object?>(StringComparer.Ordinal) { ["text"] = alarm.Text } }],
                 operation: operation.Id);
             return Answer(last, alarm.CountedInDevice is null ? systemLog?.WhenWrittenAsync(PartitionOperation.RecordId(operation.Id, last.Value, 0)) : null);
         }
@@ -151,13 +154,12 @@ internal sealed class AutomationAlarmHandler(AlarmRuntime runtime, IAlarmAuthori
             transitions.AddRange(lifecycle.Resolve(rule.Id, source, now));
         }
 
-        var actor = AlarmActor.System with { Run = alarm.Run };
         runtime.Publish(context, [.. transitions.Select(t => t with { Actor = actor, Detail = Detail(t.Detail, alarm) })], operation: operation.Id);
         var id = transitions[0].Alarm.Id;
         return Answer(id, alarm.Device is null ? systemLog?.WhenWrittenAsync(PartitionOperation.RecordId(operation.Id, id.Value, 0)) : null);
     }
 
-    private static AlarmRule RuleOf(AutomationAlarm alarm) => alarm.Identity is null ? AutomationRules.Failed : AutomationRules.Raised;
+    private static AlarmRule RuleOf(AutomationAlarm alarm) => alarm.Script is not null ? AutomationRules.ByScript with { Key = alarm.ScriptRule ?? AutomationRules.ByScript.Key } : alarm.Identity is null ? AutomationRules.Failed : AutomationRules.Raised;
 
     private static Dictionary<string, object?> Detail(IReadOnlyDictionary<string, object?>? detail, AutomationAlarm alarm)
     {

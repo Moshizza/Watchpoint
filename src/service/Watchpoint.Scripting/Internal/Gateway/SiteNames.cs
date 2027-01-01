@@ -81,6 +81,13 @@ internal sealed class SiteNames(IRegistryReader registry)
         return device.DisplayName?.Default ?? device.VendorName;
     }
 
+    /// <summary>A device as an <c>EntityInfo</c>.</summary>
+    /// <param name="id">The device.</param>
+    /// <returns>It; without a name when it is gone.</returns>
+    public ScriptEntity Describe(DeviceId id) => registry.GetDevice(id).TryGetValue(out var device, out _)
+        ? new ScriptEntity("device", id.Value.ToString("D"), NameOf(device), device.Type.Id.Value, device.LocationId.Value)
+        : new ScriptEntity("device", id.Value.ToString("D"), string.Empty, string.Empty, null);
+
     /// <summary>Whether the identity sees a device.</summary>
     /// <param name="sight">What it sees.</param>
     /// <param name="device">The device.</param>

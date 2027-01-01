@@ -393,13 +393,17 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
         }
     }
 
+    /// <summary>The causes of a row.</summary>
+    internal static RecordCorrelation Correlation(string? json) => json is null
+        ? RecordCorrelation.None
+        : JsonSerializer.Deserialize(json, HistoryJson.Info<HistoryCorrelation>()) is { } c
+            ? new RecordCorrelation(c.Command is { } cmd ? CommandId.From(cmd) : null, c.Alarm is { } alarm ? AlarmId.From(alarm) : null, c.AutomationRun is { } run ? AutomationRunId.From(run) : null,
+                c.Script is { } script ? new ScriptCause(ScriptId.From(script), c.ScriptRun is { } scriptRun ? ScriptRunId.From(scriptRun) : null, c.ScriptDepth ?? 1) : null)
+            : RecordCorrelation.None;
+
     private static JournalEvent ToJournalEvent(HistoryEventRow r)
     {
-        var correlation = r.CorrelationJson is null
-            ? RecordCorrelation.None
-            : JsonSerializer.Deserialize(r.CorrelationJson, HistoryJson.Info<HistoryCorrelation>()) is { } c
-                ? new RecordCorrelation(c.Command is { } cmd ? CommandId.From(cmd) : null, c.Alarm is { } alarm ? AlarmId.From(alarm) : null, c.AutomationRun is { } run ? AutomationRunId.From(run) : null)
-                : RecordCorrelation.None;
+        var correlation = Correlation(r.CorrelationJson);
         var source = r.EntityId is { } entity
             ? new JournalEventSource(entity, r.EntityKind == 1, r.SourceName, r.TypeId, r.LocationId, r.LocationNames ?? [], r.ServerId, r.TagKeys ?? [])
             : null;

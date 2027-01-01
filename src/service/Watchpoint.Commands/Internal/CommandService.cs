@@ -128,6 +128,7 @@ internal sealed class CommandService(
             StepUpToken = stepUpToken,
             ClientCommandId = null,
             NotBefore = null,
+            AllOrNone = false,
         };
         return await RequestGroupAsync(retry, failed, time.UtcNowMs(), id, ct).ConfigureAwait(false);
     }
@@ -483,7 +484,9 @@ internal sealed class CommandService(
         string? content, CancellationToken ct)
     {
         var path = request.Path.Value;
+        var groupId = CommandId.New();
         var (refusal, risk, arguments, approval) = DecideGroup(request, distinct, now, repeat: false);
+        refusal ??= request.AllOrNone ? FirstRefusal(request, distinct, new GroupDecision(groupId), now) : null;
         if (refusal is not null)
         {
             audit.GroupRefused(request, distinct, refusal.Code.Value, now);
@@ -491,7 +494,6 @@ internal sealed class CommandService(
             return refusal;
         }
 
-        var groupId = CommandId.New();
         // commandGroup.requested in WP_SYS, then one child per device (CMD §10).
         if (content is not null)
         {
@@ -522,6 +524,10 @@ internal sealed class CommandService(
 
         return await RequestChildrenAsync(groupId, request, distinct, now).ConfigureAwait(false);
     }
+
+    /// <summary>Why one of the devices may not get the command, with that device; <see langword="null"/>: all may.</summary>
+    private Error? FirstRefusal(CommandRequest request, List<DeviceId> targets, GroupDecision group, DateTimeOffset now) => targets
+        .Select(t => validator.Validate(request with { ClientCommandId = null }, CommandId.New(), t, now, group).Error?.WithArg("deviceId", t.Value)).FirstOrDefault(e => e is not null);
 
     /// <summary>
     /// What a group decides once for all its children: reason and step-up, on a risk one level above its highest child's (CMD §10).

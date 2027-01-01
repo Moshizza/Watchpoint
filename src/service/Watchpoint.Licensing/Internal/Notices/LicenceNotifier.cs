@@ -14,7 +14,7 @@ namespace Watchpoint.Licensing.Internal.Notices;
 /// the rest as long as it is true. Every node does it; the id of a notice makes one of it.
 /// </summary>
 internal sealed class LicenceNotifier(IDbContextFactory<LicensingDbContext> dbFactory, ILicenceGate gate, TimeProvider time,
-    ILogger<LicenceNotifier> logger, ILicenceNotices? notices = null, LicenceRecords? records = null) : BackgroundService
+    ILogger<LicenceNotifier> logger, ILicenceNotices? notices = null, LicenceRecords? records = null, LicenceWarnings? warnings = null) : BackgroundService
 {
     public static readonly TimeSpan Tick = TimeSpan.FromMinutes(1);
 
@@ -23,6 +23,7 @@ internal sealed class LicenceNotifier(IDbContextFactory<LicensingDbContext> dbFa
 
     private readonly HashSet<Guid> _told = [];
     private readonly HashSet<Guid> _failed = [];
+    private DateTimeOffset? _forgotten;
 
     public async Task RunOnceAsync(CancellationToken ct)
     {
@@ -51,6 +52,17 @@ internal sealed class LicenceNotifier(IDbContextFactory<LicensingDbContext> dbFa
                 || await TrySendAsync(new LicenceNotice(LicenceDue.IdOf($"answer|{answer.Id:N}"), kind), ct).ConfigureAwait(false))
             {
                 await db.Requests.Where(r => r.Id == answer.Id).ExecuteUpdateAsync(set => set.SetProperty(r => r.TellUntil, (DateTimeOffset?)null), ct).ConfigureAwait(false);
+            }
+        }
+
+        // After the notices: who got one is not warned of the same once more.
+        if (warnings is not null)
+        {
+            await warnings.RunOnceAsync(ct).ConfigureAwait(false);
+            if (_forgotten is null || now - _forgotten >= TimeSpan.FromDays(1))
+            {
+                await warnings.ForgetAsync(ct).ConfigureAwait(false);
+                _forgotten = now;
             }
         }
     }
