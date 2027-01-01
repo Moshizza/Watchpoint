@@ -12,6 +12,7 @@ using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Values;
+using Watchpoint.Model.Documents;
 using Watchpoint.Model;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Registry.Contracts;
@@ -45,7 +46,7 @@ internal sealed class SiteHarness : IDisposable
         services.AddSingleton(TimeProvider.System);
         services.AddWatchpointModel();
         _library = services.BuildServiceProvider();
-        var types = _library.GetRequiredService<ITypeCatalog>();
+        var types = new WithHolder(_library.GetRequiredService<ITypeCatalog>());
         Registry = new FakeRegistry(types);
         Root = Registry.AddLocation("Site", null);
         BuildingA = Registry.AddLocation("Building A", Root);
@@ -60,7 +61,7 @@ internal sealed class SiteHarness : IDisposable
         States = new FakeStates(Registry);
         var names = new SiteNames(Registry);
         Gateway = new ScriptApiGateway(
-            [new DevicesArea(Registry, States, History, types, names, new Selectors(names, types), Time), new TimeArea(Calendars, Registry, Time), .. more],
+            [new DevicesArea(Registry, States, History, types, new PersonalData(types), names, new Selectors(names, types), Time), new TimeArea(Calendars, Registry, Time), .. more],
             new ScriptSchemas(), new CallRates(Time), new ScriptErrorTexts(), Users, Rights, Time, NullLogger.Instance);
     }
 
@@ -121,6 +122,38 @@ internal sealed class SiteHarness : IDisposable
     }
 
     public void Dispose() => _library.Dispose();
+}
+
+/// <summary>The standard types, with doors that know who came last: no standard type has a personal property.</summary>
+internal sealed class WithHolder(ITypeCatalog types) : ITypeCatalog
+{
+    public static readonly PropertyPath Holder = PropertyPath.FromTrusted("accessEvents.holderName");
+
+    public event EventHandler<CatalogChangedEventArgs>? Changed
+    {
+        add => types.Changed += value;
+        remove => types.Changed -= value;
+    }
+
+    public long Revision => types.Revision;
+
+    public Result<DeviceTypeDefinition> Get(TypeRef type) => types.Get(type).Map(Add);
+
+    public Result<DeviceTypeDefinition> GetLatest(TypeId id, int major) => types.GetLatest(id, major).Map(Add);
+
+    public IReadOnlyList<DeviceTypeDefinition> List(TypeQuery query) => [.. types.List(query).Select(Add)];
+
+    public Result<CapabilityDefinition> GetCapability(CapabilityId id, SemVersion version) => types.GetCapability(id, version);
+
+    public Task<Result<CatalogChange>> RegisterPackageAsync(
+        PackageId package, SemVersion packageVersion, PackageTypeDocuments documents, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<Result> UnregisterPackageAsync(PackageId package, SemVersion packageVersion, CancellationToken ct) => throw new NotSupportedException();
+
+    private static DeviceTypeDefinition Add(DeviceTypeDefinition type) => type.Ref.Id.Value != "ac.door" ? type : type with
+    {
+        Properties = new Dictionary<PropertyPath, PropertyDefinition>(type.Properties) { [Holder] = type.Properties.Values.First(p => p.ValueType == "enum") with { Path = Holder, ValueType = "string" } },
+    };
 }
 
 /// <summary>What each identity sees; without an entry nothing.</summary>

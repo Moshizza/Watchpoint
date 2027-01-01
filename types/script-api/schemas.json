@@ -146,7 +146,7 @@
                 "limit": {
                   "type": "integer",
                   "minimum": 1,
-                  "maximum": 500
+                  "maximum": 1000
                 }
               },
               "additionalProperties": false

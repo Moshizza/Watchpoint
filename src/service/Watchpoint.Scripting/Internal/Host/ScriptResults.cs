@@ -1,6 +1,6 @@
-using System.Globalization;
 using System.Text.Json.Nodes;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Text;
 using Watchpoint.Scripting.Contracts;
 using Watchpoint.Scripting.HostProtocol;
 
@@ -97,6 +97,6 @@ internal static class ScriptResults
         long number => JsonValue.Create(number),
         decimal number => JsonValue.Create(number),
         double number => JsonValue.Create(number),
-        _ => JsonValue.Create(Convert.ToString(value, CultureInfo.InvariantCulture)),
+        _ => JsonValue.Create(ArgumentText.Of(value)),
     };
 }

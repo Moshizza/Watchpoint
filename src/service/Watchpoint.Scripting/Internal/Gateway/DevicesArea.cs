@@ -13,12 +13,13 @@ namespace Watchpoint.Scripting.Internal.Gateway;
 
 /// <summary>The devices, their states and their history (SCR §7 <c>devices</c>), as far as the identity may see them.</summary>
 internal sealed class DevicesArea(
-    IRegistryReader registry, IStateReader states, IPropertyHistory history, ITypeCatalog types, SiteNames names, Selectors selectors, TimeProvider time) : IScriptApiArea
+    IRegistryReader registry, IStateReader states, IPropertyHistory history, ITypeCatalog types, PersonalData personal, SiteNames names, Selectors selectors, TimeProvider time) : IScriptApiArea
 {
     /// <summary>The devices one call gives out.</summary>
     public const int MaxDevices = PageRequest.MaxLimit;
 
     private static readonly PermissionCode _view = PermissionCode.FromTrusted("operate.devices.view");
+    private static readonly PermissionCode _personal = PermissionCode.FromTrusted(PersonalData.Permission);
 
     public IReadOnlyList<ScriptApiMethod> Methods =>
     [
@@ -61,12 +62,13 @@ internal sealed class DevicesArea(
             return unknown;
         }
 
+        var known = await KnownAsync(call, device, ct).ConfigureAwait(false);
         return ScriptJson.Write(new ScriptDeviceState(
             device.Id.Value,
             state.Summary.State,
             state.Health.Connectivity,
             state.Health.Faults,
-            state.Properties.ToDictionary(p => p.Key.Value, p => new ScriptPropertyState(ScriptJson.Plain(p.Value.Value), QualityOf(state, p.Value), p.Value.SourceTime ?? p.Value.ReceivedTime), StringComparer.Ordinal),
+            state.Properties.ToDictionary(p => p.Key.Value, p => new ScriptPropertyState(ScriptJson.Plain(known(p.Value)), QualityOf(state, p.Value), p.Value.SourceTime ?? p.Value.ReceivedTime), StringComparer.Ordinal),
             state.UpdatedAt));
     }
 
@@ -84,7 +86,9 @@ internal sealed class DevicesArea(
         }
 
         var property = states.Get(device.Id.Value).TryGetValue(out var state, out _) ? state.Properties.FirstOrDefault(p => p.Key.Value == path).Value : null;
-        return ScriptJson.Write(property is not null && QualityOf(state!, property) is Quality.Good or Quality.Uncertain ? ScriptJson.Plain(property!.Value) : null);
+        return ScriptJson.Write(property is not null && QualityOf(state!, property) is Quality.Good or Quality.Uncertain
+            ? ScriptJson.Plain((await KnownAsync(call, device, ct).ConfigureAwait(false))(property!))
+            : null);
     }
 
     private async Task<Result<string>> HistoryAsync(ScriptCall call, CancellationToken ct)
@@ -122,6 +126,13 @@ internal sealed class DevicesArea(
         var others = registry.GetLinks(device.Id, kind).Select(l => l.From == device.Id ? l.To : l.From).Distinct().Where(d => SiteNames.Sees(sight, d));
         return ScriptJson.Write(others.Select(d => registry.GetDevice(d).TryGetValue(out var other, out _) ? other : null).OfType<Device>()
             .OrderBy(SiteNames.NameOf, StringComparer.Ordinal).Select(Describe).ToArray());
+    }
+
+    /// <summary>What the identity may know of the values of a device: without what is personal, unless it may see that (MOD §4.6).</summary>
+    private async ValueTask<Func<PropertyState, WpValue?>> KnownAsync(ScriptCall call, Device device, CancellationToken ct)
+    {
+        var all = SiteNames.Sees(await call.Identity.GetVisibleScopeAsync(_personal, ct).ConfigureAwait(false), device.Id);
+        return property => all || property.Value is not { } value ? property.Value : personal.Remove(device.Type, property.Path, value);
     }
 
     private static Quality QualityOf(DeviceState state, PropertyState property) => state.ServerUnavailable ? Quality.Stale : property.Quality;

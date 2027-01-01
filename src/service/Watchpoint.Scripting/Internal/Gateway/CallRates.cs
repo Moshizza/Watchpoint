@@ -16,10 +16,22 @@ internal sealed class CallRates(TimeProvider time)
     public const int Burst = 1_000;
 
     /// <summary>The scripts kept before it looks for idle ones.</summary>
-    private const int Kept = 500;
+    public const int Kept = 500;
 
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, Budget> _scripts = [];
+
+    /// <summary>Gets how many scripts it keeps something about.</summary>
+    public int Count
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _scripts.Count;
+            }
+        }
+    }
 
     /// <summary>Takes a call from what the script has.</summary>
     /// <param name="script">The script.</param>

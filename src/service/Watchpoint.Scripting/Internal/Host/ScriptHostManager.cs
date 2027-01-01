@@ -401,7 +401,7 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
         DeployResult result;
         try
         {
-            result = await link.DeployAsync(script, ct).WaitAsync(_options.DeployTimeout, _time, ct).ConfigureAwait(false);
+            result = await link.DeployAsync(script, _options.DeployTimeout, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is TimeoutException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {
@@ -412,10 +412,6 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
         {
             link.MarkDeployed(script.ScriptId, script.Version);
             ScriptingLog.Deployed(_logger, script.Key, script.Version, result.ElapsedMs);
-        }
-        else
-        {
-            link.MarkFailed(script.ScriptId, script.Version);
         }
 
         return result;

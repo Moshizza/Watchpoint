@@ -41,7 +41,7 @@ internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> w
     }
 
     /// <summary>A version that did not load makes no calls.</summary>
-    public void MarkFailed(Guid scriptId, long version)
+    private void MarkFailed(Guid scriptId, long version)
     {
         if (DeployedVersion(scriptId) != version)
         {
@@ -88,8 +88,8 @@ internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> w
     public ValueTask SendAsync(NodeMessage message, CancellationToken ct) =>
         _ended ? ValueTask.CompletedTask : WriteAsync(message, ct);
 
-    /// <summary>Deploys a version and waits for the host's answer.</summary>
-    public async Task<DeployResult> DeployAsync(ScriptDocument script, CancellationToken ct)
+    /// <summary>Deploys a version and waits for the host's answer. Its calls are answered from now on, and no more when it did not load or nobody waits for it any longer.</summary>
+    public async Task<DeployResult> DeployAsync(ScriptDocument script, TimeSpan timeout, CancellationToken ct)
     {
         // From here on, because the code outside of functions may make calls already.
         lock (_versions)
@@ -97,6 +97,24 @@ internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> w
             _versions[(script.ScriptId, script.Version)] = (script, null);
         }
 
+        var loaded = false;
+        try
+        {
+            var result = await RequestAsync(script, ct).WaitAsync(timeout, time, ct).ConfigureAwait(false);
+            loaded = result.Ok;
+            return result;
+        }
+        finally
+        {
+            if (!loaded)
+            {
+                MarkFailed(script.ScriptId, script.Version);
+            }
+        }
+    }
+
+    private async Task<DeployResult> RequestAsync(ScriptDocument script, CancellationToken ct)
+    {
         var id = NextId();
         var done = Pending(_deploys, id);
         var deploy = new Deploy

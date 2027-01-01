@@ -46,7 +46,7 @@ public sealed class HostLinkTests
 
         async Task DeployAsync(ScriptDocument script, bool ok)
         {
-            var deploying = link.DeployAsync(script, Ct);
+            var deploying = link.DeployAsync(script, TimeSpan.FromSeconds(30), Ct);
             var request = await sent.NextAsync();
 
             // The code outside of functions makes calls before the version is ready.
@@ -57,11 +57,44 @@ public sealed class HostLinkTests
             {
                 link.MarkDeployed(script.ScriptId, script.Version);
             }
-            else
-            {
-                link.MarkFailed(script.ScriptId, script.Version);
-            }
         }
+    }
+
+    [Theory(DisplayName = "SCR_U_040: a deployment that is cancelled or takes too long ends the calls of its version, and only those")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SCR_U_040_given_up(bool cancelled)
+    {
+        var time = new FakeTimeProvider();
+        var sent = new Sent();
+        var link = new HostLink(1, sent, time);
+        var sending = link.RunWriterAsync(Ct);
+        var first = NodeHarness.Script(Guid.NewGuid(), 1, "");
+        var second = first with { Version = 2 };
+        var deploying = link.DeployAsync(first, TimeSpan.FromSeconds(30), Ct);
+        link.TryComplete(new HostMessage { DeployResult = new DeployResult { RequestId = (await sent.NextAsync()).Deploy.RequestId, Ok = true } });
+        await deploying;
+        link.MarkDeployed(first.ScriptId, 1);
+
+        using var cancel = new CancellationTokenSource();
+        deploying = link.DeployAsync(second, TimeSpan.FromSeconds(30), cancel.Token);
+        await sent.NextAsync();
+        link.Running(first.ScriptId, 2).ShouldBe(second);
+        if (cancelled)
+        {
+            await cancel.CancelAsync();
+            await Should.ThrowAsync<OperationCanceledException>(deploying);
+        }
+        else
+        {
+            time.Advance(TimeSpan.FromSeconds(30));
+            await Should.ThrowAsync<TimeoutException>(deploying);
+        }
+
+        link.Running(first.ScriptId, 2).ShouldBeNull();
+        link.Running(first.ScriptId, 1).ShouldBe(first);
+        link.End();
+        await sending;
     }
 
     [Fact(DisplayName = "SCR_U_040: an invocation counts for the script it was made for, as long as it runs")]

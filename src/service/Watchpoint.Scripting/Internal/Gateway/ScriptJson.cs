@@ -83,6 +83,8 @@ internal static class ScriptJson
     }
 }
 
+[JsonSourceGenerationOptions(Converters =
+    [typeof(CamelCaseEnumConverter<Category>), typeof(CamelCaseEnumConverter<OverallState>), typeof(CamelCaseEnumConverter<Connectivity>), typeof(CamelCaseEnumConverter<Quality>)])]
 [JsonSerializable(typeof(ScriptDevice))]
 [JsonSerializable(typeof(ScriptDevice[]))]
 [JsonSerializable(typeof(ScriptDeviceState))]

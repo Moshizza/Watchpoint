@@ -11,6 +11,7 @@
  * - Something the identity may not see is answered like something that does not exist (`scr.api.not_found`).
  * - Times are ISO 8601 texts in UTC. Where a time is asked for, a Date does as well.
  * - Lengths of time say their unit in their name.
+ * - A list of values in an answer (`category`, `overall`, `outcome`, `state`…) can grow. Treat one you do not know as "other", never as an error.
  *
  * The arguments of every call are checked against JSON Schemas made from this file by `tools/script-api-schemas`. The tags
  * `@integer`, `@minimum`, `@maximum`, `@minLength`, `@maxLength`, `@maxItems` and `@pattern` are part of them. `@i18n` holds the text of
@@ -119,9 +120,12 @@ declare module "watchpoint" {
     event(filter: EventFilter, handler: (event: EventRecord) => void | Promise<void>): void;
 
     /**
-     * A property has another value than before. The first value known and a change of the quality only are no change.
+     * A property has another value than before. The first value known and a change of the quality only are no change, so a device
+     * that can no longer be reached does not start this. `on.event` with `health.wentOffline` and `health.cameOnline` does.
      * @i18n fr Une propriété a changé de valeur. La première valeur connue et un simple changement de qualité ne comptent pas.
+     *   Pour un appareil injoignable : `on.event` avec `health.wentOffline`.
      * @i18n ar تغيّرت قيمة خاصية. القيمة الأولى المعروفة وتغيّر الجودة وحده لا يُعدّان تغييرًا.
+     *   للجهاز الذي تعذّر الوصول إليه: `on.event` مع `health.wentOffline`.
      */
     property(filter: PropertyFilter, handler: (change: PropertyChange) => void | Promise<void>): void;
 
@@ -207,8 +211,11 @@ declare module "watchpoint" {
     readonly time: Time;
     readonly source: EntityInfo;
     readonly property: string;
+    /** Null when it cannot be relied on (`quality` is neither `good` nor `uncertain`), as with `prop`. */
     readonly value: V | null;
+    /** The value before, by the same rule. */
     readonly previous: V | null;
+    /** The quality of `value`. */
     readonly quality: Quality;
   }
 
@@ -333,7 +340,8 @@ declare module "watchpoint" {
     state(): Promise<DeviceState>;
 
     /**
-     * The value of one property when it can be relied on, else null: unknown, `bad` or `stale`. The last value known, with its quality, is in `state()`.
+     * The value of one property when it can be relied on, else null: unknown, `bad` or `stale`, or personal and
+     * the identity may not see that. The last value known, with its quality, is in `state()`.
      * @example if ((await door.prop("doorPosition.position")) === "open") { … }
      * @i18n fr La valeur d'une propriété si elle est fiable, sinon null (inconnue, mauvaise ou périmée). La dernière valeur connue figure dans `state()`.
      * @i18n ar قيمة الخاصية إن كان يُعتمد عليها، وإلا null (مجهولة أو سيئة أو قديمة). آخر قيمة معروفة في `state()`.
@@ -370,7 +378,7 @@ declare module "watchpoint" {
   }
 
   export interface PropertyState {
-    /** The last value known, as plain JSON: a time is ISO text, a duration a number of seconds, a position `{ lat, lon }`. */
+    /** The last value known, as plain JSON: a time is ISO text, a duration a number of seconds, a position `{ lat, lon }`. Null when it is not known, or personal and the identity may not see it. */
     readonly value: Json;
     readonly quality: Quality;
     /** When the device said so; null when it never did. */
@@ -410,7 +418,7 @@ declare module "watchpoint" {
     /**
      * Sends a command and waits for the outcome. A command that is refused throws; one the device does not carry out comes back
      * with `succeeded` false.
-     * @example const result = await commands.send("Main entrance", "openable.open");
+     * @example const result = await commands.send("Main entrance", "openable.open"); if (!result.succeeded) log.error(result.error?.message ?? result.outcome);
      * @i18n fr Envoie une commande et attend le résultat. Un refus lève une erreur ; une commande non exécutée revient avec `succeeded` à false.
      * @i18n ar يرسل أمرًا وينتظر النتيجة. الرفض يرمي خطأ؛ والأمر الذي لم ينفّذه الجهاز يعود و`succeeded` فيه false.
      */
@@ -485,14 +493,15 @@ declare module "watchpoint" {
     acknowledge(alarm: AlarmRef | Id): Promise<void>;
 
     /**
-     * Closes the alarm, and acknowledges it when nobody has. One that is closed already is fine.
-     * @i18n fr Clôture l'alarme, et l'acquitte si personne ne l'a fait.
-     * @i18n ar يغلق الإنذار ويُقرّ به إن لم يفعل أحد.
+     * Closes the alarm, and acknowledges it when nobody has: the identity needs the right to both, always. One that is closed already is fine.
+     * @i18n fr Clôture l'alarme, et l'acquitte si personne ne l'a fait : l'identité a toujours besoin des deux droits.
+     * @i18n ar يغلق الإنذار ويُقرّ به إن لم يفعل أحد: تحتاج الهوية دائمًا إلى الحقين معًا.
      */
     close(alarm: AlarmRef | Id, options?: CloseOptions): Promise<void>;
 
     /**
-     * The open alarms that fit, the most urgent first.
+     * The open alarms that fit, the most urgent first. Without `limit` all of them; more than 1,000 are refused with
+     * `scr.api.too_many_results`.
      * @i18n fr Les alarmes ouvertes qui correspondent, les plus urgentes d'abord.
      * @i18n ar الإنذارات المفتوحة المطابقة، الأكثر إلحاحًا أولًا.
      */
@@ -527,7 +536,7 @@ declare module "watchpoint" {
     rule?: AlarmRuleKey;
     /** Places, with everything in them. @maxItems 100 */
     locations?: (LocationName | Id)[];
-    /** At most this many; 100 when left out. @integer @minimum 1 @maximum 500 */
+    /** At most this many, the most urgent ones. @integer @minimum 1 @maximum 1000 */
     limit?: number;
   }
 

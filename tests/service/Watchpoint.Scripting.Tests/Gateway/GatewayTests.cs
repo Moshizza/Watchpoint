@@ -121,13 +121,15 @@ public sealed class GatewayTests
         (await site.RefusalAsync("devices.get", "Main")).Code.Value.ShouldBe("scr.api.not_found");
     }
 
-    [Fact(DisplayName = "SCR_U_034: a name is looked for once as long as the registry stays the same")]
+    [Fact(DisplayName = "SCR_U_034: the devices are gone through once for all names, as long as the registry stays the same")]
     public async Task SCR_U_034_kept()
     {
         using var site = new SiteHarness();
         site.Rights.GrantAll(site.Robot, "operate.devices.view");
         await site.AnswerAsync("devices.get", "Main entrance");
         await site.AnswerAsync("devices.get", "Main entrance");
+        await site.AnswerAsync("devices.get", "Back door");
+        await site.RefusalAsync("devices.get", "Side door");
         site.Registry.Queries.ShouldBe(1);
 
         site.Registry.Change(site.DoorA, d => d with { DisplayName = Kernel.Text.LocalizedName.Of("Front door") });
@@ -249,6 +251,31 @@ public sealed class GatewayTests
         }
     }
 
+    [Fact(DisplayName = "SCR_U_037: a script that made no call long enough is not kept, one that waits or has not its whole budget again is")]
+    public void SCR_U_037_idle()
+    {
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var rates = new CallRates(time);
+        var (waiting, busy) = (Guid.NewGuid(), Guid.NewGuid());
+        var pending = rates.Begin(waiting, 1, 50).Value;
+        foreach (var _ in Enumerable.Range(0, CallRates.Kept - 2))
+        {
+            rates.Begin(Guid.NewGuid(), 1, 50).Value.Dispose();
+        }
+
+        time.Advance(TimeSpan.FromSeconds((double)CallRates.Burst / CallRates.PerSecond));
+        rates.Begin(busy, CallRates.Burst, 50).Value.Dispose();
+        rates.Count.ShouldBe(CallRates.Kept);
+
+        rates.Begin(Guid.NewGuid(), 1, 50).Value.Dispose();
+
+        rates.Count.ShouldBe(3);
+        rates.Begin(busy, 1, 50).Error.Code.Value.ShouldBe("scr.limit.calls");
+        rates.Begin(waiting, 1, maxPending: 1).Error.Code.Value.ShouldBe("scr.limit.pending");
+        pending.Dispose();
+        rates.Begin(waiting, 1, maxPending: 1).IsSuccess.ShouldBeTrue();
+    }
+
     [Theory(DisplayName = "SCR_U_038: an error says what the UI says, in the language of the identity")]
     [InlineData("en", "was not found")]
     [InlineData("fr", "est introuvable")]
@@ -264,6 +291,15 @@ public sealed class GatewayTests
 
         refused.DeveloperDetail!.ShouldContain(part);
         refused.DeveloperDetail!.ShouldContain("Side {name} door");
+    }
+
+    [Fact(DisplayName = "SCR_U_038: a time in an error is ISO 8601 in UTC, in the text and in the details")]
+    public void SCR_U_038_time()
+    {
+        var error = Error.Create(ErrorKind.TooManyRequests, "scr.limit.calls", ("max", new DateTimeOffset(2026, 12, 24, 11, 0, 0, TimeSpan.FromHours(1))));
+
+        new ScriptErrorTexts().Of(error, "en").ShouldContain("2026-12-24T10:00:00.000Z");
+        Watchpoint.Scripting.Internal.Host.ScriptResults.DetailsOf(error).ShouldBe("""{"max":"2026-12-24T10:00:00.000Z"}""");
     }
 
     [Fact(DisplayName = "SCR_U_038: what a module says for developers, and what goes wrong in the node, stays in the node")]
@@ -342,6 +378,29 @@ public sealed class GatewayTests
 
         ScriptJson.Plain(all)!.ToJsonString().ShouldBe("""[true,5,21.5,"open","\u00E9","2026-12-24T10:00:00.000Z",90,{"lat":48.5,"lon":2.25},{"a":[1]},null]""");
         ScriptJson.Plain(null).ShouldBeNull();
+    }
+
+    [Fact(DisplayName = "SCR_U_041: a personal value is not known to a script whose identity may not see it")]
+    public async Task SCR_U_041_personal()
+    {
+        using var site = new SiteHarness();
+        site.Rights.GrantAll(site.Robot, "operate.devices.view");
+        site.Rights.Grant(site.Robot, "operate.personalData.view", site.DoorB);
+        foreach (var door in new[] { site.DoorA, site.DoorB })
+        {
+            site.States.Set(door, WithHolder.Holder.Value, WpValue.String("Somebody"));
+            site.States.Set(door, "doorPosition.position", WpValue.Enum("open"));
+        }
+
+        (await Known("Main entrance")).ShouldBe((null, null, "open"));
+        (await Known("Back door")).ShouldBe(("Somebody", "Somebody", "open"));
+
+        async Task<(string? State, string? Value, string? Position)> Known(string door)
+        {
+            var properties = (await site.AnswerAsync("device.state", door)).GetProperty("properties");
+            return (properties.GetProperty(WithHolder.Holder.Value).GetProperty("value").GetString(), (await site.AnswerAsync("device.prop", door, WithHolder.Holder.Value)).GetString(),
+                properties.GetProperty("doorPosition.position").GetProperty("value").GetString());
+        }
     }
 
     [Fact(DisplayName = "SCR_U_041: history is read as the identity; its refusals come through")]

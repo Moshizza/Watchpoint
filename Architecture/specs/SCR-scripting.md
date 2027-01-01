@@ -173,7 +173,7 @@ host says it has checked. For every call, in this order:
 
 1. **Limits** (§5), per script: another script is not touched.
 2. **Identity**: that of the version that made the call. A version may call from its loading until its last invocations
-   have had their time after a newer one took over; calls of any other version are refused. The identity must be a
+   have had their time after a newer one took over; one that did not load, or whose deployment was given up, no more; calls of any other version are refused. The identity must be a
    script user that is enabled and valid now, otherwise every call is refused, also one that needs no right
    (`scr.api.identity_unusable`). An invocation counts only when one of this script runs under that id.
 3. **Arguments** against JSON schemas made from the d.ts by `tools/script-api-schemas` (`types/script-api/schemas.json`, in
@@ -188,14 +188,16 @@ A **name** is the one the product shows, upper and lower case as it is. One that
 selector or list is refused, so that a mistake never means "everything".
 
 **Values** are plain JSON without their kind: a time is ISO 8601 text, a duration a number of seconds, a position
-`{ lat, lon }`. `prop` gives null for a value that is not good or uncertain; `state()` has it with its quality. Times in arguments
+`{ lat, lon }`. `prop` gives null for a value that is not good or uncertain; `state()` has it with its quality. What is personal in a
+value is not known to a script whose identity may not see it (`operate.personalData.view`, MOD §4.6). Times in arguments
 need a zone.
 
 **Errors** are thrown in the script as `WatchpointError { code, message, details }`: the message is the text of the UI in
 the language of the identity, `details` has the arguments of the error and `fields` (`path`, `code`) for what does not
 fit. What a module says for developers, and what goes wrong in the node, stays in the node (log 3030).
 
-What is published stays: a member is added, never renamed or removed.
+What is published stays: a member is added, never renamed or removed. Lists of values in answers can grow: a script
+treats one it does not know as "other", which the d.ts says at its top.
 
 ## 8. Triggers, virtual devices, webhooks, storage (T8.04)
 

@@ -14,12 +14,10 @@ namespace Watchpoint.Scripting.Internal.Gateway;
 /// </summary>
 internal sealed class SiteNames(IRegistryReader registry)
 {
-    /// <summary>The names kept until the registry changes: looking for a device goes through all of them.</summary>
-    private const int MaxKept = 10_000;
-
     private readonly Lock _gate = new();
-    private readonly Dictionary<string, IReadOnlyList<DeviceId>> _devices = new(StringComparer.Ordinal);
-    private long _revision = -1;
+
+    /// <summary>The names of all devices, made once for each revision of the registry.</summary>
+    private (long Revision, ILookup<string, DeviceId> Names)? _table;
 
     /// <summary>Finds a device.</summary>
     /// <param name="reference">A name, an id, or an object with an id.</param>
@@ -102,36 +100,16 @@ internal sealed class SiteNames(IRegistryReader registry)
 
     private IReadOnlyList<DeviceId> Named(string name)
     {
-        var revision = registry.Revision;
         lock (_gate)
         {
-            if (_revision == revision && _devices.TryGetValue(name, out var kept))
+            // Read before the devices: a change while the table is made makes the next call make a new one.
+            var revision = registry.Revision;
+            if (_table is not { } table || table.Revision != revision)
             {
-                return kept;
-            }
-        }
-
-        List<DeviceId> found = [];
-        string? cursor = null;
-        do
-        {
-            var page = registry.QueryDevices(new DeviceQuery(Text: name), new PageRequest(PageRequest.MaxLimit, cursor));
-            found.AddRange(page.Items.Where(d => NameOf(d) == name).Select(d => d.Id));
-            cursor = page.NextCursor;
-        }
-        while (cursor is not null);
-
-        lock (_gate)
-        {
-            if (_revision != revision || _devices.Count >= MaxKept)
-            {
-                _devices.Clear();
-                _revision = revision;
+                _table = table = (revision, registry.QueryDevices(new DeviceQuery(), new PageRequest(int.MaxValue)).Items.ToLookup(NameOf, d => d.Id, StringComparer.Ordinal));
             }
 
-            _devices[name] = found;
+            return [.. table.Names[name]];
         }
-
-        return found;
     }
 }

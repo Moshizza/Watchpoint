@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Watchpoint.Kernel.Results;
@@ -30,7 +29,7 @@ internal sealed partial class ScriptErrorTexts
             return code;
         }
 
-        text = Argument().Replace(text, m => error.Args.TryGetValue(m.Groups[1].Value, out var value) ? Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty : "…");
+        text = Argument().Replace(text, m => error.Args.TryGetValue(m.Groups[1].Value, out var value) ? ArgumentText.Of(value) ?? string.Empty : "…");
         return code == ScriptErrors.ApiInvalidArguments && error.FieldErrors.Count > 0
             ? text + " (" + string.Join(", ", error.FieldErrors.Select(f => $"{f.Path}: {f.Code.Value}")) + ")"
             : text;
