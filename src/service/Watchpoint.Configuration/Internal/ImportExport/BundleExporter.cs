@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Files.Contracts;
 using Watchpoint.Kernel.Ids;
@@ -8,9 +9,10 @@ namespace Watchpoint.Configuration.Internal.ImportExport;
 
 /// <summary>
 /// Bundle export (spec CFG §10.1). "Everything under location X" is the location, then every object that refers to an exported
-/// object, transitively (sub-locations, servers and devices there, their links, rules…). Dependencies are the objects of
-/// name-matched types the selection refers to (tags, tag families, calendars…), so another site can map them by key. Objects the
-/// user may not view are left out; secrets are never exported.
+/// object or is placed at an exported location, transitively (sub-locations, servers and devices there, their links, rules, plans…).
+/// Dependencies are the objects of name-matched types the selection refers to (tags, tag families, calendars…), so another site can
+/// map them by key, and those of types that go with what points at them (smart symbols). Objects the user may not view are left
+/// out, which the bundle says without naming them; secrets are never exported.
 /// </summary>
 internal sealed class BundleExporter(IConfigObjectTypeRegistry types, IConfigurationAuthorizer authorizer, TimeProvider time, IConfigAudit? audit = null, IFileStore? files = null)
 {
@@ -56,21 +58,13 @@ internal sealed class BundleExporter(IConfigObjectTypeRegistry types, IConfigura
             AddReferrers(live, selected, root);
         }
 
-        if (request.IncludeDependencies)
-        {
-            AddDependencies(live, selected);
-        }
-
+        var (exported, leftOut) = await VisibleAsync(live, selected, request.IncludeDependencies, actor, ct).ConfigureAwait(false);
         var order = types.All.Select((t, i) => (t.Type, i)).ToDictionary(x => x.Type, x => x.i, StringComparer.Ordinal);
         List<BundleObject> objects = [];
-        foreach (var reference in selected.OrderBy(r => order.GetValueOrDefault(r.Type, int.MaxValue)).ThenBy(r => r.Id))
+        foreach (var reference in exported.OrderBy(r => order.GetValueOrDefault(r.Type, int.MaxValue)).ThenBy(r => r.Id))
         {
-            var type = types.Find(reference.Type)!;
-            if (await authorizer.IsAllowedAsync(actor, type.PermissionFor(ConfigAccess.View), reference, ct).ConfigureAwait(false))
-            {
-                var document = live[reference].Document;
-                objects.Add(new BundleObject(reference.Type, reference.Id, document.Version, JsonPointers.StripSecrets(document.Content)));
-            }
+            var document = live[reference].Document;
+            objects.Add(new BundleObject(reference.Type, reference.Id, document.Version, JsonPointers.StripSecrets(document.Content)));
         }
 
         if (!(await FilesAsync(objects, ct).ConfigureAwait(false)).TryGetValue(out var used, out var unavailable))
@@ -78,7 +72,7 @@ internal sealed class BundleExporter(IConfigObjectTypeRegistry types, IConfigura
             return unavailable;
         }
 
-        var bundle = new ConfigBundle(time.GetUtcNow(), Site(live), objects) { Files = used };
+        var bundle = new ConfigBundle(time.GetUtcNow(), Site(live), objects) { Files = used, Incomplete = leftOut };
         if (used.Count > 0 && !BundlePackage.Fits(bundle, ConfigBundleJson.Write(bundle).LongLength))
         {
             return BundlePackage.TooLarge();
@@ -151,13 +145,13 @@ internal sealed class BundleExporter(IConfigObjectTypeRegistry types, IConfigura
         return live;
     }
 
-    private static void AddReferrers(
+    private void AddReferrers(
         Dictionary<ConfigObjectRef, (ConfigDocument Document, IReadOnlyList<ConfigObjectRef> References)> live, HashSet<ConfigObjectRef> selected, ConfigObjectRef root)
     {
         var referrers = new Dictionary<ConfigObjectRef, List<ConfigObjectRef>>();
-        foreach (var (reference, (_, targets)) in live)
+        foreach (var (reference, (document, targets)) in live)
         {
-            foreach (var target in targets)
+            foreach (var target in Place(document) is { } place ? targets.Append(place).Distinct() : targets)
             {
                 if (!referrers.TryGetValue(target, out var list))
                 {
@@ -182,19 +176,49 @@ internal sealed class BundleExporter(IConfigObjectTypeRegistry types, IConfigura
         }
     }
 
-    private void AddDependencies(Dictionary<ConfigObjectRef, (ConfigDocument Document, IReadOnlyList<ConfigObjectRef> References)> live, HashSet<ConfigObjectRef> selected)
+    /// <summary>The location a document is at (<see cref="IConfigurableObjectType.LocationProperty"/>).</summary>
+    private ConfigObjectRef? Place(ConfigDocument document) =>
+        types.Find(document.Ref.Type)!.LocationProperty is { } property && document.Content.ValueKind == JsonValueKind.Object
+        && document.Content.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String && value.TryGetGuid(out var id)
+            ? new ConfigObjectRef(LocationType, id)
+            : null;
+
+    /// <summary>
+    /// What the user may view of the selection, with what that depends on; and whether anything was left out. An object that is left out brings
+    /// nothing along: its dependencies would tell of it.
+    /// </summary>
+    private async Task<(HashSet<ConfigObjectRef> Exported, bool LeftOut)> VisibleAsync(
+        Dictionary<ConfigObjectRef, (ConfigDocument Document, IReadOnlyList<ConfigObjectRef> References)> live, HashSet<ConfigObjectRef> selected, bool dependencies, UserId actor,
+        CancellationToken ct)
     {
+        HashSet<ConfigObjectRef> exported = [], asked = [.. selected];
         var queue = new Queue<ConfigObjectRef>(selected);
         while (queue.TryDequeue(out var current))
         {
-            foreach (var target in live.TryGetValue(current, out var entry) ? entry.References : [])
+            var type = types.Find(current.Type)!;
+            if (!await authorizer.IsAllowedAsync(actor, type.PermissionFor(ConfigAccess.View), current, ct).ConfigureAwait(false))
             {
-                if (live.ContainsKey(target) && types.Find(target.Type)?.ImportMatchKey is not null && selected.Add(target))
+                continue;
+            }
+
+            exported.Add(current);
+            if (!dependencies)
+            {
+                continue;
+            }
+
+            var (document, references) = live[current];
+            foreach (var target in references.Where(r => types.Find(r.Type)?.ImportMatchKey is not null)
+                .Concat(type.GetSoftReferences(document.Content).Where(r => types.Find(r.Type)?.ExportedWithReferrers == true)))
+            {
+                if (live.ContainsKey(target) && asked.Add(target))
                 {
                     queue.Enqueue(target);
                 }
             }
         }
+
+        return (exported, exported.Count < asked.Count);
     }
 
     private static BundleSite Site(Dictionary<ConfigObjectRef, (ConfigDocument Document, IReadOnlyList<ConfigObjectRef> References)> live)
@@ -202,6 +226,6 @@ internal sealed class BundleExporter(IConfigObjectTypeRegistry types, IConfigura
         var site = live.Values.Select(v => v.Document).Where(d => d.Ref.Type == SiteType).OrderBy(d => d.Ref.Id).FirstOrDefault();
         return site is null
             ? new BundleSite(Guid.Empty, string.Empty)
-            : new BundleSite(site.Ref.Id, JsonPointers.TryGet(site.Content, "/name/default", out var name) && name.ValueKind == System.Text.Json.JsonValueKind.String ? name.GetString()! : string.Empty);
+            : new BundleSite(site.Ref.Id, JsonPointers.TryGet(site.Content, "/name/default", out var name) && name.ValueKind == JsonValueKind.String ? name.GetString()! : string.Empty);
     }
 }

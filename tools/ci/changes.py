@@ -9,7 +9,7 @@
   quick  the pull request is a draft: the jobs of ci_ok.FULL_ONLY wait until it is ready for review. The other lines still say
          what the pull request needs, so ci-ok is red as long as a needed job has not run
 
-Usage: changes.py EVENT_NAME [DRAFT], DRAFT is "true" for a draft pull request. A pull request's checkout is the merge
+Usage: changes.py EVENT_NAME [DRAFT [NUMBER]], DRAFT is "true" when the pull request NUMBER was a draft at the event (still_draft). A pull request's checkout is the merge
 commit, so its changes are HEAD^1..HEAD. A push to main runs everything, because it may replace a queued run whose changes
 were never tested, unless a green full run of exactly this content exists (proof.py). Any other event, like the nightly
 run, always runs everything.
@@ -55,9 +55,24 @@ def decide(event, files, draft=False, tested=None):
     }
 
 
+def still_draft(draft, number, get=proof.github):
+    """Is the pull request still the draft that it was when the event was made?
+
+    Of two runs of a pull request the later one cancels the earlier one. When a push and "ready for review" come in the same second, the later one can
+    be that of the push, which was made as a draft: it must be a full run then, or none is left. Without an answer it stays quick, and ci-ok red.
+    """
+    if not draft or not number:
+        return draft
+    try:
+        return get(f"pulls/{number}")["draft"] is not False
+    except (OSError, KeyError, TypeError, ValueError) as error:
+        print(f"Cannot tell whether the pull request is still a draft: {error!r}. The quick jobs run.", file=sys.stderr)
+        return True
+
+
 def main():
     event = sys.argv[1]
-    draft = sys.argv[2:] == ["true"]
+    draft = still_draft(sys.argv[2:3] == ["true"], "".join(sys.argv[3:4]))
     files = []
     if event == "pull_request":
         # --no-renames: a file moved out of src/ counts as a change under src/.

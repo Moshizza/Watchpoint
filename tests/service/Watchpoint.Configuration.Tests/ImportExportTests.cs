@@ -5,6 +5,7 @@ using ClosedXML.Excel;
 using Shouldly;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Configuration.Internal.ImportExport;
+using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Testing;
 using Xunit;
 using static Watchpoint.Configuration.Tests.ConfigHarness;
@@ -23,6 +24,8 @@ public sealed class ImportExportTests
     private const string Device = "registry.device";
     private const string Link = "registry.link";
     private const string Connection = "integrations.connection";
+    private const string Sketch = "test.sketch";
+    private const string Stencil = "test.stencil";
     private static readonly CancellationToken _ct = CancellationToken.None;
 
     private static string LocationJson(string name, long? parent = null) =>
@@ -42,6 +45,12 @@ public sealed class ImportExportTests
     private static ConfigHarness Fixture()
     {
         var h = new ConfigHarness();
+        Fill(h);
+        return h;
+    }
+
+    private static void Fill(ConfigHarness h)
+    {
         var s = h.Source;
         s.Put(Site, Id(1), 1, """{"name":{"default":"Main site"}}""");
         s.Put(Location, Id(10), 1, LocationJson("Campus"));
@@ -57,7 +66,6 @@ public sealed class ImportExportTests
         s.Put(Device, Id(51), 1, DeviceJson("Reader 1", 20, 11, 50));
         s.Put(Device, Id(52), 1, DeviceJson("Door 2", 21, 12));
         s.Put(Link, Id(60), 1, $$"""{"from":"{{Id(50)}}","to":"{{Id(52)}}","kind":"controls"}""");
-        return h;
     }
 
     private static IEnumerable<ConfigObjectRef> Refs(ConfigBundle bundle) => bundle.Objects.Select(o => new ConfigObjectRef(o.Type, o.Id));
@@ -110,6 +118,96 @@ public sealed class ImportExportTests
         }
 
         (await h.Drafts.ListAsync(Alice, mine: true, _ct)).ShouldBeEmpty("no draft is left behind");
+    }
+
+    [Fact]
+    public async Task CFG_U_182_What_is_placed_at_an_exported_location_comes_with_it_and_with_what_it_uses()
+    {
+        var h = new ConfigHarness(extra: [new DrawingType(Sketch, "place"), new DrawingType(Stencil, null)]);
+        Fill(h);
+        Put(h, Sketch, 70, $$"""{"place":"{{Id(11)}}","uses":["{{Id(80)}}"]}""");
+        Put(h, Sketch, 71, $$"""{"place":"{{Id(12)}}","uses":["{{Id(81)}}"]}""");
+        Put(h, Sketch, 72, """{"uses":[]}""");
+        Put(h, Stencil, 80, """{"uses":[]}""");
+        Put(h, Stencil, 81, """{"uses":[]}""");
+
+        // Of a building that is under the location: its drawing and the stencil this uses, not those of elsewhere or of no place.
+        var bundle = (await h.ImportExport.ExportAsync(new ExportRequest(UnderLocation: Id(10)), Alice, _ct)).ShouldBeSuccess();
+        Refs(bundle).Where(r => r.Type is Sketch or Stencil).ShouldBe([Ref(Sketch, 70), Ref(Stencil, 80)]);
+        bundle.Incomplete.ShouldBeFalse();
+        JsonDocument.Parse(ConfigBundleJson.Write(bundle)).RootElement.TryGetProperty("incomplete", out _).ShouldBeFalse();
+
+        // The stencil is a dependency, as it is of a drawing that is chosen itself; a drawing that is only linked is none.
+        Put(h, Sketch, 73, $$"""{"uses":["{{Id(80)}}"],"links":["{{Id(71)}}"]}""");
+        Refs((await h.ImportExport.ExportAsync(new ExportRequest(Objects: [Ref(Sketch, 73)]), Alice, _ct)).ShouldBeSuccess()).ShouldBe([Ref(Sketch, 73), Ref(Stencil, 80)]);
+        Refs((await h.ImportExport.ExportAsync(new ExportRequest(UnderLocation: Id(11), IncludeDependencies: false), Alice, _ct)).ShouldBeSuccess())
+            .Where(r => r.Type is Sketch or Stencil).ShouldBe([Ref(Sketch, 70)]);
+
+        // Nothing is missing on a site that had none of it.
+        var target = new ConfigHarness(extra: [new DrawingType(Sketch, "place"), new DrawingType(Stencil, null)]);
+        target.Source.Put(Connection, Id(40), 1, """{"name":{"default":"Panel"},"package":"acme.panel"}""");
+        var report = (await target.ImportExport.ImportAsync(ConfigBundleJson.Parse(ConfigBundleJson.Write(bundle)).Value, new ImportRequest(ImportMode.OtherSite, DryRun: true), Alice, _ct)).ShouldBeSuccess();
+        report.UnmappedReferences.Where(p => p.Object!.Value.Type is Sketch or Stencil).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task CFG_U_183_An_export_says_that_something_was_left_out_and_not_what()
+    {
+        var h = new ConfigHarness(extra: [new DrawingType(Sketch, "place"), new DrawingType(Stencil, null)]);
+        Fill(h);
+        Put(h, Sketch, 70, $$"""{"place":"{{Id(11)}}","uses":["{{Id(80)}}"]}""");
+        Put(h, Stencil, 80, """{"uses":[]}""");
+        h.Authorizer.DeniedObjects.Add(("config.test.view", Ref(Sketch, 70)));
+
+        var bundle = (await h.ImportExport.ExportAsync(new ExportRequest(UnderLocation: Id(10)), Alice, _ct)).ShouldBeSuccess();
+
+        // Nor the stencil that only the drawing would have brought: nobody chose it, and it would tell of the drawing.
+        Refs(bundle).Where(r => r.Type is Sketch or Stencil).ShouldBeEmpty();
+        bundle.Incomplete.ShouldBeTrue();
+        var json = Encoding.UTF8.GetString(ConfigBundleJson.Write(bundle));
+        JsonDocument.Parse(json).RootElement.GetProperty("incomplete").GetBoolean().ShouldBeTrue();
+        json.ShouldNotContain(Id(70).ToString());
+        ConfigBundleJson.Parse(Encoding.UTF8.GetBytes(json)).ShouldBeSuccess().Incomplete.ShouldBeTrue();
+
+        // What the person did not ask for is not missing.
+        (await h.ImportExport.ExportAsync(new ExportRequest(UnderLocation: Id(12)), Alice, _ct)).ShouldBeSuccess().Incomplete.ShouldBeFalse();
+    }
+
+    private static void Put(ConfigHarness h, string type, long n, string json) => ((DrawingType)h.Types.Find(type)!).Live[Id(n)] = new ConfigDocument(Ref(type, n), 1, Doc(json));
+
+    /// <summary>A module's type like a plan (with a place) or like a symbol of one (without): a document points at both without needing them.</summary>
+    private sealed class DrawingType(string type, string? place) : IConfigurableObjectType
+    {
+        public SortedDictionary<Guid, ConfigDocument> Live { get; } = [];
+
+        public string Type => type;
+
+        public string Module => "Test";
+
+        public bool SupportsSoftLock => false;
+
+        public bool Tabular => false;
+
+        public JsonElement? Schema => null;
+
+        public string? LocationProperty => place;
+
+        public bool ExportedWithReferrers => place is null;
+
+        public PermissionCode PermissionFor(ConfigAccess access) => PermissionCode.FromTrusted(access == ConfigAccess.View ? "config.test.view" : "config.test.edit");
+
+        public Task<ConfigDocument?> LoadAsync(Guid id, CancellationToken ct) => Task.FromResult(Live.GetValueOrDefault(id));
+
+        public IAsyncEnumerable<ConfigDocument> ListAsync(ConfigListQuery query, CancellationToken ct) => Live.Values.ToAsyncEnumerable();
+
+        public ValueTask<IReadOnlyList<Problem>> ValidateAsync(DraftEntry entry, IDraftView draft, CancellationToken ct) => ValueTask.FromResult<IReadOnlyList<Problem>>([]);
+
+        public IReadOnlyList<ConfigObjectRef> GetReferences(JsonElement content) => [];
+
+        public IReadOnlyList<ConfigObjectRef> GetSoftReferences(JsonElement content) => [.. Ids(content, "uses", Stencil), .. Ids(content, "links", Sketch)];
+
+        private static IEnumerable<ConfigObjectRef> Ids(JsonElement content, string field, string type) =>
+            content.TryGetProperty(field, out var list) ? list.EnumerateArray().Select(u => new ConfigObjectRef(type, u.GetGuid())) : [];
     }
 
     [Fact]

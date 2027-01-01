@@ -4,12 +4,12 @@ using Watchpoint.Pipeline.Contracts;
 namespace Watchpoint.Events.Internal.Live;
 
 /// <summary>
-/// Feeds the live topic from partition records (spec EVT §8): a partition subscriber after state, health derivation and commands.
+/// Feeds the live topic from partition records (spec EVT §8): a partition subscriber after state, health derivation, commands and alarms, before what acts on a record.
 /// Replayed records are not delivered (a subscriber gets its snapshot from history).
 /// </summary>
 internal sealed class LiveEventSubscriber(RecordProjector projector, EventsTopic topic, ILogger<LiveEventSubscriber> logger) : IPartitionFollower
 {
-    public int Order => 400;
+    public int Order => 350;
 
     public string Name => "events.live";
 

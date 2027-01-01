@@ -29,7 +29,7 @@ public static partial class FinalName
     /// <param name="temporary">The complete and flushed file, in the same folder. It is gone afterwards when it got the name.</param>
     /// <param name="path">The name.</param>
     /// <returns><see langword="false"/> when the name is taken: that file is untouched, and <paramref name="temporary"/> is still there.</returns>
-    /// <exception cref="IOException">The file cannot get the name for another reason.</exception>
+    /// <exception cref="IOException">The file cannot get the name for another reason, which its <see cref="Exception.HResult"/> tells as .NET itself does.</exception>
     public static bool TryGiveName(string temporary, string path)
     {
         ArgumentException.ThrowIfNullOrEmpty(temporary);
@@ -64,7 +64,7 @@ public static partial class FinalName
 
             if (error is not (NotPermitted or Invalid or NoSuchCall or NotSupported))
             {
-                throw new IOException($"Cannot give {path} its name (errno {error}).");
+                throw Failed($"Cannot give {path} its name", error);
             }
 
             // Neither is there (some network and cloud folders): all that is left is to look first.
@@ -116,14 +116,14 @@ public static partial class FinalName
         var descriptor = Open(folder, 0);
         if (descriptor < 0)
         {
-            throw new IOException($"Cannot open {folder} (errno {Marshal.GetLastPInvokeError()}).");
+            throw Failed($"Cannot open {folder}", Marshal.GetLastPInvokeError());
         }
 
         try
         {
             if (FSync(descriptor) != 0 && Marshal.GetLastPInvokeError() is not Invalid and var error) // some network shares cannot flush a folder
             {
-                throw new IOException($"Cannot flush {folder} (errno {error}).");
+                throw Failed($"Cannot flush {folder}", error);
             }
         }
         finally
@@ -146,6 +146,9 @@ public static partial class FinalName
 
         return error == 0;
     }
+
+    /// <summary>With the number of the system where .NET puts it, so that a full or read-only disk is known by it at this step too.</summary>
+    private static IOException Failed(string what, int error) => new($"{what} (errno {error}): {Marshal.GetPInvokeErrorMessage(error)}", error);
 
     [LibraryImport("libc", EntryPoint = "link", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
     private static partial int Link(string existing, string added);

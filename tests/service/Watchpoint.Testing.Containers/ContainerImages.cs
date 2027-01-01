@@ -57,4 +57,8 @@ public static class ContainerImages
     /// <summary>Eclipse Mosquitto 2.0.20, an MQTT broker (spec MQTT-I-001…MQTT-I-006).</summary>
     public const string Mosquitto =
         "eclipse-mosquitto:2.0.20@sha256:21421af7b32bf9ce508e9090c8eb13bb81f410ca778dc205506180a6f862d0eb";
+
+    /// <summary>MediaMTX 1.23.0 (MIT), the RTSP server of a camera (RTSP-I-001).</summary>
+    public const string MediaMtx =
+        "bluenviron/mediamtx:1.23.0@sha256:f4834aaaae8fc4ddd120c19e2355d970a3d261202a9050c4fa69e56c55ef8b4a";
 }

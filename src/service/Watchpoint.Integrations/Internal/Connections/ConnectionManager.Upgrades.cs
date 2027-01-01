@@ -443,11 +443,12 @@ internal sealed partial class ConnectionManager
     {
         var current = runtime.Connection;
         var given = Present(run.NewSecrets.Keys);
-        var check = Validate(current, run.To, given);
 
-        // The node that was asked had the target version; this one may still be getting it.
+        // The node that was asked had the target version; this one may still be getting it. Asked before the check: it can arrive between the two.
+        var absence = _packages.WhyNotActive(current.PackageId, run.To);
+        var check = Validate(current, run.To, given);
         if (!run.CancelRequested && !check.IsSuccess && _time.GetUtcNow() - run.StartedAt < _packageWait
-            && _packages.WhyNotActive(current.PackageId, run.To) is { Reason: PackageAbsence.Fetching or PackageAbsence.Missing })
+            && absence is { Reason: PackageAbsence.Fetching or PackageAbsence.Missing })
         {
             active.Awaited = [Task.Delay(_upgradeRetry, _time, ct), active.Cancelled.Task];
             await (await Task.WhenAny(active.Awaited).ConfigureAwait(false)).ConfigureAwait(false);
