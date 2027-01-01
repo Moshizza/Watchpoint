@@ -1,7 +1,7 @@
 {
   "$schema": "https://schemas.watchpoint.dev/capability/1.json",
   "id": "video",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "properties": [
     {
       "id": "streaming",
@@ -33,5 +33,54 @@
     }
   ],
   "commands": [],
-  "events": []
+  "events": [
+    {
+      "id": "motion",
+      "severity": "info",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": "motionEnded",
+      "severity": "info",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": "inputActivated",
+      "severity": "info",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "input": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "id": "inputRestored",
+      "severity": "info",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "input": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  ]
 }

@@ -127,8 +127,8 @@ public sealed partial class CamerasConnector : ConnectorBase, IStateRefresh
             }
         }
 
-        // What is not known to work is not offered; tamper comes with the events.
-        string[] unsupported = facts.Ptz && camera.Ptz ? ["tamper"] : ["ptz", "tamper"];
+        // What is not known to work is not offered.
+        string[] unsupported = [.. facts.Ptz && camera.Ptz ? Array.Empty<string>() : ["ptz"], .. facts.Tamper && camera.Events ? Array.Empty<string>() : ["tamper"]];
         return new InventoryDeviceItem(camera.Id, ServerNativeId, null, CameraType, TypeVersion, camera.Name, attributes, unsupported, []);
     }
 
@@ -206,6 +206,10 @@ public sealed partial class CamerasConnector : ConnectorBase, IStateRefresh
             for (var i = 0; i < sessions.Count; i++)
             {
                 _running.Add(sessions[i].RunAsync(spread * i / sessions.Count, ReportAlive, _stop.Token));
+                if (sessions[i].Events is { } events)
+                {
+                    _running.Add(events.RunAsync(_stop.Token));
+                }
             }
         }
 

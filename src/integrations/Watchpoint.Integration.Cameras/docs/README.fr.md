@@ -18,8 +18,14 @@ Caméras qui ne dépendent pas d'un système de gestion vidéo. Chaque caméra e
 |---|---|
 | `online` | La caméra répond. Le défaut `clockDrift` : son horloge est fausse de plus de 10 s. |
 | `degraded`, `configError` | Elle répond, mais les paramètres sont faux : mot de passe, certificat, profil. |
-| `degraded`, `commFail` | Elle répond, mais ONVIF ou le flux vidéo ne fonctionne pas. |
+| `degraded`, `commFail` | Elle répond, mais ONVIF, le flux vidéo ou les événements ne fonctionnent pas. |
 | `offline` | Trois fois de suite sans réponse. Elle est de nouveau interrogée après 1 à 5 minutes. |
 
 Après un mot de passe refusé, Watchpoint attend 2, 4, 8 … 60 minutes avant de réessayer, afin que la caméra ne bloque pas l'utilisateur.
 Un nouveau mot de passe dans les paramètres est essayé immédiatement.
+
+## Événements
+
+Activez **Événements** pour une caméra afin de recevoir ses mouvements, ses entrées et, si elle le permet, l'autoprotection. Ce sont des
+événements de l'équipement, utilisables dans les règles d'alarme et les automatisations. La détection de mouvement se règle dans la
+caméra. Une connexion vers la caméra reste ouverte pour cela : ne l'activez que là où les événements servent.

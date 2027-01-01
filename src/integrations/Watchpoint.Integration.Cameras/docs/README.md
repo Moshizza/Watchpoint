@@ -18,8 +18,14 @@ Cameras that are not behind a video management system. Every camera is a device 
 |---|---|
 | `online` | The camera answers. The fault `clockDrift`: its clock is wrong by more than 10 s. |
 | `degraded`, `configError` | It answers, but the settings are wrong: password, certificate, profile. |
-| `degraded`, `commFail` | It answers, but ONVIF or the video stream does not work. |
+| `degraded`, `commFail` | It answers, but ONVIF, the video stream or the events do not work. |
 | `offline` | No answer three times in a row. It is asked again after 1 to 5 minutes. |
 
 After a refused password Watchpoint waits 2, 4, 8 … 60 minutes before it tries again, so that the camera does not lock the user.
 A new password in the settings is tried at once.
+
+## Events
+
+Switch on **Events** for a camera to get its motion, its inputs and, where it can, tampering. They are events of the device, for alarm
+rules and automations. Motion detection itself is set up in the camera. One connection to the camera stays open for it, so switch it on
+only where the events are used.

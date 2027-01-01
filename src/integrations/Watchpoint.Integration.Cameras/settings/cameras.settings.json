@@ -28,7 +28,8 @@
           "subUrl": { "type": "string", "maxLength": 2048 },
           "profileMain": { "type": "string", "maxLength": 64 },
           "profileSub": { "type": "string", "maxLength": 64 },
-          "ptz": { "type": "string", "enum": ["auto", "off"], "default": "auto" }
+          "ptz": { "type": "string", "enum": ["auto", "off"], "default": "auto" },
+          "events": { "type": "boolean", "default": false }
         }
       }
     },

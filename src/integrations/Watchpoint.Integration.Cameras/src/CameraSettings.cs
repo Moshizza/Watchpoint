@@ -20,6 +20,7 @@ namespace Watchpoint.Integration.Cameras;
 /// <param name="ProfileMain">The ONVIF profile of the main stream, instead of the chosen one.</param>
 /// <param name="ProfileSub">The ONVIF profile of the sub stream, instead of the chosen one.</param>
 /// <param name="Ptz">Whether the camera may be moved, if it can.</param>
+/// <param name="Events">Whether the camera is asked for its events.</param>
 internal sealed record CameraDefinition(
     string Id,
     string Name,
@@ -31,7 +32,8 @@ internal sealed record CameraDefinition(
     Uri? SubUrl,
     string? ProfileMain,
     string? ProfileSub,
-    bool Ptz)
+    bool Ptz,
+    bool Events)
 {
     /// <summary>Gets the host: of the device service, or of the stream.</summary>
     public string Address => (DeviceService ?? MainUrl)!.Host;
@@ -190,6 +192,7 @@ internal static class CameraSettingsParser
         var profileMain = String(item, "profileMain", path + "/profileMain", 64, false, errors);
         var profileSub = String(item, "profileSub", path + "/profileSub", 64, false, errors);
         var ptz = Enum(item, "ptz", path + "/ptz", "auto", _ptz, errors) == "auto";
+        var events = Bool(item, "events", path + "/events", false, errors);
 
         if (!sets.Contains(credentials))
         {
@@ -225,7 +228,7 @@ internal static class CameraSettingsParser
         }
 
         return errors.Count > count ? null : new CameraDefinition(id!, string.IsNullOrWhiteSpace(name) ? id! : name, service, string.IsNullOrWhiteSpace(pin) ? null : pin.Trim(),
-            credentials, basic, main, sub, Token(profileMain), Token(profileSub), ptz && onvif);
+            credentials, basic, main, sub, Token(profileMain), Token(profileSub), ptz && onvif, events && onvif);
     }
 
     private static string? Token(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();

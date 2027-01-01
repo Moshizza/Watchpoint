@@ -70,6 +70,10 @@
               "label": "Caméra mobile",
               "description": "auto : proposé si la caméra peut bouger. off : jamais."
             },
+            "events": {
+              "label": "Événements",
+              "description": "Mouvement, entrées et autoprotection, quand la caméra les signale (ONVIF). Une connexion vers la caméra reste ouverte pour cela."
+            },
             "credentialSets": {
               "label": "Jeux d'identifiants",
               "description": "Utilisateurs nommés. Les secrets sont saisis sous user:'<id>' et password:'<id>'."
@@ -114,7 +118,8 @@
               "onvifFailed": "La caméra {camera} est présente, mais ONVIF ne fonctionne pas. Activez ONVIF dans la caméra et vérifiez le port, ou utilisez le type rtsp avec l'adresse du flux.",
               "noStream": "La caméra {camera} ne propose aucun flux vidéo. Créez un profil vidéo dans la caméra, ou saisissez ici l'adresse du flux.",
               "profileMissing": "La caméra {camera} n'a pas un profil indiqué dans les paramètres. Corrigez le profil, ou laissez-le vide.",
-              "streamFailed": "La caméra {camera} répond, mais pas son flux vidéo. Vérifiez que RTSP est activé, que son port est ouvert dans le réseau et que l'adresse du flux est correcte."
+              "streamFailed": "La caméra {camera} répond, mais pas son flux vidéo. Vérifiez que RTSP est activé, que son port est ouvert dans le réseau et que l'adresse du flux est correcte.",
+              "eventsFailed": "La caméra {camera} ne transmet pas d'événements. Activez les événements dans la caméra et vérifiez que son utilisateur peut les lire, ou désactivez-les ici pour cette caméra."
             },
             "command": {
               "offline": "La caméra ne répond pas.",

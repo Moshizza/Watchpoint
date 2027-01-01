@@ -35,8 +35,9 @@ internal sealed class CameraHarness : IAsyncDisposable
     /// <param name="user">The user in the secrets.</param>
     /// <param name="password">The password in the secrets.</param>
     /// <param name="requests">The places of the gate.</param>
+    /// <param name="timeout">The time limit of a request: a long one where the test lets time pass while requests run.</param>
     public static async Task<CameraHarness> CreateAsync(Func<CameraHarness, object[]>? cameras = null, string user = OnvifTestDevice.User, string password = OnvifTestDevice.Password,
-        int requests = 4)
+        int requests = 4, string timeout = "PT5S")
     {
         var (time, logs, rtsp) = (TestTime.CreateProvider(), new TestLogCollector(), new RtspTestServer());
         var device = await OnvifTestDevice.StartAsync(time);
@@ -47,7 +48,7 @@ internal sealed class CameraHarness : IAsyncDisposable
             Gate = new TestRequestGate(requests),
         };
         var harness = new CameraHarness(context, logs, device, rtsp);
-        context.Settings = JsonSerializer.SerializeToElement(new { allowInsecureHttp = true, cameras = cameras?.Invoke(harness) ?? [Onvif(GateId, device)] });
+        context.Settings = JsonSerializer.SerializeToElement(new { allowInsecureHttp = true, requestTimeout = timeout, cameras = cameras?.Invoke(harness) ?? [Onvif(GateId, device)] });
         await harness.RestartAsync();
         return harness;
     }

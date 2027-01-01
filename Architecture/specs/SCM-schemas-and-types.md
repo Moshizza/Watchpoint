@@ -340,7 +340,7 @@ types/
 | `measurement` | `value` (decimal; unit, range and thresholds from device attributes `unit`, `min`, `max`, `warningAbove`, `alarmAbove`, `warningBelow`, `alarmBelow`) | — | `thresholdCrossed` {threshold: enum, value} |
 | `tamper` | `tampered` (boolean: true alarm) | — | `tamper` (alarm), `tamperRestored` (info) |
 | `battery` | `level` (decimal %, 0–100), `low` (boolean: true warning) | — | `low` (warning), `restored` (info) |
-| `video` (T6.05) | `streaming` (enum: available normal, failed fault, unknown unknown); `recording` (boolean) | — | — |
+| `video` 1.1 (T6.05, T6.07) | `streaming` (enum: available normal, failed fault, unknown unknown); `recording` (boolean) | — | `motion` {source}, `motionEnded` {source}, `inputActivated` {input}, `inputRestored` {input} (info) |
 | `ptz` (T6.05) | — | `gotoPreset` {preset: string}, `home` (normal) | — |
 
 Boolean severities: properties of type `boolean` may declare

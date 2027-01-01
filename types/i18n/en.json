@@ -395,6 +395,24 @@
         "recording": {
           "name": "Recording"
         }
+      },
+      "events": {
+        "motion": {
+          "name": "Motion",
+          "title": "Motion detected"
+        },
+        "motionEnded": {
+          "name": "Motion ended",
+          "title": "Motion ended"
+        },
+        "inputActivated": {
+          "name": "Input activated",
+          "title": "Camera input activated"
+        },
+        "inputRestored": {
+          "name": "Input restored",
+          "title": "Camera input restored"
+        }
       }
     },
     "zoneInput": {

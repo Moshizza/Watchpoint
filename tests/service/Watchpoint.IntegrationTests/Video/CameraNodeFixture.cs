@@ -70,7 +70,7 @@ public sealed class CameraNodeFixture(PostgresContainerFixture postgres) : ApiNo
             name = "Cameras",
             packageId = CamerasPackage.Id,
             serverType = "cameras.server",
-            settings = new { allowInsecureHttp = true, healthInterval = "PT10S", cameras = new[] { new { id = "gate", name = "Gate", deviceServiceUrl = Device.Address } } },
+            settings = new { allowInsecureHttp = true, healthInterval = "PT10S", cameras = new[] { new { id = "gate", name = "Gate", deviceServiceUrl = Device.Address, events = true } } },
             secrets = new Dictionary<string, string> { ["user:default"] = OnvifTestDevice.User, ["password:default"] = Password },
             locationId = location,
             autoImport = true,
@@ -153,6 +153,7 @@ public sealed class CameraNodeFixture(PostgresContainerFixture postgres) : ApiNo
         await _rtsp.StartAsync(ct);
 
         Device = await OnvifTestDevice.StartAsync(TimeProvider.System);
+        Device.KnowsEvents = true;
         (Device.Secret, Device.StreamUri) = (Password, $"rtsp://192.168.77.10:{_rtsp.GetMappedPublicPort(RtspPort)}/{{0}}");
     }
 

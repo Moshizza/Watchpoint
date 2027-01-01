@@ -43,7 +43,11 @@ internal sealed partial class OnvifTestDevice : IAsyncDisposable
     private readonly TimeProvider _time;
     private readonly ConcurrentQueue<DeviceRequest> _requests = new();
 
-    private OnvifTestDevice(WebApplication app, TimeProvider time) => (_app, _time, Ptz) = (app, time, new PtzTestNode(time));
+    private OnvifTestDevice(WebApplication app, TimeProvider time)
+    {
+        (_app, _time, Ptz) = (app, time, new PtzTestNode(time));
+        Events = new EventTestService(time, () => ReportedHost);
+    }
 
     public Uri Address => new(_app.Urls.Single() + "/onvif/device_service");
 
@@ -62,6 +66,12 @@ internal sealed partial class OnvifTestDevice : IAsyncDisposable
     public bool KnowsMedia2 { get; set; } = true;
 
     public bool KnowsPtz { get; set; } = true;
+
+    /// <summary>Gets or sets whether it names its events service.</summary>
+    public bool KnowsEvents { get; set; }
+
+    /// <summary>Gets what it tells by itself.</summary>
+    public EventTestService Events { get; }
 
     /// <summary>Gets what turns the camera.</summary>
     public PtzTestNode Ptz { get; }
@@ -147,6 +157,11 @@ internal sealed partial class OnvifTestDevice : IAsyncDisposable
             return;
         }
 
+        if (body is not null && await Events.AnswerAsync(context, envelope!, body))
+        {
+            return;
+        }
+
         await AnswerAsync(context, action, body);
     }
 
@@ -192,7 +207,7 @@ internal sealed partial class OnvifTestDevice : IAsyncDisposable
                 return WriteAsync(context, $"<d:GetSystemDateAndTimeResponse xmlns:d=\"{Tds}\"><d:SystemDateAndTime><tt:UTCDateTime><tt:Time><tt:Hour>{now.Hour}</tt:Hour><tt:Minute>{now.Minute}</tt:Minute><tt:Second>{now.Second}</tt:Second></tt:Time><tt:Date><tt:Year>{now.Year}</tt:Year><tt:Month>{now.Month}</tt:Month><tt:Day>{now.Day}</tt:Day></tt:Date></tt:UTCDateTime></d:SystemDateAndTime></d:GetSystemDateAndTimeResponse>");
             case "GetServices" when KnowsGetServices:
                 string Service(string space, string path) => $"<d:Service><d:Namespace>{space}</d:Namespace><d:XAddr>{ReportedHost}{path}</d:XAddr></d:Service>";
-                return WriteAsync(context, $"<d:GetServicesResponse xmlns:d=\"{Tds}\">{Service(Tds, "/onvif/device_service")}{Service(Trt, "/onvif/media")}{Service(Tr2, "/onvif/media2")}{(KnowsPtz ? Service(Tptz, "/onvif/ptz") : "")}</d:GetServicesResponse>");
+                return WriteAsync(context, $"<d:GetServicesResponse xmlns:d=\"{Tds}\">{Service(Tds, "/onvif/device_service")}{Service(Trt, "/onvif/media")}{Service(Tr2, "/onvif/media2")}{(KnowsPtz ? Service(Tptz, "/onvif/ptz") : "")}{(KnowsEvents ? Service("http://www.onvif.org/ver10/events/wsdl", "/onvif/events") : "")}</d:GetServicesResponse>");
             case "GetCapabilities":
                 return WriteAsync(context, $"<d:GetCapabilitiesResponse xmlns:d=\"{Tds}\"><d:Capabilities><tt:Device><tt:XAddr>{ReportedHost}/onvif/device_service</tt:XAddr></tt:Device><tt:Events><tt:XAddr>{ReportedHost}/onvif/events</tt:XAddr></tt:Events><tt:Media><tt:XAddr>{ReportedHost}/onvif/media</tt:XAddr></tt:Media></d:Capabilities></d:GetCapabilitiesResponse>");
             case "GetDeviceInformation":

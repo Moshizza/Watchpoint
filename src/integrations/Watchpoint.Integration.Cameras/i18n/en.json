@@ -70,6 +70,10 @@
               "label": "Movable camera",
               "description": "auto: offered when the camera can move. off: never."
             },
+            "events": {
+              "label": "Events",
+              "description": "Motion, inputs and tampering, when the camera tells them (ONVIF). One connection to the camera stays open for it."
+            },
             "credentialSets": {
               "label": "Credential sets",
               "description": "Named users. The secrets are entered as user:'<id>' and password:'<id>'."
@@ -114,7 +118,8 @@
               "onvifFailed": "Camera {camera} is there, but ONVIF does not work. Switch on ONVIF in the camera and check the port, or use the type rtsp with the address of the stream.",
               "noStream": "Camera {camera} offers no video stream. Create a video profile in the camera, or enter the address of the stream here.",
               "profileMissing": "Camera {camera} does not have a profile that is entered in the settings. Correct the profile, or leave it empty.",
-              "streamFailed": "Camera {camera} answers, but its video stream does not. Check that RTSP is switched on, its port is open in the network, and the address of the stream is right."
+              "streamFailed": "Camera {camera} answers, but its video stream does not. Check that RTSP is switched on, its port is open in the network, and the address of the stream is right.",
+              "eventsFailed": "Camera {camera} gives no events. Switch on events in the camera and check that its user may read them, or switch events off for this camera here."
             },
             "command": {
               "offline": "The camera does not answer.",

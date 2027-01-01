@@ -49,6 +49,7 @@ Watchpoint.Integration.Cameras/
     ├── Discovery/WsDiscoveryProbe.cs (UDP multicast 239.255.255.250:3702)
     ├── Rtsp/RtspProbe.cs (OPTIONS/DESCRIBE with digest auth, SDP codec parsing)
     ├── CameraSettings.cs (§4), KnownCameras.cs (what is known of the cameras, over a restart)
+    ├── CameraVideo.cs (§5.4), CameraEvents.cs (§5.2)
     ├── CameraSession.cs (the supervision of one camera: rounds, state, streams; `CameraProblems`)
     └── CamerasLog.cs (log events and message keys), CamerasDiagnostics.cs
 ```
@@ -69,6 +70,7 @@ Watchpoint.Integration.Cameras/
 | `cameras[].mainUrl` / `subUrl` | `rtsp` or `rtsps` URL | main required for `rtsp` | `onvif`: instead of what the camera reports |
 | `cameras[].profileMain` / `profileSub` | ONVIF profile token | chosen (§5.2) | |
 | `cameras[].ptz` | `auto`, `off` | `auto` | |
+| `cameras[].events` | boolean | false | §5.2; only `onvif`. Off, since each one keeps a connection open |
 | `credentialSets` | array (≤ 200) | `[{ id: "default" }]` | secrets `user:<id>` and `password:<id>` (secret patterns, SCM manifest); both may be missing for a camera without users |
 | `allowInsecureHttp` | boolean | false | needed for every device service with `http` (IRT §8) |
 | `customCaPem` | PEM certificate | null | authority for the cameras with `https` and without a pin; null: those of the system |
@@ -95,7 +97,7 @@ Server `cameras.server` (native id `cameras`) → one `video.camera` device per 
 `manufacturer`, `model`, `firmware`, `serial` (GetDeviceInformation) and `codec`. Texts of a camera are cut to 64 bytes and one line.
 
 - `ptz` is an unsupported capability until the camera has a PTZ service and a profile with a PTZ configuration, and always with `ptz: off` or `mode: rtsp`.
-  `tamper` is unsupported.
+  `tamper` is one until the camera has sent a message about it, and always without `events`.
 - What is known is kept in the store of the connection (64 keys `cameras.NN`, below the limits of INT §7.3 for 2,000 cameras), so the inventory is whole after a
   restart before the first camera answers. Changes are gathered for 2 s and reported together.
 
@@ -119,19 +121,32 @@ switched off is not contacted (INT §7.2).
 |---|---|---|
 | online | –, `clockDrift` | |
 | degraded | `configError` | `passwordRefused`, `passwordInClear`, `certificateNotTrusted` (RTSP), `profileMissing`, `noStream` |
-| degraded | `commFail` | `onvifFailed`, `streamFailed` |
+| degraded | `commFail` | `onvifFailed`, `streamFailed`, `eventsFailed` |
 | offline | | `unreachable`, `certificateNotTrusted` |
 
 `video.streaming`: `available` after a description of the main stream, `failed` when there is none or the camera is offline. Every reason has a text that says what to do
 (`messages.problem.<reason>`). An import and `health.refresh` run a round at once.
 
-**Events** (next part): `CreatePullPointSubscription` (InitialTerminationTime PT10M, renew at 80 %),
-`PullMessages` long-poll (Timeout PT20S, MessageLimit 100); topics mapped:
-`tns1:RuleEngine/CellMotionDetector/Motion` and `tns1:VideoSource/MotionAlarm` → event
-`video.motion` {state}, `tns1:VideoSource/GlobalSceneChange/*` and `tns1:Device/Tamper*` →
-`tamper` capability events, `tns1:Device/Trigger/DigitalInput` → event `video.digitalInput`
-{input, state}; unknown topics counted (diagnostics `topics`). Subscription failures →
-fallback to polling-less mode (no events) with health warning.
+**Events** (`CameraEvents`, for cameras with `events`): one subscription (`CreatePullPointSubscription`) and one `PullMessages` after the other, which the camera answers when
+something happens, after 20 s at the latest. Each such camera has one open connection; these requests wait outside the gate, or they would hold all its places. The others
+of the subscription go through it. The address of the subscription is used like every other one, its reference parameters go back in each header (at most 8, 2,048 characters).
+
+- **When**: the camera is imported and switched on, not offline, and does not refuse the password. Otherwise there is no subscription.
+- **Term** 5 min, renewed when 80 % are nearly over. A camera that cannot renew gets a new subscription, and the old one is ended. When the connection stops, every subscription is
+  ended, within 5 s for all together; what is left behind ends by its term.
+- **After a failure** again after 10, 20, 40 s … 5 min. After the second one in a row the camera is `degraded` with `eventsFailed`, until an answer comes.
+- **Pace**: at most one request in a second, and one in 5 s to a camera that says at once that there is nothing.
+- **An event is a change** of a topic and its source (the first `SimpleItem` of `Source`); what is said again is none. Exception: an active state that is said again after 1 min or more, since
+  some cameras never say that a motion has ended. A state at the beginning of a subscription counts when it is active or differs from the known one.
+- **Time**: the one of the camera, corrected by the difference of the clocks; none when that is 5 min or more from now.
+- At most 64 topics and 64 states for each camera are kept in mind, and 100 messages are taken from one answer.
+
+| Topic (prefixes do not count) | Active | Ended |
+|---|---|---|
+| `VideoSource/MotionAlarm`, `RuleEngine/CellMotionDetector/Motion`, `RuleEngine/MotionRegionDetector/Motion` | `video.motion` `{source?}` | `video.motionEnded` `{source?}` |
+| `Device/Trigger/DigitalInput` | `video.inputActivated` `{input?}` | `video.inputRestored` `{input?}` |
+| `VideoSource/GlobalSceneChange/*`, `RuleEngine/TamperDetector/*`, `Device/Tamper*` | `tamper.tamper`, and `tamper.tampered` while one source is active | `tamper.tamperRestored` |
+| others | counted for the diagnostics | |
 
 Authentication: §5.6.
 
@@ -224,6 +239,7 @@ rejects the password — check the camera user has the ONVIF 'operator' role").
 | 5505 | Warning | Camera {CameraId} answers, but its main stream does not work: {Error} (once for each reason) |
 | 5506 | Error | The supervision of camera {CameraId} failed once and goes on |
 | 5507 | Information | Camera connector started: {Onvif} cameras with ONVIF, {Rtsp} with RTSP only |
+| 5508 | Warning | Camera {CameraId} gives no events: {Error} |
 | 5510 | Warning | Camera {CameraId} event subscription failed: {Fault} |
 | 5520 | Information | WS-Discovery found {Count} devices on {Interface} |
 
@@ -254,7 +270,7 @@ rejects the password — check the camera user has the ONVIF 'operator' role").
 | RTSP-I-001 | I | `OnvifTestDevice` + MediaMTX with a password: camera imported, live video through VID and the real go2rtc at a viewer, the password in no log (that a browser shows it: VID-I-020) |
 | RTSP-I-002 | I | PTZ continuous move, presets, click to centre and command through a real node against the test device (the lock: VID-I-012) |
 | RTSP-I-003 | I | Motion events through PullPoint → events and alarm rule |
-| RTSP-I-004 | I | Camera reboot (test device restart) → session rebuilt, subscription recreated |
+| RTSP-I-004 | I | The camera forgets the subscription, as after a restart → a new one |
 | RTSP-I-005 | I | WS-Discovery finds the test device on the container network |
 | RTSP-I-006 | I | Manual check list against real cameras (lab, not CI): at least 3 brands — results recorded in `docs/integrations/cameras-compatibility.md` |
 | RTSP-C | C | Conformance suite with `OnvifTestDevice` as `IVendorSimulator` |

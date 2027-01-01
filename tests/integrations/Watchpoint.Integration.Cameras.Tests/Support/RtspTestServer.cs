@@ -44,8 +44,8 @@ internal sealed class RtspTestServer : IAsyncDisposable
         }
 
         await _stop.CancelAsync();
-        _listener.Stop();
         await _accepting;
+        _listener.Stop();
         _stop.Dispose();
     }
 

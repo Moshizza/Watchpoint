@@ -3,6 +3,9 @@ using System.Net.Http.Json;
 using System.Net.WebSockets;
 using System.Text.Json.Nodes;
 using Shouldly;
+using Watchpoint.Alarms.Contracts;
+using Watchpoint.Integration.Cameras.Tests.Support;
+using Watchpoint.IntegrationTests.Alarms;
 using Watchpoint.IntegrationTests.Api;
 using Watchpoint.IntegrationTests.Host;
 using Watchpoint.Testing.Async;
@@ -53,6 +56,45 @@ public sealed class CameraIntegrationTests(CameraNodeFixture node) : IClassFixtu
         said.ShouldNotContain(CameraNodeFixture.Password);
         said.ShouldNotContain(Uri.EscapeDataString(CameraNodeFixture.Password));
     }
+
+    [Fact]
+    public async Task RTSP_I_003_Motion_raises_an_alarm_that_ends_with_it()
+    {
+        using var admin = node.Client(node.AdminToken);
+        var key = "motion-" + Guid.NewGuid().ToString("N")[..8];
+        var rule = await AlarmNodeFixture.CreateRuleAsync(admin, AlarmNodeFixture.Rule(key, new RuleTrigger.OnEvent(["video.motion"], null, new EndMode.OnEvent(["video.motionEnded"])), "video.camera"), Ct);
+        await FollowedAsync();
+
+        // Said again until the rule is at work; each one is a motion of its own.
+        JsonNode? alarm = null;
+        await ApiNodeFixture.PollAsync(async () =>
+        {
+            node.Device.Events.Say("RuleEngine/CellMotionDetector/Motion", EventTestService.State(false, "IsMotion"), "area");
+            node.Device.Events.Say("RuleEngine/CellMotionDetector/Motion", EventTestService.State(true, "IsMotion"), "area");
+            return (alarm = await AlarmAsync(admin, rule)) is not null;
+        }, TestTimeouts.Container, "the motion raises an alarm", Ct);
+        alarm!["conditionActive"]!.GetValue<bool>().ShouldBeTrue(alarm.ToJsonString());
+
+        node.Device.Events.Say("RuleEngine/CellMotionDetector/Motion", EventTestService.State(false, "IsMotion"), "area");
+        await ApiNodeFixture.PollAsync(async () => (await AlarmAsync(admin, rule))?["conditionActive"]?.GetValue<bool>() != true, TestTimeouts.Container, "the alarm sees the end of the motion", Ct);
+    }
+
+    [Fact]
+    public async Task RTSP_I_004_A_camera_that_started_anew_is_followed_again()
+    {
+        await FollowedAsync();
+        var (device, before) = (node.Device, node.Device.Count("CreatePullPointSubscription"));
+
+        device.Events.Forget();
+
+        await ApiNodeFixture.PollAsync(() => Task.FromResult(device.Count("CreatePullPointSubscription") > before && device.Events.Open == 1), TestTimeouts.Container * 5,
+            "a new subscription is made", Ct);
+    }
+
+    private Task FollowedAsync() => ApiNodeFixture.PollAsync(() => Task.FromResult(node.Device.Events.Open == 1), TestTimeouts.Container * 3, "the events of the camera are followed", Ct);
+
+    private static async Task<JsonNode?> AlarmAsync(HttpClient admin, AlarmRule rule) =>
+        JsonNode.Parse(await admin.GetStringAsync("api/v1/alarms", Ct))!.AsArray().FirstOrDefault(a => a!.ToJsonString().Contains(rule.Id.ToString(), StringComparison.Ordinal));
 
     [Fact]
     public async Task RTSP_I_002_A_camera_is_moved_stops_by_itself_and_goes_to_its_positions()

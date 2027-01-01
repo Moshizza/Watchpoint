@@ -9,7 +9,8 @@ using Watchpoint.Kernel.Values;
 namespace Watchpoint.Integration.Cameras;
 
 /// <summary>What a camera said of itself and the inventory tells; kept over a restart (spec C-RTSP §5.1).</summary>
-internal sealed record CameraFacts(string? Manufacturer = null, string? Model = null, string? Firmware = null, string? Serial = null, string? Codec = null, bool Ptz = false);
+internal sealed record CameraFacts(string? Manufacturer = null, string? Model = null, string? Firmware = null, string? Serial = null, string? Codec = null, bool Ptz = false,
+    bool Tamper = false);
 
 /// <summary>The streams and the services of a camera, as long as its session is good.</summary>
 internal sealed record CameraStreams(CameraServices? Services, MediaProfile? MainProfile, MediaProfile? SubProfile, Uri? Main, Uri? Sub, Uri? Snapshot, PtzService? Ptz);
@@ -120,6 +121,7 @@ internal sealed class CameraSession : IDisposable
     private string? _contactProblem;
     private string? _learnProblem;
     private string? _streamProblem;
+    private bool _eventsFail;
     private bool _streamSeen;
     private CameraState? _state;
 
@@ -143,12 +145,19 @@ internal sealed class CameraSession : IDisposable
         }
 
         Video = new CameraVideo(this, time);
+        Events = camera.Events ? new CameraEvents(this, shared) : null;
     }
 
     public CameraDefinition Camera { get; }
 
     /// <summary>Gets what a person can ask of the camera.</summary>
     public CameraVideo Video { get; }
+
+    /// <summary>Gets what the camera tells by itself; <see langword="null"/> when that is not wanted.</summary>
+    public CameraEvents? Events { get; }
+
+    /// <summary>Gets what its addresses are; <see langword="null"/> for a camera that has RTSP only.</summary>
+    public CameraAddress? Address => _address;
 
     /// <summary>Gets the client of its services; <see langword="null"/> for a camera that has RTSP only.</summary>
     public OnvifClient? Client => _client;
@@ -216,7 +225,7 @@ internal sealed class CameraSession : IDisposable
         {
             lock (_lock)
             {
-                return _contactProblem ?? _learnProblem ?? _streamProblem;
+                return _contactProblem ?? _learnProblem ?? _streamProblem ?? (_eventsFail ? CameraProblems.EventsFailed : null);
             }
         }
     }
@@ -306,6 +315,11 @@ internal sealed class CameraSession : IDisposable
             }
 
             Conclude(report);
+            if (report)
+            {
+                // Each time: the first one may come before the device is known to have it.
+                ReportTamper();
+            }
         }
         finally
         {
@@ -326,6 +340,39 @@ internal sealed class CameraSession : IDisposable
                 _shared.Context.Sink.ReportProperty(Key, "video.streaming", WpValue.Enum(state.Streaming));
             }
         }
+
+        ReportTamper();
+    }
+
+    /// <summary>Says whether somebody tampers with the camera, when it has said so itself.</summary>
+    public void ReportTamper()
+    {
+        lock (_reporting)
+        {
+            if (Events?.Tampered is { } tampered)
+            {
+                _shared.Context.Sink.ReportProperty(Key, "tamper.tampered", WpValue.Bool(tampered));
+            }
+        }
+    }
+
+    /// <summary>The camera says when somebody tampers with it.</summary>
+    public void HasTamper() => Know(f => f with { Tamper = true });
+
+    /// <summary>Whether the events of the camera come.</summary>
+    public void EventsWork(bool works)
+    {
+        lock (_lock)
+        {
+            if (_eventsFail == !works)
+            {
+                return;
+            }
+
+            _eventsFail = !works;
+        }
+
+        Conclude(report: true);
     }
 
     private bool InDoubt
@@ -484,7 +531,7 @@ internal sealed class CameraSession : IDisposable
             }
 
             Know(f => new CameraFacts(information?.Manufacturer ?? f.Manufacturer, information?.Model ?? f.Model, information?.Firmware ?? f.Firmware,
-                information?.Serial ?? f.Serial, main?.Codec ?? f.Codec, ptz is not null));
+                information?.Serial ?? f.Serial, main?.Codec ?? f.Codec, ptz is not null, f.Tamper));
             if (first || before is not null)
             {
                 CamerasLog.SessionReady(_shared.Logger, Camera.Id, Facts.Manufacturer, Facts.Model, profiles.Count);
@@ -578,7 +625,7 @@ internal sealed class CameraSession : IDisposable
             }
 
             var offline = _missed > 0;
-            var problem = offline ? _contactProblem : _learnProblem ?? _streamProblem;
+            var problem = offline ? _contactProblem : _learnProblem ?? _streamProblem ?? (_eventsFail ? CameraProblems.EventsFailed : null);
             var fault = offline || problem is null ? null : CameraProblems.IsConfiguration(problem) ? "configError" : "commFail";
             var streaming = offline || _streamProblem is not null || (problem is not null && _streams?.Main is null) ? "failed" : _streamSeen ? "available" : "unknown";
             var state = new CameraState(offline ? Connectivity.Offline : fault is null ? Connectivity.Online : Connectivity.Degraded, fault, !offline && _drift, problem, streaming);
@@ -602,7 +649,7 @@ internal sealed class CameraSession : IDisposable
         lock (_lock)
         {
             (_state, _streams, _missed, _drift, _streamSeen) = (null, null, 0, false, false);
-            (_contactProblem, _learnProblem, _streamProblem) = (null, null, null);
+            (_contactProblem, _learnProblem, _streamProblem, _eventsFail) = (null, null, null, false);
             (_learnAgain, _nextStreamCheck) = (default, default);
         }
     }
@@ -661,9 +708,10 @@ internal static class CameraProblems
     public const string NoStream = "noStream";
     public const string ProfileMissing = "profileMissing";
     public const string StreamFailed = "streamFailed";
+    public const string EventsFailed = "eventsFailed";
 
     public static IReadOnlyList<string> All { get; } =
-        [Unreachable, CertificateNotTrusted, PasswordRefused, PasswordInClear, OnvifFailed, NoStream, ProfileMissing, StreamFailed];
+        [Unreachable, CertificateNotTrusted, PasswordRefused, PasswordInClear, OnvifFailed, NoStream, ProfileMissing, StreamFailed, EventsFailed];
 
     /// <summary>Whether the settings have to change; else the camera or the network.</summary>
     public static bool IsConfiguration(string problem) => problem is CertificateNotTrusted or PasswordRefused or PasswordInClear or ProfileMissing or NoStream;

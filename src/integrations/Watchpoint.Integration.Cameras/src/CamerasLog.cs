@@ -28,6 +28,9 @@ internal static partial class CamerasLog
 
     [LoggerMessage(EventId = 5507, Level = LogLevel.Information, Message = "Camera connector started: {Onvif} cameras with ONVIF, {Rtsp} with RTSP only")]
     public static partial void Started(ILogger logger, int onvif, int rtsp);
+
+    [LoggerMessage(EventId = 5508, Level = LogLevel.Warning, Message = "Camera {CameraId} gives no events: {Error}")]
+    public static partial void EventsFailed(ILogger logger, string cameraId, string error);
 }
 
 /// <summary>The message keys the connector emits, resolved as <c>packages.watchpoint.integration.cameras.&lt;key&gt;</c>.</summary>
@@ -39,7 +42,6 @@ internal static class CamerasMessages
     /// <summary>What a problem is and what to do, with the name of the camera.</summary>
     public static string Problem(string problem) => "messages.problem." + problem;
 
-    /// <summary>Every key, for the test of the translations.</summary>
     /// <summary>The camera does not answer a command.</summary>
     public const string CameraOffline = "messages.command.offline";
 
@@ -52,5 +54,6 @@ internal static class CamerasMessages
     /// <summary>The connection does not have the camera.</summary>
     public const string CameraUnknown = "messages.command.cameraUnknown";
 
+    /// <summary>Every key, for the test of the translations.</summary>
     public static IReadOnlyList<string> All { get; } = [TestSummary, TestEmpty, CameraOffline, PresetNotFound, MoveRefused, CameraUnknown, .. CameraProblems.All.Select(Problem)];
 }
