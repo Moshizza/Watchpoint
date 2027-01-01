@@ -245,6 +245,47 @@ public sealed class OnvifClientTests : IAsyncLifetime
         (stream is null).ShouldBe(expected is null);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RTSP_U_005_The_new_media_service_is_used_and_the_old_one_when_it_is_not_there(bool knowsMedia2)
+    {
+        _device.KnowsMedia2 = knowsMedia2;
+        using var camera = Connect();
+        var media = new MediaService(camera.Client, camera.Address, await camera.Device.GetServicesAsync(Ct));
+
+        var profiles = await media.GetProfilesAsync(Ct);
+        var stream = await media.GetStreamAsync(profiles[0].Token, Ct);
+        var picture = await media.GetSnapshotAsync(profiles[0].Token, Ct);
+
+        profiles[0].ShouldBe(knowsMedia2
+            ? new MediaProfile("p-main", "p-main", "h265", 3840, 2160, 25, 4096, true, "ptz1")
+            : new MediaProfile("old-main", "old-main", "h264", 1920, 1080, 25, 4096, false, null));
+        stream.ShouldBe(new Uri($"rtsp://127.0.0.1:8554/{profiles[0].Token}?a=1"));
+        picture.ShouldBe(new Uri(_device.Address, $"/snap/{profiles[0].Token}.jpg?x=1"));
+        _device.Requests[^1].Path.ShouldBe(knowsMedia2 ? "/onvif/media2" : "/onvif/media");
+    }
+
+    [Fact]
+    public void RTSP_U_004_The_largest_and_the_smallest_picture_are_main_and_sub()
+    {
+        static MediaProfile P(string token, string? codec, int width, double rate = 25) => new(token, null, codec, width, width / 2, rate, null, false, null);
+        (string?, string?, bool) Choose(IReadOnlyList<MediaProfile> profiles, string? main = null, string? sub = null)
+        {
+            var (m, s, missing) = ProfileSelection.Choose(profiles, main, sub);
+            return (m?.Token, s?.Token, missing);
+        }
+
+        IReadOnlyList<MediaProfile> all = [P("mid", "h264", 1280), P("jpeg", "mjpeg", 8000), P("big5", "h265", 3840), P("big4", "h264", 3840, 10), P("big4fast", "h264", 3840), P("small", "h264", 640), P("odd", null, 9000)];
+        Choose(all).ShouldBe(("big4fast", "small", false));
+        Choose(all, main: "big5").ShouldBe(("big5", "small", false));
+        Choose(all, sub: "jpeg").ShouldBe(("big4fast", "jpeg", false));
+        Choose(all, main: "gone").ShouldBe(("big4fast", "small", true));
+        Choose([P("one", "h264", 640)]).ShouldBe(("one", null, false));
+        Choose([P("jpeg", "mjpeg", 640)]).ShouldBe(("jpeg", null, false));
+        Choose([]).ShouldBe((null, null, false));
+    }
+
     [Fact]
     public async Task RTSP_U_015_A_picture_is_fetched_with_the_user_and_has_a_limit()
     {
