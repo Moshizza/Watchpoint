@@ -57,8 +57,8 @@ internal sealed class HistoryWriters(
 
     public IReadOnlyList<HistoryConsumerDefinition> Create()
     {
-        var personal = new Privacy.PersonalFields(catalog);
-        var events = new EventRowMapper(registry, enrichment, catalog, personal);
+        var personal = new Watchpoint.Model.Contracts.PersonalData(catalog);
+        var events = new EventRowMapper(registry, enrichment, personal);
         var alarms = new AlarmFolder(registry, enrichment);
         var commands = new CommandFolder(enrichment);
         var logger = loggers.CreateLogger("Watchpoint.History");

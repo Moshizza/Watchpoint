@@ -171,6 +171,22 @@ internal static class T
         return registry;
     }
 
+    /// <summary>The door type with one event.</summary>
+    public static DeviceTypeDefinition Type(string path, params string[] personal)
+    {
+        var noFields = Schema("""{"type":"object","properties":{}}""");
+        var declared = EventPath.FromTrusted(path);
+        return new DeviceTypeDefinition
+        {
+            Ref = DoorType, Role = TypeRole.Device, Category = Category.Generic, Source = "standard", Lineage = [DoorType],
+            Capabilities = new Dictionary<CapabilityId, CapabilityUseDefinition>(), Properties = new Dictionary<PropertyPath, PropertyDefinition>(),
+            Commands = new Dictionary<CommandPath, CommandDefinition>(),
+            Events = new Dictionary<EventPath, EventDefinition> { [declared] = new(declared, Severity.Warning, noFields, personal) },
+            Attributes = noFields, AllowedChildTypes = [], LicenceClass = LicenceClass.Full, Display = new TypeDisplay("door", "ac.door", "health.connectivity"),
+            StateOverrides = [], DefaultAlarmRules = [], DefaultLinks = [],
+        };
+    }
+
     public static ParameterSchema Schema(string json) => new(JsonDocument.Parse(json).RootElement);
 
     public static ParameterSchema TextSchema { get; } = Schema("""{"type":"object","properties":{"user":{"type":"string"}},"required":["user"]}""");

@@ -608,7 +608,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                     return;
                 }
 
-                foreach (var acts in RunLogic.Next(compiled, run, Context(ObjectsOf(run)), mayBegin: false).OfType<RunMove.Acts>().Where(m => m.Step is Step.Snapshot or Step.Bookmark))
+                foreach (var acts in RunLogic.Next(compiled, run, Context(ObjectsOf(compiled, run)), mayBegin: false).OfType<RunMove.Acts>().Where(m => m.Step is Step.Snapshot or Step.Bookmark))
                 {
                     if (run.Strands[acts.Strand].Current is { } current && !inherited.Contains(current.Record) && !sending.Exists(x => x.Step.Current.Record == current.Record))
                     {
@@ -704,7 +704,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                 return;
             }
 
-            var moves = RunLogic.Next(compiled, run, Context(ObjectsOf(run)), mayBegin: !run.IsHeld && !maintenance);
+            var moves = RunLogic.Next(compiled, run, Context(ObjectsOf(compiled, run)), mayBegin: !run.IsHeld && !maintenance);
             if (moves is [RunMove.Happens happens])
             {
                 if (!happens.Begins || !await RefusedAsync(compiled, run, live).ConfigureAwait(false))
@@ -784,10 +784,10 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
             await WaitAsync(Task.WhenAny([change, .. sending.Select(x => x.Result)]), left > TimeSpan.Zero ? left : TimeSpan.FromMilliseconds(1)).ConfigureAwait(false);
         }
 
-        private Dictionary<string, Expressions.Contracts.IExprObject> ObjectsOf(RunState run)
+        private Dictionary<string, Expressions.Contracts.IExprObject> ObjectsOf(CompiledAutomation compiled, RunState run)
         {
             var objects = RunLogic.Objects(run);
-            if (engine._devices.Of(run.Trigger, Now) is { } device)
+            if (engine._devices.Of(run.Trigger, Now, compiled.Automation.Identity) is { } device)
             {
                 objects["device"] = device;
             }

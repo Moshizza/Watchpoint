@@ -268,6 +268,23 @@ public sealed class RuleViolationTests : IDisposable
         violation.ShouldStartWith(Path.Combine("tests", "service", "Watchpoint.Fixture.Tests", "Harness.cs") + ":5 calls UseSqlite");
     }
 
+    [Fact]
+    public void TST_I_009_ARCH_16_detects_a_violation()
+    {
+        var root = FixtureRepository(string.Empty);
+        WriteFixtureSource(root, """
+            namespace Watchpoint.Fixture;
+            /// <summary>Not a use: IStateReader.</summary>
+            internal sealed class Harmless;
+            internal sealed class Exporter(IStateReader states)
+            {
+                public object Read() => states;
+            }
+            """);
+
+        StateReadersRule.Violations(root).ShouldHaveSingleItem().ShouldStartWith("Watchpoint.Fixture: Exporter reads values of properties");
+    }
+
     private static IReadOnlyList<ArchAssembly> FixtureAssemblies() => [new("Watchpoint.Fixture", "unused", [], [])];
 
     private string FixtureRepository(string errorsAndObservability)

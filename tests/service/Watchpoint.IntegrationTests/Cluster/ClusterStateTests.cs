@@ -279,7 +279,7 @@ public sealed class ClusterStateTests(PostgresContainerFixture postgres)
             services.AddSingleton<IIngestDirectory>(directory);
             services.AddSingleton<IPartitionSubscriber>(StateOf);
             services.AddSingleton<IPartitionSubscriber>(sp => new LiveEventSubscriber(
-                new RecordProjector(sp.GetRequiredService<ILogRecordTypeRegistry>(), this, _types),
+                new RecordProjector(sp.GetRequiredService<ILogRecordTypeRegistry>(), this, new PersonalData(_types)),
                 new EventsTopic(null!, TimeProvider.System),
                 NullLogger<LiveEventSubscriber>.Instance));
         };

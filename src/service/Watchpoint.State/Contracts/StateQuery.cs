@@ -14,4 +14,8 @@ public sealed record StateQuery(DeviceQuery Devices, IReadOnlyList<OverallState>
 /// <summary>A property equality condition of a <see cref="StateQuery"/>, e.g. <c>doorPosition.position == forced</c>.</summary>
 /// <param name="Path">The property path.</param>
 /// <param name="EqualsValue">The value the property must equal.</param>
-public sealed record PropertyCondition(PropertyPath Path, WpValue EqualsValue);
+public sealed record PropertyCondition(PropertyPath Path, WpValue EqualsValue)
+{
+    /// <summary>Gets what says whether the reader may see the value in this state (spec MOD §4.6); <see langword="null"/>: in all.</summary>
+    public Func<DeviceState, bool>? Readable { get; init; }
+}

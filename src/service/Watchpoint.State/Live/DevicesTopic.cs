@@ -6,6 +6,7 @@ using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Model.Contracts;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.State.Contracts;
 using Watchpoint.State.Internal;
@@ -22,11 +23,13 @@ namespace Watchpoint.State.Live;
 /// <param name="registry">The registry (display names, queries).</param>
 /// <param name="states">The state reader.</param>
 /// <param name="feed">The change feed.</param>
-public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, IStateChangeFeed feed) : ILiveTopic
+/// <param name="personal">What is personal in a state (spec MOD §4.6).</param>
+public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, IStateChangeFeed feed, PersonalData personal) : ILiveTopic
 {
     private readonly IRegistryReader _registry = registry;
     private readonly IStateReader _states = states;
     private readonly IStateChangeFeed _feed = feed;
+    private readonly PersonalData _personal = personal;
 
     /// <summary>The permission required to subscribe.</summary>
     public const string ViewPermission = RegistryEndpoints.ViewPermission;
@@ -159,6 +162,9 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
         /// <summary>The set as last resolved; <see cref="_ids"/> is empty while it may not be used.</summary>
         private HashSet<Guid> _held = [];
 
+        /// <summary>The devices whose personal data the reader may see; <see langword="null"/>: none. Resolved and dropped together with the set.</summary>
+        private IVisibleScope? _unmasked;
+
         /// <summary>Counts the changes of rights: a set resolved before the last one is not put in force.</summary>
         private int _rightsGeneration;
 
@@ -180,6 +186,7 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
         again:
             var generation = Volatile.Read(ref _rightsGeneration);
             var scope = await user.GetVisibleScopeAsync(PermissionCode.FromTrusted(ViewPermission), ct).ConfigureAwait(false);
+            var unmasked = await user.GetVisibleScopeAsync(PermissionCode.FromTrusted(PersonalData.Permission), ct).ConfigureAwait(false);
             HashSet<Guid> resolved;
             if (ids is not null)
             {
@@ -222,6 +229,7 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
 
                 _ids = resolved;
                 _held = resolved;
+                _unmasked = unmasked;
                 _filter = newFilter.Clone();
                 _unresolved = false;
             }
@@ -304,6 +312,7 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
                 {
                     _rightsGeneration++;
                     _ids = [];
+                    _unmasked = null;
                     _unresolved = true;
                 }
 
@@ -364,10 +373,12 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
                 }
 
                 var scope = await user.GetVisibleScopeAsync(PermissionCode.FromTrusted(ViewPermission), ct).ConfigureAwait(false);
+                var unmasked = await user.GetVisibleScopeAsync(PermissionCode.FromTrusted(PersonalData.Permission), ct).ConfigureAwait(false);
                 lock (_lock)
                 {
                     if (generation == _rightsGeneration)
                     {
+                        _unmasked = unmasked;
                         _ids = [.. _held.Where(i => scope.IsEverything || scope.Devices?.Contains(DeviceId.From(i)) == true)];
                         _held = _ids;
                         _unresolved = false;
@@ -487,9 +498,17 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
             }
         }
 
+        private PersonalData? Hidden(Guid device)
+        {
+            lock (_lock)
+            {
+                return _unmasked is { } scope && (scope.IsEverything || scope.Devices?.Contains(DeviceId.From(device)) == true) ? null : topic._personal;
+            }
+        }
+
         private DeviceStateItem Item(DeviceState state)
         {
-            var dto = DeviceStateJson.ToDto(state);
+            var dto = DeviceStateJson.ToDto(state, Hidden(state.EntityId));
             var name = topic._registry.GetDevice(DeviceId.From(state.EntityId)) is { IsSuccess: true } device
                 ? device.Value.DisplayName?.Default ?? device.Value.VendorName
                 : null;
@@ -553,7 +572,7 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
                 return;
             }
 
-            var dto = DeviceStateJson.ToDto(state);
+            var dto = DeviceStateJson.ToDto(state, Hidden(change.EntityId));
             var changed = new Dictionary<string, LivePropertyItem>(change.ChangedProperties.Count, StringComparer.Ordinal);
             foreach (var path in change.ChangedProperties)
             {

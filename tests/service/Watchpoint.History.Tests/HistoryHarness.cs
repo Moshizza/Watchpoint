@@ -8,7 +8,6 @@ using Watchpoint.History.Internal;
 using Watchpoint.History.Internal.Gaps;
 using Watchpoint.History.Internal.Lag;
 using Watchpoint.History.Internal.Policies;
-using Watchpoint.History.Internal.Privacy;
 using Watchpoint.History.Internal.Writers;
 using Watchpoint.History.Tests.Fakes;
 using Watchpoint.Kernel.Ids;
@@ -101,13 +100,13 @@ internal sealed class HistoryHarness : IDisposable
 
     public ILogger<T> Logger<T>() => _loggers.CreateLogger<T>();
 
-    public EventRowMapper EventMapper() => new(Registry, Enrichment, Catalog, new PersonalFields(Catalog));
+    public EventRowMapper EventMapper() => new(Registry, Enrichment, new PersonalData(Catalog));
 
     public AlarmFolder AlarmFolder() => new(Registry, Enrichment);
 
     public CommandFolder CommandFolder() => new(Enrichment);
 
-    public PropertyWriter PropertyWriter() => new(Registry, Enrichment, Policies, Cache, new PersonalFields(Catalog), Store, new GapRecorder(Store, Time), _loggers.CreateLogger("test"), "his-properties");
+    public PropertyWriter PropertyWriter() => new(Registry, Enrichment, Policies, Cache, new PersonalData(Catalog), Store, new GapRecorder(Store, Time), _loggers.CreateLogger("test"), "his-properties");
 
     public LogRecord Record<TBody>(long sequence, string kind, TBody body, DeviceId? device = null, ServerId? server = null, DateTimeOffset? ts = null,
         RecordOrigin? origin = null, RecordCorrelation? correlation = null, DateTimeOffset? source = null, bool global = false)
@@ -149,12 +148,20 @@ internal sealed class HistoryHarness : IDisposable
         Logs.Dispose();
     }
 
+    private static readonly string[] _objects = ["credential.last", "other.last"];
+
     private static DeviceTypeDefinition DoorDefinition((string Path, HistoryPolicy Policy)[] properties)
     {
         var noFields = new ParameterSchema(JsonDocument.Parse("""{"type":"object","properties":{}}""").RootElement);
         var props = properties.ToDictionary(
             p => PropertyPath.FromTrusted(p.Path),
             p => new PropertyDefinition(PropertyPath.FromTrusted(p.Path), "decimal", [], null, null, null, null, null, null, false, p.Policy, null, null, null));
+        foreach (var path in _objects.Select(PropertyPath.FromTrusted))
+        {
+            var members = new ParameterSchema(JsonDocument.Parse("""{"type":"object","properties":{"result":{"type":"string"},"name":{"type":"string"}}}""").RootElement);
+            props.TryAdd(path, new PropertyDefinition(path, "object", [], null, null, null, null, null, members, false, new HistoryPolicy("onChange"), null, null, null));
+        }
+
         var rejected = EventPath.FromTrusted("credential.rejected");
         var events = new Dictionary<EventPath, EventDefinition> { [rejected] = new(rejected, Severity.Warning, noFields, ["name", "holderRef", "credentialRef"]) };
         return new DeviceTypeDefinition

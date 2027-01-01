@@ -47,7 +47,14 @@ public static class StateEndpoints
     private static async Task<IVisibleScope> ScopeAsync(HttpContext http) =>
         await http.CurrentUser().GetVisibleScopeAsync(PermissionCode.FromTrusted(RegistryEndpoints.ViewPermission), http.RequestAborted).ConfigureAwait(false);
 
-    private static async Task<IResult> GetAsync(Guid id, HttpContext http, [FromServices] IStateReader states)
+    /// <summary>What masks the personal data of a device for this reader: nothing where the reader may see it (spec MOD §4.6).</summary>
+    private static async Task<Func<Guid, PersonalData?>> HiddenAsync(HttpContext http, PersonalData personal)
+    {
+        var scope = await http.CurrentUser().GetVisibleScopeAsync(PermissionCode.FromTrusted(PersonalData.Permission), http.RequestAborted).ConfigureAwait(false);
+        return id => scope.IsEverything || scope.Devices?.Contains(DeviceId.From(id)) == true ? null : personal;
+    }
+
+    private static async Task<IResult> GetAsync(Guid id, HttpContext http, [FromServices] IStateReader states, [FromServices] PersonalData personal)
     {
         var scope = await ScopeAsync(http).ConfigureAwait(false);
         if (!scope.IsEverything && scope.Devices?.Contains(DeviceId.From(id)) != true)
@@ -55,10 +62,11 @@ public static class StateEndpoints
             return HttpResults.Problem(StateErrors.EntityNotFound(id));
         }
 
-        return HttpResults.From(states.Get(id), s => Json(DeviceStateJson.ToJson(s)));
+        var hidden = await HiddenAsync(http, personal).ConfigureAwait(false);
+        return HttpResults.From(states.Get(id), s => Json(DeviceStateJson.ToJson(s, hidden(id))));
     }
 
-    private static async Task<IResult> BatchAsync(BatchBody body, HttpContext http, [FromServices] IStateReader states)
+    private static async Task<IResult> BatchAsync(BatchBody body, HttpContext http, [FromServices] IStateReader states, [FromServices] PersonalData personal)
     {
         if (body.Ids is null)
         {
@@ -72,10 +80,11 @@ public static class StateEndpoints
 
         var scope = await ScopeAsync(http).ConfigureAwait(false);
         var ids = scope.IsEverything ? body.Ids : [.. body.Ids.Where(i => scope.Devices?.Contains(DeviceId.From(i)) == true)];
-        return Json(Page(states.GetMany([.. ids.Distinct()]), null));
+        var hidden = await HiddenAsync(http, personal).ConfigureAwait(false);
+        return Json(Page(states.GetMany([.. ids.Distinct()]), null, hidden));
     }
 
-    private static async Task<IResult> QueryAsync(HttpContext http, [FromServices] IStateReader states)
+    private static async Task<IResult> QueryAsync(HttpContext http, [FromServices] IStateReader states, [FromServices] PersonalData personal)
     {
         var scope = await ScopeAsync(http).ConfigureAwait(false);
         var devices = RegistryEndpoints.BindDeviceQuery(http, scope);
@@ -91,6 +100,7 @@ public static class StateEndpoints
             errors.AddRange(paging.Error.FieldErrors);
         }
 
+        var hidden = await HiddenAsync(http, personal).ConfigureAwait(false);
         var q = http.Request.Query;
         List<OverallState>? filter = null;
         if (q.TryGetValue("state", out var stateText) && !StringValues.IsNullOrEmpty(stateText))
@@ -112,7 +122,7 @@ public static class StateEndpoints
         PropertyCondition? where = null;
         if (q.TryGetValue("where", out var whereText) && !StringValues.IsNullOrEmpty(whereText))
         {
-            where = Condition(whereText.ToString());
+            where = Condition(whereText.ToString(), hidden);
             if (where is null)
             {
                 errors.Add(FieldError.Create("/query/where", CommonErrorCodes.ValueInvalidFormat, ("expected", "path:value")));
@@ -125,7 +135,7 @@ public static class StateEndpoints
         }
 
         var page = states.Query(new StateQuery(devices.Value, filter, where), paging.Value.Page);
-        return HttpResults.From(page, p => Json(Page(p.Items, p.NextCursor)));
+        return HttpResults.From(page, p => Json(Page(p.Items, p.NextCursor, hidden)));
     }
 
     private static async Task<IResult> AggregatesAsync(AggregatesBody body, HttpContext http, [FromServices] Live.VisibleAggregates aggregates)
@@ -175,7 +185,7 @@ public static class StateEndpoints
     private static string Camel(string name) => System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(name);
 
     /// <summary><c>path:value</c>: <c>true</c>/<c>false</c> → bool, an integer → int, anything else → enum code.</summary>
-    private static PropertyCondition? Condition(string text)
+    internal static PropertyCondition? Condition(string text, Func<Guid, PersonalData?> hidden)
     {
         var colon = text.LastIndexOf(':');
         if (colon <= 0 || colon == text.Length - 1 || !PropertyPath.Parse(text[..colon]).TryGetValue(out var path, out _))
@@ -187,15 +197,16 @@ public static class StateEndpoints
         var value = bool.TryParse(raw, out var b) ? WpValue.Bool(b)
             : long.TryParse(raw, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var n) ? WpValue.Int(n)
             : WpValue.Enum(raw);
-        return new PropertyCondition(path, value);
+        // A hit says what the value is: on a device whose personal data is hidden from the reader such a property finds nothing.
+        return new PropertyCondition(path, value) { Readable = s => hidden(s.EntityId)?.In(s.Type, path) != true };
     }
 
-    private static string Page(IReadOnlyList<DeviceState> items, string? nextCursor)
+    private static string Page(IReadOnlyList<DeviceState> items, string? nextCursor, Func<Guid, PersonalData?> hidden)
     {
         var json = new StringBuilder("{\"items\":[");
         for (var i = 0; i < items.Count; i++)
         {
-            json.Append(i == 0 ? string.Empty : ",").Append(DeviceStateJson.ToJson(items[i]));
+            json.Append(i == 0 ? string.Empty : ",").Append(DeviceStateJson.ToJson(items[i], hidden(items[i].EntityId)));
         }
 
         json.Append("],\"nextCursor\":").Append(nextCursor is null ? "null" : System.Text.Json.JsonSerializer.Serialize(nextCursor, ApiJson.Options)).Append('}');

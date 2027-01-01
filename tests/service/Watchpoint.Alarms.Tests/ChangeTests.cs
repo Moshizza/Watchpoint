@@ -229,7 +229,7 @@ public sealed class ChangeTests : AlarmRig
             Display = new AlarmDisplay(TitleKey: "alarms.std.doorForced.title", TitleArgs: ["badge", "count", "missing"]),
         };
         h.Load(rule);
-        var payload = new ExprObject().Set("badge", WpValue.String("B-1234")).Set("count", WpValue.Int(3));
+        var payload = new ExprObject().Set("payload.badge", WpValue.String("B-1234")).Set("payload.count", WpValue.Int(3));
 
         var raise = h.Evaluator.Process(Harness.Event("doorPosition.forced", Ids.D1, 0, payload)).OfType<AlarmRequest.Raise>().ShouldHaveSingleItem();
         raise.TitleArgs.ShouldNotBeNull().ShouldBe(new Dictionary<string, string> { ["badge"] = "B-1234", ["count"] = "3" }, ignoreOrder: true);

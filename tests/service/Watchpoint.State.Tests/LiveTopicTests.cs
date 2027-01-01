@@ -7,6 +7,7 @@ using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Values;
+using Watchpoint.Model.Contracts;
 using Watchpoint.State.Contracts;
 using Watchpoint.State.Live;
 using Watchpoint.State.Tests.Support;
@@ -161,7 +162,7 @@ public sealed class LiveTopicTests
         var door = f.AddDoor("A");
         var seen = f.Fanout.LastSequence;
         using var feed = new HeldFeed(f.Fanout) { Subscribed = () => f.Apply(door, "open") };
-        var topic = new DevicesTopic(f.Registry, f.Store, feed);
+        var topic = new DevicesTopic(f.Registry, f.Store, feed, new PersonalData(f.Types));
         var subscription = (await topic.CreateAsync(new User(null), Json($$$"""{"ids":["{{{door.Id.Value}}}"]}"""), seen, f.Sink, Ct)).Value;
 
         (await subscription.StartAsync(Ct)).Resumed.ShouldBeTrue();
@@ -221,6 +222,49 @@ public sealed class LiveTopicTests
         f.Sink.Resyncs.ShouldBe(["rightsChanged"]);
         f.Sink.Snapshots.Count.ShouldBe(2);
         await subscription.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task STA_U_105_Personal_data_is_hidden_per_device_and_a_right_taken_away_holds_for_the_next_message()
+    {
+        using var f = Create();
+        f.Types.Add(TestTypes.DoorWithAccess());
+        var a = f.AddDoor("A");
+        var b = f.AddDoor("B");
+        f.Access(a, "Ann Example");
+        f.Access(b, "Ben Example");
+        var personal = new Scope([a.Id]);
+        var subscription = await f.SubscribeAsync($$$"""{"ids":["{{{a.Id.Value}}}","{{{b.Id.Value}}}"]}""", scope: new Scope([a.Id, b.Id]), personal: personal);
+        await subscription.StartAsync(Ct);
+        string Snapshot(Watchpoint.Registry.Contracts.Device device) =>
+            Holder(f.Sink.Snapshots[^1].Items.Cast<DeviceStateItem>().Single(i => i.Id == device.Id.Value).Properties[TestTypes.LastAccess.Value]);
+
+        Snapshot(a).ShouldBe("granted Ann Example");
+        Snapshot(b).ShouldBe("granted •••");
+
+        f.Access(a, "Ada Example");
+        f.Access(b, "Bob Example");
+        await Eventually.UntilAsync(() => f.Sink.Deltas.Count == 2, ct: Ct);
+        Delta(a).ShouldBe("granted Ada Example");
+        Delta(b).ShouldBe("granted •••");
+
+        personal.Devices = new HashSet<DeviceId>();
+        await subscription.ResyncAsync("rightsChanged", Ct);
+        Snapshot(a).ShouldBe("granted •••");
+        f.Access(a, "Amy Example");
+        await Eventually.UntilAsync(() => f.Sink.Deltas.Count == 3, ct: Ct);
+        Delta(a).ShouldBe("granted •••");
+        await subscription.DisposeAsync();
+
+        string Delta(Watchpoint.Registry.Contracts.Device device) =>
+            Holder(f.Sink.Deltas.Select(d => d.Item).Cast<DeviceStateDeltaItem>().Last(i => i.Id == device.Id.Value).Changed[TestTypes.LastAccess.Value]);
+
+        static string Holder(LivePropertyItem property)
+        {
+            using var json = JsonDocument.Parse(property.ValueJson!);
+            var access = json.RootElement.GetProperty("v");
+            return $"{access.GetProperty("result").GetString()} {access.GetProperty("holderName").GetString()}";
+        }
     }
 
     [Fact]
@@ -384,7 +428,7 @@ public sealed class LiveTopicTests
         var a = f.AddDoor("A");
         var b = f.AddDoor("B");
         using var feed = new HeldFeed(f.Fanout);
-        var topic = new DevicesTopic(f.Registry, f.Store, feed);
+        var topic = new DevicesTopic(f.Registry, f.Store, feed, new PersonalData(f.Types));
         var subscription = (await topic.CreateAsync(new User(null), Json($$$"""{"ids":["{{{a.Id.Value}}}"]}"""), null, f.Sink, Ct)).Value;
         await subscription.StartAsync(Ct);
 
@@ -526,11 +570,13 @@ public sealed class LiveTopicTests
         {
             _state = new StateFixture(ring);
             _state.Types.Add(TestTypes.Door());
-            Topic = new DevicesTopic(_state.Registry, _state.Store, _state.Fanout);
+            Topic = new DevicesTopic(_state.Registry, _state.Store, _state.Fanout, new PersonalData(_state.Types));
             Sink = new RecordingSink();
         }
 
         public Watchpoint.State.Tests.Fakes.FakeRegistryReader Registry => _state.Registry;
+
+        public Watchpoint.State.Tests.Fakes.FakeTypeCatalog Types => _state.Types;
 
         public Watchpoint.State.Internal.StateStore Store => _state.Store;
 
@@ -561,9 +607,12 @@ public sealed class LiveTopicTests
         public void Apply(Watchpoint.Registry.Contracts.Device device, string position) =>
             _state.Apply(_state.Records.Property(device.Id, null, TestTypes.Position, WpValue.Enum(position)));
 
-        public async Task<ILiveSubscription> SubscribeAsync(string filter, long? resumeFrom = null, Scope? scope = null)
+        public void Access(Watchpoint.Registry.Contracts.Device device, string holder) =>
+            _state.Apply(_state.Records.Property(device.Id, null, TestTypes.LastAccess, TestTypes.Access(holder)));
+
+        public async Task<ILiveSubscription> SubscribeAsync(string filter, long? resumeFrom = null, Scope? scope = null, Scope? personal = null)
         {
-            var created = await Topic.CreateAsync(new User(scope), Json(filter), resumeFrom, Sink, Ct);
+            var created = await Topic.CreateAsync(new User(scope, personal), Json(filter), resumeFrom, Sink, Ct);
             return created.Value;
         }
 
@@ -636,7 +685,7 @@ public sealed class LiveTopicTests
         public bool IsEverything => false;
     }
 
-    private sealed class User(IVisibleScope? scope) : ICurrentUser
+    private sealed class User(IVisibleScope? scope, IVisibleScope? personal = null) : ICurrentUser
     {
         public bool IsAuthenticated => true;
 
@@ -653,7 +702,7 @@ public sealed class LiveTopicTests
         public ValueTask<bool> HasPermissionAsync(PermissionCode permission, CancellationToken ct) => ValueTask.FromResult(true);
 
         public ValueTask<IVisibleScope> GetVisibleScopeAsync(PermissionCode permission, CancellationToken ct) =>
-            scope is Scope { Unreadable: true } ? throw new TimeoutException("rights") : ValueTask.FromResult(scope ?? EverythingScope.Instance);
+            scope is Scope { Unreadable: true } ? throw new TimeoutException("rights") : ValueTask.FromResult((permission.Value == PersonalData.Permission ? personal ?? scope : scope) ?? EverythingScope.Instance);
     }
 
     internal sealed class RecordingSink : ILiveSink

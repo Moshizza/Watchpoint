@@ -87,7 +87,7 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
         var body = record.BodyAs<SysEventBody>(runtime.Registry);
         var at = record.Envelope.Src ?? record.Envelope.Ts;
         var kind = "sysevent:" + body.Kind;
-        var payload = new PayloadObject(kind, (body.Severity ?? Watchpoint.Model.Contracts.Severity.Normal).ToString(), at, body.Payload);
+        var payload = new PayloadObject(kind, (body.Severity ?? Watchpoint.Model.Contracts.Severity.Normal).ToString(), at, body.Payload, () => body.PersonalFields ?? []);
         foreach (var partition in Targets)
         {
             await RunAsync(replay ? _gained : _live, partition, emitter =>

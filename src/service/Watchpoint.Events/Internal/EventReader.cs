@@ -20,8 +20,8 @@ internal sealed class EventReader(IEventJournal journal, IHistoryQueries history
         ArgumentNullException.ThrowIfNull(query);
         var scope = await reader.GetVisibleScopeAsync(PermissionCode.FromTrusted(EventPermissions.View), ct).ConfigureAwait(false);
         var system = await reader.HasPermissionAsync(PermissionCode.FromTrusted(EventPermissions.SystemEventsView), ct).ConfigureAwait(false);
-        var personal = await reader.HasPermissionAsync(PermissionCode.FromTrusted(EventPermissions.PersonalDataView), ct).ConfigureAwait(false);
-        return query with { Scope = scope, CanViewSystemEvents = system, CanViewPersonalData = personal };
+        var personal = await reader.GetVisibleScopeAsync(PermissionCode.FromTrusted(EventPermissions.PersonalDataView), ct).ConfigureAwait(false);
+        return query with { Scope = scope, CanViewSystemEvents = system, PersonalDataOf = personal };
     }
 
     public async Task<Result<JournalEvent>> FindAsync(ICurrentUser reader, Guid id, CancellationToken ct)
@@ -45,7 +45,7 @@ internal sealed class EventReader(IEventJournal journal, IHistoryQueries history
             return old;
         }
 
-        return PersonalDataMasker.Apply(e, await reader.HasPermissionAsync(PermissionCode.FromTrusted(EventPermissions.PersonalDataView), ct).ConfigureAwait(false));
+        return PersonalDataMasker.Apply(e, await reader.GetVisibleScopeAsync(PermissionCode.FromTrusted(EventPermissions.PersonalDataView), ct).ConfigureAwait(false));
     }
 
     public async Task<Result<Page<JournalEvent>>> QueryAsync(ICurrentUser reader, EventQuery query, PageRequest page, CancellationToken ct)
@@ -58,7 +58,7 @@ internal sealed class EventReader(IEventJournal journal, IHistoryQueries history
         query = await WithinAsync(reader, query, ct).ConfigureAwait(false);
         var result = await journal.QueryAsync(query, page, ct).ConfigureAwait(false);
         return result.TryGetValue(out var rows, out var error)
-            ? new Page<JournalEvent>([.. rows.Items.Select(e => PersonalDataMasker.Apply(e, query.CanViewPersonalData))], rows.NextCursor)
+            ? new Page<JournalEvent>([.. rows.Items.Select(e => PersonalDataMasker.Apply(e, query.PersonalDataOf))], rows.NextCursor)
             : error;
     }
 
@@ -71,7 +71,7 @@ internal sealed class EventReader(IEventJournal journal, IHistoryQueries history
         }
 
         query = await WithinAsync(reader, query, ct).ConfigureAwait(false);
-        if (query.PersonRef is not null && !query.CanViewPersonalData)
+        if (query.PersonRef is not null && !query.SeesPersonalData)
         {
             return CommonErrors.Forbidden(PermissionCode.FromTrusted(EventPermissions.PersonalDataView));
         }
