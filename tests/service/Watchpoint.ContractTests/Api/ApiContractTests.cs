@@ -182,16 +182,15 @@ public sealed partial class ApiContractTests(PostgresContainerFixture postgres)
         var built = BuiltRegistryErrors();
 
         // Every code REG can return is documented, with its kind; every documented code is one REG returns.
-        built.Select(e => e.Code.Value).Where(c => c.StartsWith("registry.", StringComparison.Ordinal)).Distinct().Order()
+        built.Select(e => e.Code).Where(c => c.StartsWith("registry.", StringComparison.Ordinal)).Distinct().Order()
             .ShouldBe(documented.Keys.Order(), "RegistryErrors and REG §9 list the same codes");
-        foreach (var error in built)
+        foreach (var (code, builtKind, status, args) in built)
         {
-            var code = error.Code.Value;
-            var expected = documented.TryGetValue(code, out var kind) ? statuses[kind] : SpecialStatus(code);
-            HttpResults.StatusOf(error).ShouldBe(expected, code);
+            var expected = documented.TryGetValue(code, out var kind) ? statuses[kind.Replace(OfField, string.Empty, StringComparison.Ordinal)] : SpecialStatus(code);
+            status.ShouldBe(expected, code);
             if (documented.ContainsKey(code))
             {
-                error.Kind.ToString().ShouldBe(kind, code);
+                builtKind.ShouldBe(kind, code);
             }
 
             foreach (var (culture, catalogue) in catalogues)
@@ -200,7 +199,7 @@ public sealed partial class ApiContractTests(PostgresContainerFixture postgres)
                 text.ShouldNotBeNullOrWhiteSpace($"{culture} translates errors.{code}");
                 foreach (Match placeholder in PlaceholderPattern().Matches(text!))
                 {
-                    error.Args.ContainsKey(placeholder.Groups[1].Value).ShouldBeTrue($"{culture} errors.{code} uses {{{placeholder.Groups[1].Value}}}, an argument the error carries");
+                    args.ContainsKey(placeholder.Groups[1].Value).ShouldBeTrue($"{culture} errors.{code} uses {{{placeholder.Groups[1].Value}}}, an argument the error carries");
                 }
             }
         }
@@ -557,6 +556,9 @@ public sealed partial class ApiContractTests(PostgresContainerFixture postgres)
         return errors;
     }
 
+    /// <summary>What REG §9 writes after the kind of an error that belongs to one field.</summary>
+    private const string OfField = " (field)";
+
     /// <summary>README §6.2: ErrorKind → HTTP status.</summary>
     private static Dictionary<string, int> DocumentedStatuses()
     {
@@ -573,10 +575,16 @@ public sealed partial class ApiContractTests(PostgresContainerFixture postgres)
         _ => throw new ShouldAssertException($"{code} is neither in REG §9 nor one of API §5.4's fixed codes."),
     };
 
-    /// <summary>Every error <see cref="RegistryErrors"/> builds.</summary>
-    private static List<Error> BuiltRegistryErrors() =>
-        [.. typeof(RegistryErrors).GetMethods(BindingFlags.Public | BindingFlags.Static).Where(m => m.ReturnType == typeof(Error))
-            .Select(m => (Error)m.Invoke(null, [.. m.GetParameters().Select(Argument)])!)];
+    /// <summary>Every error <see cref="RegistryErrors"/> builds, with its kind as REG §9 writes it. One of a field comes to the client in an error of the whole.</summary>
+    private static List<(string Code, string Kind, int Status, IReadOnlyDictionary<string, object?> Args)> BuiltRegistryErrors() =>
+        [.. typeof(RegistryErrors).GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .Where(m => m.ReturnType == typeof(Error) || m.ReturnType == typeof(FieldError))
+            .Select(m => m.Invoke(null, [.. m.GetParameters().Select(Argument)]) switch
+            {
+                FieldError field when CommonErrors.ValidationFailed([field]) is var whole => (field.Code.Value, whole.Kind + OfField, HttpResults.StatusOf(whole), field.Args),
+                Error error => (error.Code.Value, error.Kind.ToString(), HttpResults.StatusOf(error), error.Args),
+                var other => throw new ShouldAssertException($"{m.Name} built {other}."),
+            })];
 
     private static object? Argument(ParameterInfo parameter) => parameter.ParameterType switch
     {
