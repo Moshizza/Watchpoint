@@ -1,5 +1,5 @@
 import { useT } from '@watchpoint/i18n';
-import { copyText, ProblemToast } from '@watchpoint/ui';
+import { BareButton, copyText, ProblemToast } from '@watchpoint/ui';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
 import { useAcknowledge } from '../alarms/actions.ts';
@@ -55,22 +55,22 @@ export function PlanMenu({ plan, at, onClose }: { plan: string; at: MenuAt; onCl
       document.removeEventListener('pointerdown', away);
     };
   }, [onClose]);
-  const entry = 'block w-full px-3 py-1 text-start hover:bg-wp-surface-raised disabled:opacity-50';
+  const entry =
+    'block min-h-10 w-full rounded px-3 text-start focus:bg-wp-primary focus:text-wp-primary-fg enabled:hover:bg-wp-primary enabled:hover:text-wp-primary-fg disabled:opacity-50';
   const open = platform.openInNewWindow?.bind(platform);
   return (
     <div
       ref={menu}
       role="menu"
       aria-label={t('synoptics.menu')}
-      className="absolute z-20 rounded border border-wp-border bg-wp-surface py-1 text-sm shadow-lg"
+      className="absolute z-20 rounded-lg border border-wp-border bg-wp-surface p-1.5 text-sm shadow-lg"
       style={{ left: at.x, top: at.y }}
     >
       {/* Alarms are a part of their own: without it there are none to acknowledge. */}
       {extensions.some((e) => e.id === 'alarms') ? (
         <Acknowledge device={at.device} className={entry} onClose={onClose} />
       ) : null}
-      <button
-        type="button"
+      <BareButton
         role="menuitem"
         className={entry}
         onClick={() => {
@@ -84,10 +84,9 @@ export function PlanMenu({ plan, at, onClose }: { plan: string; at: MenuAt; onCl
         }}
       >
         {t('synoptics.copyLink')}
-      </button>
+      </BareButton>
       {open === undefined ? null : (
-        <button
-          type="button"
+        <BareButton
           role="menuitem"
           className={entry}
           onClick={() => {
@@ -96,7 +95,7 @@ export function PlanMenu({ plan, at, onClose }: { plan: string; at: MenuAt; onCl
           }}
         >
           {t('synoptics.newWindow')}
-        </button>
+        </BareButton>
       )}
     </div>
   );
@@ -112,8 +111,7 @@ function Acknowledge(props: { device: string; className: string; onClose: () => 
   const waiting = open.filter((a) => a.mayAcknowledge).map((a) => a.id);
   const refused = open.length > 0 && waiting.length === 0;
   return (
-    <button
-      type="button"
+    <BareButton
       role="menuitem"
       className={props.className}
       disabled={waiting.length === 0}
@@ -125,6 +123,6 @@ function Acknowledge(props: { device: string; className: string; onClose: () => 
     >
       {t('synoptics.acknowledge', { count: waiting.length })}
       {refused ? <span className="block text-wp-text-muted">{tAlarm('alarms.refused.acknowledge')}</span> : null}
-    </button>
+    </BareButton>
   );
 }

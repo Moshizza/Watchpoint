@@ -1,7 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { useApiClient } from '@watchpoint/api-client/react';
 import { useCulture, useT } from '@watchpoint/i18n';
+import { IconButton } from '@watchpoint/ui';
 import { useDeviceState } from '@watchpoint/live';
+import { X } from 'lucide-react';
 import { useEffect, useRef, type ReactNode } from 'react';
 
 import { BulkCommands } from '../commands/BulkCommands.tsx';
@@ -41,11 +43,11 @@ export function PlanPopover({ action, onClose }: { action: Shown; onClose: () =>
       role="dialog"
       aria-label={t('synoptics.card')}
       tabIndex={-1}
-      className="absolute end-2 top-2 z-10 flex max-h-[90%] w-72 flex-col gap-2 overflow-auto rounded border border-wp-border bg-wp-surface p-2 shadow-lg"
+      className="absolute end-2 top-2 z-10 flex max-h-[90%] w-72 flex-col gap-2 overflow-auto rounded-lg border border-wp-border bg-wp-surface p-3 shadow-lg"
     >
-      <button type="button" className="self-end px-2" aria-label={t('synoptics.closeCard')} onClick={onClose}>
-        ×
-      </button>
+      <IconButton label={t('synoptics.closeCard')} variant="quiet" size="sm" className="self-end" onClick={onClose}>
+        <X aria-hidden="true" />
+      </IconButton>
       {action.kind === 'group' ? (
         <GroupCommand action={action} />
       ) : action.kind === 'automation' ? (

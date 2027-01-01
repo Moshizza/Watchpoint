@@ -1,4 +1,5 @@
 import { useT } from '@watchpoint/i18n';
+import { BareButton, TextInput } from '@watchpoint/ui';
 import { useState } from 'react';
 import { MoreFound } from '../shared/MoreFound.tsx';
 
@@ -28,11 +29,11 @@ export function PlanSearch(props: { entries: readonly Named[]; onChoose: (id: st
         }
       }}
     >
-      <input
+      <TextInput
         // Opened by its key: what is typed next is meant for it.
         ref={(input) => input?.focus()}
         type="search"
-        className="rounded border border-wp-border bg-wp-surface px-2 py-1"
+        size="sm"
         aria-label={t('synoptics.search')}
         value={text}
         onKeyDown={(event) => {
@@ -45,21 +46,20 @@ export function PlanSearch(props: { entries: readonly Named[]; onChoose: (id: st
         }}
       />
       {wanted === '' ? null : (
-        <ul className="absolute start-0 top-full z-20 w-60 rounded border border-wp-border bg-wp-surface shadow-lg">
+        <ul className="absolute start-0 top-full z-20 w-60 rounded-lg border border-wp-border bg-wp-surface p-1.5 text-sm shadow-lg">
           {found.length === 0 ? (
-            <li className="px-2 py-1 text-wp-text-muted">{t('synoptics.noMatch')}</li>
+            <li className="px-3 py-2 text-wp-text-muted">{t('synoptics.noMatch')}</li>
           ) : (
             found.map((entry) => (
               <li key={entry.id}>
-                <button
-                  type="button"
-                  className="block w-full px-2 py-1 text-start hover:bg-wp-surface-raised"
+                <BareButton
+                  className="block min-h-9 w-full rounded px-3 text-start -outline-offset-2 hover:bg-wp-surface-raised"
                   onClick={() => {
                     props.onChoose(entry.id);
                   }}
                 >
                   {entry.name}
-                </button>
+                </BareButton>
               </li>
             ))
           )}

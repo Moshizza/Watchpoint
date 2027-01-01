@@ -1,5 +1,6 @@
 import { useCulture, useT } from '@watchpoint/i18n';
 import { displayName } from '@watchpoint/model';
+import { BareButton } from '@watchpoint/ui';
 
 import { useLocations } from '../shared/queries.ts';
 import { chainOf } from './focus.ts';
@@ -19,9 +20,9 @@ export function Breadcrumbs({ location, onPlace }: { location: string; onPlace: 
           {place.id === location ? (
             <span aria-current="page">{displayName(place, culture)}</span>
           ) : (
-            <button type="button" className="hover:underline" onClick={() => onPlace(place.id)}>
+            <BareButton className="min-h-8 rounded px-1 hover:underline" onClick={() => onPlace(place.id)}>
               {displayName(place, culture)}
-            </button>
+            </BareButton>
           )}
         </span>
       ))}
