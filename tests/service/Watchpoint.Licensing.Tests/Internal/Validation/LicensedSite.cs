@@ -22,6 +22,7 @@ using Watchpoint.Licensing.Tests.Internal.Requests;
 using Watchpoint.Licensing.Tests.Internal.UsageCalculation;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Model.Documents;
+using Watchpoint.Registry.Contracts;
 using Xunit;
 
 namespace Watchpoint.Licensing.Tests.Internal.Validation;
@@ -92,6 +93,8 @@ internal sealed class LicensedSite : IDisposable
 
     public FakeRegistryReader Registry { get; } = new();
 
+    public FakeDeviceCounts Stored => field ??= new FakeDeviceCounts(Registry, _door);
+
     public FakeLicenceClassResolver Classes { get; } = new();
 
     public FakeMembership? Members { get; }
@@ -129,6 +132,15 @@ internal sealed class LicensedSite : IDisposable
         _nodes.Add(node);
         await node.MoveAsync(FakeFootprintCollector.MatchingFootprint);
         return node;
+    }
+
+    /// <summary>A second machine that runs as the first node.</summary>
+    public async Task<SiteNode> AddTwinAsync()
+    {
+        var twin = new SiteNode(this, _nodes[0].Id);
+        _nodes.Add(twin);
+        await twin.MoveAsync(FakeFootprintCollector.MatchingFootprint);
+        return twin;
     }
 
     public Task PassAsync(TimeSpan time)
@@ -248,6 +260,8 @@ internal sealed class SiteNode : IDisposable
 
     public LicensedSite Site { get; }
 
+    public string Id => _id;
+
     public NodeClock Clock { get; }
 
     public FakeMachine Machine { get; }
@@ -280,12 +294,24 @@ internal sealed class SiteNode : IDisposable
         Usage = new UsageCalculator(Site.Registry, Site.Classes, new FakeSessionRegistry(), new FakeMobileUserSightings(), new FakeRemoteHostsSource(),
             new FakeFeatureUsageSource(), Clock, cluster: Site.Members);
         Validator = new LicenceValidator(database, _hardware, Records, Usage, new InstallationIdProvider(ImportHarness.Site, Path.Combine(_folder, "installation-id")),
-            new LongAgo(), Clock, NullLogger<LicenceValidator>.Instance, LicenceDbFixtures.Trusted, trial: false, options: new LicensingOptions { NodeId = _id }, footprints: _footprints, cluster: Site.Members);
-        Guard = new LicenceGuard(Validator);
+            new LongAgo(), Clock, NullLogger<LicenceValidator>.Instance, LicenceDbFixtures.Trusted, trial: false, options: new LicensingOptions { NodeId = _id }, footprints: _footprints, cluster: Site.Members,
+            second: new SecondCount(Site.Stored, Site.Classes));
+        Guard = new LicenceGuard(Validator, LicenceDbFixtures.Trusted);
         _importer = new LicenceImporter(database, Validator, Records, LicenceDbFixtures.Trusted, new RecordingAudit(), Clock, NullLogger<LicenceImporter>.Instance);
     }
 
     public Task<LicenceStatus> EvaluateAsync() => Validator.ValidateAsync(Ct);
+
+    /// <summary>The row of the record is an earlier one, as after a restore.</summary>
+    public async Task PutBackAsync(SiteRecord record)
+    {
+        await using var db = Site.Database.CreateDbContext();
+        var row = await db.Records.AsTracking().SingleAsync(Ct);
+        var key = RecordKey.Of(Site.Vault.Secrets.Single().Value.Value);
+        (row.Count, row.Document) = (record.Count, JsonSerializer.Serialize(
+            SignedText.Sign(key, "site", JsonSerializer.Serialize(record, LicensingJsonContext.Default.SiteRecord)), LicensingJsonContext.Default.SignedText));
+        await db.SaveChangesAsync(Ct);
+    }
 
     /// <summary>The node runs for some time without the database, and tries to evaluate every two hours.</summary>
     public async Task<LicenceStatus> RunAwayAsync(TimeSpan time)
@@ -384,6 +410,18 @@ internal sealed class SiteNode : IDisposable
     {
         public DateOnly GetReleaseDate() => new(2026, 1, 1);
     }
+}
+
+/// <summary>The devices of the database: those of the registry, and some more.</summary>
+internal sealed class FakeDeviceCounts(FakeRegistryReader registry, TypeRef door) : IRegistryDeviceCounts
+{
+    public int More { get; set; }
+
+    public bool Away { get; set; }
+
+    public Task<IReadOnlyDictionary<TypeRef, int>> CountEnabledAsync(CancellationToken ct) => Away
+        ? throw new InvalidOperationException("The registry is away.")
+        : Task.FromResult<IReadOnlyDictionary<TypeRef, int>>(new Dictionary<TypeRef, int> { [door] = registry.Devices.Count + More });
 }
 
 /// <summary>A database that does not answer.</summary>

@@ -4261,6 +4261,8 @@
         "recordsLost": "The licence records of this site are missing: import a newly issued licence",
         "licenceOutdated": "The database holds another licence than the last one of this site: import the last one again",
         "stateUnknown": "The licence cannot be evaluated: check the database",
+        "countsDiffer": "Two counts of the licensed devices do not agree: restart the service, and contact support if it stays",
+        "licenceCopied": "This licence is used by another machine or installation as well",
         "clockRollback": "The clock of this server is behind",
         "clockAhead": "The clock of this server went forward",
         "featureMissing": "A feature in use is not licensed",
@@ -4350,6 +4352,7 @@
         }
       },
       "graceOver": "grace period over",
+      "counts": "{first} counted by this server, {second} in the database",
       "editions": {
         "essential": "Essential",
         "professional": "Professional",
@@ -5230,6 +5233,7 @@
       "certificate": "Certificate {name} ({subject})",
       "clock": "Clock of {node}",
       "systemClock": "System clock of {node}",
+      "licenceCount": "Licensed devices of {node}",
       "clusterVersions": "Versions of the nodes",
       "clusterCopies": "Copies of the event log",
       "clusterStop": "Stopping {node}",
@@ -5375,6 +5379,7 @@
       "licenceTampered": "The licence or its records were changed outside the product. Import a newly issued licence before {until}.",
       "licenceTrialEnding": "The trial ends on {until}. Import a licence before then: the site is restricted from that day.",
       "licenceUnknown": "The licence cannot be evaluated, usually because the database does not answer. Put that right before {until}: after that the licence restricts the product.",
+      "licenceCountsDiffer": "This server counts {here} device units, and the database has {stored}. The larger number counts for the licence. Restart the service, and contact support if it stays.",
       "licenceUnverifiable": "This version cannot verify the stored licence (unknown key or format). Update the product or import a current licence before {until}.",
       "notificationsUnreached": "{count, plural, one {# message about an alarm} other {# messages about alarms}} reached nobody in the last 24 hours, the latest at {latest}. The timeline of the alarm says why.",
       "notificationsLate": "Messages about alarms are late: alarms since {since} wait to be sent.",

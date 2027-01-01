@@ -65,6 +65,9 @@ internal sealed record SiteRecord
     /// <summary>When each node last wrote, in the time of the licence.</summary>
     public Dictionary<string, DateTimeOffset> Nodes { get; init; } = [];
 
+    /// <summary>The run (one start of the service) in which each node last wrote.</summary>
+    public Dictionary<string, Guid> Runs { get; init; } = [];
+
     /// <summary>How often a backup gave findings more time.</summary>
     public int Returns { get; init; }
 

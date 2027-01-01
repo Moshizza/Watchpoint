@@ -150,6 +150,17 @@ public interface ILicenceGate
 **Forecast**: CFG publish hook computes projected units = current − units of devices
 disabled/deleted in the draft + units of devices created/enabled → `CheckQuota`.
 
+**Looked at in more than one place** (#964):
+
+- *The use*: `UsageCalculator` counts what the registry has in memory. `SecondCount` counts the rows of the database (`IRegistryDeviceCounts`, REG §7.1) with a
+  sum of its own, at every evaluation and when a draft adds units; there the larger of the two counts. When they differ, both numbers are logged (3429). A
+  difference that lasts 30 minutes is the finding `CountsDiffer` of that node (§10), and from then on the larger of the two is held against the limit in the
+  evaluation as well: a change is in the database a moment before every node has it in memory. The finding restricts nothing; an overuse has its own. A second count that fails
+  says nothing: it opens no finding and closes none.
+- *The limits*: the evaluation keeps the limits together with the signed licence they come from. Publish, seats and new connections read that licence again themselves, with its
+  signature, and go by what it says; when the evaluation has other limits, both are logged once (3430). Without such a licence (a trial, a licence that cannot be read or
+  is gone from the database) the limits of the evaluation count.
+
 ## 7. Validation (T7.01)
 
 At start (phase `Edge`, before connections start in phase `Connections`, HST §5.1) and every 10 min, plus on licence import:
@@ -202,7 +213,11 @@ At start (phase `Edge`, before connections start in phase `Connections`, HST §5
    An update, a restored, lost or changed record is written down once: audit `licence.recordsStarted { node, reason: update | restored | lost | changed }`.
 8. **A database of an earlier day** holds no licence, or another one than the last this site accepted → `LicenceOutdated`, until that one is imported again or
    a newer one is. Meanwhile the older licence counts, or without any the limits last known. It starts no trial.
-9. Compute `LicenceStatus` (§10) and publish `licensing.statusChanged` on WP_SYS when it changes.
+9. **A licence that is used twice** → `LicenceCopied`, which restricts nothing: nobody here can say which of the two is the right one. It is raised where the two can
+   see each other or the portal: the last check-in of the current licence was answered with `duplicate` (§9), or another machine writes the record as the same node. For
+   that the record holds the run (one start of the service) in which each node last wrote; another run that still writes ten minutes after it was
+   seen first is another machine, until it has not been seen for a day. A restart, a restored database and another node of the cluster are none. Nothing searches the network for others.
+10. Compute `LicenceStatus` (§10) and publish `licensing.statusChanged` on WP_SYS when it changes.
 
 Each evaluation is also stored in the file of the node (state, issues, licence summary, quotas, features).
 It is flushed and then renamed, so a power cut leaves the old or the new one. Until the first evaluation of a run the node behaves as that file says; without a readable file the state is
@@ -290,7 +305,7 @@ public sealed record LicenceStatus(LicenceState State /* Trial | Licensed | Grac
     IReadOnlyList<LicenceIssue> Issues /* kind, since, graceUntil, details */, LicenceSummary? Licence, Usage Usage, DateTimeOffset EvaluatedAt);
 public enum LicenceIssueKind { QuotaExceeded, TemporaryOveruse, SupportExpired, TermExpired, OnlineValidationOverdue, FootprintMismatch,
     NodeNotLicensed, Missing, Tampered, ClockRollback, FeatureMissing, TrialEnding, Unverifiable, ClockAhead, RecordsLost,
-    LicenceOutdated, StateUnknown }
+    LicenceOutdated, StateUnknown, CountsDiffer, LicenceCopied }
 ```
 
 | Issue | Grace | Effect during grace | Effect after grace (Restricted) |
@@ -307,6 +322,8 @@ public enum LicenceIssueKind { QuotaExceeded, TemporaryOveruse, SupportExpired, 
 | RecordsLost (what the site kept about its licence is gone or cannot be checked, §7.7) | 14 days | Banner; full use; import a newly issued licence | Restricted |
 | LicenceOutdated (the database holds no licence, or another than the last one, §7) | 14 days | Banner; the older licence or the limits last known; import the last licence again | Restricted |
 | StateUnknown (the licence cannot be evaluated, §7) | 14 days of running | Banner and health warning after an hour; nothing is refused; check the database | Restricted until an evaluation succeeds |
+| CountsDiffer (two counts of the devices do not agree, §6) | — | Health warning of the node, a line on the licence page with both numbers; restart the service, contact support if it stays | — |
+| LicenceCopied (the licence is used by another machine or installation as well, §7) | — | A line on the licence page, a notice; nothing is refused | — |
 | Unverifiable (a key or a format that this build does not know) | 14 days | Banner; the limits last known | Restricted |
 | ClockRollback (the system clock of a node is behind the time of the licence, §7) | — | Health warning, system event, audit entry, a line on the licence page: nothing depends on that clock | — |
 | ClockAhead (a step forward of the system clock that does not count yet, §7) | — | The same | — |
@@ -317,7 +334,7 @@ members than `quotas.nodes`: those the licence names come first, then the older 
 `FootprintMismatch`, as on a single node. A trial covers every node. Looked at again when a member joins or leaves.
 
 **Findings**: each issue is kept as a finding with its start in the record of the site (§7.7), so a grace period starts once,
-whichever node evaluates and however often it restarts. `FootprintMismatch`, `ClockRollback`, `ClockAhead` and `NodeNotLicensed`
+whichever node evaluates and however often it restarts. `FootprintMismatch`, `ClockRollback`, `ClockAhead`, `CountsDiffer`, `LicenceCopied` and `NodeNotLicensed`
 belong to the node they are about. The end of its time is fixed when it is opened (`graceUntil`). **A finding whose time has ended is marked**
 (`endedAt`) and restricts the site until its cause is repaired or a newly issued licence is imported, whatever the clock of the server says then. Newly
 issued is a licence that was never in this site and was issued after every one accepted so far; it closes what had ended and began before it was
@@ -354,7 +371,7 @@ there is always somebody) is told by their own channels:
   message per request, tried for a day (`requests.tell_until`). The portal's words are untrusted and not in it.
 - `licence.due`: the end of a term 30, 7 and 1 days before, that of a trial or demo licence 7 and 1 days before; an issue with a grace
   period at its start, daily in its last 7 days (`TermExpired`: daily from the first day) and once when it restricts the site; `Missing`
-  once.
+  once; `LicenceCopied` when it is found.
 
 Every node looks once a minute and when the state changes; the id of a notice is derived from its cause, so that NOT sends one.
 For an issue the cause is its kind and the date (UTC), not its start: one that comes and goes, or that nodes see seconds apart, is told
@@ -461,6 +478,9 @@ matched), `licensing.licence.installation_mismatch`, `licensing.licence.expired`
 | 3426 | Warning | The system clock changed from {Before} to {After} (found at the start: {AtStart}; further changes: {More}) |
 | 3427 | Warning | A change of the system clock could not be told; it is tried again |
 | 3428 | Warning | The licence records of node {Node} start anew: {Reason} |
+| 3429 | Warning | The device units of the licence do not agree: {First} in the registry, {Second} in the database |
+| 3430 | Warning | The limits of the licence do not agree: {First} evaluated, {Second} read from the licence |
+| 3431 | Warning | Another machine writes the licence records as node {Node} |
 
 Metrics: `watchpoint.licensing.units.used` / `.limit` (gauges), `watchpoint.licensing.seats.used`
 (gauge by kind), `watchpoint.licensing.state` (gauge enum).

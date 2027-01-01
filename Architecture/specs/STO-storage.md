@@ -494,6 +494,8 @@ from the shared catalogue (IRT §4.6).
    system has none a rename that may not replace (`renameat2`). So of several processes exactly one gets the name, and the others still have their content and are told.
    `File.Move` alone looks first and renames then on Linux.
 3. `FlushFolder` makes the name last through a power cut.
+4. `OpenRead` reads it. On Windows a file has its name a moment before step 2 is over, and until then only a reader that shares the deletion is let in. A package shares the deletion
+   too, but not writing: a person may still be copying one into the folder.
 
 An `IOException` of 2 and 3 carries the error number of the system in `HResult`, as those of .NET do: who tells a full or a read-only disk apart (RPT §8.6) does so at the last step too (#970).
 
