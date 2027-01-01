@@ -143,8 +143,12 @@ internal sealed class DefaultTemplates
             html.Append("<ol title=\"").Append(WebUtility.HtmlEncode(p.Procedure)).Append("\">{{#alarm.procedure}}<li>{{title}}</li>{{/alarm.procedure}}</ol>\n");
         }
 
-        html.Append("{{#link.web}}<p><a href=\"{{link.web}}\">").Append(WebUtility.HtmlEncode(p.OpenLink)).Append("</a></p>{{/link.web}}\n")
-            .Append("<hr><p style=\"color:#666;font-size:small;\">").Append(p.Footer).Append("</p>\n</body>\n</html>\n");
+        if (!kind.ForOutsiders)
+        {
+            html.Append("{{#link.web}}<p><a href=\"{{link.web}}\">").Append(WebUtility.HtmlEncode(p.OpenLink)).Append("</a></p>{{/link.web}}\n");
+        }
+
+        html.Append("<hr><p style=\"color:#666;font-size:small;\">").Append(p.Footer).Append("</p>\n</body>\n</html>\n");
         return html.ToString();
     }
 
@@ -154,7 +158,7 @@ internal sealed class DefaultTemplates
             ? ",\"alarm\":{\"id\":\"{{alarm.id}}\",\"priority\":\"{{alarm.priority}}\",\"priorityBand\":\"{{alarm.priorityBand}}\",\"source\":\"{{source.name}}\",\"location\":\"{{source.locationPath}}\",\"raisedAt\":\"{{alarm.raisedAt}}\"}"
             : string.Empty;
         return "{\"kind\":\"" + kind + "\",\"site\":\"{{site.name}}\",\"subject\":\"" + _json.Encode(k.Subject) + "\",\"text\":\""
-            + _json.Encode(string.Join("\n", k.Lines)) + "\",\"link\":\"{{link.web}}\"" + alarm + "}";
+            + _json.Encode(string.Join("\n", k.Lines)) + "\",\"link\":\"" + (new NotificationKind(kind).ForOutsiders ? string.Empty : "{{link.web}}") + "\"" + alarm + "}";
     }
 }
 

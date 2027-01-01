@@ -255,6 +255,13 @@ public sealed class LicenceWarningsTests : IDisposable
 
         // A test is no warning: the step that comes is told.
         (await SentAfterAsync(TimeSpan.FromDays(10), node)).ShouldBe(["Office Email Ending"]);
+
+        // What is long ago is forgotten.
+        await node.ForgetAsync(Ct);
+        (await node.ViewAsync(Ct)).Views[0].Test.ShouldNotBeNull();
+        _time.Advance(LicenceWarnings.Kept + TimeSpan.FromDays(1));
+        await node.ForgetAsync(Ct);
+        (await node.ViewAsync(Ct)).Views[0].Test.ShouldBeNull();
     }
 
     [Fact]

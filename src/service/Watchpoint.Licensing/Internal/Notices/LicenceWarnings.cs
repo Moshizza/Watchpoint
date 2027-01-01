@@ -101,7 +101,7 @@ internal sealed class LicenceWarnings(IDbContextFactory<LicensingDbContext> dbFa
         var since = now - TestEvery;
         await using (var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false))
         {
-            if (await db.WarningsTold.AnyAsync(w => w.Cause == Test && w.ToldAt > since && w.ToldAt <= now, ct).ConfigureAwait(false))
+            if ((await db.WarningsTold.Where(w => w.Cause == Test).Select(w => w.ToldAt).ToListAsync(ct).ConfigureAwait(false)).Exists(at => at > since && at <= now))
             {
                 return Error.Conflict(LicensingErrors.WarningsTestTooSoon);
             }
@@ -166,7 +166,8 @@ internal sealed class LicenceWarnings(IDbContextFactory<LicensingDbContext> dbFa
     {
         var before = Now - Kept;
         await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        await db.WarningsTold.Where(w => w.ToldAt < before).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        var old = (await db.WarningsTold.Select(w => new { w.Id, w.ToldAt }).ToListAsync(ct).ConfigureAwait(false)).Where(w => w.ToldAt < before).Select(w => w.Id).ToList();
+        await db.WarningsTold.Where(w => old.Contains(w.Id)).ExecuteDeleteAsync(ct).ConfigureAwait(false);
     }
 
     private static async Task<IReadOnlyList<WarningTarget>> TargetsAsync(ILicenceWarningPort port, LicenceWarningSettings settings, CancellationToken ct) =>

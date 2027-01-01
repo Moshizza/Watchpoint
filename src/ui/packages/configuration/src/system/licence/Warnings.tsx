@@ -196,7 +196,11 @@ export function Warnings() {
             ))}
           </Group>
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" variant="primary" disabled={edit === undefined || days === undefined || save.isPending}>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={edit === undefined || days === undefined || save.isPending}
+            >
               {t('config.licence.warnings.save')}
             </Button>
             <Button

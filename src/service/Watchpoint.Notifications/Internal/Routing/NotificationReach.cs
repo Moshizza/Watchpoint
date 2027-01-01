@@ -1,8 +1,8 @@
-using Watchpoint.Identity.Contracts;
 using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Internal.Contacts;
 using Watchpoint.Notifications.Internal.Outbox;
 using Watchpoint.Notifications.Internal.Storage;
+using Watchpoint.Rights.Contracts;
 
 namespace Watchpoint.Notifications.Internal.Routing;
 
@@ -39,7 +39,7 @@ internal sealed class NotificationReach(RecipientResolver recipients, Notificati
     {
         ArgumentNullException.ThrowIfNull(who);
         var contacts = (await config.GetAsync(ct).ConfigureAwait(false)).Contacts;
-        return [.. who.Select(w => w is RecipientRef.Contact c ? contacts.GetValueOrDefault(c.Id)?.Document.Name ?? string.Empty : NameOf(w))];
+        return [.. who.Select(w => w is RecipientRef.Contact c ? contacts.GetValueOrDefault(c.Id)?.Name ?? string.Empty : NameOf(w))];
     }
 
     public async Task<IReadOnlyList<ReadyChannel>> ChannelsAsync(CancellationToken ct)
@@ -59,7 +59,7 @@ internal sealed class NotificationReach(RecipientResolver recipients, Notificati
     private string NameOf(RecipientRef one) => one switch
     {
         RecipientRef.User u => recipients.NameOf(u.Id) ?? string.Empty,
-        RecipientRef.Group g when groups?.Get(g.Id).TryGetValue(out var group, out _) == true => group.Name,
+        RecipientRef.Group g when groups?.Get(g.Id).TryGetValue(out var group, out _) == true => group.Name.Default,
         _ => string.Empty,
     };
 }

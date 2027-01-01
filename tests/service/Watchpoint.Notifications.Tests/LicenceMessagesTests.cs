@@ -1,7 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
-using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Channels;
@@ -39,7 +38,7 @@ public sealed class LicenceMessagesTests : IDisposable
     private async Task<(MessageStatus Status, string? Error)[]> StatusAsync(NotificationKind kind) =>
         [.. (await _h.MessagesAsync()).Where(m => m.Kind == kind.Value).OrderBy(m => m.CreatedAt).Select(m => ((MessageStatus)m.Status, m.Error))];
 
-    private string[] Kinds() => [.. _h.Delivered.Select(d => d.Message.Kind.Value)];
+    private static bool IsLicence(ChannelMessage message) => message.Subject != "S";
 
     [Fact]
     public async Task NOT_U_132_Messages_about_the_licence_go_last_and_one_at_a_time()
@@ -54,7 +53,7 @@ public sealed class LicenceMessagesTests : IDisposable
         var arrived = false;
         _h.WhileSending = async message =>
         {
-            if (message.Kind.IsLicence && !arrived)
+            if (IsLicence(message) && !arrived)
             {
                 arrived = true;
                 await SendAsync(NotificationKind.Custom, priority: NotificationPriority.Low);
@@ -64,7 +63,7 @@ public sealed class LicenceMessagesTests : IDisposable
         {
         }
 
-        Kinds().Select(k => k.StartsWith("licence.", StringComparison.Ordinal)).ShouldBe([false, true, false, true, true]);
+        _h.Delivered.Select(d => IsLicence(d.Message)).ShouldBe([false, true, false, true, true]);
     }
 
     [Fact]

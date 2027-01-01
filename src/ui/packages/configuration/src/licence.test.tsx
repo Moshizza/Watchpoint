@@ -433,7 +433,7 @@ describe('licence panel', () => {
     });
     const part = await screen.findByTestId('licence-warnings');
     const save = within(part).getByRole('button', { name: 'Save' });
-    expect(save).toBeDisabled();
+    expect(save).toHaveProperty('disabled', true);
 
     await user.type(within(part).getByRole('searchbox', { name: 'Who is warned' }), 'inst');
     await user.click(await within(part).findByRole('button', { name: /Installer/ }));
@@ -441,9 +441,9 @@ describe('licence panel', () => {
     await user.click(within(part).getByRole('checkbox', { name: 'The site is restricted' }));
     const days = within(part).getByRole('textbox', { name: 'Days before the end' });
     await user.clear(days);
-    expect(save).toBeDisabled();
+    expect(save).toHaveProperty('disabled', true);
     await user.type(days, '10, 91');
-    expect(days).toBeInvalid();
+    expect(days.getAttribute('aria-invalid')).toBe('true');
     await user.clear(days);
     await user.type(days, '3 ،20');
     await user.click(save);
@@ -463,14 +463,20 @@ describe('licence panel', () => {
       ]);
     });
     await waitFor(() => {
-      expect(within(part).getByRole('button', { name: 'Send a test' })).toBeEnabled();
+      expect(within(part).getByRole('button', { name: 'Send a test' })).toHaveProperty('disabled', false);
     });
   });
 
   it('UIF-U-252 a test is sent, and each message says where it is and why', async () => {
     const user = userEvent.setup();
     const reach = (part: object) => ({ channel: 'email', problem: null, warning: null, test: null, ...part });
-    const state = (part: object) => ({ status: 'waiting', at: '2026-12-25T08:00:00Z', nextAttemptAt: null, error: null, ...part });
+    const state = (part: object) => ({
+      status: 'waiting',
+      at: '2026-12-25T08:00:00Z',
+      nextAttemptAt: null,
+      error: null,
+      ...part,
+    });
     const person = (name: string, channels: object[], problem: string | null = null) => ({
       recipient: { kind: 'user', id: name },
       name,
@@ -486,8 +492,12 @@ describe('licence panel', () => {
             reach({ warning: state({ error: 'licence_room', nextAttemptAt: '2026-12-25T09:00:00Z' }) }),
             reach({ channel: 'sms', problem: 'noChannel' }),
           ]),
-          person('Bob', [reach({ problem: 'notVerified', test: state({ status: 'failed', error: '550 no mailbox' }) })]),
-          person('Cleo', [reach({ warning: state({ status: 'notSent', error: 'notifications.message.no_longer_due' }) })]),
+          person('Bob', [
+            reach({ problem: 'notVerified', test: state({ status: 'failed', error: '550 no mailbox' }) }),
+          ]),
+          person('Cleo', [
+            reach({ warning: state({ status: 'notSent', error: 'notifications.message.no_longer_due' }) }),
+          ]),
           person('', [], 'unknown'),
         ],
       }),
