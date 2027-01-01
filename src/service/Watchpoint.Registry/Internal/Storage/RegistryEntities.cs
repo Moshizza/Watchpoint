@@ -12,6 +12,9 @@ internal sealed class SiteRecord
     public string? Address { get; set; }
     public double? GeoLat { get; set; }
     public double? GeoLon { get; set; }
+
+    /// <summary>The appearance as JSON; null is the standard look.</summary>
+    public string? Appearance { get; set; }
     public long RowVersion { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }

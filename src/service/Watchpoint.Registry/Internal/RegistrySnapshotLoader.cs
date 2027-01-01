@@ -161,6 +161,7 @@ internal static class RegistrySnapshotLoader
         {
             Address = siteRecord.Address,
             Coordinates = Point(siteRecord.GeoLat, siteRecord.GeoLon),
+            Appearance = RegistryAppearance.Read(siteRecord.Appearance),
         };
     }
 
