@@ -28,6 +28,7 @@ public sealed class ApiModule : IWatchpointModule
         services.AddApiStorage();
         services.AddWatchpointApi(context.Configuration, info, isProduction: !context.IsDevelopment);
         services.AddSingleton<ISiteNameProvider, RegistrySiteName>();
+        services.AddSingleton<ISiteAppearanceProvider, RegistrySiteAppearance>();
 
         // Effective rights changes re-filter live subscriptions (API §8.6); the system event of RGT §6 is still published when a sink exists.
         services.TryAddSingleton<IRightsChangedSink, LiveRightsChangedSink>();
@@ -43,6 +44,21 @@ public sealed class ApiModule : IWatchpointModule
             try
             {
                 return services.GetService<IRegistryReader>()?.Site.Name.Default;
+            }
+            catch (InvalidOperationException)
+            {
+                return null;
+            }
+        }
+    }
+
+    private sealed class RegistrySiteAppearance(IServiceProvider services) : ISiteAppearanceProvider
+    {
+        public string? GetSkin()
+        {
+            try
+            {
+                return services.GetService<IRegistryReader>()?.Site.Appearance?.Skin;
             }
             catch (InvalidOperationException)
             {

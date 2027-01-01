@@ -233,6 +233,9 @@ a `registry.location` document has `name`, `kind`, `parentId`, `timeZone`, `addr
 and `customFields`, like the device's (T3.12e). `registry.site` (`name`, `timeZone`, `address`) and `registry.location` have `coordinates` (`latitude`,
 `longitude`, T1.26), the whole of it as a geometry: `{}` clears, a document without the member leaves them as they are; both or neither, in their bounds, else a
 problem at `/coordinates/<member>`. The tables of locations have a column for each.
+`registry.site` also has `appearance`, `{"skin": "<name>"}` (#937): `{}` is the standard look, a document without the member leaves the look as it is. A name
+that this version does not know is a problem at `/appearance/skin` when the draft brings it; one that is published already, from another version, stops nothing:
+neither another change of the site nor a restore.
 
 A draft that gives the site another time zone gets the warning `registry.site.time_zone_moves` (`from`, `to`) at `/timeZone` (T1.26). It says what follows from
 the publish on (times on the screens, automations at fixed times, alarm rules, calendars and rosters without a time zone of their own, new reports) and what does

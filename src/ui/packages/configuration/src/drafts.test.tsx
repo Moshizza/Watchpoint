@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { problem } from '@watchpoint/operation/testing';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   draftOf,
   editPermissions,
@@ -108,6 +108,79 @@ describe('drafts', () => {
       h.live.emitDelta('drafts', { ...summaryOf(draft), version: 10, status: 'published' }, 3);
     });
     await waitFor(() => expect(screen.queryByTestId('draft-bar')).toBeNull());
+  });
+
+  it('UIF-U-238 whoever publishes sees the name and the look of the site at once', async () => {
+    const draft = draftOf();
+    const info = vi.fn(() => ({ siteName: 'HQ' }));
+    const h = await renderConfig({
+      initialEntries: ['/config'],
+      draft,
+      routes: { 'GET /api/v1/system/info': info },
+    });
+    await bar();
+    await waitFor(() => expect(h.live.subscriptions.get('drafts')?.filter).toEqual({ ids: ['d1'] }));
+    await waitFor(() => expect(info).toHaveBeenCalled());
+    const before = info.mock.calls.length;
+    act(() => {
+      h.live.emitDelta('drafts', { ...summaryOf(draft), version: 9 }, 2);
+    });
+    expect(info).toHaveBeenCalledTimes(before);
+    act(() => {
+      h.live.emitDelta('drafts', { ...summaryOf(draft), version: 10, status: 'published' }, 3);
+    });
+    await waitFor(() => expect(info).toHaveBeenCalledTimes(before + 1));
+  });
+
+  it('UIF-U-238 also when the answer to the publish comes before the live message', async () => {
+    const user = userEvent.setup();
+    const info = vi.fn(() => ({ siteName: 'HQ' }));
+    await renderConfig({
+      initialEntries: ['/config'],
+      draft: draftOf({ entries: [entry('l1')] }),
+      routes: {
+        'GET /api/v1/system/info': info,
+        'POST /api/v1/drafts/{id}/publish': () => ({ status: 'published', version: 7 }),
+      },
+    });
+    await user.click(within(await bar()).getByRole('button', { name: 'Publish…' }));
+    const dialog = await screen.findByTestId('publish-dialog');
+    const publish = within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Publish' });
+    await waitFor(() => expect(publish.disabled).toBe(false));
+    const before = info.mock.calls.length;
+    await user.click(publish);
+    await screen.findByTestId('publish-result');
+    await waitFor(() => expect(info).toHaveBeenCalledTimes(before + 1));
+  });
+
+  it('UIF-U-241 the comparison of a draft names the look of the site as its page does', async () => {
+    const user = userEvent.setup();
+    const look = (id: string, before: unknown, after: unknown) => ({
+      entryId: id,
+      ref: { type: 'registry.site', id },
+      operation: 'update',
+      baseVersion: 1,
+      liveVersion: 1,
+      changedMeanwhile: false,
+      changes: [{ path: '/appearance/skin', before, after }],
+    });
+    await renderConfig({
+      initialEntries: ['/config'],
+      draft: draftOf({ entries: [entry('s1')] }),
+      routes: {
+        'GET /api/v1/drafts/{id}/diff': () => ({
+          items: [look('s1', null, 'ocean'), look('s2', 'beacon', 'of-another-version')],
+        }),
+      },
+    });
+    await user.click(within(await bar()).getByRole('button', { name: 'Diff' }));
+    const tables = await within(await screen.findByTestId('diff-view')).findAllByTestId('field-diff');
+    const cells = tables.flatMap((table) =>
+      within(table)
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    );
+    expect(cells).toEqual(['Dawn', 'Ocean', 'Beacon', '"of-another-version"']);
   });
 
   it('UIF-U-012 diff view groups by type, shows field diffs and reverts an entry', async () => {

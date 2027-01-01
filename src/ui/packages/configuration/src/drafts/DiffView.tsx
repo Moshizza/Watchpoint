@@ -39,8 +39,8 @@ export function FieldDiff(props: { changes: readonly DiffChange[]; type?: string
             <th scope="row" className="text-start font-normal">
               <bdi>{shown.field(change.path, props.type)}</bdi>
             </th>
-            <td className="bg-wp-state-alarm-bg/30">{shown.value(change.before)}</td>
-            <td className="bg-wp-state-normal-bg/30">{shown.value(change.after)}</td>
+            <td className="bg-wp-state-alarm-bg/30">{shown.value(change.before, change.path)}</td>
+            <td className="bg-wp-state-normal-bg/30">{shown.value(change.after, change.path)}</td>
           </tr>
         ))}
       </tbody>

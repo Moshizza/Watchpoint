@@ -77,8 +77,13 @@ internal static class DeviceFieldRules
                     }
 
                     break;
-                case RegistryChange.UpdateSite { Site.Coordinates: var point }:
-                    CheckCoordinates(point, $"/changes/{index}/site", errors);
+                case RegistryChange.UpdateSite { Site: var site }:
+                    CheckCoordinates(site.Coordinates, $"/changes/{index}/site", errors);
+                    if (Skins.Check(site.Appearance, before.Site.Appearance, $"/changes/{index}/site/appearance") is { } skin)
+                    {
+                        errors.Add(skin);
+                    }
+
                     break;
                 case RegistryChange.UpsertLocation { Location: var given } when locations.TryGetValue(given.Id, out var location):
                     CheckCoordinates(given.Coordinates, $"/changes/{index}/location", errors);
