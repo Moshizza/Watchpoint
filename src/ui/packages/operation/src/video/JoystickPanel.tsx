@@ -1,6 +1,6 @@
 import { useT } from '@watchpoint/i18n';
+import { Button, Checkbox, Select } from '@watchpoint/ui';
 import { useRef, useState } from 'react';
-import { inputClass, secondaryButtonClass } from '../auth/styles.ts';
 import {
   mostAxes,
   presetButtons,
@@ -31,11 +31,12 @@ export function JoystickPanel(props: { map: JoystickMap; onChange(map: JoystickM
     };
     const label = t(`video.joystick.${name}`);
     return (
-      <div key={name} role="group" aria-label={label} className="flex items-center gap-3">
+      <div key={name} role="group" aria-label={label} className="flex flex-wrap items-center gap-3">
         <span className="w-32">{label}</span>
-        <select
+        <Select
           aria-label={t('video.joystick.axis')}
-          className={`${inputClass} w-auto py-1`}
+          size="sm"
+          className="w-auto"
           value={use.axis}
           onChange={(event) => {
             set({ axis: Number(event.target.value) });
@@ -47,17 +48,15 @@ export function JoystickPanel(props: { map: JoystickMap; onChange(map: JoystickM
               {t('video.joystick.axisNumber', { number: axis + 1 })}
             </option>
           ))}
-        </select>
-        <label className="flex items-center gap-1">
-          <input
-            type="checkbox"
-            checked={use.inverted}
-            onChange={(event) => {
-              set({ inverted: event.target.checked });
-            }}
-          />
+        </Select>
+        <Checkbox
+          checked={use.inverted}
+          onChange={(event) => {
+            set({ inverted: event.target.checked });
+          }}
+        >
           {t('video.joystick.inverted')}
-        </label>
+        </Checkbox>
         <meter
           dir="ltr"
           min={-1}
@@ -72,7 +71,7 @@ export function JoystickPanel(props: { map: JoystickMap; onChange(map: JoystickM
     <section
       ref={root}
       aria-label={t('video.joystick.title')}
-      className="flex flex-col gap-2 rounded-md border border-wp-border p-3 text-sm"
+      className="flex flex-col gap-2 rounded-lg border border-wp-border bg-wp-surface p-4 text-sm shadow"
     >
       <p>{t('video.joystick.help', { count: presetButtons })}</p>
       {(['pan', 'tilt', 'zoom'] as const).map(row)}
@@ -84,9 +83,8 @@ export function JoystickPanel(props: { map: JoystickMap; onChange(map: JoystickM
                 ? t('video.joystick.noButton', { what: t(`video.joystick.${use}`) })
                 : t('video.joystick.button', { what: t(`video.joystick.${use}`), number: map[use] + 1 })}
             </span>
-            <button
-              type="button"
-              className={secondaryButtonClass}
+            <Button
+              size="sm"
               disabled={pressed === undefined || pressed === map[use]}
               onClick={() => {
                 // A button does one thing.
@@ -96,21 +94,20 @@ export function JoystickPanel(props: { map: JoystickMap; onChange(map: JoystickM
               }}
             >
               {pressed === undefined ? t('video.joystick.press') : t('video.joystick.use', { number: pressed + 1 })}
-            </button>
+            </Button>
           </div>
         ))}
-        <button
-          type="button"
-          className={secondaryButtonClass}
+        <Button
+          size="sm"
           onClick={() => {
             onChange(usualMap);
           }}
         >
           {t('video.joystick.usual')}
-        </button>
-        <button type="button" className={secondaryButtonClass} onClick={props.onClose}>
+        </Button>
+        <Button size="sm" onClick={props.onClose}>
           {t('video.joystick.close')}
-        </button>
+        </Button>
       </div>
     </section>
   );

@@ -1,9 +1,8 @@
 import { useCulture, useT } from '@watchpoint/i18n';
-import { ConfirmDialog } from '@watchpoint/ui';
+import { Button, Checkbox, ConfirmDialog, Select, TextInput } from '@watchpoint/ui';
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useParams } from 'react-router';
 import { useOperation } from '../app/context.tsx';
-import { inputClass, secondaryButtonClass } from '../auth/styles.ts';
 import { useErrorText } from '../shared/errors.ts';
 import { deviceTitle } from '../shared/names.ts';
 import { NotFoundPage } from '../shared/NotFoundPage.tsx';
@@ -164,11 +163,12 @@ function useTakes(wall: Wall | undefined) {
 
 function Size(props: { label: string; value: number; max: number; onChange(value: number): void }) {
   return (
-    <label className="flex items-center gap-1">
+    <label className="flex items-center gap-2">
       {props.label}
-      <select
+      <Select
         aria-label={props.label}
-        className={`${inputClass} w-auto py-1`}
+        size="sm"
+        className="w-auto"
         value={props.value}
         onChange={(event) => {
           props.onChange(Number(event.target.value));
@@ -179,7 +179,7 @@ function Size(props: { label: string; value: number; max: number; onChange(value
             {index + 1}
           </option>
         ))}
-      </select>
+      </Select>
     </label>
   );
 }
@@ -219,16 +219,14 @@ function WallPlayback({ wall, state }: { wall: Wall; state: ReturnType<typeof us
       }}
     >
       {takes.size > 1 && (
-        <label className="flex items-center gap-1">
-          <input
-            type="checkbox"
-            checked={inStep}
-            onChange={(event) => {
-              state.step(event.target.checked);
-            }}
-          />
+        <Checkbox
+          checked={inStep}
+          onChange={(event) => {
+            state.step(event.target.checked);
+          }}
+        >
           {t('video.playback.inStep', { count: takes.size })}
-        </label>
+        </Checkbox>
       )}
     </PlaybackBar>
   );
@@ -328,11 +326,12 @@ function OneWall({ id }: { id: string | undefined }) {
   return (
     <section ref={root} aria-label={t('video.title')} className="flex h-full min-h-96 flex-col gap-2">
       <div className="flex flex-wrap items-center gap-3 text-sm">
-        <label className="flex items-center gap-1">
+        <label className="flex items-center gap-2">
           {t('video.wall.layout')}
-          <select
+          <Select
             aria-label={t('video.wall.layout')}
-            className={`${inputClass} w-auto py-1`}
+            size="sm"
+            className="w-auto"
             value={id ?? ''}
             onChange={(event) => {
               navigate(event.target.value === '' ? '/video' : `/video/${event.target.value}`);
@@ -344,13 +343,14 @@ function OneWall({ id }: { id: string | undefined }) {
                 {entry.name}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
-        <label className="flex items-center gap-1">
+        <label className="flex items-center gap-2">
           {t('video.wall.shape')}
-          <select
+          <Select
             aria-label={t('video.wall.shape')}
-            className={`${inputClass} w-auto py-1`}
+            size="sm"
+            className="w-auto"
             value={wall.shape}
             onChange={(event) => {
               const shape = event.target.value as ShapeId;
@@ -362,7 +362,7 @@ function OneWall({ id }: { id: string | undefined }) {
                 {t(`video.wall.shapes.${shape}`)}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         {wall.shape === 'custom' && (
           <>
@@ -385,15 +385,14 @@ function OneWall({ id }: { id: string | undefined }) {
           </>
         )}
         {naming === undefined ? (
-          <button
-            type="button"
-            className={secondaryButtonClass}
+          <Button
+            size="sm"
             onClick={() => {
               setNaming('');
             }}
           >
             {t('video.wall.saveAs')}
-          </button>
+          </Button>
         ) : (
           <form
             className="flex items-center gap-1"
@@ -402,65 +401,62 @@ function OneWall({ id }: { id: string | undefined }) {
               save();
             }}
           >
-            <input
+            <TextInput
               aria-label={t('video.wall.name')}
               placeholder={t('video.wall.name')}
               maxLength={80}
-              className={`${inputClass} w-48 py-1`}
+              size="sm"
+              className="w-48"
               value={naming}
               onChange={(event) => {
                 setNaming(event.target.value);
               }}
             />
-            <button type="submit" disabled={naming.trim() === ''} className={secondaryButtonClass}>
+            <Button type="submit" size="sm" disabled={naming.trim() === ''}>
               {t('video.wall.save')}
-            </button>
-            <button
-              type="button"
-              className={secondaryButtonClass}
+            </Button>
+            <Button
+              size="sm"
               onClick={() => {
                 setNaming(undefined);
               }}
             >
               {t('dialog.cancel')}
-            </button>
+            </Button>
           </form>
         )}
         {id !== undefined && (
-          <button
-            type="button"
-            className={secondaryButtonClass}
+          <Button
+            size="sm"
             onClick={() => {
               setRemoving(true);
             }}
           >
             {t('video.wall.remove')}
-          </button>
+          </Button>
         )}
         {openWindow !== undefined && (
-          <button
-            type="button"
-            className={secondaryButtonClass}
+          <Button
+            size="sm"
             onClick={() => {
               openWindow(id === undefined ? '/video' : `/video/${id}`);
             }}
           >
             {t('video.wall.window')}
-          </button>
+          </Button>
         )}
         {joystick.there && (
-          <button
-            type="button"
-            className={secondaryButtonClass}
+          <Button
+            size="sm"
             aria-expanded={joystick.settings}
             onClick={() => {
               joystick.setSettings(!joystick.settings);
             }}
           >
             {t('video.joystick.title')}
-          </button>
+          </Button>
         )}
-        <span role="status" className="text-wp-state-warning">
+        <span role="status" className="font-semibold">
           {note}
         </span>
       </div>

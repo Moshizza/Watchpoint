@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { useCulture, useT } from '@watchpoint/i18n';
+import { Button } from '@watchpoint/ui';
 import { useRef, useState } from 'react';
 import type { Moment } from '../app/extensions.ts';
-import { secondaryButtonClass } from '../auth/styles.ts';
 import { operationPermissions, usePermissions } from '../permissions/permissions.ts';
 import { useErrorText } from '../shared/errors.ts';
 import { deviceTitle } from '../shared/names.ts';
@@ -34,16 +34,16 @@ function LinkedCamera(props: { camera: string; name: string; moment: Moment | un
         )}
       </div>
       {moment !== undefined && playback && props.mayPlayBack && (
-        <button
-          type="button"
-          className={`self-start ${secondaryButtonClass}`}
+        <Button
+          size="sm"
+          className="self-start"
           aria-label={t(recorded ? 'video.linked.liveOf' : 'video.linked.fromOf', { camera: props.name })}
           onClick={() => {
             setRecording(recorded ? undefined : takeFrom(Date.parse(moment.at) - beforeMs));
           }}
         >
           {t(recorded ? 'video.linked.live' : 'video.linked.from')}
-        </button>
+        </Button>
       )}
     </li>
   );
@@ -96,15 +96,15 @@ function Cameras({
         })}
       </ul>
       {!all && cameras.length > atOnce && (
-        <button
-          type="button"
-          className={`self-start ${secondaryButtonClass}`}
+        <Button
+          size="sm"
+          className="self-start"
           onClick={() => {
             setAll(true);
           }}
         >
           {t('video.linked.all', { count: cameras.length })}
-        </button>
+        </Button>
       )}
     </section>
   );

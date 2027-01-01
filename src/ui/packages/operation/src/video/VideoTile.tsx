@@ -1,4 +1,5 @@
 import { useCulture, useT } from '@watchpoint/i18n';
+import { BareButton, cn, IconButton, Select } from '@watchpoint/ui';
 import { Camera, Maximize, Minimize, Move, Radio, X, ZoomOut } from 'lucide-react';
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { operationPermissions, usePermissions } from '../permissions/permissions.ts';
@@ -7,6 +8,7 @@ import { droppedDevice, hasDevice } from '../shared/dragDevice.ts';
 import { useDeviceReads } from '../shared/queries.ts';
 import { CameraPicker } from './CameraPicker.tsx';
 import { presetButtons, type Reading } from './joystick.ts';
+import { overPicture } from './overPicture.ts';
 import { replayMs } from './PlaybackBar.tsx';
 import { PtzControls, type Hand } from './PtzControls.tsx';
 import type { Take } from './recording.ts';
@@ -18,9 +20,6 @@ import type { View } from './zoom.ts';
 
 /** What a tile is called in a drag to another one. */
 const tileType = 'application/x-watchpoint-tile';
-
-const toolClass =
-  'pointer-events-auto rounded bg-black/60 p-1 text-white hover:bg-black focus:outline-none focus:ring-2 focus:ring-wp-accent';
 
 /** Which part of the picture is shown. */
 function MiniMap({ view }: { view: View }) {
@@ -41,16 +40,15 @@ function MiniMap({ view }: { view: View }) {
 
 function Tool(props: { label: string; pressed?: boolean; onClick(): void; children: ReactNode }) {
   return (
-    <button
-      type="button"
-      aria-label={props.label}
+    <IconButton
+      label={props.label}
       aria-pressed={props.pressed}
-      title={props.label}
-      className={toolClass}
+      size="sm"
+      className={cn(overPicture, 'w-auto min-w-8')}
       onClick={props.onClick}
     >
       {props.children}
-    </button>
+    </IconButton>
   );
 }
 
@@ -197,7 +195,8 @@ function CameraTile(props: TileActions & { index: number; tile: WallTile; take: 
     void (full ? document.exitFullscreen() : root.current?.requestFullscreen())?.catch(() => undefined);
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.target !== event.currentTarget || (!moving && onKey(event))) {
+    // A key that is held down is one press; only the zoom goes on.
+    if (event.target !== event.currentTarget || (!moving && onKey(event)) || event.repeat) {
       return;
     }
     if (event.key === 'f') {
@@ -252,12 +251,12 @@ function CameraTile(props: TileActions & { index: number; tile: WallTile; take: 
           }}
         />
       )}
-      <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-1 bg-linear-to-b from-black/70 to-transparent p-1 text-xs text-white">
+      <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start gap-1 bg-linear-to-b from-black/70 to-transparent p-1 text-xs text-white">
         {/* Without a mouse the camera of a tile is chosen again from the list. */}
         {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
         <span
           draggable
-          className="pointer-events-auto min-w-0 flex-1 cursor-grab truncate px-1"
+          className="pointer-events-auto min-w-12 flex-1 cursor-grab truncate px-1 py-2"
           onDragStart={(event) => {
             event.dataTransfer.setData(tileType, String(index));
             event.dataTransfer.effectAllowed = 'move';
@@ -268,7 +267,7 @@ function CameraTile(props: TileActions & { index: number; tile: WallTile; take: 
         <div
           role="toolbar"
           aria-label={t('video.wall.tools', { camera: name })}
-          className="flex items-center gap-1 opacity-0 focus-within:opacity-100 group-hover:opacity-100 group-focus:opacity-100 pointer-coarse:opacity-100"
+          className="flex flex-wrap items-center justify-end gap-1 opacity-0 focus-within:opacity-100 group-hover:opacity-100 group-focus:opacity-100 pointer-coarse:opacity-100"
         >
           {playback &&
             codes.includes(operationPermissions.videoPlayback) &&
@@ -285,13 +284,14 @@ function CameraTile(props: TileActions & { index: number; tile: WallTile; take: 
             ))}
           {take !== undefined && (
             <Tool label={t('video.linked.live')} onClick={props.onLive}>
-              <Radio size={16} aria-hidden="true" />
+              <Radio aria-hidden="true" />
             </Tool>
           )}
           {choosable && take === undefined && (
-            <select
+            <Select
               aria-label={t('video.wall.stream')}
-              className="pointer-events-auto rounded bg-black/60 p-0.5 text-white focus:outline-none focus:ring-2 focus:ring-wp-accent"
+              size="sm"
+              className={cn(overPicture, 'w-auto [&>svg]:text-white')}
               value={tile.stream}
               onChange={(event) => {
                 props.onStream(event.target.value as StreamChoice);
@@ -302,7 +302,7 @@ function CameraTile(props: TileActions & { index: number; tile: WallTile; take: 
                   {t(`video.wall.streams.${stream}`)}
                 </option>
               ))}
-            </select>
+            </Select>
           )}
           {snapshot && (
             <Tool
@@ -311,7 +311,7 @@ function CameraTile(props: TileActions & { index: number; tile: WallTile; take: 
                 props.onPicture(tile.camera, name);
               }}
             >
-              <Camera size={16} aria-hidden="true" />
+              <Camera aria-hidden="true" />
             </Tool>
           )}
           {movable && (
@@ -322,19 +322,19 @@ function CameraTile(props: TileActions & { index: number; tile: WallTile; take: 
                 props.onMoving(!moving);
               }}
             >
-              <Move size={16} aria-hidden="true" />
+              <Move aria-hidden="true" />
             </Tool>
           )}
           {zoomed && (
             <Tool label={t('video.wall.whole')} onClick={reset}>
-              <ZoomOut size={16} aria-hidden="true" />
+              <ZoomOut aria-hidden="true" />
             </Tool>
           )}
           <Tool label={t(full ? 'video.wall.leaveFull' : 'video.wall.full')} onClick={toggleFull}>
-            {full ? <Minimize size={16} aria-hidden="true" /> : <Maximize size={16} aria-hidden="true" />}
+            {full ? <Minimize aria-hidden="true" /> : <Maximize aria-hidden="true" />}
           </Tool>
           <Tool label={t('video.wall.clear')} onClick={props.onClear}>
-            <X size={16} aria-hidden="true" />
+            <X aria-hidden="true" />
           </Tool>
         </div>
       </div>
@@ -400,16 +400,15 @@ export function VideoTile(
           }}
         />
       ) : (
-        <button
-          type="button"
+        <BareButton
           aria-label={t('video.wall.choose', { number: index + 1 })}
-          className="flex h-full w-full flex-col items-center justify-center gap-1 border border-dashed border-wp-border p-2 text-center text-sm text-wp-text-muted hover:bg-wp-surface-raised focus:outline-none focus:ring-2 focus:ring-wp-accent"
+          className="flex h-full w-full flex-col items-center justify-center gap-1 rounded border border-dashed border-wp-control p-2 text-center text-sm text-wp-text-muted -outline-offset-2 hover:bg-wp-surface-raised"
           onClick={() => {
             setPicking(true);
           }}
         >
           {t('video.wall.empty')}
-        </button>
+        </BareButton>
       )}
     </div>
   );

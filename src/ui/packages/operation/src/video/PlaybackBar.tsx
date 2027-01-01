@@ -1,8 +1,7 @@
 import { useT } from '@watchpoint/i18n';
-import { DateTimeInput } from '@watchpoint/ui';
+import { Button, DateTimeInput, IconButton, Select } from '@watchpoint/ui';
 import { Pause, Play } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import { iconButtonClass, inputClass, secondaryButtonClass } from '../auth/styles.ts';
 import { operationPermissions, usePermissions } from '../permissions/permissions.ts';
 import { useSiteTimeZone } from '../shared/siteTime.ts';
 import { replay, takeFrom, withSpeed, type Take } from './recording.ts';
@@ -18,10 +17,9 @@ export const replayMs = [30_000, 10_000] as const;
 export function ReplayButtons(props: { onReplay(ms: number): void }) {
   const t = useT('app');
   return replayMs.map((ms) => (
-    <button
+    <Button
       key={ms}
-      type="button"
-      className={secondaryButtonClass}
+      size="sm"
       aria-label={t('video.playback.back', { seconds: ms / 1000 })}
       title={t('video.playback.back', { seconds: ms / 1000 })}
       onClick={() => {
@@ -29,7 +27,7 @@ export function ReplayButtons(props: { onReplay(ms: number): void }) {
       }}
     >
       {t('video.playback.backShort', { seconds: ms / 1000 })}
-    </button>
+    </Button>
   ));
 }
 
@@ -40,20 +38,19 @@ function GoTo(props: { at(): number; onGo(at: number): void }) {
   const [to, setTo] = useState<Date>();
   if (to === undefined) {
     return (
-      <button
-        type="button"
-        className={secondaryButtonClass}
+      <Button
+        size="sm"
         onClick={() => {
           setTo(new Date(props.at()));
         }}
       >
         {t('video.playback.goTo')}
-      </button>
+      </Button>
     );
   }
   return (
     <form
-      className="flex items-start gap-1"
+      className="flex items-start gap-2"
       onSubmit={(event) => {
         event.preventDefault();
         setTo(undefined);
@@ -64,18 +61,17 @@ function GoTo(props: { at(): number; onGo(at: number): void }) {
         <span className="sr-only">{t('video.playback.time')}</span>
         <DateTimeInput timeZone={zone} value={to} onChange={setTo} />
       </label>
-      <button type="submit" className={secondaryButtonClass}>
+      <Button type="submit" size="sm">
         {t('video.playback.go')}
-      </button>
-      <button
-        type="button"
-        className={secondaryButtonClass}
+      </Button>
+      <Button
+        size="sm"
         onClick={() => {
           setTo(undefined);
         }}
       >
         {t('dialog.cancel')}
-      </button>
+      </Button>
     </form>
   );
 }
@@ -107,16 +103,15 @@ function RecordingTools(props: {
   return (
     <>
       {offered.map((what) => (
-        <button
+        <Button
           key={what}
-          type="button"
-          className={secondaryButtonClass}
+          size="sm"
           onClick={() => {
             setOpen({ what, at: at() });
           }}
         >
           {t(`video.${what}.button`)}
-        </button>
+        </Button>
       ))}
       {open?.what === 'snapshot' && (
         <SnapshotDialog camera={camera} cameraName={cameraName} at={open.at} onClose={close} />
@@ -163,26 +158,25 @@ export function PlaybackBar(props: {
       className="flex flex-col gap-1 text-sm"
     >
       <div className="flex flex-wrap items-start gap-2">
-        <button
-          type="button"
-          className={iconButtonClass}
-          aria-label={playLabel}
-          title={playLabel}
+        <IconButton
+          label={playLabel}
+          size="sm"
           onClick={() => {
             onTake({ head, paused: !paused });
           }}
         >
-          {paused ? <Play size={18} aria-hidden="true" /> : <Pause size={18} aria-hidden="true" />}
-        </button>
+          {paused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
+        </IconButton>
         <ReplayButtons
           onReplay={(ms) => {
             onTake(replay(take, ms));
           }}
         />
-        <label className="flex items-center gap-1">
+        <label className="flex items-center gap-2">
           {t('video.playback.speed')}
-          <select
-            className={`${inputClass} w-auto py-1`}
+          <Select
+            size="sm"
+            className="w-auto"
             value={head.speed}
             onChange={(event) => {
               onTake(withSpeed(take, Number(event.target.value)));
@@ -195,12 +189,12 @@ export function PlaybackBar(props: {
                   {t('video.playback.times', { speed })}
                 </option>
               ))}
-          </select>
+          </Select>
         </label>
         <GoTo at={() => head.at()} onGo={seek} />
-        <button type="button" className={secondaryButtonClass} onClick={props.onLive}>
+        <Button size="sm" onClick={props.onLive}>
           {t('video.linked.live')}
-        </button>
+        </Button>
         <RecordingTools
           camera={props.camera}
           cameras={props.cameras}
@@ -208,7 +202,7 @@ export function PlaybackBar(props: {
           at={() => head.at()}
         />
         {props.children}
-        <span className="truncate py-1 text-wp-text-muted">{props.cameraName}</span>
+        <span className="truncate py-1.5 text-wp-text-muted">{props.cameraName}</span>
       </div>
       <Timeline camera={props.camera} cameraName={props.cameraName} head={head} onSeek={seek} />
     </section>

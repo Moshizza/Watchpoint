@@ -291,6 +291,28 @@ describe('VID-U-053 who has the camera', () => {
   });
 });
 
+describe('VID-U-144 a key that is held down', () => {
+  it('VID-U-144 `p`, `f` and `Delete` held down act once', async () => {
+    await open(['c1']);
+    await within(tile(1)).findByRole('button', { name: 'Move the camera' });
+    const held = (key: string) => {
+      fireEvent.keyDown(group(1), { key });
+      fireEvent.keyDown(group(1), { key, repeat: true });
+    };
+    held('p');
+    expect(button('Move the camera').getAttribute('aria-pressed')).toBe('true');
+    const requestFullscreen = vi.fn(() => Promise.resolve());
+    Object.assign(group(1), { requestFullscreen });
+    held('f');
+    expect(requestFullscreen).toHaveBeenCalledTimes(1);
+    // Held from somewhere else: this tile keeps its camera.
+    fireEvent.keyDown(group(1), { key: 'Delete', repeat: true });
+    expect(button('Move the camera')).toBeTruthy();
+    fireEvent.keyDown(group(1), { key: 'Delete' });
+    expect(button('Choose the camera of tile 1')).toBeTruthy();
+  });
+});
+
 describe('VID-U-140 in the tab of a camera', () => {
   it('VID-U-140 the same controls and keys; they end with Escape, with a recording and with the tab', async () => {
     const user = userEvent.setup();
