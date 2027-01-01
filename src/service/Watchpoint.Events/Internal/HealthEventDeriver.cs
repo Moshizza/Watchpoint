@@ -70,7 +70,8 @@ internal sealed class HealthEventDeriver(ILogRecordTypeRegistry registry, IServe
             var went = state.LastEvents.GetValueOrDefault(_wentOffline);
             var told = went is not null && went.Sequence > (state.LastEvents.GetValueOrDefault(_cameOnline)?.Sequence ?? 0);
             Remember(partition, state.EntityId, new Known(state.Kind == EntityKind.Server, health.Connectivity, health.Faults, health.Faults, health.Since ?? health.LastContact!.Value, health.Reason,
-                health.Connectivity == Connectivity.Offline ? health.Since : told ? went!.Time : null, told));
+                health.Connectivity == Connectivity.Offline ? health.Since : told ? went!.Time : null, told,
+                AwayByServer: !IsHere(health.Connectivity) && state.ServerUnavailable)); // before the first tick looks: the server can be back by then
         }
     }
 

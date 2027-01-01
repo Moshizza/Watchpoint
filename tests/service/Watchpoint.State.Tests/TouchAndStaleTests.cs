@@ -1,7 +1,6 @@
 using Shouldly;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Values;
-using Watchpoint.Model.Contracts;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.State.Tests.Support;
 using Xunit;
