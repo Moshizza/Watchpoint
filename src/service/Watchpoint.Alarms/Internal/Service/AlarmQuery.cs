@@ -27,6 +27,14 @@ internal sealed class AlarmQuery(AlarmRuntime runtime, IDeviceFactsSource facts,
         runtime.Find(id) is { } alarm ? alarm : Error.NotFound(AlarmErrors.NotFound, ("id", id.ToString()));
 
     /// <inheritdoc />
+    public bool Sees(Alarm alarm, UserId user, IVisibleScope scope)
+    {
+        ArgumentNullException.ThrowIfNull(alarm);
+        ArgumentNullException.ThrowIfNull(scope);
+        return Matches(alarm, new AlarmFilter(ForUser: user), scope);
+    }
+
+    /// <inheritdoc />
     public AlarmCounters GetCounters(AlarmFilter filter, IVisibleScope scope)
     {
         var alarms = GetActive(filter, scope);

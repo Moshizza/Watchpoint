@@ -44,7 +44,7 @@ public sealed class DeploymentTests
         var after = await node.InvokeAsync(id, "export:version");
         after.Result.ShouldBe("2");
         after.Version.ShouldBe(2);
-        (await node.InvokeAsync(id, "event:1", "{\"source\":\"d1\"}")).Result.ShouldBe("{\"v\":2,\"e\":{\"source\":\"d1\"}}");
+        (await node.InvokeAsync(id, NodeHarness.HandlerOf(deployment), "{\"source\":\"d1\"}")).Result.ShouldBe("{\"v\":2,\"e\":{\"source\":\"d1\"}}");
     }
 
     [Fact]
@@ -114,7 +114,7 @@ public sealed class DeploymentTests
 
         deployment.Handlers.ShouldBe(
         [
-            "{\"id\":\"event:1\",\"kind\":\"event\",\"args\":[{\"path\":\"doorPosition.forced\"}]}",
+            $"{{\"id\":\"{NodeHarness.HandlerOf(deployment)}\",\"kind\":\"event\",\"args\":[{{\"path\":\"doorPosition.forced\"}}]}}",
             "{\"id\":\"export:version\",\"kind\":\"export\",\"args\":[\"version\"]}",
             "{\"id\":\"export:waitApi\",\"kind\":\"export\",\"args\":[\"waitApi\"]}",
         ]);

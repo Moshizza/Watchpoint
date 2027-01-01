@@ -16,6 +16,9 @@ public sealed record ScriptApiCall(Guid ScriptId, string ScriptKey, long Version
     /// <summary>Gets the run it belongs to; <see langword="null"/> for top-level code and timers.</summary>
     public ScriptRun? Run { get; init; }
 
+    /// <summary>Gets how many runs of scripts led to it when it belongs to no run.</summary>
+    public int Depth { get; init; } = 1;
+
     /// <summary>Gets how many calls of the script may be pending at once.</summary>
     public int MaxPending { get; init; } = ScriptLimits.Default.MaxPendingCalls;
 

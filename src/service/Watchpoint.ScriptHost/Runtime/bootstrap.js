@@ -104,7 +104,12 @@
         if (typeof fn !== 'function') {
           throw new TypeError('The last argument of on.' + kind + ' must be the handler function.');
         }
-        const id = kind + ':' + (registrations.length + 1);
+        // The id says what the handler listens to: a call that waited while another version was loaded finds the same handler or none.
+        let what = '';
+        try { what = JSON.stringify(args); } catch (e) { /* the node refuses it */ }
+        const same = kind + ':' + host.Crypto('sha256', what, '').substring(0, 16);
+        let id = same;
+        for (let n = 2; handlers.has(id); n++) id = same + '.' + n;
         handlers.set(id, fn);
         registrations.push({ id, kind, args });
         return id;
@@ -210,7 +215,7 @@
     invoke(id, payload, invocation) {
       const handler = handlers.get(id);
       if (handler === undefined) {
-        host.Done(invocation, false, '', 'scr.api.invalid_arguments', 'The script has no handler ' + id + '.', '');
+        host.Done(invocation, false, '', 'scr.script.no_handler', 'The script has no handler ' + id + '.', '');
         return;
       }
       let result;

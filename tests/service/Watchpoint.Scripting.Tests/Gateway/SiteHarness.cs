@@ -49,7 +49,7 @@ internal sealed class SiteHarness : IDisposable
         services.AddSingleton(TimeProvider.System);
         services.AddWatchpointModel();
         _library = services.BuildServiceProvider();
-        var types = new WithHolder(_library.GetRequiredService<ITypeCatalog>());
+        var types = Types = new WithHolder(_library.GetRequiredService<ITypeCatalog>());
         Registry = new FakeRegistry(types);
         Root = Registry.AddLocation("Site", null);
         BuildingA = Registry.AddLocation("Building A", Root);
@@ -95,6 +95,8 @@ internal sealed class SiteHarness : IDisposable
     public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 12, 24, 12, 0, 0, TimeSpan.Zero));
 
     public FakeRegistry Registry { get; }
+
+    public ITypeCatalog Types { get; }
 
     public FakeStates States { get; }
 

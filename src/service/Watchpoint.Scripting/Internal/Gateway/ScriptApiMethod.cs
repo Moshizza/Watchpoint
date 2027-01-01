@@ -13,7 +13,7 @@ namespace Watchpoint.Scripting.Internal.Gateway;
 internal sealed record ScriptCall(ScriptApiCall Call, ScriptIdentity Identity, JsonElement Arguments)
 {
     /// <summary>Gets what the records of what it does say about where they come from.</summary>
-    public ScriptCause Cause => new(ScriptId.From(Call.ScriptId), Call.Run?.Id, Call.Run?.Depth ?? 1);
+    public ScriptCause Cause => new(ScriptId.From(Call.ScriptId), Call.Run?.Id, Call.Run?.Depth ?? Call.Depth);
 
     /// <summary>An argument; <see langword="null"/> when it was left out.</summary>
     /// <param name="index">Its position.</param>

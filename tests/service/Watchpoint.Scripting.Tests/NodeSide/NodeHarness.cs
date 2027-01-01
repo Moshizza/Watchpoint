@@ -4,6 +4,7 @@ using Microsoft.Extensions.Time.Testing;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Scripting.Contracts;
 using Watchpoint.Scripting.Internal.Host;
+using Watchpoint.Scripting.Internal.Triggers;
 using Watchpoint.Scripting.Tests.Objects;
 
 namespace Watchpoint.Scripting.Tests.NodeSide;
@@ -13,14 +14,14 @@ internal sealed class NodeHarness : IAsyncDisposable, IScriptApiDispatcher, IScr
 {
     public static readonly TimeSpan Wait = TimeSpan.FromSeconds(30);
 
-    public NodeHarness(ScriptingOptions? options = null, bool licensed = true)
+    public NodeHarness(ScriptingOptions? options = null, bool licensed = true, TriggerTable? triggers = null)
     {
         Licensed.IsScriptingLicensed = licensed;
         Time = new FakeTimeProvider(DateTimeOffset.Parse("2026-12-01T08:00:00Z", System.Globalization.CultureInfo.InvariantCulture));
         Host = new InProcessHost();
         // The host's status runs on real time while the node's clock is fake: liveness is not under test here.
         options = (options ?? new ScriptingOptions()) with { ShutdownGrace = TimeSpan.Zero, LivenessTimeout = TimeSpan.FromDays(30) };
-        Manager = new ScriptHostManager(options, Host, "memory", this, Licensed, [this], Time, NullLogger.Instance);
+        Manager = new ScriptHostManager(options, Host, "memory", this, Licensed, [this], Time, NullLogger.Instance, triggers: triggers);
         Host.Manager = Manager;
     }
 
@@ -48,6 +49,10 @@ internal sealed class NodeHarness : IAsyncDisposable, IScriptApiDispatcher, IScr
             Limits = limits ?? ScriptLimits.Default,
             SkipStaleAfter = skipStaleAfter,
         };
+
+    /// <summary>The id of a handler that the code registered.</summary>
+    public static string HandlerOf(ScriptDeployment deployment, int index = 0) =>
+        System.Text.Json.JsonDocument.Parse(deployment.Handlers[index]).RootElement.GetProperty("id").GetString()!;
 
     public async Task<ScriptDeployment> DeployAsync(ScriptDocument script)
     {

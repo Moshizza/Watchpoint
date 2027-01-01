@@ -24,7 +24,7 @@ internal sealed class EventBuffer(int capacity)
         if (queue.Count >= capacity)
         {
             Dropped++;
-            queue.Dequeue().Done.TrySetResult(ScriptResults.Skipped("The buffer of the script was full; the oldest event was dropped."));
+            queue.Dequeue().Done.TrySetResult(ScriptResults.Skipped(ScriptErrors.LimitQueue, "The buffer of the script was full; the oldest event was dropped."));
         }
 
         var buffered = new Buffered(invocation, new TaskCompletionSource<ScriptInvocationResult>(TaskCreationOptions.RunContinuationsAsynchronously));

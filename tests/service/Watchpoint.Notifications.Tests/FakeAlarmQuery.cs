@@ -37,5 +37,7 @@ internal sealed class FakeAlarmQuery : IAlarmQuery
 
     public Result<Alarm> Get(AlarmId id) => _alarms.FirstOrDefault(a => a.Id == id) is { } a ? a : Error.NotFound("alarms.alarm.not_found", ("id", id));
 
+    public bool Sees(Alarm alarm, UserId user, IVisibleScope scope) => throw new NotSupportedException();
+
     public AlarmCounters GetCounters(AlarmFilter filter, IVisibleScope scope) => throw new NotSupportedException();
 }

@@ -11,6 +11,7 @@ using Watchpoint.Scripting.Internal.Configuration;
 using Watchpoint.Scripting.Internal.Gateway;
 using Watchpoint.Scripting.Internal.Host;
 using Watchpoint.Scripting.Internal.Storage;
+using Watchpoint.Scripting.Internal.Triggers;
 using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Scripting;
@@ -45,7 +46,8 @@ public static class ScriptingModule
                 sp.GetServices<IScriptObserver>(),
                 sp.GetRequiredService<TimeProvider>(),
                 logger,
-                sp.GetRequiredService<ScriptingMetrics>());
+                sp.GetRequiredService<ScriptingMetrics>(),
+                sp.GetService<TriggerTable>());
         });
         services.AddSingleton<IScriptHost>(sp => sp.GetRequiredService<ScriptHostManager>());
         services.AddHostedService(sp => new ScriptHostServer(sp.GetRequiredService<ScriptHostManager>(), sp.GetRequiredService<ILoggerFactory>()));
@@ -120,6 +122,10 @@ public static class ScriptingModule
         services.AddSingleton<IScriptApiArea, TimeArea>();
         services.AddSingleton<IScriptApiArea, StorageArea>();
         services.AddSingleton<IScriptApiArea, HttpArea>();
+        services.AddSingleton<TriggerTable>();
+        services.AddSingleton<TriggerCalls>();
+        services.AddSingleton<TriggerMatcher>();
+        services.AddHostedService<TriggerFollower>();
         services.AddSingleton<IScriptApiDispatcher>(sp => ActivatorUtilities.CreateInstance<ScriptApiGateway>(sp, sp.GetRequiredService<ILoggerFactory>().CreateLogger("Watchpoint.Scripting")));
         return services;
     }

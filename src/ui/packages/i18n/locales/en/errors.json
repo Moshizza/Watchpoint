@@ -950,7 +950,8 @@
       "timers": "The script has too many active timers.",
       "alarms": "The script raises more than {max} alarms in one minute.",
       "events": "The script emits more than {max} events in one minute.",
-      "event_size": "The payload of an event may have at most {kilobytes} KB."
+      "event_size": "The payload of an event may have at most {kilobytes} KB.",
+      "chain": "Scripts started each other more than {max} times in a row; the chain was stopped."
     },
     "module": {
       "not_allowed": "The script imports a module that is not allowed."
@@ -961,10 +962,12 @@
     "script": {
       "error": "The script failed.",
       "suspended": "The script is suspended after repeated failures.",
-      "terminated": "The script was stopped because a new version replaced it."
+      "terminated": "The script was stopped because a new version replaced it.",
+      "no_handler": "The script has no such handler."
     },
     "event": {
-      "in_use": "Events of this script are still used: {events}. Used by {count, plural, one {# object} other {# objects}}; change these first, or together with the script."
+      "in_use": "Events of this script are still used: {events}. Used by {count, plural, one {# object} other {# objects}}; change these first, or together with the script.",
+      "stale": "The event is older than the script accepts."
     }
   },
   "workstation": {

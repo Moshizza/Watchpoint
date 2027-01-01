@@ -54,6 +54,12 @@ internal sealed class FakeAlarms : IAutomationAlarms, IAlarmService, IAlarmQuery
 
     public Result<Alarm> Get(AlarmId id) => Alarms.TryGetValue(id, out var alarm) ? alarm : Error.NotFound(AlarmErrors.NotFound);
 
+    /// <summary>Gets or sets who sees an alarm: whoever sees its device, unless a test says more.</summary>
+    public Func<Alarm, UserId, bool> Shows { get; set; } = (_, _) => true;
+
+    public bool Sees(Alarm alarm, UserId user, IVisibleScope scope) =>
+        Shows(alarm, user) && (scope.IsEverything || (alarm.Source.Device is { } device && scope.Devices!.Contains(device)));
+
     public static Alarm New(AlarmId id, string title, int priority, DeviceId? device) => new()
     {
         Id = id,

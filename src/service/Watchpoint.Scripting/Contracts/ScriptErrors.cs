@@ -28,6 +28,9 @@ public static class ScriptErrors
     public const string LimitQueue = "scr.limit.queue";
 
     /// <summary>The script raises too many alarms (args <c>max</c>, within a minute).</summary>
+    public const string LimitChain = "scr.limit.chain";
+    public const string EventStale = "scr.event.stale";
+    public const string NoHandler = "scr.script.no_handler";
     public const string LimitAlarms = "scr.limit.alarms";
 
     /// <summary>The script emits too many events (args <c>max</c>, within a minute).</summary>
