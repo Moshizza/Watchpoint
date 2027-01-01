@@ -77,7 +77,7 @@ folder; Windows: open in another program) is written in place: the room is taken
 is lost; only a power cut during that one write can leave a mixture. After any other failure, a full disk above all, the old
 file is unchanged (#927).
 
-**A node whose ids cannot be saved does not start** (#931): log 1105, exit 78, before anything else is made. With an id for this
+**A node whose ids cannot be saved does not start** (#931): log 1105, exit 78, before anything else is made but the lock of the data folder (below). With an id for this
 run only, the next start would be another node: a new `Site:Id` no longer fits the registry (REG R1), a new `Node:Id` not the
 secrets of the node. The log names the file, the reason and the missing settings with the values just made, also as environment
 variables. This holds only for an id that is missing: a node that has both starts with a file it can only read. A file with

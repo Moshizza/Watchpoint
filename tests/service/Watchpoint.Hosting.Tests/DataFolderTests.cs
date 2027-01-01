@@ -82,6 +82,9 @@ public sealed class DataFolderTests : IDisposable
         await nodes.Single(n => !n.Process.HasExited).RunsAsync(Ct);
 
         nodes.Where(n => n.Process.HasExited).ShouldAllBe(n => n.Process.ExitCode == Host.Program.ExitCodeTemporary);
+
+        // Not because of an address in use: nothing of them had started.
+        nodes.Where(n => n.Process.HasExited).ShouldAllBe(n => n.Text.Contains("One data folder belongs to one service") && !n.Text.Contains(WaitsForDatabase));
         var ids = JsonNode.Parse(File.ReadAllText(Config))!;
         Guid.Parse(ids["Site"]!["Id"]!.GetValue<string>()).ShouldNotBe(Guid.Empty);
     }
