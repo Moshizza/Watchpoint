@@ -33174,7 +33174,9 @@
           "clockAhead",
           "recordsLost",
           "licenceOutdated",
-          "stateUnknown"
+          "stateUnknown",
+          "countsDiffer",
+          "licenceCopied"
         ]
       },
       "LicenceModelKind": {

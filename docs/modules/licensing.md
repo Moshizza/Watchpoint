@@ -263,6 +263,8 @@ acknowledged and notified in all cases.
 | A backup is restored on a new server | Nothing is restricted at once: at least 14 days to put in order what the backup shows |
 | The database was put back to a day before the last licence | 14 days to import the last licence again, then restricted mode |
 | The licence cannot be evaluated (the database does not answer) | Nothing is refused for 14 days of running, with a warning after an hour; then restricted mode until the database answers |
+| The devices a server counts and those in the database do not agree for half an hour | 30-day grace with banner: restart the service, contact support if it stays; then restricted mode until they agree |
+| The licence is used by another machine or installation as well (the portal says so, or both use one database) | The people who manage the licence are told. Nothing is restricted because of it |
 | The clock of a server is changed or wrong | A health warning, an event and an audit entry say so. The licence goes by its own time, so a clock that is set back neither restricts the site nor gives a licence more time; one that is ahead counts after a day |
 
 ## 9. In the desktop client (configuration side)
