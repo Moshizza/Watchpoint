@@ -43,6 +43,12 @@ public sealed class LogAwayHostTests(PostgresContainerFixture postgres)
         away.Restart();
         await Eventually.UntilAsync(() => Alert(live) is null, TestTimeouts.Container, "the log takes records again", ct: Ct);
         TestContext.Current.TestOutputHelper!.WriteLine($"The line went after {away.Elapsed.TotalSeconds:F1} s");
+
+        // Gone instead of silent: every connection is refused.
+        away.Restart();
+        await node.LogGoneAsync();
+        await Eventually.UntilAsync(() => Alert(live) == "eventLogNotWriting", TimeSpan.FromSeconds(30), "every screen says it again", ct: Ct);
+        TestContext.Current.TestOutputHelper!.WriteLine($"Gone: the line came after {away.Elapsed.TotalSeconds:F1} s");
     }
 
     private static string? Alert(LiveClient live) =>
@@ -51,6 +57,8 @@ public sealed class LogAwayHostTests(PostgresContainerFixture postgres)
     /// <summary>The node of the API tests, with a relay in front of its NATS server.</summary>
     private sealed class LogAwayNodeFixture(PostgresContainerFixture postgres) : ApiNodeFixture(postgres), IAsyncDisposable
     {
+        private bool _gone;
+
         private readonly NatsContainerFixture _nats = NatsContainerFixture.WithOptions(new ContainerFixtureOptions());
 
         public StallingRelay Log { get; private set; } = null!;
@@ -76,9 +84,19 @@ public sealed class LogAwayHostTests(PostgresContainerFixture postgres)
             return HostProcess.Start("away", sections, null, data);
         }
 
+        public async Task LogGoneAsync()
+        {
+            _gone = true;
+            await Log.DisposeAsync();
+        }
+
         protected override async ValueTask DisposeExtrasAsync()
         {
-            await Log.DisposeAsync();
+            if (!_gone)
+            {
+                await Log.DisposeAsync();
+            }
+
             await _nats.DisposeAsync();
         }
     }
