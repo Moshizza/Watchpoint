@@ -17,15 +17,15 @@ public sealed class ReasonsTests
 
     public static TheoryData<LicenceIssueKind> Kinds => [.. Reason.All.Select(r => r.Kind)];
 
-    /// <summary>An older version does not find that the database holds another licence than the last one.</summary>
-    public static TheoryData<LicenceIssueKind> KindsOfOlderVersions => [.. Reason.All.Select(r => r.Kind).Where(k => k != LicenceOutdated)];
+    /// <summary>An older version neither counts twice nor finds that the database holds another licence than the last one.</summary>
+    public static TheoryData<LicenceIssueKind> KindsOfOlderVersions => [.. Reason.All.Select(r => r.Kind).Where(k => k is not (LicenceOutdated or CountsDiffer))];
 
     [Fact]
     public void LIC_U_062_Every_kind_with_a_time_of_grace_is_in_the_table_of_these_tests()
     {
         // The others have none: they restrict at once (Missing) or never. StateUnknown cannot be told by an evaluation: UnknownStateTests.
         Enum.GetValues<LicenceIssueKind>().Except(Reason.All.Select(r => r.Kind))
-            .ShouldBe([QuotaExceeded, SupportExpired, Missing, FeatureMissing, TrialEnding, ClockRollback, ClockAhead, StateUnknown], ignoreOrder: true);
+            .ShouldBe([QuotaExceeded, SupportExpired, Missing, FeatureMissing, TrialEnding, ClockRollback, ClockAhead, StateUnknown, LicenceCopied], ignoreOrder: true);
     }
 
     [Theory]

@@ -26,6 +26,10 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
     private static readonly TimeSpan _keepEvery = TimeSpan.FromDays(1);
 
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly Guid _run = Guid.NewGuid();
+    private DateTimeOffset? _otherFirst;
+    private DateTimeOffset? _otherLast;
+    private bool _wrote;
     private bool _started;
     private TimeSpan _off;
     private UnknownState? _unknown;
@@ -38,6 +42,15 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
 
     /// <summary>Gets the time of the licence.</summary>
     public LicenceClock Clock { get; } = new(time, machine ?? new MachineRun());
+
+    /// <summary>
+    /// Gets whether another machine writes as this node (spec LIC §7): it was seen at two moments apart. Once is no proof: a database that was put back
+    /// shows an earlier run of this node.
+    /// </summary>
+    public bool OtherMachine => _otherLast - _otherFirst >= OtherApart && time.GetUtcNow() - _otherLast < _keepEvery;
+
+    /// <summary>How far apart the two moments are at least.</summary>
+    public static readonly TimeSpan OtherApart = TimeSpan.FromMinutes(10);
 
     /// <summary>Called between the read and the write of the row, for tests of what another node does meanwhile.</summary>
     public Func<Task>? BeforeWrite { get; set; }
@@ -173,7 +186,8 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
         var (loaded, started) = await LoadAsync(db, row, ct).ConfigureAwait(false);
         var before = loaded.Resets;
         var record = change(loaded);
-        record = record with { Count = record.Count + 1 };
+        LookForOther(loaded);
+        record = record with { Count = record.Count + 1, Runs = new Dictionary<string, Guid>(record.Runs, StringComparer.Ordinal) { [options.NodeId] = _run } };
         var key = await keys.CurrentAsync(ct).ConfigureAwait(false);
         var text = JsonSerializer.Serialize(SignedText.Sign(key, SitePurpose, JsonSerializer.Serialize(record, LicensingJsonContext.Default.SiteRecord)),
             LicensingJsonContext.Default.SignedText);
@@ -192,6 +206,7 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
         }
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        _wrote = true;
         if (record.Resets > before)
         {
             Clock.Reset();
@@ -280,6 +295,28 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
         }
 
         return (record, started);
+    }
+
+    // Since this run wrote, only it writes as this node.
+    private void LookForOther(SiteRecord loaded)
+    {
+        if (!_wrote || !loaded.Runs.TryGetValue(options.NodeId, out var run) || run == _run)
+        {
+            return;
+        }
+
+        var now = time.GetUtcNow();
+        if (_otherLast is not { } last || now - last >= _keepEvery)
+        {
+            _otherFirst = now;
+        }
+
+        var before = OtherMachine;
+        _otherLast = now;
+        if (OtherMachine && !before)
+        {
+            LicensingLog.OtherMachine(logger, options.NodeId);
+        }
     }
 
     private SiteRecord? Own(params SiteRecord?[] copies)

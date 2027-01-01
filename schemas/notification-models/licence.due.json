@@ -20,6 +20,9 @@
         "restricted": {
           "type": "boolean"
         },
+        "copied": {
+          "type": "boolean"
+        },
         "until": {
           "type": "string",
           "format": "date-time"
@@ -55,6 +58,9 @@
               "type": "boolean"
             },
             "stateUnknown": {
+              "type": "boolean"
+            },
+            "countsDiffer": {
               "type": "boolean"
             },
             "clockRollback": {

@@ -4252,6 +4252,8 @@
         "recordsLost": "Les données enregistrées de la licence de ce site sont absentes : importez une licence nouvellement délivrée",
         "licenceOutdated": "La base de données contient une autre licence que la dernière de ce site : importez de nouveau la dernière",
         "stateUnknown": "La licence ne peut pas être évaluée : vérifiez la base de données",
+        "countsDiffer": "Deux décomptes des appareils sous licence ne concordent pas : redémarrez le service et contactez l’assistance si cela persiste",
+        "licenceCopied": "Cette licence est aussi utilisée par une autre machine ou installation",
         "clockRollback": "L’horloge de ce serveur est en retard",
         "clockAhead": "L’horloge de ce serveur a avancé",
         "featureMissing": "Une fonctionnalité utilisée n’est pas sous licence",

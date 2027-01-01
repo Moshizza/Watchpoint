@@ -20,6 +20,7 @@ internal static class Findings
         [LicenceIssueKind.RecordsLost] = TimeSpan.FromDays(14),
         [LicenceIssueKind.LicenceOutdated] = TimeSpan.FromDays(14),
         [LicenceIssueKind.StateUnknown] = TimeSpan.FromDays(14),
+        [LicenceIssueKind.CountsDiffer] = TimeSpan.FromDays(30),
     };
 
     /// <summary>A finding that comes back within this time goes on with the days it has left; those in between do not count.</summary>
@@ -74,5 +75,5 @@ internal static class Findings
     private static string Of(LicenceIssueKind kind, string node) => OfNode(kind) ? node : Site;
 
     private static bool OfNode(LicenceIssueKind kind) => kind is LicenceIssueKind.FootprintMismatch or LicenceIssueKind.ClockRollback or LicenceIssueKind.ClockAhead
-        or LicenceIssueKind.NodeNotLicensed;
+        or LicenceIssueKind.NodeNotLicensed or LicenceIssueKind.LicenceCopied;
 }

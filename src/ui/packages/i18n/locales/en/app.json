@@ -4252,6 +4252,8 @@
         "recordsLost": "The licence records of this site are missing: import a newly issued licence",
         "licenceOutdated": "The database holds another licence than the last one of this site: import the last one again",
         "stateUnknown": "The licence cannot be evaluated: check the database",
+        "countsDiffer": "Two counts of the licensed devices do not agree: restart the service, and contact support if it stays",
+        "licenceCopied": "This licence is used by another machine or installation as well",
         "clockRollback": "The clock of this server is behind",
         "clockAhead": "The clock of this server went forward",
         "featureMissing": "A feature in use is not licensed",

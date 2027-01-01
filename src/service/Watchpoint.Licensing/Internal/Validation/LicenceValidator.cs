@@ -54,6 +54,8 @@ internal sealed class LicenceValidator : IDisposable
     private readonly string _node;
     private readonly NodeFootprints? _footprints;
     private readonly IClusterMembership? _cluster;
+    private readonly SecondCount? _second;
+    private DateTimeOffset? _differ;
 
     /// <summary>Creates the validator.</summary>
     public LicenceValidator(
@@ -69,8 +71,10 @@ internal sealed class LicenceValidator : IDisposable
         bool trial = true,
         LicensingOptions? options = null,
         NodeFootprints? footprints = null,
-        IClusterMembership? cluster = null)
+        IClusterMembership? cluster = null,
+        SecondCount? second = null)
     {
+        _second = second;
         _footprints = footprints;
         _cluster = cluster;
         _dbFactory = dbFactory;
@@ -89,8 +93,7 @@ internal sealed class LicenceValidator : IDisposable
         {
             LastKnown = new LicenceStatus(stored.State, [.. stored.Issues.Select(i => new LicenceIssue(i.Kind, i.Since, i.GraceUntil, new Dictionary<string, object?>()) { Ended = i.Ended })],
                 stored.Licence, Usage.Empty(stored.EvaluatedAt), stored.EvaluatedAt);
-            CachedQuotas = stored.Quotas;
-            CachedFeatures = new HashSet<string>(stored.Features, StringComparer.Ordinal);
+            Limits = new LicenceLimits(stored.Quotas, new HashSet<string>(stored.Features, StringComparer.Ordinal));
         }
     }
 
@@ -111,6 +114,9 @@ internal sealed class LicenceValidator : IDisposable
 
     /// <summary>How long the licence cannot be evaluated before anybody is told: a database that restarts is no news.</summary>
     public static readonly TimeSpan UnknownNotice = TimeSpan.FromHours(1);
+
+    /// <summary>How long two counts may differ: a change is in the database before every node has it in memory.</summary>
+    public static readonly TimeSpan CountsSettle = TimeSpan.FromMinutes(30);
 
     /// <summary>Gets whether the last evaluation failed: what was known may no longer be so.</summary>
     public bool LastRunFailed { get; private set; }
@@ -172,10 +178,13 @@ internal sealed class LicenceValidator : IDisposable
     public event Action<LicenceStatus>? StatusChanged;
 
     /// <summary>Gets the active licence's resolved quotas (edition defaults overridden by the payload), or <see langword="null"/> when none.</summary>
-    public UsageQuotas? CachedQuotas { get; private set; }
+    public UsageQuotas? CachedQuotas => Limits.Quotas;
 
     /// <summary>Gets the active licence's resolved feature/option keys (edition defaults plus the payload's).</summary>
-    public IReadOnlySet<string> CachedFeatures { get; private set; } = new HashSet<string>(StringComparer.Ordinal);
+    public IReadOnlySet<string> CachedFeatures => Limits.Features;
+
+    /// <summary>Gets what the licence allows, with the signed licence it comes from.</summary>
+    public LicenceLimits Limits { get; private set; } = LicenceLimits.None;
 
     /// <summary>
     /// Runs every validation step and updates <see cref="Cached"/> (spec LIC §7). Serialized (<see cref="_runGate"/>):
@@ -255,6 +264,45 @@ internal sealed class LicenceValidator : IDisposable
         }
     }
 
+    /// <summary>The registry of this node and the database must come to the same use; for a moment they may not (spec LIC §6).</summary>
+    private async Task CountAgainAsync(decimal first, List<LicenceIssue> issues, Dictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now, CancellationToken ct)
+    {
+        if (_second is null)
+        {
+            return;
+        }
+
+        decimal second;
+        try
+        {
+            second = await _second.DeviceUnitsAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Nothing is known of it now: what was found stays.
+            LicensingLog.UsageRecomputeFailed(_logger, ex);
+            if (previous.ContainsKey(LicenceIssueKind.CountsDiffer))
+            {
+                Add(issues, previous, now, LicenceIssueKind.CountsDiffer);
+            }
+
+            return;
+        }
+
+        if (first == second)
+        {
+            _differ = null;
+            return;
+        }
+
+        _differ ??= now;
+        LicensingLog.CountsDiffer(_logger, first, second);
+        if (previous.ContainsKey(LicenceIssueKind.CountsDiffer) || now - _differ >= CountsSettle)
+        {
+            Add(issues, previous, now, LicenceIssueKind.CountsDiffer, ("first", first), ("second", second));
+        }
+    }
+
     private void AddClock(List<LicenceIssue> issues, Dictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now)
     {
         if (_records.Clock.Behind is not null)
@@ -331,14 +379,11 @@ internal sealed class LicenceValidator : IDisposable
                 await CheckOnlineAsync(db, document.Payload, record.Validated ?? now, issues, previous, now, ct).ConfigureAwait(false);
             }
 
-            var resolvedQuotas = Editions.ResolveQuotas(document.Payload.Edition, document.Payload.Quotas);
-            CachedQuotas = new UsageQuotas(resolvedQuotas.DeviceUnits, resolvedQuotas.DesktopSeats, resolvedQuotas.WebSeats, resolvedQuotas.MobileUsers, resolvedQuotas.Nodes, resolvedQuotas.RemoteHosts);
-            CachedFeatures = new HashSet<string>(Editions.ResolveFeatures(document.Payload.Edition, document.Payload.Features), StringComparer.Ordinal);
+            Limits = LicenceLimits.Of(document.Payload, licenceRow!.Document);
         }
         else if (licenceRow is null && !outdated)
         {
-            CachedQuotas = null;
-            CachedFeatures = new HashSet<string>(StringComparer.Ordinal);
+            Limits = LicenceLimits.None;
         }
         else
         {
@@ -364,8 +409,8 @@ internal sealed class LicenceValidator : IDisposable
             {
                 inTrial = true;
                 // The trial limits device units (and, at a new connection, integrations): no seat limit (spec LIC §9).
-                CachedQuotas = new UsageQuotas(TrialService.DeviceUnits, DesktopSeats: null, WebSeats: null, MobileUsers: null, Nodes: null, RemoteHosts: null);
-                CachedFeatures = new HashSet<string>(Editions.ResolveFeatures(TrialEdition, []), StringComparer.Ordinal);
+                Limits = new LicenceLimits(new UsageQuotas(TrialService.DeviceUnits, DesktopSeats: null, WebSeats: null, MobileUsers: null, Nodes: null, RemoteHosts: null),
+                    new HashSet<string>(Editions.ResolveFeatures(TrialEdition, []), StringComparer.Ordinal));
                 summary = new LicenceSummary("trial", 0, TrialEdition, LicenceModelKind.Trial, started + TrialService.Length, []);
                 if (started + TrialService.Length - now <= TrialService.EndingNotice)
                 {
@@ -382,6 +427,14 @@ internal sealed class LicenceValidator : IDisposable
         if (document is not null)
         {
             ValidateQuotas(document, usage, issues, previous, now);
+        }
+
+        await CountAgainAsync(usage.DeviceUnits, issues, previous, now, ct).ConfigureAwait(false);
+        var copied = _records.OtherMachine ? "node" : document?.Payload.Type == LicenceType.OnlineValidated && await db.CheckIns.AnyAsync(c => c.Flag == "duplicate", ct).ConfigureAwait(false) ? "portal" : null;
+        if (copied is not null)
+        {
+            // Told, and nothing more: nobody can say here which of the two is the right one.
+            Add(issues, previous, now, LicenceIssueKind.LicenceCopied, ("seenBy", copied));
         }
 
         AddClock(issues, previous, now);
