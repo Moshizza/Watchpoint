@@ -265,6 +265,8 @@ personal members and the references to a person (`holderRef`, `credentialRef`): 
 - **The limit**: the owner looks through a partition at its first tick, then every hour, and at once when the limit changed. What counts is the source time; of a
   value without one, the time of receipt. `upTo` is the time of the look minus the limit. Until this node has read the limit (`IPersonalDataLimit`, from
   HIS) nothing is cleared. So a name lives at most an hour longer than the limit.
+- **A type this node does not know** counts as in MOD §4.6: what nobody declares is cleared too. Once the type is known, the next report brings back what is
+  not personal.
 - **A device without source times**: its values keep the person until something of the property is cleared for the first time; after that they come in without
   it, because nobody can tell a repeated old report from a new one. The events of the device show the name to those with the right. No
   connector of ours sends such a property.
