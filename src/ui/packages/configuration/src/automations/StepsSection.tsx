@@ -1,5 +1,5 @@
 import { useT } from '@watchpoint/i18n';
-import { Button } from '@watchpoint/ui';
+import { Button, IconButton } from '@watchpoint/ui';
 import { Redo2, Undo2 } from 'lucide-react';
 import { lazy, Suspense, useState } from 'react';
 import { edgesOf } from './flow.ts';
@@ -27,7 +27,6 @@ export function StepsSection(props: FlowProps & { history: ReturnType<typeof use
               key={one}
               aria-pressed={shown === one}
               size="sm"
-              className="aria-pressed:bg-wp-accent aria-pressed:text-wp-accent-fg"
               disabled={one === 'drawing' && !canDraw}
               onClick={() => {
                 setView(one);
@@ -43,16 +42,15 @@ export function StepsSection(props: FlowProps & { history: ReturnType<typeof use
             ['redo', Redo2],
           ] as const
         ).map(([name, Icon]) => (
-          <Button
+          <IconButton
             key={name}
             size="sm"
-            title={t(`config.automations.drawing.${name}`)}
-            aria-label={t(`config.automations.drawing.${name}`)}
+            label={t(`config.automations.drawing.${name}`)}
             disabled={history[name] === undefined}
             onClick={() => history[name]?.()}
           >
-            <Icon aria-hidden="true" className="size-4 rtl:-scale-x-100" />
-          </Button>
+            <Icon aria-hidden="true" className="rtl:-scale-x-100" />
+          </IconButton>
         ))}
       </div>
       {shown === 'list' ? (
