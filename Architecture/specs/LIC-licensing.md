@@ -236,7 +236,7 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
   imported since; that highest version may be imported again. One row is current (unique index). Every node looks every 15 s
   whether the current row is the one it evaluated, and evaluates again when not.
 - A clock that was ahead for more than a day, so that it counted (§7), and was corrected: an imported licence issued after every one accepted so far, and
-  not after the server's time, starts the time of the licence again from now, and its term is held against that. The guard counts its resets, so the older records of the
+  not after the server's time, starts the time of the licence again from now, and its term is held against that; a time of grace that is open has as much left as before. The guard counts its resets, so the older records of the
   other nodes no longer count; the row is written only if its count is the one that was read.
 - Import (`POST /api/v1/licensing/licence` with `.wplic`, or automatic from the portal): validate
   (§7 steps 2–5 against the current node set) → on success store as current (previous kept in

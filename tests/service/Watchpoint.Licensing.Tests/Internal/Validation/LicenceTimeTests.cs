@@ -251,6 +251,26 @@ public sealed class LicenceTimeTests
         status.EvaluatedAt.ShouldBe(site.Time.GetUtcNow(), TimeSpan.FromMinutes(5));
     }
 
+    [Fact]
+    public async Task LIC_U_186_A_time_of_grace_has_as_many_days_left_when_the_time_starts_again_from_now()
+    {
+        var reason = Reason.Of(TemporaryOveruse);
+        var (site, node) = await LicensedSite.CreateAsync(reason);
+        using var _ = site;
+        await reason.BeginAsync(node);
+        await node.EvaluateAsync();
+        await RunAsync(site, node, 10 * _day);
+        await node.WrongClockAsync(400 * _day);
+        await node.EvaluateAsync();
+
+        await node.RenewAsync();
+
+        var status = await node.EvaluateAsync();
+        status.State.ShouldBe(LicenceState.Grace);
+        (status.Issues.ShouldHaveSingleItem().GraceUntil!.Value - site.Time.GetUtcNow()).ShouldBe(19 * _day, _hour);
+        (await RunAsync(site, node, 20 * _day)).State.ShouldBe(LicenceState.Restricted);
+    }
+
     private sealed class Events : ILicenceClockEvents
     {
         public bool Fail { get; set; }

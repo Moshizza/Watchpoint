@@ -153,7 +153,7 @@ internal sealed class ClockGuard(IDbContextFactory<LicensingDbContext> dbFactory
 
     /// <summary>
     /// Starts again from the current time (spec LIC §9): the clock was ahead and has been corrected. The count of resets
-    /// makes the older records of the other nodes worthless.
+    /// makes the older records of the other nodes worthless. A time of grace has as much left as before.
     /// </summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns><see langword="true"/> when a later time than now had been seen.</returns>
@@ -169,6 +169,12 @@ internal sealed class ClockGuard(IDbContextFactory<LicensingDbContext> dbFactory
 
             await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
             var row = await db.ClockGuard.AsTracking().FirstAsync(r => r.Id == RowId, ct).ConfigureAwait(false);
+            foreach (var finding in await db.Findings.AsTracking().Where(f => f.ClearedAt == null && f.EndedAt == null && f.GraceUntil != null).ToListAsync(ct).ConfigureAwait(false))
+            {
+                // One that is over by now, and was not looked at since, is left to the next evaluation.
+                finding.GraceUntil -= finding.GraceUntil > current.MaxSeenUtc ? current.MaxSeenUtc - now : TimeSpan.Zero;
+            }
+
             Clock.Reset();
             await PersistAsync(db, row, Convert.FromBase64String(row.SigningKey), now, row.Resets + 1, ct).ConfigureAwait(false);
             _resets = row.Resets;

@@ -173,7 +173,7 @@ internal sealed class LicenceClock(TimeProvider time, IMachineRun machine)
             _steps.Clear();
             if (_wall - _licence > Usual)
             {
-                _steps.Add(new ForwardStep(_wall - _licence, TimeSpan.Zero, Shown: true));
+                _steps.Add(new ForwardStep(_wall - _licence, TimeSpan.Zero, _wall - _licence > _pause));
             }
         }
     }
