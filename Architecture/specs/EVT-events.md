@@ -91,6 +91,11 @@ Transitions caused by `ServerUnavailable` (server offline) are **not** duplicate
 `health.wentOffline` for the server only (devices get no event — avoids floods of thousands of
 events when a server drops).
 
+What was before is remembered per partition (PIP §7.3) and taken from the state (`IPartitionStates`, STA §5) when a partition is
+recovered: at a start, and when a node gains it. So a restart or a change of the node is no transition of its own: nothing goes
+offline a second time, and what comes online afterwards says since when it was offline. Not repeated: an event whose node stopped
+between the `health` record and the event; the state is right, the journal lacks the event.
+
 ## 6. System events
 
 ```csharp
