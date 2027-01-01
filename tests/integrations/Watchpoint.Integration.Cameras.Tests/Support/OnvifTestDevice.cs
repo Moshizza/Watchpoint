@@ -43,7 +43,7 @@ internal sealed partial class OnvifTestDevice : IAsyncDisposable
     private readonly TimeProvider _time;
     private readonly ConcurrentQueue<DeviceRequest> _requests = new();
 
-    private OnvifTestDevice(WebApplication app, TimeProvider time) => (_app, _time) = (app, time);
+    private OnvifTestDevice(WebApplication app, TimeProvider time) => (_app, _time, Ptz) = (app, time, new PtzTestNode(time));
 
     public Uri Address => new(_app.Urls.Single() + "/onvif/device_service");
 
@@ -59,6 +59,9 @@ internal sealed partial class OnvifTestDevice : IAsyncDisposable
     public bool KnowsMedia2 { get; set; } = true;
 
     public bool KnowsPtz { get; set; } = true;
+
+    /// <summary>Gets what turns the camera.</summary>
+    public PtzTestNode Ptz { get; }
 
     public string ReportedHost { get; set; } = "http://192.168.77.10";
 
@@ -201,12 +204,14 @@ internal sealed partial class OnvifTestDevice : IAsyncDisposable
             case "GetSnapshotUri":
                 return WriteAsync(context, $"<m:GetSnapshotUriResponse xmlns:m=\"{ns}\"><m:Uri>{ReportedHost}/snap/{profile}.jpg?x=1</m:Uri></m:GetSnapshotUriResponse>");
             default:
-                return FaultAsync(context, "ActionNotSupported");
+                return ns == Tptz && Ptz.Answer(body!) is { } answer
+                    ? answer.Fault ? FaultAsync(context, answer.Text) : WriteAsync(context, $"<z:{action}Response xmlns:z=\"{Tptz}\">{answer.Text}</z:{action}Response>")
+                    : FaultAsync(context, "ActionNotSupported");
         }
     }
 
     private static string Profile2(string token, string encoding, int width, int height) =>
-        $"<m:Profiles token=\"{token}\" fixed=\"true\"><m:Name>{token}</m:Name><m:Configurations><m:VideoEncoder token=\"v\"><tt:Encoding>{encoding}</tt:Encoding>{Size(width, height)}</m:VideoEncoder><m:AudioEncoder token=\"a\"/><m:PTZ token=\"ptz1\"/></m:Configurations></m:Profiles>";
+        $"<m:Profiles token=\"{token}\" fixed=\"true\"><m:Name>{token}</m:Name><m:Configurations><m:VideoEncoder token=\"v\"><tt:Encoding>{encoding}</tt:Encoding>{Size(width, height)}</m:VideoEncoder><m:AudioEncoder token=\"a\"/><m:PTZ token=\"ptz1\"><tt:NodeToken>node2</tt:NodeToken></m:PTZ></m:Configurations></m:Profiles>";
 
     private static string Profile1(string token, string encoding, int width, int height) =>
         $"<m:Profiles token=\"{token}\"><tt:Name>{token}</tt:Name><tt:VideoEncoderConfiguration token=\"v\"><tt:Encoding>{encoding}</tt:Encoding>{Size(width, height)}</tt:VideoEncoderConfiguration></m:Profiles>";

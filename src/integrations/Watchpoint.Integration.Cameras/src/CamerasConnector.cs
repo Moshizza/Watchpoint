@@ -16,7 +16,7 @@ namespace Watchpoint.Integration.Cameras;
 /// device with a supervision of its own.
 /// </summary>
 [Connector("cameras.server")]
-public sealed class CamerasConnector : ConnectorBase, IStateRefresh
+public sealed partial class CamerasConnector : ConnectorBase, IStateRefresh
 {
     /// <summary>The native id of the only server of a connection.</summary>
     public const string ServerNativeId = "cameras";
@@ -43,6 +43,8 @@ public sealed class CamerasConnector : ConnectorBase, IStateRefresh
     protected override string RootServerNativeId => ServerNativeId;
 
     internal IReadOnlyDictionary<string, CameraSession> Cameras => _cameras;
+
+    internal TimeProvider Time => Context.Time;
 
     /// <inheritdoc />
     public override async ValueTask<Result> InitializeAsync(IConnectorContext context, CancellationToken ct)
@@ -227,7 +229,7 @@ public sealed class CamerasConnector : ConnectorBase, IStateRefresh
         await _stop.CancelAsync().ConfigureAwait(false);
         try
         {
-            await Task.WhenAll(_running).WaitAsync(ct).ConfigureAwait(false);
+            await Task.WhenAll([.. _running, .. _cameras.Values.Select(c => c.Video.EndAsync(ct))]).WaitAsync(ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

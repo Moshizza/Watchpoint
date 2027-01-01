@@ -115,6 +115,12 @@
               "noStream": "La caméra {camera} ne propose aucun flux vidéo. Créez un profil vidéo dans la caméra, ou saisissez ici l'adresse du flux.",
               "profileMissing": "La caméra {camera} n'a pas un profil indiqué dans les paramètres. Corrigez le profil, ou laissez-le vide.",
               "streamFailed": "La caméra {camera} répond, mais pas son flux vidéo. Vérifiez que RTSP est activé, que son port est ouvert dans le réseau et que l'adresse du flux est correcte."
+            },
+            "command": {
+              "offline": "La caméra ne répond pas.",
+              "presetNotFound": "La caméra n'a pas cette position préréglée.",
+              "refused": "La caméra n'a pas accepté le mouvement. Vérifiez que l'utilisateur de la caméra a le droit de la déplacer (rôle ONVIF operator).",
+              "cameraUnknown": "La connexion n'a plus cette caméra."
             }
           },
           "errors": {

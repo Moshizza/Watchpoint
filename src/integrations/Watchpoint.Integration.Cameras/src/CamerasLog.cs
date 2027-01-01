@@ -40,5 +40,17 @@ internal static class CamerasMessages
     public static string Problem(string problem) => "messages.problem." + problem;
 
     /// <summary>Every key, for the test of the translations.</summary>
-    public static IReadOnlyList<string> All { get; } = [TestSummary, TestEmpty, .. CameraProblems.All.Select(Problem)];
+    /// <summary>The camera does not answer a command.</summary>
+    public const string CameraOffline = "messages.command.offline";
+
+    /// <summary>The preset of a command does not exist.</summary>
+    public const string PresetNotFound = "messages.command.presetNotFound";
+
+    /// <summary>The camera did not do what a command says.</summary>
+    public const string MoveRefused = "messages.command.refused";
+
+    /// <summary>The connection does not have the camera.</summary>
+    public const string CameraUnknown = "messages.command.cameraUnknown";
+
+    public static IReadOnlyList<string> All { get; } = [TestSummary, TestEmpty, CameraOffline, PresetNotFound, MoveRefused, CameraUnknown, .. CameraProblems.All.Select(Problem)];
 }

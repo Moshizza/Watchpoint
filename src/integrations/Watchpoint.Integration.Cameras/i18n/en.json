@@ -115,6 +115,12 @@
               "noStream": "Camera {camera} offers no video stream. Create a video profile in the camera, or enter the address of the stream here.",
               "profileMissing": "Camera {camera} does not have a profile that is entered in the settings. Correct the profile, or leave it empty.",
               "streamFailed": "Camera {camera} answers, but its video stream does not. Check that RTSP is switched on, its port is open in the network, and the address of the stream is right."
+            },
+            "command": {
+              "offline": "The camera does not answer.",
+              "presetNotFound": "The camera does not have this preset position.",
+              "refused": "The camera did not accept the movement. Check whether the camera user may move the camera (ONVIF role operator).",
+              "cameraUnknown": "The connection does not have this camera any more."
             }
           },
           "errors": {

@@ -12,7 +12,7 @@ namespace Watchpoint.Integration.Cameras;
 internal sealed record CameraFacts(string? Manufacturer = null, string? Model = null, string? Firmware = null, string? Serial = null, string? Codec = null, bool Ptz = false);
 
 /// <summary>The streams and the services of a camera, as long as its session is good.</summary>
-internal sealed record CameraStreams(CameraServices? Services, MediaProfile? MainProfile, MediaProfile? SubProfile, Uri? Main, Uri? Sub, Uri? Snapshot, string? PtzProfile);
+internal sealed record CameraStreams(CameraServices? Services, MediaProfile? MainProfile, MediaProfile? SubProfile, Uri? Main, Uri? Sub, Uri? Snapshot, PtzService? Ptz);
 
 /// <summary>What is reported of a camera.</summary>
 internal sealed record CameraState(Connectivity Connectivity, string? Fault, bool ClockDrift, string? Reason, string Streaming);
@@ -141,9 +141,35 @@ internal sealed class CameraSession : IDisposable
             _client = new OnvifClient(http!, credentials, new Authenticator(credentials, camera.AllowBasic), _soapGuard, timeout, time);
             _device = new DeviceService(_client, _address);
         }
+
+        Video = new CameraVideo(this, time);
     }
 
     public CameraDefinition Camera { get; }
+
+    /// <summary>Gets what a person can ask of the camera.</summary>
+    public CameraVideo Video { get; }
+
+    /// <summary>Gets the client of its services; <see langword="null"/> for a camera that has RTSP only.</summary>
+    public OnvifClient? Client => _client;
+
+    /// <summary>Gets a value indicating whether the main stream had sound when it was last looked at.</summary>
+    public bool HasAudio { get; private set; }
+
+    /// <summary>Gets a value indicating whether the password may be sent to the ONVIF services now (spec C-RTSP §5.6).</summary>
+    public bool MaySignIn => _soapGuard.MayTry();
+
+    /// <summary>Gets a value indicating whether the streams refuse the password, or want it in clear.</summary>
+    public bool StreamRefused
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _streamProblem is CameraProblems.PasswordRefused or CameraProblems.PasswordInClear;
+            }
+        }
+    }
 
     public CameraCredentials? Credentials { get; }
 
@@ -302,6 +328,32 @@ internal sealed class CameraSession : IDisposable
         }
     }
 
+    private bool InDoubt
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _state is null || _missed > 0;
+            }
+        }
+    }
+
+    /// <summary>Looks at the camera now when it is not known or did not answer last time, since somebody waits for it.</summary>
+    /// <returns>Whether it answers.</returns>
+    public async ValueTask<bool> LookAsync(CancellationToken ct)
+    {
+        if (InDoubt)
+        {
+            await RoundAsync(CommandPriority.Normal, lookAtStream: false, report: true, ct).ConfigureAwait(false);
+        }
+
+        lock (_lock)
+        {
+            return _missed == 0;
+        }
+    }
+
     /// <summary>Whether the camera answers at all. That needs no user, so a refused password does not stand in its way.</summary>
     private async ValueTask<bool> ReachAsync(CommandPriority priority, CancellationToken ct)
     {
@@ -417,10 +469,16 @@ internal sealed class CameraSession : IDisposable
             var mainUrl = await StreamAsync(Camera.MainUrl, main).ConfigureAwait(false);
             var subUrl = await StreamAsync(Camera.SubUrl, sub).ConfigureAwait(false);
             var snapshot = main is null ? null : await AskAsync("onvif.snapshot", priority, token => media.GetSnapshotAsync(main.Token, token), ct).ConfigureAwait(false);
-            var ptz = Camera.Ptz && services.Ptz is not null ? (main?.PtzConfiguration is not null ? main : profiles.FirstOrDefault(p => p.PtzConfiguration is not null)) : null;
+            var moving = !Camera.Ptz ? null : main?.PtzConfiguration is not null ? main : profiles.FirstOrDefault(p => p.PtzConfiguration is not null);
+            var ptz = services.Ptz is { } service && moving is not null ? new PtzService(_client!, service, moving.Token) : null;
+            if (ptz is not null && (await AskAsync("onvif.ptzNodes", priority, token => ptz.LearnAsync(moving!.PtzNode, token), ct).ConfigureAwait(false)).Features == 0)
+            {
+                ptz = null;
+            }
+
             lock (_lock)
             {
-                _streams = new CameraStreams(services, main, sub, mainUrl, subUrl, snapshot, ptz?.Token);
+                _streams = new CameraStreams(services, main, sub, mainUrl, subUrl, snapshot, ptz);
                 _learnProblem = mainUrl is null ? CameraProblems.NoStream : missing ? CameraProblems.ProfileMissing : null;
                 (_learntAt, _learnAgain) = (Now, Now + (_learnProblem is null ? StreamsValid : StreamInterval));
             }
@@ -483,6 +541,7 @@ internal sealed class CameraSession : IDisposable
         try
         {
             var stream = await AskAsync("rtsp.describe", priority, token => _rtsp.DescribeAsync(main, token), ct).ConfigureAwait(false);
+            HasAudio = stream.Audio;
             if (stream.Codec is { } codec)
             {
                 Know(f => f with { Codec = codec });
@@ -572,7 +631,7 @@ internal sealed class CameraSession : IDisposable
         _ => other,
     };
 
-    private ValueTask<T> AskAsync<T>(string operation, CommandPriority priority, Func<CancellationToken, ValueTask<T>> request, CancellationToken ct)
+    internal ValueTask<T> AskAsync<T>(string operation, CommandPriority priority, Func<CancellationToken, ValueTask<T>> request, CancellationToken ct)
     {
         bool doubtful;
         lock (_lock)
@@ -584,7 +643,11 @@ internal sealed class CameraSession : IDisposable
         return _shared.AskAsync(operation, doubtful, priority, request, ct);
     }
 
-    public void Dispose() => _round.Dispose();
+    public void Dispose()
+    {
+        Video.Dispose();
+        _round.Dispose();
+    }
 }
 
 /// <summary>Why a camera does not work as it should. Each has a text that says what to do (<see cref="CamerasMessages"/>).</summary>

@@ -12,7 +12,9 @@ namespace Watchpoint.Integration.Cameras.Onvif;
 /// <param name="Bitrate">The limit in kbit/s.</param>
 /// <param name="Audio">Whether it has sound.</param>
 /// <param name="PtzConfiguration">The token of its PTZ configuration, if the camera can move with it.</param>
-internal sealed record MediaProfile(string Token, string? Name, string? Codec, int Width, int Height, double? FrameRate, double? Bitrate, bool Audio, string? PtzConfiguration)
+/// <param name="PtzNode">The token of the PTZ node of that configuration.</param>
+internal sealed record MediaProfile(string Token, string? Name, string? Codec, int Width, int Height, double? FrameRate, double? Bitrate, bool Audio, string? PtzConfiguration,
+    string? PtzNode = null)
 {
     /// <summary>Gets the size of the picture.</summary>
     public long Pixels => (long)Width * Height;
@@ -100,7 +102,7 @@ internal sealed class MediaService(OnvifClient client, CameraAddress address, Ca
             var (size, rate) = (video.Child("Resolution"), video.Child("RateControl"));
             profiles.Add(new MediaProfile(token, profile.Child("Name").Text(), Codec(video.Child("Encoding").Text()), Size(size.Child("Width")), Size(size.Child("Height")),
                 rate.Child("FrameRateLimit").Number(), rate.Child("BitrateLimit").Number(),
-                (configurations.Child("AudioEncoder") ?? profile.Child("AudioEncoderConfiguration")) is not null, ptz?.Token()));
+                (configurations.Child("AudioEncoder") ?? profile.Child("AudioEncoderConfiguration")) is not null, ptz?.Token(), ptz.Child("NodeToken").Text(256)));
         }
 
         return profiles;

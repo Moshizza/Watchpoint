@@ -92,6 +92,15 @@ public sealed class CamerasConformanceTests : ConnectorConformanceTests<CamerasC
 {
     protected override (string Device, string Property, object NewValue)? RefreshedChange => ("gate", "video.streaming", "failed");
 
+    /// <summary>The first round has asked what the camera can do before the suite wants to know it.</summary>
+    protected override (DeviceHandle Camera, Func<object> Look)? MovingCamera(CamerasConnector connector, IVendorSimulator sim)
+    {
+        var (gate, ptz) = (connector.Cameras["gate"], ((CameraSimulator)sim).Gate.Ptz);
+        SpinWait.SpinUntil(() => gate.State is not null, TimeSpan.FromSeconds(5)).ShouldBeTrue();
+        ptz.Clock = connector.Time;
+        return (new DeviceHandle(gate.Key, "video.camera", "1.0.0", new Dictionary<string, WpValue>(), []), () => ptz.Pan);
+    }
+
     protected override IVendorSimulator CreateSimulator() => new CameraSimulator();
 
     protected override JsonElement CreateSettings(IVendorSimulator sim) => Settings(("gate", ((CameraSimulator)sim).Gate));

@@ -259,7 +259,7 @@ public sealed class OnvifClientTests : IAsyncLifetime
         var picture = await media.GetSnapshotAsync(profiles[0].Token, Ct);
 
         profiles[0].ShouldBe(knowsMedia2
-            ? new MediaProfile("p-main", "p-main", "h265", 3840, 2160, 25, 4096, true, "ptz1")
+            ? new MediaProfile("p-main", "p-main", "h265", 3840, 2160, 25, 4096, true, "ptz1", "node2")
             : new MediaProfile("old-main", "old-main", "h264", 1920, 1080, 25, 4096, false, null));
         stream.ShouldBe(new Uri($"rtsp://127.0.0.1:8554/{profiles[0].Token}?a=1"));
         picture.ShouldBe(new Uri(_device.Address, $"/snap/{profiles[0].Token}.jpg?x=1"));

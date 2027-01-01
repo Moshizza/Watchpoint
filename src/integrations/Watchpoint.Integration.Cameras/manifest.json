@@ -21,7 +21,9 @@
       "serverType": "cameras.server",
       "supportedVendorVersions": "*",
       "features": [
-        "stateRefresh"
+        "stateRefresh",
+        "commandExecution",
+        "videoProvider"
       ],
       "settingsSchema": "settings/cameras.settings.json",
       "secretsSchema": {
