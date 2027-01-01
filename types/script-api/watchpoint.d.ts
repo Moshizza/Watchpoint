@@ -574,7 +574,7 @@ declare module "watchpoint" {
   export interface Events {
     /**
      * Emits an event. It appears as `script.<key of the script>.<name>` and can start alarm rules, automations and other scripts.
-     * It is done once the event is in the log. At most 60 in a minute, otherwise `scr.limit.events`. A field that holds data about a person is declared as such.
+     * It is done once the event is in the log. 60 a minute, at most 60 at once after a quiet time, otherwise `scr.limit.events`. A field that holds data about a person is declared as such.
      * @param name The name it is declared with. @pattern ^[a-z][a-zA-Z0-9]{0,62}$
      * @param payload The fields it is declared with. At most 16 KB as JSON.
      * @i18n fr Émet un événement, qui peut lancer des règles d'alarme, des automatisations et d'autres scripts.

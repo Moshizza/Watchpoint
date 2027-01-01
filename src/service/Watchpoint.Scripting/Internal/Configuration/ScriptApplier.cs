@@ -44,9 +44,11 @@ internal sealed class ScriptApplier(IScriptStore store, ScriptRunner runner, End
     {
         ArgumentNullException.ThrowIfNull(applied);
         ArgumentNullException.ThrowIfNull(context);
-        await events.ApplyAsync(applied).ConfigureAwait(false);
         runner.Changed();
+
+        // First: nothing makes up for the secrets later. The events are read again by the reload that follows a failure.
         await secrets.CompleteAsync(context.ChangeSet, applied, ct).ConfigureAwait(false);
+        await events.ApplyAsync(applied).ConfigureAwait(false);
     }
 
     /// <inheritdoc />

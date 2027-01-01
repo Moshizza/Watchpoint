@@ -100,7 +100,7 @@ Watchpoint.Integration.Virtual/              (package watchpoint.integration.vir
 | Pending API calls | 50 | `scr.limit.pending` (script host, and again in the gateway) |
 | API calls | 200 per second, 1,000 at once after a quiet time; `devices.find`, `device.history` and `alarms.query` count as 20, `storage.set`, `storage.delete`, `events.emit` and a change of an alarm as 5 | `scr.limit.calls`, before anything of the call is read (gateway) |
 | Alarms | 20 raised a minute each on its own, 40 at most | Counted in an open one, then `scr.limit.alarms` (§7 *Alarms*) |
-| Events | 60 a minute, 16 KB each | `scr.limit.events`, `scr.limit.event_size` (§7 *Events*) |
+| Events | 60 a minute, at most 60 at once after a quiet time, 16 KB each | `scr.limit.events`, `scr.limit.event_size` (§7 *Events*) |
 | Outbound HTTP | 60 requests per minute, 10 at once, 1 MB each way (§9) | `scr.limit.http` (gateway) |
 | Storage | 10 MB per script, values ≤ 256 KB | gateway |
 
@@ -237,7 +237,7 @@ right, schedule, reason and arguments for the device (CMD §5), and the audit ha
 - The **title and the comments** come from the author of the script and are kept with the alarm: no names of persons in them.
 
 **Events** are system events (EVT §6) with the kind `script.<key of the script>.<name>`. The document declares them, at most 50 with at most 30 fields each; names of events and fields are
-letters and digits and begin with a small letter:
+letters and digits, begin with a small letter and stand there once:
 
 ```json
 "eventTypes": { "roomFull": { "title": { "default": "Room is full" }, "severity": "warning",
@@ -246,7 +246,7 @@ letters and digits and begin with a small letter:
 
 - A field is a `string`, `integer`, `number` or `boolean`. What does not fit the declaration of the version that calls is refused (`scr.api.invalid_arguments`), also a name it does not declare.
 - `emit` needs `events.emit.script` of the identity. It ends when the event is in the log. **The log does not answer**: as for commands, with the one id of the event.
-- **Too many**: 60 in a minute, then `scr.limit.events` (arg `max`); the log says it once a minute (3021). More than 16 KB: `scr.limit.event_size` (arg `kilobytes`). What was refused does not count.
+- **Too many**: 60 a minute, and at most 60 at once after a quiet time, then `scr.limit.events` (arg `max`); the log says it once a minute (3021). More than 16 KB: `scr.limit.event_size` (arg `kilobytes`). What was refused does not count.
 - **Known on every node**: a node reads the declarations of all published scripts when it starts, before the alarm rules, and after each publish; also those of a script that is switched off. The
   prefix `script.` belongs to scripts alone, so an event never takes the name of one of the product. The record keeps the **id of the script** (`origin`, `corr.script`): the key can change.
 - **In use**: a publish after which the script would no longer declare an event that an alarm rule names is refused (`scr.event.in_use`, args `events`, `count`, `references`), unless the rule is

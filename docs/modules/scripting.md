@@ -82,7 +82,7 @@ identity may not see looks to the script as if it did not exist.
 - They stand in the journal among the system events, and an [alarm rule](events-and-alarms.md) can react to them: its event is `script.`, the key of the script and the name of the event.
   Script and rule can be published together.
 - An event that an alarm rule uses cannot be taken away, and its script neither be deleted nor get another key, until the rule is changed. Both can be done in one publish.
-- At most 60 events in a minute, each with at most 16 KB. More are refused.
+- 60 events a minute, and at most 60 at once after a quiet time, each with at most 16 KB. More are refused.
 - **Write no names of persons into titles.** A field that holds data about a person is declared as personal: only who may see personal data sees it.
 
 **Requests to other systems** go only to the *HTTP entries* of the site that the script names. An entry has an https address, the methods

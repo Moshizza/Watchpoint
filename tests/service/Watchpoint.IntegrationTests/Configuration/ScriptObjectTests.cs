@@ -283,7 +283,7 @@ public sealed class ScriptObjectTests(PostgresContainerFixture postgres) : Modul
         var robot = Guid.CreateVersion7();
         var script = Guid.CreateVersion7();
         string Script(string events) => $$$"""
-            {"key":"rooms","name":{"default":"Rooms"},"identity":"{{{robot:D}}}","entry":"main.js","eventTypes":{{{events}}},
+            {"key":"meeting-rooms","name":{"default":"Rooms"},"identity":"{{{robot:D}}}","entry":"main.js","eventTypes":{{{events}}},
              "files":{"main.js":"import { events } from 'watchpoint'; export async function full(count) { try { await events.emit('roomFull', { count, guest: 'Ana' }); return 'ok'; } catch (e) { return e.code; } }"}}
             """;
         const string Events = """{"roomFull":{"title":{"default":"Room is full"},"severity":"warning","fields":{"count":{"type":"integer","required":true},"guest":{"type":"string","personal":true}}}}""";
@@ -292,7 +292,7 @@ public sealed class ScriptObjectTests(PostgresContainerFixture postgres) : Modul
             Id = AlarmRuleId.New(),
             Key = "site.roomFull",
             Name = LocalizedName.Of("Room is full"),
-            Trigger = new RuleTrigger.OnEvent(["sysevent:script.rooms.roomFull"], null, new EndMode.Immediate()),
+            Trigger = new RuleTrigger.OnEvent(["sysevent:script.meeting-rooms.roomFull"], null, new EndMode.Immediate()),
             Scope = new RuleScope { System = true },
             Lifecycle = new LifecyclePolicy(),
             Priority = 300,
@@ -326,9 +326,12 @@ public sealed class ScriptObjectTests(PostgresContainerFixture postgres) : Modul
             journal = (await node.Services.GetRequiredService<IHistoryQueries>().QueryEventsAsync(new EventQuery(now.AddHours(-1), now.AddHours(1), Kinds: ["script.*"]), new PageRequest(10), Ct)).Value.Items;
             return journal.Count > 0;
         }, TimeSpan.FromSeconds(60), "the journal has the event", ct: Ct);
+        var until = DateTimeOffset.UtcNow.AddHours(1);
+        (await node.Services.GetRequiredService<IHistoryQueries>().QueryEventsAsync(new EventQuery(until.AddHours(-2), until, Kinds: ["script.meeting-rooms.roomFull"]), new PageRequest(10), Ct))
+            .Value.Items.ShouldHaveSingleItem().Id.ShouldBe(journal[0].Id);
         var shown = journal.ShouldHaveSingleItem();
         (shown.Kind, shown.Severity, shown.TitleKey, shown.Origin).ShouldBe(
-            ("script.rooms.roomFull", Watchpoint.Model.Contracts.Severity.Warning, "events.script.title", new RecordOrigin(RecordOriginType.Script, script)));
+            ("script.meeting-rooms.roomFull", Watchpoint.Model.Contracts.Severity.Warning, "events.script.title", new RecordOrigin(RecordOriginType.Script, script)));
         shown.TitleArgs.GetRawText().ShouldContain("Room is full");
         shown.Payload.GetRawText().ShouldContain("12");
         shown.Payload.GetRawText().ShouldNotContain("Ana");
@@ -344,7 +347,7 @@ public sealed class ScriptObjectTests(PostgresContainerFixture postgres) : Modul
         node.Services.GetRequiredService<Watchpoint.Alarms.RuleSet>().Index.Rules.ShouldContain(r => r.Rule.Id == rule.Id, node.Problems());
         (await EmitAsync(13)).ShouldBe("\"ok\"", node.Problems());
         await PublishAsync(node, admin, ("scripts.script", script, EntryOperation.Delete, null), (AlarmDocuments.RuleType, rule.Id.Value, EntryOperation.Delete, null));
-        node.Services.GetRequiredService<Watchpoint.Events.Contracts.ISystemEventCatalogue>().Find("script.rooms.roomFull").ShouldBeNull();
+        node.Services.GetRequiredService<Watchpoint.Events.Contracts.ISystemEventCatalogue>().Find("script.meeting-rooms.roomFull").ShouldBeNull();
     }
 
     private static async Task PublishWithProofAsync(ConnectionNode node, UserId owner, params (string Type, Guid Id, EntryOperation Operation, string? Json)[] entries) =>

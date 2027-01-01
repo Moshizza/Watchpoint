@@ -107,7 +107,9 @@ public sealed class HealthDerivationTests
         catalogue.All.Select(d => d.Kind).ShouldBe(["health.degraded", "script.doors.empty", "script.doors.full"]);
         new EventTypeLister(new FakeCatalog(), catalogue).List().Select(e => (e.Kind, e.Title)).ShouldContain(("script.doors.full", "Full"));
 
-        catalogue.Replace([Event("script.doors.empty"), Event("script.gates.full")]);
+        // The list of a node that is behind for a moment: two scripts that have the same key.
+        catalogue.Replace([Event("script.doors.empty", "Old"), Event("script.gates.full"), Event("script.doors.empty", "New")]);
+        catalogue.Find("script.doors.empty")!.Title.ShouldBe("New");
         changes.ShouldBe(2);
         catalogue.Find("script.doors.full").ShouldBeNull();
     }

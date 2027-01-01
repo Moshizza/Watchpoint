@@ -100,6 +100,11 @@ internal sealed partial class ScriptEventTypes(IScriptStore store, IScriptEventC
             yield return ScriptReader.Error(CommonErrorCodes.ValueOutOfRange.Value, "/" + Member, ("min", 0), ("max", MaxTypes));
         }
 
+        foreach (var twice in Twice(types, "/" + Member))
+        {
+            yield return twice;
+        }
+
         foreach (var type in types)
         {
             var path = JsonPointer.Append("/" + Member, type.Name);
@@ -112,6 +117,11 @@ internal sealed partial class ScriptEventTypes(IScriptStore store, IScriptEventC
             if (fields.Count > MaxFields)
             {
                 yield return ScriptReader.Error(CommonErrorCodes.ValueOutOfRange.Value, path + "/fields", ("min", 0), ("max", MaxFields));
+            }
+
+            foreach (var twice in Twice(fields, path + "/fields"))
+            {
+                yield return twice;
             }
 
             foreach (var field in fields.Where(f => !Name().IsMatch(f.Name)))
@@ -171,6 +181,10 @@ internal sealed partial class ScriptEventTypes(IScriptStore store, IScriptEventC
             Title = ScriptReader.Text(type.GetProperty("title"), "default"),
         };
     }
+
+    /// <summary>JSON allows a name twice; only one of the two would be known.</summary>
+    private static IEnumerable<Problem> Twice(IEnumerable<JsonProperty> members, string path) =>
+        members.GroupBy(m => m.Name, StringComparer.Ordinal).Where(g => g.Count() > 1).Select(g => ScriptReader.Error(CommonErrorCodes.ValueDuplicate.Value, JsonPointer.Append(path, g.Key), ("value", g.Key)));
 
     private static bool Is(JsonElement value, string name) => value.TryGetProperty(name, out var flag) && flag.ValueKind == JsonValueKind.True;
 

@@ -35,7 +35,9 @@ internal sealed class SystemEventCatalogue : ISystemEventCatalogue, IScriptEvent
         }
 
         var before = _scripts;
-        var after = definitions.ToFrozenDictionary(d => d.Kind, StringComparer.Ordinal);
+
+        // The last one counts: the list of a node that is behind for a moment can have a key twice.
+        var after = definitions.Select(d => KeyValuePair.Create(d.Kind, d)).ToFrozenDictionary(StringComparer.Ordinal);
         _scripts = after;
         if (before.Count != after.Count || before.Keys.Any(k => !after.ContainsKey(k)))
         {

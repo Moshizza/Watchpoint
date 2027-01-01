@@ -45,6 +45,11 @@ public sealed class ScriptEventTypesTests : IDisposable
         (await ProblemsAsync(new() { ["Room"] = Type(), ["a.b"] = Type(), ["a/b"] = Type(), ["ok"] = Type("x-y"), [new string('a', 64)] = Type() })).ShouldBe(
             ["common.value.invalid_format /eventTypes/Room", "common.value.invalid_format /eventTypes/a.b", "common.value.invalid_format /eventTypes/a~1b",
                 "common.value.invalid_format /eventTypes/ok/fields/x-y", "common.value.invalid_format /eventTypes/" + new string('a', 64)], ignoreOrder: true);
+        // One name twice: JSON allows it, and only one of them would be known.
+        using var twice = JsonDocument.Parse("""
+            {"eventTypes":{"full":{"title":{"default":"x"},"severity":"normal","fields":{"a":{"type":"string"},"a":{"type":"number"}}},"full":{"title":{"default":"y"},"severity":"alarm"}}}
+            """);
+        ScriptEventTypes.Check(twice.RootElement).Select(p => p.Code + " " + p.Path).ShouldBe(["common.value.duplicate /eventTypes/full/fields/a", "common.value.duplicate /eventTypes/full"], ignoreOrder: true);
         (await ProblemsAsync(Enumerable.Range(0, ScriptEventTypes.MaxTypes + 1).ToDictionary(i => "e" + i, _ => Type()))).ShouldHaveSingleItem().ShouldEndWith("/eventTypes");
         (await ProblemsAsync(new() { ["e"] = Type([.. Enumerable.Range(0, ScriptEventTypes.MaxFields + 1).Select(i => "f" + i)]) })).ShouldHaveSingleItem().ShouldEndWith("/eventTypes/e/fields");
     }
