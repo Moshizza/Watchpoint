@@ -19,6 +19,7 @@ internal static class FileReplacement
     private const uint ReplaceIfExists = 0x1;
     private const uint PosixSemantics = 0x2;
     private const int InvalidFunction = 1;
+    private const int AccessDenied = 5;
     private const int NotSupported = 50;
     private const int InvalidParameter = 87;
 
@@ -65,8 +66,12 @@ internal static class FileReplacement
         return request;
     }
 
-    private static IOException Failed(string path, int error) =>
-        new($"Cannot replace {path}: {new Win32Exception(error).Message}", unchecked((int)0x80070000) | error); // as .NET itself does
+    /// <summary>The same kinds of error as those of <see cref="File.Move(string, string, bool)"/>.</summary>
+    private static Exception Failed(string path, int error)
+    {
+        var what = $"Cannot replace {path}: {new Win32Exception(error).Message}";
+        return error == AccessDenied ? new UnauthorizedAccessException(what) : new IOException(what, unchecked((int)0x80070000) | error);
+    }
 
     [DllImport("kernel32.dll", SetLastError = true, ExactSpelling = true, CharSet = CharSet.Unicode)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
