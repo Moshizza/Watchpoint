@@ -12,6 +12,9 @@ namespace Watchpoint.Scripting.Contracts;
 /// <param name="Arguments">The arguments, as a JSON array.</param>
 public sealed record ScriptApiCall(Guid ScriptId, string ScriptKey, long Version, UserId Identity, string InvocationId, string Method, string Arguments)
 {
+    /// <summary>Gets the run it belongs to; <see langword="null"/> for top-level code and timers.</summary>
+    public ScriptRun? Run { get; init; }
+
     /// <summary>Gets how many calls of the script may be pending at once.</summary>
     public int MaxPending { get; init; } = ScriptLimits.Default.MaxPendingCalls;
 

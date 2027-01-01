@@ -157,7 +157,7 @@ on.event({ path: "doorPosition.forced", scope: { locations: ["Building A"] } }, 
   const door = await devices.get(e.source);
   const cams = await door.linked("cameraViews");
   for (const cam of cams) await commands.send(cam, "ptz.gotoPreset", { preset: "door" });
-  await alarms.raise({ title: `Forced: ${door.name}`, priority: 800, source: door.id });
+  await alarms.raise({ title: `Forced: ${door.name}`, priority: 200, source: door.id });
 });
 
 on.property({ device: "Room 101 temperature", property: "measurement.value" }, (c) => { /* c.value, c.previous */ });
@@ -172,7 +172,7 @@ export async function countPeople(zone: string): Promise<number> { … }   // ca
 | Area | Members (all async; rights of the script identity apply) |
 |---|---|
 | `devices` | `get(idOrName)`, `find(selector)` (locations, types, categories, tags, devices, text; > 1,000 results are refused, not cut off), `device.state()`, `device.prop(path)`, `device.history(path, { from, to?, bucketSeconds? })` (HIS §7.1: ≤ 1,000 spans or 5,000 changes), `device.linked(kind)` (from both ends) |
-| `commands` | `send(device, command, args, { await: "accepted"|"completed"|"verified", reason?, priority? }) → CommandResult` (CMD issuer `Script`), `sendGroup(selector, …)` |
+| `commands` | `send(device, command, args, { await: "accepted"\|"completed"\|"verified", reason?, priority?: "normal"\|"background" }) → CommandResult`, `sendGroup(selector, …)` (≤ 500 devices): see *Commands* below |
 | `alarms` | `raise({...}) → AlarmRef` (custom alarm of rule `script.<scriptKey>`), `comment`, `acknowledge` (if granted), `close`, `query` |
 | `events` | `emit(path, payload)` — custom event types declared in the script document (`eventTypes` with payload schema, category, severity) |
 | `virtual` | `define({ id, type, name, location })`, `set(id, property, value)`, `health(id, connectivity)` — §8 |
@@ -202,6 +202,25 @@ host says it has checked. For every call, in this order:
 A **name** is the one the product shows, upper and lower case as it is. One that fits two things the identity sees is refused
 (`scr.api.ambiguous_name`); a place can be given with those around it (`Building A/Floor 1`). An id always works. An empty
 selector or list is refused, so that a mistake never means "everything".
+
+**Commands** go to CMD like those of everybody: issuer `Script` with the script, its run and its identity; CMD checks the
+right, schedule, reason and arguments for the device (CMD §5), and the audit has all three.
+
+- `send` ends when the command did what `await` says, when it ended in another way, or after two minutes: then `outcome` is null and the command
+  goes on. What CMD refuses throws.
+- One that needs a **second person** comes back at once, whatever `await` says: `succeeded` false, `outcome` null, `awaitingApproval` true. No call is held
+  until somebody decides; the result comes with `on.commandResult`.
+- One that needs a **reason** is refused without it (`commands.reason.required`); nothing is filled in. When the right of the identity asks for a **proof** at each use, the script
+  is refused (`commands.step_up.not_possible`). What the site asks of people for critical commands (`Commands:StepUpForCritical`) is given once, at the publish (§6).
+- `sendGroup` is all or none: CMD checks every device before it records anything, and the refusal names one that may not get the command
+  (`details.device`). A right that goes away after that ends the single commands it holds for; `results` has each device with its code. It counts as 20 calls.
+- **The log does not answer**: the node asks again for 30 seconds, always with the one key of the call, so that it is one command. Then
+  `pipeline.operation.not_taken` (nothing happened) or `scr.api.not_confirmed` (it may still happen). A new call is a new command, so a script must
+  not simply repeat after the second. When the lease goes to another node meanwhile, the call ends like this too, and the new node does not repeat it.
+
+**Runs and causes.** The node gives every invocation a run id; the host never names one. Every record of what a script does says which script and run caused
+it, and how many runs of scripts led there (`corr.script`, PIP §5.2): 1 when something else than a script began it, one more than the record that triggered it otherwise. Code outside of functions
+and timers have no run and count 1. What a loop is stopped by comes with the triggers (§8).
 
 **Values** are plain JSON without their kind: a time is ISO 8601 text, a duration a number of seconds, a position
 `{ lat, lon }`. `prop` gives null for a value that is not good or uncertain; `state()` has it with its quality. What is personal in a
@@ -344,7 +363,7 @@ Errors: `scr.compile.failed`, `scr.limit.cpu`, `scr.limit.heap`, `scr.limit.time
 `scr.http.header_not_allowed` (args `header`), `scr.http.address_not_allowed`, `scr.http.timeout` (args `seconds`), `scr.http.failed`, `scr.api.invalid_arguments`,
 `scr.api.unknown_method` (no such API method, or no gateway installed),
 `scr.api.forbidden` (permission, target), `scr.api.identity_unusable`, `scr.api.not_found`, `scr.api.ambiguous_name`,
-`scr.api.too_many_results`, `scr.limit.calls`, `scr.host.unavailable`, `scr.licence.missing`.
+`scr.api.too_many_results`, `scr.api.not_confirmed` (§7 *Commands*), `scr.limit.calls`, `scr.host.unavailable`, `scr.licence.missing`.
 Of a document (§6): `scr.key.duplicate` (args `key`), `scr.identity.unusable` (args `reason`: `not_found`, `not_script`, `reserved`, `disabled`),
 `scr.identity.not_delegable` (args `identity`, `permission`, `reason`), `scr.document.file_name`, `scr.document.entry_missing` (args `name`),
 `scr.document.typescript`, `scr.document.too_large` (args `files`, `kilobytes`).

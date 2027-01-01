@@ -210,7 +210,10 @@
     },
     "outcome_unknown": "The command was sent but its outcome is unknown; check the device before retrying.",
     "requester_right_lost": "The command was not sent: whoever requested it no longer has the right to it.",
-    "approver_right_lost": "The command was not sent: whoever approved it no longer has the right to approve it."
+    "approver_right_lost": "The command was not sent: whoever approved it no longer has the right to approve it.",
+    "step_up": {
+      "not_possible": "The right to this command asks for a new confirmation of identity at each use. Only a person can give one, not a script."
+    }
   },
   "config": {
     "draft": {
@@ -898,7 +901,8 @@
       "invalid_arguments": "The arguments of the script call are not valid.",
       "not_found": "\"{name}\" was not found, or the identity of the script may not see it.",
       "too_many_results": "There are more than {max} results; ask for less.",
-      "unknown_method": "The script called an API method that does not exist."
+      "unknown_method": "The script called an API method that does not exist.",
+      "not_confirmed": "It is not known whether this was done: the event log did not answer in time, and it may still happen. Calling again asks for it a second time."
     },
     "document": {
       "file_name": "\"{name}\" cannot be the name of a file. Use letters, digits, _ and -, folders with /, and .js at the end.",

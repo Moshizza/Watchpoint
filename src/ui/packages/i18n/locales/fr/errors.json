@@ -210,7 +210,10 @@
     },
     "outcome_unknown": "La commande a été envoyée mais son résultat est inconnu ; vérifiez l'équipement avant de réessayer.",
     "requester_right_lost": "La commande n'a pas été envoyée : la personne qui l'a demandée n'en a plus le droit.",
-    "approver_right_lost": "La commande n'a pas été envoyée : la personne qui l'a approuvée n'a plus le droit de l'approuver."
+    "approver_right_lost": "La commande n'a pas été envoyée : la personne qui l'a approuvée n'a plus le droit de l'approuver.",
+    "step_up": {
+      "not_possible": "Le droit à cette commande demande une nouvelle confirmation d'identité à chaque utilisation. Seule une personne peut la donner, pas un script."
+    }
   },
   "config": {
     "draft": {
@@ -898,7 +901,8 @@
       "invalid_arguments": "Les arguments de l'appel du script ne sont pas valides.",
       "not_found": "« {name} » est introuvable, ou l’identité du script ne peut pas le voir.",
       "too_many_results": "Il y a plus de {max} résultats ; restreignez la demande.",
-      "unknown_method": "Le script a appelé une méthode d'API qui n'existe pas."
+      "unknown_method": "Le script a appelé une méthode d'API qui n'existe pas.",
+      "not_confirmed": "On ne sait pas si cela a été fait : le journal d'événements n'a pas répondu à temps, et cela peut encore avoir lieu. Un nouvel appel le demande une seconde fois."
     },
     "document": {
       "file_name": "« {name} » ne peut pas être le nom d'un fichier. Utilisez des lettres, des chiffres, _ et -, des dossiers avec /, et .js à la fin.",

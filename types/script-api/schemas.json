@@ -317,7 +317,6 @@
                 "priority": {
                   "enum": [
                     "background",
-                    "high",
                     "normal"
                   ]
                 }
@@ -444,7 +443,6 @@
                 "priority": {
                   "enum": [
                     "background",
-                    "high",
                     "normal"
                   ]
                 }

@@ -35,6 +35,8 @@
   <ItemGroup>
     <ProjectReference Include="../Watchpoint.Kernel/Watchpoint.Kernel.csproj" />
     <ProjectReference Include="../Watchpoint.Api/Watchpoint.Api.csproj" />
+    <ProjectReference Include="../Watchpoint.Commands/Watchpoint.Commands.csproj" />
+    <ProjectReference Include="../Watchpoint.Pipeline/Watchpoint.Pipeline.csproj" />
     <ProjectReference Include="../Watchpoint.Configuration/Watchpoint.Configuration.csproj" />
     <ProjectReference Include="../Watchpoint.Rights/Watchpoint.Rights.csproj" />
     <ProjectReference Include="../Watchpoint.Secrets/Watchpoint.Secrets.csproj" />

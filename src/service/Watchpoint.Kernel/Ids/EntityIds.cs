@@ -1910,6 +1910,74 @@ public readonly record struct AutomationRunId : IEntityId<AutomationRunId>
     public static bool operator >=(AutomationRunId left, AutomationRunId right) => left.CompareTo(right) >= 0;
 }
 
+/// <summary>Identifier of a run of a script (prefix <c>run</c>).</summary>
+[JsonConverter(typeof(EntityIdJsonConverter<ScriptRunId>))]
+[DebuggerDisplay("srun:{Value}")]
+public readonly record struct ScriptRunId : IEntityId<ScriptRunId>
+{
+    private ScriptRunId(Guid value) => Value = value;
+
+    /// <inheritdoc />
+    public Guid Value { get; }
+
+    /// <inheritdoc />
+    public static string Prefix => "srun";
+
+    /// <inheritdoc />
+    public static ScriptRunId New() => new(Guid.CreateVersion7());
+
+    /// <inheritdoc />
+    public static ScriptRunId From(Guid value) => new(EntityIdHelper.EnsureNotEmpty(value));
+
+    /// <inheritdoc />
+    public static bool TryParse([NotNullWhen(true)] string? s, out ScriptRunId id)
+    {
+        var ok = EntityIdHelper.TryParse(s, out var value);
+        id = ok ? new(value) : default;
+        return ok;
+    }
+
+    /// <summary>Compares ids by UUID value; version 7 ids sort by creation time (millisecond precision).</summary>
+    /// <param name="other">The id to compare with.</param>
+    /// <returns>A negative number, zero or a positive number.</returns>
+    public int CompareTo(ScriptRunId other) => Value.CompareTo(other.Value);
+
+    /// <summary>Returns the UUID in lowercase <c>D</c> format (36 characters).</summary>
+    /// <returns>The formatted id.</returns>
+    public override string ToString() => EntityIdHelper.Format(Value);
+
+    /// <inheritdoc />
+    public string ToString(string? format, IFormatProvider? formatProvider) => EntityIdHelper.Format(Value);
+
+    /// <inheritdoc />
+    public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider) =>
+        EntityIdHelper.TryFormat(Value, destination, out charsWritten);
+
+    /// <summary>Compares two ids.</summary>
+    /// <param name="left">The first id.</param>
+    /// <param name="right">The second id.</param>
+    /// <returns><see langword="true"/> when <paramref name="left"/> sorts before <paramref name="right"/>.</returns>
+    public static bool operator <(ScriptRunId left, ScriptRunId right) => left.CompareTo(right) < 0;
+
+    /// <summary>Compares two ids.</summary>
+    /// <param name="left">The first id.</param>
+    /// <param name="right">The second id.</param>
+    /// <returns><see langword="true"/> when <paramref name="left"/> sorts before or equals <paramref name="right"/>.</returns>
+    public static bool operator <=(ScriptRunId left, ScriptRunId right) => left.CompareTo(right) <= 0;
+
+    /// <summary>Compares two ids.</summary>
+    /// <param name="left">The first id.</param>
+    /// <param name="right">The second id.</param>
+    /// <returns><see langword="true"/> when <paramref name="left"/> sorts after <paramref name="right"/>.</returns>
+    public static bool operator >(ScriptRunId left, ScriptRunId right) => left.CompareTo(right) > 0;
+
+    /// <summary>Compares two ids.</summary>
+    /// <param name="left">The first id.</param>
+    /// <param name="right">The second id.</param>
+    /// <returns><see langword="true"/> when <paramref name="left"/> sorts after or equals <paramref name="right"/>.</returns>
+    public static bool operator >=(ScriptRunId left, ScriptRunId right) => left.CompareTo(right) >= 0;
+}
+
 /// <summary>Identifier of a script (prefix <c>scr</c>).</summary>
 [JsonConverter(typeof(EntityIdJsonConverter<ScriptId>))]
 [DebuggerDisplay("scr:{Value}")]

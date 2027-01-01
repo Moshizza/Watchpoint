@@ -58,6 +58,17 @@ and rights-copy tool as for people. Every call is checked when it is made, so a 
 taken away holds at once; without an enabled script user a script can do nothing. What its
 identity may not see looks to the script as if it did not exist.
 
+**Commands** of a script:
+
+- It can send what its script user may send, to one device or to a group of up to 500. A group is sent to all of them or to none.
+- A command that a second person has to approve does not hold the script up: it reads `awaitingApproval` and goes on. Waiting is not done.
+- A command that needs a reason is refused when the script gives none. One whose right asks for a password at each use is not for scripts.
+- After two minutes the script goes on, even when the device is not finished.
+- `scr.api.not_confirmed` means that the event log did not answer and the command may still be carried out. Sending it again sends a second one: read the
+  state of the device first.
+
+**Priorities of alarms** go from 1 to 1000, and a lower number is more urgent.
+
 **Requests to other systems** go only to the *HTTP entries* of the site that the script names. An entry has an https address, the methods
 allowed, and the headers that Watchpoint adds, for example an access key. Keys are entered as secret headers: nobody can read them again, and the
 script never sees them.

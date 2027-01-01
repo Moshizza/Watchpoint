@@ -221,6 +221,7 @@ internal sealed class CommandAudit : ICommandAuditStatistics, IAsyncDisposable
             ["arguments"] = shown.Count == 0 ? null : shown,
             ["withheld"] = withheld.Count == 0 ? null : withheld,
             ["runsAs"] = RunsAs(issuer),
+            ["run"] = RunOf(issuer),
         };
     }
 
@@ -234,7 +235,7 @@ internal sealed class CommandAudit : ICommandAuditStatistics, IAsyncDisposable
     };
 
     private static JsonObject Refusal(CommandPath path, string code, CommandIssuer? issuer) =>
-        new() { ["code"] = code, ["path"] = path.Value, ["runsAs"] = RunsAs(issuer) };
+        new() { ["code"] = code, ["path"] = path.Value, ["runsAs"] = RunsAs(issuer), ["run"] = RunOf(issuer) };
 
     private static JsonObject Waited(Command command, string? code) => new()
     {
@@ -246,6 +247,9 @@ internal sealed class CommandAudit : ICommandAuditStatistics, IAsyncDisposable
 
     /// <summary>The identity whose rights a script, an automation or an alarm action uses.</summary>
     private static string? RunsAs(CommandIssuer? issuer) => issuer is null or CommandIssuer.User ? null : issuer.Identity.Value.ToString("D");
+
+    /// <summary>The run of a script.</summary>
+    private static string? RunOf(CommandIssuer? issuer) => (issuer as CommandIssuer.Script)?.RunId?.Value.ToString("D");
 
     private static JsonElement Json(JsonObject details)
     {

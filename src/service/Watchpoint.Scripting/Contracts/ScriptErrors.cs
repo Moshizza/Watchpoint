@@ -69,6 +69,9 @@ public static class ScriptErrors
     /// <summary>The identity of the script may not do this (permission or target).</summary>
     public const string ApiForbidden = "scr.api.forbidden";
 
+    /// <summary>The log did not say in time whether what was asked for is done: it may still happen, and another call asks for it a second time.</summary>
+    public const string ApiNotConfirmed = "scr.api.not_confirmed";
+
     /// <summary>The identity does not exist, is no script user, or is switched off.</summary>
     public const string ApiIdentityUnusable = "scr.api.identity_unusable";
 

@@ -225,9 +225,9 @@ declare module "watchpoint" {
     /** @maxItems 5 */
     transition: AlarmTransition | AlarmTransition[];
     rule?: AlarmRuleKey;
-    /** @integer @minimum 1 @maximum 1000 */
+    /** The lowest number, so the most urgent. @integer @minimum 1 @maximum 1000 */
     minPriority?: number;
-    /** @integer @minimum 1 @maximum 1000 */
+    /** The highest number, so the least urgent. @integer @minimum 1 @maximum 1000 */
     maxPriority?: number;
     scope?: DeviceSelector;
   }
@@ -416,16 +416,18 @@ declare module "watchpoint" {
 
   export interface Commands {
     /**
-     * Sends a command and waits for the outcome. A command that is refused throws; one the device does not carry out comes back
-     * with `succeeded` false.
+     * Sends a command and waits for the outcome, at most two minutes. A command that is refused throws; one the device does not carry out
+     * comes back with `succeeded` false. One that a second person has to approve comes back at once, with `awaitingApproval`.
+     * `scr.api.not_confirmed`: the command may still be carried out. Calling again sends another one, so look at the device first.
      * @example const result = await commands.send("Main entrance", "openable.open"); if (!result.succeeded) log.error(result.error?.message ?? result.outcome);
-     * @i18n fr Envoie une commande et attend le résultat. Un refus lève une erreur ; une commande non exécutée revient avec `succeeded` à false.
-     * @i18n ar يرسل أمرًا وينتظر النتيجة. الرفض يرمي خطأ؛ والأمر الذي لم ينفّذه الجهاز يعود و`succeeded` فيه false.
+     * @i18n fr Envoie une commande et attend le résultat, deux minutes au plus. Un refus lève une erreur ; une commande non exécutée revient avec `succeeded` à false ; une commande à approuver revient aussitôt avec `awaitingApproval`.
+     * @i18n ar يرسل أمرًا وينتظر النتيجة دقيقتين على الأكثر. الرفض يرمي خطأ؛ والأمر الذي لم ينفّذه الجهاز يعود و`succeeded` فيه false؛ والأمر الذي يحتاج إلى موافقة يعود فورًا مع `awaitingApproval`.
      */
     send(device: DeviceRef, command: CommandPath, args?: { [name: string]: Json }, options?: CommandOptions): Promise<CommandResult>;
 
     /**
-     * Sends one command to every device of the selector, at most 500. When one of them is refused, none is sent.
+     * Sends one command to every device of the selector, at most 500. When one of them is refused, none is sent, and `details.device` says which.
+     * A right that is taken away after that ends single commands: `results` has each one. No device fits: `total` is 0.
      * @i18n fr Envoie une commande à tous les appareils du sélecteur, 500 au plus. Si l'un est refusé, rien n'est envoyé.
      * @i18n ar يرسل أمرًا إلى كل أجهزة المحدّد، 500 على الأكثر. إذا رُفض واحد لا يُرسل شيء.
      */
@@ -435,27 +437,32 @@ declare module "watchpoint" {
   export interface CommandOptions {
     /** What to wait for: taken on, carried out (the default), or confirmed by the state of the device. */
     await?: "accepted" | "completed" | "verified";
-    /** For the log. Left out: the name of the script. @minLength 1 @maxLength 500 */
+    /** For the log. A command that needs one is refused without it (`commands.reason.required`). @minLength 1 @maxLength 500 */
     reason?: string;
-    priority?: "high" | "normal" | "background";
+    /** Left out: `normal`. */
+    priority?: "normal" | "background";
   }
 
   export type CommandOutcome = "rejected" | "succeeded" | "failed" | "timedOut" | "expired" | "cancelled" | "unverified";
 
   export interface CommandResult {
-    readonly id: string;
+    /** Null while it was not taken on yet, which is so only in a group. */
+    readonly id: string | null;
     readonly device: EntityInfo;
     readonly command: string;
     /** Whether what was waited for has happened. */
     readonly succeeded: boolean;
-    /** How it ended; null while it goes on, which is so with `accepted`. */
+    /** How it ended; null while it goes on: with `accepted`, when it waits for an approval, and after two minutes. */
     readonly outcome: CommandOutcome | null;
+    /** It is sent only when a second person approves it. */
+    readonly awaitingApproval: boolean;
     readonly error: { readonly code: string; readonly message: string } | null;
   }
 
   export interface CommandGroupResult {
     readonly total: number;
     readonly succeeded: number;
+    /** Those that ended in another way. The others go on, or wait for an approval. */
     readonly failed: number;
     readonly results: CommandResult[];
   }
@@ -515,7 +522,7 @@ declare module "watchpoint" {
   export interface NewAlarm {
     /** @minLength 1 @maxLength 200 */
     title: string;
-    /** 1 to 1000, a higher number is more urgent. @integer @minimum 1 @maximum 1000 */
+    /** 1 to 1000, a lower number is more urgent: below 100 is critical, unless the site has other bands. @integer @minimum 1 @maximum 1000 */
     priority: number;
     /** The device it is about. Left out: an alarm of the system. */
     source?: DeviceRef;
@@ -529,9 +536,9 @@ declare module "watchpoint" {
   export interface AlarmQuery {
     /** @maxItems 5 */
     states?: Exclude<AlarmState, "closed">[];
-    /** @integer @minimum 1 @maximum 1000 */
+    /** The lowest number, so the most urgent. @integer @minimum 1 @maximum 1000 */
     minPriority?: number;
-    /** @integer @minimum 1 @maximum 1000 */
+    /** The highest number, so the least urgent. @integer @minimum 1 @maximum 1000 */
     maxPriority?: number;
     rule?: AlarmRuleKey;
     /** Places, with everything in them. @maxItems 100 */

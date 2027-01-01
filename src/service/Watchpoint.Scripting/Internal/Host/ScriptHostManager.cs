@@ -751,9 +751,9 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
         }
         else
         {
-            var invocation = link.Runs(script.ScriptId, call.InvocationId) ? call.InvocationId : string.Empty;
+            var run = link.RunOf(script.ScriptId, call.InvocationId);
             var outcome = await _dispatcher.DispatchAsync(
-                new ScriptApiCall(script.ScriptId, script.Key, script.Version, script.Identity, invocation, call.Method, call.Args) { MaxPending = script.Limits.MaxPendingCalls, HttpEndpoints = script.HttpEndpoints },
+                new ScriptApiCall(script.ScriptId, script.Key, script.Version, script.Identity, run is null ? string.Empty : call.InvocationId, call.Method, call.Args) { Run = run, MaxPending = script.Limits.MaxPendingCalls, HttpEndpoints = script.HttpEndpoints },
                 link.Session).ConfigureAwait(false);
             if (outcome.IsSuccess && Encoding.UTF8.GetByteCount(outcome.Value) > MaxPayloadBytes)
             {

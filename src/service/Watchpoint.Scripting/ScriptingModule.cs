@@ -101,6 +101,7 @@ public static class ScriptingModule
         services.AddSingleton<SiteNames>();
         services.AddSingleton<Selectors>();
         services.AddSingleton<IScriptApiArea, DevicesArea>();
+        services.AddSingleton<IScriptApiArea, CommandsArea>();
         services.AddSingleton<IScriptApiArea, TimeArea>();
         services.AddSingleton<IScriptApiArea, StorageArea>();
         services.AddSingleton<IScriptApiArea, HttpArea>();
