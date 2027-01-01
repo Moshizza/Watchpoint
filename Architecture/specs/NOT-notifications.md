@@ -594,7 +594,7 @@ Metrics: `watchpoint.notifications.messages` (counter: channel, outcome),
 | NOT-U-058 | Quotas per channel per hour/day |
 | NOT-U-059 | Per-recipient quota; Critical exceeds recipient quota only |
 | NOT-U-060 | Quota reached system event once per hour |
-| NOT-U-061…070 | Subscriptions API for self and for others, permission checks, filters UI contract (JSON schema), time-zone edge cases for quiet hours (DST), delayed delivery at end of quiet period |
+| NOT-U-061…070 | Subscriptions API for self and for others, permission checks (061…063), filters UI contract (JSON) (064), time-zone edge cases for quiet hours (DST) (065), delayed delivery at end of quiet period (066), quiet hours of one subscription (067). 068…070 are free |
 | NOT-U-071 | Quiet hours need a calendar that exists and report it, for subscriptions and user settings, without deleted accounts; the user is told when it is gone (T3.02f) |
 | NOT-U-072 | Concurrent uses of an instance share one channel; nothing is closed (T5.04b) |
 | NOT-U-073 | Instance changed during a send: the send ends on the old channel, which is closed after its last use; the next use has the new settings (T5.04b) |

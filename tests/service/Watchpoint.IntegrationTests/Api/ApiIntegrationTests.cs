@@ -444,15 +444,23 @@ public sealed class ApiIntegrationTests(ApiNodeFixture node) : IClassFixture<Api
 
             // Warm-up, then 50 concurrent requests (10 per session, within each session's burst).
             await clients[0].GetStringAsync("api/v1/devices", Ct);
-            var durations = await Task.WhenAll(Enumerable.Range(0, 50).Select(async i =>
+            using var machine = new MachineWatch();
+            var processor = node.Host.ProcessorTime;
+            var requests = await Task.WhenAll(Enumerable.Range(0, 50).Select(async i =>
             {
                 var started = Stopwatch.GetTimestamp();
-                using var response = await clients[i % clients.Count].GetAsync("api/v1/devices", Ct);
+                using var response = await clients[i % clients.Count].GetAsync("api/v1/devices", HttpCompletionOption.ResponseHeadersRead, Ct);
+                var answered = Stopwatch.GetElapsedTime(started);
                 response.StatusCode.ShouldBe(HttpStatusCode.OK);
-                return Stopwatch.GetElapsedTime(started);
+                await response.Content.LoadIntoBufferAsync(Ct);
+                return (Answered: answered, Whole: Stopwatch.GetElapsedTime(started));
             }));
 
-            var p95 = durations.Order().ElementAt((int)Math.Ceiling(durations.Length * 0.95) - 1);
+            TestContext.Current.TestOutputHelper?.WriteLine(
+                $"The slowest requests until the answer began / until it was read, in ms: {string.Join(", ", requests.OrderByDescending(r => r.Whole).Take(10).Select(r => $"{r.Answered.TotalMilliseconds:0} / {r.Whole.TotalMilliseconds:0}"))}");
+            TestContext.Current.TestOutputHelper?.WriteLine($"The node used {(node.Host.ProcessorTime - processor).TotalMilliseconds:0} ms of the processors. {machine.Describe()}");
+            var durations = requests.Select(r => r.Whole).ToList();
+            var p95 = durations.Order().ElementAt((int)Math.Ceiling(durations.Count * 0.95) - 1);
             p95.ShouldBeLessThan(TimingLimits.For(TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(500)));
         }
         finally
