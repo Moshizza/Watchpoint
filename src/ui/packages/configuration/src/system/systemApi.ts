@@ -1,4 +1,4 @@
-import { readWhole, type ApiClient } from '@watchpoint/api-client';
+import { readWhole, type ApiClient, type Schemas } from '@watchpoint/api-client';
 import { useOperation } from '@watchpoint/operation';
 import { useMemo } from 'react';
 import type { Page } from '../users/usersApi.ts';
@@ -233,6 +233,12 @@ export function systemApi(api: ApiClient) {
     },
     verification: () => readWhole<VerificationReport>(api, '/api/v1/audit/verification'),
     verifyNow: async () => (await api.send<JobRecord>('POST', '/api/v1/audit/verification', { body: {} })).body,
+    biAccess: () => get<Schemas['BiAccessDto']>('/api/v1/reports/bi'),
+    setBiPassword: async (version: string) =>
+      (await api.send<Schemas['BiPasswordDto']>('POST', '/api/v1/reports/bi/password', { body: { version } })).body,
+    disableBi: async () => {
+      await api.send('DELETE', '/api/v1/reports/bi/password');
+    },
     job: (id: string) => get<JobRecord>(`/api/v1/jobs/${enc(id)}`),
   };
 }

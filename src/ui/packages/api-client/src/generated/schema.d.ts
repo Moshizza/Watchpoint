@@ -4580,6 +4580,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/report-schedules/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The folders a schedule can write to: names only */
+        get: operations["ReportSchedules_ListFolders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/report-schedules/{id}": {
         parameters: {
             query?: never;
@@ -4628,6 +4645,41 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/bi": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The access of BI tools to the views of the database */
+        get: operations["ReportsBi_Get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/bi/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Makes a new password, shown only in this answer; the one before does not work any more. Refused when somebody else has changed the access since */
+        post: operations["ReportsBi_SetPassword"];
+        /** Switches the access off */
+        delete: operations["ReportsBi_Disable"];
         options?: never;
         head?: never;
         patch?: never;
@@ -5780,6 +5832,38 @@ export interface components {
             giver: null | string;
             reason: null | string;
             grant: components["schemas"]["GrantDto"];
+        };
+        BiAccessDto: {
+            role: string;
+            enabled: boolean;
+            version: string;
+            databases: components["schemas"]["BiDatabaseDto"][];
+        };
+        BiCommandsDto: {
+            enable: string;
+            renew: string;
+            disable: string;
+        };
+        BiDatabaseDto: {
+            host: string;
+            /** Format: int32 */
+            port: number;
+            name: string;
+            viewsReady: boolean;
+            roleExists: boolean;
+            enabled: boolean;
+            roleUnsafe: boolean;
+            canManage: boolean;
+            /** Format: int32 */
+            connections: number;
+            commands: null | components["schemas"]["BiCommandsDto"];
+            close: null | string;
+        };
+        BiPasswordBody: {
+            version: null | string;
+        };
+        BiPasswordDto: {
+            password: string;
         };
         BookmarkRequest: {
             /** Format: date-time */
@@ -6952,6 +7036,13 @@ export interface components {
             decisionReason: null | string;
             /** Format: date-time */
             approvalExpiresAt: null | string;
+        };
+        ExportFolderDto: {
+            name: string;
+            problemCode: null | string;
+        };
+        ExportFolderListDto: {
+            items: components["schemas"]["ExportFolderDto"][];
         };
         ExportPerson: {
             /** Format: uuid */
@@ -9256,6 +9347,7 @@ export interface components {
             contacts: null | string[];
             attach: null | boolean;
             enabled: null | boolean;
+            export?: null | components["schemas"]["ScheduleExportBody"];
         };
         ScheduleDto: {
             /** Format: uuid */
@@ -9280,6 +9372,15 @@ export interface components {
             problemCode: null | string;
             /** Format: int64 */
             version: number;
+            export: null | components["schemas"]["ScheduleExportDto"];
+        };
+        ScheduleExportBody: {
+            folder: null | string;
+            pattern: null | string;
+        };
+        ScheduleExportDto: {
+            folder: string;
+            pattern: string;
         };
         ScheduleListDto: {
             items: components["schemas"]["ScheduleDto"][];
@@ -31853,6 +31954,71 @@ export interface operations {
             };
         };
     };
+    ReportSchedules_ListFolders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportFolderListDto"];
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
     ReportSchedules_Get: {
         parameters: {
             query?: never;
@@ -32160,6 +32326,203 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["RunListDto"];
                 };
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    ReportsBi_Get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BiAccessDto"];
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    ReportsBi_SetPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["BiPasswordBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BiPasswordDto"];
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    ReportsBi_Disable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Problem details (RFC 9457) */
             400: {

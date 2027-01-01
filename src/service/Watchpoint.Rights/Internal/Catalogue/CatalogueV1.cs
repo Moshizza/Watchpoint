@@ -74,9 +74,9 @@ internal static class CatalogueV1
             yield return Def(code, "configuration", "configuration", PermissionScopeKind.None, sensitive: code is "config.rights.edit" or "config.users.edit" or "config.history.edit" or "config.licence" or "config.system.cluster");
         }
 
-        foreach (var code in new[] { "admin.audit.view", "admin.sessions.view", "admin.sessions.manage", "admin.workstations.view", "admin.workstations.manage", "admin.health.view", "admin.diagnostics.export", "admin.privacy" })
+        foreach (var code in new[] { "admin.audit.view", "admin.sessions.view", "admin.sessions.manage", "admin.workstations.view", "admin.workstations.manage", "admin.health.view", "admin.diagnostics.export", "admin.privacy", "admin.bi.manage" })
         {
-            yield return Def(code, "administration", "administration", PermissionScopeKind.None, sensitive: code == "admin.privacy");
+            yield return Def(code, "administration", "administration", PermissionScopeKind.None, sensitive: code is "admin.privacy" or "admin.bi.manage");
         }
     }
 

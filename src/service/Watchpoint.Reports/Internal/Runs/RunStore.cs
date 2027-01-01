@@ -126,6 +126,20 @@ internal sealed class RunStore(IDbContextFactory<ReportsDbContext> factory)
         await db.Runs.Where(r => r.Id == id).ExecuteUpdateAsync(s => s.SetProperty(r => r.DeliveredAt, at), ct).ConfigureAwait(false);
     }
 
+    /// <summary>The runs that ended and wait for their export folder, the oldest first.</summary>
+    public async Task<IReadOnlyList<RunRecord>> ToExportAsync(CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        return await db.Runs.AsNoTracking().Where(r => r.ToExport && r.FinishedAt != null).OrderBy(r => r.FinishedAt).ToListAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>A run is in its folder, or will not be.</summary>
+    public async Task ExportedAsync(Guid id, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        await db.Runs.Where(r => r.Id == id).ExecuteUpdateAsync(s => s.SetProperty(r => r.ToExport, false), ct).ConfigureAwait(false);
+    }
+
     /// <summary>The runs of schedules a node was making when it stopped wait again; those begun too often end.</summary>
     public async Task RequeueAsync(int maxAttempts, DateTimeOffset now, CancellationToken ct)
     {

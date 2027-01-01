@@ -144,9 +144,36 @@ public sealed class MigrationRunnerTests
     private static ModuleStorageRegistration<TestModuleContext> Registration(string module, int order) =>
         new ModuleStorageRegistration<TestModuleContext>(module, new Dictionary<string, Type> { ["postgres"] = typeof(TestModuleContext) }, order);
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task STO_U_046_A_migration_runs_once_more_when_something_of_the_provider_was_in_its_way(bool inTheWay)
+    {
+        var provider = new FakeStorageProvider();
+        var migrator = new RecordingMigrator(provider.Events) { FailOn = "Alpha" };
+        provider.MakeWay = () =>
+        {
+            provider.Events.Add("make way");
+            migrator.FailOn = null;
+            return inTheWay;
+        };
+
+        var run = Runner(provider, migrator, Registration("Alpha", 1)).RunAsync(Ct);
+        if (inTheWay)
+        {
+            await run;
+        }
+        else
+        {
+            (await Should.ThrowAsync<StorageStartupException>(() => run)).Error.Code.Value.ShouldBe(StorageErrors.MigrationFailedCode);
+        }
+
+        provider.Events.Where(e => e is "migrate Alpha" or "make way").ShouldBe(inTheWay ? ["migrate Alpha", "make way", "migrate Alpha"] : ["migrate Alpha", "make way"]);
+    }
+
     private sealed class RecordingMigrator(List<string> events) : IModuleMigrator
     {
-        public string? FailOn { get; init; }
+        public string? FailOn { get; set; }
 
         public List<string> Pending { get; } = [];
 

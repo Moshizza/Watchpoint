@@ -75,6 +75,7 @@ packages/configuration/src/
 | Workstations | `/config/workstations` | `admin.workstations.view` |
 | Maintenance | dialog from top bar | `config.maintenance` |
 | Audit | `/config/audit` | `admin.audit.view` |
+| Access for BI tools (#943) | `/config/bi-access` | `admin.bi.manage` |
 | Drafts and history | `/config/drafts`, `/config/versions` | any `config.*.edit`; Drafts also `config.approve` |
 
 - `usePermission(code, target?)` hook: uses `/me/permissions` for "anywhere" checks; editors
@@ -498,6 +499,9 @@ and whether they are in use. The editor changes them for administrators with `co
   expired); **New enrolment code** (`admin.workstations.manage`): optional name and validity (default 60 min), then the
   code `XXXX-XXXX-XXXX` and its expiry shown once with a copy button; **Revoke** (`admin.workstations.manage`) with a
   confirmation saying that the workstation's sessions are signed out.
+- **BiAccessPage** (`admin.bi.manage`, RPT §7.1): whether the access is on, how to connect (server, port, database, user name) and what whoever has the
+  password sees; **Switch on** and **New password** show the password once with a copy button; a new password and **Switch off** ask first. Where the
+  node may not make roles, the commands for an administrator of the database stand in the place of the buttons.
 - **MaintenanceDialog** (`config.maintenance`): scope (whole site / locations picker), reason,
   expected end (with quick choices +1 h/+4 h/end of day), auto-end, notification mode,
   pause non-safety automations, notify group; **Impact** step calls `/maintenance/impact` and

@@ -29,6 +29,9 @@ public sealed class ReportsNodeFixture(PostgresContainerFixture postgres) : ApiN
     /// <summary>Sees the alarms of one device and may have own schedules.</summary>
     internal string Scheduler { get; private set; } = string.Empty;
 
+    /// <summary>The export folder of the settings that is there; the one named Gone is not.</summary>
+    internal DirectoryInfo Archive => new(Path.Combine(DataDirectory, "archive"));
+
     /// <summary>Sees alarms, but may not run reports.</summary>
     internal string Operator { get; private set; } = string.Empty;
 
@@ -37,6 +40,8 @@ public sealed class ReportsNodeFixture(PostgresContainerFixture postgres) : ApiN
         var identity = (JsonObject)sections["Identity"];
         identity["SignInRatePerIp"] = 1000;
         identity["SignInRatePerLogin"] = 1000;
+        Archive.Create();
+        sections["Reports"] = new JsonObject { ["Export"] = new JsonObject { ["Folders"] = new JsonObject { [nameof(Archive)] = Archive.FullName, ["Gone"] = Path.Combine(Archive.FullName, "gone") } } };
     }
 
     protected override async Task AfterReadyAsync(HttpClient admin, CancellationToken ct)
@@ -93,7 +98,7 @@ public sealed class ReportsNodeFixture(PostgresContainerFixture postgres) : ApiN
 [Trait("layer", "I")]
 [Trait("spec", "RPT")]
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test naming convention")]
-public sealed class ReportsHostTests(ReportsNodeFixture node) : IClassFixture<ReportsNodeFixture>
+public sealed partial class ReportsHostTests(ReportsNodeFixture node) : IClassFixture<ReportsNodeFixture>
 {
     private static readonly string[] _formats = ["html", "xlsx", "csv"];
     private static readonly string[] _pdf = ["pdf"];

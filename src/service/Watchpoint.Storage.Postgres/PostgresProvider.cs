@@ -82,6 +82,8 @@ internal sealed class PostgresProvider(PostgresDataSources sources, TimeProvider
 
     public IMigrationLock CreateMigrationLock(DatabaseDefinition db) => new PostgresMigrationLock(sources.Get(db), clock);
 
+    public Task<bool> MakeWayAsync(DatabaseDefinition db, Exception failure, CancellationToken ct) => PostgresBiViews.RemoveAsync(sources.Get(db), failure, ct);
+
     public async Task BootstrapAsync(DatabaseDefinition db, IReadOnlyCollection<string> schemas, IReadOnlyCollection<StoreKind> stores,
         CancellationToken ct)
     {
@@ -135,6 +137,8 @@ internal sealed class PostgresProvider(PostgresDataSources sources, TimeProvider
     public IAuditStore CreateAuditStore(DatabaseDefinition db) => new Audit.PostgresAuditStore(sources.Get(db), gate);
 
     public IRevisionStore CreateRevisionStore(DatabaseDefinition db) => new PostgresRevisionStore(sources.Get(db));
+
+    public IBiAccess CreateBiAccess(DatabaseDefinition db, IReadOnlyCollection<StoreKind> stores) => new PostgresBiAccess(sources.Get(db), gate, stores);
 
     public IVersionStore CreateVersionStore(DatabaseDefinition db) => new PostgresVersionStore(sources.Get(db));
 

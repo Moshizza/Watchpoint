@@ -13,14 +13,17 @@ using Watchpoint.Kernel.Text;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Reports.Contracts;
 using Watchpoint.Reports.Internal;
+using Watchpoint.Reports.Internal.Bi;
 using Watchpoint.Reports.Internal.Catalogue;
 using Watchpoint.Reports.Internal.Configuration;
+using Watchpoint.Reports.Internal.Export;
 using Watchpoint.Reports.Internal.Model;
 using Watchpoint.Reports.Internal.Pdf;
 using Watchpoint.Reports.Internal.Rendering;
 using Watchpoint.Reports.Internal.Runs;
 using Watchpoint.Reports.Internal.Schedules;
 using Watchpoint.Reports.Internal.Storage;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Reports;
 
@@ -121,7 +124,29 @@ public static class ReportsEndpoints
             .RequirePermission(ReportPermissions.Operators).WithPaging().Produces<PageDto<ReportPerson>>().WithName("Reports_ListPeopleGroups").WithSummary("The user groups a report can be about: names only; with id only these");
 
         MapSchedules(api);
+        MapBi(api);
         return endpoints;
+    }
+
+    private static void MapBi(RouteGroupBuilder api)
+    {
+        api.MapGet("/reports/bi", async (HttpContext http, [FromServices] BiAccessService bi) =>
+            HttpResults.From(await bi.StateAsync(http.RequestAborted).ConfigureAwait(false), states => ApiResults.Ok(BiAccessDto.Of(states))))
+            .RequirePermission(ReportPermissions.BiManage).ConfigurationEndpoint().Produces<BiAccessDto>().WithName("ReportsBi_Get")
+            .WithSummary("The access of BI tools to the views of the database");
+
+        // Without Idempotency-Key: that would store the answer, and with it the password.
+        api.MapPost("/reports/bi/password", async (BiPasswordBody? body, HttpContext http, [FromServices] BiAccessService bi) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            return HttpResults.From(await bi.SetPasswordAsync(body?.Version, http.CurrentUser(), http.RequestAborted).ConfigureAwait(false), password => ApiResults.Ok(new BiPasswordDto(password)));
+        }).RequirePermission(ReportPermissions.BiManage).ConfigurationEndpoint().Produces<BiPasswordDto>().WithName("ReportsBi_SetPassword")
+            .WithSummary("Makes a new password, shown only in this answer; the one before does not work any more. Refused when somebody else has changed the access since");
+
+        api.MapDelete("/reports/bi/password", async (HttpContext http, [FromServices] BiAccessService bi) =>
+            HttpResults.From(await bi.DisableAsync(http.CurrentUser(), http.RequestAborted).ConfigureAwait(false), _ => Results.NoContent()))
+            .RequirePermission(ReportPermissions.BiManage).ConfigurationEndpoint().Produces(StatusCodes.Status204NoContent).WithName("ReportsBi_Disable")
+            .WithSummary("Switches the access off");
     }
 
     private static async Task<IResult> NamesAsync<T>(HttpContext http, Guid[]? ids, Func<PageRequest, Task<Result<Page<T>>>> list)
@@ -147,6 +172,10 @@ public static class ReportsEndpoints
             await NamesAsync(http, id, page => recipients.ListAsync(text, id ?? [], page, http.RequestAborted)).ConfigureAwait(false))
             .RequirePermission(ReportPermissions.ScheduleManage).WithPaging().Produces<PageDto<ScheduleRecipient>>().WithName("ReportSchedules_ListRecipients")
             .WithSummary("The users and external contacts a schedule can be for: names only; with id only these");
+
+        api.MapGet("/report-schedules/folders", ([FromServices] ExportFolders folders) =>
+            ApiResults.Ok(new ExportFolderListDto([.. folders.Problems.Where(f => folders.Has(f.Name)).Select(f => new ExportFolderDto(f.Name, f.Problem))])))
+            .RequirePermission(ReportPermissions.ScheduleManage).Produces<ExportFolderListDto>().WithName("ReportSchedules_ListFolders").WithSummary("The folders a schedule can write to: names only");
 
         api.MapGet("/report-schedules/{id:guid}", async (Guid id, HttpContext http, [FromServices] ScheduleService schedules) =>
             HttpResults.From(await schedules.GetAsync(id, http.CurrentUser(), http.RequestAborted).ConfigureAwait(false), s => HttpResults.Versioned(ScheduleDto.Of(s, schedules), s.Version)))
@@ -193,7 +222,8 @@ public static class ReportsEndpoints
         return missing.Count > 0
             ? CommonErrors.ValidationFailed(missing)
             : new ScheduleDocument(body!.Name!.Trim(), body.Template!, body.Parameters ?? [], body.Trigger!, [.. body.Formats!.Distinct().Order()], body.Culture is null ? null : ReportTexts.LanguageOf(body.Culture),
-                TimeZone(body.TimeZone, user, users, registry), [.. (body.Recipients ?? (body.Contacts is { Count: > 0 } ? [] : [user.UserId.Value])).Distinct()], body.Contacts is { Count: > 0 } contacts ? [.. contacts.Distinct()] : null, body.Attach == true);
+                TimeZone(body.TimeZone, user, users, registry), [.. (body.Recipients ?? (body.Contacts is { Count: > 0 } || body.Export is not null ? [] : [user.UserId.Value])).Distinct()], body.Contacts is { Count: > 0 } contacts ? [.. contacts.Distinct()] : null, body.Attach == true,
+                body.Export is { } export ? new ScheduleExport(export.Folder?.Trim() ?? string.Empty, export.Pattern?.Trim() is { Length: > 0 } pattern ? pattern : ExportNames.Default) : null);
     }
 
     private static async Task<IResult> StartAsync(RunBody? body, HttpContext http, [FromServices] RunService runs, [FromServices] IUserDirectory users, [FromServices] IRegistryReader registry)
@@ -324,8 +354,26 @@ internal sealed record ScheduleStartedDto(IReadOnlyList<Guid> Runs);
 /// <param name="Contacts">The external contacts, who get the report of the owner by e-mail; need <c>reports.schedule.manage</c>, and no template with sensitive data or about persons.</param>
 /// <param name="Attach">Whether the users get the files by e-mail too, where they stay when a right is taken away; only a link when not given.</param>
 /// <param name="Enabled">Whether it is on; so when not given.</param>
+/// <param name="Export">The folder the report of the owner is written to; needs <c>reports.schedule.manage</c>, and no template with sensitive data or about persons.</param>
 internal sealed record ScheduleBody(string? Name, string? Template, Dictionary<string, JsonElement>? Parameters, ScheduleTrigger? Trigger, List<ReportFormat>? Formats, string? Culture, string? TimeZone,
-    List<Guid>? Recipients, List<Guid>? Contacts, bool? Attach, bool? Enabled);
+    List<Guid>? Recipients, List<Guid>? Contacts, bool? Attach, bool? Enabled, ScheduleExportBody? Export = null);
+
+/// <summary>Where the files are written.</summary>
+/// <param name="Folder">The name of an export folder.</param>
+/// <param name="Pattern">The names of the files: text with <c>{schedule}</c>, <c>{template}</c>, <c>{date}</c> and <c>{time}</c>; the schedule and the date when not given.</param>
+internal sealed record ScheduleExportBody(string? Folder, string? Pattern);
+
+/// <summary>Where the files are written.</summary>
+/// <param name="Folder">The name of an export folder.</param>
+/// <param name="Pattern">The names of the files.</param>
+internal sealed record ScheduleExportDto(string Folder, string Pattern);
+
+internal sealed record ExportFolderListDto(IReadOnlyList<ExportFolderDto> Items);
+
+/// <summary>An export folder of the node that answers.</summary>
+/// <param name="Name">Its name in the settings.</param>
+/// <param name="ProblemCode">What is wrong with it.</param>
+internal sealed record ExportFolderDto(string Name, string? ProblemCode);
 
 internal sealed record ScheduleListDto(IReadOnlyList<ScheduleDto> Items);
 
@@ -347,9 +395,46 @@ internal sealed record ScheduleListDto(IReadOnlyList<ScheduleDto> Items);
 /// <param name="LastRunAt">When it was due last.</param>
 /// <param name="ProblemCode">Why there was no report the last time, or why it stopped.</param>
 /// <param name="Version">The version.</param>
+/// <param name="Export">The folder the report of the owner is written to.</param>
 internal sealed record ScheduleDto(Guid Id, string Name, Guid Owner, string Template, IReadOnlyDictionary<string, JsonElement> Parameters, ScheduleTrigger Trigger, IReadOnlyList<ReportFormat> Formats,
-    string? Culture, string TimeZone, IReadOnlyList<Guid> Recipients, IReadOnlyList<Guid> Contacts, bool Attach, bool Enabled, DateTimeOffset? NextRunAt, DateTimeOffset? LastRunAt, string? ProblemCode, long Version)
+    string? Culture, string TimeZone, IReadOnlyList<Guid> Recipients, IReadOnlyList<Guid> Contacts, bool Attach, bool Enabled, DateTimeOffset? NextRunAt, DateTimeOffset? LastRunAt, string? ProblemCode, long Version, ScheduleExportDto? Export)
 {
     public static ScheduleDto Of(Schedule s, ScheduleService service) => new(s.Id, s.Document.Name, s.Owner.Value, s.Document.Template, s.Document.Parameters, s.Document.Trigger, s.Document.Formats, s.Document.Culture,
-        s.Document.TimeZone, s.Document.Recipients, s.Document.Contacts ?? [], s.Document.Attach, s.Enabled, service.NextOf(s), s.LastRunAt, s.Problem, s.Version);
+        s.Document.TimeZone, s.Document.Recipients, s.Document.Contacts ?? [], s.Document.Attach, s.Enabled, service.NextOf(s), s.LastRunAt, s.Problem, s.Version, s.Document.Export is { } e ? new ScheduleExportDto(e.Folder, e.Pattern) : null);
 }
+
+/// <summary>The access of BI tools.</summary>
+/// <param name="Role">The name to sign in with.</param>
+/// <param name="Enabled">Whether it can sign in to every database of the list.</param>
+/// <param name="Version">Another one after each change.</param>
+/// <param name="Databases">The databases: one, unless the stores of the site are apart.</param>
+internal sealed record BiAccessDto(string Role, bool Enabled, string Version, IReadOnlyList<BiDatabaseDto> Databases)
+{
+    public static BiAccessDto Of(IReadOnlyList<(DatabaseDefinition Database, BiAccessState State)> states) => new(states[0].State.Role, states.All(s => s.State.Enabled), BiAccessService.VersionOf(states.Select(s => s.State)),
+        [.. states.Select(s => new BiDatabaseDto(s.Database.Host, s.Database.Port, s.Database.Database, s.State.ViewsReady, s.State.RoleExists, s.State.Enabled, s.State.Unsafe, s.State.CanManage,
+            s.State.Connections, s.State.Commands is { } c ? new BiCommandsDto(c.Enable, c.Renew, c.Disable) : null, s.State.Close))]);
+}
+
+/// <summary>One database, as the node reaches it.</summary>
+/// <param name="Host">The server.</param>
+/// <param name="Port">Its port.</param>
+/// <param name="Name">The database.</param>
+/// <param name="ViewsReady">Whether the views are there.</param>
+/// <param name="RoleExists">Whether the role is there.</param>
+/// <param name="Enabled">Whether the role can sign in.</param>
+/// <param name="RoleUnsafe">Whether the role can do more than read the views: the node leaves it alone.</param>
+/// <param name="CanManage">Whether the node may make and change the role.</param>
+/// <param name="Connections">How many connections the role has now.</param>
+/// <param name="Commands">Where the node may not: what an administrator of the database has to run.</param>
+/// <param name="Close">What an administrator runs to close ways to write that are open to everybody, so to the role too.</param>
+internal sealed record BiDatabaseDto(string Host, int Port, string Name, bool ViewsReady, bool RoleExists, bool Enabled, bool RoleUnsafe, bool CanManage, int Connections, BiCommandsDto? Commands, string? Close);
+
+/// <summary>For an administrator of the database.</summary>
+internal sealed record BiCommandsDto(string Enable, string Renew, string Disable);
+
+/// <summary>A new password.</summary>
+/// <param name="Version">The version of the access that the person has seen.</param>
+internal sealed record BiPasswordBody(string? Version);
+
+/// <summary>The password, once.</summary>
+internal sealed record BiPasswordDto(string Password);
