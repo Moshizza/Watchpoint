@@ -1910,7 +1910,7 @@ public readonly record struct AutomationRunId : IEntityId<AutomationRunId>
     public static bool operator >=(AutomationRunId left, AutomationRunId right) => left.CompareTo(right) >= 0;
 }
 
-/// <summary>Identifier of a run of a script (prefix <c>run</c>).</summary>
+/// <summary>Identifier of a run of a script (prefix <c>srun</c>).</summary>
 [JsonConverter(typeof(EntityIdJsonConverter<ScriptRunId>))]
 [DebuggerDisplay("srun:{Value}")]
 public readonly record struct ScriptRunId : IEntityId<ScriptRunId>

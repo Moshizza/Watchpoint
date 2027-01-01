@@ -67,7 +67,14 @@ identity may not see looks to the script as if it did not exist.
 - `scr.api.not_confirmed` means that the event log did not answer and the command may still be carried out. Sending it again sends a second one: read the
   state of the device first.
 
-**Priorities of alarms** go from 1 to 1000, and a lower number is more urgent.
+**Alarms** of a script:
+
+- Its script user needs the right *Raise alarms from scripts* and the right to see alarms, both for the device and the priority. To close an alarm it needs the rights to close and to acknowledge.
+- Priorities go from 1 to 1000, and a lower number is more urgent.
+- An alarm stays active until a person or the script closes it. It shows `script.` and the key of the script as its rule.
+- More than 20 alarms in a minute are counted in an open one of the script that is at least as urgent. When there is none, at most 40 are raised in a minute.
+- **Write no names of persons into titles and comments.** They are kept with the alarm, and Watchpoint does not know that they are personal.
+- The audit says which script raised, commented, acknowledged or closed an alarm, and for which script user.
 
 **Requests to other systems** go only to the *HTTP entries* of the site that the script names. An entry has an https address, the methods
 allowed, and the headers that Watchpoint adds, for example an access key. Keys are entered as secret headers: nobody can read them again, and the

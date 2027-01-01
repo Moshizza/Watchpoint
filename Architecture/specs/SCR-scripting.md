@@ -99,6 +99,7 @@ Watchpoint.Integration.Virtual/              (package watchpoint.integration.vir
 | Timers | 100 active | `scr.limit.timers` |
 | Pending API calls | 50 | `scr.limit.pending` (script host, and again in the gateway) |
 | API calls | 200 per second, 1,000 at once after a quiet time; `devices.find` and `device.history` count as 20, `storage.set` and `storage.delete` as 5 | `scr.limit.calls`, before anything of the call is read (gateway) |
+| Alarms | 20 raised a minute each on its own, 40 at most | Counted in an open one, then `scr.limit.alarms` (§7 *Alarms*) |
 | Outbound HTTP | 60 requests per minute, 10 at once, 1 MB each way (§9) | `scr.limit.http` (gateway) |
 | Storage | 10 MB per script, values ≤ 256 KB | gateway |
 
@@ -173,7 +174,7 @@ export async function countPeople(zone: string): Promise<number> { … }   // ca
 |---|---|
 | `devices` | `get(idOrName)`, `find(selector)` (locations, types, categories, tags, devices, text; > 1,000 results are refused, not cut off), `device.state()`, `device.prop(path)`, `device.history(path, { from, to?, bucketSeconds? })` (HIS §7.1: ≤ 1,000 spans or 5,000 changes), `device.linked(kind)` (from both ends) |
 | `commands` | `send(device, command, args, { await: "accepted"\|"completed"\|"verified", reason?, priority?: "normal"\|"background" }) → CommandResult`, `sendGroup(selector, …)` (≤ 500 devices): see *Commands* below |
-| `alarms` | `raise({...}) → AlarmRef` (custom alarm of rule `script.<scriptKey>`), `comment`, `acknowledge` (if granted), `close`, `query` |
+| `alarms` | `raise({ title, priority, source? }) → AlarmRef` (rule `script.<scriptKey>`), `comment`, `acknowledge`, `close(alarm, { report? })`, `query(filter?)` (open ones, the most urgent first; > 1,000 are refused): see *Alarms* below |
 | `events` | `emit(path, payload)` — custom event types declared in the script document (`eventTypes` with payload schema, category, severity) |
 | `virtual` | `define({ id, type, name, location })`, `set(id, property, value)`, `health(id, connectivity)` — §8 |
 | `notify` | `send({ recipients, template | subject/body, channels })` (NOT) |
@@ -216,7 +217,23 @@ right, schedule, reason and arguments for the device (CMD §5), and the audit ha
   (`details.device`). A right that goes away after that ends the single commands it holds for; `results` has each device with its code. It counts as 20 calls.
 - **The log does not answer**: the node asks again for 30 seconds, always with the one key of the call, so that it is one command. Then
   `pipeline.operation.not_taken` (nothing happened) or `scr.api.not_confirmed` (it may still happen). A new call is a new command, so a script must
-  not simply repeat after the second. When the lease goes to another node meanwhile, the call ends like this too, and the new node does not repeat it.
+  not simply repeat after the second. When the lease goes to another node meanwhile, the call ends like this too, and the new node does not repeat it. An error of the log that
+  never changes, such as a record that is too large, is answered at once.
+
+**Alarms** go to ALM (§7.4 there), which asks for the rights where the alarm is; what the identity does not see is `scr.api.not_found`.
+
+| Call | Right of the identity |
+|---|---|
+| `raise` | `alarms.raise.script` and `alarms.view`, both for the device (without one: for everything) and the priority |
+| `comment`, `acknowledge` | `alarms.comment`, `alarms.acknowledge` |
+| `close` | `alarms.close` and `alarms.acknowledge`, always both: whether it works does not hang on who was faster. Without the report a rule asks for `alarms.closeWithoutReport` too. Closed already is no error |
+| `query` | `alarms.view`; titles are in the language of the identity (EVT §9) |
+
+- The alarm keeps the **id of the script**; the key `script.<key>` is only what the rule is called. Two scripts that exchange their keys do not exchange their alarms.
+- **Too many**: more than 20 in a minute are counted in the last open one of that minute that is at least as urgent, whose id comes back; an urgent alarm is never
+  hidden in a less urgent one. Without such a one they are raised, up to 40 in a minute, then `scr.limit.alarms` (arg `max`). The log says it once a minute (3021). What was refused does not count.
+- **The log does not answer**: as for commands, with the one id of the alarm or of the change. On a single node an alarm is shown before its record is in the log (#997): then it is there, and the record follows.
+- The **title and the comments** come from the author of the script and are kept with the alarm: no names of persons in them.
 
 **Runs and causes.** The node gives every invocation a run id; the host never names one. Every record of what a script does says which script and run caused
 it, and how many runs of scripts led there (`corr.script`, PIP §5.2): 1 when something else than a script began it, one more than the record that triggered it otherwise. Code outside of functions
@@ -363,7 +380,7 @@ Errors: `scr.compile.failed`, `scr.limit.cpu`, `scr.limit.heap`, `scr.limit.time
 `scr.http.header_not_allowed` (args `header`), `scr.http.address_not_allowed`, `scr.http.timeout` (args `seconds`), `scr.http.failed`, `scr.api.invalid_arguments`,
 `scr.api.unknown_method` (no such API method, or no gateway installed),
 `scr.api.forbidden` (permission, target), `scr.api.identity_unusable`, `scr.api.not_found`, `scr.api.ambiguous_name`,
-`scr.api.too_many_results`, `scr.api.not_confirmed` (§7 *Commands*), `scr.limit.calls`, `scr.host.unavailable`, `scr.licence.missing`.
+`scr.api.too_many_results`, `scr.api.not_confirmed` (§7 *Commands*), `scr.limit.calls`, `scr.limit.alarms` (args `max`), `scr.host.unavailable`, `scr.licence.missing`.
 Of a document (§6): `scr.key.duplicate` (args `key`), `scr.identity.unusable` (args `reason`: `not_found`, `not_script`, `reserved`, `disabled`),
 `scr.identity.not_delegable` (args `identity`, `permission`, `reason`), `scr.document.file_name`, `scr.document.entry_missing` (args `name`),
 `scr.document.typescript`, `scr.document.too_large` (args `files`, `kilobytes`).

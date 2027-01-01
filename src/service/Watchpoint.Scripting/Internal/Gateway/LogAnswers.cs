@@ -12,6 +12,13 @@ internal static class LogAnswers
 
     private static readonly TimeSpan _retry = TimeSpan.FromSeconds(1);
 
+    /// <summary>What can be over a moment later. Any other error of the log stays as it is, such as a record that is too large, and is answered at once.</summary>
+    private static readonly HashSet<string> _passing = new(StringComparer.Ordinal)
+    {
+        PipelineErrors.OperationNotTakenCode, PipelineErrors.OperationNotYetCode, PipelineErrors.OperationNotConfirmedCode,
+        PipelineErrors.LogUnavailableCode, PipelineErrors.PartitionNotOwnedCode, PipelineErrors.FencedOutCode,
+    };
+
     /// <summary>
     /// Asks until there is an answer, always for the same. When the time is over, or this node may not act for scripts any more, the script
     /// is told whether anything can have happened.
@@ -51,7 +58,7 @@ internal static class LogAnswers
                     throw;
                 }
 
-                if (!last.Code.Value.StartsWith("pipeline.", StringComparison.Ordinal) && last.Code.Value != PipelineErrors.FencedOutCode)
+                if (!_passing.Contains(last.Code.Value))
                 {
                     // After an attempt that may have got through, a refusal says nothing about that one.
                     return mayBe ? Error.Unavailable(ScriptErrors.ApiNotConfirmed) : named(last);

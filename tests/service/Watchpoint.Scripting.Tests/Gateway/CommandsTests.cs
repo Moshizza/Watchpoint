@@ -191,6 +191,21 @@ public sealed class CommandsTests : IDisposable
         _site.Commands.Requests.Count.ShouldBe(2);
     }
 
+    [Fact(DisplayName = "SCR_U_118: an error of the log that never changes is answered at once, as what it is")]
+    public async Task SCR_U_118_final()
+    {
+        _site.Commands.Answer = (_, _) => throw new PipelineException(PipelineErrors.RecordTooLarge(Guid.NewGuid(), 2, 1));
+        var refusal = _site.RefusalAsync("commands.send", "Main entrance", "openable.open");
+        while (!refusal.IsCompleted)
+        {
+            _site.Time.Advance(TimeSpan.FromSeconds(1));
+            await Task.Yield();
+        }
+
+        (await refusal).Code.Value.ShouldBe(PipelineErrors.RecordTooLargeCode);
+        _site.Commands.Requests.Count.ShouldBe(1);
+    }
+
     [Fact(DisplayName = "SCR_U_118: the lease moves while the node asks: it may have happened")]
     public async Task SCR_U_118_lease()
     {

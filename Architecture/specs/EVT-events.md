@@ -254,6 +254,8 @@ A filter on a person (`PersonRef`) requires the permission, and finds and counts
 | `POST /api/v1/events/export` | `operate.events.export` | `{ query, format: "csv" | "xlsx" }` → job (API §5.6) producing a file (FIL in M5; M2: temporary file served by the job endpoint for 1 h) |
 | `GET /api/v1/event-types` | authenticated | Device event definitions + system event catalogue with title keys and severities |
 
+`ITitleTexts.Render(titles, language)` gives the texts of titles as the export writes them, for alarms too, where no interface makes them (scripts, SCR §7).
+
 ## 10. Errors, observability
 
 Errors: `events.query.range_too_large`, `events.not_found`, `events.note.too_long`,
