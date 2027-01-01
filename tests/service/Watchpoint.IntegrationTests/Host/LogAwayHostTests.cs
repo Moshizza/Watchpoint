@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http.Connections;
 using Shouldly;
@@ -53,6 +54,18 @@ public sealed class LogAwayHostTests(PostgresContainerFixture postgres)
         private readonly NatsContainerFixture _nats = NatsContainerFixture.WithOptions(new ContainerFixtureOptions());
 
         public StallingRelay Log { get; private set; } = null!;
+
+        /// <summary>No device reports anything: when the log goes, nobody is writing.</summary>
+        protected override async Task AfterReadyAsync(HttpClient admin, CancellationToken ct)
+        {
+            var id = JsonNode.Parse(await admin.GetStringAsync("api/v1/connections", ct))!["items"]![0]!["id"]!.GetValue<string>();
+            using var get = await admin.GetAsync($"api/v1/connections/{id}", ct);
+            var version = JsonNode.Parse(await get.Content.ReadAsStringAsync(ct))!["version"]!.GetValue<long>();
+            using var patch = new HttpRequestMessage(HttpMethod.Patch, $"api/v1/connections/{id}") { Content = JsonContent.Create(new { enabled = false }) };
+            patch.Headers.TryAddWithoutValidation("If-Match", $"\"{version}\"");
+            using var patched = await admin.SendAsync(patch, ct);
+            patched.IsSuccessStatusCode.ShouldBeTrue(await patched.Content.ReadAsStringAsync(ct));
+        }
 
         private protected override async Task<HostProcess> StartHostAsync(Dictionary<string, JsonNode> sections, string data, CancellationToken ct)
         {
