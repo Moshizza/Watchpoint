@@ -187,6 +187,8 @@ never higher than a page. Tables repeat their head.
   also when it worked before.
 - **A browser per document**, with an empty profile that is deleted afterwards and none of the service's environment variables.
 - The service talks to it over a pipe (`--remote-debugging-pipe`) that only the two processes hold, not over a port.
+- The document is made in the empty page that the browser starts with. To open another one is only for a browser without a page: the browser library can
+  miss the event that a new page is there, and then waits for it without an end.
 - Scripts are off. Every request that is not `data:` is refused; names resolve to nothing and the proxy leads nowhere.
 - It is ended after 120 s (`Reports:Pdf:Timeout`) or above 1 GB of its processes' own memory (`MemoryLimitMb`): `reports.render.failed`, reason `time`,
   `memory` or `browser`. The time limit of the run (§5) counts as well. The limits of the browser library (30 s for a new page, for the fonts and
