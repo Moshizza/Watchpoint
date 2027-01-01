@@ -21,8 +21,12 @@ logic, calculations, integrations with external web services, complex correlatio
 
 **What a script loses** when the service restarts, or when another node of the cluster takes over: everything it only
 had in its variables, its timers, and the work it was doing at that moment. It begins again as after publishing, and nothing old is run
-again. What it put in its storage stays. So keep in the storage what the script needs later, and use an
+again. What it put in its storage stays, also for at least 30 days after the script was deleted, in case it is brought back. So keep in the storage what the script needs later, and use an
 [alarm rule](events-and-alarms.md) or an [automation](automations.md) for a reaction that must never be missed.
+
+**What a script stores** is up to who writes it. When it holds personal data, its author is responsible for it: the script must delete
+what is no longer needed, with `storage.delete`. What a script leaves behind goes only when the script was deleted for more than 30 days and
+scripts are published again. Each write counts as five calls, so store what belongs together as one value.
 
 Who publishes a script needs every right of its script user, and confirms it with the password or second factor. Switching
 a script off needs neither.
@@ -41,7 +45,7 @@ declaration files). Main parts:
 | **Events** | Emit custom events (typed by a schema the script declares) |
 | **Virtual devices** | Create and update **virtual devices** owned by the script (e.g. a computed "Building occupancy" counter) that appear like any device in lists, synoptics and rules |
 | **Notifications** | Send through configured channels (e-mail, SMS, push, webhook) using templates |
-| **HTTP** | `fetch` to **allow-listed** hosts only, with timeouts |
+| **HTTP** | `fetch` to the **HTTP entries** of the site only, with timeouts |
 | **Storage** | Persistent key-value store per script (replicated in the cluster) |
 | **Time** | Timers, delays, site time zone helpers, calendars |
 | **Logging** | `log.info/warn/error` to the script console and logs |
@@ -53,6 +57,34 @@ open a door in Building B. Rights for script identities are granted with the sam
 and rights-copy tool as for people. Every call is checked when it is made, so a right that is
 taken away holds at once; without an enabled script user a script can do nothing. What its
 identity may not see looks to the script as if it did not exist.
+
+**Commands** of a script:
+
+- It can send what its script user may send, to one device or to a group of up to 500. A group is sent to all of them or to none.
+- A command that a second person has to approve does not hold the script up: it reads `awaitingApproval` and goes on. Waiting is not done.
+- A command that needs a reason is refused when the script gives none. One whose right asks for a password at each use is not for scripts.
+- After two minutes the script goes on, even when the device is not finished.
+- `scr.api.not_confirmed` means that the event log did not answer and the command may still be carried out. Sending it again sends a second one: read the
+  state of the device first.
+
+**Alarms** of a script:
+
+- Its script user needs the right *Raise alarms from scripts* and the right to see alarms, both for the device and the priority. To close an alarm it needs the rights to close and to acknowledge.
+- Priorities go from 1 to 1000, and a lower number is more urgent.
+- An alarm stays active until a person or the script closes it. It shows `script.` and the key of the script as its rule.
+- More than 20 alarms in a minute are counted in an open one of the script that is at least as urgent. When there is none, at most 40 are raised in a minute.
+- **Write no names of persons into titles and comments.** They are kept with the alarm, and Watchpoint does not know that they are personal.
+- The audit says which script raised, commented, acknowledged or closed an alarm, and for which script user.
+
+**Requests to other systems** go only to the *HTTP entries* of the site that the script names. An entry has an https address, the methods
+allowed, and the headers that Watchpoint adds, for example an access key. Keys are entered as secret headers: nobody can read them again, and the
+script never sees them.
+
+- Who creates an entry, or changes where it leads, confirms it with the password or second factor. When the address or the certificate changes, the
+  secrets must be entered again.
+- Scripts never reach Watchpoint's own servers, its database or its event log through an entry. Redirects are not followed.
+- Do not point an entry at a system that sends back what it receives: Watchpoint hides a secret in an answer, but not when that system has encoded it.
+- A script can send 60 requests a minute, 10 at once, with at most 1 MB each way and 30 seconds for an answer.
 
 Scripts name things as the product shows them (`"Main entrance"`, `"Building A/Floor 1"`) or by id. A name
 that fits two things is refused instead of guessed. Errors have a code that never changes and the text

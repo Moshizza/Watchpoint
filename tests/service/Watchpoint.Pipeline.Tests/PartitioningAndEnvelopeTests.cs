@@ -137,6 +137,14 @@ public sealed class PartitioningAndEnvelopeTests : IDisposable
         (read with { Body = default }).ShouldBe(envelope with { Body = default });
         JsonElement.DeepEquals(read.Body, envelope.Body).ShouldBeTrue();
 
+        // A script that caused it is written only where there is one.
+        var byScript = envelope with { Corr = new RecordCorrelation(Script: new ScriptCause(TestIds.Of<ScriptId>(7), TestIds.Of<ScriptRunId>(8), 3)) };
+        Encoding.UTF8.GetString(LogEnvelopeJson.Serialize(byScript)).ShouldContain(
+            "'automationRun':null,'script':{'id':'00000000-0000-7000-8000-000000000007','run':'00000000-0000-7000-8000-000000000008','depth':3}}".Replace('\'', '"'));
+        LogEnvelopeJson.Deserialize(LogEnvelopeJson.Serialize(byScript)).Corr.ShouldBe(byScript.Corr);
+        var outside = envelope with { Corr = new RecordCorrelation(Script: new ScriptCause(TestIds.Of<ScriptId>(7), null, 1)) };
+        LogEnvelopeJson.Deserialize(LogEnvelopeJson.Serialize(outside)).Corr.ShouldBe(outside.Corr);
+
         // Optional members absent, and members of a future version present: still readable.
         var future = LogEnvelopeJson.Deserialize(Encoding.UTF8.GetBytes(
             """{"future":{"a":[1,2]},"id":"0192f3a1-7c4e-7b2a-9d1f-3e5a6b7c8d9e","kind":"property","ts":"2026-11-03T09:00:00.123Z","body":{},"zone":"x"}"""));

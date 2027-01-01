@@ -3,6 +3,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
+using Watchpoint.Alarms.Contracts;
+using Watchpoint.Commands.Contracts;
 using Watchpoint.Kernel.Json;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Values;
@@ -27,6 +29,28 @@ internal sealed record ScriptHistoryPoint(DateTimeOffset Time, JsonNode? Value, 
 
 /// <summary>A <c>ZonedTime</c>.</summary>
 internal sealed record ScriptZonedTime(string Zone, int Year, int Month, int Day, int Hour, int Minute, int Second, int Weekday, int OffsetMinutes);
+
+/// <summary>An <c>EntityInfo</c>.</summary>
+internal sealed record ScriptEntity(string Kind, string Id, string Name, string Type, Guid? Location)
+{
+    /// <summary>The system: what has no device.</summary>
+    public static readonly ScriptEntity System = new("system", string.Empty, string.Empty, string.Empty, null);
+}
+
+/// <summary>Why a command did not do what was asked for.</summary>
+internal sealed record ScriptCommandError(string Code, string Message);
+
+/// <summary>A <c>CommandResult</c>.</summary>
+internal sealed record ScriptCommandResult(Guid? Id, ScriptEntity Device, string Command, bool Succeeded, CommandState? Outcome, bool AwaitingApproval, ScriptCommandError? Error);
+
+/// <summary>An <c>AlarmRef</c>.</summary>
+internal sealed record ScriptAlarmRef(Guid Id);
+
+/// <summary>An <c>AlarmInfo</c>.</summary>
+internal sealed record ScriptAlarm(Guid Id, string Title, string Rule, int Priority, AlarmState State, ScriptEntity Source, DateTimeOffset RaisedAt, int Count);
+
+/// <summary>A <c>CommandGroupResult</c>.</summary>
+internal sealed record ScriptCommandGroupResult(int Total, int Succeeded, int Failed, IReadOnlyList<ScriptCommandResult> Results);
 
 /// <summary>The answers of the script API as JSON, and the times in its arguments.</summary>
 internal static class ScriptJson
@@ -84,12 +108,17 @@ internal static class ScriptJson
 }
 
 [JsonSourceGenerationOptions(Converters =
-    [typeof(CamelCaseEnumConverter<Category>), typeof(CamelCaseEnumConverter<OverallState>), typeof(CamelCaseEnumConverter<Connectivity>), typeof(CamelCaseEnumConverter<Quality>)])]
+    [typeof(CamelCaseEnumConverter<Category>), typeof(CamelCaseEnumConverter<OverallState>), typeof(CamelCaseEnumConverter<Connectivity>), typeof(CamelCaseEnumConverter<Quality>),
+        typeof(CamelCaseEnumConverter<CommandState>), typeof(CamelCaseEnumConverter<AlarmState>)])]
 [JsonSerializable(typeof(ScriptDevice))]
 [JsonSerializable(typeof(ScriptDevice[]))]
 [JsonSerializable(typeof(ScriptDeviceState))]
 [JsonSerializable(typeof(ScriptHistoryPoint[]))]
 [JsonSerializable(typeof(ScriptZonedTime))]
+[JsonSerializable(typeof(ScriptCommandResult))]
+[JsonSerializable(typeof(ScriptCommandGroupResult))]
+[JsonSerializable(typeof(ScriptAlarmRef))]
+[JsonSerializable(typeof(ScriptAlarm[]))]
 [JsonSerializable(typeof(JsonNode))]
 [JsonSerializable(typeof(DateTimeOffset))]
 [JsonSerializable(typeof(bool))]

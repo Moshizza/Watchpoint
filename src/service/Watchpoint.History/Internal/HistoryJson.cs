@@ -50,7 +50,8 @@ internal static class HistoryJson
     }
 
     public static string? CorrelationJson(RecordCorrelation correlation) =>
-        correlation.Command is null && correlation.Alarm is null && correlation.AutomationRun is null
+        correlation.Command is null && correlation.Alarm is null && correlation.AutomationRun is null && correlation.Script is null
             ? null
-            : Serialize(new HistoryCorrelation(correlation.Command?.Value, correlation.Alarm?.Value, correlation.AutomationRun?.Value));
+            : Serialize(new HistoryCorrelation(correlation.Command?.Value, correlation.Alarm?.Value, correlation.AutomationRun?.Value,
+                correlation.Script?.Id.Value, correlation.Script?.Run?.Value, correlation.Script?.Depth));
 }

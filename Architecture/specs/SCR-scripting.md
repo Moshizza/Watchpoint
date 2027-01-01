@@ -21,7 +21,7 @@ simulated events and dry-run commands, and an inspector bridge for debugging.
 
 | Uses | Used by |
 |---|---|
-| Node side: K, CFG (object types `scripts.script`, `scripts.library`), IHO (`ProcessSupervisor`), PIP (subscriber Order 450 for triggers, side-effect queue class `Script`), CMD, ALM, EVT (custom events), NOT, REG/STA/HIS (reads), AUT (call/start), IDN (Script identities), RGT, SEC (webhook secrets, script storage encryption), LIC (`opt.scripting`), AUD | AUT (`callScript`), ALM (Script action), UIF (IDE) |
+| Node side: K, CFG (object types `scripts.script`, `scripts.httpEndpoint`, `scripts.library`), IHO (`ProcessSupervisor`), PIP (subscriber Order 450 for triggers, side-effect queue class `Script`), CMD, ALM, EVT (custom events), NOT, REG/STA/HIS (reads), AUT (call/start), IDN (Script identities), RGT, SEC (webhook secrets, secrets of HTTP entries), INT SDK (`SecureHttp`), LIC (`opt.scripting`), AUD | AUT (`callScript`), ALM (Script action), UIF (IDE) |
 | Script host: Microsoft.ClearScript.V8 (MIT; bundles V8 BSD-3), Grpc.Net.Client, `typescript` npm package (Apache-2.0) loaded into a compiler isolate | |
 | IDE: Monaco (MIT) with its bundled TypeScript worker, `@watchpoint/api-client` | |
 
@@ -98,8 +98,9 @@ Watchpoint.Integration.Virtual/              (package watchpoint.integration.vir
 | Concurrent invocations | 8 per script (async handlers interleave on one thread per isolate) | Further queued (≤ 1,000, then dropped and counted: `scr.limit.queue`) |
 | Timers | 100 active | `scr.limit.timers` |
 | Pending API calls | 50 | `scr.limit.pending` (script host, and again in the gateway) |
-| API calls | 200 per second, 1,000 at once after a quiet time; `devices.find` and `device.history` count as 20 | `scr.limit.calls`, before anything of the call is read (gateway) |
-| Outbound HTTP | 60 calls/min | gateway |
+| API calls | 200 per second, 1,000 at once after a quiet time; `devices.find`, `device.history` and `alarms.query` count as 20, `storage.set`, `storage.delete` and a change of an alarm as 5 | `scr.limit.calls`, before anything of the call is read (gateway) |
+| Alarms | 20 raised a minute each on its own, 40 at most | Counted in an open one, then `scr.limit.alarms` (§7 *Alarms*) |
+| Outbound HTTP | 60 requests per minute, 10 at once, 1 MB each way (§9) | `scr.limit.http` (gateway) |
 | Storage | 10 MB per script, values ≤ 256 KB | gateway |
 
 - **Failure policy**: an exception or limit breach aborts only that invocation (logged with
@@ -122,7 +123,7 @@ Watchpoint.Integration.Virtual/              (package watchpoint.integration.vir
   validation = **server compile** (§11) with zero errors; dependencies on libraries resolved by version
   (scripts pin `@site/lib@<publishedVersion>` implicitly at publish).
 - **`scripts.script`**: `key` (one script has it), `name`, `description`, `enabled`, `identity` (a user), `entry` and `files` (path → text),
-  `skipStaleAfter` (seconds), `limits` (`heapMb` 8–512, `cpuMs` 50–10,000, `cpuSharePercent` 1–100, `concurrent` 1–32, `timers` 0–1,000; what is not
+  `httpEndpoints` (ids, at most 20, §9), `skipStaleAfter` (seconds), `limits` (`heapMb` 8–512, `cpuMs` 50–10,000, `cpuSharePercent` 1–100, `concurrent` 1–32, `timers` 0–1,000; what is not
   given has the value of §5). At most 50 files and 1 MB together; names of letters, digits, `_`, `-` and `.`, with folders. Until the
   server compiles (T8.05) the files are `.js`; `.ts` is refused (`scr.document.typescript`).
 - **Who may publish one**: the identity is a script user that people made, and who publishes has every right of it
@@ -157,7 +158,7 @@ on.event({ path: "doorPosition.forced", scope: { locations: ["Building A"] } }, 
   const door = await devices.get(e.source);
   const cams = await door.linked("cameraViews");
   for (const cam of cams) await commands.send(cam, "ptz.gotoPreset", { preset: "door" });
-  await alarms.raise({ title: `Forced: ${door.name}`, priority: 800, source: door.id });
+  await alarms.raise({ title: `Forced: ${door.name}`, priority: 200, source: door.id });
 });
 
 on.property({ device: "Room 101 temperature", property: "measurement.value" }, (c) => { /* c.value, c.previous */ });
@@ -172,12 +173,12 @@ export async function countPeople(zone: string): Promise<number> { … }   // ca
 | Area | Members (all async; rights of the script identity apply) |
 |---|---|
 | `devices` | `get(idOrName)`, `find(selector)` (locations, types, categories, tags, devices, text; > 1,000 results are refused, not cut off), `device.state()`, `device.prop(path)`, `device.history(path, { from, to?, bucketSeconds? })` (HIS §7.1: ≤ 1,000 spans or 5,000 changes), `device.linked(kind)` (from both ends) |
-| `commands` | `send(device, command, args, { await: "accepted"|"completed"|"verified", reason?, priority? }) → CommandResult` (CMD issuer `Script`), `sendGroup(selector, …)` |
-| `alarms` | `raise({...}) → AlarmRef` (custom alarm of rule `script.<scriptKey>`), `comment`, `acknowledge` (if granted), `close`, `query` |
+| `commands` | `send(device, command, args, { await: "accepted"\|"completed"\|"verified", reason?, priority?: "normal"\|"background" }) → CommandResult`, `sendGroup(selector, …)` (≤ 500 devices): see *Commands* below |
+| `alarms` | `raise({ title, priority, source? }) → AlarmRef` (rule `script.<scriptKey>`), `comment`, `acknowledge`, `close(alarm, { report? })`, `query(filter?)` (open ones, the most urgent first; > 1,000 are refused): see *Alarms* below |
 | `events` | `emit(path, payload)` — custom event types declared in the script document (`eventTypes` with payload schema, category, severity) |
 | `virtual` | `define({ id, type, name, location })`, `set(id, property, value)`, `health(id, connectivity)` — §8 |
 | `notify` | `send({ recipients, template | subject/body, channels })` (NOT) |
-| `http` | `fetch(url, init)` subset (method, headers, body string/JSON, timeout ≤ 30 s, response ≤ 5 MB) — URL host must match the site allow-list entry assigned to the script (`httpEndpoints`) |
+| `http` | `fetch(url, init)` subset (method, headers, body string/JSON, timeout ≤ 30 s, 1 MB each way): only to the entries of the script (`httpEndpoints`, §9) |
 | `storage` | `get/set/delete/list(prefix)` per script, JSON values, replicated (M9) |
 | `automations` | `start(id, params)`, `run(id, params) → result` (await `called` automations) |
 | `time` | `now()`, `inSchedule(calendar)`, `zoned(zone?, at?)` (left out: the zone of the site, now), timers `setTimeout/setInterval/clearX` (host-side) |
@@ -202,6 +203,41 @@ host says it has checked. For every call, in this order:
 A **name** is the one the product shows, upper and lower case as it is. One that fits two things the identity sees is refused
 (`scr.api.ambiguous_name`); a place can be given with those around it (`Building A/Floor 1`). An id always works. An empty
 selector or list is refused, so that a mistake never means "everything".
+
+**Commands** go to CMD like those of everybody: issuer `Script` with the script, its run and its identity; CMD checks the
+right, schedule, reason and arguments for the device (CMD §5), and the audit has all three.
+
+- `send` ends when the command did what `await` says, when it ended in another way, or after two minutes: then `outcome` is null and the command
+  goes on. What CMD refuses throws.
+- One that needs a **second person** comes back at once, whatever `await` says: `succeeded` false, `outcome` null, `awaitingApproval` true. No call is held
+  until somebody decides; the result comes with `on.commandResult`.
+- One that needs a **reason** is refused without it (`commands.reason.required`); nothing is filled in. When the right of the identity asks for a **proof** at each use, the script
+  is refused (`commands.step_up.not_possible`). What the site asks of people for critical commands (`Commands:StepUpForCritical`) is given once, at the publish (§6).
+- `sendGroup` is all or none: CMD checks every device before it records anything, and the refusal names one that may not get the command
+  (`details.device`). A right that goes away after that ends the single commands it holds for; `results` has each device with its code. It counts as 20 calls.
+- **The log does not answer**: the node asks again for 30 seconds, always with the one key of the call, so that it is one command. Then
+  `pipeline.operation.not_taken` (nothing happened) or `scr.api.not_confirmed` (it may still happen). A new call is a new command, so a script must
+  not simply repeat after the second. When the lease goes to another node meanwhile, the call ends like this too, and the new node does not repeat it. An error of the log that
+  never changes, such as a record that is too large, is answered at once.
+
+**Alarms** go to ALM (§7.4 there), which asks for the rights where the alarm is; what the identity does not see is `scr.api.not_found`.
+
+| Call | Right of the identity |
+|---|---|
+| `raise` | `alarms.raise.script` and `alarms.view`, both for the device (without one: for everything) and the priority |
+| `comment`, `acknowledge` | `alarms.comment`, `alarms.acknowledge` |
+| `close` | `alarms.close` and `alarms.acknowledge`, always both: whether it works does not hang on who was faster. Without the report a rule asks for `alarms.closeWithoutReport` too. Closed already is no error |
+| `query` | `alarms.view`; titles are in the language of the identity (EVT §9) |
+
+- The alarm keeps the **id of the script**; the key `script.<key>` is only what the rule is called. Two scripts that exchange their keys do not exchange their alarms.
+- **Too many**: more than 20 in a minute are counted in the last open one of that minute that is at least as urgent, whose id comes back; an urgent alarm is never
+  hidden in a less urgent one. Without such a one they are raised, up to 40 in a minute, then `scr.limit.alarms` (arg `max`). The log says it once a minute (3021). What was refused does not count.
+- **The log does not answer**: as for commands, with the one id of the alarm or of the change. On a single node an alarm is shown before its record is in the log (#997): then it is there, and the record follows.
+- The **title and the comments** come from the author of the script and are kept with the alarm: no names of persons in them.
+
+**Runs and causes.** The node gives every invocation a run id; the host never names one. Every record of what a script does says which script and run caused
+it, and how many runs of scripts led there (`corr.script`, PIP §5.2): 1 when something else than a script began it, one more than the record that triggered it otherwise. Code outside of functions
+and timers have no run and count 1. What a loop is stopped by comes with the triggers (§8).
 
 **Values** are plain JSON without their kind: a time is ISO 8601 text, a duration a number of seconds, a position
 `{ lat, lon }`. `prop` gives null for a value that is not good or uncertain; `state()` has it with its quality. What is personal in a
@@ -230,18 +266,44 @@ treats one it does not know as "other", which the d.ts says at its top.
 - **Webhooks**: `POST /api/v1/scripts/hooks/{scriptKey}/{name}` authenticated by HMAC/shared token
   (secret per hook), payload validated against the declared schema, handler result → HTTP
   response (status, JSON body ≤ 64 KB); timeout 10 s; rate limit per hook.
-- **Storage**: `wp_scripting.kv (script_id, key, value jsonb, updated_at)` with size accounting,
-  replicated with the database (M9). Secrets must not be stored there (documented; secrets are
+- **Storage**: `wp_scripting.kv (script_id, key, value, bytes)`: the JSON as text, as the script gave it; keys in the order of their bytes.
+  `wp_scripting.storage (script_id, bytes, deleted_at)` has the sum: writers of one script take turns on its row, so nothing gets past the
+  10 MB. A value counts its key, its JSON and 100 bytes. What makes less of it is always possible; what has no room is refused
+  (`scr.limit.storage`, one value over 256 KB `scr.limit.storage_value`) and changes nothing. A write has
+  reached the database when the call returns. What a deleted script kept stays 30 days at least, for a publish that brings
+  the script back, and goes with the first publish of scripts after that. Replicated with the database (M9). Secrets must not be stored there (documented; secrets are
   provided to HTTP calls through the endpoint allow-list, §9).
 
 ## 9. HTTP allow-list and security (T8.04)
 
-- Site setting `Scripts:HttpEndpoints`: named entries `{ name, baseUrl (https), allowedMethods,
-  headers (may reference SEC secrets as `{{secret:name}}` injected by the gateway, never visible
-  to the script), tls options }`; a script declares which endpoint names it uses (validated at
-  publish). Requests are executed **by the gateway** in the node (not by V8), so the script never
-  sees raw sockets or secrets.
-- Redirects followed only within the same base URL; response headers filtered (no `Set-Cookie`).
+- **`scripts.httpEndpoint`** is an object of the configuration: `key` (one entry has it), `name`, `description`, `baseUrl` (https, no user name, `?` or `#`),
+  `methods`, `headers` (name → value), `secretHeaders` (name → write-only field, CFG §6.3), `tls` (`system`; `ca` with `caPem`; `pin` with
+  `pinSha256`; INT §10). Rights: `config.scripts.view` / `.edit`. A script names the entries it uses (`httpEndpoints`, ids);
+  an entry that a script names cannot be deleted.
+- **Secrets**: at the publish the value moves from the draft to a secret of its own in the vault (owner `Scripting`, the entry); the document has its id
+  only. At least 8 characters of visible ASCII. It stays while the entry leads to the same place: with another `baseUrl` or `tls` it
+  must be given again (`config.secret.required`), also when a publish is undone, because **a secret never follows to another address by itself**.
+  One that is no longer used is deleted after the publish. An ordinary header whose name looks like a credential (`auth`, `cookie`, `key`,
+  `token`, `secret`, `password`, `credential`, `signature`, `session`) is refused (`scr.endpoint.header_secret`).
+- **Proof**: a new entry, and a change of `baseUrl`, `methods`, `headers`, `secretHeaders` or `tls`, needs a step-up proof. Another name does not.
+- **The node sends the request**, not V8. The address must be `baseUrl` or below it, in whole parts of the path; one with a part that goes up, in
+  any encoding, is refused. Of several entries the one with the longest path counts. Entries are read at each request, so a
+  change holds at once on every node.
+- **Where it may lead** is decided at each connection, on the addresses the name has then, all of them, and the connection goes to the address that was
+  checked (INT §10 `CreateGuardedClient`): never to this machine or another node of the cluster (any port), nor to the ports of the database, event log
+  and telemetry servers in the settings of the node, nor to what INT §10 never allows. Other addresses of the site's network are allowed: the
+  systems scripts are for are there. No proxy, no cookies, a connection of its own for each request. A node whose name and addresses this node does
+  not know cannot be recognised.
+- **Redirects are not followed**: the script gets the answer as it is, and may ask for the new address when an entry has it.
+- **Headers of the script**: refused (`scr.http.header_not_allowed`) when the entry sets them, when they belong to the connection (`Host`,
+  `Content-Length`, `Proxy-*`…) or cannot be sent. So is `Accept-Encoding`, in an entry too: an answer comes as plain text, which the node can
+  read. The methods of an entry hold for the other system too, so a script may not set a header that names another method
+  (`X-HTTP-Method-Override`, `X-HTTP-Method`, `X-Method-Override`); an entry may. `body: null` is no body.
+- **Answer**: `Set-Cookie` is left out. Where a secret of the entry stands in the answer, as it is or as in JSON or an address, there is `***`.
+  Another encoding is not recognised: who sets up an entry must not point it at a system that sends back what it gets.
+- **Limits**: 60 requests a minute and 10 at once for each script (`scr.limit.http`; a refused one counts too), 1 MB for a request and for an answer, as
+  for every call (`scr.payload.too_large`), 30 s in all (`scr.http.timeout`). Any other failure is `scr.http.failed` without a
+  reason, which is in the log of the node (3031, 3032).
 - Every API call is attributable (run id, script, identity); commands/alarms audited as usual
   with issuer Script.
 
@@ -296,7 +358,7 @@ IDE's Monaco TS version — CI check), options `strict`, `target ES2022`, `modul
 
 ## 13. Data, API, errors, observability
 
-Tables `wp_scripting`: `scripts`/`libraries` (via CFG), `kv`, `runs` (id, script_id, version,
+Tables `wp_scripting`: `scripts`/`http_endpoints`/`libraries` (via CFG), `kv`, `storage`, `runs` (id, script_id, version,
 handler, trigger summary, started_at, duration_ms, outcome, error, logs excerpt), `hooks`
 (script_id, name, secret_ref), `test_sessions`.
 
@@ -312,15 +374,18 @@ handler, trigger summary, started_at, duration_ms, outcome, error, logs excerpt)
 | `POST /api/v1/scripts/hooks/{scriptKey}/{name}` | hook signature | Webhooks |
 
 Errors: `scr.compile.failed`, `scr.limit.cpu`, `scr.limit.heap`, `scr.limit.timers`,
-`scr.limit.pending`, `scr.limit.queue`, `scr.limit.http`, `scr.limit.storage`, `scr.payload.too_large`,
+`scr.limit.pending`, `scr.limit.queue`, `scr.limit.http` (args `max`, `pending`), `scr.limit.storage` (args `megabytes`), `scr.limit.storage_value` (args `kilobytes`), `scr.payload.too_large`,
 `scr.script.error` (the script threw), `scr.script.terminated` (replaced version did not finish its drain),
-`scr.script.suspended`, `scr.module.not_allowed`, `scr.http.endpoint_not_allowed`, `scr.api.invalid_arguments`,
+`scr.script.suspended`, `scr.module.not_allowed`, `scr.http.endpoint_not_allowed`, `scr.http.method_not_allowed` (args `method`),
+`scr.http.header_not_allowed` (args `header`), `scr.http.address_not_allowed`, `scr.http.timeout` (args `seconds`), `scr.http.failed`, `scr.api.invalid_arguments`,
 `scr.api.unknown_method` (no such API method, or no gateway installed),
 `scr.api.forbidden` (permission, target), `scr.api.identity_unusable`, `scr.api.not_found`, `scr.api.ambiguous_name`,
-`scr.api.too_many_results`, `scr.limit.calls`, `scr.host.unavailable`, `scr.licence.missing`.
+`scr.api.too_many_results`, `scr.api.not_confirmed` (§7 *Commands*), `scr.limit.calls`, `scr.limit.alarms` (args `max`), `scr.host.unavailable`, `scr.licence.missing`.
 Of a document (§6): `scr.key.duplicate` (args `key`), `scr.identity.unusable` (args `reason`: `not_found`, `not_script`, `reserved`, `disabled`),
 `scr.identity.not_delegable` (args `identity`, `permission`, `reason`), `scr.document.file_name`, `scr.document.entry_missing` (args `name`),
 `scr.document.typescript`, `scr.document.too_large` (args `files`, `kilobytes`).
+Of an HTTP entry (§9): `scr.endpoint.address`, `scr.endpoint.header`, `scr.endpoint.header_secret` (args `header`), `scr.endpoint.secret_unusable` (args `header`, `min`),
+`scr.endpoint.tls`.
 
 | EventId | Level | Message |
 |---|---|---|
@@ -338,6 +403,8 @@ Of a document (§6): `scr.key.duplicate` (args `key`), `scr.identity.unusable` (
 | 3023 | Information | Script {Key} resumed |
 | 3024 | Warning | Script {Key} isolate terminated: {Error}; deploying it again |
 | 3030 | Error | Script {Key}: the call {Method} failed in the node |
+| 3031 | Warning | HTTP entry {Endpoint}: a request of script {Key} got no answer |
+| 3032 | Error | HTTP entry {Endpoint}: a request of script {Key} was not sent, a secret cannot be read |
 | 3050 | Information | [script {Key}] {Message} (script log) |
 | 3090 | Information | Script host process ready (V8 {V8Version}) (host's stderr) |
 | 3091 | Error | Script host process lost its link to the node: {Reason} (host's stderr) |

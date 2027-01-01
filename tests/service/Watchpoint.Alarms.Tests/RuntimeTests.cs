@@ -1012,16 +1012,55 @@ public sealed class SystemAlarmTests : AlarmRig
         await node.StopAsync();
     }
 
+    [Fact]
+    public async Task ALM_U_293_What_a_script_does_to_an_alarm_without_a_device_is_in_the_audit_once_through_the_system_stream()
+    {
+        SystemRule(Locked, "locked");
+        var alarm = new AutomationAlarm(AlarmId.New(), null, null, "No visitors left", 300, null, UserId.New()) { Script = new ScriptCause(ScriptId.New(), null, 1), ScriptRule = "script.doors" };
+        var partition = AutomationAlarmHandler.PartitionOf(alarm);
+        var stream = new SystemStream();
+        var ownsA = new Watchpoint.Kernel.Testing.TestWorkOwnership();
+        var ownsB = new Watchpoint.Kernel.Testing.TestWorkOwnership();
+        ownsA.Gain(partition, 1);
+        var (sinkA, sinkB) = (new ScriptAlarmTests.Sink(), new ScriptAlarmTests.Sink());
+        await using var auditA = new AlarmAudit(TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<AlarmAudit>.Instance, sinkA);
+        await using var auditB = new AlarmAudit(TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<AlarmAudit>.Instance, sinkB);
+        using var a = new SystemNode(this, stream, ownsA, audit: auditA);
+        using var b = new SystemNode(this, stream, ownsB, audit: auditB);
+        await a.StartAsync();
+        await b.StartAsync();
+        await Eventually.UntilAsync(() => stream.Followers == 2, ct: Ct);
+
+        (await a.Raise(alarm).WaitAsync(TimeSpan.FromSeconds(10), Ct)).ShouldBeTrue();
+        var script = new AlarmActor(alarm.Identity, null, ClientKind.Api) { Request = Guid.NewGuid(), Script = alarm.Script };
+        (await a.Act(partition, new AlarmAction(AlarmActionVerb.Comment, [alarm.Id], script) { Text = "seen" }).WaitAsync(TimeSpan.FromSeconds(10), Ct)).ShouldBeTrue();
+        (await a.Act(partition, new AlarmAction(AlarmActionVerb.Finish, [alarm.Id], script)).WaitAsync(TimeSpan.FromSeconds(10), Ct)).ShouldBeTrue();
+        await Eventually.UntilAsync(() => sinkA.Records.Count == 4 && b.Announced.Count == 4, ct: Ct);
+        string[] actions = ["alarms.raised", "alarms.commented", "alarms.acknowledged", "alarms.closed"];
+        sinkA.Records.Select(r => r.Action.Value).ShouldBe(actions);
+        sinkA.Records.ShouldAllBe(r => r.Actor.Kind == Watchpoint.Audit.Contracts.ActorKind.Script && r.CorrelationId == alarm.Id.Value && r.Objects.Count == 1);
+        sinkB.Records.ShouldBeEmpty("it only shows what the other node did");
+
+        // The next owner reads the stream: the same ids, which the audit stores once.
+        ownsA.Lose(partition);
+        ownsB.Gain(partition, 2);
+        await Eventually.UntilAsync(() => sinkB.Records.Count == 4, ct: Ct);
+        await a.StopAsync();
+        await b.StopAsync();
+        sinkB.Records.Select(r => r.RecordId).ShouldBe(sinkA.Records.Select(r => r.RecordId));
+        sinkA.Records.Count.ShouldBe(4);
+    }
+
     private sealed class SystemNode : IDisposable
     {
         private readonly GlobalSystemAlarmLog _log;
         private readonly SystemAlarmWorker _worker;
         private readonly AlarmRuntime _runtime;
 
-        public SystemNode(SystemAlarmTests test, SystemStream stream, IWorkOwnership ownership, IAlarmPartitions? partitions = null)
+        public SystemNode(SystemAlarmTests test, SystemStream stream, IWorkOwnership ownership, IAlarmPartitions? partitions = null, AlarmAudit? audit = null)
         {
             _log = new GlobalSystemAlarmLog(stream, ownership);
-            _runtime = new AlarmRuntime(test._rules, new AlarmRecordCodec(test._runtime.Registry), test._runtime.Registry, _log);
+            _runtime = new AlarmRuntime(test._rules, new AlarmRecordCodec(test._runtime.Registry), test._runtime.Registry, _log, audit: audit);
             _runtime.Transitioned += t => Announced.Add(t.Kind);
             _runtime.Raised += alarm => Raised.Add(alarm.Id);
             var processor = new SystemAlarmProcessor(test._rules, new AlarmEvaluators(test._h.NewEvaluator), _runtime, partitions ?? test._partitions, ownership);
@@ -1043,6 +1082,12 @@ public sealed class SystemAlarmTests : AlarmRig
             return new AlarmActionHandler(_runtime, new AlarmActionRights(new FakeRights()), TimeProvider.System, _log)
                 .Run(new FakeEmitter(partition, _t0, []), new PartitionOperation(Guid.NewGuid(), request)).Written.ShouldNotBeNull();
         }
+
+        /// <summary>Raises what a script asks for; ends with whether it is in the stream.</summary>
+        public Task<bool> Raise(AutomationAlarm alarm) =>
+            new AutomationAlarmHandler(_runtime, new FakeRights(), TimeProvider.System, _log).Run(
+                new FakeEmitter(AutomationAlarmHandler.PartitionOf(alarm), _t0, []),
+                new PartitionOperation(alarm.Id.Value, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(alarm, AlarmJson.Info<AutomationAlarm>()))).Written.ShouldNotBeNull();
 
         public async Task StartAsync()
         {

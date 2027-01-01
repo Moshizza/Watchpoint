@@ -48,6 +48,7 @@ internal static class CatalogueV1
 
         yield return Def("automations.answer", "operation.automations", "automations", PermissionScopeKind.None);
         yield return Def("automations.showOnScreens", "operation.automations", "automations", PermissionScopeKind.None);
+        yield return Def("alarms.raise.script", "operation.automations", "automations", PermissionScopeKind.Devices, [ConstraintKind.PriorityRange]);
 
         yield return Def("operate.workspaces.save", "operation.workspace", "rights", PermissionScopeKind.None);
         yield return Def("operate.workspaces.publish", "operation.workspace", "rights", PermissionScopeKind.None);

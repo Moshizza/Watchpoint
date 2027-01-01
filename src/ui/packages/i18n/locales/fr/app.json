@@ -148,7 +148,9 @@
         "closedWithoutReport": "Alarme clôturée sans rapport",
         "shelved": "Alarme mise en attente",
         "transferred": "Alarme transférée",
-        "muted": "Alarme coupée"
+        "muted": "Alarme coupée",
+        "raised": "Alarme déclenchée par un script",
+        "commented": "Alarme commentée par un script"
       },
       "secrets": {
         "created": "Secret créé",
@@ -313,6 +315,12 @@
         "mute": {
           "label": "Couper le son des alarmes",
           "description": "Couper les sons des alarmes."
+        },
+        "raise": {
+          "script": {
+            "label": "Déclencher des alarmes depuis des scripts",
+            "description": "Permettre à un script de déclencher ses propres alarmes sur ces appareils, ou sans appareil. Son utilisateur doit aussi pouvoir les voir."
+          }
         }
       },
       "admin": {

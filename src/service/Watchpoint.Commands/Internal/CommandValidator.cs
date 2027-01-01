@@ -98,6 +98,12 @@ internal sealed class CommandValidator(
             return CommandValidation.Reject(CommandErrors.ClientKindNotAllowed(user.ClientKind.ToString()));
         }
 
+        if (request.Issuer is CommandIssuer.Script && constraints.StepUpRequired)
+        {
+            // Publishing a script takes one proof for all it does; a right that asks for one at each use asks for a person.
+            return CommandValidation.Reject(CommandErrors.StepUpNotPossible());
+        }
+
         if (group is null)
         {
             // Step 7: reason.

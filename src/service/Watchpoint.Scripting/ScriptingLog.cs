@@ -44,6 +44,12 @@ internal static partial class ScriptingLog
     [LoggerMessage(3030, LogLevel.Error, "Script {Key}: the call {Method} failed in the node")]
     public static partial void CallFailed(ILogger logger, Exception exception, string key, string method);
 
+    [LoggerMessage(3031, LogLevel.Warning, "HTTP entry {Endpoint}: a request of script {Key} got no answer")]
+    public static partial void RequestFailed(ILogger logger, Exception exception, string endpoint, string key);
+
+    [LoggerMessage(3032, LogLevel.Error, "HTTP entry {Endpoint}: a request of script {Key} was not sent, a secret cannot be read")]
+    public static partial void EndpointSecretMissing(ILogger logger, string endpoint, string key);
+
     [LoggerMessage(3050, LogLevel.Information, "[script {Key}] {Message}")]
     public static partial void ScriptLog(ILogger logger, string key, string message);
 }

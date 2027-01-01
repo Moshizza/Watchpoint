@@ -19,9 +19,21 @@ internal sealed partial class ScriptErrorTexts
     public string Of(Error error, string language)
     {
         ArgumentNullException.ThrowIfNull(error);
+        var text = Of(error.Code.Value, error.Args, language);
+        return error.Code.Value == ScriptErrors.ApiInvalidArguments && error.FieldErrors.Count > 0
+            ? text + " (" + string.Join(", ", error.FieldErrors.Select(f => $"{f.Path}: {f.Code.Value}")) + ")"
+            : text;
+    }
+
+    /// <summary>The text of a code.</summary>
+    /// <param name="code">The code.</param>
+    /// <param name="args">Its arguments.</param>
+    /// <param name="language">The language.</param>
+    /// <returns>The text; the code when it has none.</returns>
+    public string Of(string code, IReadOnlyDictionary<string, object?> args, string language)
+    {
         var neutral = language.Split('-')[0];
         var texts = _languages.GetOrAdd(SupportedCultures.IsSupported(neutral) ? neutral : SupportedCultures.Default, Read);
-        var code = error.Code.Value;
 
         // A text with a plural or a choice needs the formatter of the UI.
         if (!texts.TryGetValue(code, out var text) || text.Contains(", plural,", StringComparison.Ordinal) || text.Contains(", select,", StringComparison.Ordinal))
@@ -29,10 +41,7 @@ internal sealed partial class ScriptErrorTexts
             return code;
         }
 
-        text = Argument().Replace(text, m => error.Args.TryGetValue(m.Groups[1].Value, out var value) ? ArgumentText.Of(value) ?? string.Empty : "…");
-        return code == ScriptErrors.ApiInvalidArguments && error.FieldErrors.Count > 0
-            ? text + " (" + string.Join(", ", error.FieldErrors.Select(f => $"{f.Path}: {f.Code.Value}")) + ")"
-            : text;
+        return Argument().Replace(text, m => args.TryGetValue(m.Groups[1].Value, out var value) ? ArgumentText.Of(value) ?? string.Empty : "…");
     }
 
     private static Dictionary<string, string> Read(string language)

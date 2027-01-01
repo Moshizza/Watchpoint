@@ -97,4 +97,10 @@ internal static partial class AlarmsLog
 
     [LoggerMessage(EventId = 2655, Level = LogLevel.Warning, Message = "The files of alarms that are no longer needed could not be let go; it is tried again tomorrow")]
     public static partial void AttachmentCleaningFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 2658, Level = LogLevel.Warning, Message = "A record about an alarm could not be written to the audit; it is tried again unless it could not be made")]
+    public static partial void AuditFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 2657, Level = LogLevel.Error, Message = "The audit takes nothing and the queue for it is full, or the service stops: {Action} is not in the audit; {Lost} lost since the start")]
+    public static partial void AuditLost(ILogger logger, string action, long lost);
 }
