@@ -1012,15 +1012,71 @@ public sealed class SystemAlarmTests : AlarmRig
         await node.StopAsync();
     }
 
+    [Fact]
+    public async Task ALM_U_295_A_record_of_a_system_alarm_that_the_log_refuses_for_good_holds_up_no_other()
+    {
+        var rule = SystemRule(Locked, "locked");
+        var partition = AlarmFunctions.SystemPartition(rule.Id);
+        var stream = new SystemStream { RefusesForGood = kind => kind is "alarm.raised" or "alarm.acknowledged" };
+        var owns = new Watchpoint.Kernel.Testing.TestWorkOwnership();
+        owns.Gain(partition, 1);
+        var logger = new EventIds();
+        using var node = new SystemNode(this, stream, owns, logger: logger);
+        await node.StartAsync();
+
+        // The raising is refused: the alarm stays visible.
+        stream.Add(SysEvent(0, "identity.accountLocked", 1).Envelope);
+        await Eventually.UntilAsync(() => logger.Ids.Count == 1 && node.Current is not null, ct: Ct);
+        var raised = node.Current!;
+
+        // An acknowledgement that is refused is not confirmed and not shown; the alarm is still there.
+        (await node.Act(partition, new AlarmAction(AlarmActionVerb.Acknowledge, [raised.Id], _op)).WaitAsync(TimeSpan.FromSeconds(10), Ct)).ShouldBeFalse();
+        await Eventually.UntilAsync(() => node.Current?.State == raised.State, ct: Ct);
+        node.Current!.Id.ShouldBe(raised.Id);
+
+        // What comes after them is written.
+        (await node.Act(partition, new AlarmAction(AlarmActionVerb.Comment, [raised.Id], _op) { Text = "seen" }).WaitAsync(TimeSpan.FromSeconds(10), Ct)).ShouldBeTrue();
+        stream.Count.ShouldBe(2);
+        logger.Ids.ShouldBe([2657, 2657]);
+
+        // A log that only does not answer is waited for, and nobody is told that something is lost.
+        stream.RefusesForGood = null;
+        stream.Refuses = true;
+        var waits = node.Act(partition, new AlarmAction(AlarmActionVerb.Acknowledge, [raised.Id], _op));
+        var refused = stream.Refused;
+        await Eventually.UntilAsync(() => stream.Refused > refused, ct: Ct);
+        waits.IsCompleted.ShouldBeFalse();
+        stream.Refuses = false;
+        (await waits.WaitAsync(TimeSpan.FromSeconds(10), Ct)).ShouldBeTrue();
+        logger.Ids.Count.ShouldBe(2);
+        node.Current!.State.ShouldBe(AlarmState.Acknowledged);
+        await node.StopAsync();
+    }
+
+    /// <summary>Keeps the ids of what is logged.</summary>
+    private sealed class EventIds : Microsoft.Extensions.Logging.ILogger<GlobalSystemAlarmLog>
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<int> Ids { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => Ids.Enqueue(eventId.Id);
+    }
+
     private sealed class SystemNode : IDisposable
     {
         private readonly GlobalSystemAlarmLog _log;
         private readonly SystemAlarmWorker _worker;
         private readonly AlarmRuntime _runtime;
 
-        public SystemNode(SystemAlarmTests test, SystemStream stream, IWorkOwnership ownership, IAlarmPartitions? partitions = null)
+        public SystemNode(SystemAlarmTests test, SystemStream stream, IWorkOwnership ownership, IAlarmPartitions? partitions = null,
+            Microsoft.Extensions.Logging.ILogger<GlobalSystemAlarmLog>? logger = null)
         {
-            _log = new GlobalSystemAlarmLog(stream, ownership);
+            _log = new GlobalSystemAlarmLog(stream, ownership, logger);
             _runtime = new AlarmRuntime(test._rules, new AlarmRecordCodec(test._runtime.Registry), test._runtime.Registry, _log);
             _runtime.Transitioned += t => Announced.Add(t.Kind);
             _runtime.Raised += alarm => Raised.Add(alarm.Id);
@@ -1157,6 +1213,9 @@ public sealed class SystemAlarmTests : AlarmRig
         /// <summary>The stream takes no record of a node.</summary>
         public bool Refuses { get => _refuses; set => _refuses = value; }
 
+        /// <summary>The kinds of records it will never take.</summary>
+        public Func<string, bool>? RefusesForGood { get; set; }
+
         /// <summary>How often a node began to follow.</summary>
         public int Followers => Volatile.Read(ref _followers);
 
@@ -1165,6 +1224,11 @@ public sealed class SystemAlarmTests : AlarmRig
 
         public ValueTask<long> AppendGlobalAsync(LogStream stream, LogEnvelope record, CancellationToken ct)
         {
+            if (RefusesForGood?.Invoke(record.Kind) == true)
+            {
+                throw new PipelineException(PipelineErrors.RecordInvalid(record.Id, "test"));
+            }
+
             if (!_refuses)
             {
                 return ValueTask.FromResult(Add(record));

@@ -50,6 +50,9 @@ internal static partial class AlarmsLog
     [LoggerMessage(EventId = 2645, Level = LogLevel.Information, Message = "Record {RecordId} ({Kind}) of a system alarm is not written: partition {Partition} went to another node")]
     public static partial void SystemRecordDropped(ILogger logger, Guid recordId, string kind, int partition);
 
+    [LoggerMessage(EventId = 2657, Level = LogLevel.Error, Message = "The event log refused record {RecordId} ({Kind}) of a system alarm for good ({Code}); it is not written, the ones after it are")]
+    public static partial void SystemRecordRefused(ILogger logger, Guid recordId, string kind, string code);
+
     [LoggerMessage(EventId = 2646, Level = LogLevel.Warning, Message = "Rule {RuleId} has a problem and does not run, or runs without some device types: {Problems}")]
     public static partial void RuleHasProblem(ILogger logger, Guid ruleId, string problems);
 

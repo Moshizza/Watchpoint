@@ -210,20 +210,24 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
     /// <summary>A record of a system alarm of this node is in the stream, or will not be: another node runs its partition.</summary>
     /// <param name="partition">The partition.</param>
     /// <param name="record">The record.</param>
-    /// <param name="written">Whether it is in the stream.</param>
+    /// <param name="end">What became of it.</param>
     /// <returns>A task.</returns>
-    public Task SettledAsync(int partition, LogEnvelope record, bool written)
+    public Task SettledAsync(int partition, LogEnvelope record, SystemRecordEnd end)
     {
         ArgumentNullException.ThrowIfNull(record);
         return partitions.RunLocalAsync(partition, () =>
         {
-            if (written)
+            switch (end)
             {
-                runtime.Written(partition, record);
-            }
-            else
-            {
-                runtime.TakeBack(partition, record.Id);
+                case SystemRecordEnd.Written:
+                    runtime.Written(partition, record);
+                    break;
+                case SystemRecordEnd.Refused:
+                    runtime.Refused(partition, record.Id);
+                    break;
+                default:
+                    runtime.TakeBack(partition, record.Id);
+                    break;
             }
         }, CancellationToken.None);
     }

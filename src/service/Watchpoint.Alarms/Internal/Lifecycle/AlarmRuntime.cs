@@ -311,6 +311,22 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
         }
     }
 
+    /// <summary>
+    /// The log refused one record of a system alarm for good, and takes the ones after it. What a person asked for is taken back; what the alarm did itself
+    /// stays as it is shown, the raising most of all, as with the alarms of devices.
+    /// </summary>
+    /// <param name="partition">The partition.</param>
+    /// <param name="record">The record.</param>
+    public void Refused(int partition, Guid record)
+    {
+        var lifecycle = Partition(partition);
+        if (lifecycle.Unlogged.AlarmOf(record) is { } id && lifecycle.Unlogged.TryRefuse(record, out var before))
+        {
+            lifecycle.Reset(id, before);
+            OnRecovered();
+        }
+    }
+
     /// <inheritdoc />
     public void Dispose() => _raised?.Dispose();
 
