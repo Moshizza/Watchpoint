@@ -35,7 +35,7 @@ function Owner({ alarm }: { alarm: AlarmItem }) {
 export const parts = {
   row: 'flex h-full items-center gap-3 px-3 @max-xl:gap-2',
   what: 'flex min-w-0 flex-1 items-center gap-3 @max-xl:gap-2',
-  when: 'flex w-40 shrink-0 flex-col @max-xl:w-34',
+  when: 'flex w-40 shrink-0 flex-col',
   who: 'flex w-36 shrink-0 flex-col @max-2xl:hidden',
   count: 'w-10 shrink-0 text-end @max-3xl:hidden',
   actions: 'flex w-41 shrink-0 items-center justify-end gap-1 @max-xl:w-19',
@@ -90,7 +90,7 @@ export const AlarmRow = memo(function AlarmRow(props: AlarmRowProps) {
             <span role="gridcell" className="truncate" data-testid="alarm-source">
               {source.name}
             </span>
-            <span role="gridcell" className="min-w-0 flex-1 truncate">
+            <span role="gridcell" className="min-w-0 flex-1 truncate @max-sm:hidden">
               {source.path.join(' › ')}
             </span>
           </div>
