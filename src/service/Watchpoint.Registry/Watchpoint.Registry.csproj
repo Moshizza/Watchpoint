@@ -20,6 +20,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The looks of the product, as the user interface draws them (spec UIC §9.1). -->
+    <EmbeddedResource Include="../../ui/packages/ui/src/skins.json" LogicalName="Watchpoint.Registry.skins.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Watchpoint.Registry.Tests" />
     <InternalsVisibleTo Include="Watchpoint.IntegrationTests" />
     <InternalsVisibleTo Include="Watchpoint.ContractTests" />

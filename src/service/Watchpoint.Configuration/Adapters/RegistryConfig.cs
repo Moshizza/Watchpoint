@@ -110,6 +110,7 @@ public static class RegistryDocuments
                     DefaultTimezone = Text(c!, "timeZone") ?? registry.Site.DefaultTimezone,
                     Address = Text(c!, "address"),
                     Coordinates = CoordinatesOf(c!, registry.Site.Coordinates),
+                    Appearance = AppearanceOf(c!, registry.Site.Appearance),
                 }, expected),
                 ("registry.location", EntryOperation.Create or EntryOperation.Update) => new RegistryChange.UpsertLocation(
                     LocationOf(registry, id, c!, published), entry.Operation == EntryOperation.Create ? null : expected),
@@ -159,6 +160,10 @@ public static class RegistryDocuments
             Coordinates = CoordinatesOf(c, existing?.Coordinates),
         };
     }
+
+    /// <summary>The appearance of a site document: without the member the one there is, <c>{}</c> is the standard look.</summary>
+    internal static SiteAppearance? AppearanceOf(JsonObject c, SiteAppearance? live) =>
+        c["appearance"] is not JsonObject given ? live : given["skin"] is JsonValue skin && skin.TryGetValue(out string? name) ? new SiteAppearance(name) : null;
 
     /// <summary>The coordinates of a document; without the member those there are, half of them is refused.</summary>
     private static GeoPoint? CoordinatesOf(JsonObject c, GeoPoint? live)
@@ -365,7 +370,12 @@ public static class RegistryDocuments
 
     private static JsonObject Site(Site s)
     {
-        var o = new JsonObject { ["name"] = NameJson(s.Name), ["timeZone"] = s.DefaultTimezone, ["coordinates"] = CoordinatesJson(s.Coordinates) };
+        var o = new JsonObject { ["name"] = NameJson(s.Name), ["timeZone"] = s.DefaultTimezone, ["coordinates"] = CoordinatesJson(s.Coordinates), ["appearance"] = new JsonObject() };
+        if (s.Appearance is { } appearance)
+        {
+            o["appearance"]!["skin"] = appearance.Skin;
+        }
+
         if (s.Address is { } address)
         {
             o["address"] = address;

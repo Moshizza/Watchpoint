@@ -5669,6 +5669,9 @@ export interface components {
             value: null | string;
             falseAlarm: null | boolean;
         };
+        AppearanceDto: {
+            skin: string;
+        };
         AppliedEntryDto: {
             ref: components["schemas"]["RefDto"];
             operation: components["schemas"]["EntryOperation"];
@@ -9644,6 +9647,10 @@ export interface components {
             version: number;
             address?: null | string;
             coordinates?: null | components["schemas"]["GeoPoint"];
+            appearance?: null | components["schemas"]["SiteAppearance"];
+        };
+        SiteAppearance: {
+            skin: string;
         };
         /**
          * Format: uuid
@@ -9858,6 +9865,7 @@ export interface components {
             /** Format: int32 */
             desktopSignInPort?: null | number;
             webSsoOnly?: null | boolean;
+            appearance?: null | components["schemas"]["AppearanceDto"];
         };
         TableImportDto: {
             /** Format: int32 */

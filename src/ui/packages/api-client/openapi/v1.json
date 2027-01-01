@@ -24575,6 +24575,17 @@
           }
         }
       },
+      "AppearanceDto": {
+        "required": [
+          "skin"
+        ],
+        "type": "object",
+        "properties": {
+          "skin": {
+            "type": "string"
+          }
+        }
+      },
       "AppliedEntryDto": {
         "required": [
           "ref",
@@ -39990,6 +40001,27 @@
                 "$ref": "#/components/schemas/GeoPoint"
               }
             ]
+          },
+          "appearance": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SiteAppearance"
+              }
+            ]
+          }
+        }
+      },
+      "SiteAppearance": {
+        "required": [
+          "skin"
+        ],
+        "type": "object",
+        "properties": {
+          "skin": {
+            "type": "string"
           }
         }
       },
@@ -40834,6 +40866,16 @@
             "type": [
               "null",
               "boolean"
+            ]
+          },
+          "appearance": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AppearanceDto"
+              }
             ]
           }
         }

@@ -139,7 +139,7 @@ export function ConflictResolver(props: {
                   <th scope="row" className="text-start">
                     <bdi>{field}</bdi>
                   </th>
-                  <td>{shown.value(valueAt(rebase.base, path))}</td>
+                  <td>{shown.value(valueAt(rebase.base, path), path)}</td>
                   <td>
                     <label className="flex items-center gap-1">
                       <input
@@ -151,7 +151,7 @@ export function ConflictResolver(props: {
                         }}
                         aria-label={t('config.conflicts.keepLive', { field })}
                       />
-                      {shown.value(valueAt(rebase.live, path))}
+                      {shown.value(valueAt(rebase.live, path), path)}
                     </label>
                   </td>
                   <td>
@@ -165,7 +165,7 @@ export function ConflictResolver(props: {
                         }}
                         aria-label={t('config.conflicts.keepMine', { field })}
                       />
-                      {shown.value(valueAt(rebase.mine, path))}
+                      {shown.value(valueAt(rebase.mine, path), path)}
                     </label>
                     <label className="mt-1 flex items-center gap-1">
                       <input

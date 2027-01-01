@@ -1527,6 +1527,7 @@
       "licence": "Licence",
       "notifications": "Notifications",
       "synoptics": "Plans",
+      "appearance": "Appearance",
       "biAccess": "Access for BI tools"
     },
     "groups": {
@@ -5136,6 +5137,19 @@
         "yes": "Yes",
         "no": "No",
         "nobody": "Nobody chosen"
+      }
+    },
+    "appearance": {
+      "skin": "Look",
+      "open": "How the program looks",
+      "forAll": "Everybody sees the chosen look once the draft is published, on every screen of the site. Dark, light or high contrast stays the choice of each person.",
+      "previewIn": "Show the example in",
+      "sample": {
+        "place": "Building A",
+        "door": "Main entrance",
+        "camera": "Camera, car park",
+        "server": "Server room",
+        "alarm": "Door forced open"
       }
     },
     "biAccess": {

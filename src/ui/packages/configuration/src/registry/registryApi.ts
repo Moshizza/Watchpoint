@@ -49,6 +49,7 @@ export interface SiteRecord {
   defaultTimezone: string;
   address?: string | null;
   coordinates?: Coordinates | null;
+  appearance?: { skin: string } | null;
   version: number;
 }
 

@@ -99,6 +99,10 @@ public enum CustomFieldKind { String, Int, Decimal, Bool, Date, Enum }
 of a place is its own; without, that of the nearest location around it that has one; without any, that of the site; else there is none. A deleted or cleared
 point changes nothing in what was published with a copy of it (AUT §6). The address stays text: nothing looks it up.
 
+**Look (#937).** `Site.Appearance` names the skin of the site (UIC §9.1); null is the standard look. The names are those of `src/ui/packages/ui/src/skins.json`,
+which is part of the module, so that the server and the clients know the same ones. A write with a name that is not among them is refused, but only when it is new:
+one that is stored already stays, and the clients show the standard look for it. What cannot be read in the column is no look, never a reason not to start.
+
 **Custom fields** (T3.12b; locations T3.12e). Definitions are for the whole site, not per device type; devices and locations carry values, nothing
 carries those of the target `Server` yet. Values are kept by definition id, so a key can be
 renamed; documents and the API name a field by its key. The registry checks what a change writes:
@@ -569,7 +573,7 @@ published by PIP (§5.5); a log outage or a node stop cannot lose it.
 
 | Table | Columns (type) | Keys and indexes |
 |---|---|---|
-| `sites` | id uuid, name jsonb, time_zone text, address text null, geo_lat double null, geo_lon double null, row_version bigint, created_at, updated_at | PK id |
+| `sites` | id uuid, name jsonb, time_zone text, address text null, geo_lat double null, geo_lon double null, appearance jsonb null, row_version bigint, created_at, updated_at | PK id |
 | `locations` | id uuid, parent_id uuid null, name jsonb, kind text, path text, depth smallint, time_zone text null, address text null, geo_lat double null, geo_lon double null, notes text null, custom_fields jsonb null (by definition id; T3.12e), sort_order int, row_version, created_at, updated_at | PK id; FK parent_id → locations; index path (text_pattern_ops); unique (parent_id, name_key) where name_key = normalised default name |
 | `tag_families` | id, name jsonb, exclusive bool, row_version, … | PK id |
 | `tags` | id, key text, name jsonb, family_id uuid null, color text null, row_version, … | PK id; unique key; FK family_id |
