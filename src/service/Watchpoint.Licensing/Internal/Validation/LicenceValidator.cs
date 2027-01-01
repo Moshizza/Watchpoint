@@ -30,17 +30,6 @@ internal sealed class LicenceValidator : IDisposable
 {
     private const string TrialEdition = "professional";
 
-    private static readonly Dictionary<LicenceIssueKind, TimeSpan> _grace = new()
-    {
-        [LicenceIssueKind.TemporaryOveruse] = TimeSpan.FromDays(30),
-        [LicenceIssueKind.TermExpired] = TimeSpan.FromDays(30),
-        [LicenceIssueKind.OnlineValidationOverdue] = TimeSpan.FromDays(7),
-        [LicenceIssueKind.FootprintMismatch] = TimeSpan.FromDays(14),
-        [LicenceIssueKind.NodeNotLicensed] = TimeSpan.FromDays(14),
-        [LicenceIssueKind.Tampered] = TimeSpan.FromDays(3),
-        [LicenceIssueKind.Unverifiable] = TimeSpan.FromDays(14),
-    };
-
     // What only a licence that can be read says, or no longer says.
     private static readonly LicenceIssueKind[] _saidByTheLicence =
     [
@@ -50,7 +39,7 @@ internal sealed class LicenceValidator : IDisposable
 
     private readonly IDbContextFactory<LicensingDbContext> _dbFactory;
     private readonly IFootprintCollector _footprintCollector;
-    private readonly ClockGuard _clockGuard;
+    private readonly LicenceRecords _records;
     private readonly UsageCalculator _usageCalculator;
     private readonly InstallationIdProvider _installationId;
     private readonly IReleaseDateProvider _releaseDate;
@@ -59,35 +48,39 @@ internal sealed class LicenceValidator : IDisposable
     private readonly Lock _gate = new();
     private readonly SemaphoreSlim _runGate = new(1, 1);
     private LicenceStatus? _cached;
+    private LicenceStatus? _evaluated;
     private readonly TrustedKeys _keys;
-    private readonly TrialService? _trial;
+    private readonly bool _trial;
     private readonly string _node;
-    private readonly LastKnownStatus? _store;
     private readonly NodeFootprints? _footprints;
     private readonly IClusterMembership? _cluster;
+    private readonly SecondCount? _second;
+    private DateTimeOffset? _differ;
+    private decimal? _counted;
 
     /// <summary>Creates the validator.</summary>
     public LicenceValidator(
         IDbContextFactory<LicensingDbContext> dbFactory,
         IFootprintCollector footprintCollector,
-        ClockGuard clockGuard,
+        LicenceRecords records,
         UsageCalculator usageCalculator,
         InstallationIdProvider installationId,
         IReleaseDateProvider releaseDate,
         TimeProvider time,
         ILogger<LicenceValidator> logger,
-        LastKnownStatus? lastKnown = null,
         TrustedKeys? keys = null,
-        TrialService? trial = null,
+        bool trial = true,
         LicensingOptions? options = null,
         NodeFootprints? footprints = null,
-        IClusterMembership? cluster = null)
+        IClusterMembership? cluster = null,
+        SecondCount? second = null)
     {
+        _second = second;
         _footprints = footprints;
         _cluster = cluster;
         _dbFactory = dbFactory;
         _footprintCollector = footprintCollector;
-        _clockGuard = clockGuard;
+        _records = records;
         _usageCalculator = usageCalculator;
         _installationId = installationId;
         _releaseDate = releaseDate;
@@ -96,14 +89,12 @@ internal sealed class LicenceValidator : IDisposable
         _keys = keys ?? TrustedKeys.Embedded;
         _trial = trial;
         _node = options?.NodeId ?? "local";
-        _store = lastKnown;
 
-        if (lastKnown?.Read() is { } stored)
+        if (records.ReadStatus() is { } stored)
         {
             LastKnown = new LicenceStatus(stored.State, [.. stored.Issues.Select(i => new LicenceIssue(i.Kind, i.Since, i.GraceUntil, new Dictionary<string, object?>()) { Ended = i.Ended })],
                 stored.Licence, Usage.Empty(stored.EvaluatedAt), stored.EvaluatedAt);
-            CachedQuotas = stored.Quotas;
-            CachedFeatures = new HashSet<string>(stored.Features, StringComparer.Ordinal);
+            Limits = new LicenceLimits(stored.Quotas, new HashSet<string>(stored.Features, StringComparer.Ordinal));
         }
     }
 
@@ -121,6 +112,12 @@ internal sealed class LicenceValidator : IDisposable
             }
         }
     }
+
+    /// <summary>How long the licence cannot be evaluated before anybody is told: a database that restarts is no news.</summary>
+    public static readonly TimeSpan UnknownNotice = TimeSpan.FromHours(1);
+
+    /// <summary>How long two counts may differ: a change is in the database before every node has it in memory.</summary>
+    public static readonly TimeSpan CountsSettle = TimeSpan.FromMinutes(30);
 
     /// <summary>Gets whether the last evaluation failed: what was known may no longer be so.</summary>
     public bool LastRunFailed { get; private set; }
@@ -182,10 +179,13 @@ internal sealed class LicenceValidator : IDisposable
     public event Action<LicenceStatus>? StatusChanged;
 
     /// <summary>Gets the active licence's resolved quotas (edition defaults overridden by the payload), or <see langword="null"/> when none.</summary>
-    public UsageQuotas? CachedQuotas { get; private set; }
+    public UsageQuotas? CachedQuotas => Limits.Quotas;
 
     /// <summary>Gets the active licence's resolved feature/option keys (edition defaults plus the payload's).</summary>
-    public IReadOnlySet<string> CachedFeatures { get; private set; } = new HashSet<string>(StringComparer.Ordinal);
+    public IReadOnlySet<string> CachedFeatures => Limits.Features;
+
+    /// <summary>Gets what the licence allows, with the signed licence it comes from.</summary>
+    public LicenceLimits Limits { get; private set; } = LicenceLimits.None;
 
     /// <summary>
     /// Runs every validation step and updates <see cref="Cached"/> (spec LIC §7). Serialized (<see cref="_runGate"/>):
@@ -206,6 +206,7 @@ internal sealed class LicenceValidator : IDisposable
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             LastRunFailed = true;
+            await GoOnAsync(ct).ConfigureAwait(false);
             throw;
         }
         finally
@@ -214,152 +215,43 @@ internal sealed class LicenceValidator : IDisposable
         }
     }
 
-    private async Task<LicenceStatus> ValidateCoreAsync(CancellationToken ct)
+    /// <summary>
+    /// Without an evaluation the state last known goes on (spec LIC §7): what was found runs out, and after two weeks of running without any
+    /// evaluation the site is restricted until there is one.
+    /// </summary>
+    private async Task GoOnAsync(CancellationToken ct)
     {
-        await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-
-        // Everything about the licence happens in its own time, which never goes back (spec LIC §7).
-        var clockResult = await _clockGuard.CheckAsync(ct).ConfigureAwait(false);
-        var now = clockResult.MaxSeenUtc;
-        var open = await Findings.OpenAsync(db, _node, ct).ConfigureAwait(false);
-        var previous = open.ToDictionary(f => f.Key, f => f.Value.Since);
-        var issues = new List<LicenceIssue>();
-
-        var licenceRow = await db.Licences.FirstOrDefaultAsync(l => l.Current, ct).ConfigureAwait(false);
-        LicenceDocument? document = null;
-        if (licenceRow is not null)
+        try
         {
-            var parsed = LicenceDocument.Parse(licenceRow.Document, _keys);
-            if (parsed.IsSuccess)
+            var (record, now, unknown) = await _records.FailedAsync(ct).ConfigureAwait(false);
+            var known = _evaluated ?? LastKnown;
+            var open = record is null ? [] : Findings.Open(record, _node);
+            var issues = (known?.Issues ?? []).Where(i => i.Kind is not (LicenceIssueKind.ClockRollback or LicenceIssueKind.ClockAhead)).Select(i =>
             {
-                document = parsed.Value;
-            }
-            else
+                var until = open.GetValueOrDefault(i.Kind)?.GraceUntil ?? i.GraceUntil;
+                return i with { GraceUntil = until, Ended = i.Ended || now > until };
+            }).ToList();
+            AddClock(issues, new Dictionary<LicenceIssueKind, DateTimeOffset>(), now);
+            if (unknown.For >= UnknownNotice)
             {
-                // A key or a format this build does not know (after a downgrade, a retired key) is no proof of an edit.
-                var harmless = parsed.Error.Code.Value is LicenceFormatErrors.UnknownKey or LicenceFormatErrors.NoReleaseKey
-                    || parsed.Error.Args.GetValueOrDefault("reason") is "newer_format";
-                Add(issues, previous, now, harmless ? LicenceIssueKind.Unverifiable : LicenceIssueKind.Tampered, ("reason", parsed.Error.Code.Value));
-            }
-        }
-
-        EvaluatedLicence = licenceRow?.Id;
-        LicenceSummary? summary = null;
-        if (document is not null)
-        {
-            summary = ValidateDocument(document, issues, previous, now);
-            await CheckNodeAsync(document, issues, previous, now, ct).ConfigureAwait(false);
-            if (document.Payload.Type == LicenceType.OnlineValidated)
-            {
-                CheckInstallation(db, licenceRow!, document.Payload.Site.InstallationId, issues, previous, now);
-                await CheckOnlineAsync(db, document.Payload, issues, previous, now, ct).ConfigureAwait(false);
+                var left = Findings.Grace[LicenceIssueKind.StateUnknown] - unknown.For;
+                issues.Add(new LicenceIssue(LicenceIssueKind.StateUnknown, unknown.Since, now + left, new Dictionary<string, object?>()) { Ended = left <= TimeSpan.Zero });
             }
 
-            var resolvedQuotas = Editions.ResolveQuotas(document.Payload.Edition, document.Payload.Quotas);
-            CachedQuotas = new UsageQuotas(resolvedQuotas.DeviceUnits, resolvedQuotas.DesktopSeats, resolvedQuotas.WebSeats, resolvedQuotas.MobileUsers, resolvedQuotas.Nodes, resolvedQuotas.RemoteHosts);
-            CachedFeatures = new HashSet<string>(Editions.ResolveFeatures(document.Payload.Edition, document.Payload.Features), StringComparer.Ordinal);
+            var state = known?.State is LicenceState.Restricted or LicenceState.Unlicensed ? known.State
+                : issues.Any(i => i.Ended) ? LicenceState.Restricted
+                : issues.Any(i => i.GraceUntil is not null) ? LicenceState.Grace
+                : known?.State ?? LicenceState.Unknown;
+            Publish(new LicenceStatus(state, issues, known?.Licence, known?.Usage ?? Usage.Empty(now), now));
         }
-        else if (licenceRow is null)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            CachedQuotas = null;
-            CachedFeatures = new HashSet<string>(StringComparer.Ordinal);
+            LicensingLog.ValidationFailed(_logger, ex);
         }
-        else
-        {
-            // Not being readable repairs nothing: what was found before goes on, with its own time.
-            foreach (var kind in _saidByTheLicence.Where(k => open.ContainsKey(k) && issues.All(i => i.Kind != k)))
-            {
-                Add(issues, previous, now, kind);
-            }
-        }
+    }
 
-        // A licence that is stored and cannot be read keeps the limits last known during its grace (none known: nothing
-        // is limited until it ends).
-        var inTrial = false;
-        if (licenceRow is null)
-        {
-            var trial = _trial is null ? null : await _trial.EnsureAsync(
-                _installationId.Current, await db.Licences.AnyAsync(ct).ConfigureAwait(false), ct).ConfigureAwait(false);
-            if (trial is { Tampered: true })
-            {
-                Add(issues, previous, now, LicenceIssueKind.Tampered, ("source", "trial"));
-            }
-
-            if (trial?.StartedAt is { } started && now < started + TrialService.Length)
-            {
-                inTrial = true;
-                // The trial limits device units (and, at a new connection, integrations): no seat limit (spec LIC §9).
-                CachedQuotas = new UsageQuotas(TrialService.DeviceUnits, DesktopSeats: null, WebSeats: null, MobileUsers: null, Nodes: null, RemoteHosts: null);
-                CachedFeatures = new HashSet<string>(Editions.ResolveFeatures(TrialEdition, []), StringComparer.Ordinal);
-                summary = new LicenceSummary("trial", 0, TrialEdition, LicenceModelKind.Trial, started + TrialService.Length, []);
-                if (started + TrialService.Length - now <= TrialService.EndingNotice)
-                {
-                    Add(issues, previous, now, LicenceIssueKind.TrialEnding, ("validUntil", started + TrialService.Length));
-                }
-            }
-            else
-            {
-                Add(issues, previous, now, LicenceIssueKind.Missing);
-            }
-        }
-
-        var usage = await _usageCalculator.ComputeAsync(ct).ConfigureAwait(false);
-        if (document is not null)
-        {
-            ValidateQuotas(document, usage, issues, previous, now);
-        }
-
-        if (clockResult.Tampered)
-        {
-            Add(issues, previous, now, LicenceIssueKind.Tampered, ("source", "clock_guard"));
-        }
-
-        if (clockResult.RolledBack)
-        {
-            // Told, and nothing more: the licence does not depend on the system clock.
-            Add(issues, previous, now, LicenceIssueKind.ClockRollback, ("clockUtc", _time.GetUtcNow()), ("maxSeenUtc", now));
-            LicensingLog.ClockRollback(_logger, _time.GetUtcNow(), now);
-        }
-
-        if (_clockGuard.Clock.Ahead is { } ahead)
-        {
-            Add(issues, previous, now, LicenceIssueKind.ClockAhead, ("clockUtc", _time.GetUtcNow()),
-                ("expectedUtc", _time.GetUtcNow() - ahead.By), ("countsFromUtc", _time.GetUtcNow() + ahead.Left));
-        }
-
-        // Tampering that was written over is no longer seen, and still open.
-        if (open.TryGetValue(LicenceIssueKind.Tampered, out var tampering) && issues.All(i => i.Kind != LicenceIssueKind.Tampered))
-        {
-            Add(issues, previous, now, LicenceIssueKind.Tampered, ("since", tampering.Since));
-        }
-
-        var pause = _clockGuard.Pause;
-        var found = await Findings.ReconcileAsync(_dbFactory, _node, issues, now, pause, ct).ConfigureAwait(false);
-        await _clockGuard.PauseCountedAsync(pause, ct).ConfigureAwait(false);
-        for (var i = 0; i < issues.Count; i++)
-        {
-            if (found.TryGetValue(issues[i].Kind, out var stored))
-            {
-                issues[i] = issues[i] with { Since = stored.Since, GraceUntil = stored.GraceUntil, Ended = stored.Ended };
-            }
-        }
-
-        var state = ComputeState(licenceRow, inTrial, issues);
-        var status = new LicenceStatus(state, issues, summary, usage, now);
-        await PersistAsync(db, status, ct).ConfigureAwait(false);
-        _store?.Write(new StoredStatus(state, [.. issues.Select(i => new PersistedStatusIssue(i.Kind, i.Since, i.GraceUntil, i.Ended))],
-            summary, CachedQuotas, [.. CachedFeatures], now));
-
-        if (document is not null && summary is not null && issues.Count == 0)
-        {
-            LicensingLog.LicenceValid(_logger, summary.LicenceId, summary.Version, summary.Edition, usage.DeviceUnits, state);
-        }
-
-        foreach (var issue in issues)
-        {
-            LicensingLog.IssueGrace(_logger, issue.Kind, issue.GraceUntil);
-        }
-
+    private void Publish(LicenceStatus status)
+    {
         LicenceStatus? old;
         lock (_gate)
         {
@@ -371,7 +263,231 @@ internal sealed class LicenceValidator : IDisposable
         {
             StatusChanged?.Invoke(status);
         }
+    }
 
+    /// <summary>
+    /// The registry of this node and the database must come to the same use; for a moment they may not (spec LIC §6). When it lasts it is told, and the
+    /// larger one is held against the limit.
+    /// </summary>
+    /// <returns>The use that is held against the limit.</returns>
+    private async Task<decimal> CountAgainAsync(decimal first, List<LicenceIssue> issues, Dictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now, CancellationToken ct)
+    {
+        if (_second is null)
+        {
+            return first;
+        }
+
+        decimal second;
+        try
+        {
+            _counted = second = await _second.DeviceUnitsAsync(ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // Nothing is known of it now: what was found stays.
+            LicensingLog.UsageRecomputeFailed(_logger, ex);
+            if (!previous.ContainsKey(LicenceIssueKind.CountsDiffer))
+            {
+                return first;
+            }
+
+            if (_counted is not { } last || last == first)
+            {
+                Add(issues, previous, now, LicenceIssueKind.CountsDiffer);
+                return first;
+            }
+
+            second = last;
+        }
+
+        if (first == second)
+        {
+            _differ = null;
+            return first;
+        }
+
+        _differ ??= now;
+        LicensingLog.CountsDiffer(_logger, first, second);
+        if (!previous.ContainsKey(LicenceIssueKind.CountsDiffer) && now - _differ < CountsSettle)
+        {
+            return first;
+        }
+
+        Add(issues, previous, now, LicenceIssueKind.CountsDiffer, ("first", first), ("second", second));
+        return Math.Max(first, second);
+    }
+
+    private void AddClock(List<LicenceIssue> issues, Dictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now)
+    {
+        if (_records.Clock.Behind is not null)
+        {
+            // Told, and nothing more: the licence does not depend on the system clock.
+            Add(issues, previous, now, LicenceIssueKind.ClockRollback, ("clockUtc", _time.GetUtcNow()), ("maxSeenUtc", now));
+            LicensingLog.ClockRollback(_logger, _time.GetUtcNow(), now);
+        }
+
+        if (_records.Clock.Ahead is { } ahead)
+        {
+            Add(issues, previous, now, LicenceIssueKind.ClockAhead, ("clockUtc", _time.GetUtcNow()),
+                ("expectedUtc", _time.GetUtcNow() - ahead.By), ("countsFromUtc", _time.GetUtcNow() + ahead.Left));
+        }
+    }
+
+    private async Task<LicenceStatus> ValidateCoreAsync(CancellationToken ct)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+
+        // Everything about the licence happens in its own time, which never goes back (spec LIC §7).
+        var record = await _records.CheckAsync(ct).ConfigureAwait(false);
+
+        var licenceRow = await db.Licences.FirstOrDefaultAsync(l => l.Current, ct).ConfigureAwait(false);
+        LicenceDocument? document = null;
+        Error? refused = null;
+        if (licenceRow is not null)
+        {
+            var parsed = LicenceDocument.Parse(licenceRow.Document, _keys);
+            if (parsed.IsSuccess)
+            {
+                document = parsed.Value;
+                if (!record.Knows(document.Payload))
+                {
+                    // A node of an older version imported it, or this one stopped right after it did.
+                    await _records.AcceptAsync(document.Payload, ct).ConfigureAwait(false);
+                    record = await _records.CheckAsync(ct).ConfigureAwait(false);
+                }
+            }
+            else
+            {
+                refused = parsed.Error;
+            }
+        }
+
+        var now = record.Time;
+        var open = Findings.Open(record, _node);
+        var previous = open.ToDictionary(f => f.Key, f => f.Value.Since);
+        var issues = new List<LicenceIssue>();
+        if (refused is not null)
+        {
+            // A key or a format this build does not know (after a downgrade, a retired key) is no proof of an edit.
+            var harmless = refused.Code.Value is LicenceFormatErrors.UnknownKey or LicenceFormatErrors.NoReleaseKey
+                || refused.Args.GetValueOrDefault("reason") is "newer_format";
+            Add(issues, previous, now, harmless ? LicenceIssueKind.Unverifiable : LicenceIssueKind.Tampered, ("reason", refused.Code.Value));
+        }
+
+        // A database that was put back to an earlier day: the site had another licence, or any at all.
+        var outdated = record.Current is { } last && refused is null && (licenceRow is null || licenceRow.LicenceId != last.Id || licenceRow.Version != last.Version);
+        if (outdated)
+        {
+            Add(issues, previous, now, LicenceIssueKind.LicenceOutdated, ("licenceId", record.Current!.Id), ("version", record.Current.Version));
+        }
+
+        EvaluatedLicence = licenceRow?.Id;
+        LicenceSummary? summary = null;
+        if (document is not null)
+        {
+            summary = ValidateDocument(document, issues, previous, now);
+            await CheckNodeAsync(document, issues, previous, now, ct).ConfigureAwait(false);
+            if (document.Payload.Type == LicenceType.OnlineValidated)
+            {
+                CheckInstallation(db, licenceRow!, document.Payload.Site.InstallationId, issues, previous, now);
+                await CheckOnlineAsync(db, document.Payload, record.Validated ?? now, issues, previous, now, ct).ConfigureAwait(false);
+            }
+
+            Limits = LicenceLimits.Of(document.Payload, licenceRow!.Document);
+        }
+        else if (licenceRow is null && !outdated)
+        {
+            Limits = LicenceLimits.None;
+        }
+        else
+        {
+            // Not being readable, or not being there any more, repairs nothing: what was found before goes on, with its own time.
+            foreach (var kind in _saidByTheLicence.Where(k => open.ContainsKey(k) && issues.All(i => i.Kind != k)))
+            {
+                Add(issues, previous, now, kind);
+            }
+        }
+
+        // A licence that is stored and cannot be read, or that the database has lost, keeps the limits last known during its grace (none known: nothing
+        // is limited until it ends).
+        var inTrial = false;
+        if (licenceRow is null)
+        {
+            var licensed = !_trial || record.Licences.Count > 0 || await db.Licences.AnyAsync(ct).ConfigureAwait(false);
+            if (record.TrialStart is null && !licensed)
+            {
+                record = await _records.UpdateAsync(static r => r with { TrialStart = r.TrialStart ?? r.Time }, ct).ConfigureAwait(false);
+            }
+
+            if (_trial && !outdated && record.TrialStart is { } started && now < started + TrialService.Length)
+            {
+                inTrial = true;
+                // The trial limits device units (and, at a new connection, integrations): no seat limit (spec LIC §9).
+                Limits = new LicenceLimits(new UsageQuotas(TrialService.DeviceUnits, DesktopSeats: null, WebSeats: null, MobileUsers: null, Nodes: null, RemoteHosts: null),
+                    new HashSet<string>(Editions.ResolveFeatures(TrialEdition, []), StringComparer.Ordinal));
+                summary = new LicenceSummary("trial", 0, TrialEdition, LicenceModelKind.Trial, started + TrialService.Length, []);
+                if (started + TrialService.Length - now <= TrialService.EndingNotice)
+                {
+                    Add(issues, previous, now, LicenceIssueKind.TrialEnding, ("validUntil", started + TrialService.Length));
+                }
+            }
+            else if (!outdated)
+            {
+                Add(issues, previous, now, LicenceIssueKind.Missing);
+            }
+        }
+
+        var usage = await _usageCalculator.ComputeAsync(ct).ConfigureAwait(false);
+        var units = await CountAgainAsync(usage.DeviceUnits, issues, previous, now, ct).ConfigureAwait(false);
+        if (document is not null)
+        {
+            ValidateQuotas(document, usage with { DeviceUnits = units }, issues, previous, now);
+        }
+
+        var copied = _records.OtherMachine ? "node" : document?.Payload is { Type: LicenceType.OnlineValidated } online
+            && await db.CheckIns.AnyAsync(c => c.Flag == "duplicate" && c.LicenceId == online.LicenceId, ct).ConfigureAwait(false) ? "portal" : null;
+        if (copied is not null)
+        {
+            // Told, and nothing more: nobody can say here which of the two is the right one.
+            Add(issues, previous, now, LicenceIssueKind.LicenceCopied, ("seenBy", copied));
+        }
+
+        AddClock(issues, previous, now);
+
+        // What was written over is no longer seen, and still open.
+        foreach (var (kind, finding) in open.Where(f => SiteRecord.OnlyByLicence(f.Value.Kind) && issues.All(i => i.Kind != f.Key)))
+        {
+            Add(issues, previous, now, kind, ("since", finding.Since));
+        }
+
+        record = await _records.UpdateAsync(r => Findings.Reconcile(r, _node, issues), ct).ConfigureAwait(false);
+        var found = Findings.Open(record, _node);
+        for (var i = 0; i < issues.Count; i++)
+        {
+            if (found.TryGetValue(issues[i].Kind, out var stored))
+            {
+                issues[i] = issues[i] with { Since = stored.Since, GraceUntil = stored.GraceUntil, Ended = stored.EndedAt is not null };
+            }
+        }
+
+        var state = ComputeState(licenceRow, inTrial, issues);
+        var status = new LicenceStatus(state, issues, summary, usage, now);
+        await PersistAsync(db, status, ct).ConfigureAwait(false);
+        await _records.KeepStatusAsync(record, new StoredStatus(state, [.. issues.Select(i => new PersistedStatusIssue(i.Kind, i.Since, i.GraceUntil, i.Ended))],
+            summary, CachedQuotas, [.. CachedFeatures], now), ct).ConfigureAwait(false);
+
+        if (document is not null && summary is not null && issues.Count == 0)
+        {
+            LicensingLog.LicenceValid(_logger, summary.LicenceId, summary.Version, summary.Edition, usage.DeviceUnits, state);
+        }
+
+        foreach (var issue in issues)
+        {
+            LicensingLog.IssueGrace(_logger, issue.Kind, issue.GraceUntil);
+        }
+
+        _evaluated = status;
+        Publish(status);
         return status;
     }
 
@@ -436,28 +552,19 @@ internal sealed class LicenceValidator : IDisposable
     private static readonly TimeSpan _graceAfterPause = TimeSpan.FromDays(14);
 
     // An online-validated licence is good for 30 days from its last accepted check-in, or from when it was first imported.
-    private static async Task CheckOnlineAsync(LicensingDbContext db, LicencePayload licence, List<LicenceIssue> issues,
+    private static async Task CheckOnlineAsync(LicensingDbContext db, LicencePayload licence, DateTimeOffset last, List<LicenceIssue> issues,
         Dictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now, CancellationToken ct)
     {
-        var rows = await db.Licences.Where(l => l.LicenceId == licence.LicenceId && l.Version == licence.Version)
-            .Select(l => l.ImportedAt).ToListAsync(ct).ConfigureAwait(false);
-        var checkIn = await db.CheckIns.FirstOrDefaultAsync(c => c.LicenceId == licence.LicenceId, ct).ConfigureAwait(false);
-        // Importing the same version again is no check-in.
-        var last = rows.Count > 0 ? rows.Min() : now;
-        if (checkIn?.LastSuccessAt is { } success && success > last)
-        {
-            last = success;
-        }
-
         if (now - last >= CheckInNotice)
         {
             // Found in its first days, the time runs from day 23. A site that was off for longer has two weeks from now.
             var open = previous.TryGetValue(LicenceIssueKind.OnlineValidationOverdue, out var begun);
             var late = !open && now - last > CheckInNotice + _foundLate;
             begun = open ? begun : late ? now : last + CheckInNotice;
+            var checkIn = await db.CheckIns.FirstOrDefaultAsync(c => c.LicenceId == licence.LicenceId, ct).ConfigureAwait(false);
             var details = new Dictionary<string, object?>(StringComparer.Ordinal) { ["lastCheckIn"] = checkIn?.LastSuccessAt, ["flag"] = checkIn?.Flag };
             issues.Add(new LicenceIssue(LicenceIssueKind.OnlineValidationOverdue, begun,
-                begun + (late ? _graceAfterPause : _grace[LicenceIssueKind.OnlineValidationOverdue]), details));
+                begun + (late ? _graceAfterPause : Findings.Grace[LicenceIssueKind.OnlineValidationOverdue]), details));
         }
     }
 
@@ -554,18 +661,19 @@ internal sealed class LicenceValidator : IDisposable
     private static void Add(List<LicenceIssue> issues, IReadOnlyDictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now, LicenceIssueKind kind, params (string Key, object? Value)[] details)
     {
         var since = previous.TryGetValue(kind, out var existing) ? existing : now;
-        var graceUntil = _grace.TryGetValue(kind, out var span) ? since + span : (DateTimeOffset?)null;
+        var graceUntil = Findings.Grace.TryGetValue(kind, out var span) ? since + span : (DateTimeOffset?)null;
         issues.Add(new LicenceIssue(kind, since, graceUntil, details.ToDictionary(d => d.Key, d => d.Value)));
     }
 
     private static LicenceState ComputeState(LicenceRecord? licenceRow, bool inTrial, IReadOnlyList<LicenceIssue> issues)
     {
-        if (licenceRow is null && !inTrial && issues.All(i => i.Kind is LicenceIssueKind.Missing or LicenceIssueKind.ClockRollback or LicenceIssueKind.ClockAhead))
+        if (licenceRow is null && !inTrial && issues.All(i => i.Kind is LicenceIssueKind.Missing or LicenceIssueKind.ClockRollback or LicenceIssueKind.ClockAhead
+            or LicenceIssueKind.CountsDiffer or LicenceIssueKind.LicenceCopied))
         {
             return LicenceState.Unlicensed;
         }
 
-        if ((licenceRow is null && !inTrial) || issues.Any(i => i.Ended))
+        if ((licenceRow is null && !inTrial && issues.All(i => i.Kind != LicenceIssueKind.LicenceOutdated)) || issues.Any(i => i.Ended))
         {
             return LicenceState.Restricted;
         }

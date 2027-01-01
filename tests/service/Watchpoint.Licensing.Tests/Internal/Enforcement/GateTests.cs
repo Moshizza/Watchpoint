@@ -115,7 +115,7 @@ public sealed class GateTests : IDisposable
     }
 
     [Fact]
-    public async Task LIC_U_121_A_licence_that_is_not_known_restricts_nothing()
+    public async Task LIC_U_121_A_licence_that_is_not_known_restricts_nothing_and_lifts_no_restriction()
     {
         // Not evaluated yet.
         (await PublishAsync("registry.location", EntryOperation.Create, null, """{"name":"a"}""")).ShouldBeEmpty();
@@ -127,7 +127,7 @@ public sealed class GateTests : IDisposable
         _node.Database.Dispose();
         await Should.ThrowAsync<Exception>(() => _node.Validator.ValidateAsync(Ct));
 
-        _guard.Closed.ShouldBeFalse();
+        _guard.Closed.ShouldBeTrue();
     }
 
     [Fact]
@@ -143,6 +143,26 @@ public sealed class GateTests : IDisposable
         var more = await PublishAsync("registry.device", EntryOperation.Update, off, on);
 
         more.ShouldHaveSingleItem().Code.ShouldBe(ConfigurationErrors.LicenceQuotaExceeded);
+    }
+
+    [Fact]
+    public async Task LIC_U_218_A_publish_counts_what_the_database_has_when_that_is_more()
+    {
+        (await _node.Importer.ImportAsync(LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(quotasJson: """{"deviceUnits":2}""")), UserId.New(), Ct))
+            .IsSuccess.ShouldBeTrue();
+        await _node.Validator.ValidateAsync(Ct);
+        var registry = new FakeRegistryReader();
+        var stored = new FakeDeviceCounts(registry, new TypeRef(TypeId.FromTrusted("core.door"), new SemVersion(1, 0, 0)));
+        var usage = new UsageCalculator(registry, _classes, new FakeSessionRegistry(), new FakeMobileUserSightings(), new FakeRemoteHostsSource(),
+            new FakeFeatureUsageSource(), _node.Time);
+        var publish = new PublishGuard(_guard, usage, _classes, () => null, new SecondCount(stored, _classes));
+        var reference = new ConfigObjectRef("registry.device", Guid.CreateVersion7());
+        var entry = new DraftEntry(Guid.CreateVersion7(), reference, EntryOperation.Create, null, Json("""{"type":"core.door@1.0.0","enabled":true}"""), _node.Time.GetUtcNow());
+
+        stored.More = 1;
+        (await publish.ProjectAsync([entry], _view, Ct)).ShouldBeEmpty();
+        stored.More = 2;
+        (await publish.ProjectAsync([entry], _view, Ct)).ShouldHaveSingleItem().Args["projected"].ShouldBe(3m);
     }
 
     private static PackageInfo Package(string licenceClass, string? key) => new(PackageId.FromTrusted("vendor.p"), new SemVersion(1, 0, 0), PackageState.Active,

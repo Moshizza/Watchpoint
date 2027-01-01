@@ -70,6 +70,19 @@ public interface ISystemClockSource
     SystemClockSample? Sample();
 }
 
+/// <summary>Two counts of the licensed device units that do not agree.</summary>
+/// <param name="Here">What this node counts.</param>
+/// <param name="Stored">What the database has.</param>
+public sealed record LicenceCountSample(decimal Here, decimal Stored);
+
+/// <summary>Says whether this node counts other licensed devices than the database has (LIC §6).</summary>
+public interface ILicenceCountSource
+{
+    /// <summary>Samples now.</summary>
+    /// <returns>The sample, or null when the two agree.</returns>
+    LicenceCountSample? Sample();
+}
+
 /// <summary>The database health.</summary>
 /// <param name="Reachable">Whether a query succeeded.</param>
 /// <param name="LatencyP95Ms">The 95th percentile query latency, in milliseconds.</param>
@@ -492,6 +505,9 @@ public enum LicenceHealthState
 
     /// <summary>This version cannot verify the stored licence and the grace period runs.</summary>
     Unverifiable,
+
+    /// <summary>The licence cannot be evaluated and the grace period runs.</summary>
+    Unknown,
 }
 
 /// <summary>Usage of one licensed quota.</summary>

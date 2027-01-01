@@ -20,6 +20,9 @@
         "restricted": {
           "type": "boolean"
         },
+        "copied": {
+          "type": "boolean"
+        },
         "until": {
           "type": "string",
           "format": "date-time"
@@ -46,6 +49,15 @@
               "type": "boolean"
             },
             "tampered": {
+              "type": "boolean"
+            },
+            "recordsLost": {
+              "type": "boolean"
+            },
+            "licenceOutdated": {
+              "type": "boolean"
+            },
+            "stateUnknown": {
               "type": "boolean"
             },
             "clockRollback": {

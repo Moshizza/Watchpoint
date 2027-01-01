@@ -14,7 +14,7 @@ namespace Watchpoint.Licensing.Internal.Notices;
 /// the rest as long as it is true. Every node does it; the id of a notice makes one of it.
 /// </summary>
 internal sealed class LicenceNotifier(IDbContextFactory<LicensingDbContext> dbFactory, ILicenceGate gate, TimeProvider time,
-    ILogger<LicenceNotifier> logger, ILicenceNotices? notices = null, ClockGuard? clock = null) : BackgroundService
+    ILogger<LicenceNotifier> logger, ILicenceNotices? notices = null, LicenceRecords? records = null) : BackgroundService
 {
     public static readonly TimeSpan Tick = TimeSpan.FromMinutes(1);
 
@@ -32,8 +32,8 @@ internal sealed class LicenceNotifier(IDbContextFactory<LicensingDbContext> dbFa
         }
 
         var now = time.GetUtcNow();
-        var behind = clock?.Clock.Behind ?? TimeSpan.Zero;
-        foreach (var notice in LicenceDue.Of(gate.Status, clock?.Clock.Now ?? now).Where(n => !_told.Contains(n.Id)).ToList())
+        var behind = records?.Clock.Behind ?? TimeSpan.Zero;
+        foreach (var notice in LicenceDue.Of(gate.Status, records?.Clock.Now ?? now).Where(n => !_told.Contains(n.Id)).ToList())
         {
             // People read a date by the clock of the server, which may be behind the time of the licence.
             var told = notice.Kind == LicenceNoticeKind.Grace ? notice with { Until = notice.Until - behind } : notice;

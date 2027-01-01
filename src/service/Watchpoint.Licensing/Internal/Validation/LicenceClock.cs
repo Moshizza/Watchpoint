@@ -21,7 +21,7 @@ internal sealed record ClockMemory(DateTimeOffset Licence, DateTimeOffset Wall, 
 /// <summary>
 /// The time of the licence (spec LIC §7.6): it never goes back. It goes on with the time the service measures itself, and follows the system clock
 /// when that is later; a step forward of the system clock counts only after it has held for a day of running, or when somebody else proves it.
-/// So a clock that is wrong in either direction and put right again changes nothing. No input or output: <see cref="ClockGuard"/> keeps it.
+/// So a clock that is wrong in either direction and put right again changes nothing. No input or output: <see cref="LicenceRecords"/> keeps it.
 /// </summary>
 internal sealed class LicenceClock(TimeProvider time, IMachineRun machine)
 {

@@ -106,3 +106,26 @@ internal sealed class SystemClockCollector(HealthNode node, ISystemClockSource? 
         ]);
     }
 }
+
+/// <summary>Licence count (HLT §5): whether this node counts other licensed devices than the database has.</summary>
+internal sealed class LicenceCountCollector(HealthNode node, ILicenceCountSource? source) : IHealthCollector
+{
+    public string Name => "LicenceCount";
+
+    public string Category => HealthCategories.Licence;
+
+    public ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
+    {
+        if (source is null)
+        {
+            return ValueTask.FromResult<IReadOnlyList<HealthReading>>([]);
+        }
+
+        var differ = source.Sample();
+        return ValueTask.FromResult<IReadOnlyList<HealthReading>>(
+        [
+            new($"node.{node.Id:N}.licenceCount", Category, Texts.Item("licenceCount", ("node", node.Name)), [], differ is null ? HealthStatus.Ok : HealthStatus.Warning,
+                differ is null ? null : Texts.Says("licenceCountsDiffer", ("here", differ.Here), ("stored", differ.Stored))),
+        ]);
+    }
+}

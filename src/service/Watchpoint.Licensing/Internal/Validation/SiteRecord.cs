@@ -1,0 +1,196 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Watchpoint.Licensing.Contracts;
+using Watchpoint.Licensing.Format;
+
+namespace Watchpoint.Licensing.Internal.Validation;
+
+/// <summary>An open finding (spec LIC §10).</summary>
+/// <param name="Kind">A <see cref="LicenceIssueKind"/>; text, so that a kind of a newer version survives.</param>
+/// <param name="Node">The node it is about, empty for the site.</param>
+/// <param name="Since">Since when it is open.</param>
+/// <param name="GraceUntil">Until when its time of grace lasts; none for a kind without one.</param>
+/// <param name="EndedAt">When its time was first seen to have ended; from then on it restricts.</param>
+/// <param name="Extended">Whether it came back and got its one more day.</param>
+internal sealed record KeptFinding(string Kind, string Node, DateTimeOffset Since, DateTimeOffset? GraceUntil, DateTimeOffset? EndedAt, bool Extended = false);
+
+/// <summary>A finding that was closed, for when it comes back.</summary>
+internal sealed record PastFinding(KeptFinding Finding, DateTimeOffset ClosedAt);
+
+/// <summary>A licence by its id and version.</summary>
+internal sealed record LicenceVersion(string Id, int Version);
+
+/// <summary>
+/// What a site keeps about its licence (spec LIC §7.7). There are several copies of it, in the database and with each node; they are merged, so that none
+/// of them has to be the newest. Everything here is a rule about one or two records, without input or output: <see cref="LicenceRecords"/> keeps them.
+/// </summary>
+internal sealed record SiteRecord
+{
+    /// <summary>How long a finding has at least when its old start comes back with a backup.</summary>
+    public static readonly TimeSpan AfterRestore = TimeSpan.FromDays(14);
+
+    private const int MaxReturns = 3;
+
+    /// <summary>The installation it belongs to.</summary>
+    public Guid Site { get; init; }
+
+    /// <summary>How often it was written: of two copies the one with more is newer.</summary>
+    public long Count { get; init; }
+
+    /// <summary>How often the time was started again; the time of an earlier count is worth nothing.</summary>
+    public int Resets { get; init; }
+
+    /// <summary>The time of the licence.</summary>
+    public DateTimeOffset Time { get; init; }
+
+    public DateTimeOffset? TrialStart { get; init; }
+
+    /// <summary>When an online-validated licence was last proven: its first import, or an accepted check-in.</summary>
+    public DateTimeOffset? Validated { get; init; }
+
+    /// <summary>Every licence that was accepted, with its highest version.</summary>
+    public Dictionary<string, int> Licences { get; init; } = [];
+
+    /// <summary>The latest issue date among them.</summary>
+    public DateTimeOffset? LastIssued { get; init; }
+
+    /// <summary>The licence that was imported last.</summary>
+    public LicenceVersion? Current { get; init; }
+
+    public List<KeptFinding> Findings { get; init; } = [];
+
+    /// <summary>The findings that were closed in the last days.</summary>
+    public List<PastFinding> Past { get; init; } = [];
+
+    /// <summary>When each node last wrote, in the time of the licence.</summary>
+    public Dictionary<string, DateTimeOffset> Nodes { get; init; } = [];
+
+    /// <summary>The run (one start of the service) in which each node last wrote.</summary>
+    public Dictionary<string, Guid> Runs { get; init; } = [];
+
+    /// <summary>How often a backup gave findings more time.</summary>
+    public int Returns { get; init; }
+
+    /// <summary>What a newer version keeps and this one does not know.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? More { get; set; }
+
+    /// <summary>One record of two copies: the newer one, and what only makes things later, earlier or more.</summary>
+    public static SiteRecord Merge(SiteRecord a, SiteRecord b)
+    {
+        var (newer, older) = a.Count >= b.Count ? (a, b) : (b, a);
+        var licences = new Dictionary<string, int>(newer.Licences, StringComparer.Ordinal);
+        foreach (var (id, version) in older.Licences)
+        {
+            licences[id] = Math.Max(version, licences.GetValueOrDefault(id, version));
+        }
+
+        return newer with
+        {
+            Resets = Math.Max(a.Resets, b.Resets),
+            Time = a.Resets == b.Resets ? Latest(a.Time, b.Time)!.Value : a.Resets > b.Resets ? a.Time : b.Time,
+            TrialStart = a.TrialStart is { } x && b.TrialStart is { } y ? (x < y ? x : y) : a.TrialStart ?? b.TrialStart,
+            Licences = licences,
+            LastIssued = Latest(a.LastIssued, b.LastIssued),
+            Returns = Math.Max(a.Returns, b.Returns),
+        };
+    }
+
+    /// <summary>The time goes on. What a node cannot measure, because it did not run, is added to the times of grace.</summary>
+    /// <param name="node">The node that writes.</param>
+    /// <param name="now">The time of the licence.</param>
+    /// <param name="off">How far its time went forward while it did not run.</param>
+    public SiteRecord Pass(string node, DateTimeOffset now, TimeSpan off)
+    {
+        // The site did not run only when no other node went on with its time meanwhile.
+        TimeSpan Since(DateTimeOffset last) => now - last is var gone && (gone < off ? gone : off) is var pause && pause > LicenceClock.Usual ? pause : TimeSpan.Zero;
+        var (own, site) = (Since(Nodes.TryGetValue(node, out var wrote) ? wrote : Time), Since(Time));
+        return this with
+        {
+            Time = now,
+            Nodes = new Dictionary<string, DateTimeOffset>(Nodes, StringComparer.Ordinal) { [node] = now },
+            Findings = [.. Findings.Select(f => f.EndedAt is null && f.GraceUntil is { } until && (f.Node.Length == 0 ? site : f.Node == node ? own : TimeSpan.Zero) is var pause
+                ? f with { GraceUntil = until + pause } : f)],
+        };
+    }
+
+    /// <summary>The time starts again from <paramref name="now"/>, an earlier one; a time of grace has as much left as before.</summary>
+    public SiteRecord StartAgain(DateTimeOffset now) => Time <= now ? this : this with
+    {
+        Resets = Resets + 1,
+        Time = now,
+        Validated = Validated > now ? now : Validated,
+        Nodes = Nodes.ToDictionary(n => n.Key, n => n.Value > now ? now : n.Value, StringComparer.Ordinal),
+        Past = [.. Past.Select(p => new PastFinding(p.Finding with { GraceUntil = p.Finding.GraceUntil - (Time - now) }, p.ClosedAt - (Time - now)))],
+        Findings = [.. Findings.Select(f => f.EndedAt is null && f.GraceUntil > Time ? f with { GraceUntil = f.GraceUntil - (Time - now) } : f)],
+    };
+
+    /// <summary>
+    /// A licence is imported. One that was here before changes nothing but which one is the current. A newly issued one (after every one accepted so far) closes what restricted the
+    /// site when it was issued, and puts right a time that is ahead of the system clock.
+    /// </summary>
+    /// <param name="licence">The licence.</param>
+    /// <param name="system">What the system clock says.</param>
+    public SiteRecord Accept(LicencePayload licence, DateTimeOffset system)
+    {
+        var current = new LicenceVersion(licence.LicenceId, licence.Version);
+        if (Knows(licence))
+        {
+            return this with { Current = current };
+        }
+
+        var newly = IsNew(licence);
+        var record = newly && licence.IssuedAt <= system ? StartAgain(system) : this;
+        return record with
+        {
+            Licences = new Dictionary<string, int>(Licences, StringComparer.Ordinal) { [licence.LicenceId] = licence.Version },
+            LastIssued = Latest(LastIssued, licence.IssuedAt),
+            Validated = newly ? record.Time : Latest(Validated, licence.IssuedAt),
+            Current = current,
+            Past = newly ? [] : record.Past,
+            Findings = newly ? [.. record.Findings.Where(f => !Closes(f))] : record.Findings,
+        };
+
+        // What was found at a time that is still to come was found while the clock was ahead.
+        bool Closes(KeptFinding f) => ((f.EndedAt is not null || OnlyByLicence(f.Kind)) && f.Since <= licence.IssuedAt) || (f.Since > record.Time && licence.IssuedAt <= record.Time);
+    }
+
+    /// <summary>Whether a licence was issued after every one accepted so far.</summary>
+    public bool IsNew(LicencePayload licence) => !Knows(licence) && !(LastIssued >= licence.IssuedAt);
+
+    /// <summary>Whether this version of a licence, or a later one, was accepted before.</summary>
+    public bool Knows(LicencePayload licence) => Licences.TryGetValue(licence.LicenceId, out var version) && version >= licence.Version;
+
+    /// <summary>Whether only a newly issued licence closes a finding of this kind: what was found has been written over since.</summary>
+    public static bool OnlyByLicence(string kind) => kind is nameof(LicenceIssueKind.Tampered) or nameof(LicenceIssueKind.RecordsLost);
+
+    /// <summary>Opens a finding that this record itself is the reason for.</summary>
+    public SiteRecord Raise(LicenceIssueKind kind, TimeSpan grace) => Findings.Any(f => f.Kind == kind.ToString())
+        ? this
+        : this with { Findings = [.. Findings, new KeptFinding(kind.ToString(), "", Time, Time + grace, null)] };
+
+    /// <summary>The record came back with a backup: an old start restricts nobody at once, unless that was done too often.</summary>
+    public SiteRecord ComeBack() => Returns >= MaxReturns || Findings.All(f => !Short(f)) ? this : this with
+    {
+        Returns = Returns + 1,
+        Findings = [.. Findings.Select(f => Short(f) ? f with { GraceUntil = Time + AfterRestore, EndedAt = null } : f)],
+    };
+
+    private bool Short(KeptFinding f) => f.EndedAt is not null || f.GraceUntil < Time + AfterRestore;
+
+    private static DateTimeOffset? Latest(DateTimeOffset? a, DateTimeOffset? b) => a is null || b > a ? b : a;
+}
+
+/// <summary>A time in which the licence could not be evaluated.</summary>
+/// <param name="Since">Since when.</param>
+/// <param name="For">How long the node has run since.</param>
+internal sealed record UnknownState(DateTimeOffset Since, TimeSpan For);
+
+/// <summary>What a node keeps in its file, and in its bootstrap secrets.</summary>
+/// <param name="Node">Whose it is.</param>
+/// <param name="Site">Its copy of the record; none on a node that has never reached the database.</param>
+/// <param name="Clock">Its clock.</param>
+/// <param name="Status">Its last evaluation.</param>
+/// <param name="Off">How long it was off, as far as the record does not have it yet.</param>
+/// <param name="Unknown">Since when it cannot evaluate the licence.</param>
+internal sealed record NodeRecord(string Node, SiteRecord? Site, ClockMemory Clock, StoredStatus? Status, TimeSpan Off = default, UnknownState? Unknown = null);

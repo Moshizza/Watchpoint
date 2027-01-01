@@ -12,6 +12,8 @@ internal class LicensingDbContext(DbContextOptions options, StorageContextInfo i
 
     public DbSet<ClockGuardRecord> ClockGuard => Set<ClockGuardRecord>();
 
+    public DbSet<LicenceRecordRow> Records => Set<LicenceRecordRow>();
+
     public DbSet<StatusHistoryRecord> StatusHistory => Set<StatusHistoryRecord>();
 
     public DbSet<MobileSightingRecord> MobileSightings => Set<MobileSightingRecord>();
@@ -63,6 +65,16 @@ internal class LicensingDbContext(DbContextOptions options, StorageContextInfo i
             b.Property(e => e.Signature).HasColumnName("signature").IsRequired();
             b.Property(e => e.SigningKey).HasColumnName("signing_key").IsRequired();
             b.Property(e => e.Resets).HasColumnName("resets").IsConcurrencyToken();
+        });
+
+        modelBuilder.Entity<LicenceRecordRow>(b =>
+        {
+            b.ToTable("record");
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
+            b.Property(e => e.Count).HasColumnName("count").IsConcurrencyToken();
+            // Text, not jsonb: the signature covers these very bytes.
+            b.Property(e => e.Document).HasColumnName("document").IsRequired();
         });
 
         modelBuilder.Entity<StatusHistoryRecord>(b =>
@@ -193,7 +205,7 @@ internal sealed class LicenceRecord
 
 /// <summary>
 /// The single clock guard row (spec LIC §7.6): the maximum UTC time ever observed, signed with a locally
-/// generated key kept in the same row (and mirrored to a file by <see cref="Validation.ClockGuard"/>) so a reset
+/// generated key kept in the same row (and mirrored to a file by <see cref="Validation.OldRecords"/>) so a reset
 /// of one without the other is detected as tampering.
 /// </summary>
 internal sealed class ClockGuardRecord
@@ -207,6 +219,18 @@ internal sealed class ClockGuardRecord
     public string SigningKey { get; set; } = string.Empty;
 
     public int Resets { get; set; }
+}
+
+/// <summary>The signed record of the site (spec LIC §7.7); a single row.</summary>
+internal sealed class LicenceRecordRow
+{
+    public int Id { get; set; }
+
+    /// <summary>How often it was written: a writer that read an earlier one reads again.</summary>
+    public long Count { get; set; }
+
+    /// <summary>A <see cref="Validation.SignedText"/> of a <see cref="Validation.SiteRecord"/>.</summary>
+    public string Document { get; set; } = string.Empty;
 }
 
 /// <summary>One recorded <c>LicenceStatus</c> transition (spec LIC §12), for history and troubleshooting.</summary>

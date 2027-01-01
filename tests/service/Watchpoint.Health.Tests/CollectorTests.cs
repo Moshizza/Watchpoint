@@ -84,6 +84,25 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_122_Two_counts_of_the_licensed_devices_that_differ_are_a_warning_of_the_node_with_both_numbers()
+    {
+        LicenceCountSample? now = null;
+        var collector = new LicenceCountCollector(_node, new CountSource(() => now));
+        var key = $"{_prefix}.licenceCount";
+        (await RunAsync(collector, 0))[key].ShouldSatisfyAllConditions(i => i.Status.ShouldBe(HealthStatus.Ok), i => i.Message.ShouldBeNull());
+
+        now = new LicenceCountSample(9.5m, 10m);
+        var item = (await RunAsync(collector, 0))[key];
+        (item.Status, item.Message!.Key, item.Message.Args["here"], item.Message.Args["stored"]).ShouldBe((HealthStatus.Warning, "health.messages.licenceCountsDiffer", 9.5m, 10m));
+        (await new LicenceCountCollector(_node, null).CollectAsync(T0, Ct)).ShouldBeEmpty();
+    }
+
+    private sealed class CountSource(Func<LicenceCountSample?> sample) : ILicenceCountSource
+    {
+        public LicenceCountSample? Sample() => sample();
+    }
+
+    [Fact]
     public async Task HLT_U_003_Database()
     {
         var unreachable = await RunAsync(new DatabaseCollector(new FakeDatabase(new DatabaseSample(false, 0, 0, 0, null, 0, 0))));
@@ -566,6 +585,7 @@ public sealed class CollectorTests
         valid.Status.ShouldBe(HealthStatus.Ok);
         valid.Metrics.ShouldHaveSingleItem().ShouldBe(new HealthMetric("licence.usage.devices", 90m, "%", null, null));
         (await Run(new LicenceSample(LicenceHealthState.Grace, At(0).AddDays(10), []))).Status.ShouldBe(HealthStatus.Warning);
+        (await Run(new LicenceSample(LicenceHealthState.Unknown, At(0).AddDays(10), []))).Status.ShouldBe(HealthStatus.Warning);
         (await Run(new LicenceSample(LicenceHealthState.Restricted, null, []))).Status.ShouldBe(HealthStatus.Error);
     }
 

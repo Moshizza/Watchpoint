@@ -54,10 +54,8 @@ public static class LicensingModule
             services.TryAddSingleton<IFootprintCollector>(_ => new LinuxFootprintCollector());
         }
 
-        services.TryAddSingleton(sp => new ClockGuard(
-            sp.GetRequiredService<IDbContextFactory<LicensingDbContext>>(),
-            sp.GetRequiredService<LicensingOptions>().ClockGuardFilePath,
-            sp.GetRequiredService<TimeProvider>()));
+        services.TryAddSingleton<RecordKeys>();
+        services.TryAddSingleton(sp => ActivatorUtilities.CreateInstance<LicenceRecords>(sp, TrustedKeys.Embedded));
         services.TryAddSingleton(sp => new InstallationIdProvider(
             sp.GetRequiredService<LicensingOptions>().SiteId, sp.GetRequiredService<LicensingOptions>().InstallationIdFilePath));
         services.TryAddSingleton<IReleaseDateProvider, TodayReleaseDateProvider>();
@@ -66,18 +64,14 @@ public static class LicensingModule
         services.TryAddSingleton<IRemoteHostsSource, NotYetAvailableRemoteHostsSource>();
         services.TryAddSingleton<IFeatureUsageSource, NotYetAvailableFeatureUsageSource>();
         services.TryAddSingleton<UsageCalculator>();
-        services.TryAddSingleton(sp => new LastKnownStatus(sp.GetRequiredService<LicensingOptions>().LastStatusFilePath,
-            sp.GetRequiredService<ILogger<LicenceValidator>>()));
-        services.TryAddSingleton(sp => ActivatorUtilities.CreateInstance<LicenceValidator>(sp, sp.GetRequiredService<LastKnownStatus>(),
-            sp.GetRequiredService<TrialService>(), sp.GetRequiredService<LicensingOptions>()));
+        services.TryAddSingleton<SecondCount>();
+        services.TryAddSingleton(sp => ActivatorUtilities.CreateInstance<LicenceValidator>(sp, sp.GetRequiredService<LicensingOptions>()));
         services.TryAddSingleton<Watchpoint.Cluster.Contracts.INodeStanding>(sp => new NodeStanding(sp.GetRequiredService<LicenceValidator>()));
-        services.TryAddSingleton(sp => new TrialService(sp.GetRequiredService<IDbContextFactory<LicensingDbContext>>(),
-            sp.GetRequiredService<LicensingOptions>().TrialFilePath, sp.GetRequiredService<TimeProvider>(), () => sp.GetRequiredService<ClockGuard>().Clock.Now));
         services.TryAddSingleton<ILicenceGate>(sp => new LicenceGate(sp.GetRequiredService<LicenceValidator>(), sp.GetRequiredService<TimeProvider>()));
         services.TryAddSingleton<ValidationScheduler>();
         services.AddHostedService(sp => sp.GetRequiredService<ValidationScheduler>());
         services.AddSingleton(sp => new LicenceImporter(
-            sp.GetRequiredService<IDbContextFactory<LicensingDbContext>>(), sp.GetRequiredService<LicenceValidator>(), sp.GetRequiredService<ClockGuard>(),
+            sp.GetRequiredService<IDbContextFactory<LicensingDbContext>>(), sp.GetRequiredService<LicenceValidator>(), sp.GetRequiredService<LicenceRecords>(),
             TrustedKeys.Embedded, sp.GetRequiredService<IAuditSink>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<LicenceImporter>>()));
         services.AddHostedService<LicenceWatch>();
         services.AddHostedService<ClockWatch>();
@@ -100,7 +94,7 @@ public static class LicensingModule
         services.AddSingleton<IHistoryWindow>(sp => new HistoryWindowGuard(sp.GetRequiredService<LicenceGuard>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ISessionAdmission>(sp => new SeatGuard(sp.GetRequiredService<LicenceGuard>(), sp.GetRequiredService<ISessionRegistry>));
         services.AddSingleton<ILicenceProjection>(sp => new PublishGuard(sp.GetRequiredService<LicenceGuard>(), sp.GetRequiredService<UsageCalculator>(),
-            sp.GetRequiredService<IDeviceLicenceClassResolver>(), () => sp.GetService<IVersionService>()));
+            sp.GetRequiredService<IDeviceLicenceClassResolver>(), () => sp.GetService<IVersionService>(), sp.GetRequiredService<SecondCount>()));
         services.Replace(ServiceDescriptor.Singleton<IConnectionAdmission>(sp => new ConnectionGuard(
             sp.GetRequiredService<LicenceGuard>(), () => FeaturesInUse(sp))));
         services.AddHostedService<LicenceBanner>();

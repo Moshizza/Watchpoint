@@ -91,6 +91,30 @@ public sealed class RegistryIntegrationTests(PostgresContainerFixture postgres, 
     }
 
     [Fact]
+    public async Task REG_I_033_The_devices_of_the_database_are_counted_by_type()
+    {
+        var db = await DatabaseAsync(nameof(REG_I_033_The_devices_of_the_database_are_counted_by_type));
+        await using var node = await NodeAsync(db);
+        var (root, server) = (LocationId.New(), ServerId.New());
+        static TypeRef Type(string id) => new(TypeId.FromTrusted(id), SemVersion.Parse("1.0.0").Value);
+        Device Device(string type, string native, bool enabled = true, bool orphaned = false) => new(DeviceId.New(), Type(type), server, null, native, null, native, root, [],
+            new Dictionary<string, WpValue>(), new Dictionary<CustomFieldId, WpValue>(), new HashSet<CapabilityId>(), null, enabled, false, orphaned, default, 0);
+        (await node.Writer.ApplyAsync(new RegistryChangeBatch([
+            new RegistryChange.UpsertLocation(new Location(root, null, new LocalizedName("Root", new Dictionary<string, string>()), LocationKind.Site, "", 0, null, null, null, 0, 0)),
+            new RegistryChange.UpsertServer(new Server(server, Type("generic.server"), ConnectionId.New(), null, "srv-1", null, "VendorSrv", root, [], new Dictionary<string, WpValue>(), true, false, 0)),
+            new RegistryChange.UpsertDevice(Device("ac.door", "a")),
+            new RegistryChange.UpsertDevice(Device("ac.door", "b")),
+            new RegistryChange.UpsertDevice(Device("ac.door", "off", enabled: false)),
+            new RegistryChange.UpsertDevice(Device("ac.door", "gone", orphaned: true)),
+            new RegistryChange.UpsertDevice(Device("ac.reader", "c")),
+        ]), _context, Ct)).IsSuccess.ShouldBeTrue();
+
+        var counted = await node.Services.GetRequiredService<IRegistryDeviceCounts>().CountEnabledAsync(Ct);
+
+        counted.ShouldBe(new Dictionary<TypeRef, int> { [Type("ac.door")] = 2, [Type("ac.reader")] = 1 }, ignoreOrder: true);
+    }
+
+    [Fact]
     public async Task REG_I_002_Transaction_rollback()
     {
         var db = await DatabaseAsync(nameof(REG_I_002_Transaction_rollback));

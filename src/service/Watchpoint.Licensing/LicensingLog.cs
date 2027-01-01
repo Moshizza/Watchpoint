@@ -38,4 +38,16 @@ internal static partial class LicensingLog
 
     [LoggerMessage(EventId = 3427, Level = LogLevel.Warning, Message = "A change of the system clock could not be told; it is tried again")]
     public static partial void ClockChangeNotTold(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 3428, Level = LogLevel.Warning, Message = "The licence records of node {Node} start anew: {Reason}")]
+    public static partial void RecordsStarted(ILogger logger, string node, string reason);
+
+    [LoggerMessage(EventId = 3429, Level = LogLevel.Warning, Message = "The device units of the licence do not agree: {First} in the registry, {Second} in the database")]
+    public static partial void CountsDiffer(ILogger logger, decimal first, decimal second);
+
+    [LoggerMessage(EventId = 3430, Level = LogLevel.Warning, Message = "The limits of the licence do not agree: {First} evaluated, {Second} read from the licence")]
+    public static partial void LimitsDiffer(ILogger logger, string first, string second);
+
+    [LoggerMessage(EventId = 3431, Level = LogLevel.Warning, Message = "Another machine writes the licence records as node {Node}")]
+    public static partial void OtherMachine(ILogger logger, string node);
 }

@@ -387,6 +387,8 @@ else can write until it ends.
 Whoever meets something this node does not know and cannot wait for the next comparison asks `IRegistryCatchUp` (PIP §7.6, HIS §5): the
 comparison begins after the call, and callers at the same time share one.
 
+`IRegistryDeviceCounts` counts the enabled devices that are still there by type from the rows, without this memory: LIC §6 holds the two against each other.
+
 Expected size: 50,000 devices ≈ 60 MB; start-up load ≤ 3 s for 50,000 devices (REG-I-009).
 
 ### 7.2 Enrichment cache

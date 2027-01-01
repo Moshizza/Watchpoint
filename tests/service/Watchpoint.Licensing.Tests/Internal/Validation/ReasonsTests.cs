@@ -3,7 +3,6 @@ using Shouldly;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Internal.Notices;
-using Watchpoint.Licensing.Internal.Storage;
 using Watchpoint.Licensing.Internal.Validation;
 using Xunit;
 using static Watchpoint.Licensing.Contracts.LicenceIssueKind;
@@ -18,12 +17,15 @@ public sealed class ReasonsTests
 
     public static TheoryData<LicenceIssueKind> Kinds => [.. Reason.All.Select(r => r.Kind)];
 
+    /// <summary>An older version does not find that the database holds another licence than the last one.</summary>
+    public static TheoryData<LicenceIssueKind> KindsOfOlderVersions => [.. Reason.All.Select(r => r.Kind).Where(k => k != LicenceOutdated)];
+
     [Fact]
     public void LIC_U_062_Every_kind_with_a_time_of_grace_is_in_the_table_of_these_tests()
     {
-        // The others have none: they restrict at once (Missing) or never.
+        // The others have none: they restrict at once (Missing) or never. StateUnknown cannot be told by an evaluation: UnknownStateTests.
         Enum.GetValues<LicenceIssueKind>().Except(Reason.All.Select(r => r.Kind))
-            .ShouldBe([QuotaExceeded, SupportExpired, Missing, FeatureMissing, TrialEnding, ClockRollback, ClockAhead], ignoreOrder: true);
+            .ShouldBe([QuotaExceeded, SupportExpired, Missing, FeatureMissing, TrialEnding, ClockRollback, ClockAhead, StateUnknown, CountsDiffer, LicenceCopied], ignoreOrder: true);
     }
 
     [Theory]
@@ -34,7 +36,7 @@ public sealed class ReasonsTests
         var (site, node) = await LicensedSite.CreateAsync(reason);
         using var _ = site;
 
-        // The second time it begins anew, with its whole time.
+        // The second time, more than a week later, it begins anew, with its whole time.
         for (var round = 0; round < 2; round++)
         {
             await reason.BeginAsync(node);
@@ -68,6 +70,8 @@ public sealed class ReasonsTests
             var after = await node.EvaluateAsync();
             (after.State, node.Guard.Closed).ShouldBe((LicenceState.Licensed, false));
             after.Issues.ShouldBeEmpty();
+            site.Time.Advance(Findings.GoesOn + _moment);
+            (await node.EvaluateAsync()).Issues.ShouldBeEmpty();
 
             void Tell(LicenceStatus status, int day) => told.AddRange(LicenceDue.Of(status, site.Time.GetUtcNow())
                 .Where(n => n.Problem == kind && seen.Add(n.Id)).Select(n => (day, n.Kind)));
@@ -99,11 +103,11 @@ public sealed class ReasonsTests
         node.Restart();
         (await node.EvaluateAsync()).State.ShouldBe(LicenceState.Restricted);
 
-        // Without the database the node says what it last knew, and refuses nothing.
+        // Without the database the node goes on with what it last knew.
         node.Restart(new Away());
         await Should.ThrowAsync<InvalidOperationException>(node.EvaluateAsync);
         new LicenceGate(node.Validator, node.Clock).Status.State.ShouldBe(LicenceState.Restricted);
-        node.Guard.Closed.ShouldBeFalse();
+        node.Guard.Closed.ShouldBeTrue();
     }
 
     [Theory]
@@ -387,7 +391,7 @@ public sealed class ReasonsTests
         (await node.EvaluateAsync()).Issues.Single(i => i.Kind == kind).Since.ShouldBe(site.Time.GetUtcNow() + (400 * _day));
         if (reason.Online)
         {
-            await site.CheckInAsync(node.Clock.GetUtcNow());
+            await site.CheckInAsync();
         }
 
         node.Clock.Ahead = TimeSpan.Zero;
@@ -427,7 +431,7 @@ public sealed class ReasonsTests
     }
 
     [Theory]
-    [MemberData(nameof(Kinds))]
+    [MemberData(nameof(KindsOfOlderVersions))]
     public async Task LIC_U_165_A_site_that_was_restricted_before_the_update_stays_so(LicenceIssueKind kind)
     {
         var reason = Reason.Of(kind);
@@ -439,9 +443,9 @@ public sealed class ReasonsTests
         await node.EvaluateAsync();
 
         // An older version knows neither when the time ended nor when a licence was issued.
+        await site.GoBackToOldVersionAsync(knowsEnd: false);
         await using (var db = site.Database.CreateDbContext())
         {
-            await db.Findings.ExecuteUpdateAsync(f => f.SetProperty(x => x.EndedAt, (DateTimeOffset?)null).SetProperty(x => x.GraceUntil, (DateTimeOffset?)null), TestContext.Current.CancellationToken);
             await db.Licences.ExecuteUpdateAsync(l => l.SetProperty(x => x.IssuedAt, (DateTimeOffset?)null), TestContext.Current.CancellationToken);
         }
 
@@ -504,10 +508,5 @@ public sealed class ReasonsTests
 
         status.State.ShouldBe(LicenceState.Restricted);
         status.Issues.Select(i => i.Kind).ShouldBe([Tampered, Unverifiable], ignoreOrder: true);
-    }
-
-    private sealed class Away : IDbContextFactory<LicensingDbContext>
-    {
-        public LicensingDbContext CreateDbContext() => throw new InvalidOperationException("The database is away.");
     }
 }

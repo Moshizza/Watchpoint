@@ -6,6 +6,7 @@ using Watchpoint.Licensing.Format;
 using Watchpoint.Licensing.Internal.Activation;
 using Watchpoint.Licensing.Internal.UsageCalculation;
 using Watchpoint.Licensing.Internal.Validation;
+using Watchpoint.Licensing.Tests.Internal.Requests;
 using Watchpoint.Licensing.Tests.Internal.UsageCalculation;
 using Watchpoint.Licensing.Tests.Internal.Validation;
 
@@ -37,28 +38,28 @@ internal sealed class ImportHarness : IDisposable
         Time = sharedWith?.Time ?? TestTime.CreateProvider();
         _ownsDatabase = sharedWith is null;
         Database = sharedWith?.Database ?? new TestLicensingDbContextFactory(Time);
-        Guard = new ClockGuard(Database, Path.Combine(_folder, "clock-guard.json"), Time, new FakeMachine(Time));
+        Vault = sharedWith?.Vault ?? new FakeSecretVault();
+        Guard = LicenceDbFixtures.Records(Database, _folder, Time, Vault, Store, node, Site, new FakeMachine(Time));
         var usage = new UsageCalculator(new FakeRegistryReader(), new FakeLicenceClassResolver(), new FakeSessionRegistry(),
             new FakeMobileUserSightings(), new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), Time);
-        Trial = new TrialService(Database, TrialFile, Time);
         Validator = new LicenceValidator(Database, new FakeFootprintCollector(footprint ?? FakeFootprintCollector.MatchingFootprint), Guard, usage,
             new InstallationIdProvider(Site, Path.Combine(_folder, "installation-id")), new Today(Time), Time,
-            NullLogger<LicenceValidator>.Instance, keys: LicenceDbFixtures.Trusted, trial: trial ? Trial : null,
+            NullLogger<LicenceValidator>.Instance, keys: LicenceDbFixtures.Trusted, trial: trial,
             options: new LicensingOptions { NodeId = node });
         Importer = new LicenceImporter(Database, Validator, Guard, LicenceDbFixtures.Trusted, Audit, Time, NullLogger<LicenceImporter>.Instance);
     }
 
-    public string TrialFile => Path.Combine(_folder, "trial.json");
+    public string RecordFile => Path.Combine(_folder, "licensing", "record.json");
 
-    public string GuardFile => Path.Combine(_folder, "clock-guard.json");
+    public FakeSecretVault Vault { get; }
 
-    public TrialService Trial { get; }
+    public FakeBootstrapStore Store { get; } = new();
 
     public FakeTimeProvider Time { get; }
 
     public TestLicensingDbContextFactory Database { get; }
 
-    public ClockGuard Guard { get; }
+    public LicenceRecords Guard { get; }
 
     public LicenceValidator Validator { get; }
 
@@ -70,6 +71,7 @@ internal sealed class ImportHarness : IDisposable
     {
         Importer.Dispose();
         Validator.Dispose();
+        Guard.Dispose();
         if (_ownsDatabase)
         {
             Database.Dispose();

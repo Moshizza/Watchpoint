@@ -61,10 +61,19 @@ public sealed class LicenceDueTests
         Told(_ => Status(LicenceState.Unlicensed, issues: Issue(LicenceIssueKind.Missing, -1, null)), 3).ShouldHaveSingleItem().Notice.Problem.ShouldBe(LicenceIssueKind.Missing);
     }
 
+    [Fact]
+    public void LIC_U_214_A_copy_of_the_licence_is_told_when_it_is_found()
+    {
+        var told = Told(at => Status(LicenceState.Licensed, LicenceModelKind.Perpetual, issues: new LicenceIssue(LicenceIssueKind.LicenceCopied,
+            at < _now.AddDays(5) ? _now : _now.AddDays(5), null, new Dictionary<string, object?>())), 8);
+
+        told.Select(t => (t.Day, t.Notice.Kind)).ShouldBe([(0, LicenceNoticeKind.Copied), (5, LicenceNoticeKind.Copied)]);
+    }
+
     [Theory]
     [InlineData(LicenceIssueKind.TemporaryOveruse, 30)]
     [InlineData(LicenceIssueKind.TermExpired, 30)]
-    [InlineData(LicenceIssueKind.Tampered, 3)]
+    [InlineData(LicenceIssueKind.Tampered, 7)]
     public void LIC_U_152_An_issue_that_comes_and_goes_is_told_once_a_day_at_most_on_all_nodes_together(LicenceIssueKind kind, int graceDays)
     {
         // It begins again every three hours, and the second node sees it seven seconds later.
