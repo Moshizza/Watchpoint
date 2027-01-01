@@ -147,7 +147,7 @@ public sealed class ScriptAlarmTests : AlarmRig, IAsyncDisposable
         GC.SuppressFinalize(this);
     }
 
-    private sealed class Sink : IAuditSink
+    internal sealed class Sink : IAuditSink
     {
         public ConcurrentQueue<AuditRecord> Records { get; } = [];
 

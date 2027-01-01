@@ -847,8 +847,8 @@ identity is needed in M2. A failure at start is logged (2634) and retried at the
 | 2653 | Warning | The notifications of alarm {AlarmId} could not be stored; they wait and are tried again |
 | 2654 | Warning | The files of alarms that are no longer needed are looked for again tomorrow: the history does not answer ({Code}) |
 | 2655 | Warning | The files of alarms that are no longer needed could not be let go; it is tried again tomorrow |
-| 2656 | Warning | A record about an alarm could not be written to the audit; it is tried again unless it could not be made (§7.4) |
 | 2657 | Error | The queue for the audit is full, or the service stops: {Action} is not in the audit; {Lost} lost since the start (the first and every 1,000th) |
+| 2658 | Warning | A record about an alarm could not be written to the audit; it is tried again unless it could not be made (§7.4) |
 
 Metrics: `watchpoint.alarms.active` (gauge by band, state), `watchpoint.alarms.raised` (counter by
 rule), `watchpoint.alarms.ack.latency` (histogram s, raised→ack), `watchpoint.alarms.eval.duration`
