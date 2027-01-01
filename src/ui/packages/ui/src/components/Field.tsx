@@ -192,7 +192,12 @@ export function ListBox({ rows, className, children, ...rest }: Omit<SelectProps
         size={rows}
         {...rest}
         {...field}
-        className={cn(bare, 'p-1 [&>option]:rounded-sm [&>option]:p-1')}
+        className={cn(
+          bare,
+          'p-1 [&>option]:rounded-sm [&>option]:p-1',
+          // The browser keeps its grey as the colour of a chosen row, but not as a picture over it.
+          '[&>option:checked]:bg-[image:linear-gradient(var(--wp-selected),var(--wp-selected))]',
+        )}
       >
         {children}
       </select>
