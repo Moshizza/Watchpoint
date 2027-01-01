@@ -75,7 +75,7 @@ test('E-001 first start and sign-in from the desktop app (DSK-U-020)', async () 
   if ((await userMenu.getAttribute('aria-expanded')) !== 'true') {
     await userMenu.click();
   }
-  await page.getByRole('menuitem', { name: 'تسجيل الخروج' }).click();
+  await page.getByRole('button', { name: 'تسجيل الخروج' }).click();
   await expect(page.getByRole('heading', { name: 'تسجيل الدخول' })).toBeVisible();
   expect(await vaultEntries(desktop.userData)).toEqual({});
 });

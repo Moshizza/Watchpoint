@@ -53,10 +53,7 @@ test('VID-I-021 cameras are dragged into tiles, the stream follows the size, and
   // Step 1: the wall is empty; a camera from the tree and one from the search.
   await page.getByRole('button', { name: 'Video', exact: true }).click();
   await expect(tile(page, 4)).toBeVisible();
-  await page
-    .getByRole('button', { name: 'Servers', exact: true })
-    .or(page.getByRole('tab', { name: 'Servers' }))
-    .click();
+  await page.getByRole('radio', { name: 'Servers', exact: true }).click();
   const tree = page.getByRole('tree');
   await tree
     .getByRole('treeitem', { name: /Simulator$/ })

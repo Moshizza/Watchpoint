@@ -28,7 +28,7 @@ export function TasksBadge() {
       {mayAnswer && count > 0 ? (
         <TabLink
           to="/automations"
-          className="flex items-center gap-1 rounded border border-wp-border bg-wp-state-warning-bg px-2 py-1 text-sm text-wp-state-warning-fg"
+          className="flex min-h-8 items-center gap-2 rounded-button border border-wp-state-warning bg-wp-state-warning-bg px-3 text-sm font-semibold text-wp-state-warning-fg"
         >
           <MessageCircleQuestion aria-hidden size={16} />
           {t('automations.tasks.waiting', { count })}

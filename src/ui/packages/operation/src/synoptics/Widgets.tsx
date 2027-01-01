@@ -2,11 +2,10 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useApiClient, useApiQuery } from '@watchpoint/api-client/react';
 import { useCulture, useT } from '@watchpoint/i18n';
 import type { AggregateCounts } from '@watchpoint/live';
-import { StateBadge } from '@watchpoint/ui';
+import { StateBadge, PriorityBars } from '@watchpoint/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useAlarms } from '../alarms/AlarmsContext.tsx';
-import { bandColours } from '../alarms/AlarmRow.tsx';
 import { compareAlarms, isUnacknowledged } from '../alarms/model.ts';
 import { useAlarmText } from '../alarms/text.ts';
 import { useOperation } from '../app/context.tsx';
@@ -247,7 +246,7 @@ function Alarms({ devices, locations }: { devices: readonly string[]; locations:
                 }`}
                 onClick={() => show(alarm.id)}
               >
-                <span aria-hidden="true" className={`h-4 w-1 ${bandColours[alarm.band] ?? 'bg-slate-300'}`} />
+                <PriorityBars band={alarm.band} />
                 <span>{band(alarm.band)}</span>
                 <span className="truncate">{title(alarm)}</span>
                 <span className="ms-auto text-wp-text-muted">{state(alarm.state)}</span>

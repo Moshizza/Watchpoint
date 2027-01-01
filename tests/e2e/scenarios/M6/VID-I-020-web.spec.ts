@@ -133,7 +133,7 @@ test('VID-I-020 the player in the web client: WebRTC, MSE, and its stream ends w
   await page.getByRole('button', { name: 'Try again' }).click();
   await showsPictures(page, 'mse');
   await page.getByRole('button', { name: 'User menu' }).click();
-  await page.getByRole('menuitem', { name: 'Sign out' }).click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   await expect(page.locator('video')).toHaveCount(0);
   await expect.poll(viewers).toEqual([0]);

@@ -135,10 +135,21 @@ export interface PriorityBadgeProps {
   className?: string;
 }
 
+/** The bars of a priority without its word, which then stands beside them; a band the site has made itself has none full. */
+export function PriorityBars({ band, className }: { band: string; className?: string }) {
+  const { full, bar } = bands[band as PriorityBand] ?? bands.info;
+  return (
+    <span aria-hidden="true" className={cn('inline-flex h-4 shrink-0 items-end gap-0.5', className)}>
+      {['h-1/4', 'h-2/4', 'h-3/4', 'h-full'].map((height, index) => (
+        <span key={height} className={cn('w-0.75 rounded-[1px]', height, bar, index >= full && 'opacity-30')} />
+      ))}
+    </span>
+  );
+}
+
 /** A priority: bars that rise, and its word. So "high" is not taken for a fault, which has the same colour and a cross. */
 export function PriorityBadge({ band, showText = true, className }: PriorityBadgeProps) {
   const t = useT('app');
-  const { full, bar } = bands[band] ?? bands.info;
   const label = t(`alarms.bands.${band}`);
   return (
     <span
@@ -146,11 +157,7 @@ export function PriorityBadge({ band, showText = true, className }: PriorityBadg
       data-band={band}
       className={cn('inline-flex items-center gap-2 text-sm font-semibold', className)}
     >
-      <span aria-hidden="true" className="inline-flex h-4 items-end gap-0.5">
-        {['h-1/4', 'h-2/4', 'h-3/4', 'h-full'].map((height, index) => (
-          <span key={height} className={cn('w-0.75 rounded-[1px]', height, bar, index >= full && 'opacity-30')} />
-        ))}
-      </span>
+      <PriorityBars band={band} />
       <span className={showText ? undefined : 'sr-only'}>{label}</span>
     </span>
   );

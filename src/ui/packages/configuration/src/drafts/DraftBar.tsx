@@ -186,7 +186,7 @@ export function ConfigFooter() {
   const { draft, problemsOpen } = useDrafts();
   const [publishing, setPublishing] = useState<Draft | undefined>(undefined);
   return (
-    <div data-testid="config-footer" className="sticky bottom-0 z-10 flex flex-col bg-wp-bg">
+    <div data-testid="config-footer" className="flex shrink-0 flex-col">
       <ConfigNotices />
       {draft !== undefined && problemsOpen ? <ValidationPanel draft={draft} /> : null}
       {draft === undefined ? null : (

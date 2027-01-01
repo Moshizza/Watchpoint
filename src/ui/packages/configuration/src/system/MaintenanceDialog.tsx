@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
-import { ConfirmDialog, DateTimeInput } from '@watchpoint/ui';
+import { ConfirmDialog, DateTimeInput, Button } from '@watchpoint/ui';
 import { Wrench } from 'lucide-react';
 import { useId, useState } from 'react';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
@@ -438,17 +438,18 @@ export function MaintenanceButton() {
   }
   return (
     <>
-      <button
-        type="button"
-        className="flex items-center gap-1 rounded border border-wp-border px-2 py-0.5 text-sm"
+      <Button
+        variant="quiet"
+        size="sm"
+        className="text-wp-text"
         data-testid="maintenance-button"
+        icon={<Wrench aria-hidden="true" />}
         onClick={() => {
           setOpen(true);
         }}
       >
-        <Wrench className="h-4 w-4" aria-hidden="true" />
         {t('config.maintenance.open')}
-      </button>
+      </Button>
       {open ? (
         <MaintenanceDialog
           onClose={() => {

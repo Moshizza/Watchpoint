@@ -63,7 +63,7 @@ export function LicenceBanner({ code, placement }: { code: string | undefined; p
   const serious = code === 'restricted' || code === 'unlicensed';
   const Icon = serious ? ShieldAlert : Info;
   const colours = serious
-    ? 'border-b-2 border-wp-state-alarm-fg bg-wp-state-alarm-bg font-semibold text-wp-state-alarm-fg'
+    ? 'border-b-2 border-wp-state-fault bg-wp-state-fault-bg font-semibold text-wp-state-fault-fg'
     : 'border-b border-wp-border bg-wp-state-warning-bg text-wp-state-warning-fg';
   return (
     <div
@@ -71,7 +71,7 @@ export function LicenceBanner({ code, placement }: { code: string | undefined; p
       data-testid="licence-banner"
       className={
         placement === 'top'
-          ? 'flex max-w-64 rounded bg-wp-state-warning-bg text-xs text-wp-state-warning-fg'
+          ? 'flex max-w-64 rounded-chip bg-wp-state-warning-bg text-xs font-semibold text-wp-state-warning-fg'
           : `flex shrink-0 text-sm ${colours}`
       }
     >
@@ -79,7 +79,7 @@ export function LicenceBanner({ code, placement }: { code: string | undefined; p
       <button
         type="button"
         title={text}
-        className="group flex min-w-0 flex-1 items-center gap-2 px-2 py-0.5 text-start"
+        className="group flex min-w-0 flex-1 items-center gap-2 rounded-chip px-2.5 py-1 text-start"
       >
         <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span
@@ -99,7 +99,7 @@ export function ClusterBanner({ code }: { code: string | undefined }) {
     <div
       role="alert"
       data-testid="cluster-banner"
-      className="flex shrink-0 items-center gap-2 border-b-2 border-wp-state-alarm-fg bg-wp-state-alarm-bg px-2 py-0.5 text-sm font-semibold text-wp-state-alarm-fg"
+      className="flex shrink-0 items-center gap-2 border-b-2 border-wp-state-fault bg-wp-state-fault-bg px-4 py-1.5 text-sm font-semibold text-wp-state-fault-fg"
     >
       <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
       <span>{t(`shell.cluster.${code}`)}</span>
