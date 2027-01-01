@@ -190,6 +190,7 @@ public sealed class HealthModule : IWatchpointModule
             {
                 LicenceState.Grace when status.Issues.Any(i => i.Kind == LicenceIssueKind.Tampered) => LicenceHealthState.Tampered,
                 LicenceState.Grace when status.Issues.Any(i => i.Kind == LicenceIssueKind.Unverifiable) => LicenceHealthState.Unverifiable,
+                LicenceState.Grace when status.Issues.Any(i => i.Kind == LicenceIssueKind.StateUnknown) => LicenceHealthState.Unknown,
                 LicenceState.Grace => LicenceHealthState.Grace,
                 LicenceState.Trial when status.Issues.Any(i => i.Kind == LicenceIssueKind.TrialEnding) => LicenceHealthState.TrialEnding,
                 LicenceState.Restricted or LicenceState.Unlicensed => LicenceHealthState.Restricted,

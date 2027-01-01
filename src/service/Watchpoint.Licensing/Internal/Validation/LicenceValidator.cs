@@ -206,7 +206,7 @@ internal sealed class LicenceValidator : IDisposable
     }
 
     /// <summary>
-    /// Without an evaluation the state last known goes on (spec LIC §7.8): what was found runs out, and after two weeks of running without any
+    /// Without an evaluation the state last known goes on (spec LIC §7): what was found runs out, and after two weeks of running without any
     /// evaluation the site is restricted until there is one.
     /// </summary>
     private async Task GoOnAsync(CancellationToken ct)
@@ -335,21 +335,21 @@ internal sealed class LicenceValidator : IDisposable
             CachedQuotas = new UsageQuotas(resolvedQuotas.DeviceUnits, resolvedQuotas.DesktopSeats, resolvedQuotas.WebSeats, resolvedQuotas.MobileUsers, resolvedQuotas.Nodes, resolvedQuotas.RemoteHosts);
             CachedFeatures = new HashSet<string>(Editions.ResolveFeatures(document.Payload.Edition, document.Payload.Features), StringComparer.Ordinal);
         }
-        else if (licenceRow is null)
+        else if (licenceRow is null && !outdated)
         {
             CachedQuotas = null;
             CachedFeatures = new HashSet<string>(StringComparer.Ordinal);
         }
         else
         {
-            // Not being readable repairs nothing: what was found before goes on, with its own time.
+            // Not being readable, or not being there any more, repairs nothing: what was found before goes on, with its own time.
             foreach (var kind in _saidByTheLicence.Where(k => open.ContainsKey(k) && issues.All(i => i.Kind != k)))
             {
                 Add(issues, previous, now, kind);
             }
         }
 
-        // A licence that is stored and cannot be read keeps the limits last known during its grace (none known: nothing
+        // A licence that is stored and cannot be read, or that the database has lost, keeps the limits last known during its grace (none known: nothing
         // is limited until it ends).
         var inTrial = false;
         if (licenceRow is null)
@@ -360,7 +360,7 @@ internal sealed class LicenceValidator : IDisposable
                 record = await _records.UpdateAsync(static r => r with { TrialStart = r.TrialStart ?? r.Time }, ct).ConfigureAwait(false);
             }
 
-            if (_trial && record.TrialStart is { } started && now < started + TrialService.Length)
+            if (_trial && !outdated && record.TrialStart is { } started && now < started + TrialService.Length)
             {
                 inTrial = true;
                 // The trial limits device units (and, at a new connection, integrations): no seat limit (spec LIC §9).

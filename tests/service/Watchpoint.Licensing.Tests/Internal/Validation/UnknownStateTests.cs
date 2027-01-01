@@ -8,7 +8,7 @@ using static Watchpoint.Licensing.Contracts.LicenceIssueKind;
 
 namespace Watchpoint.Licensing.Tests.Internal.Validation;
 
-/// <summary>A state that cannot be found out (spec LIC §7.8), a database of an earlier day, and a finding that comes back (§10).</summary>
+/// <summary>A state that cannot be found out (spec LIC §7), a database of an earlier day, and a finding that comes back (§10).</summary>
 public class UnknownStateTests
 {
     private static readonly TimeSpan _day = TimeSpan.FromDays(1);

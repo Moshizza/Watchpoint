@@ -181,10 +181,10 @@ At start (phase `Edge`, before connections start in phase `Connections`, HST §5
    As long as the system clock is behind the time of the licence the issue is `ClockRollback`, and while a step forward does not count yet `ClockAhead`.
    **Both are told and restrict nothing** (§10).
 7. **The record of the site** (`SiteRecord`, kept by `LicenceRecords`): the time of the licence, the start of the trial, the last check-in, every licence accepted
-   with its highest version and the latest issue date, the open findings (§10), and when each node last wrote. It is signed (HMAC-SHA256) with a **key from the
+   with its highest version and the latest issue date, which of them is the current one, the open findings and those closed in the last seven days (§10), and when each node last wrote. It is signed (HMAC-SHA256) with a **key from the
    secrets vault**, one per site, and names the installation (`Site:Id`). It is in three places: one row in the DB that the nodes share (`record`), a file of each
-   node (`licensing/record.json`, with the clock and the last evaluation of that node), and a copy in the bootstrap secrets of each node (SEC), written when it
-   changed and once a day. The key is in the vault and in those bootstrap secrets, sealed like every other secret: in no row, no file, no diagnostics package
+   node (`licensing/record.json`, with the clock and the last evaluation of that node), and a copy of that file in the bootstrap secrets of each node (SEC), written when it
+   changed and once a day. Once a day each node also looks whether the key is still in both of its places. The key is in the vault and in those bootstrap secrets, sealed like every other secret: in no row, no file, no diagnostics package
    and no backup in clear. Every write reads all copies, merges them and writes them again; the row goes up by one each time, and a writer that read an
    earlier one reads again. What counts of two copies: the newer one, and of the time the later, of the start of the trial the earlier, of the licences all.
    - **A copy that is missing or older** is made good from the others and is no finding: a restored database, a replaced disk, a node that was off, a damaged file,
@@ -197,13 +197,22 @@ At start (phase `Edge`, before connections start in phase `Connections`, HST §5
      signatures fit: `clock_guard`, `trial`, `licence_findings`, the licences, and its files. A finding that only the database shows has at least 14 days. These
      tables and files are then only read; the nodes of the older version go on with them during the update. A node that has no copy of its own looks at the
      older files once: they can make the time later and the start of the trial earlier, and nothing else.
+   - **During an update** a check-in that a node of the older version makes is not in the record: that version writes only its own row. The next one, a day
+     later, of a node of this version counts.
    An update, a restored, lost or changed record is written down once: audit `licence.recordsStarted { node, reason: update | restored | lost | changed }`.
-8. Compute `LicenceStatus` (§10) and publish `licensing.statusChanged` on WP_SYS when it changes.
+8. **A database of an earlier day** holds no licence, or another one than the last this site accepted → `LicenceOutdated`, until that one is imported again or
+   a newer one is. Meanwhile the older licence counts, or without any the limits last known. It starts no trial.
+9. Compute `LicenceStatus` (§10) and publish `licensing.statusChanged` on WP_SYS when it changes.
 
 Each evaluation is also stored in the file of the node (state, issues, licence summary, quotas, features).
 It is flushed and then renamed, so a power cut leaves the old or the new one. Until the first evaluation of a run the node behaves as that file says; without a readable file the state is
 `Unknown`, which refuses nothing. A first evaluation that fails (database away) is logged (3421), does not stop the node,
 and the next one tries again.
+
+**When the licence cannot be evaluated**, the node goes on with what it has without the database: the time of the licence runs on, and a time of grace that was
+running ends when it ends. After one hour the finding `StateUnknown` says what to do. **After 14 days of running without any evaluation the site is
+restricted until there is one**; time switched off does not count, a restart does not start it anew, and the next evaluation that succeeds ends it. A site that
+was restricted stays so. This time is kept in the file of the node and in its bootstrap secrets.
 
 ## 8. Requests (T7.02)
 
@@ -280,7 +289,8 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
 public sealed record LicenceStatus(LicenceState State /* Trial | Licensed | Grace | Restricted | Unlicensed | Unknown */,
     IReadOnlyList<LicenceIssue> Issues /* kind, since, graceUntil, details */, LicenceSummary? Licence, Usage Usage, DateTimeOffset EvaluatedAt);
 public enum LicenceIssueKind { QuotaExceeded, TemporaryOveruse, SupportExpired, TermExpired, OnlineValidationOverdue, FootprintMismatch,
-    NodeNotLicensed, Missing, Tampered, ClockRollback, FeatureMissing, TrialEnding, Unverifiable, ClockAhead, RecordsLost }
+    NodeNotLicensed, Missing, Tampered, ClockRollback, FeatureMissing, TrialEnding, Unverifiable, ClockAhead, RecordsLost,
+    LicenceOutdated, StateUnknown }
 ```
 
 | Issue | Grace | Effect during grace | Effect after grace (Restricted) |
@@ -295,6 +305,8 @@ public enum LicenceIssueKind { QuotaExceeded, TemporaryOveruse, SupportExpired, 
 | Missing | none (after trial) | — | Restricted |
 | Tampered | 7 days | Banner, health error; the limits last known; import a newly issued licence | Restricted |
 | RecordsLost (what the site kept about its licence is gone or cannot be checked, §7.7) | 14 days | Banner; full use; import a newly issued licence | Restricted |
+| LicenceOutdated (the database holds no licence, or another than the last one, §7) | 14 days | Banner; the older licence or the limits last known; import the last licence again | Restricted |
+| StateUnknown (the licence cannot be evaluated, §7) | 14 days of running | Banner and health warning after an hour; nothing is refused; check the database | Restricted until an evaluation succeeds |
 | Unverifiable (a key or a format that this build does not know) | 14 days | Banner; the limits last known | Restricted |
 | ClockRollback (the system clock of a node is behind the time of the licence, §7) | — | Health warning, system event, audit entry, a line on the licence page: nothing depends on that clock | — |
 | ClockAhead (a step forward of the system clock that does not count yet, §7) | — | The same | — |
@@ -314,10 +326,11 @@ a finding with time left keeps it. An end that has passed (a term, the trial, th
 (§7.6), so that it stays passed while the clock is behind. **A time of grace is a time of running**: how long the site was off (for a finding of one node: how
 long that node was off) is added to `graceUntil`, so nobody comes back from a pause and finds the time over. What ended during the pause (a term, the
 days since the last check-in) is found after it, and then has its whole time. A finding is closed when an evaluation no longer raises it, except `Tampered` and `RecordsLost`, which only a newly issued licence
-closes (what was found has been written over by then). While the stored licence cannot be read (`Tampered`, `Unverifiable`), what was
+closes (what was found has been written over by then). While the stored licence cannot be read (`Tampered`, `Unverifiable`) or is gone from the database (`LicenceOutdated`), what was
 found before about it, its use, its check-in and its nodes stays open with its own time: nothing says that it was repaired. The first
 evaluation that can read it closes what no longer holds. Of several issues each has its own time, and the first that ends restricts the site;
-so it is with two findings of one kind, one of the site and one of the node, which become one.
+so it is with two findings of one kind, one of the site and one of the node, which become one. **A finding that was closed and comes back within seven days**
+goes on with the days it had left, at least one; the days in between do not count. After seven days, and after a newly issued licence, it is a new one.
 
 `Tampered` needs a proof, and only these raise it: the stored current licence, read from the database, has a wrong
 signature under a known key or cannot be read as a licence at all;
@@ -331,7 +344,8 @@ nothing: they fail the evaluation, or are merged.
 alarms, sounds, notifications, commands, live video, running automations) and so does everything that keeps the site
 secure, legal, reachable and recoverable (users, rights, passwords and factors, certificates, personal data, backup,
 maintenance mode, cluster operations, updates of the product and of packages, the licence pages). The licence is **not
-known** before its first evaluation and while the last one failed (database away): then nothing is refused.
+known** before its first evaluation and while the last one failed (database away): then nothing is refused, unless the site was restricted before or
+it has been so for 14 days (§7).
 
 **Notices** (T7.02b): every enabled person who holds `config.licence` when it is sent (administrators hold every permission, so
 there is always somebody) is told by their own channels:

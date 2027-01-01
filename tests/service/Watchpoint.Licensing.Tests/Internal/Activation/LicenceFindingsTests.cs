@@ -106,6 +106,8 @@ public sealed class LicenceFindingsTests : IDisposable
     [Fact]
     public async Task LIC_U_108_A_site_that_had_a_licence_gets_no_trial()
     {
+        // Its trial had begun, and its days are not over.
+        (await EvaluateAsync()).State.ShouldBe(LicenceState.Trial);
         (await _node.Importer.ImportAsync(Licence(), UserId.New(), Ct)).ShouldBeSuccess();
         await EvaluateAsync();
         await using (var db = _node.Database.CreateDbContext())

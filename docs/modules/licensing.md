@@ -261,6 +261,8 @@ acknowledged and notified in all cases.
 | Licence missing | Restricted mode with banner (after the trial period for new installs) |
 | The licence or what the site keeps about it was changed, or what it keeps is gone everywhere | 7 days of grace when it was changed, 14 when it is gone, then restricted mode; a newly issued licence ends it. One lost copy (a replaced disk, a restored database or vault, a node that was off) changes nothing |
 | A backup is restored on a new server | Nothing is restricted at once: at least 14 days to put in order what the backup shows |
+| The database was put back to a day before the last licence | 14 days to import the last licence again, then restricted mode |
+| The licence cannot be evaluated (the database does not answer) | Nothing is refused for 14 days of running, with a warning after an hour; then restricted mode until the database answers |
 | The clock of a server is changed or wrong | A health warning, an event and an audit entry say so. The licence goes by its own time, so a clock that is set back neither restricts the site nor gives a licence more time; one that is ahead counts after a day |
 
 ## 9. In the desktop client (configuration side)

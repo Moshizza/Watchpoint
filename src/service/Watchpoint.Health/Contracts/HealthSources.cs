@@ -492,6 +492,9 @@ public enum LicenceHealthState
 
     /// <summary>This version cannot verify the stored licence and the grace period runs.</summary>
     Unverifiable,
+
+    /// <summary>The licence cannot be evaluated and the grace period runs.</summary>
+    Unknown,
 }
 
 /// <summary>Usage of one licensed quota.</summary>

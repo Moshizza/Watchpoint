@@ -566,6 +566,7 @@ public sealed class CollectorTests
         valid.Status.ShouldBe(HealthStatus.Ok);
         valid.Metrics.ShouldHaveSingleItem().ShouldBe(new HealthMetric("licence.usage.devices", 90m, "%", null, null));
         (await Run(new LicenceSample(LicenceHealthState.Grace, At(0).AddDays(10), []))).Status.ShouldBe(HealthStatus.Warning);
+        (await Run(new LicenceSample(LicenceHealthState.Unknown, At(0).AddDays(10), []))).Status.ShouldBe(HealthStatus.Warning);
         (await Run(new LicenceSample(LicenceHealthState.Restricted, null, []))).Status.ShouldBe(HealthStatus.Error);
     }
 
