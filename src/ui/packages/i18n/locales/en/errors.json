@@ -1143,7 +1143,8 @@
       "not_allowed": "The database user of Watchpoint may not make or change users. An administrator of the database has to do it.",
       "role_unsafe": "The database has a user of this name that can do more than read the views. Nothing was changed.",
       "not_ready": "The views are not made yet. Try again in a moment.",
-      "failed": "The database could not be reached or refused the change. Try again; the log of the node has the reason."
+      "failed": "The database could not be reached or refused the change. Try again; the log of the node has the reason.",
+      "changed": "Somebody else has changed the access in the meantime. Nothing was changed. Look at it again first."
     }
   },
   "aut": {

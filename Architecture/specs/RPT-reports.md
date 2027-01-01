@@ -303,11 +303,24 @@ these. RPT-I-019 compares this table with the database.
 **No personal data.** The password is shared and no person stands behind it, so nobody's `operate.personalData.view` can be asked, and there is no
 setting that adds the data. The split of HIS §5 decides: what is in `personal` and `person_refs`, the fields that refer to a person and those of
 `wp_history.personal_fields` (HIS §12) are not in the views. Neither are ids of users, texts that people typed (notes, reasons, closing reports) and the
-values of commands. Whoever has the password sees the whole site: permissions of users do not apply. The page says so.
+values of commands. Whoever has the password sees the whole site: permissions of users do not apply. Names of devices and locations are shown as they
+are, and one can contain the name of a person. The page says both.
+
+Known limit: a field that becomes personal later, by an update or a new integration, is left out from the moment `wp_history.personal_fields` has it.
+Until then the rows written before show it in `fields`.
 
 **Who makes them.** A service of the node (`BiViews`) and not a migration: the tables of the history and the audit trail are made after the start, and a
 database that refuses the views must not stop a node. It tries every 10 s until all is there (log 3280), then looks every 10 minutes. A program that is
-older than the database leaves the views as they are (STO §6.3). When the stores are in different databases, each has the views of its own.
+older than the database leaves the views as they are (STO §6.3).
+
+- The comment of the schema is a hash of the scripts that made the views. While it fits, a round does not touch them: making a view waits for everybody who
+  reads it (a query, a backup) and holds up everybody who comes after. Views of another version that are being read stay until the next round, 10 s
+  later; that is no failure, and a new password does not wait for it.
+- PostgreSQL refuses to drop a column that a view reads, or to change its type. When a migration of the registry, or the script of the history or the audit
+  trail, fails for that reason, the views `wp_bi.v*` are dropped, with what others have built on them, and it runs once more (STO §6.3). The next round makes
+  the views again, with the rights of the role: at once after a start, 10 minutes later at most.
+- A backup with `pg_dump` has the views, but neither the role nor its password: roles belong to the server. After a restore on another server the access is off.
+- When the stores are in different databases, each has the views of its own.
 
 **The role**
 - It is made with the first password, so a site without BI has no role. It gets `USAGE` on `wp_bi` and `SELECT` on each view by name, never on "all
@@ -316,15 +329,22 @@ older than the database leaves the views as they are (STO §6.3). When the store
   signed in can change these three.
 - PostgreSQL lets everybody make temporary tables, large objects and, in a database from before version 15, tables in `public`; TimescaleDB lets
   everybody start jobs. Where the role is, this is taken away from everybody: temporary tables when the node owns the database, large objects and jobs
-  when it is a superuser. On a managed database the commands of the page do it; until they are run these two stay possible.
+  when it is a superuser. On a managed database the commands of the page do it; until they are run these two stay possible. While the role is there and
+  can do one of them (PostgreSQL is asked), the page says so and has the command (`close`).
+- Other users of the same database lose these rights too, unless they have them by name or own the database: `TEMPORARY` on the database, `CREATE` on the
+  schema `public`, `EXECUTE` on `lo_creat`, `lo_create`, `lo_from_bytea` and TimescaleDB's `add_job`. The page says it before the access is switched on. The
+  node gets `TEMPORARY` by name and uses none of the others; the jobs of TimescaleDB that are there go on, and backup and restore work (RPT-I-025).
 - What is left: like every user of the server it can read the names of tables and columns in the catalogue, and use advisory locks.
 - There is one role for each PostgreSQL server. Two sites on the same server share it and its password.
-- A role `watchpoint_bi` that can do more (a superuser, a member of another role, an owner, a right on a table) gets neither the views nor a password:
+- A role `watchpoint_bi` that can do more (a superuser, a member of another role, an owner, a right on a table, a
+  column, a schema, a function… given to it by name) gets neither the views nor a password:
   `reports.bi.role_unsafe`.
 
 **The password** (`System → Access for BI tools`, permission `admin.bi.manage`)
 - The node makes it: 43 letters and digits. It is in one answer (`no-store`, without `Idempotency-Key`, which would store it) and nowhere else. PostgreSQL gets
   its SCRAM verifier, made by the node, so that its log does not have the password either.
+- Of two administrators at once only one gets a password: the request carries the `version` that the page has shown, every change makes another (the comment of the
+  role, so it holds in a cluster too), and the second request is refused with `reports.bi.changed`. A password whose answer never arrived is made anew.
 - A new password and *Switch off* end the open connections. Without a password nobody can sign in with the role.
 - `reports.biPasswordSet`, `reports.biPasswordRenewed` and `reports.biDisabled` are in the audit trail (critical) before anything changes, and once more as a
   failure when it failed.
@@ -476,8 +496,8 @@ outputs, rows, error, schedule, scheduled_at, formats, attempt, delivered_at, to
 | `GET /api/v1/report-calendars` | `reports.run` | `{ items: [{ key, name }] }` for ranges and schedules |
 | `POST /api/v1/report-schedules/{id}/run-now` | same | `202 { runs }`, also when it is off |
 | `GET /api/v1/report-schedules/{id}/runs` | same | The latest 100 runs, without the files of others |
-| `GET /api/v1/reports/bi` | `admin.bi.manage` | `{ role, enabled, databases: [{ host, port, name, viewsReady, roleExists, enabled, roleUnsafe, canManage, connections, commands? }] }` (§7.1) |
-| `POST /api/v1/reports/bi/password` | `admin.bi.manage` | `{ password }`, a new one, shown only in this answer |
+| `GET /api/v1/reports/bi` | `admin.bi.manage` | `{ role, enabled, version, databases: [{ host, port, name, viewsReady, roleExists, enabled, roleUnsafe, canManage, connections, commands?, close? }] }` (§7.1) |
+| `POST /api/v1/reports/bi/password` | `admin.bi.manage` | `{ version }` → `{ password }`, a new one, shown only in this answer |
 | `DELETE /api/v1/reports/bi/password` | `admin.bi.manage` | Switches the access off |
 
 ## 10. Errors, observability
@@ -489,7 +509,7 @@ Errors: `reports.template.invalid`, `reports.template.not_found`, `reports.datas
 `reports.schedule.not_found`, `reports.schedule.invalid` (args reason), `reports.schedule.too_many`, `reports.schedule.calendar_unknown`, `reports.schedule.paused`, `reports.delivery.personal_data_external`,
 `reports.delivery.too_large`, `reports.delivery.not_sent`, `reports.export.folder_not_allowed` (args folder),
 `reports.export.pattern_invalid`, `reports.export.folder_missing`, `reports.export.not_writable`, `reports.export.full`, `reports.export.too_slow`, `reports.export.failed`,
-`reports.bi.not_allowed` (409), `reports.bi.role_unsafe` (409), `reports.bi.not_ready` (503), `reports.bi.failed` (503).
+`reports.bi.not_allowed` (409), `reports.bi.changed` (409), `reports.bi.role_unsafe` (409), `reports.bi.not_ready` (503), `reports.bi.failed` (503).
 
 | EventId | Level | Message |
 |---|---|---|
@@ -509,7 +529,7 @@ Errors: `reports.template.invalid`, `reports.template.not_found`, `reports.datas
 | 3275 | Error | The message about {Id} (a run or a schedule) could not be sent; trying again for a day |
 | 3280 | Warning | The views for BI tools could not be made in the database {Database}; trying again |
 | 3281 | Warning | The access for BI tools could not be read or changed |
-| 3282 | Warning | The export folder {Folder} does not work: {Problem} |
+| 3282 | Warning | The export folder {Folder} does not work: {Problem} (with the exception, and so the path; that stands in the log only) |
 | 3283 | Information | Schedule {Schedule}: {File} written to the export folder {Folder} |
 | 3284 | Warning | Schedule {Schedule}: written as {File} to the export folder {Folder}, because another file has the name {Name} |
 | 3285 | Error | The reports for the export folders could not be written; trying again |

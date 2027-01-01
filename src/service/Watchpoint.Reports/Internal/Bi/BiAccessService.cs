@@ -55,7 +55,7 @@ internal sealed partial class BiAccessService(BiDatabases databases, IAuditSink 
 
     /// <summary>Lets the role sign in with a new password only.</summary>
     /// <returns>The password.</returns>
-    public Task<Result<string>> SetPasswordAsync(ICurrentUser user, CancellationToken ct) => ChangeAsync(async () =>
+    public Task<Result<string>> SetPasswordAsync(string? seen, ICurrentUser user, CancellationToken ct) => ChangeAsync(async () =>
     {
         // Looked at first, so that nothing is changed in one database when another one refuses.
         var states = await ReadAsync(ct).ConfigureAwait(false);
@@ -63,26 +63,38 @@ internal sealed partial class BiAccessService(BiDatabases databases, IAuditSink 
             : states.Any(s => !s.State.CanManage) ? BiAccessOutcome.NotAllowed
             : states.Any(s => !s.State.ViewsReady) ? BiAccessOutcome.NotReady
             : BiAccessOutcome.Done;
+        if (refused == BiAccessOutcome.Done && VersionOf(states.Select(s => s.State)) != seen)
+        {
+            refused = BiAccessOutcome.Changed;
+        }
+
         if (refused != BiAccessOutcome.Done)
         {
             return ErrorOf(refused);
         }
 
         var password = RandomNumberGenerator.GetString(Letters, Length);
-        var error = await AuditedAsync(states.Any(s => s.State.Enabled) ? "reports.biPasswordRenewed" : "reports.biPasswordSet", user, access => access.EnableAsync(password, ct), ct).ConfigureAwait(false);
+        var error = await AuditedAsync(states.Any(s => s.State.Enabled) ? "reports.biPasswordRenewed" : "reports.biPasswordSet", user, (access, state, version) => access.EnableAsync(password, state.Version, version, ct), states, ct).ConfigureAwait(false);
         return error is null ? Result.Success(password) : error;
     }, ct);
 
     /// <summary>Nobody signs in with the role any more.</summary>
     public Task<Result<string>> DisableAsync(ICurrentUser user, CancellationToken ct) => ChangeAsync(async () =>
-        (await ReadAsync(ct).ConfigureAwait(false)).Any(s => s.State is { RoleExists: true, CanManage: false })
+    {
+        var states = await ReadAsync(ct).ConfigureAwait(false);
+        return states.Any(s => s.State is { RoleExists: true, CanManage: false })
             ? ErrorOf(BiAccessOutcome.NotAllowed)
-            : await AuditedAsync("reports.biDisabled", user, access => access.DisableAsync(ct), ct).ConfigureAwait(false) is { } error ? error : Result.Success(string.Empty), ct);
+            : await AuditedAsync("reports.biDisabled", user, (access, _, version) => access.DisableAsync(version, ct), states, ct).ConfigureAwait(false) is { } error ? error : Result.Success(string.Empty);
+    }, ct);
+
+    /// <summary>What a person has seen of the access, in one word.</summary>
+    internal static string VersionOf(IEnumerable<BiAccessState> states) => string.Join('.', states.Select(s => s.Version ?? "0"));
 
     private static Error ErrorOf(BiAccessOutcome outcome) => outcome switch
     {
         BiAccessOutcome.NotAllowed => ReportErrors.BiNotAllowed(),
         BiAccessOutcome.RoleUnsafe => ReportErrors.BiRoleUnsafe(),
+        BiAccessOutcome.Changed => ReportErrors.BiChanged(),
         _ => ReportErrors.BiNotReady(),
     };
 
@@ -118,15 +130,17 @@ internal sealed partial class BiAccessService(BiDatabases databases, IAuditSink 
     }
 
     /// <summary>It is in the audit trail before anything changes, and again when it failed.</summary>
-    private async Task<Error?> AuditedAsync(string action, ICurrentUser user, Func<IBiAccess, Task<BiAccessOutcome>> change, CancellationToken ct)
+    private async Task<Error?> AuditedAsync(string action, ICurrentUser user, Func<IBiAccess, BiAccessState, string, Task<BiAccessOutcome>> change,
+        IReadOnlyList<(DatabaseDefinition Database, BiAccessState State)> states, CancellationToken ct)
     {
         await AuditAsync(action, AuditOutcome.Success, user, ct).ConfigureAwait(false);
         var done = false;
         try
         {
-            foreach (var database in databases.All())
+            var version = Guid.CreateVersion7().ToString("N");
+            foreach (var (database, (_, state)) in databases.All().Zip(states))
             {
-                if (await change(database.Access).ConfigureAwait(false) is not BiAccessOutcome.Done and var refused)
+                if (await change(database.Access, state, version).ConfigureAwait(false) is not BiAccessOutcome.Done and var refused)
                 {
                     return ErrorOf(refused);
                 }

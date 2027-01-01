@@ -5124,7 +5124,13 @@
       "notAllowed": "L’utilisateur de base de données de Watchpoint ne peut ni créer ni modifier d’utilisateurs, ce qui est courant avec une base de données gérée. Un administrateur de la base de données doit exécuter ces commandes avec psql. Watchpoint donne ensuite lui-même les vues à l’utilisateur, dans les 10 minutes.",
       "commandsEnable": "Pour activer l’accès (psql demande un mot de passe de votre choix)",
       "commandsRenew": "Pour définir un nouveau mot de passe",
-      "commandsDisable": "Pour désactiver l’accès"
+      "commandsDisable": "Pour désactiver l’accès",
+      "names": "Les noms des équipements et des emplacements sont affichés tels quels. Si l’un d’eux contient le nom d’une personne, quiconque a le mot de passe peut le lire.",
+      "everybody": "L’activation retire aussi certains droits à tous les utilisateurs de cette base de données qui ne les ont que parce que tout le monde les a : créer des tables temporaires, des tables dans le schéma public, des objets volumineux et, avec TimescaleDB, des tâches en arrière-plan. Watchpoint continue de fonctionner. Si d’autres programmes utilisent la même base de données, demandez d’abord à son administrateur.",
+      "lost": "Si un mot de passe a été créé mais que vous ne l’avez pas vu, créez-en un nouveau.",
+      "copyByHand": "Le navigateur n’autorise pas la copie ici. Le mot de passe est sélectionné : copiez-le avec le clavier.",
+      "open": "Quiconque peut se connecter à cette base de données, donc aussi {role}, peut encore y créer quelque chose, comme des objets volumineux ou des tâches en arrière-plan. Aucune donnée ne peut être lue ainsi. Watchpoint n’a pas le droit de retirer cela ; un administrateur de la base de données le peut.",
+      "commandsClose": "Pour retirer ces droits à tout le monde"
     }
   },
   "jobs": {

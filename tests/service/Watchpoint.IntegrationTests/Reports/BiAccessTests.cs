@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Npgsql;
@@ -160,7 +161,7 @@ public sealed partial class BiAccessTests(BiNodeFixture node) : IClassFixture<Bi
         var state = await StateAsync(admin);
         (state["enabled"]!.GetValue<bool>(), state["databases"]![0]!["roleExists"]!.GetValue<bool>()).ShouldBe((false, false));
 
-        using var response = await admin.PostAsync(Path + "/password", null, Ct);
+        using var response = await admin.PostAsync(Path + "/password", await SeenAsync(admin), Ct);
         var body = await response.Content.ReadAsStringAsync(Ct);
         response.StatusCode.ShouldBe(HttpStatusCode.OK, body);
         response.Headers.CacheControl!.NoStore.ShouldBeTrue();
@@ -228,7 +229,7 @@ public sealed partial class BiAccessTests(BiNodeFixture node) : IClassFixture<Bi
         using var admin = node.Client(node.AdminToken);
         var database = (await StateAsync(admin))["databases"]![0]!;
         (database["canManage"]!.GetValue<bool>(), database["viewsReady"]!.GetValue<bool>()).ShouldBe((false, true));
-        using (var refused = await admin.PostAsync(Path + "/password", null, Ct))
+        using (var refused = await admin.PostAsync(Path + "/password", await SeenAsync(admin), Ct))
         {
             (refused.StatusCode, JsonNode.Parse(await refused.Content.ReadAsStringAsync(Ct))!["code"]!.GetValue<string>()).ShouldBe((HttpStatusCode.Conflict, "reports.bi.not_allowed"));
         }
@@ -262,13 +263,20 @@ public sealed partial class BiAccessTests(BiNodeFixture node) : IClassFixture<Bi
     [InlineData("GRANT pg_read_all_data TO watchpoint_bi")]
     [InlineData("GRANT SELECT ON wp_registry.devices TO watchpoint_bi")]
     [InlineData("CREATE SCHEMA of_bi AUTHORIZATION watchpoint_bi")]
+    [InlineData("GRANT SELECT (vendor_name) ON wp_registry.devices TO watchpoint_bi")]
+    [InlineData("GRANT UPDATE (name) ON wp_bi.v1_locations TO watchpoint_bi")]
+    [InlineData("GRANT USAGE ON SCHEMA wp_registry TO watchpoint_bi")]
+    [InlineData("GRANT CREATE ON SCHEMA wp_bi TO watchpoint_bi")]
+    [InlineData("GRANT TEMPORARY ON DATABASE :database TO watchpoint_bi")]
+    [InlineData("GRANT EXECUTE ON FUNCTION pg_read_file(text) TO watchpoint_bi")]
+    [InlineData("ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO watchpoint_bi")]
     public async Task RPT_I_017_A_role_that_can_do_more_gets_neither_the_views_nor_a_password(string more)
     {
         await ResetAsync(mayManage: true);
-        await BiNodeFixture.ExecuteAsync(node.ConnectionString, $"CREATE ROLE {Role} NOLOGIN; GRANT {Role} TO {BiNodeFixture.NodeUser} WITH ADMIN OPTION; {more}", Ct);
+        await BiNodeFixture.ExecuteAsync(node.ConnectionString, $"CREATE ROLE {Role} NOLOGIN; GRANT {Role} TO {BiNodeFixture.NodeUser} WITH ADMIN OPTION; {more.Replace(":database", $"\"{new NpgsqlConnectionStringBuilder(node.ConnectionString).Database}\"", StringComparison.Ordinal)}", Ct);
         using var admin = node.Client(node.AdminToken);
         (await StateAsync(admin))["databases"]![0]!["roleUnsafe"]!.GetValue<bool>().ShouldBeTrue();
-        using var refused = await admin.PostAsync(Path + "/password", null, Ct);
+        using var refused = await admin.PostAsync(Path + "/password", await SeenAsync(admin), Ct);
         (refused.StatusCode, JsonNode.Parse(await refused.Content.ReadAsStringAsync(Ct))!["code"]!.GetValue<string>()).ShouldBe((HttpStatusCode.Conflict, "reports.bi.role_unsafe"));
         await using var storage = new StorageNode(node.NodeConnectionString());
         await storage.Provider.CreateBiAccess(storage.Database, _stores).InstallAsync(Ct);
@@ -346,10 +354,10 @@ public sealed partial class BiAccessTests(BiNodeFixture node) : IClassFixture<Bi
         await using var storage = new StorageNode(db.ConnectionString);
         var access = storage.Provider.CreateBiAccess(storage.Database, [StoreKind.History]);
         (await access.InstallAsync(Ct)).ShouldBeFalse(); // The history has not made its tables yet: no error, and nothing half done.
-        (await access.EnableAsync("not-yet", Ct)).ShouldBe(BiAccessOutcome.NotReady);
+        (await access.EnableAsync("not-yet", null, "1", Ct)).ShouldBe(BiAccessOutcome.NotReady);
         (await RoleExistsAsync()).ShouldBeFalse();
         await storage.Provider.CreateHistoryStore(storage.Database).EnsureSchemaAsync(TimeProvider.System.GetUtcNow(), Ct);
-        (await access.EnableAsync("by-a-superuser", Ct)).ShouldBe(BiAccessOutcome.Done);
+        (await access.EnableAsync("by-a-superuser", null, "1", Ct)).ShouldBe(BiAccessOutcome.Done);
         var bi = new NpgsqlConnectionStringBuilder(db.ConnectionString) { Username = Role, Password = "by-a-superuser", Pooling = false, Options = "-c default_transaction_read_only=off" }.ConnectionString;
         await BiNodeFixture.RowsAsync(bi, "SELECT id FROM wp_bi.v1_events", Ct);
         foreach (var refused in _forSuperusers)
@@ -357,7 +365,7 @@ public sealed partial class BiAccessTests(BiNodeFixture node) : IClassFixture<Bi
             (await RefusalAsync(bi, refused)).ShouldBe(PostgresErrorCodes.InsufficientPrivilege, refused);
         }
 
-        (await access.DisableAsync(Ct)).ShouldBe(BiAccessOutcome.Done);
+        (await access.DisableAsync("2", Ct)).ShouldBe(BiAccessOutcome.Done);
     }
 
     /// <summary>What only a superuser can take from everybody: a node that is one, or the administrator with the commands of the page.</summary>
@@ -380,6 +388,9 @@ public sealed partial class BiAccessTests(BiNodeFixture node) : IClassFixture<Bi
     }
 
     private static async Task<JsonNode> StateAsync(HttpClient client) => JsonNode.Parse(await client.GetStringAsync(Path, Ct))!;
+
+    /// <summary>The body of a request by somebody who has just seen the page.</summary>
+    private static async Task<HttpContent> SeenAsync(HttpClient client) => JsonContent.Create(new { version = (await StateAsync(client))["version"]!.GetValue<string>() });
 
     private static async Task EndedAsync(NpgsqlConnection connection)
     {
@@ -446,7 +457,7 @@ public sealed partial class BiAccessTests(BiNodeFixture node) : IClassFixture<Bi
     private async Task<string> SetPasswordAsync()
     {
         using var admin = node.Client(node.AdminToken);
-        using var response = await admin.PostAsync(Path + "/password", null, Ct);
+        using var response = await admin.PostAsync(Path + "/password", await SeenAsync(admin), Ct);
         var body = await response.Content.ReadAsStringAsync(Ct);
         response.StatusCode.ShouldBe(HttpStatusCode.OK, body);
         return JsonNode.Parse(body)!["password"]!.GetValue<string>();

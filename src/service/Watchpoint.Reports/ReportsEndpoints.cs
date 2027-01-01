@@ -136,12 +136,12 @@ public static class ReportsEndpoints
             .WithSummary("The access of BI tools to the views of the database");
 
         // Without Idempotency-Key: that would store the answer, and with it the password.
-        api.MapPost("/reports/bi/password", async (HttpContext http, [FromServices] BiAccessService bi) =>
+        api.MapPost("/reports/bi/password", async (BiPasswordBody? body, HttpContext http, [FromServices] BiAccessService bi) =>
         {
             http.Response.Headers.CacheControl = "no-store";
-            return HttpResults.From(await bi.SetPasswordAsync(http.CurrentUser(), http.RequestAborted).ConfigureAwait(false), password => ApiResults.Ok(new BiPasswordDto(password)));
+            return HttpResults.From(await bi.SetPasswordAsync(body?.Version, http.CurrentUser(), http.RequestAborted).ConfigureAwait(false), password => ApiResults.Ok(new BiPasswordDto(password)));
         }).RequirePermission(ReportPermissions.BiManage).ConfigurationEndpoint().Produces<BiPasswordDto>().WithName("ReportsBi_SetPassword")
-            .WithSummary("Makes a new password, shown only in this answer; the one before does not work any more");
+            .WithSummary("Makes a new password, shown only in this answer; the one before does not work any more. Refused when somebody else has changed the access since");
 
         api.MapDelete("/reports/bi/password", async (HttpContext http, [FromServices] BiAccessService bi) =>
             HttpResults.From(await bi.DisableAsync(http.CurrentUser(), http.RequestAborted).ConfigureAwait(false), _ => Results.NoContent()))
@@ -406,12 +406,13 @@ internal sealed record ScheduleDto(Guid Id, string Name, Guid Owner, string Temp
 /// <summary>The access of BI tools.</summary>
 /// <param name="Role">The name to sign in with.</param>
 /// <param name="Enabled">Whether it can sign in to every database of the list.</param>
+/// <param name="Version">Another one after each change.</param>
 /// <param name="Databases">The databases: one, unless the stores of the site are apart.</param>
-internal sealed record BiAccessDto(string Role, bool Enabled, IReadOnlyList<BiDatabaseDto> Databases)
+internal sealed record BiAccessDto(string Role, bool Enabled, string Version, IReadOnlyList<BiDatabaseDto> Databases)
 {
-    public static BiAccessDto Of(IReadOnlyList<(DatabaseDefinition Database, BiAccessState State)> states) => new(states[0].State.Role, states.All(s => s.State.Enabled),
+    public static BiAccessDto Of(IReadOnlyList<(DatabaseDefinition Database, BiAccessState State)> states) => new(states[0].State.Role, states.All(s => s.State.Enabled), BiAccessService.VersionOf(states.Select(s => s.State)),
         [.. states.Select(s => new BiDatabaseDto(s.Database.Host, s.Database.Port, s.Database.Database, s.State.ViewsReady, s.State.RoleExists, s.State.Enabled, s.State.Unsafe, s.State.CanManage,
-            s.State.Connections, s.State.Commands is { } c ? new BiCommandsDto(c.Enable, c.Renew, c.Disable) : null))]);
+            s.State.Connections, s.State.Commands is { } c ? new BiCommandsDto(c.Enable, c.Renew, c.Disable) : null, s.State.Close))]);
 }
 
 /// <summary>One database, as the node reaches it.</summary>
@@ -425,10 +426,15 @@ internal sealed record BiAccessDto(string Role, bool Enabled, IReadOnlyList<BiDa
 /// <param name="CanManage">Whether the node may make and change the role.</param>
 /// <param name="Connections">How many connections the role has now.</param>
 /// <param name="Commands">Where the node may not: what an administrator of the database has to run.</param>
-internal sealed record BiDatabaseDto(string Host, int Port, string Name, bool ViewsReady, bool RoleExists, bool Enabled, bool RoleUnsafe, bool CanManage, int Connections, BiCommandsDto? Commands);
+/// <param name="Close">What an administrator runs to close ways to write that are open to everybody, so to the role too.</param>
+internal sealed record BiDatabaseDto(string Host, int Port, string Name, bool ViewsReady, bool RoleExists, bool Enabled, bool RoleUnsafe, bool CanManage, int Connections, BiCommandsDto? Commands, string? Close);
 
 /// <summary>For an administrator of the database.</summary>
 internal sealed record BiCommandsDto(string Enable, string Renew, string Disable);
+
+/// <summary>A new password.</summary>
+/// <param name="Version">The version of the access that the person has seen.</param>
+internal sealed record BiPasswordBody(string? Version);
 
 /// <summary>The password, once.</summary>
 internal sealed record BiPasswordDto(string Password);

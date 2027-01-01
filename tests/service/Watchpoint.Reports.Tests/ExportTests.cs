@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -14,6 +15,7 @@ using Watchpoint.Reports.Internal.Storage;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Identity;
 using Watchpoint.Testing.Time;
+using Watchpoint.Testing.Logging;
 using Xunit;
 using TestIds = Watchpoint.Testing.Ids.TestIds;
 
@@ -335,6 +337,22 @@ public sealed class ExportTests : IDisposable
     [InlineData(30, "reports.export.not_writable")]
     [InlineData(5, "reports.export.failed")]
     public void RPT_U_077_What_the_system_says_is_told_in_words(int code, string problem) => ExportFolders.ProblemOf(new IOException("x", code)).ShouldBe(problem);
+
+    [Fact]
+    public async Task RPT_U_077_The_log_says_why()
+    {
+        using var logs = new LogCollector();
+        using var factory = LoggerFactory.Create(b => b.AddProvider(logs));
+        var folders = new ExportFolders(Options.Create(new ExportOptions { Folders = { ["Backup"] = PathOf("Backup"), ["Gone"] = PathOf("Gone") } }), _clock, factory.CreateLogger<ExportFolders>());
+        (await folders.PrepareAsync("Gone", [File("b", "x")], R.Ct)).Problem.ShouldBe("reports.export.folder_missing");
+        var (files, _) = await folders.PrepareAsync("Backup", [File(new string('x', 300), "x")], R.Ct); // Longer than a file system takes.
+        (await folders.CommitAsync("Backup", files!, R.Ct)).Problem.ShouldBe("reports.export.failed");
+
+        var said = logs.WithEventId(3282).ToList();
+        said.Count.ShouldBe(2);
+        said[0].Exception.ShouldBeOfType<DirectoryNotFoundException>().Message.ShouldContain(PathOf("Gone"));
+        said[1].Exception.ShouldBeAssignableTo<IOException>();
+    }
 
     [Fact]
     public async Task RPT_U_077_The_check_names_the_folders_of_the_settings_and_those_a_schedule_misses()

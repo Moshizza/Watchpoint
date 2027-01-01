@@ -98,6 +98,15 @@ public interface IStorageProvider
     /// <returns>The versions.</returns>
     IVersionStore CreateVersionStore(DatabaseDefinition db);
 
+    /// <summary>
+    /// After a migration that failed: removes what of the provider's own stood in its way and comes back by itself, the views for BI tools (spec STO §6.3).
+    /// </summary>
+    /// <param name="db">The database.</param>
+    /// <param name="failure">How it failed.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns><see langword="true"/> when something was removed: the migration is worth another try.</returns>
+    Task<bool> MakeWayAsync(DatabaseDefinition db, Exception failure, CancellationToken ct);
+
     /// <summary>Creates the access of BI tools to <paramref name="db"/> (spec RPT §7.1).</summary>
     /// <param name="db">The database.</param>
     /// <param name="stores">The stores mapped to it.</param>

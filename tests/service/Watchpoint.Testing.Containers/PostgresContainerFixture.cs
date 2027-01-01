@@ -145,6 +145,29 @@ public sealed class PostgresContainerFixture : IAsyncLifetime
         }
     }
 
+    /// <summary>Saves a database with <c>pg_dump -Fc</c> and restores it with <c>pg_restore</c> into another one, as a backup does (spec DEP §9).</summary>
+    /// <param name="from">The database.</param>
+    /// <param name="to">An empty one.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>A task that completes when both succeeded.</returns>
+    /// <exception cref="InvalidOperationException">One of them failed.</exception>
+    public async Task CopyWithDumpAsync(string from, string to, CancellationToken ct)
+    {
+        var user = new NpgsqlConnectionStringBuilder(AdminConnectionString).Username!;
+        var result = await Container.ExecAsync(["sh", "-c", """
+            set -e
+            pg_dump -U "$0" -Fc -f /tmp/backup.dump "$1"
+            psql -v ON_ERROR_STOP=1 -U "$0" -d "$2" -c 'SELECT timescaledb_pre_restore()'
+            pg_restore -U "$0" -d "$2" --exit-on-error /tmp/backup.dump
+            psql -v ON_ERROR_STOP=1 -U "$0" -d "$2" -c 'SELECT timescaledb_post_restore()'
+            rm /tmp/backup.dump
+            """.ReplaceLineEndings("\n"), user, from, to], ct).ConfigureAwait(false);
+        if (result.ExitCode != 0)
+        {
+            throw new InvalidOperationException($"The backup or the restore ended with {result.ExitCode}: {result.Stderr}");
+        }
+    }
+
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {

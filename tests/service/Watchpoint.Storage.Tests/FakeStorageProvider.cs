@@ -57,6 +57,11 @@ internal sealed class FakeStorageProvider(string id = "postgres", bool schemas =
     /// <summary>The versions, scripted.</summary>
     public FakeVersionStore Versions { get; } = new();
 
+    /// <summary>Whether something of the provider was in the way of a migration.</summary>
+    public Func<bool> MakeWay { get; set; } = () => false;
+
+    public Task<bool> MakeWayAsync(DatabaseDefinition db, Exception failure, CancellationToken ct) => Task.FromResult(MakeWay());
+
     public IBiAccess CreateBiAccess(DatabaseDefinition db, IReadOnlyCollection<StoreKind> stores) => throw new NotSupportedException();
 
     public IVersionStore CreateVersionStore(DatabaseDefinition db)

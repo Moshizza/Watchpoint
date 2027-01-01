@@ -1143,7 +1143,8 @@
       "not_allowed": "L’utilisateur de base de données de Watchpoint ne peut ni créer ni modifier d’utilisateurs. Un administrateur de la base de données doit le faire.",
       "role_unsafe": "La base de données a un utilisateur de ce nom qui peut faire plus que lire les vues. Rien n’a été modifié.",
       "not_ready": "Les vues ne sont pas encore créées. Réessayez dans un instant.",
-      "failed": "La base de données est injoignable ou a refusé la modification. Réessayez ; le journal du nœud en donne la raison."
+      "failed": "La base de données est injoignable ou a refusé la modification. Réessayez ; le journal du nœud en donne la raison.",
+      "changed": "Quelqu’un d’autre a modifié l’accès entre-temps. Rien n’a été modifié. Regardez-le d’abord à nouveau."
     }
   },
   "aut": {

@@ -146,6 +146,10 @@ public static class ReportErrors
     /// <returns>The error.</returns>
     public static Error BiRoleUnsafe() => Error.Conflict("reports.bi.role_unsafe");
 
+    /// <summary>Somebody else has changed the access since the page was loaded.</summary>
+    /// <returns>The error.</returns>
+    public static Error BiChanged() => Error.Conflict("reports.bi.changed");
+
     /// <summary>The views are not made yet.</summary>
     /// <returns>The error.</returns>
     public static Error BiNotReady() => Error.Create(ErrorKind.Unavailable, "reports.bi.not_ready");

@@ -20669,8 +20669,24 @@
         "tags": [
           "Reports"
         ],
-        "summary": "Makes a new password, shown only in this answer; the one before does not work any more",
+        "summary": "Makes a new password, shown only in this answer; the one before does not work any more. Refused when somebody else has changed the access since",
         "operationId": "ReportsBi_SetPassword",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/BiPasswordBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
@@ -25221,6 +25237,7 @@
         "required": [
           "role",
           "enabled",
+          "version",
           "databases"
         ],
         "type": "object",
@@ -25230,6 +25247,9 @@
           },
           "enabled": {
             "type": "boolean"
+          },
+          "version": {
+            "type": "string"
           },
           "databases": {
             "type": "array",
@@ -25269,7 +25289,8 @@
           "roleUnsafe",
           "canManage",
           "connections",
-          "commands"
+          "commands",
+          "close"
         ],
         "type": "object",
         "properties": {
@@ -25310,6 +25331,26 @@
               {
                 "$ref": "#/components/schemas/BiCommandsDto"
               }
+            ]
+          },
+          "close": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "BiPasswordBody": {
+        "required": [
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": [
+              "null",
+              "string"
             ]
           }
         }

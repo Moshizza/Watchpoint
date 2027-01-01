@@ -154,14 +154,16 @@ internal sealed partial class ExportFolders(IOptions<ExportOptions> options, Tim
 
         // Not disposed: work that hangs still looks at it.
         var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        var task = Task.Run(() => Path.IsPathFullyQualified(path) && Directory.Exists(path) ? work(path, stop.Token) : throw new DirectoryNotFoundException(), CancellationToken.None);
+        var task = Task.Run(() => Path.IsPathFullyQualified(path) && Directory.Exists(path) ? work(path, stop.Token) : throw new DirectoryNotFoundException($"{path} is not there, or it is no full path."), CancellationToken.None);
         string? problem = null;
+        Exception? reason = null;
         try
         {
             return (await task.WaitAsync(limit, time, ct).ConfigureAwait(false), null);
         }
-        catch (TimeoutException) when (!task.IsCompleted)
+        catch (TimeoutException ex) when (!task.IsCompleted)
         {
+            reason = ex;
             problem = ReportErrors.ExportSlowCode;
             _hanging[name] = task;
             await stop.CancelAsync().ConfigureAwait(false);
@@ -169,27 +171,27 @@ internal sealed partial class ExportFolders(IOptions<ExportOptions> options, Tim
         }
         catch (Exception ex) when (ProblemOf(ex) is { } found)
         {
-            problem = found;
+            (problem, reason) = (found, ex);
         }
         finally
         {
             // Only a look at the folder says that it is well: a report that was written says nothing about the room that is left.
             if (problem is not null || (look && task.IsCompletedSuccessfully))
             {
-                Note(name, problem);
+                Note(name, problem, reason);
             }
         }
 
         return (default, problem);
     }
 
-    private void Note(string name, string? problem)
+    private void Note(string name, string? problem, Exception? reason)
     {
         var before = _problems.GetValueOrDefault(name);
         _problems[name] = problem;
         if (problem is not null && problem != before)
         {
-            LogProblem(name, problem);
+            LogProblem(name, problem, reason);
         }
     }
 
@@ -372,5 +374,5 @@ internal sealed partial class ExportFolders(IOptions<ExportOptions> options, Tim
     private static partial int RenameAt2(int fromFolder, string from, int toFolder, string to, uint flags);
 
     [LoggerMessage(EventId = 3282, Level = LogLevel.Warning, Message = "The export folder {Folder} does not work: {Problem}")]
-    private partial void LogProblem(string folder, string problem);
+    private partial void LogProblem(string folder, string problem, Exception? exception);
 }
