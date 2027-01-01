@@ -22,11 +22,13 @@ const database = (extra: Partial<Database> = {}): Database => ({
   canManage: true,
   connections: 0,
   commands: null,
+  close: null,
   ...extra,
 });
 const access = (...databases: Database[]): Access => ({
   role: 'watchpoint_bi',
   enabled: databases.every((d) => d.enabled),
+  version: 'seen-1',
   databases,
 });
 const page = (routes: Record<string, Handler>, permissions = ['admin.bi.manage']) =>
@@ -135,6 +137,35 @@ describe('access for BI tools', () => {
     await userEvent.setup().click(button());
     await screen.findByText(/could not be reached or refused the change/);
     expect(screen.queryByTestId('bi-password')).toBeNull();
+  });
+
+  it('UIF-U-236 sends what was seen, and lets the password be copied by hand where the browser refuses', async () => {
+    const h = await page({
+      'GET /api/v1/reports/bi': () => access(database()),
+      'POST /api/v1/reports/bi/password': () => json({ password: 'made-1' }),
+    });
+    const user = userEvent.setup();
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    await user.click(await screen.findByRole('button', { name: 'Switch on' }));
+    const dialog = await screen.findByTestId('bi-password');
+    await user.click(within(dialog).getByRole('button', { name: 'Copy' }));
+    await within(dialog).findByText(/The password is selected/);
+    expect(window.getSelection()?.toString()).toBe('made-1');
+    expect(within(dialog).queryByRole('button', { name: 'Copied' })).toBeNull();
+    const sent = h.server.requests.find((r) => r.method === 'POST' && r.url.pathname.endsWith('/bi/password'));
+    expect(sent?.body).toEqual({ version: 'seen-1' });
+  });
+
+  it('UIF-U-236 says what everybody may still do, and what an administrator runs against it', async () => {
+    await page({
+      'GET /api/v1/reports/bi': () => access(database({ roleExists: true, enabled: true, close: 'REVOKE it;' })),
+    });
+    const card = await screen.findByTestId('bi-database-watchpoint');
+    expect(card.textContent).toContain('REVOKE it;');
+    expect(card.textContent).toContain('large objects');
+    await screen.findByText(/make a new one/);
+    await screen.findByText(/temporary tables/);
+    expectNoUntranslatedText(document.body);
   });
 
   it('UIF-U-236 nothing without admin.bi.manage', async () => {

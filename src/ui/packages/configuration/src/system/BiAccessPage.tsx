@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Schemas } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
 import { ConfirmDialog } from '@watchpoint/ui';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
 import { buttonClass, Dialog, primaryButtonClass } from '../shared/Dialog.tsx';
 import { configPermissions } from '../shared/routes.ts';
@@ -17,10 +17,19 @@ const cardClass = 'flex flex-col gap-2 rounded border border-wp-border bg-wp-sur
 /** The password, once: it is only in the state of this page and gone when the dialog closes. */
 function PasswordDialog(props: { password: string; onClose(): void }) {
   const t = useT('app');
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<'yes' | 'byHand' | undefined>(undefined);
+  const shown = useRef<HTMLOutputElement>(null);
   const copy = async () => {
-    await navigator.clipboard.writeText(props.password);
-    setCopied(true);
+    try {
+      // Missing on a page without HTTPS, and the browser can refuse it.
+      await navigator.clipboard.writeText(props.password);
+      setCopied('yes');
+    } catch {
+      if (shown.current !== null) {
+        window.getSelection()?.selectAllChildren(shown.current);
+      }
+      setCopied('byHand');
+    }
   };
   return (
     <Dialog
@@ -35,13 +44,23 @@ function PasswordDialog(props: { password: string; onClose(): void }) {
     >
       <p className="text-sm">{t('config.biAccess.passwordOnce')}</p>
       <div className="flex items-center gap-2">
-        <output className="font-mono text-sm break-all" data-testid="bi-password-value" dir="ltr">
+        <output
+          ref={shown}
+          className="font-mono text-sm break-all select-all"
+          data-testid="bi-password-value"
+          dir="ltr"
+        >
           {props.password}
         </output>
         <button type="button" className={buttonClass} onClick={() => void copy()}>
-          {copied ? t('config.biAccess.copied') : t('config.biAccess.copy')}
+          {copied === 'yes' ? t('config.biAccess.copied') : t('config.biAccess.copy')}
         </button>
       </div>
+      {copied === 'byHand' ? (
+        <p className="text-sm text-wp-state-warning-fg" role="status">
+          {t('config.biAccess.copyByHand')}
+        </p>
+      ) : null}
     </Dialog>
   );
 }
@@ -92,6 +111,12 @@ function DatabaseCard(props: { database: BiDatabase; role: string }) {
           {t('config.biAccess.unsafe', { role })}
         </p>
       ) : null}
+      {database.close ? (
+        <>
+          <p className="text-wp-state-warning-fg">{t('config.biAccess.open', { role })}</p>
+          <Commands title={t('config.biAccess.commandsClose')} text={database.close} />
+        </>
+      ) : null}
       {commands ? (
         <>
           <p>{t('config.biAccess.notAllowed')}</p>
@@ -124,13 +149,19 @@ export function BiAccessPage() {
     setAsking(undefined);
     void queryClient.invalidateQueries({ queryKey: biAccessKey });
   };
-  const setPassword = useMutation({ mutationFn: () => system.setBiPassword(), onSettled: settled, gcTime: 0 });
+  const setPassword = useMutation({
+    mutationFn: (version: string) => system.setBiPassword(version),
+    onSettled: settled,
+    gcTime: 0,
+  });
   const disable = useMutation({ mutationFn: () => system.disableBi(), onSettled: settled });
   const data = access.data;
   const busy = setPassword.isPending || disable.isPending;
   const enable = () => {
-    disable.reset();
-    setPassword.mutate();
+    if (data !== undefined) {
+      disable.reset();
+      setPassword.mutate(data.version);
+    }
   };
   // One of several databases can still let the role in: then it can be switched off as well.
   const anyOn = data?.databases.some((d) => d.enabled) ?? false;
@@ -144,6 +175,8 @@ export function BiAccessPage() {
         <div className="flex flex-col gap-1 text-sm">
           <p>{t('config.biAccess.intro')}</p>
           <p>{t('config.biAccess.scope')}</p>
+          <p>{t('config.biAccess.names')}</p>
+          <p>{t('config.biAccess.everybody')}</p>
         </div>
         {data === undefined ? null : (
           <>
@@ -151,6 +184,7 @@ export function BiAccessPage() {
               <p className="font-semibold" data-testid="bi-state" data-state={data.enabled ? 'on' : 'off'}>
                 {data.enabled ? t('config.biAccess.on') : t('config.biAccess.off')}
               </p>
+              {anyOn && manageable ? <p>{t('config.biAccess.lost')}</p> : null}
               {manageable ? (
                 <div className="flex gap-2">
                   <button

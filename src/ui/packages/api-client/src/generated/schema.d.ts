@@ -4659,7 +4659,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Makes a new password, shown only in this answer; the one before does not work any more */
+        /** Makes a new password, shown only in this answer; the one before does not work any more. Refused when somebody else has changed the access since */
         post: operations["ReportsBi_SetPassword"];
         /** Switches the access off */
         delete: operations["ReportsBi_Disable"];
@@ -5819,6 +5819,7 @@ export interface components {
         BiAccessDto: {
             role: string;
             enabled: boolean;
+            version: string;
             databases: components["schemas"]["BiDatabaseDto"][];
         };
         BiCommandsDto: {
@@ -5839,6 +5840,10 @@ export interface components {
             /** Format: int32 */
             connections: number;
             commands: null | components["schemas"]["BiCommandsDto"];
+            close: null | string;
+        };
+        BiPasswordBody: {
+            version: null | string;
         };
         BiPasswordDto: {
             password: string;
@@ -32342,7 +32347,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["BiPasswordBody"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {

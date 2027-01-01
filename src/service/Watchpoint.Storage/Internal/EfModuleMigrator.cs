@@ -16,7 +16,7 @@ internal sealed class EfModuleMigrator(ModuleContextActivator activator) : IModu
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             var applied = (await context.Database.GetAppliedMigrationsAsync(ct).ConfigureAwait(false)).ToHashSet(StringComparer.Ordinal);
-            throw new ModuleMigrationException(pending.FirstOrDefault(m => !applied.Contains(m)) ?? string.Empty, ex);
+            throw new ModuleMigrationException(pending.FirstOrDefault(m => !applied.Contains(m)) ?? string.Empty, ex) { Applied = [.. pending.Where(applied.Contains)] };
         }
 
         return pending;

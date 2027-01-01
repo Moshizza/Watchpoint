@@ -5123,7 +5123,13 @@
       "notAllowed": "The database user of Watchpoint may not make or change users, as is usual for a managed database. An administrator of the database has to run these commands with psql. The user gets the views from Watchpoint by itself, within 10 minutes.",
       "commandsEnable": "To switch the access on (psql asks for a password of your choice)",
       "commandsRenew": "To set a new password",
-      "commandsDisable": "To switch the access off"
+      "commandsDisable": "To switch the access off",
+      "names": "Names of devices and locations are shown as they are. If one contains the name of a person, whoever has the password reads it.",
+      "everybody": "Switching it on also takes some rights away from all users of this database that have them only because everybody has: to make temporary tables, tables in the schema public, large objects and, with TimescaleDB, background jobs. Watchpoint keeps working. If other programs use the same database, ask its administrator first.",
+      "lost": "If a password was made but you did not see it, make a new one.",
+      "copyByHand": "The browser does not allow copying here. The password is selected: copy it with the keyboard.",
+      "open": "Everybody who can sign in to this database, so also {role}, can still make something in it, such as large objects or background jobs. No data can be read that way. Watchpoint may not take this away; an administrator of the database can.",
+      "commandsClose": "To take these rights away from everybody"
     }
   },
   "jobs": {

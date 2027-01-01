@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Npgsql;
 using Watchpoint.Storage.Contracts;
 
@@ -10,7 +12,7 @@ namespace Watchpoint.Storage.Postgres;
 internal sealed class PostgresBiAccess(NpgsqlDataSource source, DatabaseGate gate, IReadOnlyCollection<StoreKind> stores) : IBiAccess
 {
     public const string Role = "watchpoint_bi";
-    public const string Schema = "wp_bi";
+    public const string Schema = PostgresBiViews.Schema;
 
     /// <summary>Defaults of a session of the role. Whoever is signed in can change them, except the number of connections.</summary>
     private const string RoleSettings = $"""
@@ -27,15 +29,19 @@ internal sealed class PostgresBiAccess(NpgsqlDataSource source, DatabaseGate gat
 
     private const string CreateRole = $"CREATE ROLE {Role} NOLOGIN NOINHERIT CONNECTION LIMIT 10;";
 
+    private const string WritingFunctions = """
+        (p.pronamespace = 'pg_catalog'::regnamespace AND p.proname IN ('lo_creat', 'lo_create', 'lo_from_bytea')
+             OR p.proname = 'add_job' AND EXISTS (SELECT 1 FROM pg_depend d JOIN pg_extension e ON e.oid = d.refobjid
+                                                  WHERE d.objid = p.oid AND d.deptype = 'e' AND e.extname = 'timescaledb'))
+        """;
+
     /// <summary>
     /// Functions with which PostgreSQL and TimescaleDB let everybody write in every database: they make large objects and jobs in the background. The
     /// node uses none of them. Only a superuser can take them away.
     /// </summary>
-    private const string RevokeFunctions = """
+    private const string RevokeFunctions = $"""
         DO $$ DECLARE f regprocedure; BEGIN
-          FOR f IN SELECT p.oid FROM pg_proc p WHERE p.pronamespace = 'pg_catalog'::regnamespace AND p.proname IN ('lo_creat', 'lo_create', 'lo_from_bytea')
-             OR p.proname = 'add_job' AND EXISTS (SELECT 1 FROM pg_depend d JOIN pg_extension e ON e.oid = d.refobjid
-                                                  WHERE d.objid = p.oid AND d.deptype = 'e' AND e.extname = 'timescaledb')
+          FOR f IN SELECT p.oid FROM pg_proc p WHERE {WritingFunctions}
           LOOP EXECUTE 'REVOKE EXECUTE ON FUNCTION ' || f || ' FROM PUBLIC'; END LOOP;
         END $$;
         """;
@@ -56,18 +62,22 @@ internal sealed class PostgresBiAccess(NpgsqlDataSource source, DatabaseGate gat
     internal static string Script(string name) => PostgresProvider.EmbeddedSql(name)
         .Replace("/*REFERENCES*/", $"ARRAY[{string.Join(", ", HistoryPersonReferences.Fields.Select(f => $"'{f}'"))}]", StringComparison.Ordinal);
 
+    /// <summary>Stands as the comment of the schema when the views are those of this program.</summary>
+    private string Mark => "Watchpoint " + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Concat(_parts.Select(p => Script(p.Script))))));
+
     public async Task<bool> InstallAsync(CancellationToken ct)
     {
         await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         await LockAsync(connection, ct).ConfigureAwait(false);
-        if (!await InstallAsync(connection, ct).ConfigureAwait(false))
+        var views = await InstallAsync(connection, transaction, ct).ConfigureAwait(false);
+        if (views == ViewsState.Missing)
         {
             return false;
         }
 
         await transaction.CommitAsync(ct).ConfigureAwait(false);
-        return true;
+        return views == ViewsState.Ready;
     }
 
     public async Task<BiAccessState> StateAsync(CancellationToken ct)
@@ -76,7 +86,7 @@ internal sealed class PostgresBiAccess(NpgsqlDataSource source, DatabaseGate gat
         return await StateAsync(connection, ct).ConfigureAwait(false);
     }
 
-    public async Task<BiAccessOutcome> EnableAsync(string password, CancellationToken ct)
+    public async Task<BiAccessOutcome> EnableAsync(string password, string? seen, string version, CancellationToken ct)
     {
         var verifier = ScramVerifier.Of(password);
         await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -89,6 +99,11 @@ internal sealed class PostgresBiAccess(NpgsqlDataSource source, DatabaseGate gat
                 return refused;
             }
 
+            if (state.Version != seen)
+            {
+                return BiAccessOutcome.Changed;
+            }
+
             if (!state.RoleExists)
             {
                 // As a member the node may end the connections of the role; it gets no right by it that it does not have.
@@ -96,13 +111,15 @@ internal sealed class PostgresBiAccess(NpgsqlDataSource source, DatabaseGate gat
                 await ExecuteAsync(connection, $"GRANT {Role} TO CURRENT_USER WITH INHERIT TRUE", ct).ConfigureAwait(false);
             }
 
-            if (!await InstallAsync(connection, ct).ConfigureAwait(false))
+            // Views that are read at this moment stay as they are: a password does not wait for a backup.
+            if (await InstallAsync(connection, transaction, ct).ConfigureAwait(false) == ViewsState.Missing)
             {
                 return BiAccessOutcome.NotReady;
             }
 
             await ExecuteAsync(connection, RoleSettings, ct).ConfigureAwait(false);
             await ExecuteAsync(connection, $"ALTER ROLE {Role} WITH LOGIN CONNECTION LIMIT 10 PASSWORD '{verifier}'", ct).ConfigureAwait(false);
+            await StampAsync(connection, version, ct).ConfigureAwait(false);
             await transaction.CommitAsync(ct).ConfigureAwait(false);
         }
 
@@ -110,24 +127,42 @@ internal sealed class PostgresBiAccess(NpgsqlDataSource source, DatabaseGate gat
         return BiAccessOutcome.Done;
     }
 
-    public async Task<BiAccessOutcome> DisableAsync(CancellationToken ct)
+    public async Task<BiAccessOutcome> DisableAsync(string version, CancellationToken ct)
     {
         await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
-        var state = await StateAsync(connection, ct).ConfigureAwait(false);
-        if (!state.RoleExists)
+        await using (var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false))
         {
-            return BiAccessOutcome.Done;
+            await LockAsync(connection, ct).ConfigureAwait(false);
+            var state = await StateAsync(connection, ct).ConfigureAwait(false);
+            if (!state.RoleExists)
+            {
+                return BiAccessOutcome.Done;
+            }
+
+            // Also a role that can do too much is switched off.
+            if (!state.CanManage)
+            {
+                return BiAccessOutcome.NotAllowed;
+            }
+
+            await ExecuteAsync(connection, $"ALTER ROLE {Role} WITH NOLOGIN PASSWORD NULL", ct).ConfigureAwait(false);
+            await StampAsync(connection, version, ct).ConfigureAwait(false);
+            await transaction.CommitAsync(ct).ConfigureAwait(false);
         }
 
-        // Also a role that can do too much is switched off.
-        if (!state.CanManage)
-        {
-            return BiAccessOutcome.NotAllowed;
-        }
-
-        await ExecuteAsync(connection, $"ALTER ROLE {Role} WITH NOLOGIN PASSWORD NULL", ct).ConfigureAwait(false);
         await EndConnectionsAsync(connection, ct).ConfigureAwait(false);
         return BiAccessOutcome.Done;
+    }
+
+    private enum ViewsState
+    {
+        /// <summary>A store has not made its tables yet, or the views cannot be made now.</summary>
+        Missing,
+
+        /// <summary>They are there, but of another version; somebody reads them.</summary>
+        Busy,
+
+        Ready,
     }
 
     private static BiAccessOutcome? Refusal(BiAccessState state) =>
@@ -137,26 +172,51 @@ internal sealed class PostgresBiAccess(NpgsqlDataSource source, DatabaseGate gat
         ExecuteAsync(connection, "SET LOCAL lock_timeout = '5s'; SELECT pg_advisory_xact_lock(hashtext('wp_bi'))", ct);
 
     /// <summary>The views and the rights on them. An older program than the database leaves the views as the newer one made them (spec STO §6.3).</summary>
-    private async Task<bool> InstallAsync(NpgsqlConnection connection, CancellationToken ct)
+    /// <remarks>
+    /// Making a view needs it alone: behind the lock that waits for a reader or a backup every new reader waits too. So views that are as this program makes them
+    /// are not touched, and busy ones are left for the next round.
+    /// </remarks>
+    private async Task<ViewsState> InstallAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, CancellationToken ct)
     {
+        var busy = false;
         if (await gate.IsNewerAsync(ct).ConfigureAwait(false))
         {
             if (await PostgresTables.MissingAsync(connection, Views, [], ct).ConfigureAwait(false) is { Count: > 0 })
             {
-                return false;
+                return ViewsState.Missing;
             }
         }
         else
         {
             if (await PostgresTables.MissingAsync(connection, [.. _parts.Select(p => p.Table)], [], ct).ConfigureAwait(false) is { Count: > 0 })
             {
-                return false;
+                return ViewsState.Missing;
             }
 
-            await ExecuteAsync(connection, $"CREATE SCHEMA IF NOT EXISTS {Schema}", ct).ConfigureAwait(false);
-            foreach (var part in _parts)
+            var missing = await PostgresTables.MissingAsync(connection, Views, [], ct).ConfigureAwait(false) is { Count: > 0 };
+            if (missing || await MarkAsync(connection, ct).ConfigureAwait(false) != Mark)
             {
-                await ExecuteAsync(connection, Script(part.Script), ct).ConfigureAwait(false);
+                await transaction.SaveAsync("views", ct).ConfigureAwait(false);
+                try
+                {
+                    await ExecuteAsync(connection, $"SET LOCAL lock_timeout = '1s'; CREATE SCHEMA IF NOT EXISTS {Schema}", ct).ConfigureAwait(false);
+                    foreach (var part in _parts)
+                    {
+                        await ExecuteAsync(connection, Script(part.Script), ct).ConfigureAwait(false);
+                    }
+
+                    await ExecuteAsync(connection, $"COMMENT ON SCHEMA {Schema} IS '{Mark}'; SET LOCAL lock_timeout = '5s'", ct).ConfigureAwait(false);
+                }
+                catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.LockNotAvailable)
+                {
+                    await transaction.RollbackAsync("views", ct).ConfigureAwait(false);
+                    if (missing)
+                    {
+                        return ViewsState.Missing;
+                    }
+
+                    busy = true;
+                }
             }
         }
 
@@ -167,8 +227,18 @@ internal sealed class PostgresBiAccess(NpgsqlDataSource source, DatabaseGate gat
             await CloseWaysToWriteAsync(connection, ct).ConfigureAwait(false);
         }
 
-        return true;
+        return busy ? ViewsState.Busy : ViewsState.Ready;
     }
+
+    private static async Task<string?> MarkAsync(NpgsqlConnection connection, CancellationToken ct)
+    {
+        await using var command = new NpgsqlCommand($"SELECT obj_description(to_regnamespace('{Schema}'), 'pg_namespace')", connection);
+        return await command.ExecuteScalarAsync(ct).ConfigureAwait(false) as string;
+    }
+
+    /// <summary>Who changes the access later has to have seen this change.</summary>
+    private static Task StampAsync(NpgsqlConnection connection, string version, CancellationToken ct) =>
+        ExecuteAsync(connection, $"COMMENT ON ROLE {Role} IS '{version.Replace("'", "''", StringComparison.Ordinal)}'", ct);
 
     private async Task<BiAccessState> StateAsync(NpgsqlConnection connection, CancellationToken ct)
     {
@@ -178,29 +248,61 @@ internal sealed class PostgresBiAccess(NpgsqlDataSource source, DatabaseGate gat
                    coalesce(r.rolcanlogin, false),
                    coalesce(r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.rolbypassrls
                      OR EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member = r.oid)
-                     OR EXISTS (SELECT 1 FROM pg_shdepend d WHERE d.refclassid = 'pg_authid'::regclass AND d.refobjid = r.oid AND d.deptype = 'o')
-                     OR EXISTS (SELECT 1 FROM pg_class c, aclexplode(c.relacl) a
-                                WHERE a.grantee = r.oid AND (c.relnamespace IS DISTINCT FROM to_regnamespace('{Schema}')::oid OR a.privilege_type <> 'SELECT')), false),
+                     OR EXISTS (SELECT 1 FROM pg_shdepend d WHERE d.refclassid = 'pg_authid'::regclass AND d.refobjid = r.oid
+                                AND (d.deptype = 'o'
+                                  -- A right that names the role, on anything: a table, a column, a schema, a function, a type, what is made later…
+                                  OR d.deptype = 'a' AND d.dbid IN (0, (SELECT oid FROM pg_database WHERE datname = current_database()))
+                                    AND NOT (d.classid = 'pg_database'::regclass
+                                      OR d.classid = 'pg_namespace'::regclass AND d.objid = to_regnamespace('{Schema}')::oid
+                                      OR d.classid = 'pg_class'::regclass AND EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = d.objid AND c.relnamespace = to_regnamespace('{Schema}')::oid))))
+                     -- What is left may be given by name, but only to sign in, to look into the schema and to read.
+                     OR EXISTS (SELECT 1 FROM pg_database b, aclexplode(b.datacl) a WHERE a.grantee = r.oid AND a.privilege_type <> 'CONNECT')
+                     OR EXISTS (SELECT 1 FROM pg_namespace n, aclexplode(n.nspacl) a WHERE a.grantee = r.oid AND a.privilege_type <> 'USAGE')
+                     OR EXISTS (SELECT 1 FROM pg_class c, aclexplode(c.relacl) a WHERE a.grantee = r.oid AND a.privilege_type <> 'SELECT')
+                     OR EXISTS (SELECT 1 FROM pg_attribute t, aclexplode(t.attacl) a WHERE a.grantee = r.oid AND a.privilege_type <> 'SELECT'), false),
                    me.rolsuper OR (me.rolcreaterole AND (r.oid IS NULL OR pg_has_role(me.oid, r.oid, 'MEMBER WITH ADMIN OPTION'))),
                    (SELECT count(*) FROM pg_stat_activity s WHERE s.usesysid = r.oid),
-                   current_database()::text, current_user::text
+                   current_database()::text, current_user::text,
+                   shobj_description(r.oid, 'pg_authid'),
+                   coalesce(has_database_privilege(r.oid, current_database(), 'TEMPORARY'), false),
+                   coalesce(has_schema_privilege(r.oid, to_regnamespace('public')::oid, 'CREATE'), false),
+                   coalesce((SELECT bool_or(has_function_privilege(r.oid, p.oid, 'EXECUTE')) FROM pg_proc p WHERE {WritingFunctions}), false)
             FROM pg_roles me LEFT JOIN pg_roles r ON r.rolname = '{Role}'
             WHERE me.rolname = current_user
             """, connection);
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         await reader.ReadAsync(ct).ConfigureAwait(false);
         var canManage = reader.GetBoolean(3);
+        var (database, user) = (reader.GetString(5), reader.GetString(6));
+        string[] open =
+        [
+            .. reader.GetBoolean(8) ? [RevokeTemporary(database, user)] : Array.Empty<string>(),
+            .. reader.GetBoolean(9) ? [RevokePublic] : Array.Empty<string>(),
+            .. reader.GetBoolean(10) ? [RevokeFunctions] : Array.Empty<string>(),
+        ];
         return new BiAccessState(Role, ready, reader.GetBoolean(0), reader.GetBoolean(1), reader.GetBoolean(2), canManage, (int)reader.GetInt64(4),
-            canManage ? null : Commands(reader.GetString(5), reader.GetString(6)));
+            canManage ? null : Commands(database, user))
+        {
+            Version = await reader.IsDBNullAsync(7, ct).ConfigureAwait(false) ? null : reader.GetString(7),
+            Close = open.Length == 0 || reader.GetBoolean(2) ? null : string.Join('\n', open).ReplaceLineEndings("\n"),
+        };
     }
+
+    private const string RevokePublic = "REVOKE CREATE ON SCHEMA public FROM PUBLIC;";
+
+    /// <summary>The node makes temporary tables itself and keeps the right.</summary>
+    private static string RevokeTemporary(string database, string user) => $"""
+        GRANT TEMPORARY ON DATABASE {Quoted(database)} TO {Quoted(user)};
+        REVOKE TEMPORARY ON DATABASE {Quoted(database)} FROM PUBLIC;
+        """;
 
     /// <summary>For a node that may not make roles. psql asks for the password and sends its verifier only.</summary>
     private static BiAccessCommands Commands(string database, string user) => new(
         $"""
         {CreateRole}
         {RoleSettings}
-        GRANT TEMPORARY ON DATABASE {Quoted(database)} TO {Quoted(user)};
-        REVOKE TEMPORARY ON DATABASE {Quoted(database)} FROM PUBLIC;
+        {RevokeTemporary(database, user)}
+        {RevokePublic}
         {RevokeFunctions}
         {SignIn}
         """.ReplaceLineEndings("\n"),
@@ -235,7 +337,7 @@ internal sealed class PostgresBiAccess(NpgsqlDataSource source, DatabaseGate gat
 
         if (open)
         {
-            await ExecuteAsync(connection, "REVOKE CREATE ON SCHEMA public FROM PUBLIC", ct).ConfigureAwait(false);
+            await ExecuteAsync(connection, RevokePublic, ct).ConfigureAwait(false);
         }
 
         if (super)
