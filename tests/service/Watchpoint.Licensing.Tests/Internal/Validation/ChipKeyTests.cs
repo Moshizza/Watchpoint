@@ -208,8 +208,10 @@ public class ChipKeyTests
             (await again).ShouldBe(new ChipReading(ChipState.Unusable));
         }
 
-        chip.Asked.ShouldBe(1);
+        // On a busy machine the chip is asked a moment later than the time passes, so its end is awaited.
         answers.Set();
+        (await keys.Running!.WaitAsync(Ct)).Key.ShouldBe(_key);
+        chip.Asked.ShouldBe(1);
     }
 
     [Fact]
