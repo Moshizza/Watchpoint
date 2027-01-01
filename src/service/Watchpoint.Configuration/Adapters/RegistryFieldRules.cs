@@ -58,9 +58,20 @@ internal sealed class RegistryFieldRules(IRegistryReader registry)
             yield return new Problem(ProblemSeverity.Warning, RegistryErrors.SiteTimeZoneMoves, Args.Of(("from", live), ("to", zone)), null, "/timeZone", []);
         }
 
-        if (document["appearance"] is JsonObject && Skins.Check(RegistryDocuments.AppearanceOf(document, null), registry.Site.Appearance, "/appearance") is { } skin)
+        if (document["appearance"] is JsonObject)
         {
-            yield return Problem(skin);
+            var stored = registry.Site.Appearance;
+            var chosen = RegistryDocuments.AppearanceOf(document, stored);
+            if (Skins.Check(chosen, stored, "/appearance") is { } skin)
+            {
+                yield return Problem(skin);
+            }
+
+            // What is no colour the schema has said already.
+            foreach (var colour in SiteColours.Check(chosen, stored, "/appearance").Where(c => c.Code != CommonErrorCodes.ValueInvalidFormat))
+            {
+                yield return Problem(colour);
+            }
         }
 
         foreach (var problem in Coordinates(document))

@@ -31,6 +31,7 @@ internal class RegistryDbContext(DbContextOptions options, StorageContextInfo in
             {
                 b.Property(e => e.NameTranslations).HasColumnType("jsonb");
                 b.Property(e => e.Appearance).HasColumnType("jsonb");
+                b.Property(e => e.Colours).HasColumnType("jsonb");
             }
         });
 

@@ -22,10 +22,15 @@ public interface ISiteNameProvider
     string? GetSiteName();
 }
 
+/// <summary>How the product looks at the site.</summary>
+/// <param name="Skin">The name of the skin.</param>
+/// <param name="Colours">The colours the site has chosen on top of it, by theme and name (spec REG §4).</param>
+public sealed record AppearanceInfo(string Skin, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? Colours = null);
+
 /// <summary>Supplies how the product looks at the site (registered by the host; absent → the standard look).</summary>
 public interface ISiteAppearanceProvider
 {
-    /// <summary>The name of the skin of the site, or <see langword="null"/> for the standard look.</summary>
-    /// <returns>The name.</returns>
-    string? GetSkin();
+    /// <summary>The look of the site, or <see langword="null"/> for the standard one.</summary>
+    /// <returns>The look.</returns>
+    AppearanceInfo? GetAppearance();
 }

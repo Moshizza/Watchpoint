@@ -5,7 +5,7 @@ import { applyTheme } from '@watchpoint/ui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderOperation } from '../test-support/harness.tsx';
 import type { OperationExtension } from './extensions.ts';
-import { lookAgainMs, rememberedSkin } from './SiteLook.tsx';
+import { lookAgainMs, rememberedColours, rememberedSkin } from './SiteLook.tsx';
 
 const look = () => document.documentElement.dataset;
 
@@ -83,5 +83,34 @@ describe('the look of the site', () => {
     skin = 'stone';
     await act(() => known.client?.invalidateQueries({ queryKey: ['/api/v1/system/info'] }));
     await waitFor(() => expect(look()['skin']).toBe('stone'));
+  });
+
+  it('UIO-U-212 its own colours come with it and begin the next start; without them the skin is as it was', async () => {
+    const own = { dark: { 'state-normal': '#4488ff' } };
+    let colours: typeof own | undefined = own;
+    const known: { client?: QueryClient } = {};
+    function Probe() {
+      known.client = useQueryClient();
+      return null;
+    }
+    const h = await renderOperation({
+      signedIn: true,
+      extensions: [{ id: 'probe', topBar: <Probe /> } as OperationExtension],
+      routes: {
+        'GET /api/v1/system/info': () => ({
+          siteName: 'HQ',
+          appearance: { skin: 'ocean', ...(colours === undefined ? {} : { colours }) },
+        }),
+      },
+    });
+    const shown = () => document.documentElement.style.getPropertyValue('--wp-state-normal');
+    await waitFor(() => expect(shown()).toBe('#4488ff'));
+    expect(rememberedColours(h.storage)).toEqual(own);
+
+    colours = undefined;
+    await act(() => known.client?.invalidateQueries({ queryKey: ['/api/v1/system/info'] }));
+    await waitFor(() => expect(shown()).not.toBe('#4488ff'));
+    expect(rememberedColours(h.storage)).toEqual({});
+    expect([null, 'x', 'null', '[1'].map((text) => rememberedColours({ get: () => text }))).toEqual([{}, {}, {}, {}]);
   });
 });

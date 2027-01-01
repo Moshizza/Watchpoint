@@ -41,7 +41,7 @@ internal sealed class AlarmStatsSource(IAlarmHistoryReader alarms, LocationNames
         }
 
         var source = SourceArguments.Distinct(rows.Select(r => (r.SourceId, r.SourceName)));
-        return new DataSet([.. Descriptor.Columns.Select(c => c.Name == "band" ? c with { Values = [.. bands.Select(b => BandKey(b.Name))] } : c)],
+        return new DataSet([.. Descriptor.Columns.Select(c => c.Name == "band" ? BandColumn(c, bands, locations) : c)],
             [.. rows.Select(r => new object?[]
             {
                 r.Period, r.RuleKey is { } rule ? RuleName(alarms, rule, context) : null, r.Band is { } band ? BandKey(bands[band].Name) : null, locations.NameOf(r.LocationId, context.Culture),
@@ -53,6 +53,17 @@ internal sealed class AlarmStatsSource(IAlarmHistoryReader alarms, LocationNames
     /// <summary>Who does not see everything does not see the alarms of deleted rules (ALM §13): the report says so, without a number.</summary>
     internal static async Task<IReadOnlyList<string>?> NotesAsync(ReportContext context, CancellationToken ct) =>
         (await context.Reader.GetVisibleScopeAsync(PermissionCode.FromTrusted(AlarmPermissions.View), ct).ConfigureAwait(false)).IsEverything ? null : ["reports.notes.deletedRules"];
+
+    /// <summary>The bands in their order, those of the product in the colours the screens of the site have for them.</summary>
+    internal static DataColumn BandColumn(DataColumn column, IReadOnlyList<(string Name, int From)> bands, LocationNames site)
+    {
+        var signals = site.Signals;
+        return column with
+        {
+            Values = [.. bands.Select(b => BandKey(b.Name))],
+            Colours = bands.Where(b => signals.ContainsKey("prio-" + b.Name)).ToDictionary(b => BandKey(b.Name), b => signals["prio-" + b.Name], StringComparer.Ordinal),
+        };
+    }
 
     internal static string BandKey(string band) => "alarms.bands." + band;
 
@@ -97,7 +108,7 @@ internal sealed class AlarmListSource(IAlarmHistoryReader alarms, LocationNames 
         }
         while (cursor is not null && rows.Count <= context.RowLimit);
 
-        return new DataSet([.. Descriptor.Columns.Select(c => c.Name == "band" ? c with { Values = [.. bands.Select(b => AlarmStatsSource.BandKey(b.Name))] } : c)],
+        return new DataSet([.. Descriptor.Columns.Select(c => c.Name == "band" ? AlarmStatsSource.BandColumn(c, bands, locations) : c)],
             rows.Count > context.RowLimit ? rows[..context.RowLimit] : rows, rows.Count > context.RowLimit,
             Notes: await AlarmStatsSource.NotesAsync(context, ct).ConfigureAwait(false));
     }

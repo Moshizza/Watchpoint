@@ -167,7 +167,7 @@ A **preview** answers at once (HTML, tables cut at 200 rows). A **run** makes fi
 - Numbers, times and durations have fixed forms per language, so that a report is the same on every server.
 - **Charts** are inline SVG, the same drawing for the same data. Names are rows with bars from the reading side, times run in the reading
   direction, and a right-to-left report is mirrored. A period without data is shown empty. A series keeps its colour when another is
-  missing. More than 8 series or 6 slices are folded into "Other", more than 30 names are left out and counted. Every mark has a title, and
+  missing. The priority bands have the colours of the site for light (REG §4, `DataColumn.Colours`), other series those of the palette. More than 8 series or 6 slices are folded into "Other", more than 30 names are left out and counted. Every mark has a title, and
   the numbers can be opened as a table.
 - All tables together have at most 200,000 values, a group at most 100 repetitions.
 

@@ -61,6 +61,34 @@ public sealed class SourceTests
     }
 
     [Fact]
+    public async Task RPT_U_083_The_bands_have_the_colours_of_the_site_on_white()
+    {
+        var places = new Places();
+        var bands = new AlarmStatsSource(_alarms, new LocationNames(places));
+        async Task<IReadOnlyDictionary<string, string>> ColoursAsync()
+        {
+            var set = (await bands.ReadAsync(Arguments(Week + ""","groupBy":"band"}"""), Context(new Reader()), R.Ct)).ShouldBeSuccess();
+            return set.Columns[set.IndexOf("band")].Colours.ShouldNotBeNull();
+        }
+
+        _alarms.StatsRows = _ => [Row(band: 0)];
+        var ofSkin = await ColoursAsync();
+        ofSkin.Keys.ShouldBe(["alarms.bands.critical", "alarms.bands.high", "alarms.bands.low"]);
+        places.Site = places.Site with
+        {
+            Appearance = new("dawn")
+            {
+                Colours = new Dictionary<string, IReadOnlyDictionary<string, string>>
+                {
+                    ["light"] = new Dictionary<string, string> { ["prio-low"] = "#1d5fa0" },
+                    ["dark"] = new Dictionary<string, string> { ["prio-high"] = "#ffffff" },
+                },
+            },
+        };
+        (await ColoursAsync()).ShouldBe(new Dictionary<string, string>(ofSkin) { ["alarms.bands.low"] = "#1d5fa0" }, ignoreOrder: true);
+    }
+
+    [Fact]
     public async Task RPT_U_005_Two_sources_of_the_same_name_stay_two()
     {
         var (a, b, c) = (Guid.Parse("00000000-0000-7000-8000-00000000aaaa"), Guid.Parse("00000000-0000-7000-8000-00000000bbbb"), Guid.CreateVersion7());

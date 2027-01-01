@@ -1,3 +1,4 @@
+import { areaNames, signalsWith, usableColours, type Colours, type OwnColours, type Signal } from './colours.ts';
 import data from './skins.json' with { type: 'json' };
 
 /** Dark (the default, for control rooms), light, or high contrast: the choice of each user. */
@@ -19,18 +20,6 @@ export function skinLabel(skin: SkinName, culture: string): string {
   return names[culture] ?? data.skins[skin].names.en;
 }
 
-/**
- * One state or priority. `sign`: icons, dots and borders on any surface. `bg` with `fg`: a tinted area and its text; `fg` also reads
- * on every surface. `fill` with `on`: an area in the full colour and what is on it.
- */
-interface Signal {
-  sign: string;
-  bg: string;
-  fg: string;
-  fill: string;
-  on: string;
-}
-
 /** How a state is written in a list: as coloured text, on a tint, or on the full colour. */
 type Chip = (signal: Signal) => { bg: string; fg: string };
 const chips: Readonly<Record<'plain' | 'tinted' | 'filled', Chip>> = {
@@ -39,31 +28,41 @@ const chips: Readonly<Record<'plain' | 'tinted' | 'filled', Chip>> = {
   filled: ({ fill, on }) => ({ bg: fill, fg: on }),
 };
 
-function signalVariables(prefix: string, signals: Readonly<Record<string, Signal>>, chip: Chip) {
+function signalVariables(signals: Readonly<Record<string, Signal>>, chip: Chip) {
   return Object.entries(signals).flatMap(([name, signal]) => [
-    [`--wp-${prefix}-${name}`, signal.sign],
-    [`--wp-${prefix}-${name}-bg`, signal.bg],
-    [`--wp-${prefix}-${name}-fg`, signal.fg],
-    [`--wp-${prefix}-${name}-fill`, signal.fill],
-    [`--wp-${prefix}-${name}-on`, signal.on],
-    [`--wp-${prefix}-${name}-chip-bg`, chip(signal).bg],
-    [`--wp-${prefix}-${name}-chip-fg`, chip(signal).fg],
+    [`--wp-${name}`, signal.sign],
+    [`--wp-${name}-bg`, signal.bg],
+    [`--wp-${name}-fg`, signal.fg],
+    [`--wp-${name}-fill`, signal.fill],
+    [`--wp-${name}-on`, signal.on],
+    [`--wp-${name}-chip-bg`, chip(signal).bg],
+    [`--wp-${name}-chip-fg`, chip(signal).fg],
   ]);
 }
 
 /**
  * The variables of a skin in a theme. The colours of states and priorities are the same in every skin; high contrast has its own colours,
- * the same for all, and keeps the font, the corners and the density of the skin.
+ * the same for all, and keeps the font, the corners and the density of the skin. The colours of the site lie on top of the skin, never on
+ * high contrast; one that could not be read there gives way to the skin's.
  */
-export function themeOf(theme: ThemeName, skin: SkinName = standardSkin): ThemeVariables {
+export function themeOf(theme: ThemeName, skin: SkinName = standardSkin, own?: OwnColours): ThemeVariables {
   const { shape, ...modes } = data.skins[skin];
   const high = theme === 'high-contrast';
   const look = high ? data['high-contrast'] : modes[theme];
   const chip = chips[high ? 'plain' : (shape['state-style'] as keyof typeof chips)];
-  const signals = data.signals[theme];
+  const usable: Colours = theme === 'high-contrast' ? {} : usableColours(skin, theme, own);
   return Object.fromEntries([
     ...Object.entries(look.colours).map(([name, value]) => [`--wp-${name}`, value]),
     ['--wp-ground', look.ground],
+    ...areaNames.slice(1).map((name) => [`--wp-${name}`, usable[name] ?? 'var(--wp-frame)']),
+    // On a narrow window these two lie over the page and must not be see-through.
+    ...['side', 'panel'].map((name) => [`--wp-${name}-over`, usable[name] ?? 'var(--wp-surface)']),
+    ...(usable['ground'] === undefined
+      ? []
+      : [
+          ['--wp-ground', usable['ground']],
+          ['--wp-bg', usable['ground']],
+        ]),
     ['--wp-shadow', look.shadow],
     ['--wp-shadow-over', look['shadow-over']],
     ['--wp-blur', high ? 'none' : shape.blur],
@@ -73,8 +72,7 @@ export function themeOf(theme: ThemeName, skin: SkinName = standardSkin): ThemeV
     ['--wp-gap', shape.gap],
     // Coloured text without an area starts where the text above it does.
     ['--wp-chip-pad', chip === chips.plain ? '0px' : '0.625rem'],
-    ...signalVariables('state', signals.states, chip),
-    ...signalVariables('prio', signals.priorities, chip),
+    ...signalVariables(signalsWith(skin, theme, usable), chip),
   ]) as ThemeVariables;
 }
 
@@ -88,27 +86,41 @@ export function knownSkin(name: string | null | undefined): SkinName {
   return skinNames.find((skin) => skin === name) ?? standardSkin;
 }
 
-/** Shows the page (or a part of it) in a theme; the skin stays as it is unless one is given. */
+const ownColours = new WeakMap<Element, OwnColours>();
+
+/** The colours of the site on the page, or on a part of it that has its own skin. */
+export function coloursOf(element: Element): OwnColours | undefined {
+  const shown = element.closest('[data-skin]');
+  return shown === null ? undefined : ownColours.get(shown);
+}
+
+/** Shows the page (or a part of it) in a theme; the skin and the colours of the site stay as they are unless others are given. */
 export function applyTheme(
   theme: ThemeName,
   element: HTMLElement = document.documentElement,
   skin: SkinName = skinOf(element),
+  own: OwnColours | undefined = coloursOf(element),
 ): void {
   // What a browser remembered may be a name of an older version.
   const known = themeNames.includes(theme) ? theme : 'dark';
-  for (const [name, value] of Object.entries(themeOf(known, skin))) {
+  for (const [name, value] of Object.entries(themeOf(known, skin, own))) {
     element.style.setProperty(name, value);
   }
   // What the browser draws by itself: calendars, open lists, scroll bars.
   element.style.colorScheme = known === 'light' ? 'light' : 'dark';
   element.setAttribute('data-theme', known);
   element.setAttribute('data-skin', skin);
+  if (own === undefined) {
+    ownColours.delete(element);
+  } else {
+    ownColours.set(element, own);
+  }
 }
 
-/** Shows the page in a skin; the theme stays as it is. */
-export function applySkin(skin: SkinName): void {
+/** Shows the page in the look of a site, its skin and its colours; the theme stays as it is. */
+export function applySkin(skin: SkinName, own: OwnColours = {}): void {
   const page = document.documentElement;
-  if (skinOf(page) !== skin) {
-    applyTheme((page.dataset['theme'] ?? 'dark') as ThemeName, page, skin);
+  if (skinOf(page) !== skin || JSON.stringify(coloursOf(page) ?? {}) !== JSON.stringify(own)) {
+    applyTheme((page.dataset['theme'] ?? 'dark') as ThemeName, page, skin, own);
   }
 }

@@ -162,6 +162,7 @@ public sealed partial class ErrorTranslationTests
         _ when type == typeof(long) => 1L,
         _ when type == typeof(ulong) => 1UL,
         _ when type == typeof(int) => 1,
+        _ when type == typeof(double) => 1.5,
         _ when type == typeof(Guid) => Guid.Parse("00000000-0000-0000-0000-000000000001"),
         _ when type == typeof(DateTimeOffset) => new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
         _ when type == typeof(TimeSpan) => TimeSpan.FromSeconds(1),

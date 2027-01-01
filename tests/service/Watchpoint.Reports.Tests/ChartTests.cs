@@ -72,6 +72,19 @@ public sealed class ChartTests
     }
 
     [Fact]
+    public void RPT_U_082_A_value_with_a_colour_of_its_own_has_it_as_a_series_and_as_a_slice()
+    {
+        var week = Week();
+        var bands = week with { Columns = [.. week.Columns.Select(c => c.Name == "band" ? c with { Colours = new Dictionary<string, string> { ["alarms.bands.critical"] = "#123456" } } : c)] };
+        ChartModel.Of(Block(ChartKind.StackedBar, "period", ["raised"], "band"), bands, c => c, Format()).Series.Select(s => s.Own).ShouldBe(["#123456", null, null]);
+
+        var stack = Draw(Block(ChartKind.StackedBar, "period", ["raised"], "band"), bands, "en");
+        (stack.Contains("#123456", StringComparison.Ordinal), stack.Contains("#257de0", StringComparison.Ordinal), stack.Contains("#f47230", StringComparison.Ordinal)).ShouldBe((true, false, true));
+        var pie = Draw(Block(ChartKind.Pie, "band", ["raised"]), bands, "en");
+        (pie.Contains("#123456", StringComparison.Ordinal), pie.Contains("#257de0", StringComparison.Ordinal)).ShouldBe((true, false));
+    }
+
+    [Fact]
     public void RPT_U_016_What_does_not_fit_is_folded_or_said()
     {
         var pie = ChartModel.Of(Block(ChartKind.Pie, "source", ["raised"]), Sources(9), c => c, Format());

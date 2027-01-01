@@ -263,11 +263,18 @@ without a reload.
   (the browser of whoever publishes reads it at once, UIF §5.1), but not on a reconnect, when every client comes back at the same moment
   (UIO §6.1). `applySkin(skin)` changes the page without a reload; an unknown name gives the standard. Each client keeps the last name
   (`wp.skin` in the platform's storage) and starts with it, so that the page does not change its look at every start.
+- **Colours of the site** (#937, `colours.ts`): 19 names, for dark and for light, chosen for the site on top of its skin (REG §4): the areas `ground`,
+  `side`, `bar`, `list`, `panel`, and one colour per state and priority. Text, accent, buttons and borders stay those of the skin, signs and words
+  too. From one colour come its variants: `-fill` is the colour with black or white on it, `-bg` a tint, `-fg` the colour moved towards the text
+  until it reads everywhere. `themeOf` and `applyTheme` take them; high contrast ignores them. `poorColours` says what could not be read,
+  `nearestColour` what can be used instead, `alikeColours` which states look nearly alike, also to people who see no red, green or blue.
+  A colour that cannot be used under the skin is never shown: the one of the skin stands in (`usableColours`). Each client keeps them with the
+  name of the skin (`wp.colours`).
 - An app imports `@watchpoint/ui/skins.css`: the fonts, digits of one width, and opaque areas for `prefers-reduced-transparency`.
 
 | Token group | Variables |
 |---|---|
-| Surfaces | `--wp-bg`, `--wp-surface`, `--wp-surface-raised`, `--wp-selected`; `--wp-ground` (behind everything, may be a gradient); `--wp-frame` and `--wp-menu` (may be see-through), `--wp-frame-border`, `--wp-blur` (menus and popups only, never over or beside live video) |
+| Surfaces | `--wp-bg`, `--wp-surface`, `--wp-surface-raised`, `--wp-selected`; `--wp-ground` (behind everything, may be a gradient); `--wp-frame` and `--wp-menu` (may be see-through), `--wp-frame-border`; `--wp-side`, `--wp-bar`, `--wp-list`, `--wp-panel`, the areas of the screen, a frame unless the site has a colour for them; `--wp-side-over`, `--wp-panel-over`, the same two on a narrow window, where they lie over the page: the surface in place of a frame; `--wp-blur` (menus and popups only, never over or beside live video) |
 | Lines | `--wp-border` (decoration), `--wp-control` (border of a control) |
 | Text | `--wp-text`, `--wp-text-muted`, `--wp-text-inverse` |
 | Accent | `--wp-accent`, `--wp-accent-fg`: links, focus rings and outlines; `--wp-primary`, `--wp-primary-fg`: the main button |

@@ -33,7 +33,7 @@ internal static class SystemEndpoints
         "Watchpoint", info.Version, ApiVersion, LiveProtocol, services.GetService<ISiteNameProvider>()?.GetSiteName(),
         info.NodeId, info.NodeName, info.Environment, info.Features, SupportedCultures.All, time.GetUtcNow(), info.DesktopSignInPort,
         services.GetService<WebAccess>()?.Options.SsoOnly is true ? true : null,
-        services.GetService<ISiteAppearanceProvider>()?.GetSkin() is { } skin ? new AppearanceDto(skin) : null), ApiJson.Options);
+        services.GetService<ISiteAppearanceProvider>()?.GetAppearance() is { } look ? new AppearanceDto(look.Skin, look.Colours) : null), ApiJson.Options);
 
     private static IResult Ca(IServiceProvider services)
     {
@@ -75,7 +75,8 @@ internal static class SystemEndpoints
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? WebSsoOnly = null,
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] AppearanceDto? Appearance = null);
 
-    internal sealed record AppearanceDto(string Skin);
+    internal sealed record AppearanceDto(string Skin,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? Colours = null);
 
     internal sealed record CaDto(string Pem, string FingerprintSha256);
 

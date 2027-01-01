@@ -53,7 +53,8 @@
     },
     "site": {
       "not_initialised": "Le site n'est pas encore configuré.",
-      "time_zone_moves": "Le fuseau horaire passe de {from} à {to}. Dès la publication, les heures affichées à l’écran, les automatisations à heure fixe, les calendriers et les plannings d’astreinte sans fuseau propre, les règles d’alarme et les nouveaux rapports le suivent. Les planifications de rapports existantes gardent le leur."
+      "time_zone_moves": "Le fuseau horaire passe de {from} à {to}. Dès la publication, les heures affichées à l’écran, les automatisations à heure fixe, les calendriers et les plannings d’astreinte sans fuseau propre, les règles d’alarme et les nouveaux rapports le suivent. Les planifications de rapports existantes gardent le leur.",
+      "colour_unreadable": "Le contraste est de {ratio}:1 ; il faut au moins {needed}:1 pour le texte ou les symboles. Choisissez une couleur plus claire ou plus foncée."
     },
     "tag": {
       "duplicate_key": "Une étiquette avec la clé {key} existe déjà.",

@@ -157,6 +157,13 @@ public sealed class RegistryFieldRulesTests
     public async Task CFG_U_181_The_skin_of_the_site_is_one_the_product_has(string appearance, string[] problems) =>
         (await CheckAsync(Entry("registry.site", 1, $$"""{"name":{"default":"X"},"appearance":{{appearance}}}"""))).ShouldBe(problems);
 
+    [Theory]
+    [InlineData("""{"colours":{"dark":{"state-normal":"#4488ff"}}}""", new string[0])]
+    [InlineData("""{"skin":"dawn","colours":{"dark":{"state-alarm":"#802020","sky":"#ffffff","side":"red"}}}""",
+        new[] { "/appearance/colours/dark/sky common.value.not_allowed", "/appearance/colours/dark/state-alarm registry.site.colour_unreadable" })]
+    public async Task CFG_U_186_The_colours_of_the_site_can_be_read(string appearance, string[] problems) =>
+        (await CheckAsync(Entry("registry.site", 1, $$"""{"name":{"default":"X"},"appearance":{{appearance}}}"""))).ShouldBe(problems);
+
     private sealed class View(IReadOnlyCollection<DraftEntry> entries) : IDraftView
     {
         public IReadOnlyCollection<DraftEntry> Entries => entries;

@@ -13,6 +13,9 @@ internal sealed class LocationNames(IRegistryReader registry) : IReportNames
 
     public LocalizedName Site => registry.Site.Name;
 
+    /// <summary>The colours of the states and priorities at the site, for white paper (<see cref="SiteColours.Signals"/>).</summary>
+    public IReadOnlyDictionary<string, string> Signals => SiteColours.Signals(registry.Site.Appearance, "light");
+
     /// <summary>The name, or <see langword="null"/> for no location or one that was deleted.</summary>
     public string? NameOf(Guid? id, string culture)
     {

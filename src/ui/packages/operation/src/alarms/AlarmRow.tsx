@@ -36,8 +36,8 @@ export const parts = {
   row: 'flex h-full items-center gap-3 px-3 @max-xl:gap-2',
   what: 'flex min-w-0 flex-1 items-center gap-3 @max-xl:gap-2',
   when: 'flex w-40 shrink-0 flex-col',
-  who: 'flex w-36 shrink-0 flex-col @max-2xl:hidden',
-  count: 'w-10 shrink-0 text-end @max-3xl:hidden',
+  who: 'flex w-38 shrink-0 flex-col @max-2xl:hidden',
+  count: 'w-12 shrink-0 text-end @max-3xl:hidden',
   actions: 'flex w-41 shrink-0 items-center justify-end gap-1 @max-xl:w-19',
 };
 

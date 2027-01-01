@@ -117,11 +117,16 @@ public sealed class WebClientHostingTests : IDisposable
 
         JsonDocument.Parse(await chosen.Client.GetStringAsync("/api/v1/system/info", Ct)).RootElement.GetProperty("appearance").GetRawText().ShouldBe("""{"skin":"ocean"}""");
         JsonDocument.Parse(await standard.Client.GetStringAsync("/api/v1/system/info", Ct)).RootElement.TryGetProperty("appearance", out _).ShouldBeFalse();
+
+        var colours = new Dictionary<string, IReadOnlyDictionary<string, string>> { ["dark"] = new Dictionary<string, string> { ["state-normal"] = "#00ff88" } };
+        await using var own = await ApiHost.StartAsync(_ => { }, services: s => s.AddSingleton<ISiteAppearanceProvider>(new Skin("dawn", colours)));
+        JsonDocument.Parse(await own.Client.GetStringAsync("/api/v1/system/info", Ct)).RootElement.GetProperty("appearance").GetRawText()
+            .ShouldBe("""{"skin":"dawn","colours":{"dark":{"state-normal":"#00ff88"}}}""");
     }
 
-    private sealed class Skin(string? name) : ISiteAppearanceProvider
+    private sealed class Skin(string? name, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? colours = null) : ISiteAppearanceProvider
     {
-        public string? GetSkin() => name;
+        public AppearanceInfo? GetAppearance() => name is null ? null : new(name, colours);
     }
 
     [Fact]

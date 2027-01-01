@@ -82,10 +82,12 @@ public sealed partial class AutomationConfigIntegrationTests
         (await SendAsync(path, secret, "event-1", body)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
         (await SendAsync(path, secret, "event-1", body)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
         (await SendAsync(path, secret, "event-2", body)).StatusCode.ShouldBe(HttpStatusCode.Accepted);
-        async Task<List<string>> MessagesAsync() => [.. (await http.GetFromJsonAsync<JsonElement>($"/api/v1/automation-runs?automation={automation}", ApiJson.Options, Ct)).GetProperty("items").EnumerateArray()
-            .Where(r => r.GetProperty("status").GetString() == "succeeded").Select(r => r.GetProperty("trigger").GetString() + " " + r.GetProperty("message").GetString()).Order()];
-        await Eventually.UntilAsync(async () => (await MessagesAsync()).Contains("webhook event-2 north"), TimeSpan.FromSeconds(30), "the last one ran", ct: Ct);
-        (await MessagesAsync()).ShouldBe(["webhook event-1 north", "webhook event-2 north"]);
+        async Task<List<(string Status, string Text)>> RunsAsync() => [.. (await http.GetFromJsonAsync<JsonElement>($"/api/v1/automation-runs?automation={automation}", ApiJson.Options, Ct)).GetProperty("items").EnumerateArray()
+            .Select(r => (r.GetProperty("status").GetString()!, r.GetProperty("trigger").GetString() + " " + r.GetProperty("message").GetString())).OrderBy(r => r.Item2, StringComparer.Ordinal)];
+
+        // They run side by side, so either can be the first to end.
+        await Eventually.UntilAsync(async () => (await RunsAsync()).Count(r => r.Status != "running") >= 2, TimeSpan.FromSeconds(30), "both ran", ct: Ct);
+        (await RunsAsync()).ShouldBe([("succeeded", "webhook event-1 north"), ("succeeded", "webhook event-2 north")]);
 
         // Last: the server closes the connection of a body it does not read.
         (await SendAsync(path, secret, "large", $$"""{"door":"{{new string('x', 70_000)}}"}""")).StatusCode.ShouldBe(HttpStatusCode.RequestEntityTooLarge);

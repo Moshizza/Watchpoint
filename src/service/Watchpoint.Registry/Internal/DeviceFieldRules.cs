@@ -84,6 +84,8 @@ internal static class DeviceFieldRules
                         errors.Add(skin);
                     }
 
+                    errors.AddRange(SiteColours.Check(site.Appearance, before.Site.Appearance, $"/changes/{index}/site/appearance"));
+
                     break;
                 case RegistryChange.UpsertLocation { Location: var given } when locations.TryGetValue(given.Id, out var location):
                     CheckCoordinates(given.Coordinates, $"/changes/{index}/location", errors);
