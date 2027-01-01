@@ -138,20 +138,22 @@ describe('licence panel', () => {
     expect(plain(issue.textContent)).not.toContain('0 days');
   });
 
-  it('LIC-U-222 two counts that differ are shown with both numbers, and without them when they are not known', async () => {
-    const issue = { kind: 'countsDiffer', since: '2026-12-10T00:00:00Z', graceUntil: null };
-    for (const [details, shown] of [
-      [{ first: 9.5, second: 10 }, true],
-      [null, false],
-    ] as const) {
-      const { unmount } = page({
-        'GET /api/v1/licensing/status': () => ({ ...status, state: 'licensed', issues: [{ ...issue, details }] }),
-      });
-      const line = plain((await screen.findByTestId('licence-issue-countsDiffer')).textContent);
-      expect(line).toContain('do not agree');
-      expect(line.includes('9.5 counted by this server, 10 in the database')).toBe(shown);
-      unmount();
-    }
+  it.each([
+    [{ first: 9.5, second: 10 }, true],
+    [null, false],
+  ])('LIC-U-222 two counts that differ are shown with their numbers when these are known: %o', async (details, known) => {
+    await open({
+      'GET /api/v1/licensing/status': () => ({
+        ...status,
+        state: 'licensed',
+        issues: [{ kind: 'countsDiffer', since: '2026-12-10T00:00:00Z', graceUntil: null, details }],
+      }),
+    });
+
+    const line = plain((await screen.findByTestId('licence-issue-countsDiffer')).textContent);
+
+    expect(line).toContain('do not agree');
+    expect(line.includes('9.5 counted by this server, 10 in the database')).toBe(known);
   });
 
   it('LIC-U-079 the request shows everything that leaves, then is saved as a file or sent with a step-up', async () => {

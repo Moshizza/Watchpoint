@@ -7,6 +7,8 @@ export interface LicenceIssue {
   kind: string;
   since: string;
   graceUntil: string | null;
+  /** What the finding is about; only for who sees the details. */
+  details?: { first?: unknown; second?: unknown } | null;
 }
 
 /** `GET /licensing/status` (LIC §11); the last three only for a caller with `config.licence`. */
