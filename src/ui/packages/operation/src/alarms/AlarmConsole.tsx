@@ -16,6 +16,7 @@ import {
   compareAlarms,
   countAlarms,
   defaultBands,
+  isUnacknowledged,
   matchesQuick,
   nextMostUrgent,
   type AlarmFilters,
@@ -272,6 +273,12 @@ export function AlarmConsole({ siteOf, actions }: AlarmConsoleProps) {
   const sorted = useMemo(() => [...source.items.values()].sort(compareAlarms), [source.items]);
   const counts = useMemo(() => countAlarms(sorted, me), [sorted, me]);
   const visible = useMemo(() => sorted.filter((a) => matchesQuick(a, quick, me)), [sorted, quick, me]);
+  // The sentence at the head is about every alarm that waits, not only about those the filters let through.
+  const waiting = useMemo(() => [...all.items.values()].filter(isUnacknowledged), [all.items]);
+  const hidden = useMemo(() => {
+    const shown = new Set(visible.map((alarm) => alarm.id));
+    return source.ready ? waiting.filter((alarm) => !shown.has(alarm.id)).length : 0;
+  }, [waiting, visible, source.ready]);
   const sites = useMemo(() => new Set(siteOf === undefined ? [] : visible.map(siteOf)), [visible, siteOf]);
   const showSite = siteOf !== undefined && sites.size > 1;
 
@@ -314,7 +321,13 @@ export function AlarmConsole({ siteOf, actions }: AlarmConsoleProps) {
   }, [nextId, acknowledge]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.target instanceof HTMLInputElement && event.target.type !== 'checkbox') {
+    const target = event.target as HTMLElement;
+    // What is written in a field belongs to the field, and Enter on a button to the button. A letter means nothing to a button or a
+    // checkbox, so `A` works from there too.
+    if (
+      target.matches('input:not([type=checkbox]), select, textarea') ||
+      (event.key === 'Enter' && target.closest('button, a') !== null)
+    ) {
       return;
     }
     const current = visible[focusIndex];
@@ -371,7 +384,11 @@ export function AlarmConsole({ siteOf, actions }: AlarmConsoleProps) {
       {/* In a low panel the counters give way and scroll, so that a row of the list always shows. */}
       <div className="flex min-h-0 flex-col gap-1 overflow-y-auto p-0.5">
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <h2 className="me-auto text-base font-bold">{t('alarms.waiting', { count: counts.unacknowledged })}</h2>
+          <h2 className="me-auto text-base font-bold">
+            {hidden > 0
+              ? t('alarms.waitingHidden', { count: waiting.length, hidden })
+              : t('alarms.waiting', { count: waiting.length })}
+          </h2>
           <Button
             size="sm"
             data-testid="alarm-ack-next"

@@ -352,6 +352,7 @@ export function DeviceList(props: { scope: Pick<DeviceListQuery, 'location' | 's
               }
             }}
             getRowId={(device) => device.id}
+            selectOnClick
           />
         </div>
       )}

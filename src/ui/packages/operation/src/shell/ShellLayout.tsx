@@ -54,7 +54,7 @@ function LiveStatus() {
       title={text}
       className={cn(
         'flex shrink-0 items-center gap-2 px-1 text-sm',
-        connected ? 'text-wp-text-muted' : 'font-semibold text-wp-state-alarm-fg',
+        connected ? 'text-wp-text-muted' : 'font-semibold text-wp-state-fault-fg',
       )}
     >
       <Icon className="size-4" aria-hidden="true" />

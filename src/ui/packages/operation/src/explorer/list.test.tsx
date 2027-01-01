@@ -121,6 +121,40 @@ describe('device list', () => {
     });
   });
 
+  it('UIO-U-186 a click on a row shows the device at the side, the arrows only move, a control in the row keeps its click', async () => {
+    const user = userEvent.setup();
+    await renderOperation({
+      signedIn: true,
+      routes: {
+        ...tree,
+        'GET /api/v1/devices': () => ({
+          items: [device('d1', 'Door one'), device('d2', 'Door two')],
+          nextCursor: null,
+        }),
+        'GET /api/v1/devices/d1': () => device('d1', 'Door one'),
+        'GET /api/v1/devices/d2': () => device('d2', 'Door two'),
+      },
+    });
+    const side = within(await screen.findByTestId('app-shell-context-panel'));
+    const cell = await screen.findByRole('row', { name: /Door two/ });
+    await user.click(screen.getByRole('button', { name: /Add .*Door one.* to favourites/ }));
+    expect(side.queryByRole('heading')).toBeNull();
+
+    await user.click(within(cell).getAllByRole('cell').at(-1) as HTMLElement);
+    expect(await side.findByRole('heading', { name: 'Door two' })).toBeTruthy();
+    expect(screen.getAllByRole('row', { selected: true })).toHaveLength(1);
+    await user.click(
+      within(screen.getByRole('row', { name: /Door one/ }))
+        .getAllByRole('cell')
+        .at(-1) as HTMLElement,
+    );
+    expect(await side.findByRole('heading', { name: 'Door one' })).toBeTruthy();
+    expect(screen.getAllByRole('row', { selected: true })).toHaveLength(1);
+    screen.getByTestId('data-grid').focus();
+    await user.keyboard('{ArrowDown}');
+    expect(side.getByRole('heading', { name: 'Door one' })).toBeTruthy();
+  });
+
   it('UIO-U-019 infinite scroll with cursors', async () => {
     const user = userEvent.setup();
     const h = await renderOperation({

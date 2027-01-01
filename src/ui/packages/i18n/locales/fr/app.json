@@ -982,6 +982,7 @@
   },
   "userMenu": {
     "label": "Menu utilisateur",
+    "labelOf": "Menu utilisateur : {name}",
     "language": "Langue",
     "theme": "Thème",
     "themes": {
@@ -1209,6 +1210,7 @@
       "limited": "Le site est restreint : seules les alarmes depuis le {date} sont affichées. Les plus anciennes sont conservées."
     },
     "waiting": "{count, plural, =0 {Aucune alarme en attente} one {1 alarme en attente} other {# alarmes en attente}}",
+    "waitingHidden": "{count, plural, one {1 alarme en attente} other {# alarmes en attente}}, dont {hidden, plural, one {# masquée} other {# masquées}} par le filtre",
     "console": "Console d'alarmes",
     "tab": "Alarmes",
     "loading": "Chargement des alarmes…",

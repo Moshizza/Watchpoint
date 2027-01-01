@@ -181,7 +181,8 @@ A locked session ends with `MaxSessionLength`, a sign-out or a revocation, and t
 
 Filters: the text stands beside the button *Filter*, which opens the others and says how many are set: category, type,
 state (multi), tags, maintenance/disabled toggles; server-side
-paging (`GET /devices` with cursor); sort by name/type/location. Double-click → device page.
+paging (`GET /devices` with cursor); sort by name/type/location. A click on a row, or the
+space bar, shows the device in the context panel; the arrows only move. Double-click → device page.
 Multi-select prepared for bulk commands (M2).
 
 ## 6. Device page (part 1)
@@ -229,7 +230,7 @@ Bottom panel (dockable, can be undocked to its own window on desktop).
 
 | Area | Behaviour |
 |---|---|
-| Head | How many alarms wait for somebody, acknowledge next and selected, *Filter* (opens the filters and the saved ones, says how many are set), open in a window |
+| Head | How many alarms wait for somebody: all the person may see, and how many of them the filters or counters hide, acknowledge next and selected, *Filter* (opens the filters and the saved ones, says how many are set), open in a window |
 | Counters bar | Active, unacknowledged, mine, by priority band — click filters |
 | List | Virtualised; default sort: unacknowledged first, then priority (1 = highest), then raised time desc; row = title (translated rule name / event title) over source display name and location path, bars of the priority, its name over the time (site time zone with marker if different from user's), state over owner, counter (×n), *Acknowledge* and open. An alarm nobody has acknowledged has the ground and border of its priority on the whole row and a button in full; an acknowledged one is a quiet row with a tick. On a narrow list the counter goes first, then state and owner (they stay in the details), then the word on the button |
 | Live data | Live topic `alarms` (ALM) with filter = console filters; snapshot + deltas |
@@ -277,7 +278,7 @@ package): the hosting app adds it to `OperationApp`'s extensions.
 - **Console.** Counters (active, unacknowledged, mine, per band) toggle quick filters; filter presets are stored per
   user (`alarms.presets` preference). Rows are virtualised (`@tanstack/react-virtual`, `role="grid"`,
   `aria-rowcount`); keys: ↑/↓/Home/End move, `Enter` opens, `A` acknowledges the next most urgent unacknowledged
-  alarm. Times use the site time zone with a marker when it differs from the user's. The site column appears only with
+  alarm; on a button of a row Enter is for the button. Times use the site time zone with a marker when it differs from the user's. The site column appears only with
   more than one site (federation). The title is the server's `titleKey`/`titleArgs` (rule alarms: `alarms.title`
   with `{ name }`), looked up in the `types` bundle first, then `app`; the rule key otherwise.
 - **Acknowledge.** Single → `POST /alarms/{id}/acknowledge`; selection → `POST /alarms/acknowledge { ids }` (one

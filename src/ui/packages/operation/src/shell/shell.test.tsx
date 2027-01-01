@@ -182,6 +182,24 @@ describe('shell', () => {
     expect(screen.getByTestId('stale').textContent).toBe('fresh');
   });
 
+  it('UIO-U-187 the user menu is named with its user; a lost connection has the colours of a fault, not of an alarm', async () => {
+    const h = await renderOperation({ signedIn: true, routes: locations });
+    const menu = await screen.findByTestId('user-menu');
+    const shown = menu.textContent ?? '';
+    expect(shown).not.toBe('');
+    expect(menu.getAttribute('aria-label')?.replace(/[\u2068\u2069]/g, '')).toBe(`User menu: ${shown}`);
+
+    act(() => {
+      h.liveStatus.set('disconnected');
+    });
+    const banner = await screen.findByTestId('connection-banner');
+    const status = document.querySelector('[role=img][data-status=disconnected]');
+    for (const element of [banner, status]) {
+      expect(element?.className).toContain('text-wp-state-fault-fg');
+      expect(element?.className).not.toContain('state-alarm');
+    }
+  });
+
   it('UIO-U-012 preferences are stored per user through the platform storage', async () => {
     const user = userEvent.setup();
     const h = await renderOperation({ signedIn: true, routes: locations, storage: { 'wp.user-1.theme': '"light"' } });
@@ -192,7 +210,7 @@ describe('shell', () => {
     await waitFor(() => {
       expect(h.storage.data.get('wp.user-1.lastRoute')).toBe('"/explore"');
     });
-    await user.click(screen.getByRole('button', { name: 'User menu' }));
+    await user.click(screen.getByRole('button', { name: /^User menu/ }));
     await user.selectOptions(screen.getByLabelText('Theme'), 'high-contrast');
     expect(h.storage.data.get('wp.user-1.theme')).toBe('"high-contrast"');
     expect(document.documentElement.getAttribute('data-theme')).toBe('high-contrast');

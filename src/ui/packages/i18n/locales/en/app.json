@@ -982,6 +982,7 @@
   },
   "userMenu": {
     "label": "User menu",
+    "labelOf": "User menu: {name}",
     "language": "Language",
     "theme": "Theme",
     "themes": {
@@ -1209,6 +1210,7 @@
       "limited": "The site is restricted: only alarms since {date} are shown. Older ones are kept."
     },
     "waiting": "{count, plural, =0 {No alarm is waiting} one {1 alarm is waiting} other {# alarms are waiting}}",
+    "waitingHidden": "{count, plural, one {1 alarm is waiting} other {# alarms are waiting}}, {hidden, plural, other {# of them hidden by the filter}}",
     "console": "Alarm console",
     "tab": "Alarms",
     "loading": "Loading alarms…",

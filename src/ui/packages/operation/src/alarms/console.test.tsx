@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { expectNoUntranslatedText } from '@watchpoint/testing';
 import { describe, expect, it } from 'vitest';
 import { device, loc } from '../test-support/fixtures.ts';
@@ -193,6 +194,33 @@ describe('alarm console', () => {
     await waitFor(() => expect(screen.getByTestId('alarm-filter-open').textContent).toBe('Filter2'));
   });
 
+  it('UIO-U-184 the head counts every alarm that waits and says how many the filters hide', async () => {
+    const h = await openConsole();
+    snapshot(h, [
+      alarm({ id: 'a' }),
+      alarm({ id: 'b' }),
+      alarm({ id: 'c' }),
+      alarm({ id: 'd', state: 'acknowledged' }),
+    ]);
+    expect(await screen.findByText('3 alarms are waiting')).toBeTruthy();
+
+    // The counters above the list hide as well.
+    fireEvent.click(screen.getByTestId('alarm-counter-mine'));
+    expect(screen.getByText('3 alarms are waiting, 3 of them hidden by the filter')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('alarm-counter-mine'));
+    expect(screen.getByText('3 alarms are waiting')).toBeTruthy();
+
+    openFilters();
+    fireEvent.change(screen.getByTestId('alarm-filter-state'), { target: { value: 'active' } });
+    fireEvent.click(screen.getByTestId('alarm-filter-apply'));
+    await waitFor(() => expect(h.live.subscriptions.get('alarms')?.filter).toEqual({ states: ['active'] }));
+    // Until the filtered list is there, nobody knows what it hides.
+    expect(screen.getByText('3 alarms are waiting')).toBeTruthy();
+    snapshot(h, [alarm({ id: 'b' })]);
+    await waitFor(() => expect(rows()).toEqual(['b']));
+    expect(screen.getByText('3 alarms are waiting, 2 of them hidden by the filter')).toBeTruthy();
+  });
+
   it('UIO-U-036 acknowledge row action calls API and reflects server state', async () => {
     const h = await openConsole();
     const a = alarm({ id: 'a1' });
@@ -368,5 +396,26 @@ describe('alarm console', () => {
     const note = within(screen.getByTestId('alarm-console')).getByTestId('stale-note');
     expect(note.nextElementSibling).toBe(screen.getByTestId('alarm-list'));
     expect(note.parentElement).toBe(screen.getByTestId('alarm-console'));
+  });
+
+  it('UIO-U-185 Enter on a button of a row is for the button, `A` works from there, and the focus stays in the row', async () => {
+    const h = await openConsole();
+    const user = userEvent.setup();
+    snapshot(h, [alarm({ id: 'a', priority: 10 }), alarm({ id: 'b', priority: 20 })]);
+    await waitFor(() => expect(rows()).toEqual(['a', 'b']));
+    const acknowledged = () =>
+      h.server.requests
+        .filter((r) => r.url.pathname.endsWith('/acknowledge'))
+        .map((r) => r.url.pathname.split('/').at(-2));
+
+    (screen.getAllByTestId('alarm-ack')[1] as HTMLElement).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(acknowledged()).toEqual(['b']));
+    expect(screen.queryByTestId('alarm-details')).toBeNull();
+    expect(document.activeElement).toBe(screen.getAllByTestId('alarm-row')[1]);
+
+    (screen.getAllByTestId('alarm-open')[1] as HTMLElement).focus();
+    await user.keyboard('a');
+    await waitFor(() => expect(acknowledged()).toEqual(['b', 'a']));
   });
 });

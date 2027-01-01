@@ -26,7 +26,7 @@ describe('operation in a browser', () => {
       extensions: webExtensions,
       routes: { ...empty, 'GET /api/v1/me/permissions': () => ({ permissions: ['*'] }) },
     });
-    await screen.findByRole('button', { name: 'User menu' });
+    await screen.findByRole('button', { name: /^User menu/ });
 
     expect(webExtensions.filter((extension) => 'side' in extension)).toEqual([]);
     expect(h.container.innerHTML).not.toContain('/config');
@@ -118,7 +118,7 @@ describe('operation in a browser', () => {
 
   it('WEB-U-026 a session that a newer one ended is told so, and the node is asked nothing', async () => {
     const h = await renderOperation({ signedIn: true, platform: { kind: 'web' }, routes: empty });
-    await screen.findByRole('button', { name: 'User menu' });
+    await screen.findByRole('button', { name: /^User menu/ });
     act(() => {
       h.sessionEvents.emit('signedInElsewhere');
     });
@@ -151,7 +151,7 @@ describe('operation in a browser', () => {
         platform: { kind: 'web', tokenStore },
         routes: { ...empty, 'POST /api/v1/auth/refresh': () => node.answer() },
       });
-      await screen.findByRole('button', { name: 'User menu' });
+      await screen.findByRole('button', { name: /^User menu/ });
       act(() => {
         h.sessionEvents.emit('networkNotAllowed');
       });
@@ -170,7 +170,7 @@ describe('operation in a browser', () => {
       expect(h.server.requests.some((r) => r.url.pathname.endsWith('/sign-out'))).toBe(false);
       node.answer = goesOn;
       await again();
-      await screen.findByRole('button', { name: 'User menu' });
+      await screen.findByRole('button', { name: /^User menu/ });
     });
 
     it('WEB-U-026 "Try again" stays while the network is refused', async () => {

@@ -25,6 +25,7 @@ export function UserMenu() {
   const { auth } = useOperation();
   const navigate = useNavigate();
   const session = useSession();
+  const name = userLabel(session?.user);
   const prefs = usePreferences();
   const site = useSiteInfo();
   const [theme, setTheme] = useState<ThemeName>(() => prefs.read<ThemeName>('theme', 'dark'));
@@ -52,11 +53,11 @@ export function UserMenu() {
           variant="quiet"
           size="sm"
           className="text-wp-text"
-          aria-label={t('userMenu.label')}
+          aria-label={name === '' ? t('userMenu.label') : t('userMenu.labelOf', { name })}
           data-testid="user-menu"
         >
           <User aria-hidden="true" />
-          <span className="max-w-32 truncate max-lg:hidden">{userLabel(session?.user)}</span>
+          <span className="max-w-32 truncate max-lg:hidden">{name}</span>
         </Button>
       }
     >

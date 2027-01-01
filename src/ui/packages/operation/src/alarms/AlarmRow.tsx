@@ -152,6 +152,8 @@ export const AlarmRow = memo(function AlarmRow(props: AlarmRowProps) {
             icon={<Check aria-hidden="true" className="@xl:hidden" />}
             onClick={(e) => {
               e.stopPropagation();
+              // The button goes when the alarm is accepted; the focus stays in its row.
+              e.currentTarget.closest<HTMLElement>('[role=row]')?.focus();
               props.onAcknowledge(alarm.id);
             }}
           >
