@@ -128,6 +128,20 @@ public sealed class RecoveryReplayTests : AlarmRig
     }
 
     [Fact]
+    public void ALM_U_287_The_clearing_of_personal_data_evaluates_no_rule()
+    {
+        Rule(WhileForced);
+        var node = new Node(this);
+        var forced = Position("forced", 2);
+
+        node.Input(Record(RecordKinds.PropertyCleared, 1, new PropertyClearedBody(_position.ToString(), _t0, WpValue.Enum("forced"))));
+        node.Open.ShouldBeEmpty();
+
+        node.Input(forced);
+        node.Open.ShouldHaveSingleItem();
+    }
+
+    [Fact]
     public void ALM_U_191_A_node_shows_the_alarms_of_a_partition_of_another_node()
     {
         Rule(ForcedUntilClosed);

@@ -961,7 +961,10 @@ internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
         }
 
         var summary = Recompute(store, target, current, properties) ?? current.Summary;
-        store.Set(target, current with { Properties = properties, LastEvents = lastEvents, Health = health, Summary = summary, Sequence = record.Sequence, UpdatedAt = now });
+
+        // A clearing is no change of the device: the lists show this time as "last changed".
+        var updated = envelope.Kind == RecordKinds.PropertyCleared ? current.UpdatedAt : now;
+        store.Set(target, current with { Properties = properties, LastEvents = lastEvents, Health = health, Summary = summary, Sequence = record.Sequence, UpdatedAt = updated });
 
         if (summary.State != current.Summary.State)
         {

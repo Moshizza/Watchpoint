@@ -278,6 +278,7 @@ public sealed class LiveTopicTests
         await subscription.StartAsync(Ct);
         var before = f.Sink.Snapshots[^1].Items.Cast<DeviceStateItem>().Single().Properties[TestTypes.LastAccess.Value];
         before.ValueJson!.ShouldContain("Ann Example");
+        var changed = f.Sink.Snapshots[^1].Items.Cast<DeviceStateItem>().Single().UpdatedAt;
 
         f.Erase(door, "h-1", after: TimeSpan.FromMinutes(5));
 
@@ -287,6 +288,10 @@ public sealed class LiveTopicTests
         after.ValueJson!.ShouldNotContain("holder");
         after.Sequence.ShouldBeGreaterThan(before.Sequence, "it names the record the value is from");
         (after with { ValueJson = before.ValueJson, Sequence = before.Sequence }).ShouldBe(before, "the times and the quality stay");
+
+        // The device list shows this one as "last changed".
+        await subscription.ResyncAsync("rightsChanged", Ct);
+        f.Sink.Snapshots[^1].Items.Cast<DeviceStateItem>().Single().UpdatedAt.ShouldBe(changed);
         await subscription.DisposeAsync();
     }
 
