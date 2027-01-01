@@ -503,7 +503,6 @@ export function TestPanel(props: {
         </Button>
         {tested === undefined ? null : (
           <Button
-            size="sm"
             onClick={() => {
               onTested(undefined);
             }}

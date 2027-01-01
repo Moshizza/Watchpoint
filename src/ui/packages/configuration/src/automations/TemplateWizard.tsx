@@ -355,9 +355,7 @@ function TemplateForm(props: { template: AutomationTemplate; onBack(): void }) {
             <Button variant="primary" disabled={missing.length > 0} onClick={() => void look()}>
               {t('config.automations.templates.check')}
             </Button>
-            <Button size="sm" onClick={props.onBack}>
-              {t('config.automations.templates.back')}
-            </Button>
+            <Button onClick={props.onBack}>{t('config.automations.templates.back')}</Button>
           </div>
         </>
       ) : (
@@ -382,7 +380,6 @@ function TemplateForm(props: { template: AutomationTemplate; onBack(): void }) {
               {t('config.automations.templates.make')}
             </Button>
             <Button
-              size="sm"
               onClick={() => {
                 setDocument(undefined);
               }}
