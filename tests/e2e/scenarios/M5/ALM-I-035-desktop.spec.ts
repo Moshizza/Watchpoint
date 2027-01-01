@@ -58,11 +58,7 @@ test('ALM-I-035 an alarm comes up for the group of the rule, opens from its card
     members: ids.slice(0, 2),
     managers: [],
   });
-  const rules =
-    await admin.get<({ id: string; key: string; display: Record<string, unknown> } & Record<string, unknown>)[]>(
-      '/api/v1/alarm-rules',
-    );
-  const { id, version: _version, ...content } = rules.find((rule) => rule.key === 'std.ac.door.heldOpen')!;
+  const { id, version: _version, ...content } = await admin.alarmRule('std.ac.door.heldOpen');
   await admin.publish('Guards see it', [
     {
       ref: { type: 'alarms.rule', id },

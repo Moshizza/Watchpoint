@@ -96,19 +96,18 @@ test('E-041 SMS to who is on duty, a summary of a flood, and a quota', async () 
   expect(duty).toMatchObject({ onDuty: [{ name: first.name }], usesFallback: false });
 
   // A forced door calls the roster when nobody acknowledged it after 5 s; a door held open is told to op1 at once.
-  const rules = await admin.get<({ id: string; key: string } & Record<string, unknown>)[]>('/api/v1/alarm-rules');
-  const change = (key: string, patch: Record<string, unknown>) => {
-    const { id, version: _version, ...content } = rules.find((r) => r.key === key)!;
+  const change = async (key: string, patch: Record<string, unknown>) => {
+    const { id, version: _version, ...content } = await admin.alarmRule(key);
     return { ref: { type: 'alarms.rule', id }, operation: 'update', content: { ...content, ...patch } };
   };
   await admin.publish('Who is told', [
-    change('std.ac.door.forced', {
+    await change('std.ac.door.forced', {
       escalation: [{ after: 'PT5S', when: 'notAcknowledged', notifyGroups: [], louderSound: false }],
       actions: [
         { on: 'escalated', kind: 'notify', parameters: { channels: ['sms'], recipients: [{ roster: roster.id }] } },
       ],
     }),
-    change('std.ac.door.heldOpen', {
+    await change('std.ac.door.heldOpen', {
       actions: [{ on: 'raised', kind: 'notify', parameters: { channels: ['sms'], recipients: [{ user: ids[0] }] } }],
     }),
   ]);
