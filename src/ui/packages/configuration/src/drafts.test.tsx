@@ -225,7 +225,7 @@ describe('drafts', () => {
     await user.click(within(await bar()).getByRole('button', { name: 'Diff' }));
     const view = await screen.findByTestId('diff-view');
     const groups = await within(view).findAllByTestId('diff-group');
-    expect(groups.map((group) => group.getAttribute('aria-label'))).toEqual(['Locations', 'Tag']);
+    expect(groups.map((group) => within(group).getByRole('heading').textContent)).toEqual(['Locations', 'Tag']);
     const first = within(groups[0] as HTMLElement);
     expect(first.getByText('Update')).toBeTruthy();
     const diff = first.getByTestId('field-diff');

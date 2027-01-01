@@ -1,16 +1,17 @@
 import { useQuery } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
 import { TabLink, useTabs } from '@watchpoint/operation';
+import { Button, Card, ColorInput, Field as LabelledControl, Message, Select, Table, TextInput } from '@watchpoint/ui';
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import { DraftLabel } from '../drafts/DraftMark.tsx';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { ObjectEditor } from '../forms/ObjectEditor.tsx';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass, Dialog, primaryButtonClass } from '../shared/Dialog.tsx';
+import { Dialog } from '../shared/Dialog.tsx';
 import { usePermission } from '../shared/usePermission.ts';
 import { bulkLimit, useBulkEntries, type BulkChange, type BulkOutcome } from './bulk.ts';
-import { Field, NameField, fieldClass, setMember } from './fields.tsx';
+import { Field, NameField, setMember } from './fields.tsx';
 import { useNameText, useRegistryApi, useTagFamilies, useTagRecords } from './queries.ts';
 import type { DeviceRecord, TagRecord } from './registryApi.ts';
 import { deviceDocument, registryTypes, tagObjectType } from './registryTypes.ts';
@@ -85,10 +86,9 @@ function MergeDialog(props: { tags: TagRecord[]; onClose(): void }) {
     }
   };
   const choice = (label: string, value: string, onChange: (v: string) => void) => (
-    <label className="flex items-center justify-between gap-2 text-sm">
-      {label}
-      <select
-        className={fieldClass}
+    <LabelledControl label={label}>
+      <Select
+        size="sm"
         value={value}
         onChange={(event) => {
           onChange(event.target.value);
@@ -100,8 +100,8 @@ function MergeDialog(props: { tags: TagRecord[]; onClose(): void }) {
             {text(tag.name)}
           </option>
         ))}
-      </select>
-    </label>
+      </Select>
+    </LabelledControl>
   );
   return (
     <Dialog
@@ -110,17 +110,14 @@ function MergeDialog(props: { tags: TagRecord[]; onClose(): void }) {
       testId="merge-tags"
       footer={
         <>
-          <button type="button" className={buttonClass} onClick={props.onClose}>
-            {t('config.registry.bulk.close')}
-          </button>
-          <button
-            type="button"
-            className={primaryButtonClass}
+          <Button onClick={props.onClose}>{t('config.registry.bulk.close')}</Button>
+          <Button
+            variant="primary"
             disabled={source === '' || target === '' || source === target || progress !== undefined}
             onClick={() => void merge()}
           >
             {t('config.registry.tags.merge')}
-          </button>
+          </Button>
         </>
       }
     >
@@ -128,9 +125,7 @@ function MergeDialog(props: { tags: TagRecord[]; onClose(): void }) {
       {choice(t('config.registry.tags.mergeTarget'), target, setTarget)}
       {error === undefined ? null : <PageError error={error} />}
       {tooMany === undefined ? null : (
-        <p role="alert" className="text-sm text-wp-state-alarm-fg">
-          {t('config.registry.tags.tooMany', { count: tooMany, limit: bulkLimit })}
-        </p>
+        <Message tone="error">{t('config.registry.tags.tooMany', { count: tooMany, limit: bulkLimit })}</Message>
       )}
       {progress === undefined ? null : (
         <span data-testid="merge-progress" className="text-sm">
@@ -172,26 +167,24 @@ export function TagsPage() {
       toolbar={
         canEdit ? (
           <>
-            <button
-              type="button"
-              className={buttonClass}
+            <Button
+              size="sm"
               disabled={draft === undefined}
               onClick={() => {
                 navigate(`/config/tags/${crypto.randomUUID()}?new=1`);
               }}
             >
               {t('config.registry.tags.new')}
-            </button>
-            <button
-              type="button"
-              className={buttonClass}
+            </Button>
+            <Button
+              size="sm"
               disabled={draft === undefined || list.length < 2}
               onClick={() => {
                 setMerging(true);
               }}
             >
               {t('config.registry.tags.merge')}
-            </button>
+            </Button>
           </>
         ) : null
       }
@@ -199,7 +192,7 @@ export function TagsPage() {
       {canEdit && draft === undefined ? (
         <p className="text-sm text-wp-text-muted">{t('config.editor.needsDraft')}</p>
       ) : null}
-      <table className="text-sm" data-testid="tags-table">
+      <Table data-testid="tags-table">
         <thead>
           <tr>
             <th scope="col">{t('config.registry.tags.colour')}</th>
@@ -235,7 +228,7 @@ export function TagsPage() {
             </tr>
           ))}
         </tbody>
-      </table>
+      </Table>
       {merging ? (
         <MergeDialog
           tags={list}
@@ -259,12 +252,12 @@ export function TagEditor() {
   return (
     <ObjectEditor objectType={tagObjectType} id={id} title={t('config.registry.types.tag')} isNew={isNew}>
       {(parts) => (
-        <div className="flex flex-col gap-3">
+        <Card>
           <Field label={t('config.registry.tags.key')} pointer="/key" parts={parts}>
             {(fieldId) => (
-              <input
+              <TextInput
                 id={fieldId}
-                className={fieldClass}
+                size="sm"
                 value={(parts.value['key'] as string | undefined) ?? ''}
                 onChange={(event) => {
                   setMember(parts, 'key', event.target.value);
@@ -275,9 +268,9 @@ export function TagEditor() {
           <NameField parts={parts} label={t('config.registry.columns.name')} />
           <Field label={t('config.registry.tags.family')} pointer="/familyId" parts={parts}>
             {(fieldId) => (
-              <select
+              <Select
                 id={fieldId}
-                className={fieldClass}
+                size="sm"
                 value={(parts.value['familyId'] as string | undefined) ?? ''}
                 onChange={(event) => {
                   setMember(parts, 'familyId', event.target.value);
@@ -289,15 +282,13 @@ export function TagEditor() {
                     {text(family.name)}
                   </option>
                 ))}
-              </select>
+              </Select>
             )}
           </Field>
           <Field label={t('config.registry.tags.colour')} pointer="/color" parts={parts}>
             {(fieldId) => (
-              <input
+              <ColorInput
                 id={fieldId}
-                type="color"
-                className={fieldClass}
                 value={(parts.value['color'] as string | undefined) ?? '#000000'}
                 onChange={(event) => {
                   setMember(parts, 'color', event.target.value);
@@ -305,7 +296,7 @@ export function TagEditor() {
               />
             )}
           </Field>
-        </div>
+        </Card>
       )}
     </ObjectEditor>
   );

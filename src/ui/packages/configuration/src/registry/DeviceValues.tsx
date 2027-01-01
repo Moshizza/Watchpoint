@@ -1,9 +1,10 @@
 import { useT } from '@watchpoint/i18n';
+import { Card, Checkbox, Select, TextInput } from '@watchpoint/ui';
 import { useId, type ReactNode } from 'react';
 import type { EditorParts } from '../forms/ObjectEditor.tsx';
 import { FieldProblems } from '../forms/ObjectEditor.tsx';
 import { fieldIdOf } from '../shared/problems.ts';
-import { fieldClass } from './fields.tsx';
+import { ProblemField } from './fields.tsx';
 import { useCustomFields, useNameText, type CustomFieldTarget } from './queries.ts';
 import type { Coordinates, CustomFieldRecord, DeviceGeometry, RegistryValue } from './registryApi.ts';
 import { geometryDocument } from './registryTypes.ts';
@@ -29,9 +30,6 @@ const valueText = (value: RegistryValue): string =>
         ? JSON.stringify(value)
         : String(value);
 
-/** The browser's calendar button is black unless it knows that the page is dark. */
-const darkPicker = 'in-data-[theme=dark]:[color-scheme:dark] in-data-[theme=high-contrast]:[color-scheme:dark]';
-
 /** Texts typed in attribute inputs that do not parse yet, by attribute key (save waits for them). */
 export type PendingTexts = Readonly<Record<string, string>>;
 
@@ -53,62 +51,55 @@ function TypedInput(props: {
 }) {
   const ownId = useId();
   const id = props.id ?? ownId;
-  const problems = `${id}-problems`;
-  const described = props.messages.length === 0 ? {} : { 'aria-describedby': problems, 'aria-invalid': true };
   if (props.input === 'boolean') {
     return (
-      <div className="flex flex-col gap-1 text-sm" data-testid={props.testId}>
-        <label className="flex items-center gap-2">
-          <input
-            type="checkbox"
-            checked={props.checked}
-            disabled={props.disabled}
-            onChange={(event) => props.onChecked?.(event.target.checked)}
-            {...described}
-          />
+      <div data-testid={props.testId}>
+        <Checkbox
+          checked={props.checked}
+          disabled={props.disabled}
+          onChange={(event) => props.onChecked?.(event.target.checked)}
+          {...(props.messages.length === 0
+            ? {}
+            : { 'aria-invalid': true, hint: <FieldProblems messages={props.messages} /> })}
+        >
           {props.label}
-        </label>
-        <FieldProblems messages={props.messages} id={problems} />
+        </Checkbox>
       </div>
     );
   }
   return (
-    <div className="flex flex-col gap-1 text-sm" data-testid={props.testId}>
-      <label htmlFor={id} className="font-medium">
-        {props.label}
-      </label>
-      {props.options === undefined ? (
-        <input
-          id={id}
-          type={props.input === 'date' ? 'date' : 'text'}
-          className={`${fieldClass}${props.input === 'date' ? ` ${darkPicker}` : ''}`}
-          inputMode={props.input === 'integer' || props.input === 'number' ? 'decimal' : undefined}
-          value={props.text}
-          disabled={props.disabled}
-          onChange={(event) => props.onText?.(event.target.value)}
-          {...described}
-        />
-      ) : (
-        <select
-          id={id}
-          className={fieldClass}
-          value={props.text}
-          disabled={props.disabled}
-          onChange={(event) => props.onText?.(event.target.value)}
-          {...described}
-        >
-          {props.required === true ? null : <option value="" />}
-          {props.options.map((option) => {
-            const choice = typeof option === 'string' ? { value: option, label: option } : option;
-            return (
-              <option key={choice.value} value={choice.value}>
-                {choice.label}
-              </option>
-            );
-          })}
-        </select>
-      )}
-      <FieldProblems messages={props.messages} id={problems} />
+    <div data-testid={props.testId}>
+      <ProblemField id={id} label={props.label} messages={props.messages} className="max-w-none">
+        {props.options === undefined ? (
+          <TextInput
+            id={id}
+            size="sm"
+            type={props.input === 'date' ? 'date' : 'text'}
+            inputMode={props.input === 'integer' || props.input === 'number' ? 'decimal' : undefined}
+            value={props.text}
+            disabled={props.disabled}
+            onChange={(event) => props.onText?.(event.target.value)}
+          />
+        ) : (
+          <Select
+            id={id}
+            size="sm"
+            value={props.text}
+            disabled={props.disabled}
+            onChange={(event) => props.onText?.(event.target.value)}
+          >
+            {props.required === true ? null : <option value="" />}
+            {props.options.map((option) => {
+              const choice = typeof option === 'string' ? { value: option, label: option } : option;
+              return (
+                <option key={choice.value} value={choice.value}>
+                  {choice.label}
+                </option>
+              );
+            })}
+          </Select>
+        )}
+      </ProblemField>
     </div>
   );
 }
@@ -147,61 +138,58 @@ export function AttributesForm(props: {
     props.onPending(next);
   };
   return (
-    <section
-      aria-label={t('config.registry.device.attributes')}
-      data-testid="attributes"
-      className="flex flex-col gap-2"
-    >
-      <h2 className="font-medium">{t('config.registry.device.attributes')}</h2>
-      <FieldProblems messages={props.parts.messagesAt('/attributes')} />
-      {props.fields.length === 0 && others.length === 0 ? (
-        <p className="text-sm text-wp-text-muted">{t('config.registry.device.noValues')}</p>
-      ) : null}
-      {props.fields.map((field) => {
-        const pending = props.pending[field.key];
-        const problem = pending === undefined ? undefined : parseValue(field, pending);
-        const current = attributes[field.key];
-        return (
-          <TypedInput
-            key={field.key}
-            testId={`attribute-${field.key}`}
-            label={field.key}
-            input={field.input}
-            options={field.options}
-            required={field.required}
-            text={pending ?? inputText(current)}
-            checked={isWpValue(current) && current.v === true}
-            disabled={props.parts.readOnly}
-            messages={problem === undefined || problem.ok ? [] : [t(problem.key, problem.args)]}
-            onText={(text) => {
-              const parsed = parseValue(field, text);
-              if (parsed.ok) {
-                write(field.key, parsed.value);
-                keep(field.key, undefined);
-              } else {
-                keep(field.key, text);
-              }
-            }}
-            onChecked={(checked) => {
-              const parsed = parseValue(field, checked);
-              if (parsed.ok) {
-                write(field.key, parsed.value);
-              }
-            }}
-          />
-        );
-      })}
-      {others.length === 0 ? null : (
-        <dl className="grid grid-cols-[auto_1fr] gap-x-3 text-sm" data-testid="other-attributes">
-          {others.map(([key, value]) => (
-            <div key={key} className="contents">
-              <dt className="text-wp-text-muted">{key}</dt>
-              <dd>{valueText(value)}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-    </section>
+    <div data-testid="attributes">
+      <Card title={t('config.registry.device.attributes')}>
+        <FieldProblems messages={props.parts.messagesAt('/attributes')} />
+        {props.fields.length === 0 && others.length === 0 ? (
+          <p className="text-sm text-wp-text-muted">{t('config.registry.device.noValues')}</p>
+        ) : null}
+        {props.fields.map((field) => {
+          const pending = props.pending[field.key];
+          const problem = pending === undefined ? undefined : parseValue(field, pending);
+          const current = attributes[field.key];
+          return (
+            <TypedInput
+              key={field.key}
+              testId={`attribute-${field.key}`}
+              label={field.key}
+              input={field.input}
+              options={field.options}
+              required={field.required}
+              text={pending ?? inputText(current)}
+              checked={isWpValue(current) && current.v === true}
+              disabled={props.parts.readOnly}
+              messages={problem === undefined || problem.ok ? [] : [t(problem.key, problem.args)]}
+              onText={(text) => {
+                const parsed = parseValue(field, text);
+                if (parsed.ok) {
+                  write(field.key, parsed.value);
+                  keep(field.key, undefined);
+                } else {
+                  keep(field.key, text);
+                }
+              }}
+              onChecked={(checked) => {
+                const parsed = parseValue(field, checked);
+                if (parsed.ok) {
+                  write(field.key, parsed.value);
+                }
+              }}
+            />
+          );
+        })}
+        {others.length === 0 ? null : (
+          <dl className="grid grid-cols-[auto_1fr] gap-x-3 text-sm" data-testid="other-attributes">
+            {others.map(([key, value]) => (
+              <div key={key} className="contents">
+                <dt className="text-wp-text-muted">{key}</dt>
+                <dd>{valueText(value)}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </Card>
+    </div>
   );
 }
 
@@ -245,54 +233,51 @@ export function CustomFieldsForm(props: {
     return field.kind !== 'enum' ? undefined : [...new Set([...field.options, ...(current === '' ? [] : [current])])];
   };
   return (
-    <section
-      aria-label={t('config.registry.device.customFields')}
-      data-testid="custom-fields"
-      className="flex flex-col gap-2"
-    >
-      <h2 className="font-medium">{t('config.registry.device.customFields')}</h2>
-      <FieldProblems messages={props.parts.messagesAt('/customFields')} />
-      {fields.length === 0 ? (
-        <p className="text-sm text-wp-text-muted">{t('config.registry.device.noValues')}</p>
-      ) : null}
-      {fields.map((field) => {
-        const pending = props.pending[field.key];
-        const current = inputText(values[field.key]);
-        const problem = pending === undefined ? undefined : parseCustomField(field, pending);
-        const own =
-          problem !== undefined && !problem.ok
-            ? [t(problem.key, problem.args)]
-            : field.required && current === ''
-              ? [t('config.validation.required')]
-              : [];
-        return (
-          <TypedInput
-            key={field.id}
-            id={fieldIdOf(`/customFields/${field.key}`)}
-            testId={`custom-field-${field.key}`}
-            label={text(field.label)}
-            input={
-              field.kind === 'date' ? 'date' : field.kind === 'int' || field.kind === 'decimal' ? 'number' : 'string'
-            }
-            options={choices(field, current)}
-            text={pending ?? current}
-            checked={false}
-            disabled={props.parts.readOnly}
-            messages={own.length > 0 ? own : props.parts.messagesAt(`/customFields/${field.key}`)}
-            onText={(typed) => {
-              const parsed = parseCustomField(field, typed);
-              props.onPending(withKey(props.pending, field.key, parsed.ok ? undefined : typed));
-              if (parsed.ok) {
-                props.parts.setValue({
-                  ...props.parts.value,
-                  customFields: withKey<unknown>(values, field.key, parsed.value),
-                });
+    <div data-testid="custom-fields">
+      <Card title={t('config.registry.device.customFields')}>
+        <FieldProblems messages={props.parts.messagesAt('/customFields')} />
+        {fields.length === 0 ? (
+          <p className="text-sm text-wp-text-muted">{t('config.registry.device.noValues')}</p>
+        ) : null}
+        {fields.map((field) => {
+          const pending = props.pending[field.key];
+          const current = inputText(values[field.key]);
+          const problem = pending === undefined ? undefined : parseCustomField(field, pending);
+          const own =
+            problem !== undefined && !problem.ok
+              ? [t(problem.key, problem.args)]
+              : field.required && current === ''
+                ? [t('config.validation.required')]
+                : [];
+          return (
+            <TypedInput
+              key={field.id}
+              id={fieldIdOf(`/customFields/${field.key}`)}
+              testId={`custom-field-${field.key}`}
+              label={text(field.label)}
+              input={
+                field.kind === 'date' ? 'date' : field.kind === 'int' || field.kind === 'decimal' ? 'number' : 'string'
               }
-            }}
-          />
-        );
-      })}
-    </section>
+              options={choices(field, current)}
+              text={pending ?? current}
+              checked={false}
+              disabled={props.parts.readOnly}
+              messages={own.length > 0 ? own : props.parts.messagesAt(`/customFields/${field.key}`)}
+              onText={(typed) => {
+                const parsed = parseCustomField(field, typed);
+                props.onPending(withKey(props.pending, field.key, parsed.ok ? undefined : typed));
+                if (parsed.ok) {
+                  props.parts.setValue({
+                    ...props.parts.value,
+                    customFields: withKey<unknown>(values, field.key, parsed.value),
+                  });
+                }
+              }}
+            />
+          );
+        })}
+      </Card>
+    </div>
   );
 }
 
@@ -329,30 +314,31 @@ export function GeometryForm(props: {
     });
   };
   return (
-    <section aria-label={title} data-testid={member} className="flex flex-col gap-2">
-      <h2 className="font-medium">{title}</h2>
-      {members.map((part) => {
-        const problem = problems[part];
-        return (
-          <TypedInput
-            key={part}
-            id={fieldIdOf(`/${member}/${part}`)}
-            testId={`${member}-${part}`}
-            label={t(`config.registry.device.${part}`)}
-            input="number"
-            text={texts[part]}
-            checked={false}
-            disabled={props.parts.readOnly}
-            messages={
-              problem === undefined ? props.parts.messagesAt(`/${member}/${part}`) : [t(problem.key, problem.args)]
-            }
-            onText={(typed) => {
-              write(part, typed);
-            }}
-          />
-        );
-      })}
-      {props.children}
-    </section>
+    <div data-testid={member}>
+      <Card title={title}>
+        {members.map((part) => {
+          const problem = problems[part];
+          return (
+            <TypedInput
+              key={part}
+              id={fieldIdOf(`/${member}/${part}`)}
+              testId={`${member}-${part}`}
+              label={t(`config.registry.device.${part}`)}
+              input="number"
+              text={texts[part]}
+              checked={false}
+              disabled={props.parts.readOnly}
+              messages={
+                problem === undefined ? props.parts.messagesAt(`/${member}/${part}`) : [t(problem.key, problem.args)]
+              }
+              onText={(typed) => {
+                write(part, typed);
+              }}
+            />
+          );
+        })}
+        {props.children}
+      </Card>
+    </div>
   );
 }

@@ -138,7 +138,7 @@ export function TagsField(props: { parts: EditorParts; label: string }) {
   const value = (props.parts.value['tags'] as string[] | undefined) ?? [];
   return (
     <fieldset className="flex flex-col gap-1 text-sm" aria-labelledby={groupId}>
-      <legend id={groupId} className="font-medium">
+      <legend id={groupId} className="font-semibold">
         {props.label}
       </legend>
       <div className="flex flex-wrap gap-2">

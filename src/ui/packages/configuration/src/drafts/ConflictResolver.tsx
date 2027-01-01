@@ -1,8 +1,9 @@
 import { useT } from '@watchpoint/i18n';
+import { Button, Radio, Table, TextArea } from '@watchpoint/ui';
 import { useEffect, useState } from 'react';
 import type { Draft, Rebase } from '../shared/configApi.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { Dialog, buttonClass, primaryButtonClass } from '../shared/Dialog.tsx';
+import { Dialog } from '../shared/Dialog.tsx';
 import { valueAt, withValueAt } from '../shared/problems.ts';
 import { useShown } from '../shared/shown.tsx';
 import { useDrafts } from './DraftProvider.tsx';
@@ -94,23 +95,16 @@ export function ConflictResolver(props: {
       wide
       footer={
         <>
-          <button type="button" className={buttonClass} onClick={props.onClose}>
-            {t('dialog.cancel')}
-          </button>
-          <button
-            type="button"
-            className={primaryButtonClass}
-            disabled={rebase === undefined}
-            onClick={() => void resolve()}
-          >
+          <Button onClick={props.onClose}>{t('dialog.cancel')}</Button>
+          <Button variant="primary" disabled={rebase === undefined} onClick={() => void resolve()}>
             {t('config.conflicts.apply')}
-          </button>
+          </Button>
         </>
       }
     >
       {error === undefined ? null : <PageError error={error} />}
       {rebase === undefined ? null : (
-        <table className="w-full text-sm">
+        <Table>
           <thead>
             <tr className="text-start">
               <th scope="col" className="text-start">
@@ -141,53 +135,48 @@ export function ConflictResolver(props: {
                   </th>
                   <td>{shown.value(valueAt(rebase.base, path), path)}</td>
                   <td>
-                    <label className="flex items-center gap-1">
-                      <input
-                        type="radio"
-                        name={`choice-${path}`}
-                        checked={choice.kind === 'live'}
-                        onChange={() => {
-                          pick({ kind: 'live' });
-                        }}
-                        aria-label={t('config.conflicts.keepLive', { field })}
-                      />
+                    <Radio
+                      name={`choice-${path}`}
+                      checked={choice.kind === 'live'}
+                      onChange={() => {
+                        pick({ kind: 'live' });
+                      }}
+                      aria-label={t('config.conflicts.keepLive', { field })}
+                    >
                       {shown.value(valueAt(rebase.live, path), path)}
-                    </label>
+                    </Radio>
                   </td>
                   <td>
-                    <label className="flex items-center gap-1">
-                      <input
-                        type="radio"
-                        name={`choice-${path}`}
-                        checked={choice.kind === 'mine'}
-                        onChange={() => {
-                          pick({ kind: 'mine' });
-                        }}
-                        aria-label={t('config.conflicts.keepMine', { field })}
-                      />
+                    <Radio
+                      name={`choice-${path}`}
+                      checked={choice.kind === 'mine'}
+                      onChange={() => {
+                        pick({ kind: 'mine' });
+                      }}
+                      aria-label={t('config.conflicts.keepMine', { field })}
+                    >
                       {shown.value(valueAt(rebase.mine, path), path)}
-                    </label>
-                    <label className="mt-1 flex items-center gap-1">
-                      <input
-                        type="radio"
-                        name={`choice-${path}`}
-                        checked={choice.kind === 'edit'}
-                        onChange={() => {
-                          pick({ kind: 'edit', text: raw(valueAt(rebase.mine, path)) });
-                        }}
-                        aria-label={t('config.conflicts.edit', { field })}
-                      />
+                    </Radio>
+                    <Radio
+                      className="mt-1"
+                      name={`choice-${path}`}
+                      checked={choice.kind === 'edit'}
+                      onChange={() => {
+                        pick({ kind: 'edit', text: raw(valueAt(rebase.mine, path)) });
+                      }}
+                      aria-label={t('config.conflicts.edit', { field })}
+                    >
                       {t('config.conflicts.editShort')}
-                    </label>
+                    </Radio>
                     {choice.kind === 'edit' ? (
-                      <textarea
+                      <TextArea
                         dir="ltr"
                         aria-label={t('config.conflicts.value', { field })}
                         value={choice.text}
                         onChange={(event) => {
                           pick({ kind: 'edit', text: event.target.value });
                         }}
-                        className="w-full rounded border border-wp-border bg-wp-surface font-mono"
+                        className="w-full! font-mono"
                       />
                     ) : null}
                   </td>
@@ -195,7 +184,7 @@ export function ConflictResolver(props: {
               );
             })}
           </tbody>
-        </table>
+        </Table>
       )}
     </Dialog>
   );
