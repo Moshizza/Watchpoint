@@ -45,7 +45,7 @@ public static class CommandsModule
         services.TryAddSingleton<ICommandStateView>(sp => sp.GetService<IStateReader>() is { } state ? new StateReaderView(state, sp.GetRequiredService<Model.Contracts.PersonalData>())
             : new NoStateView(sp.GetRequiredService<Model.Contracts.PersonalData>()));
         services.AddSingleton<CommandAudit>();
-        services.AddSingleton<ICommandAuditStatistics>(sp => sp.GetRequiredService<CommandAudit>());
+        services.AddSingleton<IAuditQueueStatistics>(sp => sp.GetRequiredService<CommandAudit>());
         services.AddSingleton<CommandProcessor>();
         services.TryAddSingleton<ICommandSysRecords, LogSysRecords>();
         services.AddSingleton<GroupCommandCoordinator>();

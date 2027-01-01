@@ -453,9 +453,7 @@ An automation (AUT §7.7) or a script (SCR §7) raises alarms without a rule of 
 - **Too many** (AUT §7.7): the request names an open alarm of the automation, and is counted there (`alarm.occurred`, `detail.text`). When that one is closed, the alarm is raised.
 - **Scripts**: the source is the device and the script (`AlarmSource.Script`, `detail.script` of every record); the actor is the identity with the script and its run (`corr.script`, PIP §5.2).
   Raising needs `alarms.raise.script` besides `alarms.view`.
-- **Audit** (AUD §4.1): what a script raises, comments, acknowledges and closes, with script, run and identity, without the texts. The owner of the partition writes it when the record is
-  in the log, and a new owner again for what it replays; the audit record has the id of the log record, so it is stored once. What is only counted has no entry. A node that is killed can
-  lose what it had not handed to the audit, unless the record is read again by the next owner.
+- **Audit**: §7.6. What is only counted in an open alarm has no entry.
 - **After an update** the partitions of these rules have no position in `WP_SYS` yet, also on a site without rules of its own for the system: the first start reads the stream once from its beginning,
   in the background. Measured with 1,000,000 records: 18 s (100,000: 2.3 s); the stream has 30 days or 2 GB at most (PIP §5). Until then the node runs, automations and scripts raise alarms (without a device in a cluster: after the reading), and
   device alarms are as always; rules on system events are evaluated when the reading has caught up, in the order of the log.
@@ -482,6 +480,25 @@ A comment may have files: photos and PDF documents (`alarm.attachment`, FIL §4)
   comment names them, and only who has the right to their camera opens them.
 - **Nobody deletes a file by hand.** Once a day one node (lease `alarm-attachments`) takes the reference from the files older than 7 days that no comment
   and no answer names, or whose alarm is neither open nor in the history any more; the collector of FIL then deletes them. When the history does not answer, nothing is taken.
+
+### 7.6 The audit (#1020)
+
+What somebody does to an alarm is in the audit (AUD §4.1), once its record is in the log: `alarms.acknowledged`, `closed`, `closedWithoutReport` (the rule asks for a report and there is
+none; severity Sensitive), `shelved` and `transferred` (also to take it). For scripts `raised` and `commented` too.
+
+- **Who.** A person with the client and the workstation, the session in the details; a name that only the client gave its workstation is in the details (`workstationName`), because nobody checked it. An
+  automation or a script with its id, the run and the identity in the details. A record of an earlier version names only the run of an automation. What the service does by itself is not there: an
+  alarm that closes when it is over, a shelving that ends, an escalation.
+- **Which.** Objects: the alarm and its device; details: the key of the rule and the priority. Not the words of a comment, a report or a reason: they are in the alarm, and the audit is kept longer.
+- **Once.** The owner of the partition writes it when the record is in the log, and a new owner again for what it replays: the audit record has the id of the log record, so it is stored once. The
+  first start after the update can therefore write what people did in the last minutes before it. A node that is killed can lose what it had not handed to the audit, unless the record is read again
+  by the next owner.
+- **Actions of an alarm** (§14) do not acknowledge, close, shelve or transfer; an automation that one of them starts can, and is the actor then.
+- **Many at once.** One record for each alarm. The queue has room for 10,000 (`AuditOutbox`); what has none is lost and logged (2657).
+- **`alarms.muted`** is no record of an alarm: the sound is a matter of the screens of one person (UIO §9). The screen is silent at once and then tells the service
+  (`POST /api/v1/alarms/sound/mute { durationSeconds }`, 1 s to 1 h, `204`), which writes one record for one press: the person, the workstation, the session, for how long and until when. When the service cannot be reached, or
+  refuses writes, the sound is off all the same and the audit does not have it. That the sound is switched on again is not in the audit.
+- **Health.** What waits is in `security.auditBacklog.<node>` (HLT §5).
 
 ## 8. Queries and live topic (T2.10)
 
@@ -512,6 +529,7 @@ API:
 | `GET /api/v1/alarms/{id}` | same | Alarm + timeline (HIS) + procedure definition snapshot (see contract below) |
 | `POST /api/v1/alarms/{id}/acknowledge` / `comment` / `transfer` / `take` / `shelve` / `unshelve` / `close` / `procedure/{stepId}` | per action (§7.3) | |
 | `POST /api/v1/alarms/acknowledge` | `alarms.acknowledge` | `{ ids: [...] }` → per-id results |
+| `POST /api/v1/alarms/sound/mute` | `alarms.mute` | For the audit only (§7.6) |
 | `GET/POST/PATCH/DELETE /api/v1/alarm-rules…` | `config.alarms.view/edit` (M3 drafts) | rule CRUD with compile diagnostics |
 | `POST /api/v1/alarm-rules/validate` | `config.alarms.edit` | Compile without saving → diagnostics |
 | `POST /api/v1/alarm-rules/scope-preview` | `config.alarms.view` | `RuleScope` → `{ count, sample: [{ id, name, type, location }] }`, sample = first 50 matching devices by name (T3.13, used by UIF) |

@@ -320,7 +320,7 @@ package): the hosting app adds it to `OperationApp`'s extensions.
   new band (`platform.playSound(band, false)`; none for info). The critical loop (`playSound("critical", true)`) runs
   while any critical alarm is unacknowledged (also those already in the snapshot) and restarts on each new critical.
   "Mute 5 min" (permission `alarms.mute`) stores the end time as the per-user preference `alarms.mutedUntil`, so every
-  window shows the muted indicator, permission or not.
+  window shows the muted indicator, permission or not. Each press is told to the service for the audit (ALM §7.6); the sound does not wait for that, and a failure is not shown.
 - **Pop-ups.** Threshold = preference `alarms.popupBand` (default `high`); one pop-up per batch, for the most urgent
   new alarm. Desktop: `bringToFront()` + details opened. Web: a hidden tab gets `showOsNotification("{band} alarm:
   {title}", state, "/alarms/{id}")` when the person wants notifications (WEB §4), otherwise the details wait in the tab;

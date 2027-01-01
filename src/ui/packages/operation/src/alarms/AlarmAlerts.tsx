@@ -1,3 +1,4 @@
+import { useApiMutation } from '@watchpoint/api-client/react';
 import {
   createContext,
   useCallback,
@@ -264,12 +265,15 @@ export function AlarmAlerts(props: { children: ReactNode }) {
     };
   }, [looping, platform]);
 
+  // The sound goes off at once, whatever the service says; it is told for the audit only (ALM §7.6).
+  const { mutate: tellMuted } = useApiMutation('POST', '/api/v1/alarms/sound/mute');
   const mute = useCallback(() => {
     const until = Date.now() + muteMs;
     preferences.write('alarms.mutedUntil', until);
     setNow(Date.now());
     setMutedUntil(until);
-  }, [preferences]);
+    tellMuted({ body: { durationSeconds: muteMs / 1000 } });
+  }, [preferences, tellMuted]);
   const unmute = useCallback(() => {
     preferences.write('alarms.mutedUntil', 0);
     setMutedUntil(0);

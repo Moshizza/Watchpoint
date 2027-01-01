@@ -410,6 +410,46 @@ public sealed class AlarmRestIntegrationTests(AlarmDesktopNodeFixture node) : IC
     }
 
     [Fact]
+    [Trait("spec", "AUD")]
+    public async Task AUD_I_001_An_acknowledged_alarm_and_a_muted_sound_are_in_the_audit_once_with_who_did_it()
+    {
+        using var admin = await AdminAsync();
+        var me = JsonNode.Parse(await admin.GetStringAsync("api/v1/auth/me", Ct))!["user"]!["id"]!.GetValue<string>();
+        var alarm = await OpenForcedAsync(admin);
+        for (var i = 0; i < 2; i++)
+        {
+            (await SendAsync($"api/v1/alarms/{alarm.Id}/acknowledge", null, "ack-" + alarm.Id)).ShouldBe(HttpStatusCode.NoContent);
+            (await SendAsync("api/v1/alarms/sound/mute", new { durationSeconds = 300 }, "mute-" + alarm.Id)).ShouldBe(HttpStatusCode.NoContent);
+        }
+
+        (await SendAsync("api/v1/alarms/sound/mute", new { durationSeconds = 0 }, "none")).ShouldBe(HttpStatusCode.BadRequest);
+        (await SendAsync("api/v1/alarms/sound/mute", new { durationSeconds = 86_400 }, "day")).ShouldBe(HttpStatusCode.BadRequest);
+
+        var acknowledged = await EntryAsync("alarms.acknowledged", "&objectId=" + alarm.Id);
+        acknowledged["correlationId"]!.GetValue<string>().ShouldBe(alarm.Id.ToString());
+        acknowledged["actor"]!["id"]!.GetValue<string>().ShouldBe(me);
+        var muted = await EntryAsync("alarms.muted", string.Empty);
+        muted["actor"]!["id"]!.GetValue<string>().ShouldBe(me);
+
+        async Task<JsonNode> EntryAsync(string action, string filter)
+        {
+            var (from, to) = (DateTimeOffset.UtcNow.AddHours(-1).ToString("O"), DateTimeOffset.UtcNow.AddHours(1).ToString("O"));
+            List<JsonNode?> entries = [];
+            await ApiNodeFixture.PollAsync(async () => (entries = [.. JsonNode.Parse(await admin.GetStringAsync(
+                $"api/v1/audit?action={action}&from={Uri.EscapeDataString(from)}&to={Uri.EscapeDataString(to)}{filter}", Ct))!["items"]!.AsArray()]).Count > 0, _wait, action, Ct);
+            return entries.ShouldHaveSingleItem()!;
+        }
+
+        async Task<HttpStatusCode> SendAsync(string path, object? body, string key)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = body is null ? null : JsonContent.Create(body) };
+            request.Headers.Add("Idempotency-Key", key);
+            using var response = await admin.SendAsync(request, Ct);
+            return response.StatusCode;
+        }
+    }
+
+    [Fact]
     public async Task ALM_I_020_Alarm_endpoints_require_authentication()
     {
         using var anonymous = node.Client();
