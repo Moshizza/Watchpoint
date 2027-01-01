@@ -201,7 +201,7 @@ internal sealed class OnvifClient(HttpClient http, CameraCredentials? credential
                 return new CameraException(CameraFailure.Tls);
             }
 
-            if (ex is HttpRequestException { HttpRequestError: HttpRequestError.InvalidResponse or HttpRequestError.ConfigurationLimitExceeded or HttpRequestError.ResponseEnded })
+            if (ex is HttpRequestException { HttpRequestError: HttpRequestError.InvalidResponse or HttpRequestError.ConfigurationLimitExceeded })
             {
                 return new CameraException(CameraFailure.BadAnswer, "http");
             }

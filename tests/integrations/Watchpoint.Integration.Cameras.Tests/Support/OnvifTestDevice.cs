@@ -8,6 +8,7 @@ using System.Xml.Linq;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 
 namespace Watchpoint.Integration.Cameras.Tests.Support;
 
@@ -34,6 +35,7 @@ internal sealed partial class OnvifTestDevice : IAsyncDisposable
     private const string Tds = "http://www.onvif.org/ver10/device/wsdl";
     private const string Trt = "http://www.onvif.org/ver10/media/wsdl";
     private const string Tr2 = "http://www.onvif.org/ver20/media/wsdl";
+    private const string Tptz = "http://www.onvif.org/ver20/ptz/wsdl";
     private const string Tt = "http://www.onvif.org/ver10/schema";
     private readonly WebApplication _app;
     private readonly TimeProvider _time;
@@ -51,6 +53,8 @@ internal sealed partial class OnvifTestDevice : IAsyncDisposable
 
     public bool KnowsMedia2 { get; set; } = true;
 
+    public bool KnowsPtz { get; set; } = true;
+
     public string ReportedHost { get; set; } = "http://192.168.77.10";
 
     public string StreamUri { get; set; } = "rtsp://admin:secret@192.168.77.10:8554/{0}?a=1#x";
@@ -65,6 +69,7 @@ internal sealed partial class OnvifTestDevice : IAsyncDisposable
     public static async Task<OnvifTestDevice> StartAsync(TimeProvider time, int port = 0)
     {
         var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, port));
         var app = builder.Build();
         var device = new OnvifTestDevice(app, time);
@@ -150,7 +155,7 @@ internal sealed partial class OnvifTestDevice : IAsyncDisposable
                 return WriteAsync(context, $"<d:GetSystemDateAndTimeResponse xmlns:d=\"{Tds}\"><d:SystemDateAndTime><tt:UTCDateTime><tt:Time><tt:Hour>{now.Hour}</tt:Hour><tt:Minute>{now.Minute}</tt:Minute><tt:Second>{now.Second}</tt:Second></tt:Time><tt:Date><tt:Year>{now.Year}</tt:Year><tt:Month>{now.Month}</tt:Month><tt:Day>{now.Day}</tt:Day></tt:Date></tt:UTCDateTime></d:SystemDateAndTime></d:GetSystemDateAndTimeResponse>");
             case "GetServices" when KnowsGetServices:
                 string Service(string space, string path) => $"<d:Service><d:Namespace>{space}</d:Namespace><d:XAddr>{ReportedHost}{path}</d:XAddr></d:Service>";
-                return WriteAsync(context, $"<d:GetServicesResponse xmlns:d=\"{Tds}\">{Service(Tds, "/onvif/device_service")}{Service(Trt, "/onvif/media")}{Service(Tr2, "/onvif/media2")}</d:GetServicesResponse>");
+                return WriteAsync(context, $"<d:GetServicesResponse xmlns:d=\"{Tds}\">{Service(Tds, "/onvif/device_service")}{Service(Trt, "/onvif/media")}{Service(Tr2, "/onvif/media2")}{(KnowsPtz ? Service(Tptz, "/onvif/ptz") : "")}</d:GetServicesResponse>");
             case "GetCapabilities":
                 return WriteAsync(context, $"<d:GetCapabilitiesResponse xmlns:d=\"{Tds}\"><d:Capabilities><tt:Device><tt:XAddr>{ReportedHost}/onvif/device_service</tt:XAddr></tt:Device><tt:Events><tt:XAddr>{ReportedHost}/onvif/events</tt:XAddr></tt:Events><tt:Media><tt:XAddr>{ReportedHost}/onvif/media</tt:XAddr></tt:Media></d:Capabilities></d:GetCapabilitiesResponse>");
             case "GetDeviceInformation":

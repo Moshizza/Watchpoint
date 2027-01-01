@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -101,5 +102,5 @@ internal sealed class KnownCameras(IConnectionStore store)
 
     private static string Key(int bucket) => $"cameras.{bucket:00}";
 
-    private static int Bucket(string id) => id.Aggregate(0, (hash, c) => unchecked((hash * 31) + c) & 0xFFFFFF) % Buckets;
+    private static int Bucket(string id) => SHA256.HashData(Encoding.UTF8.GetBytes(id))[0] % Buckets;
 }

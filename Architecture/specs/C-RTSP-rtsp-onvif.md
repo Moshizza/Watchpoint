@@ -48,8 +48,9 @@ Watchpoint.Integration.Cameras/
     ├── Onvif/OnvifClient.cs (SOAP 1.2, pictures), SafeXml.cs, WsSecurity.cs, CameraAddress.cs, DeviceService.cs, MediaService.cs, PtzService.cs, EventsService.cs (PullPoint)
     ├── Discovery/WsDiscoveryProbe.cs (UDP multicast 239.255.255.250:3702)
     ├── Rtsp/RtspProbe.cs (OPTIONS/DESCRIBE with digest auth, SDP codec parsing)
-    ├── Cameras/CameraSession.cs (per camera: capabilities, profiles cache, time offset, event subscription)
-    └── CamerasLog.cs, CamerasDiagnostics.cs
+    ├── CameraSettings.cs (§4), KnownCameras.cs (what is known of the cameras, over a restart)
+    ├── CameraSession.cs (the supervision of one camera: rounds, state, streams; `CameraProblems`)
+    └── CamerasLog.cs (log events and message keys), CamerasDiagnostics.cs
 ```
 
 ## 4. Settings (`settings/cameras.settings.json`)
@@ -60,58 +61,86 @@ Watchpoint.Integration.Cameras/
 | `cameras[].id` | string `^[A-Za-z0-9._-]{1,64}$` | required | native id |
 | `cameras[].name` | string | id | |
 | `cameras[].mode` | `onvif`, `rtsp` | `onvif` | |
-| `cameras[].address` | host/IP (onvif) | required for onvif | device service `http(s)://<address>[:port]/onvif/device_service` unless `deviceServiceUrl` given |
-| `cameras[].deviceServiceUrl` | URL | null | |
-| `cameras[].https` | boolean | false | TLS options as ISecureHttp |
-| `cameras[].credentials` | credential set id | `default` | secrets `user:<id>`, `password:<id>` (secret patterns, SCM manifest) |
-| `cameras[].mainUrl` / `subUrl` | RTSP URL | required main for rtsp mode | onvif mode: derived from profiles (override allowed) |
-| `cameras[].profileMain` / `profileSub` | ONVIF profile token | auto (highest/lowest resolution H.264/H.265) | |
-| `cameras[].events` | boolean | true | onvif PullPoint |
+| `cameras[].address`, `port`, `https` | host name or IP address, port, boolean | –, 80 or 443, false | device service `http(s)://<address>:<port>/onvif/device_service`; required for `onvif` unless `deviceServiceUrl` is given |
+| `cameras[].deviceServiceUrl` | URL | null | for a device service in another place |
+| `cameras[].pinSha256` | string | null | public key the certificate must have (64 hexadecimal digits or base64) |
+| `cameras[].credentials` | credential set id | `default` | must be one of `credentialSets` |
+| `cameras[].allowBasic` | boolean | false | §5.6 |
+| `cameras[].mainUrl` / `subUrl` | `rtsp` or `rtsps` URL | main required for `rtsp` | `onvif`: instead of what the camera reports |
+| `cameras[].profileMain` / `profileSub` | ONVIF profile token | chosen (§5.2) | |
 | `cameras[].ptz` | `auto`, `off` | `auto` | |
-| `cameras[].geometry` | `{ azimuth, fov, range }` | null | passed as attributes for REG geometry suggestions |
-| `credentialSets` | array | `[{ id: "default" }]` | |
-| `healthInterval` | duration | PT60S | GetSystemDateAndTime (onvif) or RTSP OPTIONS (rtsp) |
-| `discovery.enabled` | boolean | true | WS-Discovery in the wizard and diagnostics |
-| `discovery.interfaces` | list of interface names/CIDRs | all | |
+| `credentialSets` | array (≤ 200) | `[{ id: "default" }]` | secrets `user:<id>` and `password:<id>` (secret patterns, SCM manifest); both may be missing for a camera without users |
+| `allowInsecureHttp` | boolean | false | needed for every device service with `http` (IRT §8) |
+| `customCaPem` | PEM certificate | null | authority for the cameras with `https` and without a pin; null: those of the system |
+| `healthInterval` | duration, PT10S to PT1H | PT1M | between two rounds of a camera |
+| `requestTimeout` | duration, PT1S to PT30S | PT5S | for one request with its answer |
+| `maxConcurrency` | 2 to 128 | 64 | requests at the same time (IRT §8) |
+
+A URL holds no user, no password, no fragment and none of `{ } \`. Where a camera looks is set in the registry (geometry of the device), not here.
+
+| Error code | When |
+|---|---|
+| `cameras.settings.credentials_unknown` | `credentials` names no credential set |
+| `cameras.settings.http_not_allowed` | `http` without `allowInsecureHttp`; argument `camera` |
+| `cameras.settings.address_invalid` | `address` is no host name and no IP address |
+| `cameras.settings.url_invalid` | no complete URL with an allowed scheme; the value is not repeated |
+| `cameras.settings.url_credentials` | a user or a password in a URL; the value is not repeated |
+| `cameras.settings.pin_invalid`, `cameras.settings.ca_invalid` | no SHA-256, no certificate |
 
 ## 5. Behaviour
 
 ### 5.1 Inventory
 
-Server `cameras.server` (native id `cameras`) → one `video.camera` device per configured
-camera (native id `id`, vendor name from GetDeviceInformation: manufacturer, model, firmware,
-serial as attributes). PTZ capability flagged unsupported (`UnsupportedOptionalCapabilities`)
-when the camera has no PTZ service or `ptz: off`.
+Server `cameras.server` (native id `cameras`) → one `video.camera` device per configured camera: native id `id`, vendor name `name`, attributes `address`,
+`manufacturer`, `model`, `firmware`, `serial` (GetDeviceInformation) and `codec`. Texts of a camera are cut to 64 bytes and one line.
 
-### 5.2 ONVIF session per camera
+- `ptz` is an unsupported capability until the camera has a PTZ service and a profile with a PTZ configuration, and always with `ptz: off` or `mode: rtsp`.
+  `tamper` is unsupported.
+- What is known is kept in the store of the connection (64 keys `cameras.NN`, below the limits of INT §7.3 for 2,000 cameras), so the inventory is whole after a
+  restart before the first camera answers. Changes are gathered for 2 s and reported together.
 
-1. `GetSystemDateAndTime` (unauthenticated) → clock offset (used in WS-Security `Created`
-   timestamps — cameras reject drift > 5 s otherwise); drift > 10 s reported as health fault
-   `clockDrift`.
-2. `GetServices` (fallback `GetCapabilities`) → service URLs (Media, Media2, PTZ, Events),
-   used at the configured address (§5.7).
-3. `GetDeviceInformation` → attributes.
-4. Media2 `GetProfiles` (fallback Media ver10) → choose main/sub by resolution and codec;
-   `GetStreamUri` (RTSP over TCP/UDP unicast) and `GetSnapshotUri`, cached; refreshed on
-   `video.source.failed` or every 24 h.
-5. PTZ: `GetConfigurations`/`GetNodes` → supported spaces (continuous velocity required for
-   moves; absolute/relative optional for click-to-centre), `GetPresets`.
-6. Events: `CreatePullPointSubscription` (InitialTerminationTime PT10M, renew at 80 %),
-   `PullMessages` long-poll (Timeout PT20S, MessageLimit 100); topics mapped:
-   `tns1:RuleEngine/CellMotionDetector/Motion` and `tns1:VideoSource/MotionAlarm` → event
-   `video.motion` {state}, `tns1:VideoSource/GlobalSceneChange/*` and `tns1:Device/Tamper*` →
-   `tamper` capability events, `tns1:Device/Trigger/DigitalInput` → event `video.digitalInput`
-   {input, state}; unknown topics counted (diagnostics `topics`). Subscription failures →
-   fallback to polling-less mode (no events) with health warning.
-7. Health: `healthInterval` GetSystemDateAndTime; 3 failures → device offline; RTSP probe of
-   main URL every 10 min (DESCRIBE) → fault `commFail` on stream failure while SOAP works.
+### 5.2 Supervision of a camera
+
+Each camera has rounds of its own, one after the other (`CameraSession`). Connecting waits for none of them; the first rounds are spread over 30 s, or `healthInterval`
+when that is shorter. A round:
+
+1. **Is it there?** `GetSystemDateAndTime`, without a user. Any answer counts. It gives the clock offset for the `Created` of WS-Security; more than 10 s is the fault
+   `clockDrift`, until it is less than 8 s.
+2. **What does it have?** When that is not known, older than 24 h, or the camera was offline: `GetServices` (fallback `GetCapabilities`; used at the configured address, §5.7),
+   `GetDeviceInformation`, then Media2 `GetProfiles` (fallback Media ver10), `GetStreamUri` and `GetSnapshotUri`. Main is the largest and sub the smallest picture in H.264 or
+   H.265, in other codecs only when there is nothing else.
+3. **Does the stream work?** RTSP `DESCRIBE` of the main stream every 10 min, in every round after a failure. When it fails, the streams are asked for again, at most every 10 min.
+
+**No answer** (no connection, no TLS, time limit): again after 10 s; after three times the camera is offline and asked after 1, 2, 4 and then every 5 min (from `healthInterval`
+on, if that is longer). **One camera does not hold up another**: requests in the background to cameras that did not answer last time use at most half of `maxConcurrency`. A device that is
+switched off is not contacted (INT §7.2).
+
+| State | Fault | Reason |
+|---|---|---|
+| online | –, `clockDrift` | |
+| degraded | `configError` | `passwordRefused`, `passwordInClear`, `certificateNotTrusted` (RTSP), `profileMissing`, `noStream` |
+| degraded | `commFail` | `onvifFailed`, `streamFailed` |
+| offline | | `unreachable`, `certificateNotTrusted` |
+
+`video.streaming`: `available` after a description of the main stream, `failed` when there is none or the camera is offline. Every reason has a text that says what to do
+(`messages.problem.<reason>`). An import runs a round at once; so does `health.refresh` (next part).
+
+**PTZ** (next part): `GetConfigurations`/`GetNodes` → supported spaces (continuous velocity required for
+moves; absolute/relative optional for click-to-centre), `GetPresets`.
+
+**Events** (next part): `CreatePullPointSubscription` (InitialTerminationTime PT10M, renew at 80 %),
+`PullMessages` long-poll (Timeout PT20S, MessageLimit 100); topics mapped:
+`tns1:RuleEngine/CellMotionDetector/Motion` and `tns1:VideoSource/MotionAlarm` → event
+`video.motion` {state}, `tns1:VideoSource/GlobalSceneChange/*` and `tns1:Device/Tamper*` →
+`tamper` capability events, `tns1:Device/Trigger/DigitalInput` → event `video.digitalInput`
+{input, state}; unknown topics counted (diagnostics `topics`). Subscription failures →
+fallback to polling-less mode (no events) with health warning.
 
 Authentication: §5.6.
 
 ### 5.3 Plain RTSP mode
 
-Health: RTSP `OPTIONS` (digest/basic auth) every `healthInterval`; `DESCRIBE` once per hour to
-read codecs from SDP (H.264/H.265/MJPEG) → attribute `codec`. No PTZ, no events, snapshot via
+The same rounds (§5.2) with RTSP `OPTIONS` instead of step 1 and without step 2. No PTZ, no events, snapshot via
 gateway frame grab (VID §10 fallback).
 
 ### 5.4 Video provider
@@ -156,8 +185,7 @@ by address. Discovery only on demand (wizard/diagnostics), never periodic.
 
 ## 6. Connection test
 
-For up to 5 cameras: ONVIF time, services, device info, profiles, stream URI, RTSP DESCRIBE of
-the main stream (codec) → steps with plain messages ("Camera 'Entrance' answers ONVIF but
+For up to 5 cameras a round (§5.2) with sessions of its own, that reports and keeps nothing → steps with plain messages ("Camera 'Entrance' answers ONVIF but
 rejects the password — check the camera user has the ONVIF 'operator' role").
 
 ## 7. Diagnostics
@@ -174,9 +202,14 @@ rejects the password — check the camera user has the ONVIF 'operator' role").
 
 | EventId | Level | Message |
 |---|---|---|
-| 5500 | Information | Camera {CameraId} ONVIF session ready ({Manufacturer} {Model}, profiles {Profiles}) |
-| 5501 | Warning | Camera {CameraId} unreachable: {Error} |
+| 5500 | Information | Camera {CameraId} ONVIF session ready ({Manufacturer} {Model}, {Profiles} profiles) |
+| 5501 | Warning | Camera {CameraId} unreachable: {Error} (once, when it is offline) |
 | 5502 | Warning | Camera {CameraId} clock drift {Drift} |
+| 5503 | Information | Camera {CameraId} answers again |
+| 5504 | Warning | Camera {CameraId} answers, but ONVIF does not work: {Error} (once for each reason) |
+| 5505 | Warning | Camera {CameraId} answers, but its main stream does not work: {Error} (once for each reason) |
+| 5506 | Error | The supervision of camera {CameraId} failed once and goes on |
+| 5507 | Information | Camera connector started: {Onvif} cameras with ONVIF, {Rtsp} with RTSP only |
 | 5510 | Warning | Camera {CameraId} event subscription failed: {Fault} |
 | 5520 | Information | WS-Discovery found {Count} devices on {Interface} |
 
