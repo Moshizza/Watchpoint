@@ -21,7 +21,7 @@ public sealed class LicenceImporterTests : IDisposable
 
     public void Dispose() => _node.Dispose();
 
-    private static string Licence(string id = "LIC-1", int version = 1, string issuedAt = "2026-11-03T10:00:00Z", string model = """{"kind":"perpetual"}""",
+    private static string Licence(string id = "LIC-1", int version = 1, string issuedAt = "2026-01-02T10:00:00Z", string model = """{"kind":"perpetual"}""",
         string nodes = """[{"nodeId":"node-1","footprint":{"v":1,"components":{"board":"aaaa","cpu":"bbbb","os":"cccc","disk":"dddd","nic":"eeee"}}}]""") =>
         LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(licenceId: id, issuedAt: issuedAt, modelJson: model, nodesJson: nodes)
             .Replace("\"version\": 1", "\"version\": " + version.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal));
@@ -30,6 +30,16 @@ public sealed class LicenceImporterTests : IDisposable
     {
         await using var db = _node.Database.CreateDbContext();
         return [.. (await db.Licences.ToListAsync(Ct)).OrderBy(l => l.Id).Select(l => (l.LicenceId, l.Current))];
+    }
+
+    // Another node whose clock is ahead long enough to count.
+    private async Task ClockAheadAsync()
+    {
+        var time = TestTime.CreateProvider(_node.Time.GetUtcNow().AddDays(400));
+        using var ahead = new ClockGuard(_node.Database, Path.Combine(Path.GetTempPath(), "wp-lic-ahead-" + Guid.NewGuid().ToString("N"), "guard.json"), time, new FakeMachine(time));
+        await ahead.CheckAsync(Ct);
+        time.Advance(LicenceClock.Hold);
+        await ahead.CheckAsync(Ct);
     }
 
     [Fact]
@@ -105,10 +115,7 @@ public sealed class LicenceImporterTests : IDisposable
     {
         using var other = new ImportHarness(_node);
         (await _node.Importer.ImportAsync(Licence("LIC-1", issuedAt: "2026-01-02T00:00:00Z"), _user, Ct)).ShouldBeSuccess();
-        var real = _node.Time.GetUtcNow();
-        var ahead = new ClockGuard(_node.Database, Path.Combine(Path.GetTempPath(), "wp-lic-ahead-" + Guid.NewGuid().ToString("N"), "guard.json"),
-            TestTime.CreateProvider(real.AddDays(400)));
-        await ahead.CheckAsync(Ct);
+        await ClockAheadAsync();
         (await other.Guard.CheckAsync(Ct)).RolledBack.ShouldBeTrue();
 
         // One issued no later than the last proves nothing.
@@ -128,9 +135,7 @@ public sealed class LicenceImporterTests : IDisposable
     {
         using var off = new ImportHarness(_node);
         (await _node.Importer.ImportAsync(Licence("LIC-1", issuedAt: "2026-01-02T00:00:00Z"), _user, Ct)).ShouldBeSuccess();
-        var ahead = new ClockGuard(_node.Database, Path.Combine(Path.GetTempPath(), "wp-lic-ahead-" + Guid.NewGuid().ToString("N"), "guard.json"),
-            TestTime.CreateProvider(_node.Time.GetUtcNow().AddDays(400)));
-        await ahead.CheckAsync(Ct);
+        await ClockAheadAsync();
 
         // The second node has the later time in its own file, and is then off.
         (await off.Guard.CheckAsync(Ct)).RolledBack.ShouldBeTrue();
@@ -151,9 +156,7 @@ public sealed class LicenceImporterTests : IDisposable
     public async Task LIC_U_102_A_check_that_read_before_a_reset_does_not_write_the_old_time_back()
     {
         using var other = new ImportHarness(_node);
-        var ahead = new ClockGuard(_node.Database, Path.Combine(Path.GetTempPath(), "wp-lic-ahead-" + Guid.NewGuid().ToString("N"), "guard.json"),
-            TestTime.CreateProvider(_node.Time.GetUtcNow().AddDays(400)));
-        await ahead.CheckAsync(Ct);
+        await ClockAheadAsync();
         other.Guard.BeforeWrite = async () =>
         {
             other.Guard.BeforeWrite = null;

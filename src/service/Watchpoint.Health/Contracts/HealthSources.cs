@@ -57,6 +57,19 @@ public interface IClockOffsetSource
     ValueTask<IReadOnlyList<ClockOffsetSample>> OffsetsAsync(CancellationToken ct);
 }
 
+/// <summary>How the system clock of this node stands to the time it should say.</summary>
+/// <param name="Clock">What it says.</param>
+/// <param name="Expected">What was expected; the same when nothing is wrong.</param>
+public sealed record SystemClockSample(DateTimeOffset Clock, DateTimeOffset Expected);
+
+/// <summary>Says whether the system clock of this node was changed, or is behind (LIC §7.6).</summary>
+public interface ISystemClockSource
+{
+    /// <summary>Samples now.</summary>
+    /// <returns>The sample, or null when the clock is as expected.</returns>
+    SystemClockSample? Sample();
+}
+
 /// <summary>The database health.</summary>
 /// <param name="Reachable">Whether a query succeeded.</param>
 /// <param name="LatencyP95Ms">The 95th percentile query latency, in milliseconds.</param>

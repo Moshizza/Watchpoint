@@ -54,7 +54,7 @@ public enum LicenceIssueKind
     /// <summary>The licence document or the clock guard failed integrity checks.</summary>
     Tampered,
 
-    /// <summary>The system clock moved back past the clock guard's tolerance.</summary>
+    /// <summary>The system clock of the node is behind the time of the licence; it restricts nothing.</summary>
     ClockRollback,
 
     /// <summary>A package or option feature key used is not included in the licence.</summary>
@@ -68,6 +68,9 @@ public enum LicenceIssueKind
     /// product or import a current licence.
     /// </summary>
     Unverifiable,
+
+    /// <summary>The system clock of the node went forward; it counts for the licence after it has held for a day. It restricts nothing.</summary>
+    ClockAhead,
 }
 
 /// <summary>One active issue of the current <see cref="LicenceStatus"/> (spec LIC §10).</summary>

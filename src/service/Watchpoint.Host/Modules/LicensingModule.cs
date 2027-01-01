@@ -1,3 +1,4 @@
+using Watchpoint.Events.Contracts;
 using Watchpoint.Hosting;
 
 namespace Watchpoint.Host.Modules;
@@ -22,6 +23,8 @@ public sealed class LicensingModule : IWatchpointModule
             options.PortalKeyPin = context.Configuration["Licensing:PortalKeyPin"] ?? string.Empty;
         });
         services.AddSingleton<Watchpoint.Licensing.Contracts.ILicenceNotices, LicenceNotices>();
+        services.AddSystemEvents(LicenceClockEvents.Definition);
+        services.AddSingleton<Watchpoint.Licensing.Contracts.ILicenceClockEvents>(sp => new LicenceClockEvents(sp.GetRequiredService<ISystemEventPublisher>(), context.Node.Node.Name));
         services.AddStartupTask<LicensingStartupTask>();
     }
 

@@ -19,7 +19,7 @@ namespace Watchpoint.Licensing.Internal.Portal;
 /// </summary>
 internal sealed class CheckInService(IDbContextFactory<LicensingDbContext> dbFactory, PortalClient portal, InstallationKey key,
     InstallationIdProvider installation, UsageCalculator usage, LicenceImporter importer, TrustedKeys keys, IAuditSink audit,
-    TimeProvider time)
+    TimeProvider time, ClockGuard? clock = null)
 {
     public static readonly TimeSpan Interval = TimeSpan.FromHours(24);
     public static readonly TimeSpan Retry = TimeSpan.FromHours(1);
@@ -80,7 +80,9 @@ internal sealed class CheckInService(IDbContextFactory<LicensingDbContext> dbFac
         row.NextAt = now + (accepted ? Backoff.After(Interval, 0, Interval) : Backoff.After(Retry, row.Failures - 1, RetryCeiling));
         if (accepted)
         {
-            row.LastSuccessAt = now;
+            // The portal accepts only a time that is right.
+            clock?.Clock.Confirm();
+            row.LastSuccessAt = clock?.Clock.Now ?? now;
         }
 
         await db.SaveChangesAsync(noting.Token).ConfigureAwait(false);

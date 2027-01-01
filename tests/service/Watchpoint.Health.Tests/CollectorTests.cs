@@ -63,6 +63,27 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_121_A_system_clock_that_was_changed_is_a_warning_that_says_what_to_do_and_ends()
+    {
+        var source = new FakeSystemClock();
+        var collector = new SystemClockCollector(_node, source);
+        var key = $"{_prefix}.systemClock";
+        (await RunAsync(collector, 0))[key].ShouldSatisfyAllConditions(i => i.Status.ShouldBe(HealthStatus.Ok), i => i.Message.ShouldBeNull());
+
+        foreach (var (days, text) in new[] { (-3, "health.messages.clockBehind"), (3, "health.messages.clockAhead") })
+        {
+            source.Now = new SystemClockSample(T0.AddDays(days), T0);
+            var item = (await RunAsync(collector, 0))[key];
+            (item.Status, item.Message!.Key).ShouldBe((HealthStatus.Warning, text));
+            (item.Message.Args["clock"], item.Message.Args["expected"]).ShouldBe((T0.AddDays(days), T0));
+        }
+
+        source.Now = null;
+        (await RunAsync(collector, 0))[key].Status.ShouldBe(HealthStatus.Ok);
+        (await new SystemClockCollector(_node, null).CollectAsync(T0, Ct)).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task HLT_U_003_Database()
     {
         var unreachable = await RunAsync(new DatabaseCollector(new FakeDatabase(new DatabaseSample(false, 0, 0, 0, null, 0, 0))));
@@ -719,6 +740,13 @@ public sealed class CollectorTests
     private sealed class FakeNodeResources(NodeResourceSample sample) : INodeResourceSource
     {
         public NodeResourceSample Sample() => sample;
+    }
+
+    private sealed class FakeSystemClock : ISystemClockSource
+    {
+        public SystemClockSample? Now { get; set; }
+
+        public SystemClockSample? Sample() => Now;
     }
 
     private sealed class FakeClock(IReadOnlyList<ClockOffsetSample> offsets) : IClockOffsetSource

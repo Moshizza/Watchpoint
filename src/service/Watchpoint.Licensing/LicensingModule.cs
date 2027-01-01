@@ -72,7 +72,7 @@ public static class LicensingModule
             sp.GetRequiredService<TrialService>(), sp.GetRequiredService<LicensingOptions>()));
         services.TryAddSingleton<Watchpoint.Cluster.Contracts.INodeStanding>(sp => new NodeStanding(sp.GetRequiredService<LicenceValidator>()));
         services.TryAddSingleton(sp => new TrialService(sp.GetRequiredService<IDbContextFactory<LicensingDbContext>>(),
-            sp.GetRequiredService<LicensingOptions>().TrialFilePath, sp.GetRequiredService<TimeProvider>()));
+            sp.GetRequiredService<LicensingOptions>().TrialFilePath, sp.GetRequiredService<TimeProvider>(), () => sp.GetRequiredService<ClockGuard>().Clock.Now));
         services.TryAddSingleton<ILicenceGate>(sp => new LicenceGate(sp.GetRequiredService<LicenceValidator>(), sp.GetRequiredService<TimeProvider>()));
         services.TryAddSingleton<ValidationScheduler>();
         services.AddHostedService(sp => sp.GetRequiredService<ValidationScheduler>());
@@ -80,19 +80,13 @@ public static class LicensingModule
             sp.GetRequiredService<IDbContextFactory<LicensingDbContext>>(), sp.GetRequiredService<LicenceValidator>(), sp.GetRequiredService<ClockGuard>(),
             TrustedKeys.Embedded, sp.GetRequiredService<IAuditSink>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<LicenceImporter>>()));
         services.AddHostedService<LicenceWatch>();
+        services.AddHostedService<ClockWatch>();
         services.TryAddSingleton(sp => new InstallationKey(
             sp.GetRequiredService<IDbContextFactory<LicensingDbContext>>(), sp.GetRequiredService<ISecretVault>(),
             sp.GetRequiredService<IAuditSink>()));
         services.TryAddSingleton<NodeFootprints>();
         services.TryAddSingleton<LicenceRequests>();
         services.TryAddSingleton<DraftForecast>();
-
-        // The portal (spec LIC §8, §9): nothing is called unless an address is configured.
-        services.TryAddSingleton(sp => new PortalClient(PortalClient.Address(sp.GetRequiredService<LicensingOptions>().PortalUrl),
-            PortalClient.CreateHandler(sp.GetRequiredService<LicensingOptions>().PortalKeyPin)));
-        services.TryAddSingleton(sp => ActivatorUtilities.CreateInstance<OnlineRequests>(sp));
-        services.TryAddSingleton(sp => ActivatorUtilities.CreateInstance<CheckInService>(sp, TrustedKeys.Embedded));
-        services.AddHostedService<PortalWorker>();
 
         // The portal (spec LIC §8, §9): nothing is called unless an address is configured.
         services.TryAddSingleton(sp => new PortalClient(PortalClient.Address(sp.GetRequiredService<LicensingOptions>().PortalUrl),

@@ -324,7 +324,7 @@ public sealed partial class ReportsHostTests
             FROM generate_series(0, 999999) n CROSS JOIN LATERAL (SELECT @from + n * interval '31 seconds' AS t) x
             JOIN (SELECT key, id, row_number() OVER (ORDER BY key) - 1 AS at, count(*) OVER () AS of FROM wp_alarms.rules) r ON r.at = n % r.of;
             ANALYZE wp_history.alarms;
-            """, connection))
+            """, connection) { CommandTimeout = 300 }) // Only the preparation: the 30 seconds below are for the report.
         {
             seed.Parameters.AddWithValue("from", from.UtcDateTime);
             await seed.ExecuteNonQueryAsync(Ct);

@@ -33170,7 +33170,8 @@
           "clockRollback",
           "featureMissing",
           "trialEnding",
-          "unverifiable"
+          "unverifiable",
+          "clockAhead"
         ]
       },
       "LicenceModelKind": {

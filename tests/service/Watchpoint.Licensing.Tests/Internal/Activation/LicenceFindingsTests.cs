@@ -133,6 +133,7 @@ public sealed class LicenceFindingsTests : IDisposable
 
         // A restart and another node: the same start.
         _node.Time.Advance(TimeSpan.FromDays(2));
+        await EvaluateAsync();
         using var other = new ImportHarness(_node, trial: true, node: "node-b");
         var elsewhere = await EvaluateAsync(other);
         elsewhere.State.ShouldBe(LicenceState.Grace);

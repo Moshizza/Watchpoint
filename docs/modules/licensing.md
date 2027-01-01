@@ -259,7 +259,7 @@ acknowledged and notified in all cases.
 | Subscription / trial / online-validation expired | 30-day grace with daily banners and notifications to configurators, then **restricted mode**: supervision continues (alarms, events, video live, commands), but configuration changes are blocked except licence import, history older than 7 days is not viewable, and a permanent banner is shown |
 | Footprint mismatch (hardware change) | 14-day grace in full mode, then restricted mode |
 | Licence missing or tampered | Restricted mode with banner (after the trial period for new installs) |
-| Clock manipulation detected (time moved back significantly) | Treated as expired after grace; logged |
+| The clock of a server is changed or wrong | A health warning, an event and an audit entry say so. The licence goes by its own time, so a clock that is set back neither restricts the site nor gives a licence more time; one that is ahead counts after a day |
 
 ## 9. In the desktop client (configuration side)
 

@@ -37,7 +37,7 @@ internal sealed class ImportHarness : IDisposable
         Time = sharedWith?.Time ?? TestTime.CreateProvider();
         _ownsDatabase = sharedWith is null;
         Database = sharedWith?.Database ?? new TestLicensingDbContextFactory(Time);
-        Guard = new ClockGuard(Database, Path.Combine(_folder, "clock-guard.json"), Time);
+        Guard = new ClockGuard(Database, Path.Combine(_folder, "clock-guard.json"), Time, new FakeMachine(Time));
         var usage = new UsageCalculator(new FakeRegistryReader(), new FakeLicenceClassResolver(), new FakeSessionRegistry(),
             new FakeMobileUserSightings(), new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), Time);
         Trial = new TrialService(Database, TrialFile, Time);

@@ -40,7 +40,7 @@ public class LicenceValidatorTests : IDisposable
         }
 
         var collector = new FakeFootprintCollector(footprint);
-        var clockGuard = new ClockGuard(_dbFactory, _clockGuardPath, _time);
+        var clockGuard = new ClockGuard(_dbFactory, _clockGuardPath, _time, new FakeMachine(_time));
         var registry = new FakeRegistryReader();
         var usage = new UsageCalculator(registry, new FakeLicenceClassResolver(), new FakeSessionRegistry(), new FakeMobileUserSightings(),
             new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), _time);
@@ -126,7 +126,7 @@ public class LicenceValidatorTests : IDisposable
         var footprints = new Watchpoint.Licensing.Internal.Requests.NodeFootprints(_dbFactory, new FakeFootprintCollector(footprint), _time, options);
         var usage = new UsageCalculator(new FakeRegistryReader(), new FakeLicenceClassResolver(), new FakeSessionRegistry(), new FakeMobileUserSightings(),
             new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), _time, cluster: members);
-        return (new LicenceValidator(_dbFactory, new FakeFootprintCollector(footprint), new ClockGuard(_dbFactory, _clockGuardPath, _time), usage,
+        return (new LicenceValidator(_dbFactory, new FakeFootprintCollector(footprint), new ClockGuard(_dbFactory, _clockGuardPath, _time, new FakeMachine(_time)), usage,
             new InstallationIdProvider(Guid.Empty, _installationIdPath), _releaseDate, _time, NullLogger<LicenceValidator>.Instance, keys: LicenceDbFixtures.Trusted, options: options,
             footprints: footprints, cluster: members), footprints);
     }
@@ -188,7 +188,7 @@ public class LicenceValidatorTests : IDisposable
         var services = new ServiceCollection().AddLogging().AddWatchpointLicensing();
         services.ShouldNotContain(s => s.ServiceType == typeof(Watchpoint.Licensing.Format.TrustedKeys));
         typeof(LicensingOptions).GetProperties().ShouldNotContain(p => p.PropertyType == typeof(byte[]) || p.Name.Contains("LicenceKey", StringComparison.Ordinal));
-        var validator = new LicenceValidator(_dbFactory, new FakeFootprintCollector(), new ClockGuard(_dbFactory, _clockGuardPath, _time),
+        var validator = new LicenceValidator(_dbFactory, new FakeFootprintCollector(), new ClockGuard(_dbFactory, _clockGuardPath, _time, new FakeMachine(_time)),
             new UsageCalculator(new FakeRegistryReader(), new FakeLicenceClassResolver(), new FakeSessionRegistry(), new FakeMobileUserSightings(),
                 new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), _time),
             new InstallationIdProvider(Guid.Empty, _installationIdPath), _releaseDate, _time, NullLogger<LicenceValidator>.Instance);
@@ -261,7 +261,7 @@ public class LicenceValidatorTests : IDisposable
         await LicenceDbFixtures.InsertCurrentAsync(_dbFactory, document);
 
         var collector = new FakeFootprintCollector(FakeFootprintCollector.MatchingFootprint);
-        var clockGuard = new ClockGuard(_dbFactory, _clockGuardPath, _time);
+        var clockGuard = new ClockGuard(_dbFactory, _clockGuardPath, _time, new FakeMachine(_time));
         var registry = new FakeRegistryReader();
         var fullType = new Watchpoint.Model.Contracts.TypeRef(Watchpoint.Kernel.Ids.TypeId.FromTrusted("ac.door"), new Watchpoint.Model.Documents.SemVersion(1, 0, 0));
         var classes = new FakeLicenceClassResolver();

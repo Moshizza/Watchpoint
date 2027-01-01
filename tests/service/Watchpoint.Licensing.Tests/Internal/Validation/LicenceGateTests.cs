@@ -27,7 +27,7 @@ public class LicenceGateTests : IDisposable
     private LicenceValidator BuildValidator(IDbContextFactory<LicensingDbContext>? database = null)
     {
         var collector = new FakeFootprintCollector(FakeFootprintCollector.MatchingFootprint);
-        var clockGuard = new ClockGuard(_dbFactory, Path.Combine(_tempDir, "clock-guard.json"), _time);
+        var clockGuard = new ClockGuard(_dbFactory, Path.Combine(_tempDir, "clock-guard.json"), _time, new FakeMachine(_time));
         var usage = new UsageCalculator(new FakeRegistryReader(), new FakeLicenceClassResolver(), new FakeSessionRegistry(),
             new FakeMobileUserSightings(), new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), _time);
         var installationId = new InstallationIdProvider(Guid.Empty, Path.Combine(_tempDir, "installation-id"));

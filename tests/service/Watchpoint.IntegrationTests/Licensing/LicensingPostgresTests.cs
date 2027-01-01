@@ -81,7 +81,7 @@ public sealed class LicensingPostgresTests(PostgresContainerFixture postgres)
 
         await using var db = await factory.CreateDbContextAsync(Ct);
         var raised = new LicenceIssue(LicenceIssueKind.Tampered, first.StartedAt!.Value, null, new Dictionary<string, object?>());
-        await Findings.ReconcileAsync(factory, "node-a", [raised], raised.Since, Ct);
+        await Findings.ReconcileAsync(factory, "node-a", [raised], raised.Since, LicencePause.None, Ct);
         (await Findings.OpenAsync(db, "node-b", Ct))[LicenceIssueKind.Tampered].Since.ShouldBe(raised.Since);
         await Findings.ClearTamperedAsync(db, raised.Since, Ct);
         (await Findings.OpenAsync(db, "node-a", Ct)).ShouldBeEmpty();
@@ -109,12 +109,12 @@ public sealed class LicensingPostgresTests(PostgresContainerFixture postgres)
         var raised = new LicenceIssue(LicenceIssueKind.Missing, won!.StartedAt!.Value, null, new Dictionary<string, object?>());
         var later = raised with { Since = raised.Since.AddMinutes(1) };
         var interfered = false;
-        var since = await Findings.ReconcileAsync(factory, "node-a", [later], later.Since, Ct, async () =>
+        var since = await Findings.ReconcileAsync(factory, "node-a", [later], later.Since, LicencePause.None, Ct, async () =>
         {
             if (!interfered)
             {
                 interfered = true;
-                await Findings.ReconcileAsync(factory, "node-b", [raised], raised.Since, Ct);
+                await Findings.ReconcileAsync(factory, "node-b", [raised], raised.Since, LicencePause.None, Ct);
             }
         });
 
@@ -138,13 +138,13 @@ public sealed class LicensingPostgresTests(PostgresContainerFixture postgres)
         // What an evaluation raises when it knows the start: the time of its kind.
         var term = new LicenceIssue(LicenceIssueKind.TermExpired, since, since.AddDays(30), new Dictionary<string, object?>());
         var overuse = new LicenceIssue(LicenceIssueKind.TemporaryOveruse, since, since.AddDays(20), new Dictionary<string, object?>());
-        (await Findings.ReconcileAsync(factory, "node-a", [term, overuse], since, Ct)).Values.ShouldAllBe(f => !f.Ended);
+        (await Findings.ReconcileAsync(factory, "node-a", [term, overuse], since, LicencePause.None, Ct)).Values.ShouldAllBe(f => !f.Ended);
         var longer = overuse with { GraceUntil = since.AddDays(30) };
-        var ended = await Findings.ReconcileAsync(factory, "node-a", [term, longer], since.AddDays(25), Ct);
+        var ended = await Findings.ReconcileAsync(factory, "node-a", [term, longer], since.AddDays(25), LicencePause.None, Ct);
         ended[LicenceIssueKind.TermExpired].ShouldBe((since, since.AddDays(30), false));
         ended[LicenceIssueKind.TemporaryOveruse].ShouldBe((since, since.AddDays(20), true));
 
-        var earlier = await Findings.ReconcileAsync(factory, "node-b", [term, overuse], since.AddDays(1), Ct);
+        var earlier = await Findings.ReconcileAsync(factory, "node-b", [term, overuse], since.AddDays(1), LicencePause.None, Ct);
         earlier[LicenceIssueKind.TemporaryOveruse].Ended.ShouldBeTrue();
     }
 

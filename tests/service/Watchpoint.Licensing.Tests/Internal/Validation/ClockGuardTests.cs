@@ -23,7 +23,7 @@ public class ClockGuardTests : IDisposable
     [Fact]
     public async Task LIC_U_037_First_check_persists_a_signed_record_to_db_and_file()
     {
-        var guard = new ClockGuard(_dbFactory, _filePath, _time);
+        var guard = new ClockGuard(_dbFactory, _filePath, _time, new FakeMachine(_time));
         var result = await guard.CheckAsync(CancellationToken.None);
 
         result.Tampered.ShouldBeFalse();
@@ -37,13 +37,13 @@ public class ClockGuardTests : IDisposable
     [Fact]
     public async Task LIC_U_037_Second_check_reuses_the_persisted_signing_key()
     {
-        var guard1 = new ClockGuard(_dbFactory, _filePath, _time);
+        var guard1 = new ClockGuard(_dbFactory, _filePath, _time, new FakeMachine(_time));
         await guard1.CheckAsync(CancellationToken.None);
 
         await using var db = _dbFactory.CreateDbContext();
         var keyAfterFirst = db.ClockGuard.Single().SigningKey;
 
-        var guard2 = new ClockGuard(_dbFactory, _filePath, _time);
+        var guard2 = new ClockGuard(_dbFactory, _filePath, _time, new FakeMachine(_time));
         _time.Advance(TimeSpan.FromMinutes(10));
         await guard2.CheckAsync(CancellationToken.None);
 
@@ -52,32 +52,32 @@ public class ClockGuardTests : IDisposable
     }
 
     [Fact]
-    public async Task LIC_U_038_Clock_moved_back_more_than_24h_is_a_rollback()
+    public async Task LIC_U_038_Clock_moved_back_by_more_than_a_usual_correction_is_a_rollback()
     {
         // FakeTimeProvider refuses to go backwards, so simulate a rolled-back clock with a second,
         // independent provider starting earlier than the max-seen value the first one established.
         var start = _time.GetUtcNow();
-        var guard1 = new ClockGuard(_dbFactory, _filePath, _time);
+        var guard1 = new ClockGuard(_dbFactory, _filePath, _time, new FakeMachine(_time));
         await guard1.CheckAsync(CancellationToken.None);
         _time.Advance(TimeSpan.FromDays(10));
         await guard1.CheckAsync(CancellationToken.None); // persists max-seen = start + 10 days
 
-        var rolledBackTime = TestTime.CreateProvider(start - TimeSpan.FromHours(1)); // 10 days + 1h before max-seen
-        var guard2 = new ClockGuard(_dbFactory, _filePath, rolledBackTime);
+        var rolledBackTime = TestTime.CreateProvider(start.AddDays(10) - TimeSpan.FromMinutes(6));
+        var guard2 = new ClockGuard(_dbFactory, _filePath, rolledBackTime, new FakeMachine(rolledBackTime));
         var result = await guard2.CheckAsync(CancellationToken.None);
 
         result.RolledBack.ShouldBeTrue();
     }
 
     [Fact]
-    public async Task LIC_U_038_Clock_moved_back_within_24h_is_not_a_rollback()
+    public async Task LIC_U_038_A_usual_correction_back_is_not_a_rollback()
     {
-        var guard = new ClockGuard(_dbFactory, _filePath, _time);
+        var guard = new ClockGuard(_dbFactory, _filePath, _time, new FakeMachine(_time));
         await guard.CheckAsync(CancellationToken.None);
         var maxSeen = _time.GetUtcNow();
 
-        var slightlyEarlierTime = TestTime.CreateProvider(maxSeen - TimeSpan.FromHours(23));
-        var guard2 = new ClockGuard(_dbFactory, _filePath, slightlyEarlierTime);
+        var slightlyEarlierTime = TestTime.CreateProvider(maxSeen - TimeSpan.FromMinutes(5));
+        var guard2 = new ClockGuard(_dbFactory, _filePath, slightlyEarlierTime, new FakeMachine(slightlyEarlierTime));
         var result = await guard2.CheckAsync(CancellationToken.None);
 
         result.RolledBack.ShouldBeFalse();
@@ -86,7 +86,7 @@ public class ClockGuardTests : IDisposable
     [Fact]
     public async Task LIC_U_039_Moving_forward_is_always_accepted_and_raises_the_max_seen()
     {
-        var guard = new ClockGuard(_dbFactory, _filePath, _time);
+        var guard = new ClockGuard(_dbFactory, _filePath, _time, new FakeMachine(_time));
         await guard.CheckAsync(CancellationToken.None);
 
         _time.Advance(TimeSpan.FromDays(10));
@@ -99,7 +99,7 @@ public class ClockGuardTests : IDisposable
     [Fact]
     public async Task LIC_U_040_Tampered_file_edited_without_updating_the_signature_is_detected()
     {
-        var guard = new ClockGuard(_dbFactory, _filePath, _time);
+        var guard = new ClockGuard(_dbFactory, _filePath, _time, new FakeMachine(_time));
         await guard.CheckAsync(CancellationToken.None);
 
         using (var document = JsonDocument.Parse(File.ReadAllText(_filePath)))
@@ -121,8 +121,8 @@ public class ClockGuardTests : IDisposable
     [Fact]
     public async Task LIC_U_083_A_second_node_with_its_own_file_never_reads_tampered()
     {
-        var first = new ClockGuard(_dbFactory, _filePath, _time);
-        var second = new ClockGuard(_dbFactory, _filePath + ".node2", _time);
+        var first = new ClockGuard(_dbFactory, _filePath, _time, new FakeMachine(_time));
+        var second = new ClockGuard(_dbFactory, _filePath + ".node2", _time, new FakeMachine(_time));
 
         for (var round = 0; round < 3; round++)
         {
@@ -135,7 +135,7 @@ public class ClockGuardTests : IDisposable
     [Fact]
     public async Task LIC_U_084_A_restored_database_is_not_tampering_and_the_newer_value_is_kept()
     {
-        var guard = new ClockGuard(_dbFactory, _filePath, _time);
+        var guard = new ClockGuard(_dbFactory, _filePath, _time, new FakeMachine(_time));
         await guard.CheckAsync(TestContext.Current.CancellationToken);
         var backup = await RowAsync();
         _time.Advance(TimeSpan.FromDays(5));
@@ -153,7 +153,7 @@ public class ClockGuardTests : IDisposable
     [Fact]
     public async Task LIC_U_085_A_stop_between_the_two_writes_is_not_tampering()
     {
-        var guard = new ClockGuard(_dbFactory, _filePath, _time);
+        var guard = new ClockGuard(_dbFactory, _filePath, _time, new FakeMachine(_time));
         await guard.CheckAsync(TestContext.Current.CancellationToken);
         var oldFile = await File.ReadAllTextAsync(_filePath, TestContext.Current.CancellationToken);
         _time.Advance(TimeSpan.FromMinutes(10));
@@ -166,7 +166,7 @@ public class ClockGuardTests : IDisposable
     [Fact]
     public async Task LIC_U_086_A_database_row_edited_without_its_signature_is_detected()
     {
-        var guard = new ClockGuard(_dbFactory, _filePath, _time);
+        var guard = new ClockGuard(_dbFactory, _filePath, _time, new FakeMachine(_time));
         await guard.CheckAsync(TestContext.Current.CancellationToken);
 
         await using (var db = _dbFactory.CreateDbContext())
@@ -210,7 +210,7 @@ public class ClockGuardTests : IDisposable
             await db.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
-        var result = await new ClockGuard(_dbFactory, _filePath, _time).CheckAsync(TestContext.Current.CancellationToken);
+        var result = await new ClockGuard(_dbFactory, _filePath, _time, new FakeMachine(_time)).CheckAsync(TestContext.Current.CancellationToken);
 
         result.Tampered.ShouldBeFalse();
     }
