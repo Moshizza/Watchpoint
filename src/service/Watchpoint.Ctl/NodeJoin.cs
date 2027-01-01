@@ -14,6 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Watchpoint.Cluster.Contracts;
 using Watchpoint.Hosting;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Secrets.Contracts;
 using Watchpoint.Storage.Contracts;
 using Watchpoint.Storage.Postgres;
@@ -66,7 +67,7 @@ internal sealed class NodeJoin
             RefuseSiteOfItsOwn();
             if (JoinedNodeSecrets.CanWrite(Secrets(_settings.Node.Id)) is { IsSuccess: false } cannot)
             {
-                throw new CtlException($"This node cannot keep the secrets of a cluster (Secrets:MasterKeyProvider): {Reason(cannot)}. The token was not used.");
+                throw new CtlException($"This node cannot keep the secrets of a cluster (Secrets:MasterKeyProvider): {Reason(cannot.Error)}. The token was not used.");
             }
 
             var token = ReadToken();
@@ -168,7 +169,7 @@ internal sealed class NodeJoin
             if (!written.IsSuccess)
             {
                 _pending.Discard();
-                throw new CtlException("The secrets of the cluster cannot be kept on this node: " + Reason(written)
+                throw new CtlException("The secrets of the cluster cannot be kept on this node: " + Reason(written.Error)
                     + ". The token is used up: make a new one.");
             }
 
@@ -212,7 +213,7 @@ internal sealed class NodeJoin
         }
     }
 
-    private static CtlException Refused(HttpStatusCode status, string body)
+    internal static CtlException Refused(HttpStatusCode status, string body)
     {
         string? code = null;
         try
@@ -236,7 +237,10 @@ internal sealed class NodeJoin
             "cluster.no_quorum" => new("The cluster has no majority at the moment. Try again when it has.", ExitCodes.Temporary),
             "cluster.disabled" => new("That node is not in a cluster: set Cluster:Enabled there and start it again."),
             "cluster.join.log_alone" => new("The event log of that node is not ready for a cluster yet; its health says why."),
-            _ => new($"Refused: {code ?? ((int)status).ToString(CultureInfo.InvariantCulture)}."),
+            "cluster.join.not_licensed" => new("A node of the cluster has no licence and its time without one is over: until that is solved no other node can join. Its health says which node it is."),
+            "api.node.not_ready" => new("That node is still starting. Try again in a minute.", ExitCodes.Temporary),
+            "api.request.invalid" or "common.validation.failed" => new("That node cannot read the request. It may run another version of Watchpoint: install the version of the cluster here."),
+            _ => new($"That node did not let this one in, for a reason this program does not know ({code ?? "HTTP " + ((int)status).ToString(CultureInfo.InvariantCulture)}). The log of that node says more."),
         };
     }
 
@@ -255,7 +259,7 @@ internal sealed class NodeJoin
             var probe = await stores.GetProvider(StoreKind.Configuration).ProbeAsync(stores.GetDatabase(StoreKind.Configuration), ct).ConfigureAwait(false);
             if (!probe.IsSuccess)
             {
-                throw Later("the database", probe.Error.Args.TryGetValue("reason", out var reason) ? Convert.ToString(reason, CultureInfo.InvariantCulture) : probe.Error.Code.Value);
+                throw Later("the database", Reason(probe.Error));
             }
         }
         catch (StorageStartupException ex)
@@ -332,8 +336,15 @@ internal sealed class NodeJoin
     private static CtlException Later(string what, string? why) => new(
         $"This node was let in, but it does not reach {what}: {why}. Nothing is in its place yet. Open the way (firewall, name, address), then: wpctl cluster join --continue", ExitCodes.Temporary);
 
-    private static string Reason(Watchpoint.Kernel.Results.Result failed) =>
-        Convert.ToString(failed.Error.Args.TryGetValue("reason", out var reason) ? reason : failed.Error.Code.Value, CultureInfo.InvariantCulture)!;
+    /// <summary>What went wrong in words: whoever reads it sees no list of codes.</summary>
+    internal static string Reason(Error error) => error.Code.Value switch
+    {
+        _ when error.Args.TryGetValue("reason", out var reason) => Convert.ToString(reason, CultureInfo.InvariantCulture)!,
+        StorageErrors.UnavailableCode => "it does not answer, or it refuses the name or the password" + (error.DeveloperDetail is { Length: > 0 } detail ? $" ({detail})" : string.Empty),
+        StorageErrors.UnsupportedVersionCode => $"its version {error.Args["actual"]} is too old, {error.Args["minimum"]} is the oldest that works",
+        SecretsErrors.IntegrityFailedCode => "what the cluster sent cannot be read",
+        var code => $"a reason this program has no words for ({code})",
+    };
 
     private SecretsOptions Secrets(Guid nodeId) => new()
     {

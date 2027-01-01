@@ -1,11 +1,14 @@
 using System.Net.Sockets;
 using System.Security.Authentication;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Abstractions.Features;
 using Watchpoint.Integration.Abstractions.Model;
+using Watchpoint.Integration.Sdk.Net;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Testing.Async;
@@ -433,6 +436,26 @@ public sealed class ConnectorBaseTests
     }
 
     [Fact]
+    public void INT_U_061_Every_message_of_the_SDK_has_a_text_in_every_language()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root.FullName, "global.json")))
+        {
+            root = root.Parent!;
+        }
+
+        var keys = Directory.GetFiles(Path.Combine(root.FullName, "src", "integrations", "Watchpoint.Integration.Sdk"), "*.cs", SearchOption.AllDirectories)
+            .SelectMany(f => Regex.Matches(File.ReadAllText(f), "ConnectorMessage\\.Of\\(\"([^\"]+)\"").Select(m => m.Groups[1].Value)).Distinct().ToList();
+        keys.Count.ShouldBeGreaterThan(5);
+        foreach (var language in new[] { "en", "fr", "ar" })
+        {
+            using var app = JsonDocument.Parse(File.ReadAllText(Path.Combine(root.FullName, "src", "ui", "packages", "i18n", "locales", language, "app.json")));
+            var texts = app.RootElement.GetProperty("config").GetProperty("integrations").GetProperty("sdk");
+            keys.Where(k => !k.StartsWith("connection.", StringComparison.Ordinal) || !texts.TryGetProperty(k["connection.".Length..], out _)).ShouldBeEmpty(language);
+        }
+    }
+
+    [Fact]
     public void INT_U_016_ConnectorBase_exception_mapping_to_failure_categories()
     {
         var connector = new TestConnector();
@@ -451,6 +474,12 @@ public sealed class ConnectorBaseTests
 
         var (cat5, _) = connector.MapFailure(new InvalidOperationException("Something bad"));
         cat5.ShouldBe(FailureCategory.InternalError);
+
+        // An HTTP request hides the reason in its inner exception (INT-U-058).
+        var refused = new ServerNameException("vendor.example");
+        var (cat6, said) = connector.MapFailure(new HttpRequestException("The SSL connection could not be established", refused));
+        cat6.ShouldBe(FailureCategory.TlsError);
+        (said.Key, said.Args["host"]).ShouldBe(("connection.tls_name", "vendor.example"));
     }
 
     private static async Task<(TestConnector Connector, FakeConnectorContext Context, Microsoft.Extensions.Time.Testing.FakeTimeProvider Clock)> ConnectedAsync()

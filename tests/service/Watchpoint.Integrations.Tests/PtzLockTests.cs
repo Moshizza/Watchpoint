@@ -131,6 +131,23 @@ public sealed class PtzLockTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task VID_U_142_A_timer_that_is_a_little_early_stops_the_camera_all_the_same()
+    {
+        // The timers of the system count whole milliseconds, its clock does not: about every second one is early.
+        var clock = new EarlyTimers();
+        await using var locks = new PtzLocks(clock, TimeSpan.FromSeconds(30), (_, _, error) => _failedStops.Add(error));
+        await locks.RunAsync(_connection, new DeviceKey("", "cam-1"), Alice with { Number = 1 }, _left, (o, _) =>
+        {
+            _done.Add(o);
+            return Task.FromResult(Result.Success());
+        }, Ct);
+
+        clock.Advance(TimeSpan.FromMilliseconds(999));
+
+        _done[^1].ShouldBe(_stop);
+    }
+
+    [Fact]
     public async Task VID_U_020_A_stop_ends_it_and_a_move_that_was_overtaken_does_not_start_it_again()
     {
         await MoveAsync(Alice with { Number = 7 }, _left, numbered: true);
@@ -202,4 +219,10 @@ public sealed class PtzLockTests : IAsyncDisposable
                 _done.Add(o);
                 return Task.FromResult(_refusal is { } no ? Result.Failure(no) : Result.Success());
             }, Ct);
+
+    private sealed class EarlyTimers : Microsoft.Extensions.Time.Testing.FakeTimeProvider
+    {
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+            base.CreateTimer(callback, state, dueTime - TimeSpan.FromMilliseconds(1), period);
+    }
 }

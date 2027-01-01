@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Watchpoint.Identity.Contracts;
+using Watchpoint.Kernel.Security;
 
 namespace Watchpoint.Identity.Internal.Directory;
 
@@ -149,21 +150,9 @@ internal sealed class LdapWireConnector : ILdapConnector
         using var leaf = new X509Certificate2(certificate);
         if (!string.IsNullOrWhiteSpace(settings.CaCertificatePem))
         {
-            using var custom = new X509Chain();
-            custom.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
-            custom.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
             var roots = new X509Certificate2Collection();
             roots.ImportFromPem(settings.CaCertificatePem);
-            custom.ChainPolicy.CustomTrustStore.AddRange(roots);
-            if (chain is not null)
-            {
-                foreach (var element in chain.ChainElements)
-                {
-                    custom.ChainPolicy.ExtraStore.Add(element.Certificate);
-                }
-            }
-
-            var built = custom.Build(leaf);
+            var built = ServerCertificate.IsIssuedUnder(leaf, chain, errors, roots);
             foreach (var root in roots)
             {
                 root.Dispose();
@@ -184,8 +173,7 @@ internal sealed class LdapWireConnector : ILdapConnector
 
     internal static bool PinMatches(X509Certificate2 certificate, string pin)
     {
-        var spki = certificate.PublicKey.ExportSubjectPublicKeyInfo();
-        var actual = SHA256.HashData(spki);
+        var actual = ServerCertificate.PublicKeySha256(certificate);
         Span<byte> expected = stackalloc byte[32];
         return Convert.TryFromBase64String(pin, expected, out var written) && written == 32 && CryptographicOperations.FixedTimeEquals(actual, expected);
     }

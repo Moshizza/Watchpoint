@@ -138,7 +138,7 @@ public sealed class MqttSettingsTests
     [InlineData("tls", """{ "mode": "none" }""", "/tls/mode")]
     [InlineData("tls", """{ "mode": "customCa" }""", "/tls/customCaCertificate")]
     [InlineData("tls", """{ "mode": "customCa", "customCaCertificate": "not a certificate" }""", "/tls/customCaCertificate")]
-    [InlineData("tls", """{ "mode": "pin", "pinnedCertificateThumbprint": "ab12" }""", "/tls/pinnedCertificateThumbprint")]
+    [InlineData("tls", """{ "mode": "pin", "pinSha256": "ab12" }""", "/tls/pinSha256")]
     [InlineData("tls", """{ "ignoreErrors": true }""", "/tls/ignoreErrors")]
     [InlineData("auth", """{ "password": "in the settings" }""", "/auth/password")]
     [InlineData("availability", """{ "topic": "gateway/status" }""", "/availability/onlinePayload")]

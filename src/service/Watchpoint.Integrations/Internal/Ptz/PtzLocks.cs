@@ -62,7 +62,7 @@ internal sealed class PtzLocks(TimeProvider time, TimeSpan hold, Action<Connecti
                 {
                     // Set before the camera moves: also when the connector does not say how it went.
                     operation = continuous with { Limit = Silence };
-                    lane.StopAfter(Silence, () => StopAsync((connection, camera), lane, move));
+                    lane.StopAfter(Silence, which => StopAsync((connection, camera), lane, which, move));
                 }
 
                 var done = await move(operation, ct).ConfigureAwait(false);
@@ -234,13 +234,13 @@ internal sealed class PtzLocks(TimeProvider time, TimeSpan hold, Action<Connecti
         return ValueTask.CompletedTask;
     }
 
-    private async Task StopAsync((ConnectionId Connection, DeviceKey Camera) key, Lane lane, Func<PtzOperation, CancellationToken, Task<Result>> move)
+    private async Task StopAsync((ConnectionId Connection, DeviceKey Camera) key, Lane lane, object which, Func<PtzOperation, CancellationToken, Task<Result>> move)
     {
         await lane.Turn.WaitAsync().ConfigureAwait(false);
         try
         {
             // Somebody moved it again while this waited for its turn.
-            if (!lane.IsOverdue)
+            if (!lane.IsStill(which))
             {
                 return;
             }
@@ -278,7 +278,7 @@ internal sealed class PtzLocks(TimeProvider time, TimeSpan hold, Action<Connecti
     {
         private readonly Lock _gate = new();
         private ITimer? _timer;
-        private DateTimeOffset? _stopAt;
+        private object? _moving;
         private Func<Task>? _stop;
         private (PtzCaller? Last, DateTimeOffset Until) _hold;
 
@@ -318,29 +318,28 @@ internal sealed class PtzLocks(TimeProvider time, TimeSpan hold, Action<Connecti
             {
                 lock (_gate)
                 {
-                    return _stopAt is not null;
+                    return _moving is not null;
                 }
             }
         }
 
-        public bool IsOverdue
+        /// <summary>Whether it still does this move. Not asked by the clock: a timer may be a little early, and the stop would never come.</summary>
+        public bool IsStill(object move)
         {
-            get
+            lock (_gate)
             {
-                lock (_gate)
-                {
-                    return _stopAt is { } at && time.GetUtcNow() >= at;
-                }
+                return ReferenceEquals(_moving, move);
             }
         }
 
-        public void StopAfter(TimeSpan silence, Func<Task> stop)
+        public void StopAfter(TimeSpan silence, Func<object, Task> stop)
         {
             lock (_gate)
             {
                 _timer?.Dispose();
-                (_stopAt, _stop) = (time.GetUtcNow() + silence, stop);
-                _timer = time.CreateTimer(_ => _ = stop(), null, silence, Timeout.InfiniteTimeSpan);
+                var move = new object();
+                (_moving, _stop) = (move, () => stop(move));
+                _timer = time.CreateTimer(_ => _ = stop(move), null, silence, Timeout.InfiniteTimeSpan);
             }
         }
 
@@ -349,12 +348,6 @@ internal sealed class PtzLocks(TimeProvider time, TimeSpan hold, Action<Connecti
         {
             lock (_gate)
             {
-                if (_stopAt is null)
-                {
-                    return null;
-                }
-
-                _stopAt = time.GetUtcNow();
                 return _stop;
             }
         }
@@ -364,7 +357,7 @@ internal sealed class PtzLocks(TimeProvider time, TimeSpan hold, Action<Connecti
             lock (_gate)
             {
                 _timer?.Dispose();
-                (_timer, _stopAt, _stop) = (null, null, null);
+                (_timer, _moving, _stop) = (null, null, null);
             }
         }
     }

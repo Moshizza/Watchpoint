@@ -67,7 +67,10 @@
               "description": "Appareils du mod\u00e8le laiss\u00e9s de c\u00f4t\u00e9."
             }
           },
+          "discovering": "Lecture des \u00e9quipements configur\u00e9s",
+          "connectionLost": "Le syst\u00e8me Modbus ne r\u00e9pond pas : {reason}",
           "errors": {
+            "commandFailed": "La commande Modbus a \u00e9chou\u00e9 : {reason}",
             "refused": "Commande Modbus refus\u00e9e par l'appareil distant (code d'exception : {reason}).",
             "timeout": "La requ\u00eate Modbus a expir\u00e9 : {reason}.",
             "crcError": "Erreur de contr\u00f4le CRC Modbus RTU.",

@@ -157,6 +157,27 @@ public sealed class CertificateTests : IDisposable
     }
 
     [Fact]
+    public void SEC_U_031_A_renewal_that_cannot_write_keeps_the_certificate_in_use_and_is_tried_again()
+    {
+        var service = _harness.CreateCertificates();
+        var first = service.GetServerCertificate();
+        var file = Path.Combine(_harness.Options.CertificatesDirectory, "node.crt");
+        _harness.Clock.AdvanceTo(new DateTimeOffset(first.NotAfter.ToUniversalTime()).AddDays(-29));
+
+        // A folder in place of the file: it cannot be replaced, on any system.
+        File.Delete(file);
+        Directory.CreateDirectory(file);
+        service.CheckRenewal();
+        service.GetServerCertificate().Thumbprint.ShouldBe(first.Thumbprint);
+        _harness.Logs.WithEventId(2243).ShouldHaveSingleItem();
+
+        Directory.Delete(file);
+        service.CheckRenewal();
+        service.GetServerCertificate().Thumbprint.ShouldNotBe(first.Thumbprint);
+        _harness.Logs.WithEventId(2243).ShouldHaveSingleItem();
+    }
+
+    [Fact]
     public void SEC_U_029_A_renewal_that_was_cut_between_the_key_and_the_certificate_is_done_again()
     {
         var service = _harness.CreateCertificates();

@@ -83,12 +83,15 @@ internal sealed class TargetRuntime(PingTarget target, int position)
     public void Exit() => Volatile.Write(ref _running, 0);
 
     /// <summary>A scheduled round begins. Two in a row without a skip between them end the trouble <see cref="Skipped"/> speaks of.</summary>
-    public void OnTime()
+    /// <returns>Whether that trouble ends with this one.</returns>
+    public bool OnTime()
     {
         lock (_skipLock)
         {
+            var over = _skipping && _onTime;
             _skipping = _skipping && !_onTime;
             _onTime = true;
+            return over;
         }
     }
 
@@ -388,7 +391,11 @@ public sealed partial class PingConnector : ConnectorBase, IStateRefresh, IComma
                 return;
             }
 
-            runtime.OnTime();
+            if (runtime.OnTime())
+            {
+                PingLog.OnTimeAgain(Logger, runtime.Target.Id);
+            }
+
             try
             {
                 var result = await RunCheckAsync(runtime.Target, CommandPriority.Background, ct).ConfigureAwait(false);

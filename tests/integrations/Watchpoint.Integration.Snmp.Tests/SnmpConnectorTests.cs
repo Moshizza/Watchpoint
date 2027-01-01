@@ -386,6 +386,16 @@ public sealed class SnmpConnectorTests
         h.Logs.WithEventId(5405).ShouldHaveSingleItem();
         h.Logs.WithEventId(5441).Count().ShouldBe(2);
         hold.SetResult();
+
+        // SNMP-U-033: two scheduled polls in a row on time end it, and that is said once.
+        var polled = h.Connector.Agents.Values.ShouldHaveSingleItem();
+        await SnmpHarness.Eventually(() => polled.Polls == 1);
+        for (var onTime = 1; onTime <= 3; onTime++)
+        {
+            await h.RoundAsync(TimeSpan.FromHours(1));
+            await SnmpHarness.Eventually(() => polled.Polls == 1 + onTime);
+            h.Logs.WithEventId(5442).Count().ShouldBe(onTime > 1 ? 1 : 0);
+        }
     }
 
     [Fact]

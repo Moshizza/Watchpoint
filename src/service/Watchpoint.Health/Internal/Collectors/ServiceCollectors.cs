@@ -353,9 +353,10 @@ internal sealed class BackupsCollector(IBackupHealthSource? source) : IHealthCol
 /// <summary>
 /// Configuration (HLT §5): alarm rules and grants whose calendar does not exist. An error: a rule may not run and a grant does not
 /// apply. The item says how many, not which: who may see them is a matter of their own permissions (log 2356 names them). In a cluster,
-/// also what this node could not read again after another node changed it (STO §7.4): it goes on with an older state.
+/// also what this node could not read again after another node changed it (STO §7.4): it goes on with an older state. And a node whose database
+/// belongs to another site (REG §4 R1): it never becomes ready.
 /// </summary>
-internal sealed class ConfigurationCollector(HealthNode node, ICalendarHealthSource? source, IConfigurationRevisions? revisions) : IHealthCollector
+internal sealed class ConfigurationCollector(HealthNode node, ICalendarHealthSource? source, IConfigurationRevisions? revisions, ISiteHealthSource? site = null) : IHealthCollector
 {
     public string Name => "Configuration";
 
@@ -370,6 +371,12 @@ internal sealed class ConfigurationCollector(HealthNode node, ICalendarHealthSou
             readings.Add(new($"configuration.current.{node.Id:N}", Category, Texts.Item("configurationNode", ("node", node.Name)), [],
                 behind > 0 ? HealthStatus.Error : HealthStatus.Ok, behind > 0 ? Texts.Says("configurationBehind", ("parts", behind)) : null,
                 "health.configuration.current", HealthScope.Node));
+        }
+
+        if (site?.Sample() is { } other)
+        {
+            readings.Add(new($"configuration.site.{node.Id:N}", Category, Texts.Item("configurationSite", ("node", node.Name)), [], HealthStatus.Error,
+                Texts.Says("configurationOtherSite", ("database", other.OfDatabase.ToString("D")), ("node", other.OfNode.ToString("D"))), "health.configuration.site", HealthScope.Node));
         }
 
         if (source is not null)

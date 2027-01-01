@@ -146,7 +146,15 @@ internal sealed class SiteCertificateService(
         {
             if (!_customer && _server!.NotAfter.ToUniversalTime() - clock.GetUtcNow().UtcDateTime < RenewBefore)
             {
-                Volatile.Write(ref _server, IssueNodeCertificate());
+                try
+                {
+                    Volatile.Write(ref _server, IssueNodeCertificate());
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecretsException)
+                {
+                    // A full disk, or on Windows somebody who reads the file: the one in use is valid for weeks, the next check tries again.
+                    SecretsLog.NodeCertificateNotRenewed(logger, _server.NotAfter.ToUniversalTime(), ex);
+                }
             }
 
             CheckCaExpiry();

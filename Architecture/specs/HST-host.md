@@ -500,6 +500,8 @@ space again**, until the server is restarted. Every acknowledged record is kept,
   2. Is less free, the margin is given back (log 1178). It is there **once**: it is made again only when there is room for more than it.
   3. With enough free the server is restarted in order through the supervisor (log 1180), once; when that does not help, again after 1, 2, 4 … at
      most 30 minutes. Without room it waits (log 1179, once).
+  "JetStream not enabled" with enough free says also a server that is only starting: it counts when the next look, 10 s later, finds it again; the first look
+     says and does nothing. A server without its store is so restarted within about 20 s, in a cluster in its minute.
   4. In a cluster never two servers at one time: each has its own minute, by the order of the names, and begins only in the first 25 s of it. No
      lease, because a lease is a record in the log that may not write.
 - **Another write error** (a broken disk, a read-only file system): no restart, log 1177 with the words of the server. The sentence about the sequence with
@@ -549,8 +551,8 @@ Developers run: `docker compose -f deploy/dev/compose.yml up -d` then
 
 Images are pinned by digest; the pins (with the nats-server release checksums used by the tests) are listed in
 `deploy/versions.env` and must equal those of the test fixtures (HST-I-010). Ports are published on loopback
-only: the credentials above are development defaults, not secrets. `watchpoint.dev.json` has a fixed `Node:Id`;
-the first start writes a `Site:Id` into it (do not commit that). It keeps its data in `.watchpoint-dev/` (git-ignored).
+only: the credentials above are development defaults, not secrets. `watchpoint.dev.json` has a fixed `Node:Id`
+and `Site:Id`, so a start writes into no file of the repository. It keeps its data in `.watchpoint-dev/` (git-ignored).
 
 The development credentials are refused outside Development (fail closed, HST-U-044): `Nats:Token = devtoken`
 fails settings validation (exit 78), `PasswordDev` fails storage settings validation (STO §9, exit 78), the seed
@@ -589,6 +591,8 @@ devices for connections flagged `"autoImport": true`.
 
 Optional `"tags": [ { "family": "criticality", "key": "high", "name": "High" } ]`; a user may have a
 `"displayName"`. Unknown properties are rejected.
+
+A connection of the seed whose package is not installed is named at **every** start with what to do (1144), also when nothing is applied any more.
 
 Seed failures are logged (`HST1140`) and do not stop the node. The seed file schema is
 `schemas/dev-seed.schema.json`; the document is validated before anything is applied: the schema, then the
@@ -688,6 +692,7 @@ Every step is idempotent: applying the seed again creates nothing twice.
 | 1141 | Warning | Development seed section {Section} skipped: no module of this node handles it |
 | 1142 | Information | Development seed not applied: {Section} already has data |
 | 1143 | Information | Development seed {Path} applied: {Sections} |
+| 1144 | Warning | The development seed needs packages that are not installed: {Packages}. … what to do (§9) |
 | 1140 | Error | Development seed failed at {Step}: {Error} |
 
 Metrics (`Watchpoint.Host`):

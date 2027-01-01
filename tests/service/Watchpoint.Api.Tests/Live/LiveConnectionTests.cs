@@ -507,7 +507,7 @@ public sealed class LiveConnectionTests
     [Fact]
     public async Task API_U_053_Jobs_topic_pushes_progress_of_own_jobs_only()
     {
-        using var registry = new Watchpoint.Api.Internal.Jobs.JobRegistry(TimeProvider.System);
+        using var registry = new Watchpoint.Api.Internal.Jobs.JobRegistry(TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<Watchpoint.Api.Internal.Jobs.JobRegistry>.Instance);
         var gate = new TaskCompletionSource();
         var finish = new TaskCompletionSource();
         await using var h = new LiveHarness([new JobsTopic(registry)]);
@@ -538,7 +538,7 @@ public sealed class LiveConnectionTests
     [Fact]
     public async Task API_U_053_Jobs_topic_rejects_a_filter_without_ids()
     {
-        using var registry = new Watchpoint.Api.Internal.Jobs.JobRegistry(TimeProvider.System);
+        using var registry = new Watchpoint.Api.Internal.Jobs.JobRegistry(TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<Watchpoint.Api.Internal.Jobs.JobRegistry>.Instance);
         await using var h = new LiveHarness([new JobsTopic(registry)]);
 
         (await h.SubscribeAsync("jobs", "{}")).Error.ShouldNotBeNull().Code.ShouldBe("api.live.filter_invalid");
