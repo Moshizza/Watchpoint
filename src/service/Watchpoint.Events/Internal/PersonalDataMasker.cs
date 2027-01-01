@@ -1,4 +1,6 @@
+using Watchpoint.Api.Contracts;
 using Watchpoint.Events.Contracts;
+using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
@@ -10,12 +12,13 @@ internal static class PersonalDataMasker
 {
     /// <summary>Masks the personal fields of an event.</summary>
     /// <param name="e">The event.</param>
-    /// <param name="canViewPersonalData">Whether the caller holds <c>operate.personalData.view</c> for the event's scope.</param>
+    /// <param name="personalDataOf">The devices whose personal data the caller may see; an event without a device needs the right for the whole site.</param>
     /// <returns>The event itself when nothing is masked, otherwise a copy with <see cref="JournalEvent.Masked"/> set.</returns>
-    public static JournalEvent Apply(JournalEvent e, bool canViewPersonalData)
+    public static JournalEvent Apply(JournalEvent e, IVisibleScope? personalDataOf)
     {
         ArgumentNullException.ThrowIfNull(e);
-        if (canViewPersonalData || e.PersonalDataFields.Count == 0)
+        if (e.PersonalDataFields.Count == 0 || personalDataOf is { IsEverything: true }
+            || (e.Source is { IsServer: false } source && personalDataOf?.Devices?.Contains(DeviceId.From(source.EntityId)) == true))
         {
             return e;
         }

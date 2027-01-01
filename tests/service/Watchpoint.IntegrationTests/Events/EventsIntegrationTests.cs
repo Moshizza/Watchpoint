@@ -205,7 +205,7 @@ public sealed class EventsIntegrationTests(PostgresContainerFixture postgres, Na
     }
 
     private static EventQuery Window(DateTimeOffset around) =>
-        new(around.AddHours(-1), around.AddHours(1)) { CanViewSystemEvents = true, CanViewPersonalData = true };
+        new(around.AddHours(-1), around.AddHours(1)) { CanViewSystemEvents = true, PersonalDataOf = Watchpoint.Api.Contracts.EverythingScope.Instance };
 
     private static LogEnvelope Device(Rig rig, string kind, object body, DateTimeOffset? ts = null) => new(
         Guid.CreateVersion7(), kind, ts ?? Now(), null, Partitioning.Of(rig.Door), rig.Door, null, new RecordOrigin(RecordOriginType.Connection, Guid.CreateVersion7()),
@@ -358,7 +358,7 @@ public sealed class EventsIntegrationTests(PostgresContainerFixture postgres, Na
     {
         var rig = await StartAsync(nameof(EVT_I_004_Csv_export_has_the_journal_content_and_masks_personal_data));
         await PublishPersonalAsync(rig);
-        var query = Window(Now()) with { CanViewPersonalData = false };
+        var query = Window(Now()) with { PersonalDataOf = null };
         await WaitForAsync(rig, query, list => list.Any(e => e.Kind == "identity.signInFailed"));
         using var stream = new MemoryStream();
 

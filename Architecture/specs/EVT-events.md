@@ -209,8 +209,12 @@ public sealed record OperatorNoteRequest(UserId Author, string Text /* 1–2,000
 
 `PersonalDataMasker` replaces fields listed in `PersonalDataFields` with
 `{ "k":"str","v":"•••" }` in the payload and in the title arguments of the same name, and adds `"masked": true`, unless the caller holds
-`operate.personalData.view` (scope-aware). Masking happens in the API layer (journal DTO, live
-topic, exports). Person reference filters (`PersonRef`) require the permission too.
+`operate.personalData.view` **for the device of the event**; an event without a device (also one of a server) needs the right for the whole site.
+Masking happens in the API layer (journal DTO, live topic, exports, and through `IEventReader` the reports); the right is asked once per page or live
+event, as the set of devices it covers. Which fields are personal when the type is not known: MOD §4.4.
+
+A filter on a person (`PersonRef`) requires the permission, and finds and counts only events of devices it covers. The search for a text looks at
+`payload` and `title_args`, which have no personal fields (HIS §5).
 
 ## 8. Live topic `events`
 
@@ -316,8 +320,8 @@ Where the implementation refines this spec (`docs-mismatch`):
 
 - `EventCategory` is the history enum (`Watchpoint.History.Contracts`); `JournalEvent.Source` is `EventSource` with `TypeId` (string) instead of `TypeRef`
   and an extra `LocationPath` (ancestors, for subtree matching). `JournalEvent.Masked` is set by the masker.
-- `EventQuery.Scope` is the API `IVisibleScope` (device set); `CanViewSystemEvents` and `CanViewPersonalData` carry the caller's permissions, so
-  `IEventJournal.QueryAsync` keeps its spec signature. `PersonRef` without personal data permission returns `common.forbidden`.
+- `EventQuery.Scope` is the API `IVisibleScope` (device set); `CanViewSystemEvents` and `PersonalDataOf` (a device set too) carry the caller's permissions, so
+  `IEventJournal.QueryAsync` keeps its spec signature. `PersonRef` without personal data permission returns `common.forbidden`; with the permission for some devices it finds only theirs (§7.1).
 - `IEventJournal.GetAsync(id, scope)` takes the caller's scope; history has no lookup by id, so the journal searches a ±10 minute window around the
   time carried by the UUID v7 envelope id.
 - `HealthEventDeriver.Process` is the pure part of `OnRecords` (the partition context is internal to PIP); derived record ids are deterministic
