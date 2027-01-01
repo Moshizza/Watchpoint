@@ -123,3 +123,4 @@ Copy the folder into your own workspace (not into a checkout), run `setup.sh` on
 | `restart.sh PR…` | a new whole run on the present main, without a push |
 
 The message file `m<PR>`: a sentence for people, an empty line, `Agent: <who built it>`, an empty line, `Co-Authored-By: Claude <noreply@anthropic.com>`.
+- From #976 (moshi1): two GitHub events in the same second were never made on purpose (the decision in the workflow is tested with a stand-in); EVT §5 names two limits that stay (a device told offline in the same batch as its server; a single fault lost with a node that stops). `FakePackages.Answered` in the connection harness runs something between two questions about a package. Release notes: take the part "For the release notes" from the text of #976.
