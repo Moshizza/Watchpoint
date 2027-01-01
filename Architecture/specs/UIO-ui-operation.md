@@ -107,7 +107,9 @@ desktop and new codes for one's own account: not yet.
 Layout per [desktop client §3.1](../../docs/clients/desktop-client.md#31-main-window): on the start side, over the
 whole height, the site name, the global search and the navigator; beside it the top bar (live status, licence, what the
 extensions add, user menu) over the main area with tabs, the bottom panel (alarm console from M2) and, on the end side,
-the context panel. On a narrow window the site name and the search are a bar over the top bar, and the two side panels
+the context panel. Only the operation side has the context panel: no other side selects a device, and their pages need the
+room. The tabs, and the footer of a side, stay in sight; only the page between them scrolls, and one that fills its height
+(video wall, plan) is as high as that room. On a narrow window the site name and the search are a bar over the top bar, and the two side panels
 open over the page from the buttons in it. How the areas stand to each other (gaps, corners, ground) comes from the
 skin (UIC §9.2).
 

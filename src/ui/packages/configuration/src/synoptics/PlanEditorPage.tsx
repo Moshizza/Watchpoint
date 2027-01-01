@@ -28,8 +28,8 @@ export function PlanEditorPage() {
   );
   return (
     <DeviceStateProvider manager={manager}>
-      {/* The drawing takes the room between the tabs and the draft bar, so that both stay in sight. */}
-      <div className="h-[calc(100%-6.5rem)] min-h-96">
+      {/* The drawing takes the room between the tabs and the draft bar. */}
+      <div className="h-full min-h-96">
         <OnePlan key={id} id={id} />
       </div>
     </DeviceStateProvider>
