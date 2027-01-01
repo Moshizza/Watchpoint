@@ -287,7 +287,7 @@ public sealed class HttpAndLoggingTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task INT_U_057_Secure_HTTP_follows_a_redirect_only_when_the_connector_wants_it(bool follow)
+    public async Task INT_U_062_Secure_HTTP_follows_a_redirect_only_when_the_connector_wants_it(bool follow)
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();

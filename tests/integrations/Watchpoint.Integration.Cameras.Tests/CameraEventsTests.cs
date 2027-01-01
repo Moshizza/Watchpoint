@@ -72,9 +72,11 @@ public sealed class CameraEventsTests
         await using var h = await FollowAsync(d => d.Events.KnowsRenew = knowsRenew);
         await UntilAsync(h, () => h.Device.Count("PullMessages") > 0, "it is asked for messages");
 
-        await UntilAsync(h, () => h.Device.Count("Renew") == 2 && h.Device.Events.Open == 1, "twice it was nearly over", 5);
+        // A camera that cannot renew gets a new one each time, and keeps no old one.
+        var (created, ended) = knowsRenew ? (1, 0) : (3, 2);
+        await UntilAsync(h, () => h.Device.Count("Renew") == 2 && h.Device.Count("Unsubscribe") == ended && h.Device.Events.Open == 1, "twice it was nearly over", 5);
 
-        h.Device.Count("CreatePullPointSubscription").ShouldBe(knowsRenew ? 1 : h.Device.Count("Unsubscribe") + 1, "a camera that cannot renew gets a new one, and keeps no old one");
+        h.Device.Count("CreatePullPointSubscription").ShouldBe(created);
         h.Device.Events.Say(Motion, State(true, "IsMotion"));
         await UntilAsync(h, () => Events(h).Contains("video.motion source=–"), "it is still followed");
         h.Gate.Problem.ShouldBeNull();
