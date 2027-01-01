@@ -330,7 +330,7 @@ closes (what was found has been written over by then). While the stored licence 
 found before about it, its use, its check-in and its nodes stays open with its own time: nothing says that it was repaired. The first
 evaluation that can read it closes what no longer holds. Of several issues each has its own time, and the first that ends restricts the site;
 so it is with two findings of one kind, one of the site and one of the node, which become one. **A finding that was closed and comes back within seven days**
-goes on with the days it had left, at least one; the days in between do not count. After seven days, and after a newly issued licence, it is a new one.
+goes on with the days it had left; the days in between do not count. The first time it has at least one day; after that what is left, also nothing. After seven days, and after a newly issued licence, it is a new one.
 
 `Tampered` needs a proof, and only these raise it: the stored current licence, read from the database, has a wrong
 signature under a known key or cannot be read as a licence at all;

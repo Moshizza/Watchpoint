@@ -206,7 +206,15 @@ public class UnknownStateTests
         (await UseAsync(false, 4 * _hour)).State.ShouldBe(LicenceState.Licensed);
         var again = await UseAsync(true, TimeSpan.Zero);
         (again.State, Left(again)).ShouldBe((LicenceState.Grace, _day));
-        (await UseAsync(true, 2 * _day)).State.ShouldBe(LicenceState.Restricted);
+        (await UseAsync(true, 4 * _hour)).State.ShouldBe(LicenceState.Grace);
+
+        // That day is given once: the next time it has what was left of it, and then nothing.
+        (await UseAsync(false, _day)).State.ShouldBe(LicenceState.Licensed);
+        Left(await UseAsync(true, 4 * _hour)).ShouldBe(16 * _hour);
+        (await UseAsync(true, _day)).State.ShouldBe(LicenceState.Restricted);
+        (await UseAsync(false, 6 * _day)).State.ShouldBe(LicenceState.Licensed);
+        (await UseAsync(true, TimeSpan.Zero)).State.ShouldBe(LicenceState.Restricted);
+        (await UseAsync(false, TimeSpan.Zero)).State.ShouldBe(LicenceState.Licensed);
 
         // After more than a week it is a new one.
         await UseAsync(false, 8 * _day);

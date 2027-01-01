@@ -11,7 +11,8 @@ namespace Watchpoint.Licensing.Internal.Validation;
 /// <param name="Since">Since when it is open.</param>
 /// <param name="GraceUntil">Until when its time of grace lasts; none for a kind without one.</param>
 /// <param name="EndedAt">When its time was first seen to have ended; from then on it restricts.</param>
-internal sealed record KeptFinding(string Kind, string Node, DateTimeOffset Since, DateTimeOffset? GraceUntil, DateTimeOffset? EndedAt);
+/// <param name="Extended">Whether it came back and got its one more day.</param>
+internal sealed record KeptFinding(string Kind, string Node, DateTimeOffset Since, DateTimeOffset? GraceUntil, DateTimeOffset? EndedAt, bool Extended = false);
 
 /// <summary>A finding that was closed, for when it comes back.</summary>
 internal sealed record PastFinding(KeptFinding Finding, DateTimeOffset ClosedAt);

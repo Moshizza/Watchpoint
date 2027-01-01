@@ -26,7 +26,7 @@ internal static class Findings
     /// <summary>A finding that comes back within this time goes on with the days it has left; those in between do not count.</summary>
     public static readonly TimeSpan GoesOn = TimeSpan.FromDays(7);
 
-    /// <summary>What a finding that comes back has at least.</summary>
+    /// <summary>What a finding has at least when it comes back for the first time.</summary>
     public static readonly TimeSpan AtLeast = TimeSpan.FromDays(1);
 
     /// <summary>The findings that concern a node: those of the site and its own. Of two of one kind the one that restricts first counts.</summary>
@@ -66,7 +66,8 @@ internal static class Findings
 
             past.Remove(before);
             var left = before.Finding.GraceUntil + (record.Time - before.ClosedAt);
-            return before.Finding with { GraceUntil = left < record.Time + AtLeast ? record.Time + AtLeast : left, EndedAt = null };
+            var extend = !before.Finding.Extended && left < record.Time + AtLeast;
+            return before.Finding with { GraceUntil = extend ? record.Time + AtLeast : left, EndedAt = null, Extended = extend || before.Finding.Extended };
         }
     }
 
