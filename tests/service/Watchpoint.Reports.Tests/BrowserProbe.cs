@@ -26,7 +26,7 @@ public sealed class BrowserProbe
         var until = Stopwatch.GetTimestamp() + (long)(double.Parse(minutes!, CultureInfo.InvariantCulture) * 60 * Stopwatch.Frequency);
         var workers = int.Parse(Environment.GetEnvironmentVariable("PROBE_WORKERS") ?? "1", CultureInfo.InvariantCulture);
         var lose = Environment.GetEnvironmentVariable("PROBE_LOSE") == "1";
-        var (documents, starts, hung, failed) = (0, 0, 0, 0);
+        var (documents, starts, hung, failed, wrong) = (0, 0, 0, 0, 0);
         var times = new ConcurrentQueue<double>();
         await Task.WhenAll(Enumerable.Range(0, workers).Select(w => Task.Run(async () =>
         {
@@ -95,7 +95,18 @@ public sealed class BrowserProbe
 
                 times.Enqueue(clock.Elapsed.TotalSeconds);
                 Interlocked.Increment(ref documents);
-                if (!result.IsSuccess)
+                if (result.IsSuccess)
+                {
+                    // The page of the start must hold our document, not come after it.
+                    using var pdf = UglyToad.PdfPig.PdfDocument.Open(output.ToArray());
+                    var words = string.Concat(pdf.GetPages().SelectMany(p => p.Letters).Select(l => l.Value)).Trim();
+                    if (words != "Once" || wires.Any(r => r.Asked))
+                    {
+                        Interlocked.Increment(ref wrong);
+                        Write($"--- worker {w} document {n}: has '{words}', asked for a new page: {wires.Any(r => r.Asked)}\n{wires.LastOrDefault()?.Describe()}");
+                    }
+                }
+                else
                 {
                     Interlocked.Increment(ref failed);
                     Write($"--- worker {w} document {n} failed after {clock.Elapsed.TotalSeconds:F1} s: {result}\n{wires.LastOrDefault()?.Describe()}");
@@ -103,7 +114,7 @@ public sealed class BrowserProbe
             }
         })));
         var sorted = times.Order().ToList();
-        Write($"=== END workers {workers} lose {lose}: {documents} documents, {starts} browsers, {hung} hung by themselves, {failed} failed; seconds: median {sorted[sorted.Count / 2]:F2}, 99 % {sorted[sorted.Count * 99 / 100]:F2}, max {sorted[^1]:F2}");
+        Write($"=== END workers {workers} lose {lose}: {documents} documents, {starts} browsers, {hung} hung by themselves, {failed} failed, {wrong} with a wrong page; seconds: median {sorted[sorted.Count / 2]:F2}, 99 % {sorted[sorted.Count * 99 / 100]:F2}, max {sorted[^1]:F2}");
     }
 
     private static void Write(string text)
@@ -229,11 +240,14 @@ public sealed class BrowserProbe
 
         public bool Lost { get; private set; }
 
+        public bool Asked { get; private set; }
+
         public bool IsClosed => pipe.IsClosed;
 
         public async Task SendAsync(byte[] message)
         {
             Note(">", message);
+            Asked |= Encoding.UTF8.GetString(message).Contains("Target.createTarget", StringComparison.Ordinal);
             if (lose is not null && Encoding.UTF8.GetString(message).Contains(lose, StringComparison.Ordinal))
             {
                 Lost = true;
