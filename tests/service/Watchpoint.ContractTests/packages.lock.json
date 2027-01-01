@@ -1302,12 +1302,14 @@
           "Watchpoint.Configuration": "[1.0.0, )",
           "Watchpoint.History": "[1.0.0, )",
           "Watchpoint.Identity": "[1.0.0, )",
+          "Watchpoint.Integration.Sdk": "[1.0.0, )",
           "Watchpoint.Integrations.Hosting": "[1.0.0, )",
           "Watchpoint.Kernel": "[1.0.0, )",
           "Watchpoint.Model": "[1.0.0, )",
           "Watchpoint.Model.Documents": "[1.0.0, )",
           "Watchpoint.Registry": "[1.0.0, )",
           "Watchpoint.Rights": "[1.0.0, )",
+          "Watchpoint.Secrets": "[1.0.0, )",
           "Watchpoint.State": "[1.0.0, )",
           "Watchpoint.Storage": "[1.0.0, )"
         }
