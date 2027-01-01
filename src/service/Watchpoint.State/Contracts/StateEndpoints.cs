@@ -47,7 +47,14 @@ public static class StateEndpoints
     private static async Task<IVisibleScope> ScopeAsync(HttpContext http) =>
         await http.CurrentUser().GetVisibleScopeAsync(PermissionCode.FromTrusted(RegistryEndpoints.ViewPermission), http.RequestAborted).ConfigureAwait(false);
 
-    private static async Task<IResult> GetAsync(Guid id, HttpContext http, [FromServices] IStateReader states)
+    /// <summary>What masks the personal data of a device for this reader: nothing where the reader may see it (spec MOD §4.4).</summary>
+    private static async Task<Func<Guid, PersonalData?>> HiddenAsync(HttpContext http, PersonalData personal)
+    {
+        var scope = await http.CurrentUser().GetVisibleScopeAsync(PermissionCode.FromTrusted(PersonalData.Permission), http.RequestAborted).ConfigureAwait(false);
+        return id => scope.IsEverything || scope.Devices?.Contains(DeviceId.From(id)) == true ? null : personal;
+    }
+
+    private static async Task<IResult> GetAsync(Guid id, HttpContext http, [FromServices] IStateReader states, [FromServices] PersonalData personal)
     {
         var scope = await ScopeAsync(http).ConfigureAwait(false);
         if (!scope.IsEverything && scope.Devices?.Contains(DeviceId.From(id)) != true)
@@ -55,10 +62,11 @@ public static class StateEndpoints
             return HttpResults.Problem(StateErrors.EntityNotFound(id));
         }
 
-        return HttpResults.From(states.Get(id), s => Json(DeviceStateJson.ToJson(s)));
+        var hidden = await HiddenAsync(http, personal).ConfigureAwait(false);
+        return HttpResults.From(states.Get(id), s => Json(DeviceStateJson.ToJson(s, hidden(id))));
     }
 
-    private static async Task<IResult> BatchAsync(BatchBody body, HttpContext http, [FromServices] IStateReader states)
+    private static async Task<IResult> BatchAsync(BatchBody body, HttpContext http, [FromServices] IStateReader states, [FromServices] PersonalData personal)
     {
         if (body.Ids is null)
         {
@@ -72,10 +80,11 @@ public static class StateEndpoints
 
         var scope = await ScopeAsync(http).ConfigureAwait(false);
         var ids = scope.IsEverything ? body.Ids : [.. body.Ids.Where(i => scope.Devices?.Contains(DeviceId.From(i)) == true)];
-        return Json(Page(states.GetMany([.. ids.Distinct()]), null));
+        var hidden = await HiddenAsync(http, personal).ConfigureAwait(false);
+        return Json(Page(states.GetMany([.. ids.Distinct()]), null, hidden));
     }
 
-    private static async Task<IResult> QueryAsync(HttpContext http, [FromServices] IStateReader states)
+    private static async Task<IResult> QueryAsync(HttpContext http, [FromServices] IStateReader states, [FromServices] PersonalData personal)
     {
         var scope = await ScopeAsync(http).ConfigureAwait(false);
         var devices = RegistryEndpoints.BindDeviceQuery(http, scope);
@@ -125,7 +134,8 @@ public static class StateEndpoints
         }
 
         var page = states.Query(new StateQuery(devices.Value, filter, where), paging.Value.Page);
-        return HttpResults.From(page, p => Json(Page(p.Items, p.NextCursor)));
+        var hidden = await HiddenAsync(http, personal).ConfigureAwait(false);
+        return HttpResults.From(page, p => Json(Page(p.Items, p.NextCursor, hidden)));
     }
 
     private static async Task<IResult> AggregatesAsync(AggregatesBody body, HttpContext http, [FromServices] Live.VisibleAggregates aggregates)
@@ -190,12 +200,12 @@ public static class StateEndpoints
         return new PropertyCondition(path, value);
     }
 
-    private static string Page(IReadOnlyList<DeviceState> items, string? nextCursor)
+    private static string Page(IReadOnlyList<DeviceState> items, string? nextCursor, Func<Guid, PersonalData?> hidden)
     {
         var json = new StringBuilder("{\"items\":[");
         for (var i = 0; i < items.Count; i++)
         {
-            json.Append(i == 0 ? string.Empty : ",").Append(DeviceStateJson.ToJson(items[i]));
+            json.Append(i == 0 ? string.Empty : ",").Append(DeviceStateJson.ToJson(items[i], hidden(items[i].EntityId)));
         }
 
         json.Append("],\"nextCursor\":").Append(nextCursor is null ? "null" : System.Text.Json.JsonSerializer.Serialize(nextCursor, ApiJson.Options)).Append('}');

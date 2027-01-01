@@ -16,7 +16,6 @@ using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
-using Watchpoint.Model.Documents;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Ids;
@@ -51,7 +50,9 @@ public sealed class HealthDerivationTests
     {
         var sources = new FakeSources();
         sources.Devices[T.Door] = new ResolvedSource(T.Source(), T.DoorType);
-        var projector = new RecordProjector(_registry, sources, new FakeCatalog());
+        var catalog = new FakeCatalog();
+        catalog.Types[T.DoorType] = T.Type("doorPosition.forced");
+        var projector = new RecordProjector(_registry, sources, new PersonalData(catalog));
         var body = new EventRecordBody("doorPosition.forced", new Dictionary<string, WpValue> { ["zone"] = WpValue.String("A") }, Severity.Warning);
         var envelope = new LogEnvelope(
             Guid.CreateVersion7(), RecordKinds.Event, T.Now, null, Partitioning.Of(T.Door), T.Door, null, RecordOrigin.System, RecordCorrelation.None,
@@ -507,17 +508,7 @@ public sealed class SystemEventTests
     {
         InitialCatalogue.Register(_catalogue);
         var catalog = new FakeCatalog();
-        var noFields = T.Schema("""{"type":"object","properties":{}}""");
-        var path = EventPath.FromTrusted("credential.rejected");
-        catalog.Types[T.DoorType] = new DeviceTypeDefinition
-        {
-            Ref = T.DoorType, Role = TypeRole.Device, Category = Category.Generic, Source = "standard", Lineage = [T.DoorType],
-            Capabilities = new Dictionary<CapabilityId, CapabilityUseDefinition>(), Properties = new Dictionary<PropertyPath, PropertyDefinition>(),
-            Commands = new Dictionary<CommandPath, CommandDefinition>(),
-            Events = new Dictionary<EventPath, EventDefinition> { [path] = new(path, Severity.Warning, noFields, []) },
-            Attributes = noFields, AllowedChildTypes = [], LicenceClass = LicenceClass.Full, Display = new TypeDisplay("door", "ac.door", "health.connectivity"),
-            StateOverrides = [], DefaultAlarmRules = [], DefaultLinks = [],
-        };
+        catalog.Types[T.DoorType] = T.Type("credential.rejected");
 
         var list = new EventTypeLister(catalog, _catalogue).List();
 
@@ -739,7 +730,7 @@ public sealed class JournalTests
         using var subscription = topic.Subscribe(new EventFilter());
         var stream = new FollowedStream();
         using var feeder = new SystemStreamFeeder(
-            stream, registry, new RecordProjector(registry, new FakeSources(), new FakeCatalog()), topic, _clock, NullLogger<SystemStreamFeeder>.Instance);
+            stream, registry, new RecordProjector(registry, new FakeSources(), new PersonalData(new FakeCatalog())), topic, _clock, NullLogger<SystemStreamFeeder>.Instance);
         await feeder.StartAsync(TestContext.Current.CancellationToken);
 
         // It starts at the end of the stream.

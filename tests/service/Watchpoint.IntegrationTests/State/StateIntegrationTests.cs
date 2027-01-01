@@ -511,7 +511,7 @@ public sealed class StateIntegrationTests(PostgresContainerFixture postgres, Nat
     /// <summary>The states of every seeded entity as §7.1 JSON, without the times derived at recovery.</summary>
     private static List<string> Normalised(Node node) =>
         [.. node.Servers.Select(s => s.Id.Value).Concat(node.Devices.Select(d => d.Id.Value))
-            .Select(id => Canonical(System.Text.Json.Nodes.JsonNode.Parse(DeviceStateJson.ToJson(node.Reader.Get(id).Value with { UpdatedAt = default })))!.ToJsonString())];
+            .Select(id => Canonical(System.Text.Json.Nodes.JsonNode.Parse(DeviceStateJson.ToJson(node.Reader.Get(id).Value with { UpdatedAt = default }, null)))!.ToJsonString())];
 
     /// <summary>The JSON with the members of every object sorted, so that the order of a dictionary does not matter.</summary>
     private static System.Text.Json.Nodes.JsonNode? Canonical(System.Text.Json.Nodes.JsonNode? node) => node switch

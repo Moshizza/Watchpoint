@@ -47,8 +47,9 @@ internal sealed class ValueBag(IReadOnlyDictionary<string, WpValue> values) : IE
 /// <param name="type">Its type.</param>
 /// <param name="registry">Its place and tags.</param>
 /// <param name="now">The time of the evaluation.</param>
+/// <param name="seen">What of the value of a property may be known (<see cref="PersonalValues"/>).</param>
 /// <param name="then">The properties with another value than in the state: what they were at the moment looked at.</param>
-internal sealed class DeviceObject(DeviceState? state, Device device, DeviceTypeDefinition type, IRegistryReader registry, DateTimeOffset now,
+internal sealed class DeviceObject(DeviceState? state, Device device, DeviceTypeDefinition type, IRegistryReader registry, DateTimeOffset now, Func<PropertyPath, WpValue, WpValue> seen,
     IReadOnlyDictionary<PropertyPath, WpValue>? then = null) : IExprObject
 {
     /// <inheritdoc />
@@ -125,7 +126,7 @@ internal sealed class DeviceObject(DeviceState? state, Device device, DeviceType
             return null;
         }
 
-        return then?.TryGetValue(path, out var earlier) == true ? earlier : state?.Properties.GetValueOrDefault(path)?.Value;
+        return (then?.TryGetValue(path, out var earlier) == true ? earlier : state?.Properties.GetValueOrDefault(path)?.Value) is { } value ? seen(path, value) : null;
     }
 }
 

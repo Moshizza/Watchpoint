@@ -173,7 +173,7 @@ public sealed class DeviceFieldTests
     }
 
     /// <summary>One door (<see cref="Ids.D1"/>) in the registry, with a state once it has one.</summary>
-    private sealed class World : IRegistryReader, IStateReader, ITypeCatalog
+    internal sealed class World : IRegistryReader, IStateReader, ITypeCatalog
     {
         private DeviceState? _state;
 

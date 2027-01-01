@@ -132,7 +132,7 @@ public sealed class EventsIntegrationTests(PostgresContainerFixture postgres, Na
             }
         }, CancellationToken.None);
         var feeder = new SystemStreamFeeder(
-            pipeline.Consumers, pipeline.Registry, new RecordProjector(pipeline.Registry, new Sources([]), new NoCatalog()), topic, TimeProvider.System, pipeline.Services.GetRequiredService<ILogger<SystemStreamFeeder>>());
+            pipeline.Consumers, pipeline.Registry, new RecordProjector(pipeline.Registry, new Sources([]), new PersonalData(new NoCatalog())), topic, TimeProvider.System, pipeline.Services.GetRequiredService<ILogger<SystemStreamFeeder>>());
         await feeder.StartAsync(Ct);
         _owned.Add(new Stop(feeder));
         return (pipeline, received);
@@ -166,7 +166,7 @@ public sealed class EventsIntegrationTests(PostgresContainerFixture postgres, Na
             [door] = new(
                 new EventSource(door.Value, false, "Main door", "ac.door", null, ["Site", "Floor"], null, ["entrance"]), HistoryNode.DoorType),
         };
-        var projector = new RecordProjector(pipeline.Registry, new Sources(sources), new NoCatalog());
+        var projector = new RecordProjector(pipeline.Registry, new Sources(sources), new PersonalData(new NoCatalog()));
         var topic = new EventsTopic(new EventJournal(history.Queries, new OperatorNotes(pipeline.Writer, pipeline.Registry, TimeProvider.System)), TimeProvider.System);
         var catalogue = new SystemEventCatalogue();
         InitialCatalogue.Register(catalogue);

@@ -729,7 +729,7 @@ internal sealed class RuleEvaluator
         Emit(rule, source, at, replay, priority, cause, end is EndMode.Immediate, requests, titleArgs);
     }
 
-    /// <summary>The title arguments of an event raise: the payload members the rule names, as text (scalars only).</summary>
+    /// <summary>The title arguments of an event raise: the payload members the rule names, as text: scalars only, and never personal ones, because everybody who sees the alarm or gets its message reads the title.</summary>
     private static Dictionary<string, string>? TitleArgs(AlarmRule rule, Watchpoint.Expressions.Contracts.IExprObject? payload)
     {
         if (rule.Display.TitleArgs is not { Count: > 0 } names || payload is null)
@@ -740,7 +740,7 @@ internal sealed class RuleEvaluator
         var args = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var name in names)
         {
-            if (payload.TryGetMember(name, out var value) && TitleText(value) is { } text)
+            if (payload.TryGetMember("payload." + name, out var value) && TitleText(value) is { } text && (payload as PayloadObject)?.IsPersonal(name) != true)
             {
                 args[name] = text;
             }

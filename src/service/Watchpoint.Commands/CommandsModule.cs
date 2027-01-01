@@ -42,7 +42,7 @@ public static class CommandsModule
         services.AddSingleton<CommandWaiters>();
         services.AddSingleton<CommandDirectory>();
         services.AddSingleton<CommandRecordCodec>();
-        services.TryAddSingleton<ICommandStateView>(sp => sp.GetService<IStateReader>() is { } state ? new StateReaderView(state) : new NoStateView());
+        services.TryAddSingleton<ICommandStateView>(sp => sp.GetService<IStateReader>() is { } state ? new StateReaderView(state, sp.GetRequiredService<Model.Contracts.PersonalData>()) : new NoStateView());
         services.AddSingleton<CommandAudit>();
         services.AddSingleton<ICommandAuditStatistics>(sp => sp.GetRequiredService<CommandAudit>());
         services.AddSingleton<CommandProcessor>();

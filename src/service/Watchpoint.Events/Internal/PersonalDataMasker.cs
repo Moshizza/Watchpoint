@@ -1,15 +1,13 @@
 using Watchpoint.Events.Contracts;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Values;
+using Watchpoint.Model.Contracts;
 
 namespace Watchpoint.Events.Internal;
 
 /// <summary>Replaces personal data fields by a mask unless the caller may see them (spec EVT §7.1).</summary>
 internal static class PersonalDataMasker
 {
-    /// <summary>The text that replaces a masked value.</summary>
-    public const string MaskText = "•••";
-
     /// <summary>Masks the personal fields of an event.</summary>
     /// <param name="e">The event.</param>
     /// <param name="canViewPersonalData">Whether the caller holds <c>operate.personalData.view</c> for the event's scope.</param>
@@ -27,7 +25,7 @@ internal static class PersonalDataMasker
         {
             if (payload.ContainsKey(field))
             {
-                payload[field] = WpValue.String(MaskText);
+                payload[field] = WpValue.String(PersonalData.MaskText);
             }
         }
 
@@ -35,7 +33,7 @@ internal static class PersonalDataMasker
         var title = e.Title;
         if (e.PersonalDataFields.Any(title.Args.ContainsKey))
         {
-            title = Message.Of(title.Key, [.. title.Args.Select(a => (a.Key, e.PersonalDataFields.Contains(a.Key, StringComparer.Ordinal) ? MaskText : a.Value))]);
+            title = Message.Of(title.Key, [.. title.Args.Select(a => (a.Key, e.PersonalDataFields.Contains(a.Key, StringComparer.Ordinal) ? PersonalData.MaskText : a.Value))]);
         }
 
         return e with { Payload = payload, Title = title, Masked = true };

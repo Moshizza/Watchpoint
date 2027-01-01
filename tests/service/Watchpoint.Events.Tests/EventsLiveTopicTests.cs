@@ -11,6 +11,7 @@ using Watchpoint.History.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Values;
+using Watchpoint.Model.Contracts;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Testing.Ids;
 using Watchpoint.Testing.Time;
@@ -62,7 +63,7 @@ public sealed class EventsLiveTopicTests
         var dto = Dto((EventLiveItem)delta.Item);
         dto["kind"]!.GetValue<string>().ShouldBe("credential.granted");
         dto["masked"]!.GetValue<bool>().ShouldBeTrue();
-        dto["payload"]!["holder"]!["v"]!.GetValue<string>().ShouldBe(PersonalDataMasker.MaskText);
+        dto["payload"]!["holder"]!["v"]!.GetValue<string>().ShouldBe(PersonalData.MaskText);
         // The two events above it were dropped: the next delta is the next matching, visible event.
         inner.Publish(T.Event("doorPosition.forced", source: T.Source()));
         var next = await sink.NextDeltaAsync();
@@ -109,7 +110,7 @@ public sealed class EventsLiveTopicTests
         var log = new UnstoredLog(registry) { Answers = false };
         var topic = new EventsTopic(
             new EventJournal(_history, new OperatorNotes(new RecordingLog(), registry, _clock)), _clock,
-            unstored: new UnstoredEvents(log, log, registry, new RecordProjector(registry, new FakeSources(), new FakeCatalog()), NullLogger<UnstoredEvents>.Instance));
+            unstored: new UnstoredEvents(log, log, registry, new RecordProjector(registry, new FakeSources(), new PersonalData(new FakeCatalog())), NullLogger<UnstoredEvents>.Instance));
         async Task<IEnumerable<Guid>> SnapshotAsync()
         {
             using var subscription = topic.Subscribe(new EventFilter());

@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Model.Contracts;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Registry.Contracts;
 
 namespace Watchpoint.Alarms.Internal.Engine;
 
@@ -131,7 +133,9 @@ internal sealed class AlarmEvaluators(Func<RuleEvaluator> factory)
 /// <param name="evaluators">The evaluators of the partitions.</param>
 /// <param name="registry">The record body registry.</param>
 /// <param name="sink">The lifecycle.</param>
-internal sealed class AlarmSubscriber(AlarmEvaluators evaluators, ILogRecordTypeRegistry registry, IAlarmRequestSink sink) : IPartitionFollower
+/// <param name="devices">The devices, for their types.</param>
+/// <param name="personal">What of an event is personal.</param>
+internal sealed class AlarmSubscriber(AlarmEvaluators evaluators, ILogRecordTypeRegistry registry, IAlarmRequestSink sink, IRegistryReader devices, PersonalData personal) : IPartitionFollower
 {
     private readonly ConcurrentDictionary<int, ReplayedRequests> _replayed = Dropped(evaluators, new());
 
@@ -322,7 +326,8 @@ internal sealed class AlarmSubscriber(AlarmEvaluators evaluators, ILogRecordType
         {
             case RecordKinds.Event when e.Dev is { } device:
                 var body = record.BodyAs<EventRecordBody>(registry);
-                return new AlarmInput.EventInput(body.Path, device, new PayloadObject(body.Path, body.Severity.ToString(), e.Src ?? e.Ts, body.Payload), e.Ts, replay, body.Replayed);
+                return new AlarmInput.EventInput(body.Path, device, new PayloadObject(body.Path, body.Severity.ToString(), e.Src ?? e.Ts, body.Payload,
+                    () => personal.OfEvent(devices.GetDevice(device).TryGetValue(out var known, out _) ? known.Type : null, body.Path, body.Payload.Keys)), e.Ts, replay, body.Replayed);
             case RecordKinds.Property when e.Dev is { } device && PropertyPath.Parse(record.BodyAs<PropertyRecordBody>(registry).Path).TryGetValue(out var path, out _):
                 return new AlarmInput.StateInput(device, [path], e.Ts, replay);
             case RecordKinds.Health when e.Dev is { } device:
@@ -330,7 +335,7 @@ internal sealed class AlarmSubscriber(AlarmEvaluators evaluators, ILogRecordType
                 return new AlarmInput.HealthInput(device, health.Connectivity, health.Faults, e.Ts, replay);
             // Command records are events of their kind for the rules (spec ALM §4.4 std.command.unverified): no payload.
             case var kind when kind.StartsWith("command.", StringComparison.Ordinal) && e.Dev is { } device:
-                return new AlarmInput.EventInput(kind, device, new PayloadObject(kind, nameof(Watchpoint.Model.Contracts.Severity.Normal), e.Src ?? e.Ts, _noPayload), e.Ts, replay);
+                return new AlarmInput.EventInput(kind, device, new PayloadObject(kind, nameof(Watchpoint.Model.Contracts.Severity.Normal), e.Src ?? e.Ts, _noPayload, () => []), e.Ts, replay);
             default:
                 return null;
         }

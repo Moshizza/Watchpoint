@@ -79,5 +79,5 @@ public static class EventPermissions
     public const string SystemEventsView = "admin.systemEvents.view";
 
     /// <summary>See unmasked personal data.</summary>
-    public const string PersonalDataView = "operate.personalData.view";
+    public const string PersonalDataView = Watchpoint.Model.Contracts.PersonalData.Permission;
 }

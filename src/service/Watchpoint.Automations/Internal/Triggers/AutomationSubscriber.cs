@@ -11,7 +11,6 @@ using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Registry.Contracts;
-using Watchpoint.Rights.Contracts;
 using Watchpoint.State.Contracts;
 using Watchpoint.Storage.Contracts;
 
@@ -26,20 +25,18 @@ namespace Watchpoint.Automations.Internal.Triggers;
 /// <param name="types">Their types.</param>
 /// <param name="states">Their states; the state module has applied the record already.</param>
 /// <param name="commands">The commands, for what a result belongs to; asked for at the first use, because they need the partitions, and those their subscribers.</param>
-/// <param name="rights">What the identity may see.</param>
+/// <param name="personal">What the identity may see of the personal data.</param>
 /// <param name="calendars">The calendars.</param>
 /// <param name="zone">The time zone of the site.</param>
 /// <param name="records">The record kinds.</param>
 /// <param name="positions">How far each partition is.</param>
 /// <param name="logger">The logger.</param>
 internal sealed class AutomationSubscriber(AutomationCatalog catalog, IRegistryReader registry, ITypeCatalog types, IStateReader states, Func<ICommandService> commands,
-    IRightsEvaluator rights, IActiveCalendars calendars, SiteZone zone, ILogRecordTypeRegistry records, TriggerPositions positions, ILogger<AutomationSubscriber> logger)
+    PersonalValues personal, IActiveCalendars calendars, SiteZone zone, ILogRecordTypeRegistry records, TriggerPositions positions, ILogger<AutomationSubscriber> logger)
     : IPartitionSubscriber
 {
     /// <summary>Where the condition of a trigger stands.</summary>
     public const string ConditionPath = "/trigger/condition";
-
-    private static readonly PermissionCode _personalData = PermissionCode.FromTrusted("operate.personalData.view");
 
     private static readonly Dictionary<string, AlarmChange> _alarmKinds = Enum.GetValues<AlarmChange>()
         .ToDictionary(c => "alarm." + JsonNamingPolicy.CamelCase.ConvertName(c.ToString()), c => c, StringComparer.Ordinal);
@@ -195,7 +192,7 @@ internal sealed class AutomationSubscriber(AutomationCatalog catalog, IRegistryR
             case Trigger.Event:
                 values["event"] = WpValue.String(input.Kind.Value);
                 values["severity"] = Word(input.Event!.Severity);
-                AddPayload(values, input, automation, device, type, e.Ts);
+                AddPayload(values, input, automation, device, e.Ts);
                 break;
             case Trigger.Alarm t:
                 var alarm = input.Alarm!;
@@ -229,36 +226,36 @@ internal sealed class AutomationSubscriber(AutomationCatalog catalog, IRegistryR
 
         if (input.Property is not { } change)
         {
-            return Holds(condition, values, e.Ts, device, type, then.Value) ? values : null;
+            return Holds(live.Compiled.Automation.Identity, condition, values, e.Ts, device, type, then.Value) ? values : null;
         }
 
         // The condition became true with this value: it holds now and did not hold with the value before. A first value is no change.
         return change.Prev is { Kind: not WpValueKind.Null } before
-            && Holds(condition, values, e.Ts, device, type, then.Value)
-            && !Holds(condition, values, e.Ts, device, type, new Dictionary<PropertyPath, WpValue>(then.Value) { [input.Path] = before })
+            && Holds(live.Compiled.Automation.Identity, condition, values, e.Ts, device, type, then.Value)
+            && !Holds(live.Compiled.Automation.Identity, condition, values, e.Ts, device, type, new Dictionary<PropertyPath, WpValue>(then.Value) { [input.Path] = before })
             ? values : null;
     }
 
-    private bool Holds(CompiledExpression condition, Dictionary<string, WpValue> values, DateTimeOffset at, Device device, DeviceTypeDefinition type,
+    private bool Holds(UserId identity, CompiledExpression condition, Dictionary<string, WpValue> values, DateTimeOffset at, Device device, DeviceTypeDefinition type,
         IReadOnlyDictionary<PropertyPath, WpValue> then)
     {
         var objects = new Dictionary<string, IExprObject>(StringComparer.Ordinal)
         {
             ["trigger"] = new ValueBag(values),
-            ["device"] = new DeviceObject(states.Get(device.Id.Value).TryGetValue(out var state, out _) ? state : null, device, type, registry, at, then),
+            ["device"] = new DeviceObject(states.Get(device.Id.Value).TryGetValue(out var state, out _) ? state : null, device, type, registry, at,
+                (path, value) => personal.Of([identity], device, path, value, at), then),
         };
 
         return condition.Evaluate(new FlowContext(at, zone.Now, objects, calendars.IsActive)).AsCondition();
     }
 
     /// <summary>The fields of an event. Personal ones only for an identity that may see them: a flow could pass them on.</summary>
-    private void AddPayload(Dictionary<string, WpValue> values, Input input, Automation automation, Device device, DeviceTypeDefinition type, DateTimeOffset at)
+    private void AddPayload(Dictionary<string, WpValue> values, Input input, Automation automation, Device device, DateTimeOffset at)
     {
-        var personal = type.Events.GetValueOrDefault(input.Kind)?.PersonalDataFields ?? [];
-        var visible = personal.Count == 0 || rights.Authorize(automation.Identity, _personalData, new AuthorizationTarget.Device(device.Id), at).Allowed;
-        foreach (var (name, value) in input.Event!.Payload)
+        var hidden = personal.Hidden(automation.Identity, device, input.Kind, input.Event!.Payload.Keys, at);
+        foreach (var (name, value) in input.Event.Payload)
         {
-            if (visible || !personal.Contains(name))
+            if (!hidden.Contains(name))
             {
                 values["payload." + name] = value;
             }

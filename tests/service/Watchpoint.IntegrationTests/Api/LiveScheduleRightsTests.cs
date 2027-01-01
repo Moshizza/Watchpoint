@@ -41,7 +41,7 @@ public sealed class LiveScheduleRightsTests
     [Fact]
     public async Task API_U_080_Devices_follow_a_schedule_that_ends_and_one_that_begins()
     {
-        await using var h = await Live.StartAsync("devices", r => new DevicesTopic(r.Registry, r, r));
+        await using var h = await Live.StartAsync("devices", r => new DevicesTopic(r.Registry, r, r, new PersonalData(r.Rights.Types)));
         await h.SubscribeAsync($$$"""{"ids":["{{{h.Rights.DoorA1.Value}}}","{{{h.Rights.CameraA.Value}}}"]}""");
         h.Asked.ShouldBe([h.Rights.CameraA.Value]);
 

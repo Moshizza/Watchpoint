@@ -12,17 +12,23 @@ internal static class DeviceStateJson
     internal static readonly System.Text.Json.JsonSerializerOptions Options = WatchpointJson.Create(JsonProfile.Api, StateJsonContext.Default);
 
     /// <summary>Serialises a state to the §7.1 JSON form, applying the effective-quality rule (spec STA §4).</summary>
-    public static string ToJson(DeviceState state) => System.Text.Json.JsonSerializer.Serialize(ToDto(state), Options);
+    /// <param name="state">The state.</param>
+    /// <param name="hide">Masks personal data; <see langword="null"/> only for a reader who may see that of the device (spec MOD §4.4).</param>
+    /// <returns>The JSON.</returns>
+    public static string ToJson(DeviceState state, PersonalData? hide) => System.Text.Json.JsonSerializer.Serialize(ToDto(state, hide), Options);
 
     /// <summary>Builds the DTO of a state, applying the effective-quality rule (spec STA §4).</summary>
-    public static DeviceStateDto ToDto(DeviceState state)
+    /// <param name="state">The state.</param>
+    /// <param name="hide">Masks personal data; <see langword="null"/> only for a reader who may see that of the device (spec MOD §4.4).</param>
+    /// <returns>The DTO.</returns>
+    public static DeviceStateDto ToDto(DeviceState state, PersonalData? hide)
     {
         ArgumentNullException.ThrowIfNull(state);
         var properties = new Dictionary<string, PropertyStateDto>(state.Properties.Count);
         foreach (var (path, property) in state.Properties)
         {
             var quality = state.ServerUnavailable ? Quality.Stale : property.Quality;
-            properties[path.Value] = new PropertyStateDto(property.Value, quality, property.SourceTime, property.ReceivedTime, property.LastSeen, property.Sequence);
+            properties[path.Value] = new PropertyStateDto(property.Value is { } value && hide is not null ? hide.Mask(state.Type, path, value) : property.Value, quality, property.SourceTime, property.ReceivedTime, property.LastSeen, property.Sequence);
         }
 
         var lastEvents = new Dictionary<string, LastEventDto>(state.LastEvents.Count);
