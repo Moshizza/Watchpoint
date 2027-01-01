@@ -16,8 +16,8 @@
 - Rendering to **HTML** (on screen), **PDF** (headless Chromium), **XLSX** (ClosedXML) and **CSV**.
 - Eight **standard templates**; site templates editable by configurators.
 - **Scheduled reports** with relative time ranges, delivered by e-mail (NOT) and stored in FIL;
-  optional export folder (not built yet, #943).
-- **BI views**: curated read-only SQL views and a read-only database role for external tools (not built yet, #943).
+  optional export folder (§8.6).
+- **BI views**: curated read-only SQL views and a read-only database role for external tools (§7.1).
 
 ## 2. Dependencies
 
@@ -217,13 +217,139 @@ Standard templates (keys `std.*`): `std.alarmStatistics`, `std.operatorPerforman
 `std.intrusionSummary` (needs the calendar of the opening hours), `std.commandReport`, `std.shiftReport`, `std.auditReport`: JSON in
 `Internal/Standard`, texts in en, fr, ar, reference documents in the tests.
 
-**The BI views are not built yet (#943).** What they will be:
-a migration creates schema `wp_bi` with views over HIS/AUD tables (`alarms`, `alarm_timeline`,
-`events` without personal-data columns unless `Reports:Bi:IncludePersonalData`, `commands`,
-`devices`, `locations`, `audit` summary), and role `watchpoint_bi` (`USAGE` on `wp_bi`, `SELECT` on
-views only, `statement_timeout` 60 s, `CONNECTION LIMIT 10`). The administrator sets its password
-in *System → Reports → BI access* (stored by PostgreSQL only; shown once). Views are a documented,
-versioned contract (`v1_` prefix; breaking changes create `v2_` views).
+### 7.1 Views for BI tools
+
+Tools such as Power BI or Grafana read the database itself, through the views of the schema `wp_bi` and as the user `watchpoint_bi`.
+
+**The views are a contract.** Their names start with a version: a column is added at the end only, and what breaks a report becomes `v2_` views beside
+these. RPT-I-019 compares this table with the database.
+
+| View | Column | Type | What it is |
+|---|---|---|---|
+| `v1_alarm_timeline` | `id` | uuid | The step |
+| `v1_alarm_timeline` | `time` | timestamp with time zone | When it was |
+| `v1_alarm_timeline` | `alarm_id` | uuid | The alarm, `v1_alarms.id` |
+| `v1_alarm_timeline` | `kind` | text | What happened, such as `alarm.acknowledged` |
+| `v1_alarms` | `id` | uuid | The alarm |
+| `v1_alarms` | `raised_at` | timestamp with time zone | When it was raised |
+| `v1_alarms` | `rule_id` | uuid | Its rule |
+| `v1_alarms` | `rule_key` | text | The key of the rule |
+| `v1_alarms` | `source_kind` | text | `device`, `server`; empty for an alarm of the system |
+| `v1_alarms` | `source_id` | uuid | The device or server |
+| `v1_alarms` | `source_name` | text | Its name at that time |
+| `v1_alarms` | `location_id` | uuid | The location at that time, `v1_locations.id` |
+| `v1_alarms` | `type_id` | text | The type of the device |
+| `v1_alarms` | `state` | text | `active`, `acknowledged`, `activeResolved`, `resolved`, `closed`, `shelved` |
+| `v1_alarms` | `priority_initial` | integer | The priority when it was raised, 1 to 1000 |
+| `v1_alarms` | `priority` | integer | The priority now, or at the end |
+| `v1_alarms` | `occurrences` | integer | How often it occurred |
+| `v1_alarms` | `last_occurrence_at` | timestamp with time zone | The last time |
+| `v1_alarms` | `acknowledged_at` | timestamp with time zone | The first acknowledgement |
+| `v1_alarms` | `resolved_at` | timestamp with time zone | When the cause was gone |
+| `v1_alarms` | `closed_at` | timestamp with time zone | When it was closed |
+| `v1_alarms` | `false_alarm` | boolean | Whether it was closed as a false alarm; empty when nobody said |
+| `v1_alarms` | `escalation_level` | integer | How far it was escalated |
+| `v1_audit` | `id` | bigint | The record |
+| `v1_audit` | `occurred_at` | timestamp with time zone | When it was |
+| `v1_audit` | `action` | text | What was done, such as `identity.signIn` |
+| `v1_audit` | `outcome` | text | `success`, `failure`, `denied` |
+| `v1_audit` | `severity` | text | `normal`, `sensitive`, `critical` |
+| `v1_commands` | `id` | uuid | The command |
+| `v1_commands` | `requested_at` | timestamp with time zone | When it was asked for |
+| `v1_commands` | `group_id` | uuid | The same for the commands that were asked for together |
+| `v1_commands` | `device_id` | uuid | The device |
+| `v1_commands` | `device_name` | text | Its name at that time |
+| `v1_commands` | `command` | text | The command, such as `door.unlock` |
+| `v1_commands` | `issued_by` | text | The kind of who asked: a user, an automation… |
+| `v1_commands` | `risk` | text | `normal`, `sensitive`, `critical` |
+| `v1_commands` | `priority` | text | `critical`, `high`, `normal`, `background` |
+| `v1_commands` | `state` | text | `requested`, `rejected`, `awaitingApproval`, `queued`, `dispatched`, `succeeded`, `failed`, `timedOut`, `expired`, `cancelled`, `verified`, `unverified` |
+| `v1_commands` | `failure` | text | The kind of the failure |
+| `v1_commands` | `queued_at` | timestamp with time zone | When it was queued |
+| `v1_commands` | `dispatched_at` | timestamp with time zone | When it was sent |
+| `v1_commands` | `completed_at` | timestamp with time zone | When it was over |
+| `v1_commands` | `verified_at` | timestamp with time zone | When its effect was seen |
+| `v1_commands` | `attempts` | integer | How often it was sent |
+| `v1_devices` | `id` | uuid | The device |
+| `v1_devices` | `name` | text | Its name |
+| `v1_devices` | `type_id` | text | Its type |
+| `v1_devices` | `server_id` | uuid | The server it belongs to |
+| `v1_devices` | `server_name` | text | The name of that server |
+| `v1_devices` | `parent_id` | uuid | The device it is a part of |
+| `v1_devices` | `location_id` | uuid | Its location, `v1_locations.id` |
+| `v1_devices` | `enabled` | boolean | Whether it is in use |
+| `v1_devices` | `maintenance` | boolean | Whether it is in maintenance |
+| `v1_devices` | `orphaned` | boolean | Whether its server does not know it any more |
+| `v1_devices` | `created_at` | timestamp with time zone | Since when it is known |
+| `v1_events` | `id` | uuid | The event |
+| `v1_events` | `time` | timestamp with time zone | When Watchpoint got it |
+| `v1_events` | `kind` | text | What happened, such as `doorPosition.forced` |
+| `v1_events` | `category` | text | `device`, `health`, `system`, `operator`, `alarm`, `command` |
+| `v1_events` | `severity` | text | `unknown`, `normal`, `normalActive`, `warning`, `offline`, `fault`, `alarm` |
+| `v1_events` | `source_time` | timestamp with time zone | The time the device gave |
+| `v1_events` | `source_kind` | text | `device`, `server`; empty for an event of the system |
+| `v1_events` | `source_id` | uuid | The device or server |
+| `v1_events` | `source_name` | text | Its name at that time |
+| `v1_events` | `server_id` | uuid | Its server |
+| `v1_events` | `location_id` | uuid | Its location at that time |
+| `v1_events` | `type_id` | text | Its type |
+| `v1_events` | `fields` | jsonb | The other values, `{ "name": value }`, without what is personal; empty for a note |
+| `v1_locations` | `id` | uuid | The location |
+| `v1_locations` | `parent_id` | uuid | The one it is a part of |
+| `v1_locations` | `name` | text | Its name in the main language |
+| `v1_locations` | `kind` | text | Its kind, such as `building` |
+| `v1_locations` | `depth` | integer | 0 for the site, 1 below it… |
+
+**No personal data.** The password is shared and no person stands behind it, so nobody's `operate.personalData.view` can be asked, and there is no
+setting that adds the data. The split of HIS §5 decides: what is in `personal` and `person_refs`, the fields that refer to a person and those of
+`wp_history.personal_fields` (HIS §12) are not in the views. Neither are ids of users, texts that people typed (notes, reasons, closing reports) and the
+values of commands. Whoever has the password sees the whole site: permissions of users do not apply. Names of devices and locations are shown as they
+are, and one can contain the name of a person. The page says both.
+
+Known limit: a field that becomes personal later, by an update or a new integration, is left out from the moment `wp_history.personal_fields` has it.
+Until then the rows written before show it in `fields`.
+
+**Who makes them.** A service of the node (`BiViews`) and not a migration: the tables of the history and the audit trail are made after the start, and a
+database that refuses the views must not stop a node. It tries every 10 s until all is there (log 3280), then looks every 10 minutes. A program that is
+older than the database leaves the views as they are (STO §6.3).
+
+- The comment of the schema is a hash of the scripts that made the views. While it fits, a round does not touch them: making a view waits for everybody who
+  reads it (a query, a backup) and holds up everybody who comes after. Views of another version that are being read stay until the next round, 10 s
+  later; that is no failure, and a new password does not wait for it.
+- PostgreSQL refuses to drop a column that a view reads, or to change its type. When a migration of the registry, or the script of the history or the audit
+  trail, fails for that reason, the views `wp_bi.v*` are dropped, with what others have built on them, and it runs once more (STO §6.3). The next round makes
+  the views again, with the rights of the role: at once after a start, 10 minutes later at most.
+- A backup with `pg_dump` has the views, but neither the role nor its password: roles belong to the server. After a restore on another server the access is off.
+- When the stores are in different databases, each has the views of its own.
+
+**The role**
+- It is made with the first password, so a site without BI has no role. It gets `USAGE` on `wp_bi` and `SELECT` on each view by name, never on "all
+  tables": what a later version adds is not readable. The views run with the rights of their owner (`security_barrier`).
+- 10 connections at most. `statement_timeout` 60 s, 10 minutes idle in a transaction and `default_transaction_read_only` are set for its sessions; who is
+  signed in can change these three.
+- PostgreSQL lets everybody make temporary tables, large objects and, in a database from before version 15, tables in `public`; TimescaleDB lets
+  everybody start jobs. Where the role is, this is taken away from everybody: temporary tables when the node owns the database, large objects and jobs
+  when it is a superuser. On a managed database the commands of the page do it; until they are run these two stay possible. While the role is there and
+  can do one of them (PostgreSQL is asked), the page says so and has the command (`close`).
+- Other users of the same database lose these rights too, unless they have them by name or own the database: `TEMPORARY` on the database, `CREATE` on the
+  schema `public`, `EXECUTE` on `lo_creat`, `lo_create`, `lo_from_bytea` and TimescaleDB's `add_job`. The page says it before the access is switched on. The
+  node gets `TEMPORARY` by name and uses none of the others; the jobs of TimescaleDB that are there go on, and backup and restore work (RPT-I-025).
+- What is left: like every user of the server it can read the names of tables and columns in the catalogue, and use advisory locks.
+- There is one role for each PostgreSQL server. Two sites on the same server share it and its password.
+- A role `watchpoint_bi` that can do more (a superuser, a member of another role, an owner, a right on a table, a
+  column, a schema, a function… given to it by name) gets neither the views nor a password:
+  `reports.bi.role_unsafe`.
+
+**The password** (`System → Access for BI tools`, permission `admin.bi.manage`)
+- The node makes it: 43 letters and digits. It is in one answer (`no-store`, without `Idempotency-Key`, which would store it) and nowhere else. PostgreSQL gets
+  its SCRAM verifier, made by the node, so that its log does not have the password either.
+- Of two administrators at once only one gets a password: the request carries the `version` that the page has shown, every change makes another (the comment of the
+  role, so it holds in a cluster too), and the second request is refused with `reports.bi.changed`. A password whose answer never arrived is made anew.
+- A new password and *Switch off* end the open connections. Without a password nobody can sign in with the role.
+- `reports.biPasswordSet`, `reports.biPasswordRenewed` and `reports.biDisabled` are in the audit trail (critical) before anything changes, and once more as a
+  failure when it failed.
+- **The node may not make roles** (a managed database): the page has the commands for an administrator, for `psql`, which sends a verifier only. The node then
+  gives the role its views by itself. Changes that are made so are not in the audit trail of Watchpoint.
 
 ## 8. Schedules and delivery (T5.07)
 
@@ -284,7 +410,7 @@ The node that made a report hands the messages to NOT (kind `report.ready`), one
 - **The owner is told** (`report.failed`), at most once a day per schedule, when a report was not made, not for everybody, or did not reach a contact. While the licence pauses the schedules nobody is told.
 - **Who holds `reports.schedule.manage` is told**, and the owner, when a schedule stops (`report.stopped`).
 
-The export folder is not built yet (#943).
+A schedule can write its files into a folder as well: §8.6.
 
 ### 8.4 UI (T5.07)
 
@@ -297,7 +423,7 @@ Operation side (`operation/src/reports`): the entry **Reports** of the navigator
 - **My reports** (`/reports/runs`, `/reports/runs/{id}`): what was asked for or came from a schedule, with its files or why there are none. The links of the messages (§8.3) lead here.
 - **Schedules** (`/reports/schedules`, `…/{id}`, `…/new/{template}`; `reports.schedule`): when (a day of the week or month, a period of a calendar, or an
   expression), the parameters, the formats, and what it made. Fixed dates are not offered, because every report would be the same. Only with
-  `reports.schedule.manage`: the schedules of everybody, and people to choose by name, users and contacts. A contact without an e-mail address cannot be chosen.
+  `reports.schedule.manage`: the schedules of everybody, and people to choose by name, users and contacts, and an export folder (§8.6). A contact without an e-mail address cannot be chosen.
 - The choice to attach the files says that they stay in the mailbox. A schedule of somebody else says that who changes it becomes its owner. What
   somebody else saved meanwhile is not overwritten.
 - Devices are chosen by name among those the person sees. Users and groups are offered only with `reports.operators`; without it the field says so.
@@ -318,15 +444,40 @@ standard ones. A standard one is changed as a copy, which gets a key of the site
 - The property of `property.series` is chosen among the numeric ones that the types of the devices have and the history keeps. When the devices are asked,
   those the preview is tried with say which. Choosing persons says what it means for the report (§5).
 
+### 8.6 Export folder (#943)
+
+A schedule can write the files of **the owner's report** into a folder: a local one, or a share the operating system has mounted.
+
+- **The folders stand in the settings of the node**, name and full path: `Reports:Export:Folders:<name>`. The node writes there with its own rights, so the
+  interface shows and takes names only; a path is in no answer, no audit entry and no health text. A schedule names one; `reports.schedule.manage` is needed for that.
+- **The rule for personal data of §8.3 holds here too**: no template with a sensitive source or about persons (`reports.delivery.personal_data_external`), and the owner needs
+  the rights, when the schedule is saved, when it is due and before the files are written. In the folder nobody asks who reads the file, a right that is taken
+  away changes nothing, no retention removes it and no trail says who opened it.
+- **Names** come from a pattern of at most 100 characters: text with `{schedule}`, `{template}`, `{date}` and `{time}` (when the report was due, in its time
+  zone), `{schedule} {date}` when nothing is said. The result is one name and never a way: what separates folders, control characters and what Windows does not allow are replaced on every
+  system, a device name of Windows (`CON`, `NUL`…) gets a `_`, and it has at most 200 bytes. A pattern with an unknown placeholder or a character a name may not have is refused (`reports.export.pattern_invalid`).
+- **A file appears complete or not at all**: it is written under a hidden name (`.watchpoint-….tmp`), flushed, and then gets its own (`FinalName`, STO §7.6); the folder is flushed
+  before the report counts as exported. What a node that was
+  stopped left behind is removed after a day.
+- **Nothing is overwritten.** Is there another file of that name, the new one is called `name (2)`, and the log and the audit entry say so. A file
+  with the same content under that name is this report already, and is not written again. Linux and Windows refuse the name in the same step in which it is given; on a share that cannot do this, the
+  node looks first and then gives the name: in the moment between, another program could take it.
+- **A folder that does not work** (gone, not writable, less than 50 MB free, or no answer in 30 s for a look and in 5 minutes for the files, `Reports:Export:Timeout`) is a warning in
+  health (HLT §5), looked at every 5 minutes; the owner of each schedule with a report for it is told, at most once a day. It is tried again every 5 minutes for a day. Each folder has a
+  queue of its own, apart from making the reports and from the messages: it holds up neither them nor another folder.
+- **In a cluster** the node with the lease `reports.export` writes, whichever node made the report. So each node has the same names in its settings, and they lead to the same share. A node
+  without a name that a schedule uses says so in health, and to the owner when it is the one that writes.
+- Each report that is written is in the audit trail before its files get their names: `reports.exported` (owner, run, template, names of the files, name of the folder).
+
 Permissions added to RGT catalogue: `reports.run` (None), `reports.operators` (None; Sensitive), `reports.schedule` (None — own
 schedules), `reports.schedule.manage` (None), `config.reports.view/edit` (None),
-`admin.bi.manage` (None).
+`admin.bi.manage` (None; Sensitive).
 
 ## 9. Data and API
 
 Tables `wp_reports`: `templates` (id, key, document, row_version), `schedules` (id, owner, document, enabled, armed_at, last_run_at, problem, notice,
 row_version), `runs` (id, template, template_version, reader, node, parameters, culture, time_zone, status, queued_at, started_at, finished_at,
-outputs, rows, error, schedule, scheduled_at, formats, attempt, delivered_at). The next time of a schedule is computed, not stored.
+outputs, rows, error, schedule, scheduled_at, formats, attempt, delivered_at, to_export). The next time of a schedule is computed, not stored.
 
 | Method and path | Permission | Description |
 |---|---|---|
@@ -341,11 +492,14 @@ outputs, rows, error, schedule, scheduled_at, formats, attempt, delivered_at). T
 | `GET /api/v1/report-schedules`, `{id}` | `reports.schedule` (own); `?all=true` and those of others: also `reports.schedule.manage` | With `nextRunAt`, `lastRunAt`, `problemCode` |
 | `POST /api/v1/report-schedules`, `PUT` and `DELETE …/{id}` | same; recipients other than oneself, and contacts: also `reports.schedule.manage` | `PUT` with `If-Match`; `DELETE` leaves the reports that are made |
 | `GET /api/v1/report-schedules/recipients` | `reports.schedule.manage` | Enabled persons and contacts to choose: `{ kind, id, name, hasEmail? }`, by a part of the name (`text`) or by `id` (≤ 100), in pages. Addresses are neither shown nor searched |
+| `GET /api/v1/report-schedules/folders` | `reports.schedule.manage` | `{ items: [{ name, problemCode }] }`: the export folders of the node that answers, never their paths |
 | `GET /api/v1/report-people` and `…/groups` | `reports.operators` | Persons, also disabled ones, and user groups to choose: `{ id, name }`, by a part of the name (`text`) or by `id` (≤ 100), in pages |
 | `GET /api/v1/report-calendars` | `reports.run` | `{ items: [{ key, name }] }` for ranges and schedules |
 | `POST /api/v1/report-schedules/{id}/run-now` | same | `202 { runs }`, also when it is off |
 | `GET /api/v1/report-schedules/{id}/runs` | same | The latest 100 runs, without the files of others |
-| `POST /api/v1/reports/bi/password` | `admin.bi.manage` | Set BI role password (not built yet, #943) |
+| `GET /api/v1/reports/bi` | `admin.bi.manage` | `{ role, enabled, version, databases: [{ host, port, name, viewsReady, roleExists, enabled, roleUnsafe, canManage, connections, commands?, close? }] }` (§7.1) |
+| `POST /api/v1/reports/bi/password` | `admin.bi.manage` | `{ version }` → `{ password }`, a new one, shown only in this answer |
+| `DELETE /api/v1/reports/bi/password` | `admin.bi.manage` | Switches the access off |
 
 ## 10. Errors, observability
 
@@ -354,7 +508,9 @@ Errors: `reports.template.invalid`, `reports.template.not_found`, `reports.datas
 `reports.run.not_found`, `reports.interrupted`,
 `reports.pdf.unavailable`, `reports.render.failed` (args reason), `reports.schedule.owner_rights`,
 `reports.schedule.not_found`, `reports.schedule.invalid` (args reason), `reports.schedule.too_many`, `reports.schedule.calendar_unknown`, `reports.schedule.paused`, `reports.delivery.personal_data_external`,
-`reports.delivery.too_large`, `reports.delivery.not_sent`, `reports.export.folder_not_allowed`.
+`reports.delivery.too_large`, `reports.delivery.not_sent`, `reports.export.folder_not_allowed` (args folder),
+`reports.export.pattern_invalid`, `reports.export.folder_missing`, `reports.export.not_writable`, `reports.export.full`, `reports.export.too_slow`, `reports.export.failed`,
+`reports.bi.not_allowed` (409), `reports.bi.changed` (409), `reports.bi.role_unsafe` (409), `reports.bi.not_ready` (503), `reports.bi.failed` (503).
 
 | EventId | Level | Message |
 |---|---|---|
@@ -372,6 +528,13 @@ Errors: `reports.template.invalid`, `reports.template.not_found`, `reports.datas
 | 3273 | Error | The reports of the schedules could not be made; trying again |
 | 3274 | Warning | The time of a changed schedule counts only from the next minute on |
 | 3275 | Error | The message about {Id} (a run or a schedule) could not be sent; trying again for a day |
+| 3280 | Warning | The views for BI tools could not be made in the database {Database}; trying again |
+| 3281 | Warning | The access for BI tools could not be read or changed |
+| 3282 | Warning | The export folder {Folder} does not work: {Problem} (with the exception, and so the path; that stands in the log only) |
+| 3283 | Information | Schedule {Schedule}: {File} written to the export folder {Folder} |
+| 3284 | Warning | Schedule {Schedule}: written as {File} to the export folder {Folder}, because another file has the name {Name} |
+| 3285 | Error | The reports for the export folders could not be written; trying again |
+| 3286 | Warning | The export folders could not be looked at; trying again |
 
 Metrics: `watchpoint.reports.runs` (counter: template, outcome), `watchpoint.reports.duration`
 (histogram).
@@ -408,7 +571,7 @@ Metrics: `watchpoint.reports.runs` (counter: template, outcome), `watchpoint.rep
 | RPT-U-026 | Standard templates validate and render golden HTML snapshots |
 | RPT-U-027 | Standard template labels coverage en/fr/ar |
 | RPT-U-028 | Preview limited to 200 rows |
-| RPT-U-029 | BI views migration and role grants (SQL text tests) |
+| RPT-U-029 | BI views: every script makes versioned views only, and names nothing personal; the verifier of a password is the one PostgreSQL makes |
 | RPT-U-030 | Template CFG object type (validate/prepare/complete) |
 | RPT-U-031 | Relative ranges for each kind incl. DST transitions |
 | RPT-U-032 | previousCalendarPeriod with SCH fake calendar |
@@ -425,11 +588,11 @@ Metrics: `watchpoint.reports.runs` (counter: template, outcome), `watchpoint.rep
 | RPT-U-043 | UI: template editor block operations and validation display |
 | RPT-U-044 | UI: data source picker with argument forms |
 | RPT-U-045 | UI: schedules list and editor |
-| RPT-I-001 | Seeded history (1 month simulator data) → each standard template in all formats; values match SQL reference queries |
-| RPT-I-002 | PDF generation with real Chromium in CI (Linux) for Arabic and French reports; text extractable |
-| RPT-I-003 | BI role can read views, cannot read base tables or write |
+| RPT-I-001 | Seeded history (1 month simulator data) → each standard template in all formats; values match SQL reference queries. A month and the one before it, written by the test; HTML, XLSX and CSV of all eight. PDF is printed from the same document as HTML (RPT-I-002) |
+| RPT-I-002 | PDF generation with real Chromium in CI (Linux) for Arabic and French reports; text extractable: whole words, as a reader takes them out |
+| RPT-I-003 | BI role can read the views and nothing else: no base table, no other schema, no writing, no function that gives more; also after a later migration |
 | RPT-I-004 | A scheduled report through a real host reaches a user and an external contact by e-mail (Mailpit) with its files |
-| RPT-I-005 | Performance: alarm statistics for 1 year, 5,000 devices in < 30 s |
+| RPT-I-005 | Performance: alarm statistics for 1 year, 5,000 devices in < 30 s: the whole report through a host, with a million alarms |
 
 ## 12. Tasks
 

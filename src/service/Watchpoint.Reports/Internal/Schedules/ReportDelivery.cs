@@ -94,16 +94,7 @@ internal sealed partial class ReportDelivery(RunStore runs, ScheduleStore schedu
     private async Task DeliverAsync(RunRecord run, Schedule schedule, CancellationToken ct)
     {
         var reader = new ReportReader(UserId.From(run.Reader), null, users, evaluator, time);
-        List<FileInfo> made = [];
-        foreach (var output in JsonSerializer.Deserialize(run.Outputs, ReportJson.Default.ListReportOutput) ?? [])
-        {
-            // The rights may have changed since it was made.
-            if ((await files.GetInfoAsync(FileId.From(output.FileId), ct).ConfigureAwait(false)).TryGetValue(out var file, out _) && await _policy.CanReadAsync(file, [], reader, ct).ConfigureAwait(false))
-            {
-                made.Add(file);
-            }
-        }
-
+        var made = await MadeAsync(run, ct).ConfigureAwait(false);
         if ((ReportRunStatus)run.Status != ReportRunStatus.Succeeded || made.Count == 0)
         {
             await schedules.FailedAsync(schedule.Id, null, ct).ConfigureAwait(false);
@@ -147,7 +138,27 @@ internal sealed partial class ReportDelivery(RunStore runs, ScheduleStore schedu
         LogDelivered(schedule.Id, sent);
     }
 
-    private bool StaysInside(FileInfo file) => !file.Metadata.TryGetValue(OutputPolicy.SourcesKey, out var sources) || !file.Metadata.TryGetValue(OutputPolicy.ByPersonKey, out var byPerson)
+    /// <summary>The files of a run that its reader may still read: the rights may have changed since it was made.</summary>
+    internal async Task<List<FileInfo>> MadeAsync(RunRecord run, CancellationToken ct)
+    {
+        var reader = new ReportReader(UserId.From(run.Reader), null, users, evaluator, time);
+        List<FileInfo> made = [];
+        foreach (var output in JsonSerializer.Deserialize(run.Outputs, ReportJson.Default.ListReportOutput) ?? [])
+        {
+            if ((await files.GetInfoAsync(FileId.From(output.FileId), ct).ConfigureAwait(false)).TryGetValue(out var file, out _) && await _policy.CanReadAsync(file, [], reader, ct).ConfigureAwait(false))
+            {
+                made.Add(file);
+            }
+        }
+
+        return made;
+    }
+
+    /// <summary>Whether the owner may still have the schedule.</summary>
+    internal Task<bool> MayAsync(Schedule schedule, CancellationToken ct) => ScheduleService.MayAsync(schedule.Document, new ReportReader(schedule.Owner, null, users, evaluator, time), ct);
+
+    /// <summary>Whether a report must not leave the application.</summary>
+    internal bool StaysInside(FileInfo file) => !file.Metadata.TryGetValue(OutputPolicy.SourcesKey, out var sources) || !file.Metadata.TryGetValue(OutputPolicy.ByPersonKey, out var byPerson)
         || executor.StaysInside(sources.Split(',', StringSplitOptions.RemoveEmptyEntries), byPerson != "false");
 
     /// <summary>Sends the report of the owner to an external contact; it is in the audit trail before it leaves.</summary>
@@ -241,4 +252,4 @@ internal sealed record ReportMessageBody(string Name, string? Period, DateTimeOf
 internal sealed record ReportMessageLink;
 
 /// <summary>What the audit trail keeps of a report that left the application.</summary>
-internal sealed record ReportSentDetails(Guid Owner, Guid Run, string Template, IReadOnlyList<string> Files);
+internal sealed record ReportSentDetails(Guid Owner, Guid Run, string Template, IReadOnlyList<string> Files, string? Folder = null);

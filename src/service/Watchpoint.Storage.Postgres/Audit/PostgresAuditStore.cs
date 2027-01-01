@@ -11,7 +11,9 @@ internal sealed class PostgresAuditStore(NpgsqlDataSource source, DatabaseGate g
     private const string Columns =
         "id, chain_id, sequence, occurred_at, recorded_at, action, outcome, severity, actor::text, actor_id, objects::text, object_ids, reason, details::text, correlation_id, prev_hash, hash, record_id";
 
-    public async Task EnsureSchemaAsync(CancellationToken ct)
+    public Task EnsureSchemaAsync(CancellationToken ct) => PostgresBiViews.RunAsync(source, () => MakeSchemaAsync(ct), ct);
+
+    private async Task MakeSchemaAsync(CancellationToken ct)
     {
         var script = PostgresProvider.EmbeddedSql("audit-schema.sql");
         await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
