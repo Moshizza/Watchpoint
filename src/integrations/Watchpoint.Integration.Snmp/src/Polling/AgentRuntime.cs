@@ -134,12 +134,15 @@ internal sealed class AgentRuntime(SnmpAgent agent, int position, IReadOnlyList<
     }
 
     /// <summary>A scheduled poll begins. Two in a row without a skip between them end the trouble <see cref="Skipped"/> speaks of.</summary>
-    public void OnTime()
+    /// <returns>Whether that trouble ends with this one.</returns>
+    public bool OnTime()
     {
         lock (_pollLock)
         {
+            var over = _skipping && _onTime;
             _skipping = _skipping && !_onTime;
             _onTime = true;
+            return over;
         }
     }
 

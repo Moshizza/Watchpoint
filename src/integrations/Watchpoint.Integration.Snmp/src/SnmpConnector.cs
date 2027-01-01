@@ -608,9 +608,9 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
             await running.WaitAsync(ct).ConfigureAwait(false);
         }
 
-        if (priority == CommandPriority.Background)
+        if (priority == CommandPriority.Background && runtime.OnTime())
         {
-            runtime.OnTime();
+            SnmpLog.OnTimeAgain(Logger, runtime.Agent.Id);
         }
 
         var completed = false;

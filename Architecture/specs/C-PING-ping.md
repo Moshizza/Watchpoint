@@ -91,7 +91,7 @@ by default), `std.net.certificateExpiring` (OnEvent certificateExpiring, priorit
 | `targets[].http.expectedStatus` | string, e.g. `200-399` or `200,204` | `200-399` | |
 | `targets[].http.contentMatch` | string (regex, ≤ 200, 100 ms timeout) | null | evaluated on first 64 KB |
 | `targets[].http.headers` | object string→string (≤ 10) | {} | values may reference secret `httpHeaderSecret` via `{{secret}}` |
-| `targets[].http.tls` | `{ mode: system|customCa|pin, customCaPem?, pinSha256? }` | system | passed to `ISecureHttp`; no "ignore errors" |
+| `targets[].http.tls` | `{ mode: system|customCa|pin, customCaPem?, pinSha256? }` | system | passed to `ISecureHttp` (INT §10): with `system` and `customCa` the certificate must carry the name of the address, `pin` checks the key only; no "ignore errors" |
 | `targets[].http.allowHttp` | boolean | false | must be true for `http://` URLs |
 | `targets[].http.certificateWarningDays` | integer 0–365 | 30 | 0 disables |
 | `targets[].parent` | string (target id) | null | **dependency**: when the parent is down, this target reports `unknown` with reason `parentDown` instead of down (avoids alarm storms behind a failed switch) |
@@ -164,7 +164,7 @@ on connect when a stored hash exists and differs.
 separate TLS handshake (at most hourly per target) whose validation callback records `NotAfter`
 and always refuses: no application data is sent, and trust is decided only by the real request
 through `ISecureHttp`. `lastError` holds a short code (`dns`, `timeout`, `refused`, `unreachable`,
-`tls`, `status`, `request`, `secret_missing`, `error`), empty after a success; header values and
+`tls`, `tls_name` (the certificate does not carry the name of the address: give it one that does, or pin its key), `status`, `request`, `secret_missing`, `error`), empty after a success; header values and
 secrets are never logged or reported. A check that throws unexpectedly is a failed round
 (`error`), never a broken schedule.
 
@@ -228,6 +228,7 @@ and docs in en/fr/ar (key coverage test PING-U-020).
 | 5111 | Information | Target {TargetId} state {From} → {To} |
 | 5120 | Warning | Round for {TargetId} skipped (previous still running). Once, until two rounds in a row were on time |
 | 5121 | Debug | Round for {TargetId} skipped again (previous still running) |
+| 5122 | Information | Rounds for {TargetId} are on time again: the end of what 5120 says, once |
 
 Connector metrics: `checks` and `check_duration` both via `CountRequest("check.<kind>", success,
 duration)`, `targets_down` (gauge), `rounds_skipped` (gauge).

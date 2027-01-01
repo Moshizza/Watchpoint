@@ -100,7 +100,9 @@ export function useIntegrationTexts() {
           }
         }
         const last = message.key.split('.').at(-1) ?? message.key;
-        for (const key of [`config.integrations.reasons.${last}`, message.key]) {
+        // What the connector SDK says for every connector (INT §9), when the package has no text of its own.
+        const sdk = /^(?:packages\..+\.)?connection\.\w+$/.test(message.key) ? [`config.integrations.sdk.${last}`] : [];
+        for (const key of [...sdk, `config.integrations.reasons.${last}`, message.key]) {
           const text = t(key, args);
           if (!missing(text, key)) {
             return text;

@@ -44,7 +44,7 @@ internal sealed class KestrelTarget : IAsyncDisposable
 
     public int HttpsPort { get; }
 
-    public string Pin => Convert.ToBase64String(SHA256.HashData(Leaf.GetPublicKey()));
+    public string Pin => Convert.ToBase64String(SHA256.HashData(Leaf.PublicKey.ExportSubjectPublicKeyInfo()));
 
     public static async Task<KestrelTarget> StartAsync()
     {

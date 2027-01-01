@@ -34,7 +34,7 @@ public sealed class MosquittoFixture : IAsyncLifetime
     public X509Certificate2 CaCertificate => _caCert!;
     public X509Certificate2 ClientCertificate => _clientCert!;
     public string ClientKeyPem { get; private set; } = "";
-    public string ServerFingerprint => Convert.ToHexString(SHA256.HashData(_serverCert!.RawData));
+    public string ServerPin => Convert.ToBase64String(SHA256.HashData(_serverCert!.PublicKey.ExportSubjectPublicKeyInfo()));
 
     public async ValueTask InitializeAsync()
     {

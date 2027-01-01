@@ -37,4 +37,7 @@ internal static partial class ApiLog
 
     [LoggerMessage(EventId = 2037, Level = LogLevel.Debug, Message = "Live connection {ConnectionId}: call of {Method} refused with {Code}")]
     public static partial void LiveCallRefused(ILogger logger, string connectionId, string method, string code);
+
+    [LoggerMessage(EventId = 2039, Level = LogLevel.Error, Message = "Job {Kind} {JobId} failed")]
+    public static partial void JobFailed(ILogger logger, string kind, Guid jobId, Exception exception);
 }

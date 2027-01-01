@@ -142,7 +142,7 @@ the shared database. The Registry keeps the row, logs event 1504 once at load na
 sets `Site:Id` to the stored id (every node of the site carries the same `Site:Id`). Because the node would
 issue tokens for a site the other nodes do not recognise, the mismatch is **not** silent: the Registry's `ready`
 health check stays unhealthy with reason `siteId` (the node serves no traffic and, in a cluster, does not join,
-CLU-U-081) until `Site:Id` is corrected and the node restarted (2026-11 review, D12; implemented in T1.07c).
+CLU-U-081), and System health shows the item `configuration.site.<node>` with both ids and what to do (HLT §5), until `Site:Id` is corrected and the node restarted (2026-11 review, D12; implemented in T1.07c).
 
 ## 5. Public contract — reading
 
@@ -662,7 +662,7 @@ JSON shape of a device (API):
 | 1501 | Information | Registry initialized with {DeviceCount} devices across {ServerCount} servers |
 | 1502 | Information | Registry batch applied by {Origin}: {Created} created, {Updated} updated, {Deleted} deleted, revision {Revision} |
 | 1503 | Warning | Registry optimistic concurrency conflict: {ErrorMessage} |
-| 1504 | Warning | Registry site row {StoredSiteId} differs from Site:Id {ConfiguredSiteId}: keeping the stored row; set Site:Id to the stored id so the token issuer matches the site |
+| 1504 | Warning | The database belongs to site {StoredSiteId}, but this node is set up for site {ConfiguredSiteId} (Site:Id): it does not become ready. … what to do |
 | 1505 | Warning | Registry invariant violation: {Rule} - {ErrorMessage} |
 | 1506 | Information | Registry changed by another node: revision {From} to {To}, {ChangeCount} changes, everything read: {Everything}, in {DurationMs} ms |
 | 1507 | Warning | The registry changes of the other nodes cannot be read: this node goes on with what it has and tries again every 2 s |

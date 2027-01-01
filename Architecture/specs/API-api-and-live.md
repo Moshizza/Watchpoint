@@ -516,6 +516,7 @@ the method ends quietly and leaves no subscription behind. Any other failure, al
 | 2036 | Debug | Site discovery: a datagram could not be handled |
 | 2037 | Debug | Live connection {ConnectionId}: call of {Method} refused with {Code} |
 | 2038 | Warning | {Method} {Route} was not completed: the database ended the write because of another one (trace {TraceId}) (STO §7.5) |
+| 2039 | Error | Job {Kind} {JobId} failed, with the exception; its owner sees `common.internal` only |
 
 Metrics (`Watchpoint.Api`): `watchpoint.api.requests` (counter by `route`, `status`),
 `watchpoint.api.request.duration` (histogram by `route`), `watchpoint.api.live.connections`

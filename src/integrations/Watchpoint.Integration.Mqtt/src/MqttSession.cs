@@ -1,9 +1,9 @@
-using System.Net.Security;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using MQTTnet;
 using MQTTnet.Client;
 using MQTTnet.Formatter;
+using Watchpoint.Kernel.Security;
 
 namespace Watchpoint.Integration.Mqtt;
 
@@ -32,7 +32,7 @@ public sealed record MqttTlsSettings
     public bool Enabled { get; init; }
     public string Mode { get; init; } = "system";
     public string? CustomCaCertificate { get; init; }
-    public string? PinnedCertificateThumbprint { get; init; }
+    public string? PinSha256 { get; init; }
 }
 
 public sealed record MqttAuthSettings
@@ -53,7 +53,6 @@ public sealed class MqttSession
     /// <summary>How long an MQTT 5 broker keeps a persistent session of a connection that is away (a day).</summary>
     internal const uint SessionExpirySeconds = 86_400;
 
-    private const string ServerAuthentication = "1.3.6.1.5.5.7.3.1";
     private readonly IMqttClient _client;
 
     public IMqttClient Client => _client;
@@ -111,14 +110,14 @@ public sealed class MqttSession
 
                 if (settings.Tls.Mode == "pin")
                 {
-                    var pin = Convert.FromHexString(settings.Tls.PinnedCertificateThumbprint!);
-                    tls.WithCertificateValidationHandler(args => IsPinned(args.Certificate, pin));
+                    var pin = ServerCertificate.ParsePin(settings.Tls.PinSha256);
+                    tls.WithCertificateValidationHandler(args => args.Certificate is { } sent && CryptographicOperations.FixedTimeEquals(ServerCertificate.PublicKeySha256(sent), pin));
                 }
                 else if (settings.Tls.Mode == "customCa")
                 {
                     var roots = new X509Certificate2Collection();
                     roots.ImportFromPem(settings.Tls.CustomCaCertificate);
-                    tls.WithCertificateValidationHandler(args => IsIssuedBy(args.Certificate, args.Chain, args.SslPolicyErrors, roots));
+                    tls.WithCertificateValidationHandler(args => ServerCertificate.IsIssuedUnder(args.Certificate, args.Chain, args.SslPolicyErrors, roots));
                 }
 
                 if (clientCert != null)
@@ -129,30 +128,5 @@ public sealed class MqttSession
         }
 
         return builder.Build();
-    }
-
-    private static bool IsPinned(X509Certificate? certificate, byte[] pin) =>
-        certificate is not null && CryptographicOperations.FixedTimeEquals(SHA256.HashData(certificate.GetRawCertData()), pin);
-
-    /// <summary>A certificate for this host name, issued under one of <paramref name="roots"/> and no other.</summary>
-    private static bool IsIssuedBy(X509Certificate? certificate, X509Chain? sent, SslPolicyErrors errors, X509Certificate2Collection roots)
-    {
-        if (certificate is null || (errors & (SslPolicyErrors.RemoteCertificateNameMismatch | SslPolicyErrors.RemoteCertificateNotAvailable)) != 0)
-        {
-            return false;
-        }
-
-        using var chain = new X509Chain();
-        chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
-        chain.ChainPolicy.CustomTrustStore.AddRange(roots);
-        chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
-        chain.ChainPolicy.ApplicationPolicy.Add(new Oid(ServerAuthentication));
-        foreach (var element in sent?.ChainElements ?? Enumerable.Empty<X509ChainElement>())
-        {
-            chain.ChainPolicy.ExtraStore.Add(element.Certificate);
-        }
-
-        using var server = X509CertificateLoader.LoadCertificate(certificate.GetRawCertData());
-        return chain.Build(server);
     }
 }

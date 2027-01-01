@@ -31,6 +31,9 @@ public sealed record IsolatedConnectorSpec(Guid ConnectionId, string PackageId, 
     /// <summary>Gets a value indicating whether the instance runs in a process of its own whatever its settings say (it did not stop before).</summary>
     public bool OwnProcess { get; init; }
 
+    /// <summary>Gets those of <see cref="SecretFields"/> that are prefixes: the connector may read every <c>&lt;field&gt;:&lt;name&gt;</c> (SCM, manifest).</summary>
+    public IReadOnlyList<string> SecretPatterns { get; init; } = [];
+
     /// <summary>Gets until when the protocol trace is on, if it is (later changes: <see cref="IHostedInstance.SetProtocolTrace"/>).</summary>
     public DateTimeOffset? ProtocolTraceUntil { get; init; }
 
