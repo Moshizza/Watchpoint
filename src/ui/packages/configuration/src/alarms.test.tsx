@@ -288,6 +288,33 @@ describe('alarm rule editor', () => {
     expect(hover?.contents[0]?.value).toBe('**locked** · true/false');
   });
 
+  it('UIF-U-239 a quote that opens a string offers values, the one that closes it offers nothing', async () => {
+    const h = await renderAlarms({ initialEntries: ['/config/alarm-rules/r1'], draft: draftOf() });
+    const extra = await screen.findByTestId('extra-condition');
+    const code = await within(extra).findByRole('textbox', { name: 'Extra condition' });
+    await waitFor(() => {
+      expect(h.monaco.editors.some((editor) => editor.textarea === code)).toBe(true);
+    });
+    await formOpen(code);
+    const model = defined(h.monaco.editors.find((candidate) => candidate.textarea === code)?.getModel());
+    const offered = (source: string, triggerCharacter?: string) => {
+      fireEvent.input(code, { target: { value: source } });
+      const position = { lineNumber: 1, column: source.length + 1 };
+      return h.monaco.completion.get('wp-cel')?.provideCompletionItems(model, position, { triggerCharacter })
+        .suggestions.length;
+    };
+    await waitFor(() => {
+      expect(offered('device.doorPosition.position == "', '"')).toBeGreaterThan(0);
+    });
+    expect(offered('device.doorPosition.position == "forced"', '"')).toBe(0);
+    expect(offered('device.doorPosition.position == "a\\"b"', '"')).toBe(0);
+    expect(
+      offered('device.doorPosition.position == "forced" || device.doorPosition.position == "', '"'),
+    ).toBeGreaterThan(0);
+    // Asked for by hand, it still answers.
+    expect(offered('device.doorPosition.position == "forced" ')).toBeGreaterThan(0);
+  });
+
   it('UIF-U-078 type-check problems become editor markers and a translated list', async () => {
     const h = await renderAlarms({ initialEntries: ['/config/alarm-rules/r1'], draft: draftOf() });
     const extra = await screen.findByTestId('extra-condition');

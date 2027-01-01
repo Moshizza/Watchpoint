@@ -80,6 +80,7 @@ export interface OperationPlatform {
 
 | Element | Behaviour |
 |---|---|
+| Page | One card in the middle of the ground; the language is its last field. The steps, the maintenance message, "not in this network" and connecting stand on the same card (#937) |
 | Site header | Site name from `/system/info`; desktop shows the selected connection profile (DSK) |
 | Language selector | en / fr / ar, switches immediately (RTL for ar), remembered per workstation |
 | Login, password | Required; password field with show/hide; Enter submits |
@@ -103,16 +104,21 @@ desktop and new codes for one's own account: not yet.
 
 ### 4.2 Shell
 
-Layout per [desktop client §3.1](../../docs/clients/desktop-client.md#31-main-window): top bar
-(site name, global search, alarm counters badge (M2), live status dot, user menu), navigator
-(start side), main area with tabs, context panel (end side), bottom panel (alarm console from M2).
+Layout per [desktop client §3.1](../../docs/clients/desktop-client.md#31-main-window): on the start side, over the
+whole height, the site name, the global search and the navigator; beside it the top bar (live status, licence, what the
+extensions add, user menu) over the main area with tabs, the bottom panel (alarm console from M2) and, on the end side,
+the context panel. Only the operation side has the context panel: no other side selects a device, and their pages need the
+room. The tabs, and the footer of a side, stay in sight; only the page between them scrolls, and one that fills its height
+(video wall, plan) is as high as that room. On a narrow window the site name and the search are a bar over the top bar, and the two side panels
+open over the page from the buttons in it. How the areas stand to each other (gaps, corners, ground) comes from the
+skin (UIC §9.2).
 
 | Feature | Behaviour |
 |---|---|
 | Tabs | Each route opens in the active tab; middle-click / Ctrl+click opens a new tab; back/forward per tab (history 50) |
 | Global search (Ctrl+K) | Searches devices (REG text), locations; results grouped; Enter opens |
-| User menu | Language, theme (dark/light/high contrast), time display (user vs site time zone), about (versions), sign out |
-| Connection banner | From `LiveClient` status and REST failures: red banner "Connection to the server lost — reconnecting… Last update 10:41:05"; all live values show a stale marker while disconnected |
+| User menu | A small window (role `dialog`, since it holds fields): language, theme (dark/light/high contrast), time display (user vs site time zone), about (versions), sign out |
+| Connection banner | From `LiveClient` status and REST failures: banner in the colours of a fault (red is for alarms) "Connection to the server lost — reconnecting… Last update 10:41:05"; all live values show a stale marker while disconnected |
 | Session events | `Closing(sessionRevoked)`, `Closing(signedInElsewhere)` → sign-in page with message; `Closing(networkNotAllowed)` → WEB §4; idle lock → §4.2.1 |
 | Start | Goes on with the session of before, if there is one; the page says that it is connecting while the node is asked, on the desktop and in the browser from the first request on (texts of the packages: 10 s at most, #906), up to 12 s when another request renewed the session a moment ago (IDN §6.3), and only then the sign-in form comes (T1.20g) |
 | Next person | When the session ends or its person changes, what was read is dropped: answers of the node, device states, lists; the page of the one before is not opened. The same person goes on with the page, and the unlock keeps everything (T6.08) |
@@ -152,7 +158,7 @@ A locked session ends with `MaxSessionLength`, a sign-out or a revocation, and t
 
 ### 5.1 Navigator
 
-- Tabs **Locations** and **Servers** (+ **Favourites** list).
+- A choice (radio group) of **Locations**, **Servers** and the **Favourites** list.
 - Location tree: from `GET /locations` (whole tree), only the rows on screen are drawn; each node
   shows the aggregated state of its subtree: worst state dot (order for a group: MOD §4.1) + counters of alarm/fault/warning
   (from `useAggregates` for visible nodes only).
@@ -175,8 +181,10 @@ A locked session ends with `MaxSessionLength`, a sign-out or a revocation, and t
 | Primary value | `display.primaryProperty` formatted |
 | Last change | time of the latest property change (relative, absolute on hover, in the site time zone) |
 
-Filters: text, category, type, state (multi), tags, maintenance/disabled toggles; server-side
-paging (`GET /devices` with cursor); sort by name/type/location. Double-click → device page.
+Filters: the text stands beside the button *Filter*, which opens the others and says how many are set: category, type,
+state (multi), tags, maintenance/disabled toggles; server-side
+paging (`GET /devices` with cursor); sort by name/type/location. A click on a row, or the
+space bar, shows the device in the context panel; the arrows only move. Double-click → device page.
 Multi-select prepared for bulk commands (M2).
 
 ## 6. Device page (part 1)
@@ -224,8 +232,9 @@ Bottom panel (dockable, can be undocked to its own window on desktop).
 
 | Area | Behaviour |
 |---|---|
+| Head | How many alarms wait for somebody: all the person may see, and how many of them the filters or counters hide, acknowledge next and selected, *Filter* (opens the filters and the saved ones, says how many are set), open in a window |
 | Counters bar | Active, unacknowledged, mine, by priority band — click filters |
-| List | Virtualised; default sort: unacknowledged first, then priority (1 = highest), then raised time desc; row = priority band colour stripe + icon, time (site time zone with marker if different from user's), source display name, location path, title (translated rule name / event title), state, owner, counter (×n), small action buttons |
+| List | Virtualised; default sort: unacknowledged first, then priority (1 = highest), then raised time desc; row = title (translated rule name / event title) over source display name and location path, bars of the priority, its name over the time (site time zone with marker if different from user's), state over owner, counter (×n), *Acknowledge* and open. An alarm nobody has acknowledged has the ground and border of its priority on the whole row and a button in full; an acknowledged one is a quiet row with a tick. On a narrow list the counter goes first, then state and owner (they stay in the details), then the word on the button |
 | Live data | Live topic `alarms` (ALM) with filter = console filters; snapshot + deltas |
 | Filters | Priority range, state, location subtree, type/category, mine/unassigned, site (federation later); saved filter presets per user |
 | Actions | Acknowledge (row button, selection, "acknowledge next most urgent" — keyboard `A`), open details (`Enter`), show on plan (M6), show video (M6), comment, transfer, shelve (duration ≤ permission max, reason required), close (report if required) |
@@ -271,7 +280,7 @@ package): the hosting app adds it to `OperationApp`'s extensions.
 - **Console.** Counters (active, unacknowledged, mine, per band) toggle quick filters; filter presets are stored per
   user (`alarms.presets` preference). Rows are virtualised (`@tanstack/react-virtual`, `role="grid"`,
   `aria-rowcount`); keys: ↑/↓/Home/End move, `Enter` opens, `A` acknowledges the next most urgent unacknowledged
-  alarm. Times use the site time zone with a marker when it differs from the user's. The site column appears only with
+  alarm; on a button of a row Enter is for the button. Times use the site time zone with a marker when it differs from the user's. The site column appears only with
   more than one site (federation). The title is the server's `titleKey`/`titleArgs` (rule alarms: `alarms.title`
   with `{ name }`), looked up in the `types` bundle first, then `app`; the rule key otherwise.
 - **Acknowledge.** Single → `POST /alarms/{id}/acknowledge`; selection → `POST /alarms/acknowledge { ids }` (one

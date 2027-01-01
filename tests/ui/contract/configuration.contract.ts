@@ -76,6 +76,38 @@ test('X-UIF-CFG-C-001 a draft is created, a device edited in it, compared and pu
   await page.close();
 });
 
+test('X-UIF-UIO-C-001 between the tabs and the draft bar only the page scrolls: both stay in sight, and nothing lies over it', async () => {
+  const page = await openDesktopUi(browser, node.url);
+  page.setDefaultTimeout(10_000);
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByRole('radio', { name: 'Configuration' }).click();
+  await page.getByRole('button', { name: 'New draft…' }).click();
+  await page.getByLabel('Draft name').fill('Frame');
+  await page.getByRole('button', { name: 'Create' }).click();
+  await page.getByTestId('config-navigator').getByRole('link', { name: 'Devices', exact: true }).click();
+  await page.getByRole('link', { name: 'Door 0002' }).first().click();
+  const name = page.getByTestId('object-editor').getByLabel('Default name');
+  await expect(name).toBeVisible();
+
+  const area = page.getByTestId('page');
+  const bar = page.getByTestId('draft-bar');
+  const whole = { ratio: 1 };
+  expect(await area.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeGreaterThan(100);
+  await area.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  await expect(name).not.toBeInViewport();
+  for (const part of [bar, page.getByRole('tablist', { name: 'Tabs', exact: true })]) {
+    await expect(part).toBeInViewport(whole);
+  }
+  const [above, below] = await Promise.all([area.boundingBox(), bar.boundingBox()]);
+  expect((above?.y ?? 0) + (above?.height ?? 0)).toBeLessThanOrEqual((below?.y ?? 0) + 0.5);
+  await bar.getByRole('button', { name: 'Discard' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Discard' }).click();
+  await expect(bar).toHaveCount(0);
+  await page.close();
+});
+
 test('X-UIF-IRT-C-001 a connection is deleted on its page with its devices, in Arabic and with little room', async () => {
   const admin = await ApiDriver.signIn(adminLogin, adminPassword);
   const { id } = await admin.connection('Simulator');
@@ -87,9 +119,9 @@ test('X-UIF-IRT-C-001 a connection is deleted on its page with its devices, in A
   await page.getByTestId('config-navigator').getByRole('link', { name: 'Integrations', exact: true }).click();
   await page.getByRole('link', { name: 'Simulator' }).first().click();
   await page.getByRole('button', { name: 'User menu' }).click();
-  await page.getByRole('menu').getByRole('combobox').first().selectOption('ar');
+  await page.getByRole('dialog').getByRole('combobox').first().selectOption('ar');
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
-  await page.locator('button[aria-haspopup=menu][aria-expanded=true]').click();
+  await page.locator('button[aria-haspopup=dialog][aria-expanded=true]').click();
 
   await page.getByRole('button', { name: 'حذف', exact: true }).click();
   const dialog = page.getByTestId('confirm-dialog');

@@ -1,4 +1,5 @@
 import { useT } from '@watchpoint/i18n';
+import { IconButton } from '@watchpoint/ui';
 import { Columns2, Grid2x2, Square } from 'lucide-react';
 import { useOperation } from '../app/context.tsx';
 import { TabTitle } from './TabBar.tsx';
@@ -21,19 +22,18 @@ export function SplitButtons() {
   return (
     <div role="group" aria-label={t('shell.split.label')} className="flex shrink-0">
       {choices.map(({ count, Icon }) => (
-        <button
+        <IconButton
           key={count}
-          type="button"
-          aria-label={t(`shell.split.${count}`)}
-          title={t(`shell.split.${count}`)}
+          label={t(`shell.split.${count}`)}
+          variant="quiet"
+          size="sm"
           aria-pressed={panels.length === count}
-          className="rounded p-1 text-wp-text hover:bg-wp-surface-raised focus:outline-none focus:ring-2 focus:ring-wp-accent aria-pressed:bg-wp-surface-raised"
           onClick={() => {
             split(count);
           }}
         >
-          <Icon size={16} aria-hidden="true" />
-        </button>
+          <Icon aria-hidden="true" />
+        </IconButton>
       ))}
     </div>
   );
@@ -45,7 +45,7 @@ export function Panels() {
   return (
     <div
       data-testid="panels"
-      className="grid min-h-0 flex-1 auto-rows-[minmax(14rem,1fr)] grid-cols-1 gap-2 overflow-y-auto md:grid-cols-2"
+      className="grid min-h-0 flex-1 auto-rows-[minmax(14rem,1fr)] grid-cols-1 gap-3 overflow-y-auto md:grid-cols-2"
     >
       {panels.map((id) => {
         const tab = tabs.find((candidate) => candidate.id === id);
@@ -60,14 +60,14 @@ export function Panels() {
             key={id}
             data-testid="panel"
             data-active={active}
-            className={`flex min-h-0 min-w-0 flex-col rounded border ${active ? 'border-wp-accent' : 'border-wp-border'}`}
+            className={`flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border bg-wp-surface ${active ? 'border-wp-accent' : 'border-wp-border'}`}
             onPointerDownCapture={use}
             onFocusCapture={use}
           >
-            <h2 className="truncate border-b border-wp-border px-2 py-0.5 text-xs text-wp-text-muted">
+            <h2 className="truncate border-b border-wp-border px-3 py-1.5 text-sm font-semibold">
               <TabTitle path={tab?.entries[tab.index] ?? ''} />
             </h2>
-            <div className="min-h-0 flex-1 overflow-auto p-2">
+            <div className="min-h-0 flex-1 overflow-auto p-3">
               <PanelTabs id={id}>
                 <TabView />
               </PanelTabs>

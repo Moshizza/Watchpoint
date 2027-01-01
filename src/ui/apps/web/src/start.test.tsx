@@ -51,7 +51,7 @@ it('WEB-U-030 a page that waits for its session says so, and renews it once', as
   );
   await act(() => started);
   await act(() => vi.advanceTimersByTimeAsync(1_000));
-  expect(screen.getByRole('button', { name: 'User menu' })).toBeDefined();
+  expect(screen.getByRole('button', { name: /^User menu/ })).toBeDefined();
   expect(renewals).toBe(1);
 });
 

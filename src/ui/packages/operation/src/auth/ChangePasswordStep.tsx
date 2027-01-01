@@ -1,9 +1,9 @@
+import { Button, Field, PasswordInput } from '@watchpoint/ui';
 import type { SignInResult } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
 import { type FormEvent, useState } from 'react';
 import { useOperation } from '../app/context.tsx';
 import { useErrorText, type ErrorText } from '../shared/errors.ts';
-import { buttonClass, inputClass } from './styles.ts';
 
 /** Second sign-in step when the password must change; shows the policy errors of the server (spec UIO §4.1). */
 export function ChangePasswordStep(props: { changeToken: string; onDone(result: SignInResult): void }) {
@@ -31,17 +31,14 @@ export function ChangePasswordStep(props: { changeToken: string; onDone(result: 
 
   return (
     <form
-      className="space-y-3"
+      className="flex flex-col gap-4"
       onSubmit={(event) => {
         void submit(event);
       }}
     >
       <h2 className="font-semibold">{t('changePassword.title')}</h2>
-      <label className="block space-y-1 text-sm">
-        <span>{t('changePassword.newPassword')}</span>
-        <input
-          className={inputClass}
-          type="password"
+      <Field label={t('changePassword.newPassword')}>
+        <PasswordInput
           autoComplete="new-password"
           value={next}
           aria-describedby="password-errors"
@@ -49,29 +46,26 @@ export function ChangePasswordStep(props: { changeToken: string; onDone(result: 
             setNext(event.target.value);
           }}
         />
-      </label>
-      <label className="block space-y-1 text-sm">
-        <span>{t('changePassword.confirm')}</span>
-        <input
-          className={inputClass}
-          type="password"
+      </Field>
+      <Field label={t('changePassword.confirm')}>
+        <PasswordInput
           autoComplete="new-password"
           value={confirm}
           onChange={(event) => {
             setConfirm(event.target.value);
           }}
         />
-      </label>
-      <ul id="password-errors" role="alert" className="space-y-1 text-sm text-wp-state-alarm-fg">
+      </Field>
+      <ul id="password-errors" role="alert" className="flex flex-col gap-1 text-sm text-wp-state-fault-fg empty:hidden">
         {mismatch && <li>{t('changePassword.mismatch')}</li>}
         {error && error.fields.length === 0 && <li>{error.title}</li>}
         {error?.fields.map((field) => (
           <li key={`${field.path}:${field.message}`}>{field.message}</li>
         ))}
       </ul>
-      <button type="submit" className={buttonClass}>
+      <Button type="submit" variant="primary">
         {t('changePassword.submit')}
-      </button>
+      </Button>
     </form>
   );
 }

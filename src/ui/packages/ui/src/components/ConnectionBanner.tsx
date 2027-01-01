@@ -38,8 +38,8 @@ export function ConnectionBanner({
       data-testid="connection-banner"
       data-status={status}
       className={cn(
-        'w-full py-2 px-4 flex items-center justify-between text-sm font-medium transition-colors select-none',
-        status === 'disconnected' && 'bg-wp-state-alarm-bg text-wp-state-alarm-fg border-b border-wp-state-alarm',
+        'w-full py-2 px-4 flex items-center justify-between text-sm font-semibold',
+        status === 'disconnected' && 'bg-wp-state-fault-bg text-wp-state-fault-fg border-b border-wp-state-fault',
         (status === 'reconnecting' || status === 'connected') &&
           'bg-wp-state-warning-bg text-wp-state-warning-fg border-b border-wp-state-warning',
         status === 'connecting' && 'bg-wp-surface-raised text-wp-text-muted border-b border-wp-border',
@@ -48,13 +48,17 @@ export function ConnectionBanner({
     >
       <div className="flex items-center gap-2">
         {status === 'disconnected' && <WifiOff className="w-4 h-4 shrink-0" aria-hidden="true" />}
-        {status === 'reconnecting' && <RefreshCw className="w-4 h-4 shrink-0 animate-spin" aria-hidden="true" />}
-        {status === 'connecting' && <RefreshCw className="w-4 h-4 shrink-0 animate-spin" aria-hidden="true" />}
+        {status === 'reconnecting' && (
+          <RefreshCw className="w-4 h-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+        )}
+        {status === 'connecting' && (
+          <RefreshCw className="w-4 h-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+        )}
         <span>{message ?? t(`connection.${status}`)}</span>
       </div>
 
       {lastUpdateFormatted && status !== 'connected' && (
-        <span className="text-xs opacity-80">{t('connection.lastUpdateAt', { time: lastUpdateFormatted })}</span>
+        <span className="text-xs">{t('connection.lastUpdateAt', { time: lastUpdateFormatted })}</span>
       )}
     </div>
   );

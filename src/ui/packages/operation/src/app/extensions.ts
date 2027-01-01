@@ -1,3 +1,4 @@
+import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { RouteObject } from 'react-router';
 
@@ -79,6 +80,8 @@ export interface JournalLink {
   id: string;
   /** Translation key of the entry (namespace `app`). */
   labelKey: string;
+  /** A sign before the word. */
+  icon?: LucideIcon;
   /** Route the entry opens. */
   path: string;
   /** Whether the entry is shown to a caller holding these permission codes. */

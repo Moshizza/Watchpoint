@@ -1,3 +1,5 @@
+import { Button } from '@watchpoint/ui';
+import { LonePage } from './LonePage.tsx';
 import { useApiQuery } from '@watchpoint/api-client/react';
 import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
 import { useEffect } from 'react';
@@ -41,11 +43,8 @@ export function MaintenanceMessage(props: {
 
   const { startedBy, reason, expectedEnd } = status.data?.maintenance ?? props.known ?? {};
   return (
-    <main
-      data-testid="maintenance-message"
-      className="flex min-h-screen flex-col items-center justify-center gap-2 bg-wp-bg p-8 text-wp-text"
-    >
-      <h1 className="text-2xl font-semibold">{t('signIn.maintenance.title')}</h1>
+    <LonePage testId="maintenance-message" className="gap-2">
+      <h1 className="text-xl font-bold">{t('signIn.maintenance.title')}</h1>
       {startedBy ? <p>{t('signIn.maintenance.initiator', { startedBy })}</p> : null}
       {reason ? <p>{t('signIn.maintenance.reason', { reason })}</p> : null}
       {expectedEnd ? (
@@ -55,13 +54,9 @@ export function MaintenanceMessage(props: {
           })}
         </p>
       ) : null}
-      <button
-        type="button"
-        className="mt-4 rounded-md border border-wp-border px-4 py-2 focus:outline-none focus:ring-2 focus:ring-wp-accent"
-        onClick={props.onSignIn}
-      >
+      <Button className="mt-4" onClick={props.onSignIn}>
         {t('signIn.maintenance.otherAccount')}
-      </button>
-    </main>
+      </Button>
+    </LonePage>
   );
 }

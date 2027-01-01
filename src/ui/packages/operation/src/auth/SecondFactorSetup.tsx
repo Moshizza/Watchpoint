@@ -1,3 +1,4 @@
+import { Button, Checkbox, Field, Message, TextInput } from '@watchpoint/ui';
 import { ApiError, type SignInResult, type TotpEnrolment } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
 import { QrCode } from '@watchpoint/ui';
@@ -5,7 +6,6 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { useOperation } from '../app/context.tsx';
 import { useErrorText } from '../shared/errors.ts';
 import { useSiteInfo } from '../shared/queries.ts';
-import { buttonClass, inputClass, linkClass, secondaryButtonClass } from './styles.ts';
 
 /**
  * The first set-up of the second factor, when the site asks for one and the user has none (spec UIO §4.1, IDN §10): the
@@ -87,7 +87,7 @@ export function SecondFactorSetup(props: {
 
   return (
     <form
-      className="space-y-3"
+      className="flex flex-col gap-4"
       data-testid="second-factor-setup"
       onSubmit={(event) => {
         void submit(event);
@@ -105,11 +105,10 @@ export function SecondFactorSetup(props: {
               {enrolment.secret.match(/.{1,4}/g)?.join(' ')}
             </code>
           </div>
-          <label className="block space-y-1 text-sm">
-            <span className="block">{t('signIn.setup.code')}</span>
-            <input
+          <Field label={t('signIn.setup.code')}>
+            <TextInput
               ref={field}
-              className={`${inputClass} font-mono tracking-widest`}
+              className="font-mono tracking-widest"
               dir="ltr"
               value={code}
               required
@@ -119,27 +118,23 @@ export function SecondFactorSetup(props: {
                 setCode(event.target.value);
               }}
             />
-          </label>
+          </Field>
         </>
       )}
-      {error && (
-        <p role="alert" className="text-sm text-wp-state-alarm-fg">
-          {error}
-        </p>
-      )}
+      {error && <Message tone="error">{error}</Message>}
       {enrolment ? (
-        <button type="submit" className={buttonClass} disabled={busy || code.trim() === ''}>
+        <Button type="submit" variant="primary" disabled={busy || code.trim() === ''}>
           {t('signIn.setup.confirm')}
-        </button>
+        </Button>
       ) : error ? (
-        <button type="button" className={buttonClass} onClick={begin}>
+        <Button variant="primary" onClick={begin}>
           {t('signIn.setup.retry')}
-        </button>
+        </Button>
       ) : null}
       <div>
-        <button type="button" className={linkClass} onClick={props.onCancel}>
+        <Button variant="quiet" size="sm" onClick={props.onCancel}>
           {t('signIn.secondFactor.back')}
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -167,33 +162,28 @@ function RecoveryCodes(props: { codes: readonly string[]; onContinue(): void }) 
   };
 
   return (
-    <div className="space-y-3" data-testid="recovery-codes">
+    <div className="flex flex-col gap-4" data-testid="recovery-codes">
       <h2 ref={heading} tabIndex={-1} className="font-semibold focus:outline-none">
         {t('signIn.recovery.title')}
       </h2>
       <p className="text-sm">{t('signIn.recovery.why')}</p>
-      <ul dir="ltr" className="grid grid-cols-2 gap-1 rounded-md bg-wp-bg p-3 text-center font-mono text-sm">
+      <ul dir="ltr" className="grid grid-cols-2 gap-1 rounded bg-wp-surface-raised p-3 text-center font-mono text-sm">
         {props.codes.map((code) => (
           <li key={code}>{code}</li>
         ))}
       </ul>
-      <button type="button" className={secondaryButtonClass} onClick={save}>
-        {t('signIn.recovery.save')}
-      </button>
-      <label className="flex items-start gap-2 text-sm">
-        <input
-          type="checkbox"
-          className="mt-1"
-          checked={stored}
-          onChange={(event) => {
-            setStored(event.target.checked);
-          }}
-        />
-        <span>{t('signIn.recovery.kept')}</span>
-      </label>
-      <button type="button" className={buttonClass} disabled={!stored} onClick={props.onContinue}>
+      <Button onClick={save}>{t('signIn.recovery.save')}</Button>
+      <Checkbox
+        checked={stored}
+        onChange={(event) => {
+          setStored(event.target.checked);
+        }}
+      >
+        {t('signIn.recovery.kept')}
+      </Checkbox>
+      <Button variant="primary" disabled={!stored} onClick={props.onContinue}>
         {t('signIn.recovery.continue')}
-      </button>
+      </Button>
     </div>
   );
 }
