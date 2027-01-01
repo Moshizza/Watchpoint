@@ -55,6 +55,9 @@ public static class StateModule
         services.AddSingleton<ServerAvailabilityCascade>();
         services.AddSingleton<StateSharing>();
         services.AddHostedService(sp => sp.GetRequiredService<StateSharing>());
+        services.AddSingleton<PersonalStates>();
+        services.AddSingleton<IPartitionOperationHandler>(sp => sp.GetRequiredService<PersonalStates>());
+        services.AddSingleton<IStatePrivacy, StatePrivacy>();
         services.AddSingleton<StateSubscriber>();
         services.AddSingleton<IPartitionSubscriber>(sp => sp.GetRequiredService<StateSubscriber>());
         services.AddSingleton<ILastValueSource>(sp => sp.GetRequiredService<StateStore>());

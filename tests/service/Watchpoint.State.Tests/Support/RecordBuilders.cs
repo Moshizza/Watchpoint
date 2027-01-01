@@ -20,6 +20,9 @@ internal sealed class RecordBuilders(TestRecordTypeRegistry registry, TimeProvid
         return new LogRecord(++_sequence, envelope);
     }
 
+    /// <summary>The log takes a record.</summary>
+    public LogRecord Append(LogEnvelope envelope) => new(++_sequence, envelope);
+
     public LogRecord Event(DeviceId? device, ServerId? server, EventPath path, Severity severity, DateTimeOffset? at = null)
     {
         var ts = at ?? time.GetUtcNow();

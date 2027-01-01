@@ -1,6 +1,8 @@
+using Watchpoint.Cluster.Contracts;
 using Watchpoint.Events;
 using Watchpoint.Events.Contracts;
 using Watchpoint.Hosting;
+using Watchpoint.Kernel.Cluster;
 
 namespace Watchpoint.Host.Modules;
 
@@ -19,8 +21,15 @@ public sealed class EventsModule : IWatchpointModule
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(context);
         services.AddWatchpointEvents(Path.Combine(context.Paths.Data, "exports"));
+        services.AddSingleton<INodeVersions>(sp => new NodeVersions(sp.GetService<IClusterMembership>()));
     }
 
     /// <inheritdoc />
     public void MapEndpoints(IEndpointRouteBuilder endpoints) => endpoints.MapEventsEndpoints().MapPrivacyEndpoints();
+
+    /// <summary>The same answer as the health item <c>cluster.versions</c>.</summary>
+    private sealed class NodeVersions(IClusterMembership? membership) : INodeVersions
+    {
+        public IReadOnlyList<string> Mixed => HealthModule.ClusterSource.MixedVersions(membership?.Members ?? []);
+    }
 }

@@ -841,7 +841,7 @@ internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
                 if (property.Value is { } value && property.Sequence > 0)
                 {
                     var quality = property.Quality == Quality.Stale && store.TryPeekPreStaleQuality(state.EntityId, path, out var stored) ? stored : property.Quality;
-                    sink.SetProperty(state.EntityId, path, value, quality);
+                    sink.SetProperty(state.EntityId, path, value, quality, property.ClearedUpTo);
                 }
             }
 
@@ -904,10 +904,29 @@ internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
                 {
                     var body = record.BodyAs<PropertyRecordBody>(_recordTypes);
                     var path = PropertyPath.FromTrusted(body.Path);
-                    var property = new PropertyState(path, body.Value, body.Quality, envelope.Src, envelope.Ts, envelope.Ts, record.Sequence, envelope.Corr.Command);
+                    var property = new PropertyState(path, body.Value, body.Quality, envelope.Src, envelope.Ts, envelope.Ts, record.Sequence, envelope.Corr.Command)
+                    {
+                        ClearedUpTo = properties.TryGetValue(path, out var before) ? before.ClearedUpTo : null,
+                    };
                     properties = Clone(properties, path, property);
                     store.TryTakePreStaleQuality(target, path, out _);
                     RescheduleStale(store, target, current.Type, path, envelope.Ts);
+                    changedProperty = path;
+                    break;
+                }
+
+            case RecordKinds.PropertyCleared:
+                {
+                    var body = record.BodyAs<PropertyClearedBody>(_recordTypes);
+                    var path = PropertyPath.FromTrusted(body.Path);
+                    if (!properties.TryGetValue(path, out var property) || property.Value is null)
+                    {
+                        return null; // The type has it no more.
+                    }
+
+                    // Never back: the limit may clear more of a value after an erase, up to an earlier time.
+                    var upTo = property.ClearedUpTo is { } before && before > body.UpTo ? before : body.UpTo;
+                    properties = Clone(properties, path, property with { Value = body.Value, Sequence = record.Sequence, ClearedUpTo = upTo });
                     changedProperty = path;
                     break;
                 }
@@ -944,7 +963,10 @@ internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
         }
 
         var summary = Recompute(store, target, current, properties) ?? current.Summary;
-        store.Set(target, current with { Properties = properties, LastEvents = lastEvents, Health = health, Summary = summary, Sequence = record.Sequence, UpdatedAt = now });
+
+        // A clearing is no change of the device: the lists show this time as "last changed".
+        var updated = envelope.Kind == RecordKinds.PropertyCleared ? current.UpdatedAt : now;
+        store.Set(target, current with { Properties = properties, LastEvents = lastEvents, Health = health, Summary = summary, Sequence = record.Sequence, UpdatedAt = updated });
 
         if (summary.State != current.Summary.State)
         {

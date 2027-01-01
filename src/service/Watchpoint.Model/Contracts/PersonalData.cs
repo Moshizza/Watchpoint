@@ -20,6 +20,9 @@ public sealed class PersonalData(ITypeCatalog catalog)
     /// <summary>The text in place of a personal value.</summary>
     public const string MaskText = "•••";
 
+    /// <summary>Gets the members that refer to a person without a name. They are not hidden, but they go where personal data is cleared.</summary>
+    public static IReadOnlyList<string> References { get; } = ["holderRef", "credentialRef"];
+
     private static readonly Rule _undeclared = new(FrozenSet<string>.Empty, FrozenSet<string>.Empty, Whole: false, Undeclared: true);
 
     private volatile Declared? _declared;
@@ -44,6 +47,24 @@ public sealed class PersonalData(ITypeCatalog catalog)
     /// <returns>The value without its personal members; null when all of it is personal.</returns>
     public WpValue Remove(TypeRef? type, PropertyPath path, WpValue value) => RuleOf(type, path) is { } rule ? Apply(rule, value, mask: false) : value;
 
+    /// <summary>A value whose personal data is cleared (spec STA §6.7): without what is personal in it and without the references to a person.</summary>
+    /// <param name="type">The type of the device; <see langword="null"/> when it is not known.</param>
+    /// <param name="path">The property.</param>
+    /// <param name="value">The value.</param>
+    /// <returns>The value that may stay; an equal one when there was nothing to clear.</returns>
+    public WpValue Clear(TypeRef? type, PropertyPath path, WpValue value) =>
+        References.Contains(path.Member.Value) ? WpValue.Null : WithoutReferences(Remove(type, path, value));
+
+    /// <summary>Whether a value refers to a person.</summary>
+    /// <param name="path">The property.</param>
+    /// <param name="value">The value.</param>
+    /// <param name="person">The reference the access system gives, of a holder or a credential.</param>
+    /// <returns>Whether one of the <see cref="References"/> in it is that one.</returns>
+    public static bool RefersTo(PropertyPath path, WpValue value, string person) =>
+        value.TryAsString(out var text) ? References.Contains(path.Member.Value) && string.Equals(text, person, StringComparison.Ordinal)
+        : value.TryAsList(out var items) ? items.Any(i => RefersTo(path, i, person))
+        : value.TryAsObject(out var element) && RefersTo(element, person);
+
     /// <summary>
     /// The personal fields of an event: those the type declares; when it does not know the event, those any type declares for it; when none does, all.
     /// </summary>
@@ -61,6 +82,66 @@ public sealed class PersonalData(ITypeCatalog catalog)
         }
 
         return Current().Events.TryGetValue(kind, out var any) ? any : [.. fields];
+    }
+
+    private static bool RefersTo(JsonElement element, string person) => element.ValueKind switch
+    {
+        JsonValueKind.Object => element.EnumerateObject().Any(m => m.Value.ValueKind == JsonValueKind.String
+            ? References.Contains(m.Name) && m.Value.ValueEquals(person)
+            : RefersTo(m.Value, person)),
+        JsonValueKind.Array => element.EnumerateArray().Any(i => RefersTo(i, person)),
+        _ => false,
+    };
+
+    private static WpValue WithoutReferences(WpValue value)
+    {
+        if (value.TryAsList(out var items))
+        {
+            return WpValue.List([.. items.Select(WithoutReferences)]);
+        }
+
+        if (!value.TryAsObject(out var element))
+        {
+            return value;
+        }
+
+        var node = JsonObject.Create(element)!;
+        if (!Drop(node))
+        {
+            return value;
+        }
+
+        using var json = JsonDocument.Parse(node.ToJsonString());
+        return WpValue.Object(json.RootElement.Clone());
+
+        static bool Drop(JsonNode? node)
+        {
+            var changed = false;
+            switch (node)
+            {
+                case JsonObject members:
+                    foreach (var name in References)
+                    {
+                        changed |= members.Remove(name);
+                    }
+
+                    foreach (var (_, member) in members)
+                    {
+                        changed |= Drop(member);
+                    }
+
+                    break;
+                case JsonArray array:
+                    foreach (var item in array)
+                    {
+                        changed |= Drop(item);
+                    }
+
+                    break;
+            }
+
+            return changed;
+        }
     }
 
     private static WpValue Apply(Rule rule, WpValue value, bool mask)

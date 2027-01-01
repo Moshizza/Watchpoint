@@ -82,5 +82,7 @@ static Watchpoint.Kernel.Security.ServerCertificate.PublicKeySha256(System.Secur
 static Watchpoint.Kernel.Security.ServerCertificate.ParsePin(string? text) -> byte[]?
 Watchpoint.Kernel.Text.ArgumentText
 static Watchpoint.Kernel.Text.ArgumentText.Of(object? value) -> string?
+Watchpoint.Kernel.Cluster.INodeVersions
+Watchpoint.Kernel.Cluster.INodeVersions.Mixed.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Watchpoint.Kernel.Json.CamelCaseEnumConverter<TEnum>
 Watchpoint.Kernel.Json.CamelCaseEnumConverter<TEnum>.CamelCaseEnumConverter() -> void

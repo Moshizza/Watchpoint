@@ -10,9 +10,11 @@ using Watchpoint.Events.Internal.Export;
 using Watchpoint.Events.Internal.Privacy;
 using Watchpoint.History.Contracts;
 using Watchpoint.Identity.Contracts;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.State.Contracts;
 using Watchpoint.Storage.Contracts;
 using Xunit;
 
@@ -29,6 +31,8 @@ public sealed class SubjectRequestTests : IDisposable
     private readonly ExportFiles _files;
     private readonly Jobs _jobs = new();
     private readonly History _history = new();
+    private readonly LiveState _state = new();
+    private readonly Versions _versions = new();
     private readonly Audit _audit = new();
     private readonly UserId _user = UserId.New();
     private readonly SubjectRequests _requests;
@@ -36,7 +40,7 @@ public sealed class SubjectRequestTests : IDisposable
     public SubjectRequestTests()
     {
         _files = new ExportFiles(_directory, _time);
-        _requests = new SubjectRequests(_history, _jobs, _files, new Log(), _audit, new NoUsers(), _time, NullLogger<SubjectRequests>.Instance);
+        _requests = new SubjectRequests(_history, _jobs, _files, new Log(), _audit, new NoUsers(), _time, _state, NullLogger<SubjectRequests>.Instance, _versions);
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -105,6 +109,66 @@ public sealed class SubjectRequestTests : IDisposable
         Directory.GetFiles(_directory).ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task HIS_U_101_An_erase_clears_the_live_state_first_and_fails_when_that_fails()
+    {
+        _history.Fails = false;
+        _state.During = () => _history.Erases;
+        var job = await _requests.StartEraseAsync(_user, "h-1", "ticket", Ct);
+        await _jobs.Work;
+
+        _state.Persons.ShouldBe(["h-1"]);
+        _state.ErasesBefore.ShouldBe(0);
+        _history.Erases.ShouldBe(1);
+        _jobs.Find(job.Id)!.Result!.Value.GetProperty("liveValues").GetInt32().ShouldBe(2);
+
+        _state.Fails = true;
+        await _requests.StartEraseAsync(_user, "h-1", "ticket", Ct);
+        await Should.ThrowAsync<TimeoutException>(_jobs.Work);
+        _history.Erases.ShouldBe(1);
+        _audit.Records[^1].Outcome.ShouldBe(AuditOutcome.Failure);
+    }
+
+    [Fact]
+    public void HIS_U_102_An_erase_is_refused_while_the_nodes_have_different_versions()
+    {
+        _requests.WhyNoErase().ShouldBeNull();
+
+        _versions.Mixed = ["a (1.0)", "b (1.1)"];
+
+        var error = _requests.WhyNoErase().ShouldNotBeNull();
+        (error.Code.Value, error.Kind).ShouldBe(("events.erase.mixed_versions", ErrorKind.Conflict));
+        error.Args["nodes"].ShouldBe("a (1.0), b (1.1)");
+    }
+
+    private sealed class Versions : INodeVersions
+    {
+        public IReadOnlyList<string> Mixed { get; set; } = [];
+    }
+
+    private sealed class LiveState : IStatePrivacy
+    {
+        public bool Fails { get; set; }
+
+        public List<string> Persons { get; } = [];
+
+        public Func<int>? During { get; set; }
+
+        public int ErasesBefore { get; private set; } = -1;
+
+        public Task<int> EraseSubjectAsync(string person, CancellationToken ct)
+        {
+            if (Fails)
+            {
+                throw new TimeoutException();
+            }
+
+            Persons.Add(person);
+            ErasesBefore = During?.Invoke() ?? -1;
+            return Task.FromResult(2);
+        }
+    }
+
     private sealed class ShiftedTime : TimeProvider
     {
         public TimeSpan Shift { get; set; }
@@ -167,8 +231,9 @@ public sealed class SubjectRequestTests : IDisposable
         public Task<HistoryErasure> EraseSubjectAsync(string person, Action<HistoryErasure, int> changed, CancellationToken ct)
         {
             Erases++;
-            changed(new HistoryErasure(1, new Dictionary<string, long> { ["events"] = 3 }), 50);
-            throw new TimeoutException();
+            var done = new HistoryErasure(1, new Dictionary<string, long> { ["events"] = 3 });
+            changed(done, 50);
+            return Fails ? throw new TimeoutException() : Task.FromResult(done);
         }
     }
 

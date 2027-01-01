@@ -22,7 +22,8 @@ internal sealed record PartitionServices(
     PipelineMetrics Metrics,
     ILogger Logger,
     IEventLogIdentity? Identity = null,
-    RecordsAside? Aside = null)
+    RecordsAside? Aside = null,
+    PersonalValues? Personal = null)
 {
     /// <summary>The soft budget of subscriber calls, shared by every worker (spec PIP §7.3, log 1646).</summary>
     public SubscriberBudget Budget { get; } = new(Options.SubscriberBudget, Time);
@@ -505,6 +506,18 @@ internal sealed class PartitionWorker : IAsyncDisposable
                     known = Cache.TryGetProperty(item.Target, item.Property, out previous, out previousQuality);
                 }
 
+                if (_services.Personal is { } personal && personal.IsPast(item, Cache.ClearedUpTo(item.Target, item.Property), _services.Time.GetUtcNow()))
+                {
+                    item.Value = personal.Clear(item, item.Value);
+
+                    // The name that is still there is no difference: the state clears it soon, and nobody takes that for a change (spec STA §6.7).
+                    if (known && previousQuality == item.Quality && personal.Clear(item, previous).Equals(item.Value))
+                    {
+                        _isRecord[index] = false;
+                        return;
+                    }
+                }
+
                 if (known && previousQuality == item.Quality && previous.Equals(item.Value))
                 {
                     _isRecord[index] = false;
@@ -747,6 +760,14 @@ internal sealed class PartitionWorker : IAsyncDisposable
         _applied = new LogAnchor(Sequence, records[^1].Envelope.Id);
         _context.CurrentSequence = Sequence;
         _context.Now = _services.Time.GetUtcNow();
+
+        foreach (var record in records)
+        {
+            if (record.Envelope.Kind == RecordKinds.PropertyCleared)
+            {
+                Cache.Apply(record, _services.Registry);
+            }
+        }
 
         // What the subscribers emitted is of targets they know; what was observed may be of a device another node just created (spec PIP §7.6).
         var ready = depth == 0 && _services.Aside is { } aside ? aside.Known(Partition, records) : records;

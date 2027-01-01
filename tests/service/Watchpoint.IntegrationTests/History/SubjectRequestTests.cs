@@ -11,6 +11,7 @@ using Watchpoint.Identity.Contracts;
 using Watchpoint.IntegrationTests.Commands;
 using Watchpoint.IntegrationTests.Integrations;
 using Watchpoint.IntegrationTests.Testing;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Storage.Contracts;
@@ -28,6 +29,7 @@ public sealed class SubjectRequestTests(PostgresContainerFixture postgres)
 {
     private readonly CommandApiTests.TestUsers _users = new();
     private readonly Audit _audit = new();
+    private readonly Versions _versions = new();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -46,7 +48,8 @@ public sealed class SubjectRequestTests(PostgresContainerFixture postgres)
                     services.AddSingleton<IUserNames>(_users);
                     services.AddSingleton<IAuditSink>(_audit);
                     services.AddSingleton(new ErasureProof((token, _) => token.StartsWith("proof", StringComparison.Ordinal) ? Result.Success() : IdentityErrors.StepUpRequired(), TimeProvider.System));
-                }),
+                },
+                After: services => services.AddSingleton<INodeVersions>(_versions)),
             Ct);
         using var bob = Http(node, _users.Bob);
         using var alice = Http(node, _users.Alice);
@@ -101,6 +104,10 @@ public sealed class SubjectRequestTests(PostgresContainerFixture postgres)
 
         (await RunAsync(bob, "purge/preview", body))["rows"]!["events"]!.GetValue<long>().ShouldBe(0);
         var proven = new { body.personRef, body.reason, stepUpToken = "proof-1" };
+        // While a node has another version nobody is erased, and the proof is not used up.
+        _versions.Mixed = ["a (1.0)", "b (1.1)"];
+        (await PostAsync(bob, "erase", proven, HttpStatusCode.Conflict))["code"]!.GetValue<string>().ShouldBe("events.erase.mixed_versions");
+        _versions.Mixed = [];
         var erased = await RunAsync(bob, "erase", proven);
         erased["rows"]!["events"]!.GetValue<long>().ShouldBe(1);
         foreach (var until in new[] { "eventLogUntil", "backupsUntil" })
@@ -149,6 +156,11 @@ public sealed class SubjectRequestTests(PostgresContainerFixture postgres)
 
     private HttpClient Http(ConnectionNode node, UserId user) =>
         new HttpClient { BaseAddress = node.BaseAddress }.WithToken(TestApi.UserToken(user, _users.IsAdministrator(user)));
+
+    private sealed class Versions : INodeVersions
+    {
+        public IReadOnlyList<string> Mixed { get; set; } = [];
+    }
 
     private sealed class Audit : IAuditSink
     {
