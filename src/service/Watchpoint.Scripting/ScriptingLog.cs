@@ -23,6 +23,9 @@ internal static partial class ScriptingLog
     [LoggerMessage(3011, LogLevel.Warning, "Script {Key} v{Version} not deployed: {Error}")]
     public static partial void DeployFailed(ILogger logger, string key, long version, string error);
 
+    [LoggerMessage(3012, LogLevel.Warning, "The published scripts could not be read; what runs goes on, and it is tried again")]
+    public static partial void NotRead(ILogger logger, Exception exception);
+
     [LoggerMessage(3020, LogLevel.Warning, "Script {Key} invocation {Handler} failed: {Error}")]
     public static partial void InvocationFailed(ILogger logger, string key, string handler, string error);
 
@@ -37,6 +40,9 @@ internal static partial class ScriptingLog
 
     [LoggerMessage(3024, LogLevel.Warning, "Script {Key} isolate terminated: {Error}; deploying it again")]
     public static partial void IsolateFaulted(ILogger logger, string key, string error);
+
+    [LoggerMessage(3030, LogLevel.Error, "Script {Key}: the call {Method} failed in the node")]
+    public static partial void CallFailed(ILogger logger, Exception exception, string key, string method);
 
     [LoggerMessage(3050, LogLevel.Information, "[script {Key}] {Message}")]
     public static partial void ScriptLog(ILogger logger, string key, string message);

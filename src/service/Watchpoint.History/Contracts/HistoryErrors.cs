@@ -31,6 +31,10 @@ public static class HistoryErrors
     /// <returns>The error.</returns>
     public static Error TooManyPoints(int max) => Error.Create(ErrorKind.Unprocessable, TooManyPointsCode, ("max", max));
 
+    /// <summary>Nothing recorded that the reader may see.</summary>
+    /// <returns>The error.</returns>
+    public static Error SeriesNotFound() => Error.NotFound(SeriesNotFoundCode);
+
     /// <summary>The query ran into the statement timeout.</summary>
     /// <returns>The error.</returns>
     public static Error Timeout() => Error.Create(ErrorKind.Unavailable, TimeoutCode);

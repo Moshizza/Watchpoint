@@ -102,7 +102,7 @@ a documented reason), **may** (optional).
 │   ├── e2e/                        end-to-end scenarios: scenarios/, harness/, bench/ (measurements of the plan screen), stage/ (signs the simulator package)
 │   ├── ui/contract/                TypeScript contract tests against a harness node (integration matrix §2.12)
 │   └── expressions/, vectors/      test vectors read by both the C# and the TypeScript tests
-├── tools/                          wptypes (type validator), wpsim (simulator CLI), wphostid, export-openapi, answer-types, task sheet scripts, ci/, semgrep rules, spikes
+├── tools/                          wptypes (type validator), wpsim (simulator CLI), wphostid, export-openapi, answer-types, script-api-schemas, task sheet scripts, ci/, semgrep rules, spikes
 ├── deploy/                         development stack (dev/) and pinned versions (versions.env); installers and charts later (M11)
 └── .github/                        workflows, issue and pull-request templates
 ```

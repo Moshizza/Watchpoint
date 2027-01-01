@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Globalization;
 using Watchpoint.Reports.Contracts;
 
@@ -7,7 +8,8 @@ namespace Watchpoint.Reports.Internal.Rendering;
 /// <param name="Name">The name.</param>
 /// <param name="Colour">The position in the palette: it belongs to the series, not to its rank.</param>
 /// <param name="Values">The values.</param>
-internal sealed record ChartSeries(string Name, int Colour, double?[] Values);
+/// <param name="Own">A colour of its own in place of the one of the palette (<see cref="DataColumn.Colours"/>).</param>
+internal sealed record ChartSeries(string Name, int Colour, double?[] Values, string? Own = null);
 
 /// <summary>What a chart shows, ready to be drawn.</summary>
 /// <param name="Kind">The kind.</param>
@@ -24,6 +26,9 @@ internal sealed record ChartModel(ChartKind Kind, bool OverTime, IReadOnlyList<s
     public const int MaxCategories = 30;
     public const int MaxTimes = 400;
     public const int MaxHeatRows = 24;
+
+    /// <summary>The colours of their own of the categories, by name (<see cref="DataColumn.Colours"/>); a pie shows them.</summary>
+    public IReadOnlyDictionary<string, string> CategoryColours { get; init; } = FrozenDictionary<string, string>.Empty;
 
     /// <summary>Whether there is nothing to draw.</summary>
     public bool Empty => Series.Count == 0 || Categories.Count == 0 || Series.All(s => s.Values.All(v => v is null));
@@ -128,7 +133,8 @@ internal sealed record ChartModel(ChartKind Kind, bool OverTime, IReadOnlyList<s
 
         var names = categories.Select(c => c.Name).ToList();
         var axis = categories.Select(c => c.Axis).ToList();
-        var result = series.Select(s => new ChartSeries(s.Name, s.Colour, [.. s.Cells.Select(c => c.Value(sum))])).ToList();
+        var own = block.SplitBy is { } by ? Colours(data.IndexOf(by)) : [];
+        var result = series.Select(s => new ChartSeries(s.Name, s.Colour, [.. s.Cells.Select(c => c.Value(sum))], own.GetValueOrDefault(s.Name))).ToList();
         if (block.Kind == ChartKind.Pie && names.Count > MaxSlices)
         {
             var slices = result[0].Values.Select((v, i) => (Name: names[i], Value: v ?? 0)).OrderByDescending(s => s.Value).ToList();
@@ -138,7 +144,10 @@ internal sealed record ChartModel(ChartKind Kind, bool OverTime, IReadOnlyList<s
             result = [result[0] with { Values = [.. shown.Select(s => (double?)s.Item2)] }];
         }
 
-        return new ChartModel(block.Kind, overTime, names, axis, result, type, hidden);
+        return new ChartModel(block.Kind, overTime, names, axis, result, type, hidden) { CategoryColours = Colours(x) };
+
+        Dictionary<string, string> Colours(int column) =>
+            data.Columns[column].Colours?.DistinctBy(c => Name(c.Key, column)).ToDictionary(c => Name(c.Key, column), c => c.Value, StringComparer.Ordinal) ?? [];
     }
 
     private static IEnumerable<object?> Ordered(IEnumerable<object?> values, IReadOnlyList<string>? known)

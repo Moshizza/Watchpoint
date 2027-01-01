@@ -249,6 +249,13 @@ describe('plan stage', () => {
     expect(seen()).toEqual(as(lightTheme));
     stage.show(scene(of));
     expect(seen()).toEqual(as(highContrastTheme));
+
+    // SYN-U-387 The site gets another look while the plan is open: the white ground has its colours for light.
+    const own = { light: { 'state-fault': '#7a2f9a' }, dark: { 'state-fault': '#c9a0ff' } };
+    applyTheme('dark', container, 'ocean', own);
+    stage.show(scene(of, { background: { kind: 'tiles', file: 'f', pyramid, opacity: 0.5, light: true } }));
+    expect(seen()).toEqual(as(themeOf('light', 'ocean', own)));
+    expect(themeOf('light', 'ocean', own)['--wp-state-fault']).toBe('#7a2f9a');
     stage.destroy();
     container.remove();
     vi.restoreAllMocks();

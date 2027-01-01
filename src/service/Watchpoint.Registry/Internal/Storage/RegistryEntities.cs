@@ -15,6 +15,9 @@ internal sealed class SiteRecord
 
     /// <summary>The appearance as JSON; null is the standard look.</summary>
     public string? Appearance { get; set; }
+
+    /// <summary>The colours on top of it as JSON; null is none.</summary>
+    public string? Colours { get; set; }
     public long RowVersion { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }

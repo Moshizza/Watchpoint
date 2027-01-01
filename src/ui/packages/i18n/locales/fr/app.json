@@ -541,6 +541,16 @@
         "licence": {
           "label": "Gérer la licence",
           "description": "Consulter la page de licence, demander une licence et en importer une."
+        },
+        "scripts": {
+          "view": {
+            "label": "Voir les scripts",
+            "description": "Voir les scripts et leur code dans la configuration."
+          },
+          "edit": {
+            "label": "Modifier les scripts",
+            "description": "Créer et modifier des scripts. Qui publie un script fait agir son utilisateur et doit avoir tous ses droits."
+          }
         }
       },
       "reports": {
@@ -871,6 +881,14 @@
     "licence": {
       "clockChanged": {
         "title": "L’horloge d’un serveur a été modifiée"
+      }
+    },
+    "scripts": {
+      "notDeployed": {
+        "title": "Un script publié ne s'exécute pas"
+      },
+      "suspended": {
+        "title": "Un script a été suspendu après des échecs répétés"
       }
     }
   },
@@ -5164,6 +5182,34 @@
         "camera": "Caméra, parking",
         "server": "Salle des serveurs",
         "alarm": "Porte forcée"
+      },
+      "colours": {
+        "label": "Couleurs propres",
+        "title": "Couleurs propres : {theme}",
+        "hint": "Une couleur choisie ici remplace celle du style, pour tout le monde. Les symboles et les mots des états et des priorités ne changent pas.",
+        "highContrast": "Le contraste élevé a ses propres couleurs, les mêmes pour tous les styles. Les couleurs se choisissent pour sombre et pour clair.",
+        "refused": "Ces couleurs ne peuvent pas être enregistrées : du texte ou des symboles seraient illisibles",
+        "unused": "Ces couleurs ne sont pas affichées, car du texte ou des symboles seraient illisibles. Celles du style les remplacent",
+        "contrast": "{theme}, {name} : contraste {ratio, number} : 1, il faut au moins {needed, number} : 1.",
+        "use": "Utiliser {colour}",
+        "useFor": "{theme}, {name} : utiliser {colour}",
+        "alike": "Certaines personnes voient ces couleurs presque pareilles",
+        "pair": "{a} et {b}",
+        "back": "Revenir à la couleur du style : {name}",
+        "backAll": "Revenir à toutes les couleurs du style : {theme}",
+        "priority": "Priorité : {band}",
+        "groups": {
+          "areas": "Zones de l'écran",
+          "states": "États",
+          "priorities": "Priorités"
+        },
+        "areas": {
+          "ground": "Fond",
+          "side": "Côté avec le navigateur",
+          "bar": "Barre du haut",
+          "list": "Liste des alarmes",
+          "panel": "Détails de la sélection"
+        }
       }
     },
     "biAccess": {

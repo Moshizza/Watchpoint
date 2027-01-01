@@ -38,6 +38,9 @@
     <ProjectReference Include="../Watchpoint.Rights/Watchpoint.Rights.csproj" />
     <ProjectReference Include="../Watchpoint.Maintenance/Watchpoint.Maintenance.csproj" />
     <ProjectReference Include="../Watchpoint.Automations/Watchpoint.Automations.csproj" />
+    <ProjectReference Include="../Watchpoint.Scripting/Watchpoint.Scripting.csproj" />
+    <!-- The script host program, built first and deployed to script-host/ (SCR §4; ScriptHost.Deploy.targets). -->
+    <ProjectReference Include="../Watchpoint.ScriptHost/Watchpoint.ScriptHost.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../Watchpoint.Health/Watchpoint.Health.csproj" />
     <ProjectReference Include="../Watchpoint.Licensing/Watchpoint.Licensing.csproj" />
     <ProjectReference Include="../Watchpoint.Notifications/Watchpoint.Notifications.csproj" />
@@ -70,5 +73,6 @@
   </ItemGroup>
 
   <Import Project="../Watchpoint.IntegrationHost/IntegrationHost.Deploy.targets" />
+  <Import Project="../Watchpoint.ScriptHost/ScriptHost.Deploy.targets" />
 
 </Project>

@@ -1,10 +1,11 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { problem } from '@watchpoint/operation/testing';
+import { getI18n } from '@watchpoint/i18n';
 import { expectNoUntranslatedText } from '@watchpoint/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GrantRecord } from './users/usersApi.ts';
-import { grant, renderUsers } from './test-support/users.tsx';
+import { grant, permission, permissionsData, renderUsers } from './test-support/users.tsx';
 
 const plain = (text: string | null | undefined) => (text ?? '').replace(/[\u2068\u2069]/g, '');
 const named = (text: string) => (name: string) => plain(name) === text;
@@ -80,6 +81,33 @@ describe('rights editor', () => {
     await user.click(within(tree).getByRole('radio', { name: /View audit trail/ }));
     expect(within(dialog).queryByTestId('sensitive-warning')).toBeNull();
     expectNoUntranslatedText(dialog);
+  });
+
+  it('UIF-U-248 a permission of a command has the name of the command, the code where no type names it', async () => {
+    await renderUsers({
+      initialEntries: ['/config/users/u2?tab=rights'],
+      permissionsData: [
+        ...permissionsData,
+        permission('commands.lockable.unlock', 'operation.commands', 'Devices'),
+        permission('commands.acme.spin', 'operation.commands', 'Devices'),
+      ],
+      grants: { u2: [grant('g1', 'commands.lockable.unlock')] },
+    });
+    getI18n().addResourceBundle(
+      'en',
+      'types',
+      { capabilities: { lockable: { commands: { unlock: { name: 'Unlock the door' } } } } },
+      true,
+      true,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Add a permission' }));
+    const tree = within(await screen.findByTestId('grant-dialog')).getByRole('tree');
+    expect(within(tree).getByRole('radio', { name: /Unlock the door/ })).toBeTruthy();
+    expect(within(tree).getByRole('radio', { name: /commands\.acme\.spin/ })).toBeTruthy();
+    expect(within(tree).queryByText('commands.lockable.unlock')).toBeNull();
+    await user.keyboard('{Escape}');
+    expect(screen.getAllByText('Unlock the door').length).toBeGreaterThan(0);
   });
 
   it('UIF-U-098 grant dialog scope kinds restricted by permission', async () => {

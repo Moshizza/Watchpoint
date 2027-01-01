@@ -49,6 +49,9 @@ public sealed record DataArgument(string Name, ParameterKind Kind, bool Required
 /// <param name="Person">Whether it names who did the work. It may be shown; to group, split or chart by it is a report about named people and needs <see cref="ReportPermissions.Operators"/>.</param>
 public sealed record DataColumn(string Name, DataType Type, IReadOnlyList<string>? Values = null, bool Person = false)
 {
+    /// <summary>Gets the colours (<c>#rrggbb</c>) of values that have one of their own on the screens of the site, e.g. the priority bands; the others take the palette.</summary>
+    public IReadOnlyDictionary<string, string>? Colours { get; init; }
+
     /// <summary>Gets whether a chart or a key figure can use it.</summary>
     public bool Numeric => Type is DataType.WholeNumber or DataType.Number or DataType.Percent or DataType.Duration;
 }

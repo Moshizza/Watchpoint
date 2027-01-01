@@ -206,16 +206,17 @@ internal static class SvgChartRenderer
         var angle = -Math.PI / 2;
         for (var i = 0; i < values.Count; i++)
         {
+            var colour = chart.CategoryColours.GetValueOrDefault(chart.Categories[i], _palette[i]);
             var share = total > 0 ? values[i] / total : 0;
             var hint = $"{chart.Categories[i]}: {format.Number(values[i], chart.ValueType)} ({format.Number(share, DataType.Percent)})";
             if (share > 0)
             {
-                canvas.Slice(cx, cy, Radius, Hole, angle, angle + (Math.Min(share, 0.999_999) * 2 * Math.PI), _palette[i], hint);
+                canvas.Slice(cx, cy, Radius, Hole, angle, angle + (Math.Min(share, 0.999_999) * 2 * Math.PI), colour, hint);
                 angle += share * 2 * Math.PI;
             }
 
             var y = 24 + (24 * i);
-            canvas.Swatch((2 * Radius) + 32, y - 9, _palette[i]);
+            canvas.Swatch((2 * Radius) + 32, y - 9, colour);
             canvas.Text((2 * Radius) + 50, y, Isolated(Short(chart.Categories[i], 40)), "start", Ink);
             canvas.Text(Width - 90, y, format.Number(values[i], chart.ValueType), "end", Ink);
             canvas.Text(Width - 20, y, format.Number(share, DataType.Percent), "end", Muted);
@@ -297,7 +298,7 @@ internal static class SvgChartRenderer
     private static string Hint(ChartModel chart, int category, ValueFormatter format, ChartSeries series, double value) =>
         $"{chart.Categories[category]}{(chart.Series.Count > 1 ? " · " + series.Name : string.Empty)}: {format.Number(value, chart.ValueType)}";
 
-    private static string Colour(ChartSeries series) => _palette[series.Colour % _palette.Length];
+    private static string Colour(ChartSeries series) => series.Own ?? _palette[series.Colour % _palette.Length];
 
     private static List<double> Ticks(double low, double high, double step) => [.. Enumerable.Range(0, (int)Math.Round((high - low) / step) + 1).Select(i => Math.Round(low + (i * step), 9))];
 

@@ -64,7 +64,7 @@ Watchpoint.Integration.Virtual/              (package watchpoint.integration.vir
 - Protocol `script_host.proto`: host is the gRPC client on a local pipe/socket (as IHO §5.1),
   bidirectional `Session` stream with messages: `Deploy(scriptId, version, compiled JS modules,
   source maps, limits)`, `Undeploy`, `Invoke(scriptId, handlerId, payload, invocationId,
-  deadline)`, `InvocationResult`, `ApiCall(invocationId, method, args JSON)` /
+  deadline)`, `InvocationResult`, `ApiCall(scriptId, version, invocationId, method, args JSON)` /
   `ApiResult`, `Log`, `Metrics`, `TimerFired` (timers live in the host), `Compile(files)` /
   `CompileResult`, `Inspector` frames, `Status` (every status interval: the liveness signal), `ScriptFault`
   (an isolate died: the node redeploys the script). `Hello`/`Welcome` open the session (token, protocol
@@ -97,7 +97,8 @@ Watchpoint.Integration.Virtual/              (package watchpoint.integration.vir
 | Total CPU share | 25 % of one core per script (sliding 1 min) | Invocations delayed when exceeded (queue) |
 | Concurrent invocations | 8 per script (async handlers interleave on one thread per isolate) | Further queued (≤ 1,000, then dropped and counted: `scr.limit.queue`) |
 | Timers | 100 active | `scr.limit.timers` |
-| Pending API calls | 50 | `scr.limit.pending` |
+| Pending API calls | 50 | `scr.limit.pending` (script host, and again in the gateway) |
+| API calls | 200 per second, 1,000 at once after a quiet time; `devices.find` and `device.history` count as 20 | `scr.limit.calls`, before anything of the call is read (gateway) |
 | Outbound HTTP | 60 calls/min | gateway |
 | Storage | 10 MB per script, values ≤ 256 KB | gateway |
 
@@ -105,28 +106,44 @@ Watchpoint.Integration.Virtual/              (package watchpoint.integration.vir
   source-mapped stack). Counted: `scr.script.error`, `scr.limit.*` except `scr.limit.queue`,
   `scr.payload.too_large`, `scr.module.not_allowed`, `scr.api.invalid_arguments`, and failing timer callbacks; not
   counted: host unavailable, replaced version terminated, full queue. A suspended script is undeployed from the
-  host (no timers) until resumed. ≥ 10 failures in 5 min → script **suspended** (system event
+  host (no timers) until resumed; a new version that loads ends the suspension. ≥ 10 failures in 5 min → script **suspended** (system event
   `scripts.suspended`, alarm-able), resumed manually or after `scr.suspendCooldown` (30 min) if
   configured.
 - Host crash: node restarts the host, redeploys published scripts; events that arrived meanwhile
   are delivered from the subscriber's buffer (≤ 10,000 per script, older dropped) unless the
   script declares `skipStaleAfter` (e.g. 60 s) — then older ones are skipped.
+- A deployment that the node gave up (no answer in time) leaves nothing behind: when the host answers after all, the
+  node makes it run what is published, or nothing. What is done to one script is done one after the other; scripts
+  do not wait for each other, and at most 4 load at once.
 
-## 6. Deployment (T8.03)
+## 6. Deployment (T8.03, T8.04)
 
-- Scripts are CFG object types `scripts.script` (files map, entry file, identity, limits,
-  enabled, `skipStaleAfter`) and `scripts.library` (files, exported API). Publish validation =
-  **server compile** (§11) with zero errors; dependencies on libraries resolved by version
+- Scripts are CFG object types `scripts.script` (below) and `scripts.library` (files, exported API; T8.05). Publish
+  validation = **server compile** (§11) with zero errors; dependencies on libraries resolved by version
   (scripts pin `@site/lib@<publishedVersion>` implicitly at publish).
+- **`scripts.script`**: `key` (one script has it), `name`, `description`, `enabled`, `identity` (a user), `entry` and `files` (path → text),
+  `skipStaleAfter` (seconds), `limits` (`heapMb` 8–512, `cpuMs` 50–10,000, `cpuSharePercent` 1–100, `concurrent` 1–32, `timers` 0–1,000; what is not
+  given has the value of §5). At most 50 files and 1 MB together; names of letters, digits, `_`, `-` and `.`, with folders. Until the
+  server compiles (T8.05) the files are `.js`; `.ts` is refused (`scr.document.typescript`).
+- **Who may publish one**: the identity is a script user that people made, and who publishes has every right of it
+  (`scr.identity.not_delegable`), as for automations (AUT §5). A script that is on needs a step-up proof at every
+  publish, whatever changed: its code does not say beforehand what it will do. For a script that is off, a missing licence
+  or right is a warning, so that switching one off never fails.
+- **One node runs the scripts**: the one with the lease `scripts` (CLU §5). It follows what is published, by any node, and begins
+  after every start with nothing but the published scripts. When it loses the lease it refuses every call, cancels those
+  under way and ends its script host, before another node can have the lease.
+  **What such a change of the node loses** (also a restart): what the script had in variables, its timers,
+  handlers that were running, and a suspension with its count of failures. What was published and what it stored (§8) stays.
+  Nothing old is run again. What must not be lost does not belong in a script alone: an alarm rule or an automation waits for it.
+- A published version that does not load is told once (system event `scripts.notDeployed`) and the one before it goes on, on the node
+  that runs one. That the script host, the licence or the database is missing is tried again every 10 s.
 - Apply: `Deploy` new version into a fresh isolate, run its top-level module code (registers
   handlers via the API, max 5 s), then atomically switch triggers to the new isolate and
   `Undeploy` the old one after its running invocations finish (≤ 30 s, then terminated:
-  `scr.script.terminated`). Storage is kept across versions (API calls carry the script id; the version only for
-  logs). A version that fails to load (top-level error, `scr.limit.cpu` at registration, refused import) is
+  `scr.script.terminated`). Storage is kept across versions (it belongs to the script id; an API call carries the
+  version too, which decides the identity, §7). A version that fails to load (top-level error, `scr.limit.cpu` at registration, refused import) is
   discarded and the previous one keeps running. Handlers are registered by the top-level code only
   (`on.<kind>(…, fn)` → id `<kind>:<n>`); exported functions are handlers `export:<name>`.
-- T8.03 provides the deployment contract (`IScriptHost.DeployAsync`); the CFG object types, their applier and
-  the node's registration of the module arrive with the API gateway (T8.04) and server compile (T8.05).
 - `opt.scripting` licence feature required (LIC gate); without it publish is refused.
 
 ## 7. Script API (T8.04)
@@ -138,7 +155,7 @@ import { on, devices, commands, alarms, events, notify, http, storage, automatio
 
 on.event({ path: "doorPosition.forced", scope: { locations: ["Building A"] } }, async (e) => {
   const door = await devices.get(e.source);
-  const cams = await door.linked("camera-for");
+  const cams = await door.linked("cameraViews");
   for (const cam of cams) await commands.send(cam, "ptz.gotoPreset", { preset: "door" });
   await alarms.raise({ title: `Forced: ${door.name}`, priority: 800, source: door.id });
 });
@@ -154,7 +171,7 @@ export async function countPeople(zone: string): Promise<number> { … }   // ca
 
 | Area | Members (all async; rights of the script identity apply) |
 |---|---|
-| `devices` | `get(idOrName)`, `find(query)` (location/type/category/tag/text; ≤ 1,000 results), `device.state`, `device.prop(path)`, `device.history(path, range, bucket)`, `device.linked(kind)` |
+| `devices` | `get(idOrName)`, `find(selector)` (locations, types, categories, tags, devices, text; > 1,000 results are refused, not cut off), `device.state()`, `device.prop(path)`, `device.history(path, { from, to?, bucketSeconds? })` (HIS §7.1: ≤ 1,000 spans or 5,000 changes), `device.linked(kind)` (from both ends) |
 | `commands` | `send(device, command, args, { await: "accepted"|"completed"|"verified", reason?, priority? }) → CommandResult` (CMD issuer `Script`), `sendGroup(selector, …)` |
 | `alarms` | `raise({...}) → AlarmRef` (custom alarm of rule `script.<scriptKey>`), `comment`, `acknowledge` (if granted), `close`, `query` |
 | `events` | `emit(path, payload)` — custom event types declared in the script document (`eventTypes` with payload schema, category, severity) |
@@ -163,15 +180,40 @@ export async function countPeople(zone: string): Promise<number> { … }   // ca
 | `http` | `fetch(url, init)` subset (method, headers, body string/JSON, timeout ≤ 30 s, response ≤ 5 MB) — URL host must match the site allow-list entry assigned to the script (`httpEndpoints`) |
 | `storage` | `get/set/delete/list(prefix)` per script, JSON values, replicated (M9) |
 | `automations` | `start(id, params)`, `run(id, params) → result` (await `called` automations) |
-| `time` | `now()`, `inSchedule(calendar)`, `zoned(tz)`, timers `setTimeout/setInterval/clearX` (host-side) |
+| `time` | `now()`, `inSchedule(calendar)`, `zoned(zone?, at?)` (left out: the zone of the site, now), timers `setTimeout/setInterval/clearX` (host-side) |
 | `log` | `debug/info/warn/error` → script console (live), logs (EventId 3050) |
 | `messages` | `publish(channel, payload)` to other scripts' `on.message` |
 
-The gateway (`ScriptApiGateway`) validates arguments (JSON schemas generated from the d.ts via a
-build step `tools/script-api-schemas`), checks rights with RGT for the identity and the target
-(device scope, permission per call: e.g. `commands.<cap>.<cmd>`, `alarms.raise.script` added to
-catalogue), executes through module services, maps errors to `WatchpointError { code, message
-(localized), details }` thrown in the script.
+The gateway (`ScriptApiGateway`) is the only way from a script to the product, and it trusts nothing the script
+host says it has checked. For every call, in this order:
+
+1. **Limits** (§5), per script: another script is not touched.
+2. **Identity**: that of the version that made the call. A version may call from its loading until its last invocations
+   have had their time after a newer one took over; one that did not load, or whose deployment was given up, no more; calls of any other version are refused. The identity must be a
+   script user that is enabled and valid now, otherwise every call is refused, also one that needs no right
+   (`scr.api.identity_unusable`). An invocation counts only when one of this script runs under that id.
+3. **Arguments** against JSON schemas made from the d.ts by `tools/script-api-schemas` (`types/script-api/schemas.json`, in
+   the repository; `pnpm run typecheck` fails when it is not the current one). Members the d.ts does not have are refused.
+4. **Rights**, by the method, for the target (RGT): device scope, permission per call, e.g. `commands.<cap>.<cmd>`. They are
+   asked at each call, so a right that is taken away holds for the next one. What the identity may not see is
+   answered like what does not exist (`scr.api.not_found`); reading devices needs `operate.devices.view`, history
+   `operate.history.view` too.
+
+A **name** is the one the product shows, upper and lower case as it is. One that fits two things the identity sees is refused
+(`scr.api.ambiguous_name`); a place can be given with those around it (`Building A/Floor 1`). An id always works. An empty
+selector or list is refused, so that a mistake never means "everything".
+
+**Values** are plain JSON without their kind: a time is ISO 8601 text, a duration a number of seconds, a position
+`{ lat, lon }`. `prop` gives null for a value that is not good or uncertain; `state()` has it with its quality. What is personal in a
+value is not known to a script whose identity may not see it (`operate.personalData.view`, MOD §4.6). Times in arguments
+need a zone.
+
+**Errors** are thrown in the script as `WatchpointError { code, message, details }`: the message is the text of the UI in
+the language of the identity, `details` has the arguments of the error and `fields` (`path`, `code`) for what does not
+fit. What a module says for developers, and what goes wrong in the node, stays in the node (log 3030).
+
+What is published stays: a member is added, never renamed or removed. Lists of values in answers can grow: a script
+treats one it does not know as "other", which the d.ts says at its top.
 
 ## 8. Triggers, virtual devices, webhooks, storage (T8.04)
 
@@ -274,7 +316,11 @@ Errors: `scr.compile.failed`, `scr.limit.cpu`, `scr.limit.heap`, `scr.limit.time
 `scr.script.error` (the script threw), `scr.script.terminated` (replaced version did not finish its drain),
 `scr.script.suspended`, `scr.module.not_allowed`, `scr.http.endpoint_not_allowed`, `scr.api.invalid_arguments`,
 `scr.api.unknown_method` (no such API method, or no gateway installed),
-`scr.api.forbidden` (permission, target), `scr.host.unavailable`, `scr.licence.missing`.
+`scr.api.forbidden` (permission, target), `scr.api.identity_unusable`, `scr.api.not_found`, `scr.api.ambiguous_name`,
+`scr.api.too_many_results`, `scr.limit.calls`, `scr.host.unavailable`, `scr.licence.missing`.
+Of a document (§6): `scr.key.duplicate` (args `key`), `scr.identity.unusable` (args `reason`: `not_found`, `not_script`, `reserved`, `disabled`),
+`scr.identity.not_delegable` (args `identity`, `permission`, `reason`), `scr.document.file_name`, `scr.document.entry_missing` (args `name`),
+`scr.document.typescript`, `scr.document.too_large` (args `files`, `kilobytes`).
 
 | EventId | Level | Message |
 |---|---|---|
@@ -284,11 +330,14 @@ Errors: `scr.compile.failed`, `scr.limit.cpu`, `scr.limit.heap`, `scr.limit.time
 | 3003 | Error | Script host in a crash loop; next try in {Cooldown} |
 | 3010 | Information | Script {Key} v{Version} deployed in {ElapsedMs} ms |
 | 3011 | Warning | Script {Key} v{Version} not deployed: {Error} |
+| 3012 | Warning | The published scripts could not be read; what runs goes on, and it is tried again |
+| 3013 | Warning | The system event {Kind} of script {Key} was not published |
 | 3020 | Warning | Script {Key} invocation {Handler} failed: {Error} |
 | 3021 | Warning | Script {Key} limit breached: {Limit} |
 | 3022 | Error | Script {Key} suspended after {Failures} failures |
 | 3023 | Information | Script {Key} resumed |
 | 3024 | Warning | Script {Key} isolate terminated: {Error}; deploying it again |
+| 3030 | Error | Script {Key}: the call {Method} failed in the node |
 | 3050 | Information | [script {Key}] {Message} (script log) |
 | 3090 | Information | Script host process ready (V8 {V8Version}) (host's stderr) |
 | 3091 | Error | Script host process lost its link to the node: {Reason} (host's stderr) |
@@ -308,8 +357,8 @@ Metrics: `watchpoint.scripts.invocations` (counter: script, outcome),
 | SCR-U-017…020 | Failure policy: invocation failure isolation, suspension after 10 in 5 min, cooldown resume |
 | SCR-U-021…024 | Host crash recovery: redeploy, buffered events delivery, skipStaleAfter |
 | SCR-U-025…030 | Deployment: top-level registration time limit, atomic switch, old isolate drained/terminated, storage kept, licence gate |
-| SCR-U-031…040 | API gateway: argument schema validation per method, rights per call and target, error mapping to WatchpointError with localized messages |
-| SCR-U-041…048 | devices/commands/alarms/events/notify/automations handlers against module fakes |
+| SCR-U-031…040 | API gateway: argument schema validation per method, rights per call and target, names, usable identity of the version that calls, call limits, devices as objects, error mapping to WatchpointError with localized messages |
+| SCR-U-041…048 | devices/time/commands/alarms/events/notify/automations handlers against module fakes |
 | SCR-U-049…053 | Triggers: registration, index matching, live-only (no replay), ordering per script, side-effect class |
 | SCR-U-054…058 | Virtual devices: hidden connection lifecycle, define → inventory/auto-import, set → sink, health, free licence class |
 | SCR-U-059…062 | Webhooks: signature/token, schema validation, response mapping, timeout, rate limit |

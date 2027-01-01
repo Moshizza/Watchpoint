@@ -3,8 +3,10 @@ using Shouldly;
 using Watchpoint.History.Contracts;
 using Watchpoint.History.Internal.Queries;
 using Watchpoint.History.Tests.Fakes;
+using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Testing;
+using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Storage.Contracts;
 using Xunit;
@@ -168,6 +170,39 @@ public sealed class HistorySeriesTests
         (await world.Read((door, Kept))).ShouldBeSuccess().Single().Points!.Select(p => p.Time).ShouldBe([At(20)]);
     }
 
+    [Theory(DisplayName = "HIS_U_098: another reader than the API gets one answer for everything it may not have, and nothing is asked for it")]
+    [InlineData(null)]
+    [InlineData(60)]
+    public async Task HIS_U_098_hidden(int? bucket)
+    {
+        using var world = new World();
+        foreach (var (device, path) in new[]
+            { (HistoryHarness.Door2, Kept), (DeviceId.New(), Kept), (HistoryHarness.Door, "analog.missing"), (HistoryHarness.Door, "analog.off"), (HistoryHarness.Door, "credential.last") })
+        {
+            (await world.ReadOne(device, path, 10, bucket)).ShouldFailWith("history.series.not_found");
+        }
+
+        world.History.Asked.ShouldBeEmpty();
+        (await world.ReadOne(HistoryHarness.Door, Kept, 10, bucket)).ShouldBeSuccess();
+        world.History.Asked.Count.ShouldBe(1);
+    }
+
+    [Fact(DisplayName = "HIS_U_099: changes come as they are; more than the limit are refused, not cut off")]
+    public async Task HIS_U_099_changes()
+    {
+        using var world = new World();
+        world.History.Points = [.. Enumerable.Range(0, IPropertyHistory.MaxChanges).Select(i => new SeriesPoint(At(0).AddMilliseconds(i), WpValue.Int(i), null, null, null, 1))];
+        (await world.ReadOne(HistoryHarness.Door, Kept, 10, null)).ShouldBeSuccess().ShouldBe(world.History.Points);
+
+        world.History.Points = [.. world.History.Points, new SeriesPoint(At(1), WpValue.Int(0), null, null, null, 1)];
+        (await world.ReadOne(HistoryHarness.Door, Kept, 10, null)).ShouldFailWith("history.query.too_many_points");
+
+        world.History.Asked.Clear();
+        (await world.ReadOne(HistoryHarness.Door, Kept, 0, null)).ShouldFailWith("history.query.invalid");
+        (await world.ReadOne(HistoryHarness.Door, Kept, 1_001, 60)).ShouldFailWith("history.query.too_many_points");
+        world.History.Asked.ShouldBeEmpty();
+    }
+
     private sealed class World : IDisposable
     {
         private readonly HistoryHarness _h = new(null,
@@ -190,6 +225,9 @@ public sealed class HistorySeriesTests
 
         public Task<Result<IReadOnlyList<SeriesLine>>> Read(params (Guid, string)[] items) =>
             Reader.ReadAsync(User, items, At(0), At(10), 60, TestContext.Current.CancellationToken);
+
+        public Task<Result<IReadOnlyList<SeriesPoint>>> ReadOne(DeviceId device, string path, int minutes, int? bucket) => ((IPropertyHistory)Reader).ReadAsync(
+            User, new SeriesQuery(device, PropertyPath.FromTrusted(path), At(0), At(minutes), bucket is { } b ? TimeSpan.FromSeconds(b) : null), TestContext.Current.CancellationToken);
 
         public void Dispose() => _h.Dispose();
     }

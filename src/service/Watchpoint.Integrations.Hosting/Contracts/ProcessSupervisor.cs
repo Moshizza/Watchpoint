@@ -204,6 +204,28 @@ public sealed class ProcessSupervisor : IAsyncDisposable
         kill?.Dispose();
     }
 
+    /// <summary>Ends the process at once, with no history of failures; <see cref="Start"/> starts a new one.</summary>
+    public void Halt()
+    {
+        ISupervisedHostProcess? kill;
+        lock (_lock)
+        {
+            if (_stopping || _state == HostState.Stopped)
+            {
+                return;
+            }
+
+            _failures.Clear();
+            _restartIndex = 0;
+            _generation++;
+            kill = DetachLocked();
+            SetLocked(HostState.Stopped, "halted", string.Empty);
+        }
+
+        kill?.Kill();
+        kill?.Dispose();
+    }
+
     /// <summary>Stops the process for good: it has <paramref name="grace"/> to exit by itself (the caller asked it to), then it is killed.</summary>
     /// <param name="grace">The time the process has to exit by itself.</param>
     /// <param name="ct">Cancelling kills it at once.</param>

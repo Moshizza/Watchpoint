@@ -144,7 +144,7 @@ internal sealed class ScriptIsolate : IDisposable
         _owner.CallStarted(callId, this);
         _outbox.Send(new HostMessage
         {
-            ApiCall = new ApiCall { CallId = callId, InvocationId = _current ?? string.Empty, ScriptId = ScriptId, Method = method, Args = args },
+            ApiCall = new ApiCall { CallId = callId, InvocationId = _current ?? string.Empty, ScriptId = ScriptId, Version = Version, Method = method, Args = args },
         });
         return callId;
     }
@@ -300,7 +300,7 @@ internal sealed class ScriptIsolate : IDisposable
             error = Error(ScriptErrorCodes.PayloadTooLarge, $"The API result exceeds {EffectiveLimits.MaxPayloadBytes} bytes.");
         }
 
-        void Body() => runtime.InvokeMethod("resolve", result.CallId, ok, ok ? result.Result : string.Empty, error.Code, error.Message);
+        void Body() => runtime.InvokeMethod("resolve", result.CallId, ok, ok ? result.Result : string.Empty, error.Code, error.Message, error.Details);
         if (_running.TryGetValue(invocationId, out var running))
         {
             Slice(running, Body);

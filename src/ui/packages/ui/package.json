@@ -10,7 +10,8 @@
   ],
   "exports": {
     ".": "./src/index.ts",
-    "./skins.css": "./src/skins.css"
+    "./skins.css": "./src/skins.css",
+    "./skins.json": "./src/skins.json"
   },
   "devDependencies": {
     "@testing-library/dom": "10.4.2",

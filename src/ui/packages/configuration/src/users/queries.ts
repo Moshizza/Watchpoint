@@ -46,7 +46,7 @@ export function usePermissionCatalogue() {
   return useQuery({ queryKey: usersKeys.permissions, queryFn: () => users.permissions(), staleTime: Infinity });
 }
 
-/** Translated label and description of a permission; the code when the catalogue has no text for it. */
+/** Translated label and description of a permission; the code when neither the catalogue nor a device type has a text for it. */
 export function usePermissionText(): {
   label(permission: Pick<PermissionRecord, 'code' | 'labelKey'> | string): string;
   description(permission: Pick<PermissionRecord, 'descriptionKey'>): string;
@@ -58,11 +58,21 @@ export function usePermissionText(): {
       const text = t(key);
       return text.startsWith('⟦') || text === key ? fallback : text;
     };
+    // The permissions of the commands come from the device types, and so do their names.
+    const named = (code: string) => {
+      const [family, capability, command] = code.split('.');
+      return family === 'commands' && capability !== undefined && command !== undefined
+        ? known(`types:capabilities.${capability}.commands.${command}.name`, code)
+        : code;
+    };
     return {
-      label: (permission) =>
-        typeof permission === 'string'
-          ? known(`rights.permission.${permission}.label`, permission)
-          : known(permission.labelKey, permission.code),
+      label: (permission) => {
+        const { code, labelKey } =
+          typeof permission === 'string'
+            ? { code: permission, labelKey: `rights.permission.${permission}.label` }
+            : permission;
+        return known(labelKey, named(code));
+      },
       description: (permission) => known(permission.descriptionKey, ''),
       family: (family) => known(`rights.family.${family}`, family),
     };

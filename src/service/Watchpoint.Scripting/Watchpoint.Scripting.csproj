@@ -2,8 +2,8 @@
 
   <!--
     Scripting, node side (Architecture/specs/SCR-scripting.md): the script host process and its link (T8.03), deployment of
-    published scripts, limits failure policy and crash recovery. The script API gateway, triggers, IDE, compile and test mode
-    follow in T8.04–T8.06.
+    published scripts, limits, failure policy and crash recovery, and the gateway that answers the API calls of scripts (T8.04). IDE, compile and
+    test mode follow in T8.05 and T8.06.
   -->
   <PropertyGroup>
     <RootNamespace>Watchpoint.Scripting</RootNamespace>
@@ -16,14 +16,34 @@
 
   <ItemGroup>
     <PackageReference Include="Grpc.AspNetCore" />
+    <PackageReference Include="JsonSchema.Net" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
   </ItemGroup>
 
   <ItemGroup>
     <Protobuf Include="../../../schemas/proto/script_host.proto" ProtoRoot="../../../schemas/proto" GrpcServices="Server" Access="Internal" />
   </ItemGroup>
 
+  <!-- The schemas the calls of scripts are checked with, and the texts of errors a script reads, in the words of the UI. -->
+  <ItemGroup>
+    <EmbeddedResource Include="../../../types/script-api/schemas.json" LogicalName="Watchpoint.Scripting.schemas.json" />
+    <EmbeddedResource Include="../../ui/packages/i18n/locales/en/errors.json" LogicalName="Watchpoint.Scripting.errors.en.json" />
+    <EmbeddedResource Include="../../ui/packages/i18n/locales/fr/errors.json" LogicalName="Watchpoint.Scripting.errors.fr.json" />
+    <EmbeddedResource Include="../../ui/packages/i18n/locales/ar/errors.json" LogicalName="Watchpoint.Scripting.errors.ar.json" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="../Watchpoint.Kernel/Watchpoint.Kernel.csproj" />
+    <ProjectReference Include="../Watchpoint.Api/Watchpoint.Api.csproj" />
+    <ProjectReference Include="../Watchpoint.Configuration/Watchpoint.Configuration.csproj" />
+    <ProjectReference Include="../Watchpoint.Rights/Watchpoint.Rights.csproj" />
+    <ProjectReference Include="../Watchpoint.Storage/Watchpoint.Storage.csproj" />
+    <ProjectReference Include="../Watchpoint.History/Watchpoint.History.csproj" />
+    <ProjectReference Include="../Watchpoint.Identity/Watchpoint.Identity.csproj" />
+    <ProjectReference Include="../Watchpoint.Model/Watchpoint.Model.csproj" />
+    <ProjectReference Include="../Watchpoint.Model.Documents/Watchpoint.Model.Documents.csproj" />
+    <ProjectReference Include="../Watchpoint.Registry/Watchpoint.Registry.csproj" />
+    <ProjectReference Include="../Watchpoint.State/Watchpoint.State.csproj" />
     <ProjectReference Include="../Watchpoint.Integrations.Hosting/Watchpoint.Integrations.Hosting.csproj" />
   </ItemGroup>
 

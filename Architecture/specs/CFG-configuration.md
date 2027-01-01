@@ -233,7 +233,8 @@ when it refactors its write path in T3.02. The ALM and RGT types are described i
 | IDN / RGT | `identity.user`, `identity.provider`, `rights.userGroup`, `rights.grants` (one document per user: all grants) |
 | HIS | `history.settings`, `history.policyOverride` |
 | AUT | `automations.automation` (AUT §4) |
-| later | `notifications.*` (M5), `synoptics.synoptic` (M6), `scripts.script` (M8), `federation.link` (M9)… |
+| SCR | `scripts.script` (SCR §6) |
+| later | `notifications.*` (M5), `synoptics.synoptic` (M6), `scripts.library` (M8), `federation.link` (M9)… |
 
 The REG documents carry what configuration owns: a `registry.device` document has `name`, `type`, `serverId`, `parentId`, `locationId`,
 `tags`, `enabled`, `maintenance` and `attributes` (an object of full-form `WpValue`s, `{"k":…,"v":…}`; publishing merges it into the
@@ -247,6 +248,9 @@ problem at `/coordinates/<member>`. The tables of locations have a column for ea
 `registry.site` also has `appearance`, `{"skin": "<name>"}` (#937): `{}` is the standard look, a document without the member leaves the look as it is. A name
 that this version does not know is a problem at `/appearance/skin` when the draft brings it; one that is published already, from another version, stops nothing:
 neither another change of the site nor a restore.
+`appearance.colours`, `{"dark": {"state-alarm": "#rrggbb", …}, "light": {…}}`, are the colours of the site on top of the skin (REG §4). `{}` takes them away; a
+look without the member leaves them, so that a client or a document that does not know them deletes nothing unseen. A version of the site that had none says
+`{}`, so a restore takes them away again. What could not be read is a problem at `/appearance/colours/<theme>/<name>`, in the draft and again at the publish.
 
 A draft that gives the site another time zone gets the warning `registry.site.time_zone_moves` (`from`, `to`) at `/timeZone` (T1.26). It says what follows from
 the publish on (times on the screens, automations at fixed times, alarm rules, calendars and rosters without a time zone of their own, new reports) and what does
@@ -324,7 +328,7 @@ public sealed record FixSuggestion(string Code, IReadOnlyDictionary<string, obje
   base version (`config.entry.outdated`, warning, args `baseVersion`, `liveVersion`); then, for the whole draft, the licence hook
   (`config.licence.quota_exceeded`, args `allowed`, `projected`, `unit`; no object).
 - **DocumentSchema** (the JSON Schema subset of `IConfigurableObjectType.Schema`): `type`, `properties`, `required`,
-  `additionalProperties: false`, `items`, `enum`, `minimum`, `maximum`, `minLength`, `maxLength`, `pattern`, `format: uuid`,
+  `additionalProperties` (`false`, or a schema for the values of every other name), `items`, `enum`, `minimum`, `maximum`, `minLength`, `maxLength`, `pattern`, `format: uuid`,
   `default`. Problems: wrong type or format → `common.value.invalid_format` (`expected`); missing → `common.value.required` at the
   pointer of the missing field; out of range → `common.value.out_of_range` (`min`, `max`); length → `common.value.too_short` /
   `too_long`; not in enum or unknown field → `common.value.not_allowed` (`allowed`).

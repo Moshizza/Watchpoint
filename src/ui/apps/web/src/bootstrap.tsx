@@ -7,6 +7,7 @@ import {
   connectingAfterMs,
   createLiveStatusFeed,
   createSessionEvents,
+  rememberedColours,
   rememberedSkin,
 } from '@watchpoint/operation';
 import { applyTheme } from '@watchpoint/ui';
@@ -87,7 +88,7 @@ export async function startWebClient(root: HTMLElement, browser: Window & typeof
   askWhileDown(liveStatus, () => (stream.running() ? api.request('GET', '/api/v1/auth/me', {}) : Promise.resolve()));
   reloadForAnotherUser(auth, () => browser.location.reload());
 
-  applyTheme('dark', document.documentElement, rememberedSkin(platform.storage));
+  applyTheme('dark', document.documentElement, rememberedSkin(platform.storage), rememberedColours(platform.storage));
   const page = createRoot(root);
   // The texts of the app itself are here at once. What follows asks the node, and waits for the other tabs of the browser
   // (spec WEB §4): the page says so.

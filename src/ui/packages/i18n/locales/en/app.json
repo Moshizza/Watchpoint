@@ -541,6 +541,16 @@
         "licence": {
           "label": "Manage the licence",
           "description": "See the licence panel, request a licence and import one."
+        },
+        "scripts": {
+          "view": {
+            "label": "View scripts",
+            "description": "See scripts and their code in the configuration."
+          },
+          "edit": {
+            "label": "Edit scripts",
+            "description": "Create and change scripts. Who publishes a script lets its script user act and must have all its rights."
+          }
         }
       },
       "reports": {
@@ -871,6 +881,14 @@
     "licence": {
       "clockChanged": {
         "title": "The clock of a server was changed"
+      }
+    },
+    "scripts": {
+      "notDeployed": {
+        "title": "A published script does not run"
+      },
+      "suspended": {
+        "title": "A script was suspended after repeated failures"
       }
     }
   },
@@ -5164,6 +5182,34 @@
         "camera": "Camera, car park",
         "server": "Server room",
         "alarm": "Door forced open"
+      },
+      "colours": {
+        "label": "Own colours",
+        "title": "Own colours: {theme}",
+        "hint": "A colour chosen here takes the place of the skin's, for everybody. Signs and words of states and priorities stay as they are.",
+        "highContrast": "High contrast has its own colours, the same for every look. Colours are chosen for dark and for light.",
+        "refused": "These colours cannot be saved: text or signs could not be read",
+        "unused": "These colours are not shown, because text or signs could not be read. The colours of the look stand in their place",
+        "contrast": "{theme}, {name}: contrast {ratio, number} : 1, at least {needed, number} : 1 is needed.",
+        "use": "Use {colour}",
+        "useFor": "{theme}, {name}: use {colour}",
+        "alike": "Some people see these colours nearly alike",
+        "pair": "{a} and {b}",
+        "back": "Back to the colour of the look: {name}",
+        "backAll": "Back to all colours of the look: {theme}",
+        "priority": "Priority: {band}",
+        "groups": {
+          "areas": "Areas of the screen",
+          "states": "States",
+          "priorities": "Priorities"
+        },
+        "areas": {
+          "ground": "Background",
+          "side": "Side with the navigator",
+          "bar": "Top bar",
+          "list": "Alarm list",
+          "panel": "Selection details"
+        }
       }
     },
     "biAccess": {

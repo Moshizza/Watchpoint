@@ -1348,6 +1348,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                     GeoLat = site.Coordinates?.Latitude,
                     GeoLon = site.Coordinates?.Longitude,
                     Appearance = RegistryAppearance.Write(site.Appearance),
+                    Colours = RegistryAppearance.WriteColours(site.Appearance),
                     RowVersion = site.Version,
                     CreatedAt = now,
                     UpdatedAt = now
@@ -1362,6 +1363,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                 existingSite.GeoLat = site.Coordinates?.Latitude;
                 existingSite.GeoLon = site.Coordinates?.Longitude;
                 existingSite.Appearance = RegistryAppearance.Write(site.Appearance);
+                existingSite.Colours = RegistryAppearance.WriteColours(site.Appearance);
                 existingSite.RowVersion = site.Version;
                 existingSite.UpdatedAt = now;
                 db.Sites.Update(existingSite);

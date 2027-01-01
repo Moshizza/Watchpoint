@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
 using Grpc.Core;
@@ -26,6 +27,9 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
     /// <summary>The largest JSON payload of one message (1 MiB, SCR §4).</summary>
     public const int MaxPayloadBytes = 1024 * 1024;
 
+    /// <summary>How many scripts load at the same time: one that loads slowly does not hold up the others.</summary>
+    public const int LoadingAtOnce = 4;
+
     private readonly Lock _gate = new();
     private readonly ScriptingOptions _options;
     private readonly IScriptApiDispatcher? _dispatcher;
@@ -39,7 +43,10 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
     private readonly EventBuffer _buffer;
     private readonly Dictionary<Guid, ScriptDocument> _published = [];
     private readonly Dictionary<Guid, ITimer> _cooldowns = [];
+    private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _turns = new();
     private readonly CancellationTokenSource _stopping = new();
+    private int _disposed;
+    private CancellationToken _held = CancellationToken.None;
     private TaskCompletionSource<HostLink> _ready = NewReady();
     private HostLink? _link;
     private string _v8Version = string.Empty;
@@ -99,6 +106,14 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
     public async Task<Result<ScriptDeployment>> DeployAsync(ScriptDocument script, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(script);
+
+        // First: switching a script off never fails.
+        if (!script.Enabled)
+        {
+            await UndeployAsync(script.ScriptId, ct).ConfigureAwait(false);
+            return new ScriptDeployment(script.ScriptId, 0, [], TimeSpan.Zero);
+        }
+
         if (_licence is not { IsScriptingLicensed: true })
         {
             return Error.Forbidden(ScriptErrors.LicenceMissing);
@@ -107,12 +122,6 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
         if (Validate(script) is { } invalid)
         {
             return invalid;
-        }
-
-        if (!script.Enabled)
-        {
-            await UndeployAsync(script.ScriptId, ct).ConfigureAwait(false);
-            return new ScriptDeployment(script.ScriptId, 0, [], TimeSpan.Zero);
         }
 
         HostLink link;
@@ -125,17 +134,23 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
             return Error.Unavailable(ScriptErrors.HostUnavailable);
         }
 
-        var result = await DeployIntoAsync(link, script, ct).ConfigureAwait(false);
-        if (!result.Ok)
+        DeployResult result;
+        using (await TurnAsync(script.ScriptId, ct).ConfigureAwait(false))
         {
-            var error = ScriptResults.ToError(result.Error ?? new ScriptError { Code = ScriptErrors.ScriptError });
-            ScriptingLog.DeployFailed(_logger, script.Key, script.Version, result.Error?.Message ?? string.Empty);
-            return error;
-        }
+            result = await DeployIntoAsync(link, script, ct).ConfigureAwait(false);
+            if (!result.Ok)
+            {
+                ScriptingLog.DeployFailed(_logger, script.Key, script.Version, result.Error?.Message ?? string.Empty);
+                return ScriptResults.ToError(result.Error ?? new ScriptError { Code = ScriptErrors.ScriptError });
+            }
 
-        lock (_gate)
-        {
-            _published[script.ScriptId] = script;
+            lock (_gate)
+            {
+                _published[script.ScriptId] = script;
+            }
+
+            // A new version has not failed yet.
+            Unsuspend(script);
         }
 
         await FlushAsync(link, script.ScriptId).ConfigureAwait(false);
@@ -144,16 +159,25 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
 
     public async Task UndeployAsync(Guid scriptId, CancellationToken ct)
     {
+        // At once, and again when a deployment that is going on is over.
+        Withdraw(scriptId);
+        using var turn = await TurnAsync(scriptId, ct).ConfigureAwait(false);
+        var link = Withdraw(scriptId);
+        if (link is { HasEnded: false })
+        {
+            await IgnoreEndAsync(link.UndeployAsync(scriptId, ct)).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Makes the node forget a script: nothing of it is started or answered any more.</summary>
+    private HostLink? Withdraw(Guid scriptId)
+    {
         HostLink? link;
         IReadOnlyList<EventBuffer.Buffered> buffered;
         lock (_gate)
         {
             _published.Remove(scriptId);
-            if (_cooldowns.Remove(scriptId, out var cooldown))
-            {
-                cooldown.Dispose();
-            }
-
+            EndCooldown(scriptId);
             buffered = _buffer.Take(scriptId);
             link = _link;
         }
@@ -165,10 +189,38 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
             item.Done.TrySetResult(ScriptResults.Refused(ScriptErrors.HostUnavailable, "The script was removed."));
         }
 
-        if (link is { HasEnded: false })
+        link?.Forget(scriptId);
+        return link;
+    }
+
+    private void EndCooldown(Guid scriptId)
+    {
+        if (_cooldowns.Remove(scriptId, out var cooldown))
         {
-            await IgnoreEndAsync(link.UndeployAsync(scriptId, ct)).ConfigureAwait(false);
+            cooldown.Dispose();
         }
+    }
+
+    /// <summary>Ends the suspension of a script, if there is one.</summary>
+    private bool Unsuspend(ScriptDocument script)
+    {
+        lock (_gate)
+        {
+            EndCooldown(script.ScriptId);
+        }
+
+        if (!_failures.Resume(script.ScriptId))
+        {
+            return false;
+        }
+
+        ScriptingLog.Resumed(_logger, script.Key);
+        foreach (var observer in _observers)
+        {
+            observer.OnResumed(script.ScriptId);
+        }
+
+        return true;
     }
 
     public async Task<ScriptInvocationResult> InvokeAsync(ScriptInvocation invocation, CancellationToken ct)
@@ -221,28 +273,12 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
                 return Error.NotFound(CommonErrorCodes.NotFound.Value);
             }
 
-            if (_cooldowns.Remove(scriptId, out var cooldown))
-            {
-                cooldown.Dispose();
-            }
-
             link = _link;
         }
 
-        if (!_failures.Resume(scriptId))
+        if (Unsuspend(script) && link is not null)
         {
-            return Result.Success();
-        }
-
-        ScriptingLog.Resumed(_logger, script.Key);
-        foreach (var observer in _observers)
-        {
-            observer.OnResumed(scriptId);
-        }
-
-        if (link is { HasEnded: false })
-        {
-            await RedeployAsync(link, script, ct).ConfigureAwait(false);
+            await SettleAsync(link, scriptId, ct).ConfigureAwait(false);
         }
 
         return Result.Success();
@@ -289,8 +325,9 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
             return;
         }
 
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct, _stopping.Token);
-        var link = new HostLink(generation, responses);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct, _stopping.Token, Held);
+        var link = new HostLink(generation, responses, _time, stop.Token);
+        link.Strayed = id => _ = SettleAsync(link, id, CancellationToken.None);
         var writer = link.RunWriterAsync(stop.Token);
         await link.SendAsync(
             new NodeMessage
@@ -338,8 +375,38 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Says how long this node may run scripts (SCR §6): from the end of <paramref name="held"/> no call of a script is answered any more, also none
+    /// that was asked before. Without it there is no end.
+    /// </summary>
+    public void Hold(CancellationToken held)
+    {
+        lock (_gate)
+        {
+            _held = held;
+        }
+    }
+
+    /// <summary>Another node runs the scripts now: ends the process at once and forgets everything of them.</summary>
+    public void Release()
+    {
+        List<Guid> scripts;
+        lock (_gate)
+        {
+            scripts = [.. _published.Keys];
+        }
+
+        _supervisor.Halt();
+        foreach (var script in scripts)
+        {
+            Withdraw(script);
+        }
+    }
+
     /// <summary>Stops the host: Shutdown, then kill after the grace period.</summary>
-    public async Task StopAsync(CancellationToken ct)
+    public Task StopAsync(CancellationToken ct) => Volatile.Read(ref _disposed) == 0 ? EndAsync(ct) : Task.CompletedTask;
+
+    private async Task EndAsync(CancellationToken ct)
     {
         HostLink? link;
         lock (_gate)
@@ -356,9 +423,15 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
         await _supervisor.StopAsync(_options.ShutdownGrace, ct).ConfigureAwait(false);
     }
 
+    /// <summary>May come twice: the services hold the manager under two types.</summary>
     public async ValueTask DisposeAsync()
     {
-        await StopAsync(CancellationToken.None).ConfigureAwait(false);
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        await EndAsync(CancellationToken.None).ConfigureAwait(false);
         lock (_gate)
         {
             foreach (var timer in _cooldowns.Values)
@@ -374,6 +447,25 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
     }
 
     // ---------------------------------------------------------------- internals
+
+    private CancellationToken Held
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _held;
+            }
+        }
+    }
+
+    /// <summary>Waits until nothing else deploys or removes this script: the host answers in the order the versions finish loading, not in that of the requests.</summary>
+    private async Task<IDisposable> TurnAsync(Guid scriptId, CancellationToken ct)
+    {
+        var turn = _turns.GetOrAdd(scriptId, _ => new SemaphoreSlim(1, 1));
+        await turn.WaitAsync(ct).ConfigureAwait(false);
+        return new Turn(turn);
+    }
 
     private HostProcessStart Start(string token) =>
         new("script-host", ResolveProgram(_options.HostProgram), ["--pipe", Endpoint], new Dictionary<string, string> { [TokenVariable] = token }, new HostResourceLimits(_options.MemoryLimitMb));
@@ -400,7 +492,7 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
         DeployResult result;
         try
         {
-            result = await link.DeployAsync(script, ct).WaitAsync(_options.DeployTimeout, _time, ct).ConfigureAwait(false);
+            result = await link.DeployAsync(script, _options.DeployTimeout, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is TimeoutException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {
@@ -409,7 +501,6 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
 
         if (result.Ok)
         {
-            link.MarkDeployed(script.ScriptId, script.Version);
             ScriptingLog.Deployed(_logger, script.Key, script.Version, result.ElapsedMs);
         }
 
@@ -419,27 +510,51 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
     /// <summary>A new session: deploy every published, not suspended script again and deliver what was buffered.</summary>
     private async Task RecoverAsync(HostLink link)
     {
-        List<ScriptDocument> scripts;
+        List<Guid> scripts;
         lock (_gate)
         {
-            scripts = [.. _published.Values];
+            scripts = [.. _published.Keys];
         }
 
         var deployed = 0;
-        foreach (var script in scripts)
+        await Parallel.ForEachAsync(scripts, new ParallelOptions { MaxDegreeOfParallelism = LoadingAtOnce }, async (script, _) =>
+        {
+            if (await SettleAsync(link, script, CancellationToken.None).ConfigureAwait(false))
+            {
+                Interlocked.Increment(ref deployed);
+            }
+        }).ConfigureAwait(false);
+        ScriptingLog.HostReady(_logger, _v8Version, deployed);
+    }
+
+    /// <summary>
+    /// Makes the host run what is published: that version, or nothing when the script was removed or is suspended. What the host runs instead, because
+    /// it loaded after the node gave it up, goes in either case. Returns whether the published version runs.
+    /// </summary>
+    private async Task<bool> SettleAsync(HostLink link, Guid scriptId, CancellationToken ct)
+    {
+        using (await TurnAsync(scriptId, ct).ConfigureAwait(false))
         {
             if (link.HasEnded)
             {
-                return;
+                return false;
             }
 
-            if (!_failures.IsSuspended(script.ScriptId) && await RedeployAsync(link, script, CancellationToken.None).ConfigureAwait(false))
+            var script = Find(scriptId);
+            var runs = script is not null && !_failures.IsSuspended(scriptId) && (link.DeployedVersion(scriptId) == script.Version || await RedeployAsync(link, script, ct).ConfigureAwait(false));
+            if (!runs)
             {
-                deployed++;
+                if (link.HasStray(scriptId) || link.DeployedVersion(scriptId) != 0)
+                {
+                    await IgnoreEndAsync(link.UndeployAsync(scriptId, ct)).ConfigureAwait(false);
+                }
+
+                return false;
             }
         }
 
-        ScriptingLog.HostReady(_logger, _v8Version, deployed);
+        await FlushAsync(link, scriptId).ConfigureAwait(false);
+        return true;
     }
 
     private async Task<bool> RedeployAsync(HostLink link, ScriptDocument script, CancellationToken ct)
@@ -448,11 +563,9 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
         if (!result.Ok)
         {
             ScriptingLog.DeployFailed(_logger, script.Key, script.Version, result.Error?.Message ?? string.Empty);
-            return false;
         }
 
-        await FlushAsync(link, script.ScriptId).ConfigureAwait(false);
-        return true;
+        return result.Ok;
     }
 
     /// <summary>Delivers the buffered invocations of a script, in order; those older than its skipStaleAfter are skipped.</summary>
@@ -558,9 +671,9 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
         }
 
         // A suspended script does not run at all (timers included) until it is resumed.
-        if (link is { HasEnded: false })
+        if (link is not null)
         {
-            _ = IgnoreEndAsync(link.UndeployAsync(script.ScriptId, CancellationToken.None));
+            _ = SettleAsync(link, script.ScriptId, CancellationToken.None);
         }
     }
 
@@ -610,19 +723,23 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
         }
 
         Failed(script, "isolate", error);
-        if (!_failures.IsSuspended(script.ScriptId) && !link.HasEnded)
+        if (!_failures.IsSuspended(script.ScriptId))
         {
-            _ = RedeployAsync(link, script, CancellationToken.None);
+            _ = SettleAsync(link, script.ScriptId, CancellationToken.None);
         }
     }
 
     private async Task DispatchAsync(HostLink link, ApiCall call)
     {
         var result = new ApiResult { CallId = call.CallId };
-        var script = Find(call.ScriptId);
+        var script = Guid.TryParse(call.ScriptId, out var id) ? link.Running(id, call.Version) : null;
         if (script is null)
         {
             result.Error = new ScriptError { Code = ScriptErrors.HostUnavailable, Message = "The script is not deployed." };
+        }
+        else if (link.Session.IsCancellationRequested)
+        {
+            return;
         }
         else if (Encoding.UTF8.GetByteCount(call.Args) > MaxPayloadBytes)
         {
@@ -634,7 +751,10 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
         }
         else
         {
-            var outcome = await _dispatcher.DispatchAsync(new ScriptApiCall(script.ScriptId, script.Key, script.Version, call.InvocationId, call.Method, call.Args), _stopping.Token).ConfigureAwait(false);
+            var invocation = link.Runs(script.ScriptId, call.InvocationId) ? call.InvocationId : string.Empty;
+            var outcome = await _dispatcher.DispatchAsync(
+                new ScriptApiCall(script.ScriptId, script.Key, script.Version, script.Identity, invocation, call.Method, call.Args) { MaxPending = script.Limits.MaxPendingCalls },
+                link.Session).ConfigureAwait(false);
             if (outcome.IsSuccess && Encoding.UTF8.GetByteCount(outcome.Value) > MaxPayloadBytes)
             {
                 result.Error = new ScriptError { Code = ScriptErrors.PayloadTooLarge, Message = $"The result of {call.Method} exceeds {MaxPayloadBytes} bytes." };
@@ -646,23 +766,20 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
             }
             else
             {
-                result.Error = new ScriptError { Code = outcome.Error.Code.Value, Message = outcome.Error.DeveloperDetail ?? outcome.Error.Code.Value };
+                result.Error = new ScriptError { Code = outcome.Error.Code.Value, Message = outcome.Error.DeveloperDetail ?? outcome.Error.Code.Value, Details = ScriptResults.DetailsOf(outcome.Error) };
             }
         }
 
-        await link.SendAsync(new NodeMessage { ApiResult = result }, _stopping.Token).ConfigureAwait(false);
+        await link.SendAsync(new NodeMessage { ApiResult = result }, link.Session).ConfigureAwait(false);
     }
 
-    private ScriptDocument? Find(string scriptId)
-    {
-        if (!Guid.TryParse(scriptId, out var id))
-        {
-            return null;
-        }
+    private ScriptDocument? Find(string scriptId) => Guid.TryParse(scriptId, out var id) ? Find(id) : null;
 
+    private ScriptDocument? Find(Guid scriptId)
+    {
         lock (_gate)
         {
-            return _published.GetValueOrDefault(id);
+            return _published.GetValueOrDefault(scriptId);
         }
     }
 
@@ -728,4 +845,9 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
     }
 
     private static TaskCompletionSource<HostLink> NewReady() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private sealed class Turn(SemaphoreSlim turn) : IDisposable
+    {
+        public void Dispose() => turn.Release();
+    }
 }

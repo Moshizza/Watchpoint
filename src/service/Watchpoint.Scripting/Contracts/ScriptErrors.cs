@@ -36,6 +36,27 @@ public static class ScriptErrors
     /// <summary>The script host is not running (or the script is not deployed).</summary>
     public const string HostUnavailable = "scr.host.unavailable";
 
+    /// <summary>Another script has the key (args <c>key</c>).</summary>
+    public const string KeyDuplicate = "scr.key.duplicate";
+
+    /// <summary>The user cannot be the identity of a script (args <c>reason</c>: <c>not_found</c>, <c>not_script</c>, <c>reserved</c>, <c>disabled</c>).</summary>
+    public const string IdentityUnusable = "scr.identity.unusable";
+
+    /// <summary>Who publishes may not let this identity act (args <c>identity</c>, <c>permission</c>, <c>reason</c>).</summary>
+    public const string IdentityDelegation = "scr.identity.not_delegable";
+
+    /// <summary>A file has a name that no import can name (args <c>name</c>).</summary>
+    public const string DocumentFileName = "scr.document.file_name";
+
+    /// <summary>A file is TypeScript, which the server does not compile yet (T8.05).</summary>
+    public const string DocumentTypeScript = "scr.document.typescript";
+
+    /// <summary>The entry is not one of the files (args <c>name</c>).</summary>
+    public const string DocumentEntryMissing = "scr.document.entry_missing";
+
+    /// <summary>The script has too many files, or they are too large together (args <c>files</c>, <c>kilobytes</c>).</summary>
+    public const string DocumentTooLarge = "scr.document.too_large";
+
     /// <summary>The site has no <c>opt.scripting</c> licence feature.</summary>
     public const string LicenceMissing = "scr.licence.missing";
 
@@ -44,4 +65,22 @@ public static class ScriptErrors
 
     /// <summary>Invalid arguments of an API call or deployment.</summary>
     public const string ApiInvalidArguments = "scr.api.invalid_arguments";
+
+    /// <summary>The identity of the script may not do this (permission or target).</summary>
+    public const string ApiForbidden = "scr.api.forbidden";
+
+    /// <summary>The identity does not exist, is no script user, or is switched off.</summary>
+    public const string ApiIdentityUnusable = "scr.api.identity_unusable";
+
+    /// <summary>A device, place, tag or calendar with this name or id does not exist, or the identity may not see it.</summary>
+    public const string ApiNotFound = "scr.api.not_found";
+
+    /// <summary>A name that fits more than one thing.</summary>
+    public const string ApiAmbiguousName = "scr.api.ambiguous_name";
+
+    /// <summary>More results than one call gives out.</summary>
+    public const string ApiTooManyResults = "scr.api.too_many_results";
+
+    /// <summary>Too many API calls in a short time.</summary>
+    public const string LimitCalls = "scr.limit.calls";
 }

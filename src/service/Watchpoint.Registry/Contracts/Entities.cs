@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json.Serialization;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Text;
@@ -33,7 +34,15 @@ public sealed record Site(
 
 /// <summary>How the product looks at a site (spec REG §4).</summary>
 /// <param name="Skin">The name of the skin, one of <see cref="Skins.Names"/> when it was chosen.</param>
-public sealed record SiteAppearance(string Skin);
+public sealed record SiteAppearance(string Skin)
+{
+    /// <summary>
+    /// Gets the colours of the site on top of the skin: <c>dark</c> and <c>light</c>, each with <c>#rrggbb</c> by a name of
+    /// <see cref="SiteColours.Names"/>; <see langword="null"/> when there are none.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? Colours { get; init; }
+}
 
 /// <summary>
 /// Kind of location in the hierarchy.

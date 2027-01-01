@@ -3,7 +3,14 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Integrations.Hosting.Contracts;
 using Watchpoint.Scripting.Contracts;
+using Watchpoint.Configuration.Contracts;
+using Watchpoint.Kernel.Shutdown;
+using Watchpoint.Kernel.Time;
+using Watchpoint.Scripting.Internal.Configuration;
+using Watchpoint.Scripting.Internal.Gateway;
 using Watchpoint.Scripting.Internal.Host;
+using Watchpoint.Scripting.Internal.Storage;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Scripting;
 
@@ -41,6 +48,59 @@ public static class ScriptingModule
         });
         services.AddSingleton<IScriptHost>(sp => sp.GetRequiredService<ScriptHostManager>());
         services.AddHostedService(sp => new ScriptHostServer(sp.GetRequiredService<ScriptHostManager>(), sp.GetRequiredService<ILoggerFactory>()));
+        return services;
+    }
+
+    /// <summary>
+    /// Registers the scripts as documents of the configuration, and the service that runs the published ones on one node of the site (SCR §6). Needs
+    /// <see cref="AddWatchpointScripting"/>, configuration, storage, identity and rights.
+    /// </summary>
+    /// <param name="services">The services.</param>
+    /// <returns>The services.</returns>
+    public static IServiceCollection AddScriptObjects(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddModuleStorage<ScriptingDbContext>(ScriptingDbContext.ModuleName, p => p.Add<ScriptingPostgresDbContext>("postgres"));
+        services.AddSingleton<IScriptStore, ScriptStore>();
+        services.AddSingleton<IConfigModuleDocuments, ScriptDocuments>();
+        services.AddSingleton<IConfigApplier, ScriptApplier>();
+        services.TryAddSingleton<ILeaseGate, AlwaysHeldLeaseGate>();
+        services.AddSingleton<ScriptRunner>();
+        services.AddHostedService(sp => sp.GetRequiredService<ScriptRunner>());
+        services.AddSingleton<IOutsideWork>(sp => sp.GetRequiredService<ScriptRunner>());
+        services.AddConfigurationPart(ConfigurationParts.Scripts, (sp, _) =>
+        {
+            sp.GetRequiredService<ScriptRunner>().Changed();
+            return Task.CompletedTask;
+        });
+        return services;
+    }
+
+    /// <summary>Lets the scripts begin; the host calls it when the partitions run.</summary>
+    /// <param name="services">The service provider.</param>
+    public static void Start(IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.GetRequiredService<ScriptRunner>().Begin();
+    }
+
+    /// <summary>
+    /// Registers the gateway that answers the API calls of scripts (SCR §7): <see cref="IScriptApiDispatcher"/>. It needs the modules whose things scripts reach.
+    /// </summary>
+    /// <param name="services">The services.</param>
+    /// <returns>The services.</returns>
+    public static IServiceCollection AddScriptApi(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<ScriptSchemas>();
+        services.AddSingleton<ScriptErrorTexts>();
+        services.AddSingleton<CallRates>();
+        services.AddSingleton<SiteNames>();
+        services.AddSingleton<Selectors>();
+        services.AddSingleton<IScriptApiArea, DevicesArea>();
+        services.AddSingleton<IScriptApiArea, TimeArea>();
+        services.AddSingleton<IScriptApiDispatcher>(sp => ActivatorUtilities.CreateInstance<ScriptApiGateway>(sp, sp.GetRequiredService<ILoggerFactory>().CreateLogger("Watchpoint.Scripting")));
         return services;
     }
 }

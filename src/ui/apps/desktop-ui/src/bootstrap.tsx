@@ -15,6 +15,7 @@ import {
   synopticsExtension,
   reportsExtension,
   videoExtension,
+  rememberedColours,
   rememberedSkin,
 } from '@watchpoint/operation';
 import { applyTheme } from '@watchpoint/ui';
@@ -115,7 +116,7 @@ export async function startDesktopUi(env: {
     failover: () => bridge.failover(),
   });
 
-  applyTheme('dark', document.documentElement, rememberedSkin(platform.storage));
+  applyTheme('dark', document.documentElement, rememberedSkin(platform.storage), rememberedColours(platform.storage));
   const page = createRoot(env.root);
   // The texts of the app itself are here at once; what follows asks the node, and the page says so (UIO §4.2).
   await initI18n({ culture });

@@ -9,6 +9,7 @@ device-types/<typeId>.json       9 types (generic.server, ac.door, ac.reader, �
 symbols/<typeId>/<state>.svg     one SVG per overall state + default.svg (48×48, colours from CSS variables)
 i18n/en.json, fr.json, ar.json   derived translation keys (SCM §3.2); fr/ar machine-assisted, needs-review
 rules/<templateKey>.json         12 alarm rule templates (ALM §4.4), named by `defaultAlarmRules`
+script-api/watchpoint.d.ts       what scripts may call (SCR §7); schemas.json is made from it by tools/script-api-schemas
 ```
 
 Check every change with:

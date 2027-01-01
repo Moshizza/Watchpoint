@@ -100,8 +100,11 @@ export function ObjectEditor(props: {
   tabs?: ReactNode;
   /** Stands above the form, also when the object is deleted in the draft and has none. */
   notice?: ReactNode;
-  /** A custom part holds input it cannot turn into the document yet (e.g. a typed value that does not parse). */
-  invalid?: boolean;
+  /**
+   * A custom part holds input it cannot turn into the document yet (e.g. a typed value that does not parse), or says itself what of the
+   * document cannot be saved.
+   */
+  invalid?: boolean | ((value: Doc) => boolean);
   /** The form goes back to the saved document: custom parts drop the input they hold. */
   onRevert?(): void;
   children?: (parts: EditorParts) => ReactNode;
@@ -199,6 +202,7 @@ export function ObjectEditor(props: {
   const loading = props.isNew !== true && (data === undefined || !inForm);
   const isFree = lock.state.kind === 'mine' || lock.state.kind === 'none';
   const readOnly = loading || !isFree || props.readOnly === true;
+  const invalid = typeof props.invalid === 'function' ? props.invalid(value) : props.invalid === true;
   const canSave = draft !== undefined || objectType.quickEdit !== undefined;
 
   const store = async (operation: 'create' | 'update' | 'delete') => {
@@ -329,13 +333,13 @@ export function ObjectEditor(props: {
             <>
               <Button
                 variant="primary"
-                disabled={!dirty || readOnly || !canSave || saving || status === 'conflict' || props.invalid === true}
+                disabled={!dirty || readOnly || !canSave || saving || status === 'conflict' || invalid}
                 onClick={() => void store(operation)}
               >
                 {t('form.save')}
               </Button>
               <Button
-                disabled={!dirty && props.invalid !== true}
+                disabled={!dirty && !invalid}
                 onClick={() => {
                   if (status === 'conflict') {
                     void reload(false);

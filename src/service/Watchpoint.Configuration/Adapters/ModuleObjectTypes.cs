@@ -27,6 +27,8 @@ public static class ModuleObjectTypes
 
     private static readonly ObjectTypePermissions _automations = new(PermissionCode.FromTrusted("config.automations.view"), PermissionCode.FromTrusted("config.automations.edit"));
 
+    private static readonly ObjectTypePermissions _scripts = new(PermissionCode.FromTrusted("config.scripts.view"), PermissionCode.FromTrusted("config.scripts.edit"));
+
     private static readonly TabularColumn _nameColumn = Column("/name/default", "Name", "Nom", "الاسم");
 
     private static LocalizedName Header(string en, string fr, string ar) =>
@@ -50,7 +52,7 @@ public static class ModuleObjectTypes
     /// <summary>The registry types (REG): site, custom field, location, tag family, tag, server, device, link.</summary>
     public static IReadOnlyList<ObjectTypeDefinition> Registry { get; } =
     [
-        new("registry.site", "Registry", _registry, S("""{"type":"object","required":["name"],"additionalProperties":false,"properties":{"name":@NAME,"timeZone":{"type":"string","minLength":1,"maxLength":64},"address":{"type":"string","maxLength":500},"coordinates":{"type":"object","additionalProperties":false,"properties":{"latitude":{"type":"number"},"longitude":{"type":"number"}}},"appearance":{"type":"object","additionalProperties":false,"properties":{"skin":{"type":"string","minLength":1,"maxLength":32}}}}}"""), []),
+        new("registry.site", "Registry", _registry, S("""{"type":"object","required":["name"],"additionalProperties":false,"properties":{"name":@NAME,"timeZone":{"type":"string","minLength":1,"maxLength":64},"address":{"type":"string","maxLength":500},"coordinates":{"type":"object","additionalProperties":false,"properties":{"latitude":{"type":"number"},"longitude":{"type":"number"}}},"appearance":{"type":"object","additionalProperties":false,"properties":{"skin":{"type":"string","minLength":1,"maxLength":32},"colours":{"type":"object","additionalProperties":false,"properties":{"dark":{"type":"object","additionalProperties":{"type":"string","pattern":"^#[0-9a-fA-F]{6}$"}},"light":{"type":"object","additionalProperties":{"type":"string","pattern":"^#[0-9a-fA-F]{6}$"}}}}}}}}"""), []),
         // Before the locations and devices: a publish can define a field and give it values.
         new("registry.customField", "Registry", _registry, S("""{"type":"object","required":["key","name","target","valueType"],"additionalProperties":false,"properties":{"key":{"type":"string","pattern":"^[a-z][a-zA-Z0-9]*$","maxLength":64},"name":@NAME,"target":{"type":"string","enum":["device","server","location"]},"valueType":{"type":"string","enum":["string","integer","decimal","boolean","date","enum"]},"options":{"type":"array","items":{"type":"string"}},"required":{"type":"boolean","default":false}}}"""), []) { MatchKey = "/key" },
         new("registry.location", "Registry", _registry, S("""{"type":"object","required":["name"],"additionalProperties":false,"properties":{"name":@NAME,"parentId":@UUID,"kind":{"type":"string","enum":["site","building","floor","zone","room"]},"timeZone":{"type":"string","maxLength":64},"address":{"type":"string","maxLength":500},"coordinates":{"type":"object","additionalProperties":false,"properties":{"latitude":{"type":"number"},"longitude":{"type":"number"}}},"customFields":{"type":"object"}}}"""), [new("/parentId", "registry.location")])
@@ -141,8 +143,16 @@ public static class ModuleObjectTypes
         { SupportsSoftLock = true, MatchKey = "/key" },
     ];
 
+    /// <summary>SCR: the scripts. The module says what the schema cannot: names of files, the entry and the identity (SCR §6).</summary>
+    public static IReadOnlyList<ObjectTypeDefinition> Scripting { get; } =
+    [
+        new("scripts.script", "Scripts", _scripts, S("""{"type":"object","required":["key","name","identity","entry","files"],"additionalProperties":false,"properties":{"key":{"type":"string","pattern":"^[a-z][a-z0-9-]{1,63}$"},"name":@NAME,"description":{"type":"string","maxLength":2000},"enabled":{"type":"boolean","default":true},"identity":@UUID,"entry":{"type":"string","minLength":1,"maxLength":200},"files":{"type":"object","additionalProperties":{"type":"string"}},"skipStaleAfter":{"type":"integer","minimum":1,"maximum":86400},"limits":{"type":"object","additionalProperties":false,"properties":{"heapMb":{"type":"integer","minimum":8,"maximum":512},"cpuMs":{"type":"integer","minimum":50,"maximum":10000},"cpuSharePercent":{"type":"integer","minimum":1,"maximum":100},"concurrent":{"type":"integer","minimum":1,"maximum":32},"timers":{"type":"integer","minimum":0,"maximum":1000}}}}}"""),
+            [new("/identity", "identity.user")])
+        { SupportsSoftLock = true, MatchKey = "/key" },
+    ];
+
     /// <summary>All the types, in the order publishing applies them (catalogue order: registry first).</summary>
-    public static IReadOnlyList<ObjectTypeDefinition> All { get; } = [.. Registry, .. Integrations, .. Scheduling, .. Identity, .. History, .. Automations];
+    public static IReadOnlyList<ObjectTypeDefinition> All { get; } = [.. Registry, .. Integrations, .. Scheduling, .. Identity, .. History, .. Automations, .. Scripting];
 
     /// <summary>Describes the object types of the existing modules over a document source.</summary>
     /// <param name="source">The live documents.</param>

@@ -5671,6 +5671,11 @@ export interface components {
         };
         AppearanceDto: {
             skin: string;
+            colours?: null | {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
         };
         AppliedEntryDto: {
             ref: components["schemas"]["RefDto"];
@@ -9655,6 +9660,11 @@ export interface components {
         };
         SiteAppearance: {
             skin: string;
+            colours?: null | {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
         };
         /**
          * Format: uuid
