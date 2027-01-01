@@ -134,7 +134,7 @@ internal sealed class CameraSession : IDisposable
         var (time, timeout) = (shared.Context.Time, shared.Settings.RequestTimeout);
         (_shared, Camera, Credentials, _facts) = (shared, camera, credentials, facts);
         (_soapGuard, _rtspGuard) = (new AccessGuard(time), new AccessGuard(time));
-        _rtsp = new RtspProbe(new Authenticator(credentials, camera.AllowBasic), _rtspGuard, timeout, time);
+        _rtsp = new RtspProbe(credentials, camera.AllowBasic, _rtspGuard, timeout, time);
         if (camera.DeviceService is { } service)
         {
             _address = new CameraAddress(service);

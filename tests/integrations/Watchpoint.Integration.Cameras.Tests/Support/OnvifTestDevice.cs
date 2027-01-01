@@ -49,6 +49,9 @@ internal sealed partial class OnvifTestDevice : IAsyncDisposable
 
     public DeviceAuth Auth { get; set; } = DeviceAuth.UsernameToken;
 
+    /// <summary>Gets or sets the password it knows.</summary>
+    public string Secret { get; set; } = Password;
+
     public TimeSpan ClockOffset { get; set; }
 
     /// <summary>Gets or sets whether connections end without an answer, as if nobody was there.</summary>
@@ -156,7 +159,7 @@ internal sealed partial class OnvifTestDevice : IAsyncDisposable
                 string Part(string name) => token?.Elements().FirstOrDefault(e => e.Name.LocalName == name)?.Value ?? string.Empty;
                 var created = Part("Created");
 #pragma warning disable CA5350 // As the profile says.
-                var expected = Convert.ToBase64String(SHA1.HashData([.. Convert.FromBase64String(Part("Nonce")), .. Encoding.UTF8.GetBytes(created + Password)]));
+                var expected = Convert.ToBase64String(SHA1.HashData([.. Convert.FromBase64String(Part("Nonce")), .. Encoding.UTF8.GetBytes(created + Secret)]));
 #pragma warning restore CA5350
                 if (Part("Username") == User && Part("Password") == expected
                     && (DateTimeOffset.Parse(created, CultureInfo.InvariantCulture) - _time.GetUtcNow() - ClockOffset).Duration() <= TimeSpan.FromSeconds(5))
@@ -166,8 +169,8 @@ internal sealed partial class OnvifTestDevice : IAsyncDisposable
 
                 await FaultAsync(context, "NotAuthorized");
                 return false;
-            case DeviceAuth.Digest when header.StartsWith("Digest ", StringComparison.Ordinal) && DigestCheck.Valid(header[7..], context.Request.Method, User, Password):
-            case DeviceAuth.Basic when header == "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes(User + ":" + Password)):
+            case DeviceAuth.Digest when header.StartsWith("Digest ", StringComparison.Ordinal) && DigestCheck.Valid(header[7..], context.Request.Method, User, Secret):
+            case DeviceAuth.Basic when header == "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes(User + ":" + Secret)):
             case DeviceAuth.None:
                 return true;
             default:

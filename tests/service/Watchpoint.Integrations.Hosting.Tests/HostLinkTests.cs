@@ -329,6 +329,28 @@ public sealed class HostLinkTests
     }
 
     [Fact]
+    public async Task IHO_U_088_A_field_that_is_a_prefix_gives_the_secrets_of_its_family_and_no_other()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var probe = new ProbeConnector();
+        await using var harness = await HostHarness.StartAsync(_ => probe);
+        await using var connector = harness.Connector(HostHarness.Spec(secretFields: ["user", "token"]) with { SecretPatterns = ["user"] });
+        using var node = HostHarness.Context(secrets: new Dictionary<string, string> { ["user:gate"] = "s3cret!", ["token:gate"] = "other", ["users:gate"] = "other", ["user:"] = "other" });
+        (await connector.InitializeAsync(node, ct)).IsSuccess.ShouldBeTrue();
+
+        using (var secret = await probe.Context!.Secrets.GetAsync("user:gate", ct))
+        {
+            secret!.UseAsString(s => s).ShouldBe("s3cret!");
+        }
+
+        (await probe.Context.Secrets.GetAsync("user:yard", ct)).ShouldBeNull("declared, and not set");
+        foreach (var field in new[] { "token:gate", "users:gate", "user:" })
+        {
+            await Should.ThrowAsync<UnauthorizedAccessException>(async () => await probe.Context.Secrets.GetAsync(field, ct), field);
+        }
+    }
+
+    [Fact]
     public async Task IHO_U_011_Health_metrics_and_logs_reach_the_node_with_secrets_masked()
     {
         var ct = TestContext.Current.CancellationToken;

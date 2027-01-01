@@ -18,7 +18,7 @@ internal sealed record StreamDescription(string? Codec, bool Audio);
 /// Asks an RTSP server whether a stream is there (RFC 2326: OPTIONS, DESCRIBE) without starting it. One connection for each question;
 /// an answer has a limit of size and time, and a redirect is not followed. <c>rtsps</c> needs a certificate that the system trusts.
 /// </summary>
-internal sealed class RtspProbe(Authenticator authenticator, AccessGuard guard, TimeSpan timeout, TimeProvider time)
+internal sealed class RtspProbe(CameraCredentials? credentials, bool allowBasic, AccessGuard guard, TimeSpan timeout, TimeProvider time)
 {
     /// <summary>The largest answer.</summary>
     public const int MaxAnswer = 64 * 1024;
@@ -52,6 +52,8 @@ internal sealed class RtspProbe(Authenticator authenticator, AccessGuard guard, 
         using var both = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
         try
         {
+            // A challenge is good for its connection only: an answer to an old one counts as a wrong password.
+            var authenticator = new Authenticator(credentials, allowBasic);
             using var client = new TcpClient();
             await client.ConnectAsync(stream.DnsSafeHost, stream.Port > 0 ? stream.Port : CameraAddress.DefaultPort(stream.Scheme), both.Token).ConfigureAwait(false);
             await using var connection = await OpenAsync(client, stream, both.Token).ConfigureAwait(false);
@@ -76,7 +78,7 @@ internal sealed class RtspProbe(Authenticator authenticator, AccessGuard guard, 
                     case 200:
                         return body;
                     case 401 when signed:
-                        Refuse(headers, attempt > 1, stream.Scheme == "rtsps");
+                        Refuse(authenticator, headers, attempt > 1, stream.Scheme == "rtsps");
                         break;
                     case 401:
                         throw new CameraException(CameraFailure.Refused);
@@ -99,7 +101,7 @@ internal sealed class RtspProbe(Authenticator authenticator, AccessGuard guard, 
         }
     }
 
-    private void Refuse(List<(string Name, string Value)> headers, bool again, bool encrypted)
+    private void Refuse(Authenticator authenticator, List<(string Name, string Value)> headers, bool again, bool encrypted)
     {
         try
         {

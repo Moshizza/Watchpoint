@@ -20,7 +20,7 @@ public sealed class RtspProbeTests
     {
         var credentials = new CameraCredentials(OnvifTestDevice.User, password);
         var guard = new AccessGuard(_time);
-        return (new RtspProbe(new Authenticator(credentials, false), guard, TimeSpan.FromSeconds(5), _time), guard);
+        return (new RtspProbe(credentials, false, guard, TimeSpan.FromSeconds(5), _time), guard);
     }
 
     [Fact]
@@ -33,7 +33,8 @@ public sealed class RtspProbeTests
         (await probe.DescribeAsync(server.Stream, Ct)).ShouldBe(new StreamDescription("h264", true));
         (await probe.DescribeAsync(server.Stream, Ct)).ShouldBe(new StreamDescription("h264", true));
 
-        server.Requests.Count.ShouldBe(4, "the second description knows the challenge already");
+        server.Requests.Count.ShouldBe(5);
+        server.Requests[3].ShouldNotContain("Authorization", customMessage: "a challenge is good for its connection only: on another one the server would count a wrong password");
         server.Requests[1].ShouldStartWith($"DESCRIBE {server.Stream} RTSP/1.0\nCSeq: 1\n");
         server.Requests.ShouldAllBe(r => !r.Contains(OnvifTestDevice.Password));
     }

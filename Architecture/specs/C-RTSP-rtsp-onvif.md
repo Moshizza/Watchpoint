@@ -123,10 +123,7 @@ switched off is not contacted (INT §7.2).
 | offline | | `unreachable`, `certificateNotTrusted` |
 
 `video.streaming`: `available` after a description of the main stream, `failed` when there is none or the camera is offline. Every reason has a text that says what to do
-(`messages.problem.<reason>`). An import runs a round at once; so does `health.refresh` (next part).
-
-**PTZ** (next part): `GetConfigurations`/`GetNodes` → supported spaces (continuous velocity required for
-moves; absolute/relative optional for click-to-centre), `GetPresets`.
+(`messages.problem.<reason>`). An import and `health.refresh` run a round at once.
 
 **Events** (next part): `CreatePullPointSubscription` (InitialTerminationTime PT10M, renew at 80 %),
 `PullMessages` long-poll (Timeout PT20S, MessageLimit 100); topics mapped:
@@ -143,17 +140,33 @@ Authentication: §5.6.
 The same rounds (§5.2) with RTSP `OPTIONS` instead of step 1 and without step 2. No PTZ, no events, snapshot via
 gateway frame grab (VID §10 fallback).
 
-### 5.4 Video provider
+### 5.4 Video, PTZ and commands
+
+`IVideoProvider` (VID §5). Playback, export and bookmarks are not supported: there is no recorder.
 
 | Method | Implementation |
 |---|---|
-| `GetCapabilities` | live yes; playback no; PTZ kinds from §5.2.5; presets; snapshot (URI or gateway); export/bookmarks no; audio if profile has audio |
-| `GetLiveSourceAsync` | cached stream URI for the profile with credentials (RTSP over TCP preferred: `rtsp_transport=tcp` hint to go2rtc via `#transport=tcp` source suffix) |
-| `GetSnapshotAsync` | HTTP GET snapshot URI with digest/basic auth (≤ 5 MB, JPEG check), or `NotSupported` → VID frame fallback |
-| `PtzAsync` | ContinuousMove (velocity space, timeout PT1S re-sent by VID dead-man rule), Stop, GotoPreset, GotoHomePosition, ClickToCentre via RelativeMove (if translation space supported) with FOV-based conversion, AreaZoom via RelativeMove + zoom |
-| `GetPresetsAsync` | cached, refreshed on demand |
+| `GetCapabilitiesAsync` | What the last round found (§5.2); before the first answer only live. Sound as the profile or the description of the stream says |
+| `GetLiveSourceAsync` | The address of the stream from §5.2, user and password beside it, never in it. A camera that is not known yet, or did not answer last time, is asked first. **No source while the stream refuses the password or wants it in clear without `allowBasic`**: the gateway would send it again and again (§5.6) |
+| `GetSnapshotAsync` | HTTP GET of the address of the picture, at most `VideoSnapshot.MaxBytes`; JPEG or PNG by its first bytes, whatever the camera calls it. Without an address the node takes a picture from the stream (VID §10) |
+| `GetPresetsAsync` | `GetPresets`, asked each time; at most 256, tokens of at most 64 characters |
+| `PtzAsync` | Below; before everything that §5.2 asks (`CommandPriority.High`) |
 
-Commands `ptz.gotoPreset` / `ptz.home` through `ICommandExecutor` (CMD) map to the same calls.
+**PTZ** uses the main profile, or the first one with a PTZ configuration. What the camera can do is what its PTZ node says (`GetNodes`); without an answer, moves and presets.
+
+| Operation | ONVIF | Offered with |
+|---|---|---|
+| `ContinuousMove` | `ContinuousMove` with the speed of every axis the node has, also 0: an axis that is not named goes on. `Timeout` is `Limit` | a continuous space |
+| `Stop` | `Stop` | always |
+| `GotoPreset`, `Home` | `GotoPreset`, `GotoHomePosition` | `MaximumNumberOfPresets` not 0; `HomeSupported` |
+| `ClickToCentre` | `RelativeMove` in `PanTiltSpaces/TranslationSpaceFov`: the middle is (0, 0), the upper right corner (1, 1). Closer by the factor only with the space of the next row | that space |
+| `AreaZoom` | the same to the middle of the area, and in `ZoomSpaces/TranslationSpaceFov` 1 / the longer side | both spaces |
+
+- Without these spaces there is no click to centre: the other spaces say nothing about the picture, and a guess would turn the camera elsewhere.
+- **A camera that does not take the `Timeout`** (`TimeoutNotSupported`) is moved without one. Then the connector says stop after `Limit`, and when the connection ends.
+- Focus and iris are not supported.
+
+Commands: `ptz.gotoPreset` and `ptz.home` are the same operations; `health.refresh` is a round at once (§5.2) and succeeds whatever it finds.
 
 ### 5.5 Discovery (`IDiscovery`)
 
@@ -167,6 +180,7 @@ by address. Discovery only on demand (wizard/diagnostics), never periodic.
 - **How they are sent.** As a WS-UsernameToken with PasswordDigest (by the clock of the camera, §5.2.1) until the camera answers 401; from then on as HTTP digest and
   no token any more: ONVIF wants one of the two, never both. RTSP always uses the header. Digest is MD5 or SHA-256, the better of what the camera offers.
 - **In clear** (Basic) only over TLS, or when the camera has `allowBasic` in the settings; else the failure is `ClearPasswordOnly`.
+- **RTSP**: every connection asks without a sign-in first. A challenge is good for its connection only; an answer to an old one counts as a wrong password at the camera.
 - **A refused password** is not sent again by anybody, neither for a person nor by a poll, until 2, 4, 8 … 60 min have passed; then the supervision of the camera tries
   once (`AccessGuard`, one for SOAP and pictures, one for RTSP: many cameras have two lists of users). Cameras lock a user after a few refusals. What needs no user goes
   on. One try is one request with a token, or the two of a digest.
@@ -230,15 +244,15 @@ rejects the password — check the camera user has the ONVIF 'operator' role").
 | RTSP-U-011 | U | RTSP OPTIONS/DESCRIBE with digest auth; SDP codec parsing (H.264, H.265, MJPEG, audio) |
 | RTSP-U-012 | U | Plain RTSP mode inventory and health |
 | RTSP-U-013 | U | Video provider capabilities per camera |
-| RTSP-U-014 | U | Live source URL with transport hint; credentials not logged |
+| RTSP-U-014 | U | Live source: credentials beside the address and not logged; a camera that was gone is asked first |
 | RTSP-U-015 | U | Snapshot via URI with auth, size and JPEG checks |
 | RTSP-U-016 | U | ptz commands through ICommandExecutor |
 | RTSP-U-017 | U | WS-Discovery probe and ProbeMatch parsing (scopes) |
 | RTSP-U-018 | U | TestAsync steps and plain-language messages |
 | RTSP-U-019 | U | Diagnostics actions |
 | RTSP-U-020 | U | Settings validation; translations coverage; manifest validates |
-| RTSP-I-001 | I | `OnvifTestDevice` + mediamtx: camera imported, live video through VID in headless Chromium |
-| RTSP-I-002 | I | PTZ continuous move and presets against the test device; VID lock rules |
+| RTSP-I-001 | I | `OnvifTestDevice` + MediaMTX with a password: camera imported, live video through VID and the real go2rtc at a viewer, the password in no log (that a browser shows it: VID-I-020) |
+| RTSP-I-002 | I | PTZ continuous move, presets, click to centre and command through a real node against the test device (the lock: VID-I-012) |
 | RTSP-I-003 | I | Motion events through PullPoint → events and alarm rule |
 | RTSP-I-004 | I | Camera reboot (test device restart) → session rebuilt, subscription recreated |
 | RTSP-I-005 | I | WS-Discovery finds the test device on the container network |
