@@ -1,5 +1,6 @@
 import { useCulture, useT } from '@watchpoint/i18n';
 import { localize } from '@watchpoint/model';
+import { Button, Field, Message, TextInput } from '@watchpoint/ui';
 import { MessageCircleQuestion } from 'lucide-react';
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { operationPermissions, usePermissions } from '../permissions/permissions.ts';
@@ -63,15 +64,12 @@ export function TasksPopup() {
   );
 }
 
-const button = 'rounded border border-wp-border px-3 py-1 text-sm disabled:opacity-50';
-
 function Task({ task, deviceName }: { task: AutomationTask; deviceName: string | undefined }) {
   const t = useT('app');
   const { culture } = useCulture();
   const time = useSiteTime();
   const errorText = useErrorText();
   const answer = useAnswer();
-  const inputId = useId();
   const [text, setText] = useState('');
   // Two clicks can come before the buttons are drawn as disabled.
   const sending = useRef(false);
@@ -96,8 +94,11 @@ function Task({ task, deviceName }: { task: AutomationTask; deviceName: string |
       ? (['yes', 'no'] as const).map((key) => ({ key, label: t(`automations.tasks.${key}`) }))
       : task.options.map((option) => ({ key: option.key, label: localize(option.label, culture) }));
   return (
-    <li data-testid="automation-task" className="flex flex-col gap-2 rounded border border-wp-border p-3">
-      <p className="font-medium" dir="auto">
+    <li
+      data-testid="automation-task"
+      className="flex flex-col gap-3 rounded-lg border border-wp-border bg-wp-surface p-4 shadow"
+    >
+      <p className="font-semibold" dir="auto">
         {localize(task.text, culture)}
       </p>
       <p className="flex flex-wrap gap-x-3 text-xs text-wp-text-muted">
@@ -124,43 +125,36 @@ function Task({ task, deviceName }: { task: AutomationTask; deviceName: string |
             send(text);
           }}
         >
-          <label htmlFor={inputId} className="flex flex-1 flex-col gap-1 text-sm">
-            {t('automations.tasks.answer')}
-            <input
-              id={inputId}
+          <Field label={t('automations.tasks.answer')} className="flex-1">
+            <TextInput
               dir="auto"
               value={text}
               onChange={(event) => {
                 setText(event.target.value);
               }}
-              className="rounded border border-wp-border bg-wp-bg px-2 py-1"
             />
-          </label>
-          <button type="submit" className={button} disabled={done || text.trim() === ''}>
+          </Field>
+          <Button type="submit" variant="primary" disabled={done || text.trim() === ''}>
             {t('automations.tasks.send')}
-          </button>
+          </Button>
         </form>
       ) : (
         <div className="flex flex-wrap gap-2">
           {choices.map(({ key, label }) => (
-            <button
+            <Button
               key={key}
-              type="button"
-              className={button}
               disabled={done}
               onClick={() => {
                 send(key);
               }}
             >
               {label}
-            </button>
+            </Button>
           ))}
         </div>
       )}
       {answer.error === null ? null : (
-        <p role="alert" className="text-sm text-wp-state-alarm-fg">
-          {errorText(answer.error).fields[0]?.message ?? errorText(answer.error).title}
-        </p>
+        <Message tone="error">{errorText(answer.error).fields[0]?.message ?? errorText(answer.error).title}</Message>
       )}
     </li>
   );
@@ -175,11 +169,11 @@ export function TasksInbox() {
   const title = useId();
   return (
     <section aria-labelledby={title} className="flex flex-col gap-2">
-      <h2 id={title} className="font-semibold">
+      <h2 id={title} className="text-base font-semibold">
         {t('automations.tasks.title')}
       </h2>
       {tasks.outdated ? <StaleNote /> : null}
-      {tasks.error === null ? null : <p role="alert">{errorText(tasks.error).title}</p>}
+      {tasks.error === null ? null : <Message tone="error">{errorText(tasks.error).title}</Message>}
       {tasks.data?.length === 0 ? (
         <p className="text-sm text-wp-text-muted">{t('automations.tasks.none')}</p>
       ) : (

@@ -1,6 +1,7 @@
 import { useApiMutation, useApiQuery } from '@watchpoint/api-client/react';
 import { useCulture, useT } from '@watchpoint/i18n';
 import { localize } from '@watchpoint/model';
+import { Button, Message } from '@watchpoint/ui';
 import { useRef, useState } from 'react';
 import { StepUpDialog } from '../commands/StepUpDialog.tsx';
 import { useErrorText } from '../shared/errors.ts';
@@ -119,9 +120,9 @@ export function StartAutomation(props: {
   return (
     <>
       <h2 className="font-semibold">{t('synoptics.automation.ask', { name })}</h2>
-      <button
-        type="button"
-        className="self-start rounded border border-wp-border px-2 py-1 disabled:opacity-50"
+      <Button
+        variant="primary"
+        className="self-start"
         disabled={start.isPending || props.disabled === true}
         onClick={() => {
           if (automation.needsStepUp) {
@@ -132,12 +133,8 @@ export function StartAutomation(props: {
         }}
       >
         {t('synoptics.automation.start')}
-      </button>
-      {start.error === null ? null : (
-        <p role="alert" className="text-wp-state-alarm-fg">
-          {errorText(start.error).title}
-        </p>
-      )}
+      </Button>
+      {start.error === null ? null : <Message tone="error">{errorText(start.error).title}</Message>}
       <StepUpDialog
         open={proving}
         onCancel={() => {

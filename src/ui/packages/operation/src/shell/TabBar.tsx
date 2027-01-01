@@ -1,6 +1,6 @@
 import { useCulture, useT } from '@watchpoint/i18n';
 import { displayName } from '@watchpoint/model';
-import { cn, focusRing, IconButton } from '@watchpoint/ui';
+import { BareButton, cn, IconButton } from '@watchpoint/ui';
 import { ArrowLeft, ArrowRight, Plus, X } from 'lucide-react';
 import { deviceTitle } from '../shared/names.ts';
 import { useDevice, useLocations } from '../shared/queries.ts';
@@ -63,17 +63,16 @@ export function TabBar() {
                 selected ? 'border-wp-border bg-wp-surface font-semibold' : 'text-wp-text-muted hover:text-wp-text',
               )}
             >
-              <button
-                type="button"
+              <BareButton
                 role="tab"
                 aria-selected={selected}
-                className={cn('min-h-8 max-w-48 cursor-pointer truncate rounded-button px-3 text-sm', focusRing)}
+                className="min-h-8 max-w-48 truncate rounded-button px-3 text-sm"
                 onClick={() => {
                   activate(tab.id);
                 }}
               >
                 <TabTitle path={tab.entries[tab.index] ?? ''} />
-              </button>
+              </BareButton>
               {tabs.length > 1 && (
                 <IconButton
                   label={t('shell.closeTab')}

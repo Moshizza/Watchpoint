@@ -1,5 +1,5 @@
 import { locationPathNames } from '@watchpoint/model';
-import { DateTimeInput } from '@watchpoint/ui';
+import { Checkbox, DateTimeInput, Field, Select, TextInput } from '@watchpoint/ui';
 import { useId, useMemo, useState } from 'react';
 import { usePermissions } from '../permissions/permissions.ts';
 import { deviceTitle } from '../shared/names.ts';
@@ -15,7 +15,6 @@ import {
   type ReportParameter,
   type ReportTemplate,
 } from './model.ts';
-import { input } from './parts.tsx';
 import { reportPermissions } from './permissions.ts';
 import { PickMany } from './PickMany.tsx';
 import { useReportText } from './text.ts';
@@ -25,13 +24,17 @@ const maxItems = 200;
 /** The most devices: each is a line of its own in a chart (RPT §5). */
 const maxDevices = 8;
 
-/** The calendars to choose; one that is set and gone stays visible. */
-export function CalendarSelect(props: { id: string; value: string; onChange: (key: string) => void }) {
+/** The calendars to choose, in a `Field` or with a `label`; one that is set and gone stays visible. */
+export function CalendarSelect(props: { label?: string; value: string; onChange: (key: string) => void }) {
   const { t, name } = useReportText();
   const calendars = useCalendarNames().data?.items ?? [];
   const gone = props.value !== '' && !calendars.some((c) => c.key === props.value);
   return (
-    <select id={props.id} className={input} value={props.value} onChange={(e) => props.onChange(e.target.value)}>
+    <Select
+      {...(props.label === undefined ? {} : { 'aria-label': props.label })}
+      value={props.value}
+      onChange={(e) => props.onChange(e.target.value)}
+    >
       <option value="">{t('reportPages.choose')}</option>
       {gone ? <option value={props.value}>{props.value}</option> : null}
       {calendars.map((calendar) => (
@@ -39,7 +42,7 @@ export function CalendarSelect(props: { id: string; value: string; onChange: (ke
           {name(calendar.name)}
         </option>
       ))}
-    </select>
+    </Select>
   );
 }
 
@@ -79,59 +82,46 @@ function RangeField(props: {
     ...(props.dates || form.choice === 'dates' ? (['dates'] as const) : []),
   ];
   return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={props.id} className="text-xs">
-        {props.label}
-      </label>
-      <div className="flex flex-wrap items-start gap-2">
-        <select
-          id={props.id}
-          className={input}
-          value={form.choice}
-          onChange={(e) => set({ choice: e.target.value as RangeChoice })}
-        >
+    <div className="flex flex-wrap items-end gap-3">
+      <Field id={props.id} label={props.label}>
+        <Select value={form.choice} onChange={(e) => set({ choice: e.target.value as RangeChoice })}>
           {choices.map((choice) => (
             <option key={choice} value={choice}>
               {t(`reportPages.range.${choice === '' ? 'none' : choice}`)}
             </option>
           ))}
-        </select>
-        {form.choice === 'previousDays' || form.choice === 'previousHours' ? (
-          <input
-            type="number"
-            min={1}
-            max={form.choice === 'previousDays' ? 366 : 8784}
-            aria-label={t(`reportPages.range.${form.choice}Count`)}
-            className={`${input} w-24`}
-            value={Number.isNaN(form.count) ? '' : form.count}
-            onChange={(e) => set({ count: e.target.valueAsNumber })}
-          />
-        ) : null}
-        {form.choice === 'calendar' ? (
-          <>
-            <label htmlFor={`${props.id}-calendar`} className="sr-only">
-              {t('reportPages.calendar')}
-            </label>
-            <CalendarSelect
-              id={`${props.id}-calendar`}
-              value={form.calendar}
-              onChange={(calendar) => set({ calendar })}
-            />
-          </>
-        ) : null}
-        {form.choice === 'dates' ? (
-          <>
-            <fieldset className="flex flex-col">
-              <legend className="text-xs">{t('reportPages.range.from')}</legend>
-              <DateTimeInput timeZone={zone} value={form.from} onChange={(from) => set({ from: from.toISOString() })} />
-            </fieldset>
-            <fieldset className="flex flex-col">
-              <legend className="text-xs">{t('reportPages.range.to')}</legend>
-              <DateTimeInput timeZone={zone} value={form.to} onChange={(to) => set({ to: to.toISOString() })} />
-            </fieldset>
-          </>
-        ) : null}
-      </div>
+        </Select>
+      </Field>
+      {form.choice === 'previousDays' || form.choice === 'previousHours' ? (
+        <TextInput
+          type="number"
+          min={1}
+          max={form.choice === 'previousDays' ? 366 : 8784}
+          aria-label={t(`reportPages.range.${form.choice}Count`)}
+          className="w-28"
+          value={Number.isNaN(form.count) ? '' : form.count}
+          onChange={(e) => set({ count: e.target.valueAsNumber })}
+        />
+      ) : null}
+      {form.choice === 'calendar' ? (
+        <CalendarSelect
+          label={t('reportPages.calendar')}
+          value={form.calendar}
+          onChange={(calendar) => set({ calendar })}
+        />
+      ) : null}
+      {form.choice === 'dates' ? (
+        <>
+          <fieldset className="flex flex-col gap-1.5">
+            <legend className="mb-1.5 text-sm font-semibold">{t('reportPages.range.from')}</legend>
+            <DateTimeInput timeZone={zone} value={form.from} onChange={(from) => set({ from: from.toISOString() })} />
+          </fieldset>
+          <fieldset className="flex flex-col gap-1.5">
+            <legend className="mb-1.5 text-sm font-semibold">{t('reportPages.range.to')}</legend>
+            <DateTimeInput timeZone={zone} value={form.to} onChange={(to) => set({ to: to.toISOString() })} />
+          </fieldset>
+        </>
+      ) : null}
     </div>
   );
 }
@@ -274,10 +264,9 @@ export function ParameterField(props: {
       );
     case 'boolean':
       return (
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={value === true} onChange={(e) => onChange(e.target.checked)} />
+        <Checkbox checked={value === true} onChange={(e) => onChange(e.target.checked)}>
           {label}
-        </label>
+        </Checkbox>
       );
     case 'devices':
       return (
@@ -304,14 +293,9 @@ export function ParameterField(props: {
   }
   const number = parameter.kind === 'number' || parameter.kind === 'priority';
   return (
-    <div className="flex max-w-xs flex-col gap-1">
-      <label htmlFor={id} className="text-xs">
-        {label}
-      </label>
+    <Field id={id} label={label} className="max-w-xs">
       {parameter.kind === 'enum' ? (
-        <select
-          id={id}
-          className={input}
+        <Select
           value={typeof value === 'string' ? value : ''}
           onChange={(e) => onChange(e.target.value === '' ? undefined : e.target.value)}
         >
@@ -321,12 +305,10 @@ export function ParameterField(props: {
               {option}
             </option>
           ))}
-        </select>
+        </Select>
       ) : (
-        <input
-          id={id}
+        <TextInput
           type={number ? 'number' : 'text'}
-          className={input}
           {...(number ? {} : { maxLength: 200 })}
           {...(parameter.kind === 'priority' ? { min: 1, max: 1000 } : {})}
           value={typeof value === 'string' || typeof value === 'number' ? value : ''}
@@ -335,7 +317,7 @@ export function ParameterField(props: {
           }
         />
       )}
-    </div>
+    </Field>
   );
 }
 
@@ -348,7 +330,7 @@ export function ParameterForm(props: {
 }) {
   const base = useId();
   return (
-    <div className="flex flex-col gap-3" data-testid="report-parameters">
+    <div className="flex flex-col gap-4" data-testid="report-parameters">
       {props.template.parameters.map((parameter) => (
         <ParameterField
           key={parameter.name}

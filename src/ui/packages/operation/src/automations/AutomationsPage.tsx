@@ -1,5 +1,6 @@
 import { formatDuration, useCulture, useT } from '@watchpoint/i18n';
 import { localize } from '@watchpoint/model';
+import { Badge, Button, Field, Message, Select, Table, TextInput } from '@watchpoint/ui';
 import { useId, useState } from 'react';
 import { operationPermissions, usePermissions } from '../permissions/permissions.ts';
 import { useErrorText } from '../shared/errors.ts';
@@ -20,22 +21,17 @@ import {
 import { StartAutomation } from './StartAutomation.tsx';
 import { TasksInbox } from './Tasks.tsx';
 
-const field = 'rounded border border-wp-border bg-wp-bg px-2 py-1 text-sm';
-
+/** A run that did not come to its end is a fault, not an alarm. */
 const colours: Partial<Record<RunStatus, string>> = {
   running: 'bg-wp-state-normal-bg text-wp-state-normal-fg',
   held: 'bg-wp-state-maintenance-bg text-wp-state-maintenance-fg',
-  failed: 'bg-wp-state-alarm-bg text-wp-state-alarm-fg',
-  timedOut: 'bg-wp-state-alarm-bg text-wp-state-alarm-fg',
+  failed: 'bg-wp-state-fault-bg text-wp-state-fault-fg',
+  timedOut: 'bg-wp-state-fault-bg text-wp-state-fault-fg',
 };
 
 export function RunStatusBadge({ status }: { status: RunStatus }) {
   const t = useT('app');
-  return (
-    <span className={`whitespace-nowrap rounded px-2 py-0.5 text-xs ${colours[status] ?? 'bg-wp-surface-raised'}`}>
-      {t(`automations.status.${status}`)}
-    </span>
-  );
+  return <Badge className={`whitespace-nowrap ${colours[status] ?? ''}`}>{t(`automations.status.${status}`)}</Badge>;
 }
 
 /** What was typed, as the type wants it; undefined: nothing, or something else. */
@@ -54,18 +50,11 @@ function valueOf(type: string, text: string): unknown {
 
 function ParameterField(props: { parameter: StartParameter; value: string; onChange(value: string): void }) {
   const t = useT('app');
-  const id = useId();
   const { parameter, value, onChange } = props;
   return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-sm">
-        {parameter.name}
-        {parameter.required ? ' *' : ''}
-      </label>
+    <Field label={parameter.name} required={parameter.required}>
       {parameter.type === 'bool' ? (
-        <select
-          id={id}
-          className={field}
+        <Select
           value={value}
           onChange={(event) => {
             onChange(event.target.value);
@@ -74,12 +63,10 @@ function ParameterField(props: { parameter: StartParameter; value: string; onCha
           <option value="">{t('automations.start.notSet')}</option>
           <option value="true">{t('automations.tasks.yes')}</option>
           <option value="false">{t('automations.tasks.no')}</option>
-        </select>
+        </Select>
       ) : (
-        <input
-          id={id}
+        <TextInput
           dir="auto"
-          className={field}
           maxLength={1000}
           {...(parameter.type === 'string'
             ? {}
@@ -90,7 +77,7 @@ function ParameterField(props: { parameter: StartParameter; value: string; onCha
           }}
         />
       )}
-    </div>
+    </Field>
   );
 }
 
@@ -104,21 +91,22 @@ function StartCard({ automation }: { automation: AutomationInfo }) {
   const given = parameters.map((p) => ({ p, text: typed[p.name] ?? '', value: valueOf(p.type, typed[p.name] ?? '') }));
   const name = localize(automation.name, culture);
   return (
-    <li className="flex flex-col gap-2 rounded border border-wp-border p-2" data-testid="automation-start">
+    <li
+      className="flex flex-col gap-3 rounded-lg border border-wp-border bg-wp-surface p-3 shadow"
+      data-testid="automation-start"
+    >
       <div className="flex items-center justify-between gap-2">
-        <span className="text-sm font-medium">{name}</span>
-        <button
-          type="button"
+        <span className="text-sm font-semibold">{name}</span>
+        <Button
           aria-expanded={open}
           aria-label={t(open ? 'automations.start.close' : 'automations.start.open', { name })}
-          className="rounded border border-wp-border px-2 py-1 text-sm"
           onClick={() => {
             setOpen(!open);
             setTyped({});
           }}
         >
           {t(open ? 'automations.start.closeShort' : 'automations.start.openShort')}
-        </button>
+        </Button>
       </div>
       {open ? (
         <div className="flex flex-col gap-2 text-sm">
@@ -151,7 +139,7 @@ function StartByHand({ automations }: { automations: readonly AutomationInfo[] }
   const mine = automations.filter((automation) => automation.mayStart);
   return mine.length === 0 ? null : (
     <section aria-labelledby={title} className="flex flex-col gap-2">
-      <h2 id={title} className="font-semibold">
+      <h2 id={title} className="text-base font-semibold">
         {t('automations.start.title')}
       </h2>
       <ul className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
@@ -187,7 +175,7 @@ function Runs({ automations }: { automations: readonly AutomationInfo[] | undefi
   const time = useSiteTime();
   const errorText = useErrorText();
   const stale = useLiveStale();
-  const [title, automationId, statusId, periodId] = [useId(), useId(), useId(), useId()];
+  const title = useId();
   const [automation, setAutomation] = useState('');
   const [status, setStatus] = useState('');
   // The beginning of a period is taken when it is chosen, else every read would be another list.
@@ -206,17 +194,12 @@ function Runs({ automations }: { automations: readonly AutomationInfo[] | undefi
   );
   return (
     <section aria-labelledby={title} className="flex flex-col gap-2">
-      <h2 id={title} className="font-semibold">
+      <h2 id={title} className="text-base font-semibold">
         {t('automations.runs.title')}
       </h2>
       <div className="flex flex-wrap items-end gap-3">
-        <div className="flex flex-col gap-1">
-          <label htmlFor={automationId} className="text-xs">
-            {t('automations.runs.automation')}
-          </label>
-          <select
-            id={automationId}
-            className={field}
+        <Field label={t('automations.runs.automation')}>
+          <Select
             value={automation}
             onChange={(event) => {
               setAutomation(event.target.value);
@@ -228,15 +211,10 @@ function Runs({ automations }: { automations: readonly AutomationInfo[] | undefi
                 {localize(one.name, culture)}
               </option>
             ))}
-          </select>
-        </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor={statusId} className="text-xs">
-            {t('automations.runs.status')}
-          </label>
-          <select
-            id={statusId}
-            className={field}
+          </Select>
+        </Field>
+        <Field label={t('automations.runs.status')}>
+          <Select
             value={status}
             onChange={(event) => {
               setStatus(event.target.value);
@@ -249,15 +227,10 @@ function Runs({ automations }: { automations: readonly AutomationInfo[] | undefi
                 {t(`automations.status.${one}`)}
               </option>
             ))}
-          </select>
-        </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor={periodId} className="text-xs">
-            {t('automations.runs.period')}
-          </label>
-          <select
-            id={periodId}
-            className={field}
+          </Select>
+        </Field>
+        <Field label={t('automations.runs.period')}>
+          <Select
             value={period.name}
             onChange={(event) => {
               const name = event.target.value;
@@ -275,67 +248,60 @@ function Runs({ automations }: { automations: readonly AutomationInfo[] | undefi
                 {t(`automations.runs.last.${one}`)}
               </option>
             ))}
-          </select>
-        </div>
+          </Select>
+        </Field>
       </div>
       {stale || list.outdated ? <StaleNote /> : null}
-      {list.error === null ? null : <p role="alert">{errorText(list.error).title}</p>}
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr>
-              {['requested', 'automation', 'status', 'startedBy', 'took', 'remark'].map((column) => (
-                <th key={column} scope="col" className="pe-3 text-start font-medium">
-                  {t(`automations.runs.columns.${column}`)}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {list.runs?.map((run) => {
-              const now = shownStatus(run, live);
-              return (
-                <tr key={run.id} data-testid="automation-run" className="border-t border-wp-border align-top">
-                  <td className="whitespace-nowrap py-1 pe-3">
-                    <time dateTime={run.requestedAt}>{time(run.requestedAt)}</time>
-                  </td>
-                  <td className="py-1 pe-3">
-                    <TabLink to={`/automations/runs/${run.id}`} className="underline">
-                      {localize(run.automationName, culture)}
-                    </TabLink>
-                  </td>
-                  <td className="py-1 pe-3">
-                    <RunStatusBadge status={now} />
-                  </td>
-                  <td className="py-1 pe-3">
-                    {run.startedByName ??
-                      (run.trigger === null ? '' : t(`config.automations.trigger.kinds.${run.trigger}`))}
-                  </td>
-                  <td className="whitespace-nowrap py-1 pe-3">
-                    {run.startedAt === null || run.finishedAt === null
-                      ? ''
-                      : formatDuration(between(run.startedAt, run.finishedAt), culture)}
-                  </td>
-                  <td className="py-1">
-                    <Remark run={run} status={now} />
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      {list.error === null ? null : <Message tone="error">{errorText(list.error).title}</Message>}
+      <Table>
+        <thead>
+          <tr>
+            {['requested', 'automation', 'status', 'startedBy', 'took', 'remark'].map((column) => (
+              <th key={column} scope="col">
+                {t(`automations.runs.columns.${column}`)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {list.runs?.map((run) => {
+            const now = shownStatus(run, live);
+            return (
+              <tr key={run.id} data-testid="automation-run">
+                <td className="whitespace-nowrap">
+                  <time dateTime={run.requestedAt}>{time(run.requestedAt)}</time>
+                </td>
+                <td>
+                  <TabLink to={`/automations/runs/${run.id}`} className="underline">
+                    {localize(run.automationName, culture)}
+                  </TabLink>
+                </td>
+                <td>
+                  <RunStatusBadge status={now} />
+                </td>
+                <td>
+                  {run.startedByName ??
+                    (run.trigger === null ? '' : t(`config.automations.trigger.kinds.${run.trigger}`))}
+                </td>
+                <td className="whitespace-nowrap">
+                  {run.startedAt === null || run.finishedAt === null
+                    ? ''
+                    : formatDuration(between(run.startedAt, run.finishedAt), culture)}
+                </td>
+                <td>
+                  <Remark run={run} status={now} />
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </Table>
       {list.runs?.length === 0 ? (
         <p className="text-sm text-wp-text-muted">{t('automations.runs.none')}</p>
       ) : list.hasNextPage ? (
-        <button
-          type="button"
-          className="self-start rounded border border-wp-border px-2 py-1 text-sm disabled:opacity-50"
-          disabled={list.isFetchingNextPage}
-          onClick={() => void list.fetchNextPage()}
-        >
+        <Button className="self-start" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
           {t('automations.runs.more')}
-        </button>
+        </Button>
       ) : null}
     </section>
   );
@@ -347,7 +313,7 @@ function Shown({ answers }: { answers: boolean }) {
   return (
     <>
       {answers ? <TasksInbox /> : null}
-      {automations.error === null ? null : <p role="alert">{errorText(automations.error).title}</p>}
+      {automations.error === null ? null : <Message tone="error">{errorText(automations.error).title}</Message>}
       <StartByHand automations={automations.data ?? []} />
       <Runs automations={automations.data} />
     </>

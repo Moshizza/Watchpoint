@@ -304,10 +304,7 @@ function TriggerFields(props: { value: TriggerForm; onChange: (value: TriggerFor
         : null}
       {value.kind === 'calendar' ? (
         <>
-          {labelled(
-            'calendar',
-            <CalendarSelect id={`${id}-calendar`} value={value.calendar} onChange={(calendar) => set({ calendar })} />,
-          )}
+          {labelled('calendar', <CalendarSelect value={value.calendar} onChange={(calendar) => set({ calendar })} />)}
           {labelled(
             'edge',
             <Select value={value.edge} onChange={(e) => set({ edge: e.target.value as 'start' | 'end' })}>

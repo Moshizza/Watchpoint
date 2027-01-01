@@ -2,6 +2,7 @@ import { useApiClient, useApiQuery } from '@watchpoint/api-client/react';
 import { ApiError, type ApiClient } from '@watchpoint/api-client';
 import { useCulture, useT } from '@watchpoint/i18n';
 import { localize, type LocalizedName } from '@watchpoint/model';
+import { IconButton } from '@watchpoint/ui';
 import { X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useOperation } from '../app/context.tsx';
@@ -184,7 +185,7 @@ function Panel(props: { popup: Popup; onClose(): void; onShown(key: string, word
     <article
       aria-label={t('automations.screen.title', { name })}
       data-testid="automation-screen"
-      className="flex flex-col gap-2 rounded border border-wp-border bg-wp-surface-raised p-3 text-wp-text shadow-lg"
+      className="flex flex-col gap-2 rounded-lg border border-wp-border bg-wp-surface p-3 text-wp-text shadow-lg"
     >
       <div className="flex items-start gap-2">
         <p className="min-w-0 flex-1 text-xs text-wp-text-muted">
@@ -193,14 +194,9 @@ function Panel(props: { popup: Popup; onClose(): void; onShown(key: string, word
             {new Intl.DateTimeFormat(culture, { timeStyle: 'medium', timeZone }).format(new Date(data.at))}
           </time>
         </p>
-        <button
-          type="button"
-          aria-label={t('automations.screen.close', { name })}
-          className="rounded p-1 focus:outline-none focus:ring-2 focus:ring-wp-accent"
-          onClick={onClose}
-        >
-          <X size={14} aria-hidden="true" />
-        </button>
+        <IconButton label={t('automations.screen.close', { name })} variant="quiet" size="sm" onClick={onClose}>
+          <X aria-hidden="true" />
+        </IconButton>
       </div>
       {data.text === null ? null : (
         <p className="whitespace-pre-line break-words font-medium" dir="auto">

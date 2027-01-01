@@ -1,8 +1,9 @@
+import { Button, Table } from '@watchpoint/ui';
 import { useParams } from 'react-router';
 import { TabLink } from '../shell/TabLink.tsx';
 import { useRun, useRuns, useTemplates } from './hooks.ts';
 import type { ReportRun } from './model.ts';
-import { button, Loaded, ReportsFrame, RunResult } from './parts.tsx';
+import { Loaded, ReportsFrame, RunResult } from './parts.tsx';
 import { useReportText } from './text.ts';
 
 /** The name of a report by its key; the key when it is not offered (any more). */
@@ -20,21 +21,21 @@ export function RunTable(props: { runs: readonly ReportRun[]; readerName?: (id: 
   const { t, time } = useReportText();
   const templateName = useTemplateName();
   return (
-    <table className="w-full text-start text-sm" data-testid="report-runs">
+    <Table data-testid="report-runs">
       <thead>
-        <tr className="border-b border-wp-border text-xs">
-          <th className="p-1 text-start">{t('reportPages.runs.time')}</th>
-          <th className="p-1 text-start">
+        <tr>
+          <th scope="col">{t('reportPages.runs.time')}</th>
+          <th scope="col">
             {props.readerName === undefined ? t('reportPages.runs.report') : t('reportPages.runs.reader')}
           </th>
-          <th className="p-1 text-start">{t('reportPages.runs.result')}</th>
+          <th scope="col">{t('reportPages.runs.result')}</th>
         </tr>
       </thead>
       <tbody>
         {props.runs.map((run) => (
-          <tr key={run.id} className="border-b border-wp-border align-top" data-testid="report-run">
-            <td className="p-1">{time(run.scheduledAt ?? run.queuedAt)}</td>
-            <td className="p-1">
+          <tr key={run.id} data-testid="report-run">
+            <td>{time(run.scheduledAt ?? run.queuedAt)}</td>
+            <td>
               {props.readerName === undefined ? (
                 <TabLink to={`/reports/runs/${run.id}`} className="underline">
                   {templateName(run.template)}
@@ -43,13 +44,13 @@ export function RunTable(props: { runs: readonly ReportRun[]; readerName?: (id: 
                 props.readerName(run.reader)
               )}
             </td>
-            <td className="p-1">
+            <td>
               <RunResult run={run} />
             </td>
           </tr>
         ))}
       </tbody>
-    </table>
+    </Table>
   );
 }
 
@@ -71,14 +72,9 @@ export function RunsPage() {
         }}
       </Loaded>
       {runs.hasNextPage ? (
-        <button
-          type="button"
-          className={`${button} self-start`}
-          disabled={runs.isFetchingNextPage}
-          onClick={() => void runs.fetchNextPage()}
-        >
+        <Button className="self-start" disabled={runs.isFetchingNextPage} onClick={() => void runs.fetchNextPage()}>
           {t('reportPages.more')}
-        </button>
+        </Button>
       ) : null}
     </ReportsFrame>
   );

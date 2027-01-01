@@ -1,5 +1,6 @@
 import { useT } from '@watchpoint/i18n';
 import { useLiveSubscription } from '@watchpoint/live';
+import { BareButton } from '@watchpoint/ui';
 import { Info, ShieldAlert } from 'lucide-react';
 import { useState } from 'react';
 
@@ -76,8 +77,7 @@ export function LicenceBanner({ code, placement }: { code: string | undefined; p
       }
     >
       {/* A button, so that the keyboard reaches it: the whole text shows while it has the focus. */}
-      <button
-        type="button"
+      <BareButton
         title={text}
         className="group flex min-w-0 flex-1 items-center gap-2 rounded-chip px-2.5 py-1 text-start"
       >
@@ -87,7 +87,7 @@ export function LicenceBanner({ code, placement }: { code: string | undefined; p
         >
           {text}
         </span>
-      </button>
+      </BareButton>
     </div>
   );
 }
