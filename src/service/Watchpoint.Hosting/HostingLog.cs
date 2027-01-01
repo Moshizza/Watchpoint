@@ -115,6 +115,15 @@ public static partial class HostingLog
     [LoggerMessage(EventId = 1108, Level = LogLevel.Critical, Message = "This node was let into a cluster but the join is not finished ({Folder}). Finish it: wpctl cluster join --continue")]
     public static partial void LogJoinPending(ILogger logger, string folder);
 
+    [LoggerMessage(EventId = 1109, Level = LogLevel.Critical, Message = "The data folder {Folder} is in use by another running Watchpoint service, or by wpctl. This one stops and changed nothing. One data folder belongs to one service: stop the other one, or give this one a folder of its own (Paths:Data)")]
+    public static partial void LogDataFolderInUse(ILogger logger, string folder);
+
+    [LoggerMessage(EventId = 1114, Level = LogLevel.Critical, Message = "The data folder {Folder} cannot be used, the node stops: {Reason}. The account of the service needs the right to write there")]
+    public static partial void LogDataFolderUnusable(ILogger logger, string folder, string reason);
+
+    [LoggerMessage(EventId = 1115, Level = LogLevel.Warning, Message = "The data folder {Folder} may not be protected against a second service: its file system does not hold locks as a local disk does. Put it on a local disk of this computer (Paths:Data)")]
+    public static partial void LogDataFolderUnprotected(ILogger logger, string folder);
+
     [LoggerMessage(EventId = 1107, Level = LogLevel.Warning, Message = "No database is configured (Database:Databases in {Path} or the environment): the node uses the default localhost:5432/watchpoint")]
     public static partial void LogDefaultDatabase(ILogger logger, string path);
 

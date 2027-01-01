@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
+import { Button, Card, Table } from '@watchpoint/ui';
+import { TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { ChangeSign, type ChangeKind } from '../shared/ChangeSign.tsx';
 import type { DiffChange, Draft, DraftDiffEntry, EntryOperation, ObjectNames } from '../shared/configApi.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { useShown } from '../shared/shown.tsx';
 import { ConflictResolver } from './ConflictResolver.tsx';
 import { useDrafts } from './DraftProvider.tsx';
@@ -19,18 +20,12 @@ export function FieldDiff(props: { changes: readonly DiffChange[]; type?: string
   const t = useT('app');
   const shown = useShown(props.names);
   return (
-    <table data-testid="field-diff" className="w-full table-fixed text-sm">
+    <Table data-testid="field-diff" className="table-fixed">
       <thead>
         <tr>
-          <th scope="col" className="text-start">
-            {t('config.diff.field')}
-          </th>
-          <th scope="col" className="text-start">
-            {t('config.diff.before')}
-          </th>
-          <th scope="col" className="text-start">
-            {t('config.diff.after')}
-          </th>
+          <th scope="col">{t('config.diff.field')}</th>
+          <th scope="col">{t('config.diff.before')}</th>
+          <th scope="col">{t('config.diff.after')}</th>
         </tr>
       </thead>
       <tbody>
@@ -44,7 +39,7 @@ export function FieldDiff(props: { changes: readonly DiffChange[]; type?: string
           </tr>
         ))}
       </tbody>
-    </table>
+    </Table>
   );
 }
 
@@ -91,55 +86,60 @@ export function DiffView(props: { draft: Draft; readOnly?: boolean }) {
       ) : null}
       {hidden > 0 ? <p data-testid="diff-hidden">{t('config.diff.hidden', { count: hidden })}</p> : null}
       {[...groups.entries()].map(([type, entries]) => (
-        <section key={type} data-testid="diff-group" aria-label={typeName(type)}>
-          <h2 className="mb-2 font-semibold">{typeName(type)}</h2>
-          <ul className="flex flex-col gap-3">
-            {entries.map((entry) => {
-              const label = shown.name(entry.ref.id) ?? entry.ref.id;
-              return (
-                <li key={entry.entryId} data-testid="diff-entry" className="rounded border border-wp-border p-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <ChangeSign
-                      kind={changeKinds[entry.operation]}
-                      word={t(`config.diff.operation.${entry.operation}`)}
-                    />
-                    <span className="font-medium">
-                      <bdi>{label}</bdi>
-                    </span>
-                    <span className="text-xs text-wp-text-muted">
-                      {t('config.diff.versions', {
-                        base: entry.baseVersion ?? '—',
-                        live: entry.liveVersion ?? '—',
-                      })}
-                    </span>
-                    {entry.changedMeanwhile && props.readOnly !== true ? (
-                      <button
-                        type="button"
-                        data-testid="changed-meanwhile"
-                        className="text-wp-state-warning-fg underline"
-                        onClick={() => {
-                          setResolving(entry.entryId);
-                        }}
-                      >
-                        {t('config.diff.changedMeanwhile')}
-                      </button>
-                    ) : null}
-                    {props.readOnly === true ? null : (
-                      <span className="flex flex-1 justify-end">
-                        <button type="button" className={buttonClass} onClick={() => void revert(entry.entryId)}>
-                          {t('config.diff.revert')}
-                        </button>
+        <div key={type} data-testid="diff-group">
+          <Card title={typeName(type)}>
+            <ul className="flex flex-col gap-3">
+              {entries.map((entry) => {
+                const label = shown.name(entry.ref.id) ?? entry.ref.id;
+                return (
+                  <li
+                    key={entry.entryId}
+                    data-testid="diff-entry"
+                    className="flex flex-col gap-2 rounded border border-wp-border p-3"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <ChangeSign
+                        kind={changeKinds[entry.operation]}
+                        word={t(`config.diff.operation.${entry.operation}`)}
+                      />
+                      <span className="font-semibold">
+                        <bdi>{label}</bdi>
                       </span>
-                    )}
-                  </div>
-                  {entry.changes.length > 0 ? (
-                    <FieldDiff changes={entry.changes} type={entry.ref.type} names={diff.data?.names} />
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
+                      <span className="text-xs text-wp-text-muted">
+                        {t('config.diff.versions', {
+                          base: entry.baseVersion ?? '—',
+                          live: entry.liveVersion ?? '—',
+                        })}
+                      </span>
+                      {entry.changedMeanwhile && props.readOnly !== true ? (
+                        <Button
+                          size="sm"
+                          icon={<TriangleAlert aria-hidden="true" />}
+                          data-testid="changed-meanwhile"
+                          onClick={() => {
+                            setResolving(entry.entryId);
+                          }}
+                        >
+                          {t('config.diff.changedMeanwhile')}
+                        </Button>
+                      ) : null}
+                      {props.readOnly === true ? null : (
+                        <span className="flex flex-1 justify-end">
+                          <Button size="sm" onClick={() => void revert(entry.entryId)}>
+                            {t('config.diff.revert')}
+                          </Button>
+                        </span>
+                      )}
+                    </div>
+                    {entry.changes.length > 0 ? (
+                      <FieldDiff changes={entry.changes} type={entry.ref.type} names={diff.data?.names} />
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
+        </div>
       ))}
       {resolving === undefined ? null : (
         <ConflictResolver

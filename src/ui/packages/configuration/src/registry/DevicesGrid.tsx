@@ -1,12 +1,11 @@
 import { useT } from '@watchpoint/i18n';
 import { TabLink } from '@watchpoint/operation';
-import { DataGrid, type DataGridColumn, type SortingState } from '@watchpoint/ui';
+import { Button, Checkbox, DataGrid, type DataGridColumn, Select, type SortingState, TextInput } from '@watchpoint/ui';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { DraftLabel } from '../drafts/DraftMark.tsx';
 import { useDraftMark } from '../drafts/DraftProvider.tsx';
 import { ConfigPage } from '../shared/ConfigPage.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { usePermission } from '../shared/usePermission.ts';
 import { BulkEditDialog } from './BulkEditDialog.tsx';
 import { ImportExportDialog } from './ImportExportDialog.tsx';
@@ -43,9 +42,10 @@ function BoolFilter(props: {
   return (
     <label className="flex items-center gap-1 text-sm">
       {props.label}
-      <select
+      <Select
         id={props.id}
-        className={inputClass}
+        size="sm"
+        className="w-auto!"
         value={props.value === undefined ? '' : String(props.value)}
         onChange={(event) => {
           props.onChange(event.target.value === '' ? undefined : event.target.value === 'true');
@@ -54,7 +54,7 @@ function BoolFilter(props: {
         <option value="">{t('config.registry.filters.any')}</option>
         <option value="true">{t('config.registry.filters.yes')}</option>
         <option value="false">{t('config.registry.filters.no')}</option>
-      </select>
+      </Select>
     </label>
   );
 }
@@ -89,16 +89,14 @@ export function DevicesTable(props: {
         id: 'select',
         enableSorting: false,
         header: ({ table }) => (
-          <input
-            type="checkbox"
+          <Checkbox
             aria-label={t('config.registry.devices.selectAll')}
             checked={table.getIsAllRowsSelected()}
             onChange={table.getToggleAllRowsSelectedHandler()}
           />
         ),
         cell: ({ row }) => (
-          <input
-            type="checkbox"
+          <Checkbox
             aria-label={t('config.registry.devices.select', { name: row.original.displayName })}
             checked={row.getIsSelected()}
             onChange={row.getToggleSelectedHandler()}
@@ -220,8 +218,9 @@ export function DevicesPage() {
   const select = (key: 'location' | 'server' | 'tag', label: string, options: [string, string][]) => (
     <label className="flex items-center gap-1 text-sm">
       {label}
-      <select
-        className={inputClass}
+      <Select
+        size="sm"
+        className="w-auto!"
         value={filters[key] ?? ''}
         onChange={(event) => {
           set({ [key]: event.target.value });
@@ -233,7 +232,7 @@ export function DevicesPage() {
             {label}
           </option>
         ))}
-      </select>
+      </Select>
     </label>
   );
   return (
@@ -247,26 +246,24 @@ export function DevicesPage() {
             {t('config.registry.devices.selected', { count: selected.length })}
           </span>
           {canEdit ? (
-            <button
-              type="button"
-              className={buttonClass}
+            <Button
+              size="sm"
               disabled={selected.length === 0}
               onClick={() => {
                 setDialog('bulk');
               }}
             >
               {t('config.registry.bulk.open')}
-            </button>
+            </Button>
           ) : null}
-          <button
-            type="button"
-            className={buttonClass}
+          <Button
+            size="sm"
             onClick={() => {
               setDialog('import');
             }}
           >
             {t('config.registry.importExport.open')}
-          </button>
+          </Button>
         </>
       }
     >
@@ -278,9 +275,10 @@ export function DevicesPage() {
           event.preventDefault();
         }}
       >
-        <input
+        <TextInput
           type="search"
-          className={inputClass}
+          size="sm"
+          className="w-auto!"
           aria-label={t('config.registry.filters.text')}
           placeholder={t('config.registry.filters.text')}
           value={filters.text ?? ''}
@@ -305,8 +303,9 @@ export function DevicesPage() {
         )}
         <label className="flex items-center gap-1 text-sm">
           {t('config.registry.columns.type')}
-          <input
-            className={inputClass}
+          <TextInput
+            size="sm"
+            className="w-auto!"
             value={filters.type ?? ''}
             onChange={(event) => {
               set({ type: event.target.value });

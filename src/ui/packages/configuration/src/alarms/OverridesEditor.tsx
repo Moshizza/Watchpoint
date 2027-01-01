@@ -1,13 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCulture, useT } from '@watchpoint/i18n';
-import { Button, Field, IconButton, Select, Table, TextInput } from '@watchpoint/ui';
+import { Button, Dialog, Field, IconButton, Select, Table, TextInput } from '@watchpoint/ui';
 import { Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { DraftLabel } from '../drafts/DraftMark.tsx';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { useDraftObject, useObjectSave } from '../forms/useDraftObject.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { Dialog } from '../shared/Dialog.tsx';
 import { useLocationPaths, useNameText, useTagRecords } from '../registry/queries.ts';
 import type { ProcedureRecord, RuleOverrideRecord, RuleScope } from './alarmApi.ts';
 import { DurationField } from './alarmFields.tsx';

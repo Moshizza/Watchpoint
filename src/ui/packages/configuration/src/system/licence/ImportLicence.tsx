@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
 import { StepUpDialog } from '@watchpoint/operation';
+import { Card, Field, FileInput, Message } from '@watchpoint/ui';
 import { useState } from 'react';
 import { PageError } from '../../shared/ConfigPage.tsx';
 import { maxLicenceBytes, useLicenceApi } from './licenceApi.ts';
@@ -25,14 +26,11 @@ export function ImportLicence() {
     setChosen(file.size > maxLicenceBytes ? undefined : file);
   };
   return (
-    <section className="flex flex-col gap-2 rounded border border-wp-border bg-wp-surface p-3">
-      <h2 className="font-semibold">{t('config.licence.import.title')}</h2>
+    <Card title={t('config.licence.import.title')} className="text-sm">
       {/* A file input takes a dropped file by itself; it fills the box, so that the box is where to drop. */}
-      <label className="flex flex-col gap-1 text-sm">
-        {t('config.licence.import.drop')}
-        <input
-          type="file"
-          className="h-24 w-full rounded border border-dashed border-wp-border p-4"
+      <Field label={t('config.licence.import.drop')}>
+        <FileInput
+          className="h-24 w-full! border-dashed p-4"
           data-testid="licence-file"
           accept=".wplic"
           onChange={(event) => {
@@ -40,12 +38,8 @@ export function ImportLicence() {
             event.target.value = '';
           }}
         />
-      </label>
-      {tooLarge ? (
-        <p role="alert" className="text-sm text-wp-state-alarm-fg">
-          {t('config.licence.import.tooLarge')}
-        </p>
-      ) : null}
+      </Field>
+      {tooLarge ? <Message tone="error">{t('config.licence.import.tooLarge')}</Message> : null}
       {run.error === null ? null : <PageError error={run.error} />}
       {run.isSuccess ? (
         <p role="status" className="text-sm">
@@ -65,6 +59,6 @@ export function ImportLicence() {
           }}
         />
       )}
-    </section>
+    </Card>
   );
 }

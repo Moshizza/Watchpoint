@@ -36,6 +36,7 @@ internal sealed class NodeJoin
     private readonly CtlConsole _console;
     private readonly IConfigurationRoot _configuration;
     private readonly NodeSettings _settings;
+    private readonly NodePaths _paths;
     private readonly string _data;
     private readonly PendingJoin _pending;
     private readonly string _natsStore;
@@ -54,13 +55,15 @@ internal sealed class NodeJoin
         }
 
         _settings = NodeSettings.Bind(_configuration);
-        _data = Path.GetFullPath(NodePaths.Resolve(_settings.Paths).Data);
+        _paths = NodePaths.Resolve(_settings.Paths);
+        _data = Path.GetFullPath(_paths.Data);
         _natsStore = string.IsNullOrWhiteSpace(_settings.Nats.StorePath) ? Path.Combine(_data, "nats") : _settings.Nats.StorePath;
         _pending = new PendingJoin(_data, _natsStore, configPath);
     }
 
     public async Task RunAsync(CancellationToken ct)
     {
+        using var folder = new DataFolderLock(_data);
         JoinPlan plan;
         if (_options.Address is { } address)
         {
@@ -71,11 +74,15 @@ internal sealed class NodeJoin
             }
 
             var token = ReadToken();
+            TakeFolder(folder);
+            RefuseSiteOfItsOwn(); // The service may have been started meanwhile.
             plan = await RequestAsync(address, token, ct).ConfigureAwait(false);
         }
         else
         {
-            plan = _pending.Read() ?? throw new CtlException("There is no join to continue. Begin one: wpctl cluster join <address>.");
+            plan = PlanToContinue();
+            TakeFolder(folder);
+            plan = PlanToContinue(); // Another wpctl may have finished it meanwhile.
         }
 
         if (!Directory.Exists(Path.Combine(_data, "secrets")))
@@ -86,6 +93,29 @@ internal sealed class NodeJoin
 
         _pending.Finish(plan);
         Say("This node is a member of the cluster now. Start the service: the node appears in the cluster after its first heartbeat.");
+    }
+
+    private JoinPlan PlanToContinue() => _pending.Read() ?? throw new CtlException("There is no join to continue. Begin one: wpctl cluster join <address>.");
+
+    /// <summary>No service and no other <c>wpctl</c> may run on the folder while this writes into it (spec HST §4).</summary>
+    private void TakeFolder(DataFolderLock folder)
+    {
+        _paths.EnsureData();
+        var isNew = !File.Exists(folder.FilePath);
+        if (!folder.TryTake())
+        {
+            throw new CtlException($"The Watchpoint service, or another wpctl, runs on the data folder {_data}. Nothing was changed. Stop the service, then try again.");
+        }
+
+        if (isNew)
+        {
+            PendingJoin.GiveToOwnerOf(_data, folder.FilePath); // The service must be able to open it.
+        }
+
+        if (!folder.IsProven)
+        {
+            _console.Error.WriteLine($"The data folder {_data} may not be protected against a second service: put it on a local disk of this computer.");
+        }
     }
 
     private void Say(string text) => _console.Out.WriteLine(text);

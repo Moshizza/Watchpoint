@@ -122,7 +122,8 @@ public sealed class ConfigFileWatchTests : IDisposable
         (await Program.Main(["--config=" + path, "--allow-elevated"]).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).ShouldBe(Program.ExitCodeConfig);
 
         (await File.ReadAllTextAsync(path, TestContext.Current.CancellationToken)).ShouldBe(old);
-        Directory.GetFileSystemEntries(_root).ShouldHaveSingleItem("nothing was made");
+        Directory.GetFileSystemEntries(_root, "*", SearchOption.AllDirectories).ShouldBe(
+            [path, Path.Combine(_root, "data"), Path.Combine(_root, "data", DataFolderLock.FileName)], ignoreOrder: true, "nothing was made but the lock, which comes before any id");
     }
 
     [Fact]

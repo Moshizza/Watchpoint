@@ -1,14 +1,12 @@
 import { useT } from '@watchpoint/i18n';
 import { useOperation } from '@watchpoint/operation';
+import { Button, Dialog, Field, ListBox, Message, Select, TextInput } from '@watchpoint/ui';
 import { useMemo, useRef, useState } from 'react';
-import { buttonClass, Dialog, primaryButtonClass } from '../shared/Dialog.tsx';
 import { bulkLimit, useBulkEntries, type BulkChange, type BulkOutcome } from './bulk.ts';
 import { useLocationPaths, useNameText, useTagRecords } from './queries.ts';
 import { registryApi, type DeviceRecord } from './registryApi.ts';
 import { deviceDocument, devicePatch, registryTypes } from './registryTypes.ts';
 import { inputOf, isWpValue, parseValue, type Parsed } from './values.ts';
-
-const inputClass = 'rounded border border-wp-border bg-wp-surface px-2 py-1 text-sm';
 
 /** What the bulk edit sets: unset members keep each device's value. */
 export interface BulkEdit {
@@ -93,11 +91,9 @@ function Toggle(props: {
 }) {
   const t = useT('app');
   return (
-    <label className="flex items-center justify-between gap-2 text-sm">
-      {props.label}
-      <select
-        id={props.id}
-        className={inputClass}
+    <Field id={props.id} label={props.label}>
+      <Select
+        size="sm"
         value={props.value === undefined ? '' : String(props.value)}
         onChange={(event) => {
           props.onChange(event.target.value === '' ? undefined : event.target.value === 'true');
@@ -106,8 +102,8 @@ function Toggle(props: {
         <option value="">{t('config.registry.bulk.keep')}</option>
         <option value="true">{t('config.registry.bulk.on')}</option>
         <option value="false">{t('config.registry.bulk.off')}</option>
-      </select>
-    </label>
+      </Select>
+    </Field>
   );
 }
 
@@ -115,11 +111,9 @@ function TagChoice(props: { label: string; value: string[]; onChange(v: string[]
   const tags = useTagRecords().data ?? [];
   const text = useNameText();
   return (
-    <label className="flex items-center justify-between gap-2 text-sm">
-      {props.label}
-      <select
-        multiple
-        className={inputClass}
+    <Field label={props.label}>
+      <ListBox
+        rows={4}
         value={props.value}
         onChange={(event) => {
           props.onChange([...event.target.selectedOptions].map((option) => option.value));
@@ -130,8 +124,8 @@ function TagChoice(props: { label: string; value: string[]; onChange(v: string[]
             {text(tag.name)}
           </option>
         ))}
-      </select>
-    </label>
+      </ListBox>
+    </Field>
   );
 }
 
@@ -202,35 +196,29 @@ export function BulkEditDialog(props: { devices: readonly DeviceRecord[]; onClos
       footer={
         <>
           {running ? (
-            <button type="button" className={buttonClass} onClick={() => abort.current?.abort()}>
-              {t('config.registry.bulk.cancel')}
-            </button>
+            <Button onClick={() => abort.current?.abort()}>{t('config.registry.bulk.cancel')}</Button>
           ) : (
-            <button type="button" className={buttonClass} onClick={props.onClose}>
-              {t('config.registry.bulk.close')}
-            </button>
+            <Button onClick={props.onClose}>{t('config.registry.bulk.close')}</Button>
           )}
-          <button
-            type="button"
-            className={primaryButtonClass}
+          <Button
+            variant="primary"
             disabled={tooMany || changes.length === 0 || running || outcome !== undefined}
             onClick={() => void apply()}
           >
             {bulk.inDraft ? t('config.registry.bulk.applyDraft') : t('config.registry.bulk.applyNow')}
-          </button>
+          </Button>
         </>
       }
     >
       {tooMany ? (
-        <p role="alert" data-testid="bulk-limit">
+        <Message tone="error" testId="bulk-limit">
           {t('config.registry.bulk.tooMany', { limit: bulkLimit, count: props.devices.length })}
-        </p>
+        </Message>
       ) : null}
-      <fieldset disabled={running || tooMany} className="flex flex-col gap-2">
-        <label className="flex items-center justify-between gap-2 text-sm">
-          {t('config.registry.columns.location')}
-          <select
-            className={inputClass}
+      <fieldset disabled={running || tooMany} className="grid gap-3 sm:grid-cols-2">
+        <Field label={t('config.registry.columns.location')}>
+          <Select
+            size="sm"
             value={edit.locationId ?? ''}
             onChange={(event) => {
               const rest = without(edit, 'locationId');
@@ -243,8 +231,8 @@ export function BulkEditDialog(props: { devices: readonly DeviceRecord[]; onClos
                 {path}
               </option>
             ))}
-          </select>
-        </label>
+          </Select>
+        </Field>
         <TagChoice
           label={t('config.registry.bulk.tagsAdd')}
           value={edit.tagsAdd}
@@ -277,56 +265,56 @@ export function BulkEditDialog(props: { devices: readonly DeviceRecord[]; onClos
             setEdit(maintenance === undefined ? rest : { ...rest, maintenance });
           }}
         />
-        {
-          <div className="flex items-center justify-between gap-2 text-sm">
-            <label className="flex items-center gap-1">
-              {t('config.registry.bulk.attribute')}
-              <select
-                data-testid="bulk-attribute"
-                className={inputClass}
-                value={edit.attribute?.key ?? ''}
-                onChange={(event) => {
-                  const rest = without(edit, 'attribute');
-                  setEdit(
-                    event.target.value === '' ? rest : { ...rest, attribute: { key: event.target.value, value: '' } },
-                  );
-                }}
-              >
-                <option value="">{t('config.registry.bulk.keep')}</option>
-                {common.map((key) => (
-                  <option key={key} value={key}>
-                    {key}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {edit.attribute === undefined ? null : (
-              <span className="flex flex-col gap-1">
-                <input
-                  aria-label={t('config.registry.bulk.attributeValue')}
-                  aria-invalid={attributeProblem === undefined ? undefined : true}
-                  className={inputClass}
-                  value={edit.attribute.value}
-                  onChange={(event) => {
-                    setEdit({ ...edit, attribute: { key: edit.attribute?.key ?? '', value: event.target.value } });
-                  }}
-                />
-                {attributeProblem === undefined ? null : (
-                  <span data-testid="bulk-attribute-problem" className="text-xs text-wp-state-alarm-fg">
-                    {attributeProblem}
-                  </span>
-                )}
-              </span>
-            )}
-          </div>
-        }
+        <Field label={t('config.registry.bulk.attribute')}>
+          <Select
+            data-testid="bulk-attribute"
+            size="sm"
+            value={edit.attribute?.key ?? ''}
+            onChange={(event) => {
+              const rest = without(edit, 'attribute');
+              setEdit(
+                event.target.value === '' ? rest : { ...rest, attribute: { key: event.target.value, value: '' } },
+              );
+            }}
+          >
+            <option value="">{t('config.registry.bulk.keep')}</option>
+            {common.map((key) => (
+              <option key={key} value={key}>
+                {key}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        {edit.attribute === undefined ? null : (
+          <Field
+            label={t('config.registry.bulk.attributeValue')}
+            error={
+              attributeProblem === undefined ? undefined : (
+                <span data-testid="bulk-attribute-problem">{attributeProblem}</span>
+              )
+            }
+          >
+            <TextInput
+              size="sm"
+              value={edit.attribute.value}
+              onChange={(event) => {
+                setEdit({ ...edit, attribute: { key: edit.attribute?.key ?? '', value: event.target.value } });
+              }}
+            />
+          </Field>
+        )}
       </fieldset>
       <p data-testid="bulk-preview" className="text-sm">
         {t('config.registry.bulk.preview', { count: changes.length })}
       </p>
       {progress === undefined ? null : (
         <div className="flex flex-col gap-1 text-sm">
-          <progress aria-label={t('config.registry.bulk.progress')} max={progress.total} value={progress.done} />
+          <progress
+            className="w-full"
+            aria-label={t('config.registry.bulk.progress')}
+            max={progress.total}
+            value={progress.done}
+          />
           <span data-testid="bulk-progress">
             {t('config.registry.bulk.progressText', { done: progress.done, total: progress.total })}
           </span>

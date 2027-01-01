@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
 import { TabLink } from '@watchpoint/operation';
-import { useId, useState } from 'react';
+import { Button, Checkbox, Dialog, Field, Table, TextArea } from '@watchpoint/ui';
+import { useState } from 'react';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass, Dialog, primaryButtonClass } from '../shared/Dialog.tsx';
 import { configPermissions } from '../shared/routes.ts';
 import { usePermission } from '../shared/usePermission.ts';
 import { useUserNames } from '../users/queries.ts';
@@ -13,14 +13,11 @@ import { useUsersApi, type SessionRecord } from '../users/usersApi.ts';
 export const sessionsKey = ['system', 'sessions'] as const;
 /** Sessions refresh this often (UIF §11 "live updates"). */
 export const sessionsRefreshMs = 15_000;
-const fieldClass = 'rounded border border-wp-border bg-wp-surface px-2 py-1 text-sm';
-
 /** Signs sessions out with a reason (`DELETE /sessions/{id}?reason=`, audited). */
 function SignOutDialog(props: { sessions: readonly SessionRecord[]; onClose(done: boolean): void }) {
   const t = useT('app');
   const api = useUsersApi();
   const queryClient = useQueryClient();
-  const reasonId = useId();
   const [reason, setReason] = useState('');
   const signOut = useMutation({
     mutationFn: async () => {
@@ -42,39 +39,33 @@ function SignOutDialog(props: { sessions: readonly SessionRecord[]; onClose(done
       testId="sign-out-dialog"
       footer={
         <>
-          <button
-            type="button"
-            className={buttonClass}
+          <Button
             onClick={() => {
               props.onClose(false);
             }}
           >
             {t('dialog.cancel')}
-          </button>
-          <button
-            type="button"
-            className={primaryButtonClass}
+          </Button>
+          <Button
+            variant="primary"
             disabled={reason.trim() === '' || signOut.isPending}
             onClick={() => {
               signOut.mutate();
             }}
           >
             {t('config.sessions.signOut')}
-          </button>
+          </Button>
         </>
       }
     >
-      <div className="flex flex-col gap-1 text-sm">
-        <label htmlFor={reasonId}>{t('config.sessions.reason')}</label>
-        <textarea
-          id={reasonId}
-          className={fieldClass}
+      <Field label={t('config.sessions.reason')}>
+        <TextArea
           value={reason}
           onChange={(event) => {
             setReason(event.target.value);
           }}
         />
-      </div>
+      </Field>
       {signOut.error === null ? null : <PageError error={signOut.error} />}
     </Dialog>
   );
@@ -112,22 +103,21 @@ export function SessionsTable(props: { user?: string }) {
       {sessions.error === null ? null : <PageError error={sessions.error} />}
       {manage ? (
         <div className="flex items-center gap-2 text-sm">
-          <button
-            type="button"
-            className={buttonClass}
+          <Button
+            size="sm"
             disabled={chosen.length === 0}
             onClick={() => {
               setSigningOut(chosen);
             }}
           >
             {t('config.sessions.signOutSelected', { count: chosen.length })}
-          </button>
+          </Button>
         </div>
       ) : null}
       {sessions.data !== undefined && list.length === 0 ? (
         <p className="text-sm text-wp-text-muted">{t('config.sessions.none')}</p>
       ) : (
-        <table className="w-full text-sm" data-testid="sessions-grid">
+        <Table data-testid="sessions-grid">
           <thead>
             <tr>
               {manage ? (
@@ -152,8 +142,7 @@ export function SessionsTable(props: { user?: string }) {
               <tr key={session.id} data-testid={`session-${session.id}`}>
                 {manage ? (
                   <td>
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       aria-label={t('config.sessions.selectOne', { user: userName(session.userId) })}
                       checked={selected.has(session.id)}
                       onChange={(event) => {
@@ -188,22 +177,21 @@ export function SessionsTable(props: { user?: string }) {
                 <td>{session.side === undefined ? '' : t(`config.sessions.side.${session.side}`)}</td>
                 {manage ? (
                   <td>
-                    <button
-                      type="button"
-                      className={buttonClass}
+                    <Button
+                      size="sm"
                       aria-label={t('config.sessions.signOutOne', { user: userName(session.userId) })}
                       onClick={() => {
                         setSigningOut([session]);
                       }}
                     >
                       {t('config.sessions.signOut')}
-                    </button>
+                    </Button>
                   </td>
                 ) : null}
               </tr>
             ))}
           </tbody>
-        </table>
+        </Table>
       )}
       {signingOut === undefined ? null : (
         <SignOutDialog

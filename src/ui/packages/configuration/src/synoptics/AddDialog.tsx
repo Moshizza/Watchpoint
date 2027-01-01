@@ -1,7 +1,6 @@
 import { useT } from '@watchpoint/i18n';
-import { Button } from '@watchpoint/ui';
+import { Button, Dialog } from '@watchpoint/ui';
 import { useId, type ReactNode } from 'react';
-import { Dialog } from '../shared/Dialog.tsx';
 import type { NewElement } from './drawing.ts';
 
 /** What every dialog for a new element gets: the element as drawn, to be given what it still needs. */
