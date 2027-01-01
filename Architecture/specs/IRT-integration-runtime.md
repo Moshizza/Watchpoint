@@ -282,7 +282,9 @@ public enum ConnectionState { Configured, Disabled, Starting, Connected, Degrade
 
 // Reason: a Kernel Message — a connector's reason is qualified (ConnectorMessage.ToMessage → "packages.<packageId>.<key>"),
 // the runtime's own reasons are "irt.connection.<reason>" (faulted, initializeRefused, reconnectTimeout, flooding, restart,
-// settingsChanged, packageDisabled, packageUnavailable, hungCommand, deleted, shutdown).
+// settingsChanged, packageDisabled, packageUnavailable, hungCommand, deleted, shutdown). What the runtime or the host of a connector
+// answers in its place ("deadlineExceeded", "connectorError", "hostLink", …) is qualified like a connector's own message.
+// Every one has a text in each language under `config.integrations.reasons`: what happened and, where there is something to do, what.
 public sealed record ConnectionStatus(ConnectionId Id, ConnectionState State, Message? Reason,
     DateTimeOffset Since, int RestartCount, DateTimeOffset? LastConnectedAt, ConnectionCounters Counters)
 { public SemVersion? UpdateAvailable { get; init; }  public bool Upgrading { get; init; }   // §11
