@@ -140,7 +140,7 @@ describe('i18n tests', () => {
     expect(res.fields['/settings/port']).toContain('Value must be between');
   });
 
-  it('UIC-U-096 a time among the arguments is shown in the language and the time zone of the reader', async () => {
+  it('UIC-U-116 a time among the arguments is shown in the language and the time zone of the reader', async () => {
     const at = '2026-07-01T22:30:00.000Z';
     const error = (args: Record<string, unknown>) => ({
       status: 403,
@@ -181,7 +181,7 @@ describe('i18n tests', () => {
     }
   });
 
-  it('UIC-U-097 no text formats a time itself: between nodes a time is a text', () => {
+  it('UIC-U-117 no text formats a time itself: between nodes a time is a text', () => {
     const texts = JSON.stringify([errorsEn, appEn, commonEn, errorsFr, appFr, commonFr, errorsAr, appAr, commonAr]);
     expect(texts.match(/\{\s*\w+\s*,\s*(date|time)\b[^}]*\}/g) ?? []).toEqual([]);
   });
