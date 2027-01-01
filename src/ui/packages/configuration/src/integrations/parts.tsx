@@ -1,6 +1,7 @@
 import { useT } from '@watchpoint/i18n';
 import { TabLink } from '@watchpoint/operation';
 import { cn } from '@watchpoint/ui';
+import { Check, CircleX, Info, type LucideIcon, Minus, TriangleAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useCodeText } from '../shared/problems.ts';
 import type { ConnectionState, PackageProblem, PackageRecord } from './integrationsApi.ts';
@@ -8,22 +9,31 @@ import { signatureOf, type ShownPackageState } from './packageState.ts';
 
 type Tone = 'good' | 'info' | 'warning' | 'bad' | 'off';
 
-const tones: Record<Tone, string> = {
-  good: 'border-wp-state-normal bg-wp-state-normal-bg text-wp-state-normal-fg',
-  info: 'border-wp-state-maintenance bg-wp-state-maintenance-bg text-wp-state-maintenance-fg',
-  warning: 'border-wp-state-warning bg-wp-state-warning-bg text-wp-state-warning-fg',
-  bad: 'border-wp-state-alarm bg-wp-state-alarm-bg text-wp-state-alarm-fg',
-  off: 'border-wp-state-disabled bg-wp-state-disabled-bg text-wp-state-disabled-fg',
+const tones: Record<Tone, { Icon: LucideIcon; className: string }> = {
+  good: { Icon: Check, className: 'border-wp-state-normal bg-wp-state-normal-bg text-wp-state-normal-fg' },
+  info: {
+    Icon: Info,
+    className: 'border-wp-state-maintenance bg-wp-state-maintenance-bg text-wp-state-maintenance-fg',
+  },
+  warning: {
+    Icon: TriangleAlert,
+    className: 'border-wp-state-warning bg-wp-state-warning-bg text-wp-state-warning-fg',
+  },
+  // What does not work is a fault: the red of an alarm belongs to alarms.
+  bad: { Icon: CircleX, className: 'border-wp-state-fault bg-wp-state-fault-bg text-wp-state-fault-fg' },
+  off: { Icon: Minus, className: 'border-wp-state-disabled bg-wp-state-disabled-bg text-wp-state-disabled-fg' },
 };
 
-/** A small labelled mark; the text carries the meaning, the colour only repeats it. */
+/** A small labelled mark; the text carries the meaning, sign and colour only repeat it. */
 export function Mark(props: { tone: Tone; children: ReactNode; testId?: string }) {
+  const { Icon, className } = tones[props.tone];
   return (
     <span
       data-testid={props.testId}
       data-tone={props.tone}
-      className={cn('inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium', tones[props.tone])}
+      className={cn('inline-flex items-center gap-1 rounded-chip border px-2 py-0.5 text-xs font-semibold', className)}
     >
+      <Icon className="size-3.5 shrink-0" aria-hidden="true" />
       {props.children}
     </span>
   );
@@ -130,15 +140,22 @@ export function IntegrationTabs(props: { current: 'connections' | 'packages' | '
     { id: 'upgrades', to: '/config/integrations/upgrades' },
   ] as const;
   return (
-    <nav aria-label={t('config.integrations.pages')} className="flex gap-4 border-b border-wp-border text-sm">
+    <nav
+      aria-label={t('config.integrations.pages')}
+      className="flex flex-wrap gap-1 border-b border-wp-border text-sm font-semibold"
+    >
       {pages.map((page) => (
-        <span
+        <TabLink
           key={page.id}
-          className={props.current === page.id ? 'border-b-2 border-wp-text pb-1 font-medium' : 'pb-1'}
+          to={page.to}
           aria-current={props.current === page.id ? 'page' : undefined}
+          className={cn(
+            '-mb-px inline-flex min-h-10.5 items-center border-b-3 px-3',
+            props.current === page.id ? 'border-wp-accent' : 'border-transparent text-wp-text-muted hover:text-wp-text',
+          )}
         >
-          <TabLink to={page.to}>{t(`config.integrations.${page.id}.title`)}</TabLink>
-        </span>
+          {t(`config.integrations.${page.id}.title`)}
+        </TabLink>
       ))}
     </nav>
   );
@@ -147,9 +164,9 @@ export function IntegrationTabs(props: { current: 'connections' | 'packages' | '
 /** One line of a description list. */
 export function Fact(props: { label: string; children: ReactNode }) {
   return (
-    <div className="flex flex-col">
+    <div className="flex min-w-0 flex-col">
       <dt className="text-xs text-wp-text-muted">{props.label}</dt>
-      <dd className="text-sm">{props.children}</dd>
+      <dd className="text-sm wrap-anywhere">{props.children}</dd>
     </div>
   );
 }

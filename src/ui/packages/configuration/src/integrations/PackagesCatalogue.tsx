@@ -1,9 +1,8 @@
 import { useCulture, useT } from '@watchpoint/i18n';
 import { TabLink } from '@watchpoint/operation';
-import { DataGrid, type DataGridColumn } from '@watchpoint/ui';
+import { Button, DataGrid, type DataGridColumn } from '@watchpoint/ui';
 import { useMemo, useState } from 'react';
 import { ConfigPage } from '../shared/ConfigPage.tsx';
-import { primaryButtonClass } from '../shared/Dialog.tsx';
 import { usePermission } from '../shared/usePermission.ts';
 import { InstallPackageDialog } from './InstallPackageDialog.tsx';
 import type { PackageRecord } from './integrationsApi.ts';
@@ -89,15 +88,15 @@ export function PackagesCataloguePage() {
       error={packages.error}
       toolbar={
         install.allowed ? (
-          <button
-            type="button"
-            className={primaryButtonClass}
+          <Button
+            variant="primary"
+            size="sm"
             onClick={() => {
               setInstalling(true);
             }}
           >
             {t('config.integrations.install.open')}
-          </button>
+          </Button>
         ) : null
       }
     >

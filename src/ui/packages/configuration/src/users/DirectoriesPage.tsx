@@ -2,12 +2,24 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
 import { TabLink, useTabs } from '@watchpoint/operation';
-import { ConfirmDialog } from '@watchpoint/ui';
-import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import {
+  Button,
+  buttonStyle,
+  Card,
+  Checkbox,
+  ConfirmDialog,
+  Field,
+  Message,
+  PasswordInput,
+  Select,
+  Table,
+  TextArea,
+  TextInput,
+} from '@watchpoint/ui';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router';
 import { useLeaveGuard } from '../forms/useLeaveGuard.tsx';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass, primaryButtonClass } from '../shared/Dialog.tsx';
 import { useCodeText } from '../shared/problems.ts';
 import { configPermissions } from '../shared/routes.ts';
 import { usePermission } from '../shared/usePermission.ts';
@@ -32,7 +44,6 @@ import { useAllUsers, useGroupRecords } from './queries.ts';
 import { isTemplate, useIsAdministrator } from './usersApi.ts';
 
 const pagePath = '/config/directories';
-const fieldClass = 'rounded border border-wp-border bg-wp-surface px-2 py-1 text-sm';
 
 /** Providers decide who may sign in: only an administrator changes them (IDN §8); the server checks it again. */
 function useMayEdit(): boolean {
@@ -55,10 +66,10 @@ export function DirectoriesPage() {
       toolbar={
         edit ? (
           <>
-            <TabLink to={`${pagePath}/new-ldap`} className={primaryButtonClass}>
+            <TabLink to={`${pagePath}/new-ldap`} className={buttonStyle({ variant: 'primary', size: 'sm' })}>
               {t('config.users.directories.newLdap')}
             </TabLink>
-            <TabLink to={`${pagePath}/new-oidc`} className={buttonClass}>
+            <TabLink to={`${pagePath}/new-oidc`} className={buttonStyle({ size: 'sm' })}>
               {t('config.users.directories.newOidc')}
             </TabLink>
           </>
@@ -68,11 +79,11 @@ export function DirectoriesPage() {
       {list.data === undefined ? null : list.data.length === 0 ? (
         <p className="text-wp-text-muted">{t('config.users.directories.none')}</p>
       ) : (
-        <table className="w-full text-sm" data-testid="directories">
+        <Table data-testid="directories">
           <thead>
             <tr>
               {(['name', 'kind', 'address', 'enabled'] as const).map((column) => (
-                <th key={column} scope="col" className="text-start">
+                <th key={column} scope="col">
                   {t(`config.users.directories.${column}`)}
                 </th>
               ))}
@@ -94,7 +105,7 @@ export function DirectoriesPage() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </Table>
       )}
     </ConfigPage>
   );
@@ -106,28 +117,12 @@ const FormContext = createContext<{ readOnly: boolean; errors: ReadonlyMap<strin
 });
 
 /** A labelled field with what the server says about it: `path` is the JSON pointer of the body. */
-function Field(props: {
-  label: string;
-  path: string;
-  hint?: string;
-  children(id: string, describedBy: string): ReactNode;
-}) {
-  const id = useId();
+function FormField(props: { label: string; path: string; hint?: string | undefined; children: ReactNode }) {
   const { errors } = useContext(FormContext);
-  const error = errors.get(props.path);
   return (
-    <div className="flex flex-col gap-1 text-sm">
-      <label htmlFor={id}>{props.label}</label>
-      {props.children(id, `${id}-hint`)}
-      <span id={`${id}-hint`} className="text-xs">
-        {props.hint === undefined ? null : <span className="text-wp-text-muted">{props.hint}</span>}
-        {error === undefined ? null : (
-          <span role="alert" className="block text-wp-state-alarm-fg">
-            {error}
-          </span>
-        )}
-      </span>
-    </div>
+    <Field label={props.label} hint={props.hint} error={errors.get(props.path)}>
+      {props.children}
+    </Field>
   );
 }
 
@@ -144,33 +139,26 @@ function TextField(props: {
   invalid?: boolean;
   onChange(value: string): void;
 }) {
-  const { readOnly, errors } = useContext(FormContext);
+  const { readOnly } = useContext(FormContext);
+  const common = {
+    value: props.value,
+    readOnly,
+    ...(props.invalid === true ? { 'aria-invalid': true } : {}),
+    ...(props.technical === true ? { dir: 'ltr' as const, spellCheck: false } : {}),
+    onChange: (event: { target: { value: string } }) => {
+      props.onChange(event.target.value);
+    },
+  };
   return (
-    <Field label={props.label} path={props.path} {...(props.hint === undefined ? {} : { hint: props.hint })}>
-      {(id, describedBy) => {
-        const common = {
-          id,
-          'aria-describedby': describedBy,
-          'aria-invalid': errors.has(props.path) || props.invalid === true,
-          className: fieldClass,
-          value: props.value,
-          readOnly,
-          ...(props.technical === true ? { dir: 'ltr' as const, spellCheck: false } : {}),
-          onChange: (event: { target: { value: string } }) => {
-            props.onChange(event.target.value);
-          },
-        };
-        return props.rows === undefined ? (
-          <input
-            {...common}
-            type={props.type ?? 'text'}
-            {...(props.type === 'password' ? { autoComplete: 'new-password' } : {})}
-          />
-        ) : (
-          <textarea {...common} rows={props.rows} />
-        );
-      }}
-    </Field>
+    <FormField label={props.label} path={props.path} hint={props.hint}>
+      {props.rows !== undefined ? (
+        <TextArea {...common} rows={props.rows} />
+      ) : props.type === 'password' ? (
+        <PasswordInput size="sm" {...common} autoComplete="new-password" />
+      ) : (
+        <TextInput size="sm" {...common} type={props.type ?? 'text'} />
+      )}
+    </FormField>
   );
 }
 
@@ -184,52 +172,37 @@ function Choice<T extends string>(props: {
 }) {
   const { readOnly } = useContext(FormContext);
   return (
-    <Field label={props.label} path={props.path} {...(props.hint === undefined ? {} : { hint: props.hint })}>
-      {(id, describedBy) => (
-        <select
-          id={id}
-          aria-describedby={describedBy}
-          className={fieldClass}
-          value={props.value}
-          disabled={readOnly}
-          onChange={(event) => {
-            props.onChange(event.target.value as T);
-          }}
-        >
-          {props.options.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-      )}
-    </Field>
+    <FormField label={props.label} path={props.path} hint={props.hint}>
+      <Select
+        size="sm"
+        value={props.value}
+        disabled={readOnly}
+        onChange={(event) => {
+          props.onChange(event.target.value as T);
+        }}
+      >
+        {props.options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </Select>
+    </FormField>
   );
 }
 
 function Check(props: { label: string; checked: boolean; onChange(checked: boolean): void }) {
   const { readOnly } = useContext(FormContext);
   return (
-    <label className="flex items-center gap-2 text-sm">
-      <input
-        type="checkbox"
-        checked={props.checked}
-        disabled={readOnly}
-        onChange={(event) => {
-          props.onChange(event.target.checked);
-        }}
-      />
+    <Checkbox
+      checked={props.checked}
+      disabled={readOnly}
+      onChange={(event) => {
+        props.onChange(event.target.checked);
+      }}
+    >
       {props.label}
-    </label>
-  );
-}
-
-function Part(props: { title: string; children: ReactNode }) {
-  return (
-    <fieldset className="flex flex-col gap-3 rounded border border-wp-border p-3">
-      <legend className="px-1 text-sm font-semibold">{props.title}</legend>
-      {props.children}
-    </fieldset>
+    </Checkbox>
   );
 }
 
@@ -243,7 +216,7 @@ function LdapFields(props: { value: LdapSettings; secret: ReactNode; onChange(va
   const attributes = value.attributes ?? { ...directoryPresets.openLdap.attributes, uniqueId: 'objectGUID' };
   return (
     <>
-      <Part title={label('connection')}>
+      <Card title={label('connection')}>
         <TextField
           label={label('servers')}
           hint={label('serversHint')}
@@ -308,22 +281,21 @@ function LdapFields(props: { value: LdapSettings; secret: ReactNode; onChange(va
           }}
         />
         {props.secret}
-      </Part>
-      <Part title={label('people')}>
+      </Card>
+      <Card title={label('people')}>
         {readOnly ? null : (
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <span>{label('fillFor')}</span>
             {(['activeDirectory', 'openLdap'] as const).map((preset) => (
-              <button
+              <Button
                 key={preset}
-                type="button"
-                className={buttonClass}
+                size="sm"
                 onClick={() => {
                   onChange({ ...value, ...directoryPresets[preset] });
                 }}
               >
                 {label(`presets.${preset}`)}
-              </button>
+              </Button>
             ))}
           </div>
         )}
@@ -399,7 +371,7 @@ function LdapFields(props: { value: LdapSettings; secret: ReactNode; onChange(va
             ))}
           </div>
         </details>
-      </Part>
+      </Card>
     </>
   );
 }
@@ -416,7 +388,7 @@ function OidcFields(props: { value: OidcSettings; secret: ReactNode; onChange(va
   const [logins, setLogins] = useState(claims.login.join(' '));
   return (
     <>
-      <Part title={label('connection')}>
+      <Card title={label('connection')}>
         <TextField
           label={label('issuer')}
           hint={label('issuerHint')}
@@ -454,8 +426,8 @@ function OidcFields(props: { value: OidcSettings; secret: ReactNode; onChange(va
             onChange({ ...value, callbackUrl: orNull(text) });
           }}
         />
-      </Part>
-      <Part title={label('people')}>
+      </Card>
+      <Card title={label('people')}>
         <TextField
           label={label('groups')}
           hint={label('groupsHint')}
@@ -505,7 +477,7 @@ function OidcFields(props: { value: OidcSettings; secret: ReactNode; onChange(va
             ))}
           </div>
         </details>
-      </Part>
+      </Card>
     </>
   );
 }
@@ -526,7 +498,7 @@ function Mappings(props: {
     onChange(value.map((mapping, at) => (at === index ? next : mapping)));
   };
   return (
-    <Part title={label('title')}>
+    <Card title={label('title')}>
       <p className="text-sm text-wp-text-muted">{label('explanation')}</p>
       <ul className="flex flex-col gap-3">
         {value.map((mapping, index) => (
@@ -534,7 +506,7 @@ function Mappings(props: {
             // A row has no id of its own, and rows are only added at the end and removed.
             key={index}
             data-testid="provider-mapping"
-            className="flex flex-col gap-2 rounded border border-wp-border p-2"
+            className="flex flex-col gap-2 rounded border border-wp-border p-3"
           >
             <TextField
               label={label(props.kind === 'ldap' ? 'groupDn' : 'groupClaim')}
@@ -563,7 +535,7 @@ function Mappings(props: {
               }}
             />
             <fieldset className="flex flex-wrap gap-x-4 gap-y-1">
-              <legend className="text-sm">{t('config.sections.groups')}</legend>
+              <legend className="text-sm font-semibold">{t('config.sections.groups')}</legend>
               {groups.map((group) => (
                 <Check
                   key={group.id}
@@ -581,37 +553,35 @@ function Mappings(props: {
               ))}
             </fieldset>
             {errors.has(`/mappings/${String(index)}`) ? (
-              <p role="alert" className="text-xs text-wp-state-alarm-fg">
-                {errors.get(`/mappings/${String(index)}`)}
-              </p>
+              <Message tone="error">{errors.get(`/mappings/${String(index)}`)}</Message>
             ) : null}
             {readOnly ? null : (
-              <button
-                type="button"
-                className={`${buttonClass} self-start`}
+              <Button
+                size="sm"
+                className="self-start"
                 aria-label={t('config.users.directories.mapping.removeNamed', { group: mapping.group })}
                 onClick={() => {
                   onChange(value.filter((_, at) => at !== index));
                 }}
               >
                 {t('config.users.groups.remove')}
-              </button>
+              </Button>
             )}
           </li>
         ))}
       </ul>
       {readOnly ? null : (
-        <button
-          type="button"
-          className={`${buttonClass} self-start`}
+        <Button
+          size="sm"
+          className="self-start"
           onClick={() => {
             onChange([...value, { group: '', templateUserId: null, userGroupIds: [] }]);
           }}
         >
           {label('add')}
-        </button>
+        </Button>
       )}
-    </Part>
+    </Card>
   );
 }
 
@@ -812,19 +782,16 @@ function ProviderForm(props: {
         editable ? (
           <>
             {id === undefined ? null : (
-              <button
-                type="button"
-                className={buttonClass}
+              <Button
                 onClick={() => {
                   setAsking(true);
                 }}
               >
                 {t('config.users.groups.delete')}
-              </button>
+              </Button>
             )}
-            <button
-              type="button"
-              className={primaryButtonClass}
+            <Button
+              variant="primary"
               disabled={body.name === '' || save.isPending || newer !== undefined}
               onClick={() => {
                 setSending(true);
@@ -832,7 +799,7 @@ function ProviderForm(props: {
               }}
             >
               {t('config.users.save')}
-            </button>
+            </Button>
           </>
         ) : null
       }
@@ -841,29 +808,33 @@ function ProviderForm(props: {
         <div className="flex max-w-3xl flex-col gap-4" data-testid="directory-editor" ref={form}>
           {editable ? null : <p className="text-sm text-wp-text-muted">{t('config.users.adminOnly')}</p>}
           {newer !== undefined && touched ? (
-            <div role="alert" data-testid="conflict-prompt" className="flex flex-wrap items-center gap-2 text-sm">
-              <span>{t('config.editor.conflict')}</span>
-              <button
-                type="button"
-                className={buttonClass}
-                onClick={() => {
-                  save.reset();
-                  fill(newer, mergeProvider(fieldsOf(stored), fields, fieldsOf(newer)), true);
-                }}
-              >
-                {t('config.editor.merge')}
-              </button>
-              <button
-                type="button"
-                className={buttonClass}
-                onClick={() => {
-                  save.reset();
-                  fill(newer, fieldsOf(newer), false);
-                }}
-              >
-                {t('config.editor.reload')}
-              </button>
-            </div>
+            <Message
+              tone="error"
+              testId="conflict-prompt"
+              title={t('config.editor.conflict')}
+              actions={
+                <>
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      save.reset();
+                      fill(newer, mergeProvider(fieldsOf(stored), fields, fieldsOf(newer)), true);
+                    }}
+                  >
+                    {t('config.editor.merge')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      save.reset();
+                      fill(newer, fieldsOf(newer), false);
+                    }}
+                  >
+                    {t('config.editor.reload')}
+                  </Button>
+                </>
+              }
+            />
           ) : null}
           {saved && !touched ? (
             <p role="status" className="text-sm">
@@ -872,7 +843,7 @@ function ProviderForm(props: {
           ) : null}
           {save.error === null || newer !== undefined ? null : <PageError error={save.error} />}
           {remove.error === null ? null : <PageError error={remove.error} />}
-          <Part title={t('config.users.directories.general')}>
+          <Card title={t('config.users.directories.general')}>
             <TextField
               label={t('config.users.directories.name')}
               path="/name"
@@ -907,7 +878,7 @@ function ProviderForm(props: {
                 }}
               />
             ) : null}
-          </Part>
+          </Card>
           {fields.ldap === null ? null : (
             <LdapFields
               value={fields.ldap}

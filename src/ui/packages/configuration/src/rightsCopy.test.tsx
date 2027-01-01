@@ -248,7 +248,7 @@ describe('rights copy wizard', () => {
     expect(previewBodies(h).at(-1)?.scopeTranslation).toEqual([{ kind: 'location', from: 'bldg', to: 'store' }]);
   });
 
-  it('UIF-U-108 preview totals, warnings, per-target diffs (colour + icon + text)', async () => {
+  it('UIF-U-108 preview totals, warnings, per-target diffs (sign + word, no colour of a state)', async () => {
     await render();
     const user = userEvent.setup();
     await toPreview(user);
@@ -260,16 +260,16 @@ describe('rights copy wizard', () => {
     );
     const target = screen.getByTestId('target-u2');
     await user.click(within(target).getByText('Alice Martin'));
-    for (const [kind, text, colour] of [
-      ['Added', 'Added', 'text-wp-state-normal-fg'],
-      ['Removed', 'Removed', 'text-wp-state-alarm-fg'],
-      ['Changed', 'Changed', 'text-wp-state-warning-fg'],
-    ] as const) {
+    const signs = new Set<string | undefined>();
+    for (const kind of ['Added', 'Removed', 'Changed']) {
       const line = target.querySelector(`[data-diff="${kind}"]`);
-      expect(line?.className).toContain(colour);
-      expect(line?.querySelector('svg')).not.toBeNull();
-      expect(line?.textContent).toContain(text);
+      expect(line?.textContent).toContain(kind);
+      // A sign of its own, and nothing on the line has the colour of a state.
+      signs.add(line?.querySelector('svg')?.innerHTML);
+      expect(line?.outerHTML).not.toContain('wp-state');
     }
+    expect(signs.size).toBe(3);
+    expect(signs.has(undefined)).toBe(false);
     expect(plain(target.querySelector('[data-diff="Changed"]')?.textContent)).toContain('Locations: Campus › Store');
     expect(plain(target.querySelector('[data-diff="field"]')?.textContent)).toBe('Language: en → fr');
     expectNoUntranslatedText(document.body);

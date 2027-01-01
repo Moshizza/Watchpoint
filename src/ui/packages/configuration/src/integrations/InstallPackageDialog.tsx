@@ -1,9 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@watchpoint/api-client';
 import { reloadTypesBundle, useT } from '@watchpoint/i18n';
+import { Button, FileInput, Message } from '@watchpoint/ui';
 import { useId, useState } from 'react';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass, Dialog } from '../shared/Dialog.tsx';
+import { Caution } from '../shared/Refusal.tsx';
+import { Dialog } from '../shared/Dialog.tsx';
 import type { PackageRecord } from './integrationsApi.ts';
 import { Fact, PackageProblems, PackageStateMark, SignatureMark } from './parts.tsx';
 import { integrationKeys, useIntegrationsApi } from './queries.ts';
@@ -82,27 +84,15 @@ export function InstallPackageDialog(props: { onClose(): void }) {
       footer={
         step.kind === 'result' && usable ? (
           <>
-            <button
-              type="button"
-              className={buttonClass}
-              disabled={busy}
-              onClick={() => void decide(step.record, false)}
-            >
+            <Button disabled={busy} onClick={() => void decide(step.record, false)}>
               {t('config.integrations.install.disable')}
-            </button>
-            <button
-              type="button"
-              className={buttonClass}
-              disabled={busy}
-              onClick={() => void decide(step.record, true)}
-            >
+            </Button>
+            <Button disabled={busy} onClick={() => void decide(step.record, true)}>
               {t(`config.integrations.install.${step.record.state === 'active' ? 'keepEnabled' : 'enable'}`)}
-            </button>
+            </Button>
           </>
         ) : (
-          <button type="button" className={buttonClass} onClick={props.onClose}>
-            {t('dialog.close')}
-          </button>
+          <Button onClick={props.onClose}>{t('dialog.close')}</Button>
         )
       }
     >
@@ -111,20 +101,17 @@ export function InstallPackageDialog(props: { onClose(): void }) {
           <div className="flex flex-col gap-2 text-sm">
             <label htmlFor={inputId}>{t('config.integrations.install.drop')}</label>
             {/* A file input takes dropped files by itself: the whole box is the input. */}
-            <input
+            <FileInput
               id={inputId}
-              type="file"
               accept=".wpkg"
-              className="w-full rounded border-2 border-dashed border-wp-border p-8"
+              className="border-2 border-dashed border-wp-control p-8"
               onChange={(event) => {
                 void upload(event.target.files?.[0]);
               }}
             />
           </div>
           {step.error === undefined ? null : step.error === 'extension' ? (
-            <p role="alert" className="text-sm text-wp-state-alarm-fg">
-              {t('config.integrations.install.wrongFile')}
-            </p>
+            <Message tone="error">{t('config.integrations.install.wrongFile')}</Message>
           ) : (
             <PageError error={step.error} />
           )}
@@ -140,7 +127,7 @@ export function InstallPackageDialog(props: { onClose(): void }) {
         </div>
       ) : (
         <div className="flex flex-col gap-3" data-testid="install-result">
-          <p role="status" className="font-medium">
+          <p role="status" className="font-semibold">
             {t(`config.integrations.install.${usable ? 'verified' : 'refused'}`)}
           </p>
           <dl className="grid grid-cols-2 gap-2">
@@ -161,12 +148,12 @@ export function InstallPackageDialog(props: { onClose(): void }) {
             </Fact>
           </dl>
           {step.record.signedByDevelopmentKey ? (
-            <p role="alert" className="text-sm text-wp-state-alarm-fg">
-              {t('config.integrations.packages.developmentWarning')}
-            </p>
+            <div role="alert">
+              <Caution>{t('config.integrations.packages.developmentWarning')}</Caution>
+            </div>
           ) : null}
           <section aria-label={t('config.integrations.packages.problems')}>
-            <h3 className="mb-1 text-sm font-medium">{t('config.integrations.packages.problems')}</h3>
+            <h3 className="mb-1 text-sm font-semibold">{t('config.integrations.packages.problems')}</h3>
             <PackageProblems problems={step.record.problems} />
           </section>
           {usable && step.record.state === 'active' ? (
