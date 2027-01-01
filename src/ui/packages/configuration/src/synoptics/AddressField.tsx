@@ -1,8 +1,7 @@
 import { useT } from '@watchpoint/i18n';
 import { useApiQuery } from '@watchpoint/api-client/react';
 import { mayOpen, mayShow } from '@watchpoint/operation/synoptics';
-import { useId } from 'react';
-import { fieldClass } from '../registry/fields.tsx';
+import { Field, TextInput } from '@watchpoint/ui';
 
 /**
  * Whether an address may be on a plan: `link` is opened outside, `page` is shown inside. The server decides when the
@@ -27,29 +26,23 @@ export function useAddresses(use: 'link' | 'page'): (address: string) => boolean
 
 export function AddressField(props: { value: string; allowed: boolean | undefined; onChange(value: string): void }) {
   const t = useT('app');
-  const id = useId();
   const wrong = props.value.trim() !== '' && props.allowed === false;
   return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={id}>{t('config.synoptics.draw.address')}</label>
-      <input
-        id={id}
-        type="text"
+    <Field
+      label={t('config.synoptics.draw.address')}
+      {...(wrong ? { error: t('config.synoptics.draw.notListed') } : {})}
+    >
+      <TextInput
         inputMode="url"
         dir="ltr"
         spellCheck={false}
         maxLength={2_000}
-        className={fieldClass}
+        size="sm"
         value={props.value}
-        aria-invalid={wrong}
-        aria-describedby={`${id}-said`}
         onChange={(event) => {
           props.onChange(event.target.value);
         }}
       />
-      <p id={`${id}-said`} role="status">
-        {wrong ? t('config.synoptics.draw.notListed') : ''}
-      </p>
-    </div>
+    </Field>
   );
 }

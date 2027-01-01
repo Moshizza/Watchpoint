@@ -1,6 +1,7 @@
 import { useCulture, useT } from '@watchpoint/i18n';
 import { useDeviceStates } from '@watchpoint/live';
 import { maxDevices, pick, str, type Text } from '@watchpoint/operation/synoptics';
+import { Field, ListBox } from '@watchpoint/ui';
 import { memo, useMemo } from 'react';
 import type { PlanElement } from './document.ts';
 
@@ -47,12 +48,9 @@ const Listed = memo(function Listed(props: Parameters<typeof ElementList>[0] & {
     return said === '' ? kind : `${kind} · ${said}`;
   };
   return (
-    <label className="flex flex-col gap-1">
-      <span className="font-medium">{t('config.synoptics.elements', { count: elements.length })}</span>
-      <select
-        multiple
-        size={12}
-        className="rounded border border-wp-border bg-wp-surface p-1"
+    <Field label={t('config.synoptics.elements', { count: elements.length })}>
+      <ListBox
+        rows={12}
         value={selection}
         onChange={(event) => {
           props.onSelect([...event.target.options].flatMap((option) => (option.selected ? [option.value] : [])));
@@ -63,7 +61,7 @@ const Listed = memo(function Listed(props: Parameters<typeof ElementList>[0] & {
             {titleOf(element)}
           </option>
         ))}
-      </select>
-    </label>
+      </ListBox>
+    </Field>
   );
 });

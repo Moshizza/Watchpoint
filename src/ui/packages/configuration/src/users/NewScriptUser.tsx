@@ -2,15 +2,14 @@ import { ApiError } from '@watchpoint/api-client';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
 import { useTabs } from '@watchpoint/operation';
-import { useId, useState } from 'react';
-import { FieldProblems } from '../forms/ObjectEditor.tsx';
+import { Button, TextInput } from '@watchpoint/ui';
+import { useState } from 'react';
+import { ProblemField } from '../registry/fields.tsx';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass, Dialog, primaryButtonClass } from '../shared/Dialog.tsx';
+import { Dialog } from '../shared/Dialog.tsx';
 import { useCodeText } from '../shared/problems.ts';
 import { usersKeys } from './queries.ts';
 import { useUsersApi } from './usersApi.ts';
-
-const fieldClass = 'rounded border border-wp-border bg-wp-surface px-2 py-1 text-sm';
 
 /** Makes a user that automations act as (UIF §10): a name and a login; its rights are given next, on its own page. */
 export function NewScriptUser(props: { onClose: () => void }) {
@@ -19,7 +18,6 @@ export function NewScriptUser(props: { onClose: () => void }) {
   const api = useUsersApi();
   const { navigate } = useTabs();
   const queryClient = useQueryClient();
-  const id = useId();
   const [name, setName] = useState('');
   const [login, setLogin] = useState('');
   const create = useMutation({
@@ -34,33 +32,17 @@ export function NewScriptUser(props: { onClose: () => void }) {
   const problems = (path: string) =>
     fieldErrors.filter((error) => error.path === path).map((error) => codeText(error.code, error.args));
   const field = (path: string, label: string, value: string, set: (text: string) => void, hint?: string) => {
-    const messages = problems(path);
-    const described = [
-      hint === undefined ? '' : `${id}${path}-hint`,
-      messages.length === 0 ? '' : `${id}${path}-problems`,
-    ];
     return (
-      <div className="flex flex-col gap-1 text-sm">
-        <label htmlFor={id + path}>{label}</label>
-        <input
-          id={id + path}
-          className={fieldClass}
+      <ProblemField label={label} hint={hint} messages={problems(path)}>
+        <TextInput
           value={value}
           autoComplete="off"
-          aria-invalid={messages.length > 0}
-          aria-describedby={described.filter((part) => part !== '').join(' ') || undefined}
           onChange={(event) => {
             set(event.target.value);
             create.reset();
           }}
         />
-        {hint === undefined ? null : (
-          <span id={`${id}${path}-hint`} className="text-xs text-wp-text-muted">
-            {hint}
-          </span>
-        )}
-        <FieldProblems id={`${id}${path}-problems`} messages={messages} />
-      </div>
+      </ProblemField>
     );
   };
   return (
@@ -79,16 +61,14 @@ export function NewScriptUser(props: { onClose: () => void }) {
         {field('/displayName', t('config.users.script.name'), name, setName)}
         {field('/login', t('config.users.script.login'), login, setLogin, t('config.users.script.loginHint'))}
         <div className="flex justify-end gap-2">
-          <button type="button" className={buttonClass} onClick={props.onClose}>
-            {t('config.users.script.cancel')}
-          </button>
-          <button
+          <Button onClick={props.onClose}>{t('config.users.script.cancel')}</Button>
+          <Button
             type="submit"
-            className={primaryButtonClass}
+            variant="primary"
             disabled={name.trim() === '' || login.trim() === '' || create.isPending}
           >
             {t('config.users.script.create')}
-          </button>
+          </Button>
         </div>
       </form>
     </Dialog>

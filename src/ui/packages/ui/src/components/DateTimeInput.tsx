@@ -7,6 +7,8 @@ export interface DateTimeInputProps {
   onChange: (d: Date) => void;
   timeZone?: string;
   className?: string;
+  /** Its name where no `Field` is around it. */
+  label?: string;
 }
 
 function toLocalInputString(date: Date, timeZone: string): string {
@@ -64,7 +66,7 @@ export function parseLocalInputString(input: string, timeZone: string): Date {
   return utcGuess;
 }
 
-export function DateTimeInput({ value, onChange, timeZone = 'UTC', className }: DateTimeInputProps) {
+export function DateTimeInput({ value, onChange, timeZone = 'UTC', className, label }: DateTimeInputProps) {
   const { culture } = useCulture();
   const dateObj = typeof value === 'string' ? new Date(value) : value;
 
@@ -82,6 +84,7 @@ export function DateTimeInput({ value, onChange, timeZone = 'UTC', className }: 
     <div data-testid="datetime-input" className={cn('flex flex-col gap-1', className)}>
       <TextInput
         type="datetime-local"
+        aria-label={label}
         value={localString}
         onChange={handleChange}
         data-testid="datetime-native-input"

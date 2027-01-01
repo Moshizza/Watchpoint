@@ -1,6 +1,6 @@
 import { useCulture, useT } from '@watchpoint/i18n';
 import { pick, type Text } from '@watchpoint/operation/synoptics';
-import { fieldClass } from '../registry/fields.tsx';
+import { Select } from '@watchpoint/ui';
 import type { PlanDocument } from './document.ts';
 import type { Command } from './history.ts';
 import { toLayer } from './layers.ts';
@@ -19,8 +19,9 @@ export function LayerSelect(props: {
   return (
     <label className="flex items-center gap-2">
       <span className="whitespace-nowrap">{t('config.synoptics.layers.of')}</span>
-      <select
-        className={`${fieldClass} min-w-0 flex-1`}
+      <Select
+        size="sm"
+        className="min-w-0 flex-1"
         disabled={props.readOnly}
         value={on.size === 1 ? [...on][0] : ''}
         onChange={(event) => {
@@ -33,7 +34,7 @@ export function LayerSelect(props: {
             {pick(layer.name as Text | undefined, culture) || t('config.synoptics.layers.unnamed')}
           </option>
         ))}
-      </select>
+      </Select>
     </label>
   );
 }

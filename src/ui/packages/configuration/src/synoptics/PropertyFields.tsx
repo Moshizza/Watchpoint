@@ -1,8 +1,9 @@
 import { useT } from '@watchpoint/i18n';
 import { num, type Text } from '@watchpoint/operation/synoptics';
-import { useEffect, useId, useRef, useState } from 'react';
-import { fieldClass, LocationSelect } from '../registry/fields.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
+import { Button, Checkbox, ColorInput, Select, TextInput } from '@watchpoint/ui';
+import { useId, useState } from 'react';
+import { Refusal } from '../shared/Refusal.tsx';
+import { LocationSelect } from '../registry/fields.tsx';
 import type { PlanElement } from './document.ts';
 import type { Command } from './history.ts';
 import { LanguageFields, written } from './LanguageFields.tsx';
@@ -61,10 +62,11 @@ function Line(props: {
   };
   return (
     <div className="flex min-w-0 flex-1 flex-col">
-      <input
+      <TextInput
         id={props.id}
         dir="ltr"
-        className={`${fieldClass} w-full min-w-0`}
+        size="sm"
+        className="w-full! min-w-0"
         disabled={props.disabled}
         placeholder={props.mixed ? t('config.synoptics.properties.mixed') : ''}
         value={typed ?? props.shown}
@@ -83,9 +85,7 @@ function Line(props: {
           }
         }}
       />
-      <span id={`${props.id}-why`} role="status" className="text-wp-state-alarm-fg">
-        {refused}
-      </span>
+      <Refusal id={`${props.id}-why`}>{refused}</Refusal>
     </div>
   );
 }
@@ -165,9 +165,8 @@ function ColourLine({ label, shared, disabled, onSet }: FieldProps<'colour'>) {
           }}
           onSet={onSet}
         />
-        <input
-          type="color"
-          className="h-8 w-8 shrink-0"
+        <ColorInput
+          className="h-8 w-8! shrink-0"
           aria-label={t('config.synoptics.properties.choose', { name: label })}
           disabled={disabled}
           value={value === '' ? '#808080' : value.slice(0, 7).toLowerCase()}
@@ -186,9 +185,10 @@ function ChoiceLine({ field, label, shared, disabled, onSet }: FieldProps<'choic
   return (
     <>
       <label htmlFor={id}>{label}</label>
-      <select
+      <Select
         id={id}
-        className={`${fieldClass} w-full min-w-0`}
+        size="sm"
+        className="w-full! min-w-0"
         disabled={disabled}
         value={shared.mixed ? '' : String(shared.value)}
         onChange={(event) => {
@@ -205,31 +205,24 @@ function ChoiceLine({ field, label, shared, disabled, onSet }: FieldProps<'choic
             {t(`config.synoptics.properties.${field.key}Is.${choice}`)}
           </option>
         ))}
-      </select>
+      </Select>
     </>
   );
 }
 
 function CheckLine({ label, shared, disabled, onSet }: FieldProps<'check'>) {
-  const box = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (box.current !== null) {
-      box.current.indeterminate = shared.mixed;
-    }
-  }, [shared.mixed]);
   return (
-    <label className="col-span-2 flex items-center gap-2">
-      <input
-        ref={box}
-        type="checkbox"
-        disabled={disabled}
-        checked={!shared.mixed && shared.value === true}
-        onChange={(event) => {
-          onSet(event.target.checked);
-        }}
-      />
+    <Checkbox
+      className="col-span-2"
+      indeterminate={shared.mixed}
+      disabled={disabled}
+      checked={!shared.mixed && shared.value === true}
+      onChange={(event) => {
+        onSet(event.target.checked);
+      }}
+    >
       {label}
-    </label>
+    </Checkbox>
   );
 }
 
@@ -325,18 +318,18 @@ export function PropertyFields(props: {
   };
   return (
     <fieldset className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2 text-sm" data-testid="properties">
-      <legend className="mb-1 font-medium">{t('config.synoptics.properties.title')}</legend>
+      <legend className="mb-1 font-semibold">{t('config.synoptics.properties.title')}</legend>
       {others.length === 0 && hasDialog(first) ? (
-        <button
-          type="button"
-          className={`${buttonClass} col-span-2 justify-self-start`}
+        <Button
+          size="sm"
+          className="col-span-2 justify-self-start"
           disabled={readOnly}
           onClick={() => {
             props.onEdit(first);
           }}
         >
           {t('config.synoptics.properties.change')}
-        </button>
+        </Button>
       ) : null}
       {commonFields(elements).map((field) => (
         <One

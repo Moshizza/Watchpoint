@@ -1,7 +1,7 @@
 import { useT } from '@watchpoint/i18n';
 import { num, ownBoundsOf, type DrawItem } from '@watchpoint/operation/synoptics';
+import { TextInput } from '@watchpoint/ui';
 import { useId, useState } from 'react';
-import { fieldClass } from '../registry/fields.tsx';
 import { isUniform, moveBy, pull, rotateBy, sizingOf } from './commands.ts';
 import type { PlanElement } from './document.ts';
 import type { Command } from './history.ts';
@@ -30,11 +30,12 @@ export function NumberField(props: {
       <label htmlFor={id} className="whitespace-nowrap">
         {props.label}
       </label>
-      <input
+      <TextInput
         id={id}
         inputMode="decimal"
         dir="ltr"
-        className={`${fieldClass} w-full min-w-0`}
+        size="sm"
+        className="w-full! min-w-0"
         disabled={props.disabled}
         value={typed ?? String(props.value)}
         onChange={(event) => {
@@ -84,7 +85,7 @@ export function GeometryFields(props: {
   };
   return (
     <fieldset className="grid grid-cols-2 gap-2 text-sm" data-testid="geometry">
-      <legend className="mb-1 font-medium">{t('config.synoptics.geometry')}</legend>
+      <legend className="mb-1 font-semibold">{t('config.synoptics.geometry')}</legend>
       <NumberField
         label={t('config.synoptics.x')}
         value={x}

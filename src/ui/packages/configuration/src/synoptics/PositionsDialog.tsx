@@ -1,6 +1,6 @@
 import { useT } from '@watchpoint/i18n';
-import { useId, useState } from 'react';
-import { fieldClass } from '../registry/fields.tsx';
+import { Field, FileInput, Message } from '@watchpoint/ui';
+import { useState } from 'react';
 import { useRegistryApi } from '../registry/queries.ts';
 import type { DeviceFilters } from '../registry/registryApi.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
@@ -29,7 +29,6 @@ export function PositionsDialog(props: {
   const [read, setRead] = useState<ReturnType<typeof readPositions>>();
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
-  const field = useId();
   const open = async (file: File | undefined) => {
     setRead(undefined);
     setError(undefined);
@@ -77,19 +76,17 @@ export function PositionsDialog(props: {
       }}
     >
       <p>{t('config.synoptics.positions.help')}</p>
-      <label htmlFor={field}>{t('config.synoptics.positions.file')}</label>
-      <input
-        id={field}
-        type="file"
-        accept=".csv,text/csv"
-        className={fieldClass}
-        disabled={busy}
-        onChange={(event) => {
-          void open(event.target.files?.[0]);
-        }}
-      />
+      <Field label={t('config.synoptics.positions.file')}>
+        <FileInput
+          accept=".csv,text/csv"
+          disabled={busy}
+          onChange={(event) => {
+            void open(event.target.files?.[0]);
+          }}
+        />
+      </Field>
       {error === undefined ? null : typeof error === 'string' ? (
-        <p role="alert">{t(`config.synoptics.positions.${error}`, { count: mostLines })}</p>
+        <Message tone="error">{t(`config.synoptics.positions.${error}`, { count: mostLines })}</Message>
       ) : (
         <PageError error={error} />
       )}
@@ -104,7 +101,9 @@ export function PositionsDialog(props: {
           </p>
           {problems.length === 0 ? null : (
             <section aria-label={t('config.synoptics.positions.problems', { count: problems.length })}>
-              <h3 className="font-medium">{t('config.synoptics.positions.problems', { count: problems.length })}</h3>
+              <h3 className="text-sm font-semibold">
+                {t('config.synoptics.positions.problems', { count: problems.length })}
+              </h3>
               <ul className="max-h-40 overflow-auto">
                 {problems.slice(0, named).map(({ line, id, reason }) => (
                   <li key={line}>{t(`config.synoptics.positions.reason.${reason}`, { line, id: id.slice(0, 80) })}</li>

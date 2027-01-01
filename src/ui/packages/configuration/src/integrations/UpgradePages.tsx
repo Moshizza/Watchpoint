@@ -1,13 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
 import { TabLink, useOperation } from '@watchpoint/operation';
-import { ConfirmDialog } from '@watchpoint/ui';
+import { Button, ConfirmDialog, Field, TextArea } from '@watchpoint/ui';
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
 import { useNameText } from '../registry/queries.ts';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass, primaryButtonClass } from '../shared/Dialog.tsx';
 import { usePermission } from '../shared/usePermission.ts';
 import type { UpgradeBatch, UpgradeChange } from './integrationsApi.ts';
 import { Fact, IntegrationTabs } from './parts.tsx';
@@ -93,7 +92,7 @@ function Change(props: { change: UpgradeChange; name: string; packageId: string;
   const { change } = props;
   return (
     <div className="flex flex-col gap-1" data-testid="upgrade-change">
-      <h3 className="font-medium">{props.name}</h3>
+      <h3 className="font-semibold">{props.name}</h3>
       {change.changedSinceRequest ? <p role="alert">{t('config.integrations.upgrades.changedSinceRequest')}</p> : null}
       {change.next === null ? (
         <p role="alert">{texts.problem(props.packageId, change.problem ?? '', {})}</p>
@@ -210,29 +209,23 @@ export function BatchPage() {
                 <p className="text-wp-text-muted">{t('config.approval.own')}</p>
               ) : (
                 <>
-                  <button
-                    type="button"
-                    className={primaryButtonClass}
-                    onClick={() => void act(() => api.approveBatch(id))}
-                  >
+                  <Button variant="primary" onClick={() => void act(() => api.approveBatch(id))}>
                     {t('config.approval.approve')}
-                  </button>
-                  <button
-                    type="button"
-                    className={buttonClass}
+                  </Button>
+                  <Button
                     onClick={() => {
                       setRejecting(true);
                     }}
                   >
                     {t('config.approval.reject')}
-                  </button>
+                  </Button>
                 </>
               )
             ) : null}
             {open(batch) && edit.allowed && publish.allowed ? (
-              <button type="button" className={buttonClass} onClick={() => void act(() => api.cancelBatch(id))}>
+              <Button onClick={() => void act(() => api.cancelBatch(id))}>
                 {t('config.integrations.upgrades.cancelBatch')}
-              </button>
+              </Button>
             ) : null}
           </div>
         </div>
@@ -246,16 +239,14 @@ export function BatchPage() {
         confirmLabel={t('config.approval.reject')}
         confirmDisabled={why.trim() === ''}
       >
-        <label className="flex flex-col gap-1 text-sm">
-          {t('config.approval.reason')}
-          <textarea
+        <Field label={t('config.approval.reason')}>
+          <TextArea
             value={why}
             onChange={(event) => {
               setWhy(event.target.value);
             }}
-            className="rounded border border-wp-border bg-wp-surface px-2 py-1"
           />
-        </label>
+        </Field>
       </ConfirmDialog>
     </ConfigPage>
   );

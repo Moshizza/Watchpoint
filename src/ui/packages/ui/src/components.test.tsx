@@ -556,6 +556,11 @@ describe('UI M1 components unit tests', () => {
     expect(val.translations?.['fr']).toBe('Porte d entrée');
   });
 
+  it('UIC-U-121 DateTimeInput has a name without a Field around it', () => {
+    render(<DateTimeInput value="2026-03-29T02:30:00.000Z" label="Valid until" onChange={() => undefined} />);
+    expect(screen.getByLabelText('Valid until').getAttribute('type')).toBe('datetime-local');
+  });
+
   it('UIC-U-057 DateTimeInput time zone aware around DST', () => {
     const dateUtc = new Date('2026-03-29T02:30:00.000Z');
     let changedDate: Date | null = null;

@@ -1,7 +1,7 @@
 import { useT } from '@watchpoint/i18n';
 import type { Text } from '@watchpoint/operation/synoptics';
+import { Field, TextInput } from '@watchpoint/ui';
 import { useState } from 'react';
-import { fieldClass } from '../registry/fields.tsx';
 import { AddDialog } from './AddDialog.tsx';
 import { isWritten, LanguageFields, written } from './LanguageFields.tsx';
 import type { LayerSettings } from './layers.ts';
@@ -50,10 +50,9 @@ export function LayerDialog(props: {
       <LanguageFields value={name} label={(language) => t(`config.synoptics.nameIn.${language}`)} onChange={setName} />
       <div className="flex gap-3">
         {(['min', 'max'] as const).map((which) => (
-          <label key={which} className="flex flex-1 flex-col gap-1">
-            {t(`config.synoptics.layers.${which}`)}
-            <input
-              className={fieldClass}
+          <Field key={which} label={t(`config.synoptics.layers.${which}`)} className="flex-1">
+            <TextInput
+              size="sm"
               inputMode="decimal"
               dir="ltr"
               value={zoom[which]}
@@ -62,7 +61,7 @@ export function LayerDialog(props: {
                 setZoom({ ...zoom, [which]: event.target.value });
               }}
             />
-          </label>
+          </Field>
         ))}
       </div>
       <p>{t('config.synoptics.layers.zoomHelp')}</p>

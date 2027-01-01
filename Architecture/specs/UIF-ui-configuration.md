@@ -471,8 +471,8 @@ zone, the channels to use and notes. A contact that a roster names is not delete
   4. Scope translation: table of locations/servers/devices/tags referenced by the source's
      grants; for each, "keep" or map to (picker); unmapped references listed.
   5. **Preview**: totals, warnings (sensitive gains, configuration rights gained, constraints
-     relaxed), per-target expandable diff (added green / removed red / changed amber, with icons
-     and text for accessibility), skipped grants with reasons, skipped targets; preview age
+     relaxed), per-target expandable diff (added, removed, changed: each
+     with its own sign and the word, no colour of a state), skipped grants with reasons, skipped targets; preview age
      countdown (15 min).
   6. Apply (reason) → result with copy operation link; **History** tab lists operations with
      undo and re-apply (re-apply opens step 5 with a new preview).
@@ -635,7 +635,7 @@ Component and hook tests with Vitest + Testing Library + MSW + `FakeLiveHub`
 | UIF-U-105 | Targets from users and groups with member counts and exclusions |
 | UIF-U-106 | What/mode explanations |
 | UIF-U-107 | Scope translation table: keep/map, unmapped listed |
-| UIF-U-108 | Preview totals, warnings, per-target diffs (colour + icon + text) |
+| UIF-U-108 | Preview totals, warnings, per-target diffs (sign + word, no colour of a state) |
 | UIF-U-109 | Preview skipped grants and targets with reasons |
 | UIF-U-110 | Preview expiry countdown and re-preview |
 | UIF-U-111 | Apply with reason → operation link; stale preview error handled |

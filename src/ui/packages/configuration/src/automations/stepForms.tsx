@@ -1,4 +1,5 @@
 import { useT } from '@watchpoint/i18n';
+import { Checkbox } from '@watchpoint/ui';
 import { useState } from 'react';
 import type { RuleScope } from '../alarms/alarmApi.ts';
 import { DurationField } from '../alarms/alarmFields.tsx';
@@ -175,22 +176,20 @@ function TargetForm(props: SetStepProps) {
       {kind === 'selector' ? (
         <>
           {fromDevice || places.includes(triggerPlace) ? (
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={places.includes(triggerPlace)}
-                onChange={(event) => {
-                  const next = event.target.checked
-                    ? [...places, triggerPlace]
-                    : places.filter((place) => place !== triggerPlace);
-                  props.set('target', {
-                    ...target,
-                    selector: withMember(selector as Members, 'locationsSubtree', next.length === 0 ? undefined : next),
-                  });
-                }}
-              />
+            <Checkbox
+              checked={places.includes(triggerPlace)}
+              onChange={(event) => {
+                const next = event.target.checked
+                  ? [...places, triggerPlace]
+                  : places.filter((place) => place !== triggerPlace);
+                props.set('target', {
+                  ...target,
+                  selector: withMember(selector as Members, 'locationsSubtree', next.length === 0 ? undefined : next),
+                });
+              }}
+            >
               {t('config.automations.steps.triggerPlace')}
-            </label>
+            </Checkbox>
           ) : null}
           <ScopeBuilder
             devicesOnly
@@ -605,7 +604,7 @@ export function StepForm(props: StepFormProps) {
         />
       );
     case 'try':
-      return <p className="text-xs text-wp-text-muted">{t('config.automations.steps.tryHint')}</p>;
+      return <p className="text-sm text-wp-text-muted">{t('config.automations.steps.tryHint')}</p>;
     case 'parallel':
       return <ParallelForm {...props} set={set} />;
     default:
