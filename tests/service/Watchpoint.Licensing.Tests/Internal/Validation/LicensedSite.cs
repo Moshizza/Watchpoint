@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -216,6 +217,10 @@ internal sealed class SiteNode : IDisposable
 
     public FakeMachine Machine { get; }
 
+    public ClockGuard ClockGuard => _guard;
+
+    public LicenceClock Time => _guard.Clock;
+
     public LicenceValidator Validator { get; private set; } = null!;
 
     public LicenceGuard Guard { get; private set; } = null!;
@@ -256,6 +261,15 @@ internal sealed class SiteNode : IDisposable
         Site.Time.Advance(LicenceClock.Hold);
         await EvaluateAsync();
         Clock.Ahead = TimeSpan.Zero;
+    }
+
+    /// <summary>The file of the clock is one that an older version wrote.</summary>
+    public void ForgetClock()
+    {
+        var path = Path.Combine(_folder, "clock-guard.json");
+        var record = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        record.Remove("clock").ShouldBeTrue();
+        File.WriteAllText(path, record.ToJsonString());
     }
 
     /// <summary>The server is switched off for some time and starts again.</summary>

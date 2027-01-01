@@ -40,6 +40,7 @@ public sealed class HealthModule : IWatchpointModule
         services.AddSingleton<INodeLoadSource>(sp => new ClusterLoadSource(sp.GetService<IClusterMembership>(), sp.GetRequiredService<ILiveHubControl>()));
         services.AddSingleton<IIntegrationHealthSource>(sp => new IntegrationSource(sp.GetService<IConnectionManager>(), sp.GetService<IHostRegistry>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IClockOffsetSource>(sp => new ClockSource(sp.GetService<IClusterClocks>()));
+        services.AddSingleton<ISystemClockSource>(sp => new SystemClockSource(sp.GetRequiredService<ILicenceGate>()));
         services.AddSingleton<IClusterHealthSource>(sp => new ClusterSource(
             sp.GetService<IClusterNodesStatus>(), sp.GetService<IEventLogCopies>(), sp.GetService<IFirstNodeStatus>(),
             sp.GetService<IPlacementStatus>(), sp.GetService<IClusterMembership>(), sp.GetService<IConnectionManager>(), sp.GetService<IEventLogLeader>()));
@@ -270,6 +271,19 @@ public sealed class HealthModule : IWatchpointModule
     {
         public ValueTask<IReadOnlyList<ClockOffsetSample>> OffsetsAsync(CancellationToken ct) =>
             ValueTask.FromResult<IReadOnlyList<ClockOffsetSample>>(clocks is null ? [] : [.. clocks.Offsets.Select(o => new ClockOffsetSample(o.Node, Math.Round(o.Offset.TotalSeconds, 3)))]);
+    }
+
+    /// <summary>What the licensing module found out about the clock of this node.</summary>
+    internal sealed class SystemClockSource(ILicenceGate gate) : ISystemClockSource
+    {
+        public SystemClockSample? Sample() => gate.Status.Issues
+            .Select(i => (i.Details.GetValueOrDefault("clockUtc"), i.Kind switch
+            {
+                LicenceIssueKind.ClockRollback => i.Details.GetValueOrDefault("maxSeenUtc"),
+                LicenceIssueKind.ClockAhead => i.Details.GetValueOrDefault("expectedUtc"),
+                _ => null,
+            }) is (DateTimeOffset clock, DateTimeOffset expected) ? new SystemClockSample(clock, expected) : null)
+            .FirstOrDefault(s => s is not null);
     }
 
     /// <summary>The servers, the removed nodes and the pins of the cluster.</summary>

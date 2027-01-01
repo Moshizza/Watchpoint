@@ -1,3 +1,5 @@
+using Watchpoint.Licensing.Contracts;
+
 namespace Watchpoint.Licensing.Internal.Validation;
 
 /// <summary>How far the system clock went forward without a proof, and how long it has held since.</summary>
@@ -14,17 +16,7 @@ internal sealed record ForwardStep(TimeSpan By, TimeSpan Held, bool Shown);
 /// <param name="Steps">The steps forward that do not count yet.</param>
 /// <param name="ToldAt">When, in the time of the licence, a change was last told.</param>
 /// <param name="Untold">The change that is still to be told.</param>
-internal sealed record ClockMemory(DateTimeOffset Licence, DateTimeOffset Wall, string? Boot, TimeSpan Uptime, List<ForwardStep> Steps, DateTimeOffset? ToldAt, ClockChange? Untold);
-
-/// <summary>A change of the system clock that is no usual correction.</summary>
-/// <param name="Before">What the clock would have said without it.</param>
-/// <param name="After">What it says.</param>
-/// <param name="AtStart">Whether it was found at the start of the service: the server may just have been switched off.</param>
-/// <param name="More">How many further changes this stands for.</param>
-internal sealed record ClockChange(DateTimeOffset Before, DateTimeOffset After, bool AtStart, int More = 0)
-{
-    public TimeSpan By => After - Before;
-}
+internal sealed record ClockMemory(DateTimeOffset Licence, DateTimeOffset Wall, string? Boot, TimeSpan Uptime, List<ForwardStep> Steps, DateTimeOffset? ToldAt, SystemClockChange? Untold);
 
 /// <summary>
 /// The time of the licence (spec LIC §7.6): it never goes back. It goes on with the time the service measures itself, and follows the system clock
@@ -44,6 +36,9 @@ internal sealed class LicenceClock(TimeProvider time, IMachineRun machine)
 
     private static readonly TimeSpan _little = TimeSpan.FromHours(1);
 
+    // A server is off for so long without anybody being told.
+    private static readonly TimeSpan _pause = TimeSpan.FromDays(1);
+
     private const int MaxSteps = 16;
 
     // The own counter is taken a thousandth slow, so that its drift never overtakes a clock that is right, and a hundredth while it is a little
@@ -58,7 +53,7 @@ internal sealed class LicenceClock(TimeProvider time, IMachineRun machine)
     private long _mark;
     private bool _started;
     private DateTimeOffset? _toldAt;
-    private ClockChange? _untold;
+    private SystemClockChange? _untold;
     private TimeSpan _leap;
 
     /// <summary>Gets the time of the licence; before the start, the system clock.</summary>
@@ -205,7 +200,7 @@ internal sealed class LicenceClock(TimeProvider time, IMachineRun machine)
     }
 
     /// <summary>The change that is to be told now, if there is one; it is told once.</summary>
-    public ClockChange? TakeChange()
+    public SystemClockChange? TakeChange()
     {
         lock (_gate)
         {
@@ -220,7 +215,7 @@ internal sealed class LicenceClock(TimeProvider time, IMachineRun machine)
     }
 
     /// <summary>A change that could not be told is told later, with what came meanwhile.</summary>
-    public void GiveBack(ClockChange change)
+    public void GiveBack(SystemClockChange change)
     {
         lock (_gate)
         {
@@ -259,21 +254,20 @@ internal sealed class LicenceClock(TimeProvider time, IMachineRun machine)
         var step = _wall - expected;
         if (step.Duration() > Usual + (passed * (1 - Counted)))
         {
-            // Of a server that was just switched off for less than a day nothing is told.
-            var told = !atStart || step < TimeSpan.Zero || step > TimeSpan.FromDays(1);
+            var told = !atStart || step < TimeSpan.Zero || step > _pause;
             if (step < TimeSpan.Zero)
             {
                 TakeBack(-step);
             }
             else if (_wall - Sum(_steps) - _licence - passed is var ahead && ahead > Usual)
             {
-                // A clock that was behind and is put right is not ahead.
-                Add(new ForwardStep(step < ahead ? step : ahead, TimeSpan.Zero, told));
+                // A clock that was behind and is put right is not ahead; what is left of the step is how long the server was off.
+                Add(new ForwardStep(step < ahead ? step : ahead, TimeSpan.Zero, told && (step <= ahead || ahead > _pause)));
             }
 
             if (told)
             {
-                _untold = _untold is { } first ? first with { After = _wall, More = first.More + 1 } : new ClockChange(expected, _wall, atStart);
+                _untold = _untold is { } first ? first with { After = _wall, More = first.More + 1 } : new SystemClockChange(expected, _wall, atStart);
             }
         }
 
@@ -321,7 +315,7 @@ internal sealed class LicenceClock(TimeProvider time, IMachineRun machine)
             _steps.RemoveAt(_steps.Count - 1);
             if (last.By - by is var left && left > Usual)
             {
-                _steps.Add(last with { By = left, Shown = last.Shown && left > _little });
+                _steps.Add(last with { By = left, Shown = last.Shown && left > _pause });
             }
 
             by -= last.By;

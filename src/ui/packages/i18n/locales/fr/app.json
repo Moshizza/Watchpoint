@@ -863,6 +863,11 @@
       "modemFault": {
         "title": "Un modem GSM ne peut pas envoyer"
       }
+    },
+    "licence": {
+      "clockChanged": {
+        "title": "L’horloge d’un serveur a été modifiée"
+      }
     }
   },
   "signIn": {
@@ -4223,7 +4228,8 @@
         "nodeNotLicensed": "Un nœud n’est pas sous licence",
         "missing": "Il n’y a pas de licence",
         "tampered": "Des données de licence ont été modifiées",
-        "clockRollback": "L’horloge a reculé",
+        "clockRollback": "L’horloge de ce serveur est en retard",
+        "clockAhead": "L’horloge de ce serveur a avancé",
         "featureMissing": "Une fonctionnalité utilisée n’est pas sous licence",
         "trialEnding": "L’essai se termine bientôt",
         "unverifiable": "Cette version ne peut pas vérifier la licence"
@@ -5177,6 +5183,7 @@
       "backup": "Dernière sauvegarde",
       "certificate": "Certificat {name} ({subject})",
       "clock": "Horloge de {node}",
+      "systemClock": "Horloge système de {node}",
       "clusterVersions": "Versions des nœuds",
       "clusterCopies": "Copies du journal d’événements",
       "clusterStop": "Arrêt de {node}",
@@ -5248,6 +5255,8 @@
       "auditWaiting": "{count, plural, one {# enregistrement d’audit attend} other {# enregistrements d’audit attendent}} d’être écrits depuis {since}. Vérifiez la base de données.",
       "backupNever": "Aucune sauvegarde réussie pour l’instant.",
       "clockPeer": "Décalage de {offset} s par rapport à {peer}.",
+      "clockBehind": "L’horloge de ce serveur indique {clock}, alors que {expected} était déjà atteint. Réglez-la, et vérifiez le service de temps et la pile de l’horloge. La licence suit sa propre heure ; une horloge en retard ne restreint pas le site.",
+      "clockAhead": "L’horloge de ce serveur a avancé : elle indique {clock}, alors que {expected} était attendu. Si elle est juste, par exemple parce que le serveur était éteint, il n’y a rien à faire. Si elle est fausse, réglez-la dans la journée : ensuite, la licence la suit.",
       "clusterNoWitness": "Le cluster a deux serveurs de journal d’événements et aucun témoin : tant que l’un d’eux est arrêté, le système ne fonctionne qu’en partie, ou pas du tout. Ajoutez un troisième nœud ou un témoin.",
       "clusterOnlyLog": "Seul {node} garde le journal d’événements : l’autre nœud reprend le travail, mais tant que {node} est absent, les deux s’arrêtent. Ajoutez un troisième nœud ou un témoin.",
       "clusterVersions": "Les nœuds ont des versions différentes : {nodes}. Ils fonctionnent ensemble, mais terminez bientôt la mise à jour.",

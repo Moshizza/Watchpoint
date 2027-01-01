@@ -83,3 +83,26 @@ internal sealed class ClockCollector(HealthNode node, IClockOffsetSource? source
         ];
     }
 }
+
+/// <summary>System clock (HLT §5): whether the clock of this node was changed by more than a usual correction, also without any peer.</summary>
+internal sealed class SystemClockCollector(HealthNode node, ISystemClockSource? source) : IHealthCollector
+{
+    public string Name => "SystemClock";
+
+    public string Category => HealthCategories.Node;
+
+    public ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
+    {
+        if (source is null)
+        {
+            return ValueTask.FromResult<IReadOnlyList<HealthReading>>([]);
+        }
+
+        var wrong = source.Sample();
+        return ValueTask.FromResult<IReadOnlyList<HealthReading>>(
+        [
+            new($"node.{node.Id:N}.systemClock", Category, Texts.Item("systemClock", ("node", node.Name)), [], wrong is null ? HealthStatus.Ok : HealthStatus.Warning,
+                wrong is null ? null : Texts.Says(wrong.Clock < wrong.Expected ? "clockBehind" : "clockAhead", ("clock", wrong.Clock), ("expected", wrong.Expected))),
+        ]);
+    }
+}

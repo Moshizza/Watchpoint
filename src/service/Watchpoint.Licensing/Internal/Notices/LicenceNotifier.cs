@@ -32,9 +32,12 @@ internal sealed class LicenceNotifier(IDbContextFactory<LicensingDbContext> dbFa
         }
 
         var now = time.GetUtcNow();
+        var behind = clock?.Clock.Behind ?? TimeSpan.Zero;
         foreach (var notice in LicenceDue.Of(gate.Status, clock?.Clock.Now ?? now).Where(n => !_told.Contains(n.Id)).ToList())
         {
-            if (await TrySendAsync(notice, ct).ConfigureAwait(false))
+            // People read a date by the clock of the server, which may be behind the time of the licence.
+            var told = notice.Kind == LicenceNoticeKind.Grace ? notice with { Until = notice.Until - behind } : notice;
+            if (await TrySendAsync(told, ct).ConfigureAwait(false))
             {
                 _told.Add(notice.Id);
             }

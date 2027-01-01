@@ -317,13 +317,14 @@ internal sealed class LicenceValidator : IDisposable
         if (clockResult.RolledBack)
         {
             // Told, and nothing more: the licence does not depend on the system clock.
-            Add(issues, previous, now, LicenceIssueKind.ClockRollback, ("maxSeenUtc", now));
+            Add(issues, previous, now, LicenceIssueKind.ClockRollback, ("clockUtc", _time.GetUtcNow()), ("maxSeenUtc", now));
             LicensingLog.ClockRollback(_logger, _time.GetUtcNow(), now);
         }
 
         if (_clockGuard.Clock.Ahead is { } ahead)
         {
-            Add(issues, previous, now, LicenceIssueKind.ClockAhead, ("seconds", (long)ahead.By.TotalSeconds), ("countsInSeconds", (long)ahead.Left.TotalSeconds));
+            Add(issues, previous, now, LicenceIssueKind.ClockAhead, ("clockUtc", _time.GetUtcNow()),
+                ("expectedUtc", _time.GetUtcNow() - ahead.By), ("countsFromUtc", _time.GetUtcNow() + ahead.Left));
         }
 
         // Tampering that was written over is no longer seen, and still open.

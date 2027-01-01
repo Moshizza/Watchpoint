@@ -863,6 +863,11 @@
       "modemFault": {
         "title": "A GSM modem cannot send"
       }
+    },
+    "licence": {
+      "clockChanged": {
+        "title": "The clock of a server was changed"
+      }
     }
   },
   "signIn": {
@@ -4223,7 +4228,8 @@
         "nodeNotLicensed": "A node is not licensed",
         "missing": "There is no licence",
         "tampered": "Licence data was altered",
-        "clockRollback": "The clock went backwards",
+        "clockRollback": "The clock of this server is behind",
+        "clockAhead": "The clock of this server went forward",
         "featureMissing": "A feature in use is not licensed",
         "trialEnding": "The trial ends soon",
         "unverifiable": "This version cannot verify the licence"
@@ -5177,6 +5183,7 @@
       "backup": "Last backup",
       "certificate": "Certificate {name} ({subject})",
       "clock": "Clock of {node}",
+      "systemClock": "System clock of {node}",
       "clusterVersions": "Versions of the nodes",
       "clusterCopies": "Copies of the event log",
       "clusterStop": "Stopping {node}",
@@ -5248,6 +5255,8 @@
       "auditWaiting": "{count, plural, one {# audit record waits} other {# audit records wait}} to be written since {since}. Check the database.",
       "backupNever": "No successful backup yet.",
       "clockPeer": "Offset of {offset} s against {peer}.",
+      "clockBehind": "The clock of this server says {clock}, but {expected} was already reached. Set it right, and check the time service and the battery of the clock. The licence goes by its own time; a clock that is behind does not restrict the site.",
+      "clockAhead": "The clock of this server went forward: it says {clock}, and {expected} was expected. If it is right, for example because the server was switched off, there is nothing to do. If it is wrong, set it right within a day: after that the licence goes by it.",
       "clusterNoWitness": "The cluster has two event log servers and no witness: while one of them is stopped, the system works only in part or not at all. Add a third node or a witness.",
       "clusterOnlyLog": "Only {node} keeps the event log: the other node takes over the work, but while {node} is away, both stop. Add a third node or a witness.",
       "clusterVersions": "The nodes run different versions: {nodes}. They work together, but finish the update soon.",
