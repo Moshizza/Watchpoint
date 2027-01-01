@@ -149,7 +149,7 @@ describe('access for BI tools', () => {
     await user.click(await screen.findByRole('button', { name: 'Switch on' }));
     const dialog = await screen.findByTestId('bi-password');
     await user.click(within(dialog).getByRole('button', { name: 'Copy' }));
-    await within(dialog).findByText(/The password is selected/);
+    await within(dialog).findByText(/The text is selected/);
     expect(window.getSelection()?.toString()).toBe('made-1');
     expect(within(dialog).queryByRole('button', { name: 'Copied' })).toBeNull();
     const sent = h.server.requests.find((r) => r.method === 'POST' && r.url.pathname.endsWith('/bi/password'));

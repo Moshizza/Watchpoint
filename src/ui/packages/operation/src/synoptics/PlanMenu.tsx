@@ -1,5 +1,5 @@
 import { useT } from '@watchpoint/i18n';
-import { ProblemToast } from '@watchpoint/ui';
+import { copyText, ProblemToast } from '@watchpoint/ui';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
 import { useAcknowledge } from '../alarms/actions.ts';
@@ -75,8 +75,10 @@ export function PlanMenu({ plan, at, onClose }: { plan: string; at: MenuAt; onCl
         className={entry}
         onClick={() => {
           // A failed copy is said: else one pastes what was copied before.
-          navigator.clipboard.writeText(linkTo(platform, `/synoptics/${plan}?focus=${at.device}`)).catch(() => {
-            ProblemToast.error(t('synoptics.copyFailed'));
+          void copyText(linkTo(platform, `/synoptics/${plan}?focus=${at.device}`)).then((done) => {
+            if (!done) {
+              ProblemToast.error(t('synoptics.copyFailed'));
+            }
           });
           onClose();
         }}

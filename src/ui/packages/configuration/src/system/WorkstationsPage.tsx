@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
-import { ConfirmDialog } from '@watchpoint/ui';
+import { ConfirmDialog, CopyText } from '@watchpoint/ui';
 import { useState } from 'react';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
@@ -24,7 +24,6 @@ function EnrolmentCodeDialog(props: { onClose(): void }) {
   const timeZone = useUserTimeZone();
   const [name, setName] = useState('');
   const [minutes, setMinutes] = useState(String(defaultCodeMinutes));
-  const [copied, setCopied] = useState(false);
   const create = useMutation({
     mutationFn: () => {
       const valid = Number.parseInt(minutes, 10);
@@ -36,12 +35,6 @@ function EnrolmentCodeDialog(props: { onClose(): void }) {
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: workstationsKey }),
   });
   const code: EnrolmentCode | undefined = create.data;
-  const copy = async () => {
-    if (code !== undefined) {
-      await navigator.clipboard.writeText(code.code);
-      setCopied(true);
-    }
-  };
   const validMinutes = Number.parseInt(minutes, 10);
   const invalid = !Number.isFinite(validMinutes) || validMinutes < 1;
   return (
@@ -103,14 +96,7 @@ function EnrolmentCodeDialog(props: { onClose(): void }) {
       ) : (
         <div className="flex flex-col gap-2" data-testid="enrolment-code-shown">
           <p className="text-sm">{t('config.workstations.codeOnce')}</p>
-          <div className="flex items-center gap-2">
-            <output className="font-mono text-xl tracking-wider" data-testid="enrolment-code-value" dir="ltr">
-              {code.code}
-            </output>
-            <button type="button" className={buttonClass} onClick={() => void copy()}>
-              {copied ? t('config.workstations.copied') : t('config.workstations.copy')}
-            </button>
-          </div>
+          <CopyText text={code.code} className="text-xl tracking-wider" testId="enrolment-code-value" />
           <p className="text-sm" data-testid="enrolment-code-expiry">
             {t('config.workstations.codeExpires', {
               at: formatDateTime(code.expiresAt, { culture, timeZone, style: 'short' }),

@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Schemas } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
-import { Button, ConfirmDialog } from '@watchpoint/ui';
-import { useRef, useState } from 'react';
+import { Button, ConfirmDialog, CopyText } from '@watchpoint/ui';
+import { useState } from 'react';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
 import { Dialog } from '../shared/Dialog.tsx';
 import { configPermissions } from '../shared/routes.ts';
@@ -17,20 +17,6 @@ const cardClass = 'flex flex-col gap-2 rounded border border-wp-border bg-wp-sur
 /** The password, once: it is only in the state of this page and gone when the dialog closes. */
 function PasswordDialog(props: { password: string; onClose(): void }) {
   const t = useT('app');
-  const [copied, setCopied] = useState<'yes' | 'byHand' | undefined>(undefined);
-  const shown = useRef<HTMLOutputElement>(null);
-  const copy = async () => {
-    try {
-      // Missing on a page without HTTPS, and the browser can refuse it.
-      await navigator.clipboard.writeText(props.password);
-      setCopied('yes');
-    } catch {
-      if (shown.current !== null) {
-        window.getSelection()?.selectAllChildren(shown.current);
-      }
-      setCopied('byHand');
-    }
-  };
   return (
     <Dialog
       title={t('config.biAccess.passwordTitle')}
@@ -43,24 +29,7 @@ function PasswordDialog(props: { password: string; onClose(): void }) {
       }
     >
       <p className="text-sm">{t('config.biAccess.passwordOnce')}</p>
-      <div className="flex items-center gap-2">
-        <output
-          ref={shown}
-          className="font-mono text-sm break-all select-all"
-          data-testid="bi-password-value"
-          dir="ltr"
-        >
-          {props.password}
-        </output>
-        <Button onClick={() => void copy()}>
-          {copied === 'yes' ? t('config.biAccess.copied') : t('config.biAccess.copy')}
-        </Button>
-      </div>
-      {copied === 'byHand' ? (
-        <p className="text-sm text-wp-state-warning-fg" role="status">
-          {t('config.biAccess.copyByHand')}
-        </p>
-      ) : null}
+      <CopyText text={props.password} testId="bi-password-value" />
     </Dialog>
   );
 }
