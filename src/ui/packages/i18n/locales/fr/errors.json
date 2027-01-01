@@ -947,7 +947,8 @@
       "queue": "Le script a trop d'exécutions en attente ; celle-ci a été abandonnée.",
       "storage": "Le script conserve plus que permis ({megabytes} Mo en tout).",
       "storage_value": "Une valeur conservée peut avoir au plus {kilobytes} Ko.",
-      "timers": "Le script a trop de minuteries actives."
+      "timers": "Le script a trop de minuteries actives.",
+      "alarms": "Le script déclenche plus de {max} alarmes en une minute."
     },
     "module": {
       "not_allowed": "Le script importe un module qui n'est pas autorisé."

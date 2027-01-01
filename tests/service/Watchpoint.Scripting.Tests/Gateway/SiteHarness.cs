@@ -64,7 +64,8 @@ internal sealed class SiteHarness : IDisposable
         var names = new SiteNames(Registry);
         Gateway = new ScriptApiGateway(
             [new DevicesArea(Registry, States, History, types, new PersonalData(types), names, new Selectors(names, types), Time), new TimeArea(Calendars, Registry, Time),
-                new CommandsArea(Commands, Commands, Registry, names, new Selectors(names, types), new ScriptErrorTexts(), Time), .. more.Length > 0 ? more : [new StorageArea(Storage), new HttpArea(Scripts, Targets, Time, NullLogger<HttpArea>.Instance, Vault)]],
+                new CommandsArea(Commands, Commands, Registry, names, new Selectors(names, types), new ScriptErrorTexts(), Time),
+                new AlarmsArea(Alarms, Alarms, Alarms, names, new FakeTitles(), Time, AlarmLog), .. more.Length > 0 ? more : [new StorageArea(Storage), new HttpArea(Scripts, Targets, Time, NullLogger<HttpArea>.Instance, Vault)]],
             new ScriptSchemas(), new CallRates(Time), new ScriptErrorTexts(), Users, Rights, Time, NullLogger.Instance);
     }
 
@@ -109,6 +110,10 @@ internal sealed class SiteHarness : IDisposable
     public FakeScripts Scripts { get; } = new();
 
     public FakeCommands Commands { get; } = new();
+
+    public FakeAlarms Alarms { get; } = new();
+
+    public FakeLogger<AlarmsArea> AlarmLog { get; } = new();
 
     public FakeTargets Targets { get; } = new();
 

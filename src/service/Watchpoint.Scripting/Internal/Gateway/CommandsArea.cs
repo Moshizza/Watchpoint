@@ -17,13 +17,9 @@ internal sealed class CommandsArea(
     /// <summary>The devices of one call.</summary>
     public const int MaxDevices = 500;
 
-    /// <summary>How long it asks while the log does not answer.</summary>
-    public static readonly TimeSpan AsksFor = TimeSpan.FromSeconds(30);
-
     /// <summary>How long a call waits for the outcome. A command can wait in its queue for longer: the script then reads that it goes on.</summary>
     public static readonly TimeSpan WaitsFor = TimeSpan.FromMinutes(2);
 
-    private static readonly TimeSpan _retry = TimeSpan.FromSeconds(1);
     private static readonly PermissionCode _view = PermissionCode.FromTrusted("operate.devices.view");
 
     public IReadOnlyList<ScriptApiMethod> Methods => [new("commands.send", SendAsync), new("commands.sendGroup", SendGroupAsync, Cost: 20)];
@@ -117,55 +113,8 @@ internal sealed class CommandsArea(
         _ => Wait.Completed,
     };
 
-    /// <summary>
-    /// Asks the command service until it answers, always with the same key. When the time is over, or this node may not act for scripts any more, the script
-    /// is told whether anything can have happened.
-    /// </summary>
-    private async Task<Result<CommandAccepted>> AskAsync(CommandRequest request, CancellationToken ct)
-    {
-        using var over = new CancellationTokenSource(AsksFor, time);
-        using var both = CancellationTokenSource.CreateLinkedTokenSource(ct, over.Token);
-        var mayBe = false;
-        var last = PipelineErrors.OperationNotTaken();
-        try
-        {
-            while (true)
-            {
-                try
-                {
-                    var answer = await commands.RequestAsync(request, both.Token).ConfigureAwait(false);
-                    if (answer.IsSuccess)
-                    {
-                        return answer;
-                    }
-
-                    last = answer.Error;
-                }
-                catch (PipelineException ex)
-                {
-                    last = ex.Error;
-                }
-                catch (OperationCanceledException)
-                {
-                    mayBe = true;
-                    throw;
-                }
-
-                if (!last.Code.Value.StartsWith("pipeline.", StringComparison.Ordinal) && last.Code.Value != PipelineErrors.FencedOutCode)
-                {
-                    // After an attempt that may have got through, a refusal says nothing about that one.
-                    return mayBe ? Error.Unavailable(ScriptErrors.ApiNotConfirmed) : Named(last);
-                }
-
-                mayBe |= last.Code.Value is not (PipelineErrors.OperationNotTakenCode or PipelineErrors.OperationNotYetCode);
-                await Task.Delay(_retry, time, both.Token).ConfigureAwait(false);
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            return mayBe ? Error.Unavailable(ScriptErrors.ApiNotConfirmed) : last;
-        }
-    }
+    /// <summary>Asks the command service, always with the same key.</summary>
+    private Task<Result<CommandAccepted>> AskAsync(CommandRequest request, CancellationToken ct) => LogAnswers.AskAsync(c => commands.RequestAsync(request, c), Named, time, ct);
 
     /// <summary>The error in the words of scripts: the permission that is missing, and the device by its name.</summary>
     private Error Named(Error error)
@@ -212,7 +161,7 @@ internal sealed class CommandsArea(
             : state == CommandState.Unverified && until == Wait.Verified ? state
             : did ? CommandState.Succeeded : state;
         var succeeded = until == Wait.Accepted ? state is not (CommandState.Rejected or CommandState.AwaitingApproval or CommandState.Requested) : outcome == CommandState.Succeeded;
-        return new ScriptCommandResult(id?.Value, Describe(device), path.Value, succeeded, outcome, state == CommandState.AwaitingApproval, succeeded || open ? null : ErrorOf(call, command, refusal));
+        return new ScriptCommandResult(id?.Value, names.Describe(device), path.Value, succeeded, outcome, state == CommandState.AwaitingApproval, succeeded || open ? null : ErrorOf(call, command, refusal));
     }
 
     private ScriptCommandError? ErrorOf(ScriptCall call, Command? command, string? refusal)
@@ -224,10 +173,6 @@ internal sealed class CommandsArea(
         var args = failure?.Args.ToDictionary(a => a.Key, a => (object?)a.Value, StringComparer.Ordinal) ?? [];
         return code is null ? null : new ScriptCommandError(code, texts.Of(code, args, call.Identity.Language));
     }
-
-    private ScriptEntity Describe(DeviceId id) => registry.GetDevice(id).TryGetValue(out var device, out _)
-        ? new ScriptEntity("device", id.Value.ToString("D"), SiteNames.NameOf(device), device.Type.Id.Value, device.LocationId.Value)
-        : new ScriptEntity("device", id.Value.ToString("D"), string.Empty, string.Empty, null);
 
     private enum Wait
     {

@@ -43,6 +43,9 @@ public static class AlarmPermissions
     /// <summary>Close alarms without the report their rule asks for.</summary>
     public const string CloseWithoutReport = "alarms.closeWithoutReport";
 
+    /// <summary>Let a script raise alarms (spec SCR §7).</summary>
+    public const string RaiseByScript = "alarms.raise.script";
+
     /// <summary>See rules.</summary>
     public const string ConfigView = "config.alarms.view";
 

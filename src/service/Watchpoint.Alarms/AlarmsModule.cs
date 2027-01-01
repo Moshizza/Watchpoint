@@ -119,6 +119,7 @@ public static class AlarmsModule
         ArgumentNullException.ThrowIfNull(services);
         services.TryAddSingleton<RuleSet>();
         services.TryAddSingleton<AlarmRecordCodec>();
+        services.TryAddSingleton<AlarmAudit>();
         services.TryAddSingleton<AlarmRuntime>();
         services.TryAddSingleton<PriorityBands>();
         services.TryAddSingleton<IAlarmRuleStore, InMemoryAlarmRuleStore>();

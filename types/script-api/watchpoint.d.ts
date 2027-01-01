@@ -478,7 +478,9 @@ declare module "watchpoint" {
 
   export interface Alarms {
     /**
-     * Raises an alarm of the rule `script.<key of the script>`. It stays active until somebody, or `close`, closes it.
+     * Raises an alarm of the rule `script.<key of the script>`. It stays active until somebody, or `close`, closes it. More than 20 in a minute
+     * are counted in the last open one that is at least as urgent, and its id comes back; without one, more than 40 are refused with
+     * `scr.limit.alarms`. Write no names of persons into the title: it is kept with the history of the alarm.
      * @i18n fr Déclenche une alarme. Elle reste active jusqu'à ce que quelqu'un, ou `close`, la clôture.
      * @i18n ar يطلق إنذارًا يبقى نشطًا حتى يغلقه أحد أو `close`.
      */

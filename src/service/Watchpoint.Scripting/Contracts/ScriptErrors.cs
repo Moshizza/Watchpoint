@@ -27,6 +27,9 @@ public static class ScriptErrors
     /// <summary>The invocation queue of the script is full.</summary>
     public const string LimitQueue = "scr.limit.queue";
 
+    /// <summary>The script raises too many alarms (args <c>max</c>, within a minute).</summary>
+    public const string LimitAlarms = "scr.limit.alarms";
+
     /// <summary>A payload (argument, result, API call) over 1 MiB.</summary>
     public const string PayloadTooLarge = "scr.payload.too_large";
 

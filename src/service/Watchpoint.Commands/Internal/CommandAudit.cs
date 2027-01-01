@@ -2,7 +2,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Commands.Contracts;
@@ -28,36 +27,21 @@ internal sealed class CommandAudit : ICommandAuditStatistics, IAsyncDisposable
     public static readonly TimeSpan GatherTime = TimeSpan.FromSeconds(10);
 
     private const int MaxReason = 500;
-    private static readonly TimeSpan _firstRetry = TimeSpan.FromSeconds(1);
-    private static readonly TimeSpan _lastRetry = TimeSpan.FromSeconds(30);
 
     private readonly TimeProvider _time;
-    private readonly ILogger<CommandAudit> _logger;
-    private readonly IAuditSink? _sink;
+    private readonly AuditOutbox _outbox;
     private readonly IUserNames? _names;
-    private readonly Channel<(AuditRecord Record, DateTimeOffset At)> _queue;
     private readonly Dictionary<(CommandId Group, string Code), Gathered> _gathered = [];
-    private readonly CancellationTokenSource _closing = new();
-    private readonly Task _loop;
-    private long _writingSince;
-    private long _lost;
     private int _disposed;
 
     public CommandAudit(TimeProvider time, ILogger<CommandAudit> logger, IAuditSink? sink = null, IUserNames? names = null, int capacity = 10_000)
     {
         _time = time;
-        _logger = logger;
-        _sink = sink;
+        _outbox = new AuditOutbox(sink, time, ex => CommandsLog.AuditFailed(logger, ex), (action, lost) => CommandsLog.AuditLost(logger, action, lost), capacity);
         _names = names;
-        _queue = Channel.CreateBounded<(AuditRecord, DateTimeOffset)>(new BoundedChannelOptions(capacity) { SingleReader = true });
-        _loop = sink is null ? Task.CompletedTask : Task.Run(() => WriteAllAsync(sink));
     }
 
-    public CommandAuditBacklog Read()
-    {
-        var since = Interlocked.Read(ref _writingSince);
-        return new CommandAuditBacklog(_queue.Reader.Count + (since == 0 ? 0 : 1), since == 0 ? null : new DateTimeOffset(since, TimeSpan.Zero), Interlocked.Read(ref _lost));
-    }
+    public CommandAuditBacklog Read() => new(_outbox.Waiting, _outbox.WaitingSince, _outbox.Lost);
 
     /// <summary>A command was recorded. The children of a group are in the record of the group.</summary>
     public void Requested(Command command, LogEnvelope source) => Guard(() =>
@@ -168,10 +152,7 @@ internal sealed class CommandAudit : ICommandAuditStatistics, IAsyncDisposable
         }
 
         open.ForEach(g => Flush(g));
-        _queue.Writer.TryComplete();
-        await _closing.CancelAsync().ConfigureAwait(false);
-        await _loop.ConfigureAwait(false);
-        _closing.Dispose();
+        await _outbox.DisposeAsync().ConfigureAwait(false);
     }
 
     private static AuditSeverity Severity(Risk? risk) => risk switch
@@ -294,13 +275,7 @@ internal sealed class CommandAudit : ICommandAuditStatistics, IAsyncDisposable
         CommandId command, LogEnvelope source) =>
         Add(new AuditRecord(new AuditAction("commands." + verb), outcome, actor, objects, Short(reason), Json(details), severity, command.Value, source.Ts, source.Id));
 
-    private void Add(AuditRecord record)
-    {
-        if (_sink is not null && !_queue.Writer.TryWrite((record, _time.GetUtcNow())))
-        {
-            Lost(record.Action.Value);
-        }
-    }
+    private void Add(AuditRecord record) => _outbox.Add(record);
 
     /// <summary>
     /// When the time to approve a group is over, or its requester loses a right, all its waiting commands end at almost the same moment:
@@ -308,7 +283,7 @@ internal sealed class CommandAudit : ICommandAuditStatistics, IAsyncDisposable
     /// </summary>
     private void Gather(CommandId group, string code, Command command, bool replay)
     {
-        if (replay || _sink is null)
+        if (replay || !_outbox.IsActive)
         {
             return;
         }
@@ -356,52 +331,7 @@ internal sealed class CommandAudit : ICommandAuditStatistics, IAsyncDisposable
         }
         catch (Exception ex)
         {
-            Interlocked.Increment(ref _lost);
-            CommandsLog.AuditFailed(_logger, ex);
-        }
-    }
-
-    private void Lost(string action)
-    {
-        var lost = Interlocked.Increment(ref _lost);
-        if (lost % 1_000 == 1)
-        {
-            CommandsLog.AuditLost(_logger, action, lost);
-        }
-    }
-
-    private async Task WriteAllAsync(IAuditSink sink)
-    {
-        await foreach (var (record, at) in _queue.Reader.ReadAllAsync(CancellationToken.None).ConfigureAwait(false))
-        {
-            Interlocked.Exchange(ref _writingSince, at.UtcTicks);
-            await WriteAsync(sink, record).ConfigureAwait(false);
-            Interlocked.Exchange(ref _writingSince, 0);
-        }
-    }
-
-    /// <summary>Tries until the audit takes the record; when the service stops, once more.</summary>
-    private async Task WriteAsync(IAuditSink sink, AuditRecord record)
-    {
-        for (var delay = _firstRetry; ; delay = delay * 2 < _lastRetry ? delay * 2 : _lastRetry)
-        {
-            try
-            {
-                await sink.WriteAsync(record, CancellationToken.None).ConfigureAwait(false);
-                return;
-            }
-            catch (Exception ex)
-            {
-                if (_closing.IsCancellationRequested)
-                {
-                    Lost(record.Action.Value);
-                    return;
-                }
-
-                CommandsLog.AuditFailed(_logger, ex);
-            }
-
-            await Task.Delay(delay, _time, _closing.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            _outbox.NotMade(ex);
         }
     }
 

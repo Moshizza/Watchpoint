@@ -137,7 +137,7 @@ public sealed class CommandsTests : IDisposable
         };
         var refusal = _site.RefusalAsync("commands.send", "Main entrance", "openable.open");
         await asked.WaitAsync(SiteHarness.Ct);
-        _site.Time.Advance(CommandsArea.AsksFor);
+        _site.Time.Advance(LogAnswers.AsksFor);
 
         (await refusal).Code.Value.ShouldBe(told);
     }

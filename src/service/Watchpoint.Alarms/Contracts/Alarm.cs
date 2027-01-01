@@ -1,6 +1,7 @@
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Text;
+using Watchpoint.Pipeline.Contracts;
 
 namespace Watchpoint.Alarms.Contracts;
 
@@ -29,7 +30,8 @@ public enum AlarmState
 /// <summary>What an alarm is about: a device, or the system itself (system rules).</summary>
 /// <param name="Device">The device; <see langword="null"/> for a system alarm.</param>
 /// <param name="Automation">The automation that raised the alarm; <see langword="null"/> for one of a rule of the site.</param>
-public sealed record AlarmSource(DeviceId? Device, AutomationId? Automation = null)
+/// <param name="Script">The script that raised it.</param>
+public sealed record AlarmSource(DeviceId? Device, AutomationId? Automation = null, ScriptId? Script = null)
 {
     /// <summary>Gets the source of system alarms.</summary>
     public static AlarmSource System { get; } = new((DeviceId?)null);
@@ -65,6 +67,9 @@ public sealed record AlarmActor(UserId? User, SessionId? Session, ClientKind Cli
 
     /// <summary>Gets the run of an automation that does it: what follows from it is known to come from there (spec AUT §7.2).</summary>
     public AutomationRunId? Run { get; init; }
+
+    /// <summary>Gets the script that does it, with its run (spec SCR §7).</summary>
+    public ScriptCause? Script { get; init; }
 }
 
 /// <summary>An alarm (spec ALM §7.1).</summary>
