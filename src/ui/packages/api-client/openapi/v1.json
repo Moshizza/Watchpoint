@@ -26463,6 +26463,13 @@
           "identityId": {
             "$ref": "#/components/schemas/UserId"
           },
+          "runId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
           "identity": {
             "$ref": "#/components/schemas/UserId"
           }
