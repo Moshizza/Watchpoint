@@ -1,0 +1,256 @@
+import data from './skins.json' with { type: 'json' };
+import type { SkinName } from './tokens.ts';
+
+/**
+ * The colours a site may choose on top of its skin (spec UIC §9.1): areas of the screen, states and priorities, each for dark and for
+ * light. The server checks a choice by the same rules and the same file (`OwnColours` of the registry, spec REG §4); the cases in
+ * `own-colours.json` prove that both say the same.
+ */
+export type ColourTheme = 'dark' | 'light';
+export const colourThemes: readonly ColourTheme[] = ['dark', 'light'];
+
+/** `ground`, `side`…, `state-alarm`…, `prio-critical`… with `#rrggbb`. */
+export type Colours = Readonly<Record<string, string>>;
+export type OwnColours = Readonly<Partial<Record<ColourTheme, Colours>>>;
+
+/** One colour of a state or priority: what each is for stands in `tokens.ts`. */
+export interface Signal {
+  sign: string;
+  bg: string;
+  fg: string;
+  fill: string;
+  on: string;
+}
+
+export const areaNames: readonly string[] = data.areas;
+export const stateColours = Object.keys(data.signals.dark.states).map((name) => `state-${name}`);
+export const priorityColours = Object.keys(data.signals.dark.priorities).map((name) => `prio-${name}`);
+export const colourNames: readonly string[] = [...areaNames, ...stateColours, ...priorityColours];
+
+type Rgb = readonly [number, number, number];
+
+const format = /^#[0-9a-f]{6}$/i;
+const rgb = (colour: string): Rgb => {
+  const part = (at: number) => parseInt(colour.slice(at, at + 2), 16);
+  return [part(1), part(3), part(5)];
+};
+const hex = (colour: Rgb) => `#${colour.map((c) => Math.round(c).toString(16).padStart(2, '0')).join('')}`;
+
+/** `share` of the first colour (0 to 1) in the second. */
+function mix(over: string, under: string, share: number): string {
+  const [a, b] = [rgb(over), rgb(under)];
+  return hex([0, 1, 2].map((i) => (a[i] ?? 0) * share + (b[i] ?? 0) * (1 - share)) as unknown as Rgb);
+}
+
+/** A colour that may be see-through (`#rrggbbaa`) over an opaque one. */
+const over = (colour: string, under: string) =>
+  mix(colour, under, colour.length === 9 ? parseInt(colour.slice(7), 16) / 255 : 1);
+
+const linear = (c: number) => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4);
+
+function luminance(colour: string): number {
+  const [r, g, b] = rgb(colour);
+  return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+}
+
+/** Contrast of two opaque colours (WCAG 2). */
+export function contrast(a: string, b: string): number {
+  const [x, y] = [luminance(a), luminance(b)];
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+
+/** Text needs 4.5 : 1, a sign and the border of a control 3 : 1. */
+const text = 4.5;
+const sign = 3;
+
+/** The signals of the file by the name a site uses. */
+const signalsOf = (theme: ColourTheme): Readonly<Record<string, Signal>> =>
+  Object.fromEntries([
+    ...Object.entries(data.signals[theme].states).map(([name, signal]) => [`state-${name}`, signal]),
+    ...Object.entries(data.signals[theme].priorities).map(([name, signal]) => [`prio-${name}`, signal]),
+  ]) as Record<string, Signal>;
+
+/** Everything text and signs lie on, by the area it belongs to; `''` is what a site cannot change (cards, tables, menus). */
+function backgrounds(skin: SkinName, theme: ColourTheme, own: Colours): ReadonlyMap<string, readonly string[]> {
+  const { colours, ground } = data.skins[skin][theme];
+  const chosen = own['ground'];
+  // The brightest and the darkest colour a ground of several layers can have: its base and the middle of each glow.
+  const grounds =
+    chosen === undefined
+      ? (ground.match(/#[0-9a-f]+/gi) ?? []).filter((colour) => colour.length === 7)
+      : [chosen];
+  const cards = [colours.surface, colours['surface-raised'], colours.selected];
+  const frame = grounds.map((colour) => over(colours.frame, colour));
+  return new Map([
+    ['', [...cards, ...[...cards, colours.text].map((colour) => over(colours.menu, colour))]],
+    ...areaNames.map((name): [string, string[]] => {
+      const colour = own[name];
+      return name === 'ground'
+        ? [name, [...grounds, ...frame, ...grounds.map((under) => over(colours.menu, under))]]
+        : [name, colour === undefined ? frame : [colour]];
+    }),
+  ]);
+}
+
+/** Why a colour cannot be used: it and what lies on it or behind it are too alike. */
+export interface PoorColour {
+  name: string;
+  ratio: number;
+  needed: number;
+}
+
+/** The colours of a choice that cannot be used, each with its worst pair. Without one the choice is fine. */
+export function poorColours(skin: SkinName, theme: ColourTheme, own: Colours): PoorColour[] {
+  const { colours } = data.skins[skin][theme];
+  const signals = Object.entries(signalsOf(theme)).filter(([name]) => own[name] === undefined);
+  const on = backgrounds(skin, theme, own);
+  const poor: PoorColour[] = [];
+  const check = (name: string, pairs: readonly (readonly [colour: string, needed: number])[], areas: readonly string[]) => {
+    const worst = pairs
+      .flatMap(([colour, needed]) => areas.map((area) => ({ name, ratio: contrast(colour, area), needed })))
+      .filter(({ ratio, needed }) => ratio < needed)
+      .sort((a, b) => a.ratio / a.needed - b.ratio / b.needed)[0];
+    if (worst !== undefined) {
+      poor.push(worst);
+    }
+  };
+  for (const name of colourNames) {
+    const colour = own[name];
+    if (colour === undefined) {
+      continue;
+    }
+    if (areaNames.includes(name)) {
+      check(
+        name,
+        [
+          [colours.text, text],
+          [colours['text-muted'], text],
+          [colours.accent, text],
+          [colours.control, sign],
+          ...signals.flatMap(([, signal]): [string, number][] => [
+            [signal.fg, text],
+            [signal.sign, sign],
+          ]),
+        ],
+        on.get(name) ?? [],
+      );
+    } else {
+      check(name, [[colour, sign]], [...on.values()].flat());
+    }
+  }
+  return poor;
+}
+
+/** The names this version knows with a colour it can read. */
+const known = (own: Colours | undefined): Colours =>
+  Object.fromEntries(
+    Object.entries(own ?? {}).flatMap(([name, colour]) =>
+      colourNames.includes(name) && format.test(colour) ? [[name, colour.toLowerCase()]] : [],
+    ),
+  );
+
+/**
+ * What is shown of a choice: a colour that cannot be used, because the skin of a later version is another one, gives way to the skin's.
+ * Nobody loses an alarm out of sight for it.
+ */
+export function usableColours(skin: SkinName, theme: ColourTheme, own: OwnColours | undefined): Colours {
+  let left = known(own?.[theme]);
+  for (;;) {
+    const poor = new Set(poorColours(skin, theme, left).map(({ name }) => name));
+    if (poor.size === 0) {
+      return left;
+    }
+    left = Object.fromEntries(Object.entries(left).filter(([name]) => !poor.has(name)));
+  }
+}
+
+/** The colours of states and priorities in a theme: the skin's, and for a colour of the site what goes with it. */
+export function signalsWith(skin: SkinName, theme: ColourTheme, usable: Colours): Readonly<Record<string, Signal>> {
+  const { colours } = data.skins[skin][theme];
+  const on = [...backgrounds(skin, theme, usable).values()].flat();
+  const reads = (colour: string, areas: readonly string[]) => areas.every((area) => contrast(colour, area) >= text);
+  return Object.fromEntries(
+    Object.entries(signalsOf(theme)).map(([name, signal]) => {
+      const colour = usable[name];
+      if (colour === undefined) {
+        return [name, signal];
+      }
+      // A tint the page's text reads on, then the colour itself, moved towards the text until it reads everywhere.
+      const shares = Array.from({ length: 21 }, (_, step) => step / 20);
+      const tint = [0.3, 0.24, 0.18, 0.12, 0.06]
+        .map((share) => mix(colour, colours.surface, share))
+        .find((area) => reads(colours.text, [area]) && reads(colours['text-muted'], [area]));
+      const bg = tint ?? colours.surface;
+      const fg = shares.map((share) => mix(colours.text, colour, share)).find((ink) => reads(ink, [...on, bg]));
+      const ink = contrast('#000000', colour) >= contrast('#ffffff', colour) ? '#000000' : '#ffffff';
+      return [name, { sign: colour, fill: colour, on: ink, bg, fg: fg ?? colours.text }];
+    }),
+  );
+}
+
+/** The colour nearest to a poor one that can be used in its place: lighter or darker, whichever is the smaller step. */
+export function nearestColour(
+  skin: SkinName,
+  theme: ColourTheme,
+  own: Colours,
+  name: string,
+): string | undefined {
+  const colour = own[name] ?? '#808080';
+  for (let step = 1; step <= 100; step++) {
+    for (const end of ['#ffffff', '#000000']) {
+      const candidate = mix(end, colour, step / 100);
+      if (!poorColours(skin, theme, { ...own, [name]: candidate }).some((poor) => poor.name === name)) {
+        return candidate;
+      }
+    }
+  }
+  return undefined;
+}
+
+/** How people see: as most do, and without the red, green or blue receptors of the eye (Viénot 1999, Brettel 1997 simplified; linear light). */
+const visions: readonly (readonly Rgb[])[] = [
+  [
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+  ],
+  [
+    [0.11238, 0.88762, 0],
+    [0.11238, 0.88762, 0],
+    [0.00401, -0.00401, 1],
+  ],
+  [
+    [0.29275, 0.70725, 0],
+    [0.29275, 0.70725, 0],
+    [-0.02234, 0.02234, 1],
+  ],
+  [
+    [1, 0.1273, -0.1273],
+    [0, 0.87391, 0.12609],
+    [0, 0.87391, 0.12609],
+  ],
+];
+
+/** How far apart two colours look (OKLab) to whom they look most alike. */
+export function distance(a: string, b: string): number {
+  const lab = (colour: string, vision: readonly Rgb[]): Rgb => {
+    const light = rgb(colour).map(linear);
+    const [r = 0, g = 0, bl = 0] = vision.map((row) =>
+      Math.max(0, row.reduce((sum, share, i) => sum + share * (light[i] ?? 0), 0)),
+    );
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * bl);
+    const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * bl);
+    const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * bl);
+    return [
+      0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+      1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+      0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+    ];
+  };
+  return Math.min(
+    ...visions.map((vision) => {
+      const [x, y] = [lab(a, vision), lab(b, vision)];
+      return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
+    }),
+  );
+}

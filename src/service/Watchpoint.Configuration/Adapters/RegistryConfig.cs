@@ -162,8 +162,22 @@ public static class RegistryDocuments
     }
 
     /// <summary>The appearance of a site document: without the member the one there is, <c>{}</c> is the standard look.</summary>
-    internal static SiteAppearance? AppearanceOf(JsonObject c, SiteAppearance? live) =>
-        c["appearance"] is not JsonObject given ? live : given["skin"] is JsonValue skin && skin.TryGetValue(out string? name) ? new SiteAppearance(name) : null;
+    internal static SiteAppearance? AppearanceOf(JsonObject c, SiteAppearance? live)
+    {
+        if (c["appearance"] is not JsonObject given)
+        {
+            return live;
+        }
+
+        var colours = (given["colours"] as JsonObject ?? []).Where(t => t.Value is JsonObject { Count: > 0 })
+            .ToDictionary(t => t.Key, t => (IReadOnlyDictionary<string, string>)ColoursOf((JsonObject)t.Value!), StringComparer.Ordinal);
+        var skin = given["skin"] is JsonValue s && s.TryGetValue(out string? name) ? name : null;
+        // Colours are chosen for what is behind them: with the first one the standard skin is a choice too.
+        return skin is null && colours.Count == 0 ? null : new SiteAppearance(skin ?? Skins.Standard) { Colours = colours.Count == 0 ? null : colours };
+    }
+
+    private static Dictionary<string, string> ColoursOf(JsonObject colours) =>
+        colours.Where(c => c.Value is JsonValue v && v.TryGetValue(out string? _)).ToDictionary(c => c.Key, c => c.Value!.GetValue<string>(), StringComparer.Ordinal);
 
     /// <summary>The coordinates of a document; without the member those there are, half of them is refused.</summary>
     private static GeoPoint? CoordinatesOf(JsonObject c, GeoPoint? live)
@@ -374,6 +388,11 @@ public static class RegistryDocuments
         if (s.Appearance is { } appearance)
         {
             o["appearance"]!["skin"] = appearance.Skin;
+            if (appearance.Colours is { } colours)
+            {
+                o["appearance"]!["colours"] = new JsonObject(colours.Select(t => KeyValuePair.Create<string, JsonNode?>(t.Key,
+                    new JsonObject(t.Value.Select(c => KeyValuePair.Create<string, JsonNode?>(c.Key, c.Value))))));
+            }
         }
 
         if (s.Address is { } address)

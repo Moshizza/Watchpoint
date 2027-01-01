@@ -54,11 +54,11 @@ public sealed class ApiModule : IWatchpointModule
 
     private sealed class RegistrySiteAppearance(IServiceProvider services) : ISiteAppearanceProvider
     {
-        public string? GetSkin()
+        public AppearanceInfo? GetAppearance()
         {
             try
             {
-                return services.GetService<IRegistryReader>()?.Site.Appearance?.Skin;
+                return services.GetService<IRegistryReader>()?.Site.Appearance is { } look ? new AppearanceInfo(look.Skin, look.Colours) : null;
             }
             catch (InvalidOperationException)
             {
