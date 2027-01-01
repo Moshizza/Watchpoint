@@ -65,10 +65,10 @@ test('UIO-I-001 two windows lock together, stay locked when they are loaded agai
   // Step 3: a wrong password is refused, the right one opens both windows; no session was added.
   const sessions = async () => (await admin.get<{ items: unknown[] }>('/api/v1/sessions')).items.length;
   const before = await sessions();
-  await panel.getByLabel('Password').fill('wrong-password');
+  await panel.getByLabel('Password', { exact: true }).fill('wrong-password');
   await panel.getByRole('button', { name: 'Unlock' }).click();
   await expect(panel.getByRole('alert')).toHaveText('The password was not accepted.');
-  await panel.getByLabel('Password').fill(adminPassword);
+  await panel.getByLabel('Password', { exact: true }).fill(adminPassword);
   await panel.getByRole('button', { name: 'Unlock' }).click();
   await expect(panel.getByTestId('alarm-console')).toBeVisible();
   await expect(main.getByRole('tree')).toBeVisible();
