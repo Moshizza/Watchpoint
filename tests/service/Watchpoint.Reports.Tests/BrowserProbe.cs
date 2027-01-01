@@ -45,16 +45,16 @@ public sealed class BrowserProbe
                         }
 
                         Interlocked.Increment(ref hung);
-                        Write($"=== HANG worker {w} document {n} browser {wires.Count}: {text}\n{wire.Describe()}\n{Machine(wire.Process)}");
+                        Write($"=== HANG worker {w} document {n} browser {wires.Count}: {text}\n{wire.Describe()}\n{Machine(wire.Process, true)}");
                     }
                     else if (id.Id is not 3278 && !(id.Id is 3261 or 3262 && wires.Last().Lost))
                     {
                         Write($"--- worker {w} document {n}: {id.Id} {text}");
                     }
                 });
-                var browser = new PdfBrowser(Options.Create(new PdfOptions { Browser = PdfTests.Browser(), Timeout = TimeSpan.FromSeconds(40) }), TimeProvider.System, log)
+                var browser = new PdfBrowser(Options.Create(new PdfOptions { Browser = PdfTests.Browser(), Timeout = TimeSpan.FromSeconds(45) }), TimeProvider.System, log)
                 {
-                    Quiet = TimeSpan.FromSeconds(lose ? 1.5 : 4),
+                    Quiet = TimeSpan.FromSeconds(lose ? 1.5 : 100),
                     Wire = (pipe, process) =>
                     {
                         Interlocked.Increment(ref starts);
@@ -65,7 +65,34 @@ public sealed class BrowserProbe
                 };
                 using var output = new MemoryStream();
                 var clock = Stopwatch.StartNew();
+                using var done = new CancellationTokenSource();
+                var stood = false;
+                var watch = Task.Run(async () =>
+                {
+                    try
+                    {
+                        await Task.Delay(TimeSpan.FromSeconds(4), TimeProvider.System, done.Token);
+                        stood = true;
+                        Interlocked.Increment(ref hung);
+                        var wire = wires.LastOrDefault();
+                        Write($"=== STANDS worker {w} document {n} for {clock.Elapsed.TotalSeconds:F1} s\n{wire?.Describe()}\n{(wire is null ? "" : Machine(wire.Process, false))}");
+                        await Task.Delay(TimeSpan.FromSeconds(8), TimeProvider.System, done.Token);
+                        Write($"=== STILL worker {w} document {n} for {clock.Elapsed.TotalSeconds:F1} s\n{(wire is null ? "" : Machine(wire.Process, true))}");
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        // It is made.
+                    }
+                });
                 var result = await browser.RenderAsync("<p>Once</p>", output, CancellationToken.None);
+                var took = clock.Elapsed.TotalSeconds;
+                await done.CancelAsync();
+                await watch;
+                if (stood)
+                {
+                    Write($"=== OVER worker {w} document {n}: {(result.IsSuccess ? "made" : "not made")} after {took:F1} s\n{wires.LastOrDefault()?.Describe()}");
+                }
+
                 times.Enqueue(clock.Elapsed.TotalSeconds);
                 Interlocked.Increment(ref documents);
                 if (!result.IsSuccess)
@@ -88,7 +115,7 @@ public sealed class BrowserProbe
     }
 
     /// <summary>The processes of the browser with their threads: twice, so that the work between them is seen.</summary>
-    private static string Machine(Process process)
+    private static string Machine(Process process, bool dump)
     {
         var text = new StringBuilder();
         try
@@ -127,7 +154,7 @@ public sealed class BrowserProbe
             }
 
             // Where the threads stand; the symbols come later, from the dumps.
-            if (OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("PROBE_CDB") is { Length: > 0 } cdb && Directory.GetFiles(_folder, "*.dmp").Length < 16)
+            if (dump && OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("PROBE_CDB") is { Length: > 0 } cdb && Directory.GetFiles(_folder, "*.dmp").Length < 16)
             {
                 foreach (var p in Process.GetProcessesByName(name).Where(p => p.Id == process.Id || tree.Contains($"{p.Id} of {process.Id}:", StringComparison.Ordinal)))
                 {
@@ -167,6 +194,7 @@ public sealed class BrowserProbe
         private readonly ConcurrentQueue<string> _said = new();
         private readonly ConcurrentDictionary<(string Session, int Id), string> _open = new();
         private readonly ConcurrentDictionary<EventHandler<MessageReceivedEventArgs>, EventHandler<MessageReceivedEventArgs>> _handlers = new();
+        private int _looks;
         private readonly long _start = Stopwatch.GetTimestamp();
 
         public event EventHandler<TransportClosedEventArgs>? Closed
@@ -238,7 +266,7 @@ public sealed class BrowserProbe
                 _open.TryRemove((session, answered), out method!);
             }
 
-            if (method != "SystemInfo.getProcessInfo" || !_open.IsEmpty)
+            if (method != "SystemInfo.getProcessInfo" || Interlocked.Increment(ref _looks) <= 6)
             {
                 var text = Encoding.UTF8.GetString(message);
                 _said.Enqueue($"{Stopwatch.GetElapsedTime(_start).TotalMilliseconds,8:F0} {way} {(way == "<" && id is not null ? "[" + method + "] " : "")}{text[..Math.Min(text.Length, 900)]}");
