@@ -86,7 +86,7 @@ public sealed partial class AutomationConfigIntegrationTests
             .Select(r => (r.GetProperty("status").GetString()!, r.GetProperty("trigger").GetString() + " " + r.GetProperty("message").GetString())).OrderBy(r => r.Item2, StringComparer.Ordinal)];
 
         // They run side by side, so either can be the first to end.
-        await Eventually.UntilAsync(async () => (await RunsAsync()).Count(r => r.Status != "running") >= 2, TimeSpan.FromSeconds(30), "both ran", ct: Ct);
+        await Eventually.UntilAsync(async () => (await RunsAsync()).Count(r => r.Status is not ("requested" or "queued" or "running")) >= 2, TimeSpan.FromSeconds(30), "both ran", ct: Ct);
         (await RunsAsync()).ShouldBe([("succeeded", "webhook event-1 north"), ("succeeded", "webhook event-2 north")]);
 
         // Last: the server closes the connection of a body it does not read.
