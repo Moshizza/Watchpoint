@@ -145,6 +145,7 @@ test('X-UIF-CFG-C-002 the look of the site is chosen and published, and the prog
   expect(await ground()).not.toBe(before);
   expect(await side(page)).toBe('#101c2c');
   // On a narrow window too, where the navigator lies over the page.
+  await page.keyboard.press('Escape');
   const size = page.viewportSize() ?? { width: 1280, height: 720 };
   await page.setViewportSize({ width: 900, height: 720 });
   await page.getByRole('button', { name: 'Open or close the navigator' }).click();
