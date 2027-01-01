@@ -6,8 +6,6 @@ import type { LocalizedName } from '../shared/configApi.ts';
 import { fieldIdOf } from '../shared/problems.ts';
 import { useLocationPaths, useNameText, useTagRecords } from './queries.ts';
 
-export const fieldClass = 'rounded border border-wp-border bg-wp-surface px-2 py-1 text-sm';
-
 /** A labelled control; what is wrong with its value stands under it, and the control says it too. */
 export function ProblemField({
   messages = [],

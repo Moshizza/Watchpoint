@@ -1,8 +1,7 @@
 import { useT } from '@watchpoint/i18n';
 import { useOperation } from '@watchpoint/operation';
-import { Button, Field, ListBox, Message, Select, TextInput } from '@watchpoint/ui';
+import { Button, Dialog, Field, ListBox, Message, Select, TextInput } from '@watchpoint/ui';
 import { useMemo, useRef, useState } from 'react';
-import { Dialog } from '../shared/Dialog.tsx';
 import { bulkLimit, useBulkEntries, type BulkChange, type BulkOutcome } from './bulk.ts';
 import { useLocationPaths, useNameText, useTagRecords } from './queries.ts';
 import { registryApi, type DeviceRecord } from './registryApi.ts';

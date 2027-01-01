@@ -1,14 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
 import { TabLink, useTabs } from '@watchpoint/operation';
-import { BareButton, Button, Card, Message, Select } from '@watchpoint/ui';
+import { BareButton, Button, Card, Dialog, Message, Select } from '@watchpoint/ui';
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { useParams } from 'react-router';
 import { DraftLabel } from '../drafts/DraftMark.tsx';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { ObjectEditor, type EditorParts } from '../forms/ObjectEditor.tsx';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
-import { Dialog } from '../shared/Dialog.tsx';
 import { usePermission } from '../shared/usePermission.ts';
 import { useBulkEntries, type BulkChange } from './bulk.ts';
 import { CustomFieldsForm, GeometryForm, type PendingTexts } from './DeviceValues.tsx';

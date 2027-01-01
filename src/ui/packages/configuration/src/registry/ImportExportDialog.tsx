@@ -1,10 +1,9 @@
 import { useCulture, useT } from '@watchpoint/i18n';
-import { Button, Checkbox, Field, FileInput, Radio, Table } from '@watchpoint/ui';
+import { Button, Checkbox, Dialog, Field, FileInput, Radio, Table } from '@watchpoint/ui';
 import { useEffect, useRef, useState } from 'react';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { PageError } from '../shared/ConfigPage.tsx';
 import type { ObjectRef } from '../shared/configApi.ts';
-import { Dialog } from '../shared/Dialog.tsx';
 import { useCodeText } from '../shared/problems.ts';
 import { useRegistryApi } from './queries.ts';
 import type { BundleImport, BundleSource, TableFormat, TableImport } from './registryApi.ts';

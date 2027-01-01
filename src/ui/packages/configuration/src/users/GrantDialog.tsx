@@ -1,9 +1,8 @@
 import { useT } from '@watchpoint/i18n';
-import { Badge, Button, Checkbox, Field, ListBox, Radio, TextInput } from '@watchpoint/ui';
+import { Badge, Button, Checkbox, Dialog, Field, ListBox, Radio, TextInput } from '@watchpoint/ui';
 import { TriangleAlert } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useLocationPaths, useNameText, useServerRecords, useTagRecords } from '../registry/queries.ts';
-import { Dialog } from '../shared/Dialog.tsx';
 import { Caution } from '../shared/Refusal.tsx';
 import { usePermissionText } from './queries.ts';
 import type { GrantConstraints, GrantRecord, GrantScope, PermissionRecord } from './usersApi.ts';

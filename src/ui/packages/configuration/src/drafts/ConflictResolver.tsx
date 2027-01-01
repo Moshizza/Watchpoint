@@ -1,9 +1,8 @@
 import { useT } from '@watchpoint/i18n';
-import { Button, Radio, Table, TextArea } from '@watchpoint/ui';
+import { Button, Dialog, Radio, Table, TextArea } from '@watchpoint/ui';
 import { useEffect, useState } from 'react';
 import type { Draft, Rebase } from '../shared/configApi.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { Dialog } from '../shared/Dialog.tsx';
 import { valueAt, withValueAt } from '../shared/problems.ts';
 import { useShown } from '../shared/shown.tsx';
 import { useDrafts } from './DraftProvider.tsx';

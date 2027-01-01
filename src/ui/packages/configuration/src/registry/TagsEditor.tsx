@@ -1,14 +1,23 @@
 import { useQuery } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
 import { TabLink, useTabs } from '@watchpoint/operation';
-import { Button, Card, ColorInput, Field as LabelledControl, Message, Select, Table, TextInput } from '@watchpoint/ui';
+import {
+  Button,
+  Card,
+  ColorInput,
+  Dialog,
+  Field as LabelledControl,
+  Message,
+  Select,
+  Table,
+  TextInput,
+} from '@watchpoint/ui';
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import { DraftLabel } from '../drafts/DraftMark.tsx';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { ObjectEditor } from '../forms/ObjectEditor.tsx';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
-import { Dialog } from '../shared/Dialog.tsx';
 import { usePermission } from '../shared/usePermission.ts';
 import { bulkLimit, useBulkEntries, type BulkChange, type BulkOutcome } from './bulk.ts';
 import { Field, NameField, setMember } from './fields.tsx';

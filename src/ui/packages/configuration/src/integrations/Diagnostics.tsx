@@ -1,12 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { formatDateTime, formatNumber, useCulture, useT } from '@watchpoint/i18n';
-import { Button, Card, ConfirmDialog, Select } from '@watchpoint/ui';
+import { Button, Card, ConfirmDialog, Dialog, Select } from '@watchpoint/ui';
 import { useState } from 'react';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
 import { saveFile } from '../registry/ImportExportDialog.tsx';
 import { useNameText } from '../registry/queries.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { Dialog } from '../shared/Dialog.tsx';
 import type { ConnectionRecord, DiagnosticAction, DiagnosticItem, Message } from './integrationsApi.ts';
 import { Mark } from './parts.tsx';
 import { integrationKeys, useIntegrationsApi } from './queries.ts';

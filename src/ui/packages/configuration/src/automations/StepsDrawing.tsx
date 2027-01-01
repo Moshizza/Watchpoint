@@ -19,11 +19,10 @@ import {
   type NodeProps,
 } from '@xyflow/react';
 import { useT } from '@watchpoint/i18n';
-import { Button, Message, Select } from '@watchpoint/ui';
+import { Button, Dialog, Message, Select } from '@watchpoint/ui';
 import { TriangleAlert, Unlink } from 'lucide-react';
 import { useId, useMemo, useState, type CSSProperties } from 'react';
 import { FieldProblems } from '../forms/ObjectEditor.tsx';
-import { Dialog } from '../shared/Dialog.tsx';
 import type { EditableStep } from './automationTypes.ts';
 import { allSteps, changeOutcomes, edgesOf, freeId, heldFlows, idsIn, stepsOf, type FlowDocument } from './flow.ts';
 import {

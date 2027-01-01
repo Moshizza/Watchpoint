@@ -1,14 +1,4 @@
 {
   "apps/desktop/src/local/Pages.tsx": 18,
-  "packages/configuration/src/notifications/Field.tsx": 1,
-  "packages/configuration/src/system/AuditViewer.tsx": 11,
-  "packages/configuration/src/system/MaintenanceDialog.tsx": 18,
-  "packages/configuration/src/system/SessionsGrid.tsx": 7,
-  "packages/configuration/src/system/WorkstationsPage.tsx": 8,
-  "packages/configuration/src/system/health/BundleWizard.tsx": 8,
-  "packages/configuration/src/system/health/HealthPage.tsx": 4,
-  "packages/configuration/src/system/health/ThresholdsEditor.tsx": 5,
-  "packages/configuration/src/system/licence/ImportLicence.tsx": 1,
-  "packages/configuration/src/system/licence/Requests.tsx": 10,
-  "packages/configuration/src/system/licence/StatusCards.tsx": 2
+  "packages/configuration/src/notifications/Field.tsx": 1
 }

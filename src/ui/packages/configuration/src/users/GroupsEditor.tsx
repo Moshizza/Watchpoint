@@ -1,11 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
 import { TabLink, useOperation, useTabs } from '@watchpoint/operation';
-import { Button, Card, Field, Select, Table, TextArea, TextInput } from '@watchpoint/ui';
+import { Button, buttonStyle, Card, Field, Select, Table, TextArea, TextInput } from '@watchpoint/ui';
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
-import { primaryButtonClass } from '../shared/Dialog.tsx';
 import { configPermissions } from '../shared/routes.ts';
 import { usePermission } from '../shared/usePermission.ts';
 import { useAllUsers, useGroupRecords, useUserNames, usersKeys } from './queries.ts';
@@ -27,7 +26,7 @@ export function GroupsPage() {
       error={groups.error ?? undefined}
       toolbar={
         edit ? (
-          <TabLink to="/config/groups/new" className={primaryButtonClass}>
+          <TabLink to="/config/groups/new" className={buttonStyle({ variant: 'primary', size: 'sm' })}>
             {t('config.users.groups.new')}
           </TabLink>
         ) : null
