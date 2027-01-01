@@ -70,6 +70,12 @@
     U+204F, U+2E41, U+FB50-FBC2, U+FBD3-FD8F, U+FD92-FDC7, U+FDCF, U+FDF0-FDFF, U+FE70-FE74, U+FE76-FEFC, U+10EFD-10EFF;
 }
 
+/* Scroll bars in the colours of the skin, and narrow: a page inside the frame has one of its own. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--wp-control) transparent;
+}
+
 /* Digits of one width: a time or a value that changes does not move what is beside it. */
 :root {
   font-variant-numeric: tabular-nums;

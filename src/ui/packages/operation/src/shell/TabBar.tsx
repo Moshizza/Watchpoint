@@ -45,7 +45,7 @@ export function TabBar() {
   const t = useT('app');
   const { tabs, activeId, activate, close, back, forward, canGoBack, canGoForward, openInNewTab } = useTabs();
   return (
-    <div className="mb-3 flex items-center gap-1">
+    <div className="mb-2 flex shrink-0 items-center gap-1">
       <IconButton label={t('shell.back')} variant="quiet" size="sm" disabled={!canGoBack} onClick={back}>
         <ArrowLeft aria-hidden="true" className="rtl:rotate-180" />
       </IconButton>

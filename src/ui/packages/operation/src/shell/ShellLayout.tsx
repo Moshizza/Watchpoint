@@ -187,7 +187,8 @@ function SideFrame() {
       brand={<Brand />}
       header={<Header licence={licence} />}
       navigator={navigator ?? <Navigator />}
-      contextPanel={<ContextPanel />}
+      // Only operation selects a device: on another side the panel would stay empty, and its pages need the room.
+      {...(shown === undefined ? { contextPanel: <ContextPanel /> } : {})}
       banner={
         <>
           <ClusterBanner code={cluster} />
@@ -198,20 +199,19 @@ function SideFrame() {
       }
       {...(bottom === undefined ? {} : { bottomPanel: bottom })}
     >
-      {panels.length === 1 ? (
-        <>
-          <Banner />
-          <TabBar />
-          <TabView />
-        </>
-      ) : (
-        <div className="flex h-full flex-col">
-          <Banner />
-          <TabBar />
+      {/* The page has the room between the tabs and the footer: one that fills its height is never cut, and both stay in sight. */}
+      <div className="flex h-full flex-col">
+        <Banner />
+        <TabBar />
+        {panels.length === 1 ? (
+          <div data-testid="page" className="-mx-3 min-h-40 flex-1 overflow-y-auto px-3">
+            <TabView />
+          </div>
+        ) : (
           <Panels />
-        </div>
-      )}
-      {shown?.footer}
+        )}
+        {shown?.footer}
+      </div>
     </AppShell>
   );
 }

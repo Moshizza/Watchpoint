@@ -23,9 +23,13 @@ describe('the draft bar', () => {
     await renderConfig({ initialEntries: ['/config/locations/l1'], draft: draftOf() });
     await screen.findByTestId('draft-bar');
     const footer = screen.getByTestId('config-footer');
-    // What sticks is a child of what scrolls: inside a box of its own it would go with that box.
-    expect(footer.parentElement?.className).toContain('overflow-y-auto');
-    expect(footer.className.split(' ')).toEqual(expect.arrayContaining(['sticky', 'bottom-0']));
+    // What scrolls is the page alone. The bar stands under it in a column as high as the area, and gives none of its height away.
+    const page = screen.getByTestId('page');
+    expect(page.contains(await screen.findByTestId('object-editor'))).toBe(true);
+    expect(page.className.split(' ')).toEqual(expect.arrayContaining(['flex-1', 'overflow-y-auto']));
+    expect(page.nextElementSibling).toBe(footer);
+    expect(footer.className.split(' ')).toContain('shrink-0');
+    expect(footer.parentElement?.className.split(' ')).toContain('h-full');
   });
 });
 
