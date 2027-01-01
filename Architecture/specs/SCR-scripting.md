@@ -452,6 +452,7 @@ Of an HTTP entry (§9): `scr.endpoint.address`, `scr.endpoint.header`, `scr.endp
 | 3033 | Warning | The log {Stream} could not be read for the scripts; it is tried again |
 | 3034 | Error | The record {Id} ({Kind}) started no script: it could not be matched |
 | 3035 | Warning | The record {Id} ({Kind}) started no script: this node does not know what it is about; told once a minute |
+| 3036 | Information | No script of this node listens to {Stream} any more; what happens from now on starts nothing |
 | 3030 | Error | Script {Key}: the call {Method} failed in the node |
 | 3031 | Warning | HTTP entry {Endpoint}: a request of script {Key} got no answer |
 | 3032 | Error | HTTP entry {Endpoint}: a request of script {Key} was not sent, a secret cannot be read |

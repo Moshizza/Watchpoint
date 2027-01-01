@@ -34,7 +34,12 @@ internal sealed class TriggerFollower(
             if (kinds.Count == 0)
             {
                 // Whoever listens next begins at what is the end then.
-                position = null;
+                if (position is not null)
+                {
+                    position = null;
+                    ScriptingLog.ListensNoMore(logger, stream.ToString());
+                }
+
                 await changed.WaitAsync(stop).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 continue;
             }

@@ -65,6 +65,9 @@ internal static partial class ScriptingLog
     [LoggerMessage(3035, LogLevel.Warning, "The record {Id} ({Kind}) started no script: this node does not know what it is about; told once a minute")]
     public static partial void RecordUnknown(ILogger logger, Guid id, string kind);
 
+    [LoggerMessage(3036, LogLevel.Information, "No script of this node listens to {Stream} any more; what happens from now on starts nothing")]
+    public static partial void ListensNoMore(ILogger logger, string stream);
+
     [LoggerMessage(3030, LogLevel.Error, "Script {Key}: the call {Method} failed in the node")]
     public static partial void CallFailed(ILogger logger, Exception exception, string key, string method);
 

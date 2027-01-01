@@ -53,6 +53,8 @@ public sealed class FollowerTests : IAsyncLifetime
 
     private Task ReadsAsync(int readings) => NodeHarness.UntilAsync(() => _log.Readings.Count >= readings);
 
+    private int Told(string words) => _told.Entries.Count(e => e.Contains(words, StringComparison.Ordinal));
+
     private string[] Said() => [.. _node.Calls.Where(c => c.Method == "events.emit").Select(c => System.Text.Json.JsonDocument.Parse(c.Arguments).RootElement[0].GetString()!)];
 
     [Fact]
@@ -76,14 +78,13 @@ public sealed class FollowerTests : IAsyncLifetime
         // Nobody listens: what happens then starts nothing later.
         await _node.Manager.UndeployAsync(script.ScriptId, Ct);
         await _node.Manager.UndeployAsync(second.ScriptId, Ct);
-        await NodeHarness.UntilAsync(() => _log.Open == 0);
+        await NodeHarness.UntilAsync(() => Told("any more") == 2);
         Emit("a.before");
         await _node.DeployAsync(script with { Version = 2 });
-        await ReadsAsync(5);
+        await NodeHarness.UntilAsync(() => Told("listen to") == 4);
         Emit("a.later");
         await NodeHarness.UntilAsync(() => Said().Contains("a.later"));
         Said().ShouldBe(["a.now", "a.later"]);
-        _told.Entries.Count(e => e.Contains("listen to", StringComparison.Ordinal)).ShouldBe(4);
     }
 
     [Fact]
