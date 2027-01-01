@@ -449,6 +449,9 @@ An automation (AUT §7.7) or a script (SCR §7) raises alarms without a rule of 
 - **Too many** (AUT §7.7): the request names an open alarm of the automation, and is counted there (`alarm.occurred`, `detail.text`). When that one is closed, the alarm is raised.
 - **Scripts**: the source is the device and the script (`AlarmSource.Script`, `detail.script` of every record); the actor is the identity with the script and its run (`corr.script`, PIP §5.2).
   Raising needs `alarms.raise.script` besides `alarms.view`.
+- **A rule that an event of a script sets off** raises its alarm as any other rule (actor: the system, nothing in the audit as done by the script), but the records of that alarm and the commands
+  of its actions keep the script as their cause (`corr.script` with its depth), also over a start delay and a change of the node: that is how a ring of scripts and rules ends (SCR §8). The
+  cause is that of the record which completed the condition.
 - **Audit** (AUD §4.1): what a script raises, comments, acknowledges and closes, with script, run and identity, without the texts. The owner of the partition writes it when the record is
   in the log, and a new owner again for what it replays; the audit record has the id of the log record, so it is stored once. What is only counted has no entry. A node that is killed can
   lose what it had not handed to the audit, unless the record is read again by the next owner.

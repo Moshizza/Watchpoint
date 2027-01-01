@@ -104,7 +104,8 @@ declare module "watchpoint" {
    * What starts the script. Handlers are registered by the code outside of functions only, when the version is loaded.
    *
    * A handler runs for what happens while the script runs: nothing old is run again after a restart. What the script itself
-   * causes does not start it.
+   * causes does not start it. What another script causes does, until ten runs of scripts have followed from one another. What its script user may not
+   * see starts nothing.
    * @i18n fr Ce qui lance le script. Les fonctions sont enregistrées uniquement par le code hors de toute fonction. Rien d'ancien n'est rejoué après un redémarrage.
    * @i18n ar ما يشغّل البرنامج النصي. تُسجَّل الدوال فقط من الشيفرة الواقعة خارج أي دالة. لا يُعاد تشغيل شيء قديم بعد إعادة التشغيل.
    */
@@ -213,7 +214,7 @@ declare module "watchpoint" {
     readonly property: string;
     /** Null when it cannot be relied on (`quality` is neither `good` nor `uncertain`), as with `prop`. */
     readonly value: V | null;
-    /** The value before, by the same rule. */
+    /** The value before, as it was last known. */
     readonly previous: V | null;
     /** The quality of `value`. */
     readonly quality: Quality;

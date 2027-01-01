@@ -21,7 +21,7 @@ simulated events and dry-run commands, and an inspector bridge for debugging.
 
 | Uses | Used by |
 |---|---|
-| Node side: K, CFG (object types `scripts.script`, `scripts.httpEndpoint`, `scripts.library`), IHO (`ProcessSupervisor`), PIP (subscriber Order 450 for triggers, side-effect queue class `Script`), CMD, ALM, EVT (custom events), NOT, REG/STA/HIS (reads), AUT (call/start), IDN (Script identities), RGT, SEC (webhook secrets, secrets of HTTP entries), INT SDK (`SecureHttp`), LIC (`opt.scripting`), AUD | AUT (`callScript`), ALM (Script action), UIF (IDE) |
+| Node side: K, CFG (object types `scripts.script`, `scripts.httpEndpoint`, `scripts.library`), IHO (`ProcessSupervisor`), PIP (follows `WP_LOG` and `WP_SYS` for the triggers, §8), CMD, ALM, EVT (custom events), NOT, REG/STA/HIS (reads), AUT (call/start), IDN (Script identities), RGT, SEC (webhook secrets, secrets of HTTP entries), INT SDK (`SecureHttp`), LIC (`opt.scripting`), AUD | AUT (`callScript`), ALM (Script action), UIF (IDE) |
 | Script host: Microsoft.ClearScript.V8 (MIT; bundles V8 BSD-3), Grpc.Net.Client, `typescript` npm package (Apache-2.0) loaded into a compiler isolate | |
 | IDE: Monaco (MIT) with its bundled TypeScript worker, `@watchpoint/api-client` | |
 
@@ -39,7 +39,8 @@ Watchpoint.Scripting/
 │   │   ScriptHostServer.cs (local socket/pipe gRPC server), FailurePolicy.cs (suspension), EventBuffer.cs (invocations while not deployed)
 │   ├── Compile/ServerCompiler.cs (asks the host's compiler isolate), SiteTypingsGenerator.cs
 │   ├── Gateway/ScriptApiGateway.cs (dispatch API calls, rights), Handlers/*.cs (devices, commands, alarms, events, notify, http, storage, automations, time, log)
-│   ├── Triggers/ScriptTriggerIndex.cs, ScriptSubscriber.cs (Order 450), WebhookTriggers.cs, Schedules.cs
+│   ├── Triggers/TriggerTable.cs (who listens to what), Listener.cs, TriggerFollower.cs (reads the log), TriggerMatcher.cs (rights, filters, what a handler is told),
+│   │   TriggerCalls.cs (limits), WebhookTriggers.cs, Schedules.cs
 │   ├── Storage/ScriptKeyValueStore.cs (wp_scripting.kv), RunHistory.cs
 │   └── Testing/TestSessionService.cs, InspectorBridge.cs
 ├── ScriptingModule.cs, ScriptingLog.cs
@@ -145,7 +146,8 @@ Watchpoint.Integration.Virtual/              (package watchpoint.integration.vir
   `scr.script.terminated`). Storage is kept across versions (it belongs to the script id; an API call carries the
   version too, which decides the identity, §7). A version that fails to load (top-level error, `scr.limit.cpu` at registration, refused import) is
   discarded and the previous one keeps running. Handlers are registered by the top-level code only
-  (`on.<kind>(…, fn)` → id `<kind>:<n>`); exported functions are handlers `export:<name>`.
+  (`on.<kind>(…, fn)` → id `<kind>:` and the first 16 hex digits of the SHA-256 of its filter as JSON, with `.2`, `.3` for the same filter again); so a
+  call that waited while another version was loaded finds the handler with the same filter there, or none (`scr.script.no_handler`: the call is dropped and is no failure of the script). Exported functions are handlers `export:<name>`.
 - `opt.scripting` licence feature required (LIC gate); without it publish is refused.
 
 ## 7. Script API (T8.04)
@@ -256,7 +258,7 @@ letters and digits, begin with a small letter and stand there once:
 
 **Runs and causes.** The node gives every invocation a run id; the host never names one. Every record of what a script does says which script and run caused
 it, and how many runs of scripts led there (`corr.script`, PIP §5.2): 1 when something else than a script began it, one more than the record that triggered it otherwise. Code outside of functions
-and timers have no run and count 1. What a loop is stopped by comes with the triggers (§8).
+and timers have no run; they count as many as the deepest run of the script that began in the last minute, else 1. Above 10 nothing is started (§8 *Chains*).
 
 **Values** are plain JSON without their kind: a time is ISO 8601 text, a duration a number of seconds, a position
 `{ lat, lon }`. `prop` gives null for a value that is not good or uncertain; `state()` has it with its quality. What is personal in a
@@ -272,10 +274,31 @@ treats one it does not know as "other", which the d.ts says at its top.
 
 ## 8. Triggers, virtual devices, webhooks, storage (T8.04)
 
-- Triggers registered by the top-level code are reported to the node (`RegisterTriggers`),
-  indexed by `ScriptTriggerIndex`; `ScriptSubscriber` (PIP partition subscriber, Order 450, live
-  records only — no invocations during recovery replay) matches records and enqueues
-  invocations (side-effect class `Script`, per script ordering preserved).
+- **Registration**: the handlers that the top-level code registered come with the answer to `Deploy`. The node checks each against the schema of its kind (from the d.ts, §7). One that
+  does not fit never starts: log 3026 says which and why, and the version runs on, because the top-level code has run already.
+- **From the log** (`event`, `property`, `alarm`, `commandResult`): the node that runs the scripts follows `WP_LOG` and `WP_SYS` itself (`ILogConsumerFactory.FollowAsync`, looks every
+  100 ms), and reads only the kinds of records that a handler wants: no handler, no reading. It is **no partition subscriber**: those run where the partition of a device is processed, which
+  in a cluster is every node, while the scripts run on one. A subscriber would have to send what it finds to that node, and lose it or send it twice when either of them changes. It would
+  also stand in the way of the alarms, which come from the same thread.
+- **From now on**: reading begins at the end of the log, when the first handler is there (log 3028, with the position). What happened before starts nothing: after a restart, after a takeover
+  by another node, and while nobody listened. While the script host is away, calls wait in its buffer (§4) as before.
+- **What a handler is told** comes from the record, never from what the node knows meanwhile: both values of a property, the state of an alarm at that moment. `time` is that of the
+  source when it gave one. A property starts a handler when its value is another one; the first value known and a change of the quality alone do not. Records that a remote host sent
+  later (`replayed`) start nothing.
+- **Rights**, asked for each record as they are then: `operate.devices.view` for properties and ends of commands, `operate.events.view` for events of a device (over everything for those of a server),
+  `admin.systemEvents.view` for those of the system and of scripts, `alarms.view` and the audience for alarms (ALM §7). What the identity may not see starts nothing and is told nowhere. Without
+  `operate.personalData.view` personal fields are left out, a filter on one fits nothing, and a property in which nothing else changed starts nothing.
+- A name in a filter that the site does not have is told once for a version (log 3027); the handler starts as soon as the site has it. The devices of a filter are looked for again when
+  devices or rights change, not for each record.
+- An alarm or a command can be in the log a moment before this node knows it. The follower waits for it, 2 s at most; then the record starts nothing, log 3035 says so, and the next such
+  ones do not wait for a minute.
+- **Too much**: the follower never waits for a script. A script has at most `1,000` calls waiting beside those that run (§5). What does not fit is dropped (`scr.limit.queue`), and so is what
+  is older than `skipStaleAfter` (`scr.event.stale`). Both are counted in a metric and told at most once a minute for a script (log 3025 with the number). Calls are *begun* in the order of the log; with
+  `concurrent` above 1 they run side by side. The two logs are read each on its own: between an event of the system and one of a device there is no order.
+- **Chains**: what a script caused itself does not start it. What another script caused starts it with one more in the count (`corr.script.depth`, §7); above **10** nothing is started
+  (`scr.limit.chain`, counted and told as above). An alarm that a rule raises from an event of a script, and the commands of its actions, carry that cause too (ALM §7.4), so the
+  ring script → event → rule → alarm → script ends like any other. Not counted: a ring through a device, because the change that the device reports carries no cause, and one whose
+  timers wait longer than a minute.
 - **Virtual devices**: package `watchpoint.integration.virtual` provides one hidden connection
   per script (created/removed with the script), server `virtual.server` named after the script;
   `virtual.define` adds devices of **any standard type** to the connection's inventory
@@ -393,7 +416,7 @@ handler, trigger summary, started_at, duration_ms, outcome, error, logs excerpt)
 | `POST /api/v1/scripts/hooks/{scriptKey}/{name}` | hook signature | Webhooks |
 
 Errors: `scr.compile.failed`, `scr.limit.cpu`, `scr.limit.heap`, `scr.limit.timers`,
-`scr.limit.pending`, `scr.limit.queue`, `scr.limit.http` (args `max`, `pending`), `scr.limit.storage` (args `megabytes`), `scr.limit.storage_value` (args `kilobytes`), `scr.payload.too_large`,
+`scr.limit.pending`, `scr.limit.queue`, `scr.limit.chain` (§8), `scr.event.stale`, `scr.script.no_handler` (§6), `scr.limit.http` (args `max`, `pending`), `scr.limit.storage` (args `megabytes`), `scr.limit.storage_value` (args `kilobytes`), `scr.payload.too_large`,
 `scr.script.error` (the script threw), `scr.script.terminated` (replaced version did not finish its drain),
 `scr.script.suspended`, `scr.module.not_allowed`, `scr.http.endpoint_not_allowed`, `scr.http.method_not_allowed` (args `method`),
 `scr.http.header_not_allowed` (args `header`), `scr.http.address_not_allowed`, `scr.http.timeout` (args `seconds`), `scr.http.failed`, `scr.api.invalid_arguments`,
@@ -421,6 +444,14 @@ Of an HTTP entry (§9): `scr.endpoint.address`, `scr.endpoint.header`, `scr.endp
 | 3022 | Error | Script {Key} suspended after {Failures} failures |
 | 3023 | Information | Script {Key} resumed |
 | 3024 | Warning | Script {Key} isolate terminated: {Error}; deploying it again |
+| 3025 | Warning | Script {Key} was not started for {Count} things that happened: {Reason} (once a minute for a reason) |
+| 3026 | Warning | Script {Key} v{Version}: its handler on.{Kind} never starts: {Reason} |
+| 3027 | Warning | Script {Key} v{Version}: its handler on.{Kind} does not start until the site has what it names: {Reason} |
+| 3028 | Information | Scripts of this node listen to {Stream} from position {Position} on; what was before starts nothing |
+| 3029 | Error | Script {Key}: the call of its handler {Handler} failed in the node |
+| 3033 | Warning | The log {Stream} could not be read for the scripts; it is tried again |
+| 3034 | Error | The record {Id} ({Kind}) started no script: it could not be matched |
+| 3035 | Warning | The record {Id} ({Kind}) started no script: this node does not know what it is about; told once a minute |
 | 3030 | Error | Script {Key}: the call {Method} failed in the node |
 | 3031 | Warning | HTTP entry {Endpoint}: a request of script {Key} got no answer |
 | 3032 | Error | HTTP entry {Endpoint}: a request of script {Key} was not sent, a secret cannot be read |
@@ -431,7 +462,7 @@ Of an HTTP entry (§9): `scr.endpoint.address`, `scr.endpoint.header`, `scr.endp
 
 Metrics: `watchpoint.scripts.invocations` (counter: script, outcome),
 `watchpoint.scripts.duration` (histogram), `watchpoint.scripts.queue.depth` (gauge),
-`watchpoint.scripts.heap.bytes` (gauge per script).
+`watchpoint.scripts.heap.bytes` (gauge per script), `watchpoint.scripts.events.dropped` (counter: script, reason).
 
 ## 14. Tests
 
@@ -445,7 +476,7 @@ Metrics: `watchpoint.scripts.invocations` (counter: script, outcome),
 | SCR-U-025…030 | Deployment: top-level registration time limit, atomic switch, old isolate drained/terminated, storage kept, licence gate |
 | SCR-U-031…040 | API gateway: argument schema validation per method, rights per call and target, names, usable identity of the version that calls, call limits, devices as objects, error mapping to WatchpointError with localized messages |
 | SCR-U-041…048 | devices/time/commands/alarms/events/notify/automations handlers against module fakes |
-| SCR-U-049…053 | Triggers: registration, index matching, live-only (no replay), ordering per script, side-effect class |
+| SCR-U-049…053 | Triggers: schedules and messages between scripts (those from the log: [T8.04](tests/SCR-scripting/T8.04.md)) |
 | SCR-U-054…058 | Virtual devices: hidden connection lifecycle, define → inventory/auto-import, set → sink, health, free licence class |
 | SCR-U-059…062 | Webhooks: signature/token, schema validation, response mapping, timeout, rate limit |
 | SCR-U-063…066 | Storage: get/set/delete/list, size accounting and limits, version swap keeps data |
