@@ -71,6 +71,7 @@ internal static class ScriptReader
             Identity = IdentityOf(content),
             Enabled = Enabled(content),
             HttpEndpoints = content.TryGetProperty("httpEndpoints", out var endpoints) ? [.. endpoints.EnumerateArray().Select(e => e.GetGuid())] : [],
+            EventTypes = ScriptEventTypes.Read(content),
             SkipStaleAfter = Number(content, "skipStaleAfter") is { } seconds ? TimeSpan.FromSeconds(seconds) : null,
             Limits = defaults with
             {

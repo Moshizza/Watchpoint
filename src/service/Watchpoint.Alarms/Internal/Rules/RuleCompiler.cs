@@ -106,6 +106,11 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
 {
     private static readonly TimeSpan _maxDelay = TimeSpan.FromHours(24);
 
+    /// <summary>The compiler for the site as it is once a draft is published.</summary>
+    /// <param name="scriptEvent">Whether a script declares an event then.</param>
+    /// <returns>The compiler.</returns>
+    public RuleCompiler With(Func<string, bool> scriptEvent) => new(compiler, new DraftRuleEnvironment(environment, scriptEvent));
+
     /// <summary>The types a scope has now.</summary>
     public IReadOnlyList<DeviceTypeDefinition> TypesInScope(RuleScope scope) => environment.TypesInScope(scope);
 

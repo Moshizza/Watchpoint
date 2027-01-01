@@ -70,6 +70,49 @@ public sealed class HealthDerivationTests
     }
 
     [Fact]
+    public async Task EVT_U_067_An_event_of_a_script_is_in_the_system_stream_with_its_script_and_shows_the_title_of_its_author()
+    {
+        var log = new RecordingLog();
+        var cause = new ScriptCause(ScriptId.New(), ScriptRunId.New(), 2);
+        var definition = SystemEventDefinition.Create("script.doors.roomFull", Severity.Warning, ["guest"], ("count", "integer"), ("guest", "string")) with { Title = "Room is full" };
+        var id = Guid.CreateVersion7();
+
+        await new ScriptEvents(log, _registry, TimeProvider.System).EmitAsync(id, definition, new Dictionary<string, WpValue> { ["count"] = WpValue.Int(12), ["guest"] = WpValue.String("Ana") }, cause, TestContext.Current.CancellationToken);
+
+        var (stream, record) = log.Global.ShouldHaveSingleItem();
+        (stream, record.Id, record.Kind, record.Origin, record.Corr).ShouldBe(
+            (LogStream.Sys, id, HistoryRecordKinds.SysEvent, new RecordOrigin(RecordOriginType.Script, cause.Id.Value), new RecordCorrelation(Script: cause)));
+        var shown = new RecordProjector(_registry, new FakeSources(), new PersonalData(new FakeCatalog())).Project(new LogRecord(1, record))!;
+        (shown.Kind, shown.Category, shown.Severity, shown.Title.Key).ShouldBe(("script.doors.roomFull", EventCategory.System, Severity.Warning, "events.script.title"));
+        shown.Title.Args.ShouldHaveSingleItem().Value.ShouldBe("Room is full");
+    }
+
+    [Fact]
+    public void EVT_U_068_Scripts_declare_their_own_events_and_never_one_of_the_product()
+    {
+        var catalogue = new SystemEventCatalogue();
+        var changes = 0;
+        catalogue.Changed += (_, _) => changes++;
+        static SystemEventDefinition Event(string kind, string title = "x") => SystemEventDefinition.Create(kind, Severity.Normal, []) with { Title = title };
+        catalogue.Register(SystemEventDefinition.Create("health.degraded", Severity.Warning, []));
+
+        Should.Throw<ArgumentException>(() => catalogue.Register(Event("script.doors.full")));
+        Should.Throw<ArgumentException>(() => catalogue.Replace([Event("script.doors.full"), Event("health.degraded")]));
+        catalogue.Find("script.doors.full").ShouldBeNull();
+
+        catalogue.Replace([Event("script.doors.full"), Event("script.doors.empty")]);
+        catalogue.Replace([Event("script.doors.full", "Full"), Event("script.doors.empty")]);
+        changes.ShouldBe(1, "the same kinds with another title");
+        catalogue.Find("script.doors.full")!.Title.ShouldBe("Full");
+        catalogue.All.Select(d => d.Kind).ShouldBe(["health.degraded", "script.doors.empty", "script.doors.full"]);
+        new EventTypeLister(new FakeCatalog(), catalogue).List().Select(e => (e.Kind, e.Title)).ShouldContain(("script.doors.full", "Full"));
+
+        catalogue.Replace([Event("script.doors.empty"), Event("script.gates.full")]);
+        changes.ShouldBe(2);
+        catalogue.Find("script.doors.full").ShouldBeNull();
+    }
+
+    [Fact]
     public void EVT_U_050_A_server_nobody_asks_any_more_because_its_devices_are_switched_off_raises_no_event()
     {
         var emitted = Run(Deriver(),

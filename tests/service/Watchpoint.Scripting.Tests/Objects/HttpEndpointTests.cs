@@ -183,7 +183,7 @@ public sealed class HttpEndpointTests
     private ConfigApplyContext Context() => new(UserId.New(), ChangeSetId.New(), 1, null, _draft);
 
     /// <summary>The runner is only told that something changed; it does not run here.</summary>
-    private ScriptApplier Applier() => new(_store, new ScriptRunner(_store, null!, null!, [], new FakeTimeProvider(), NullLoggerFactory.Instance), _secrets, new FakeTimeProvider());
+    private ScriptApplier Applier() => new(_store, new ScriptRunner(_store, null!, null!, [], new FakeTimeProvider(), NullLoggerFactory.Instance), _secrets, new ScriptEventTypes(_store, new FakeEventCatalogue()), new FakeTimeProvider());
 
     private Task<Result<IReadOnlyList<AppliedEntry>>> TryPublishAsync(JsonElement document, EntryOperation operation) => Applier().PrepareApplyAsync([Change(document, operation)], null!, null!, Context(), Ct);
 

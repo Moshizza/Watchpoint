@@ -148,7 +148,7 @@ public interface ISystemEventPublisher
 }
 ```
 
-Record kind for system events: `sysevent` with body `{ kind, payload, severity?, personalFields? }` (the catalogue's severity and `PersonalDataFields`, so that HIS can split personal data without the catalogue; body type `SysEventBody`, HIS §5). Initial catalogue
+Record kind for system events: `sysevent` with body `{ kind, payload, severity?, personalFields?, title? }` (the catalogue's severity and `PersonalDataFields`, so that HIS can split personal data without the catalogue; body type `SysEventBody`, HIS §5). Initial catalogue
 (registered by the owning modules; translations in their bundles):
 
 | Kind | Module | Severity |
@@ -175,6 +175,11 @@ Record kind for system events: `sysevent` with body `{ kind, payload, severity?,
 | `licence.clockChanged` | LIC (#964) | warning |
 | `licence.*` | LIC (M7) | various |
 | `cluster.*` | CLU (M9) | various |
+| `script.<key>.<name>` | the scripts of the site (SCR §7) | as declared |
+
+**Events of scripts** are not registered by a module: `IScriptEventCatalogue.Replace` gives the catalogue those of all published scripts at once, and says with `Changed` when the kinds are others
+than before. The prefix `script.` is theirs alone: `Register` refuses it, `Replace` refuses everything else. `IScriptEvents.EmitAsync` writes them to `WP_SYS` with origin `Script` and the cause (`corr.script`).
+Their title is the text of the author (`title` in the record and in `GET /api/v1/event-types`), shown through the one key `events.script.title` with the argument `title`; no field of the payload is in it.
 
 ## 7. Journal
 
@@ -252,7 +257,7 @@ A filter on a person (`PersonRef`) requires the permission, and finds and counts
 | `GET /api/v1/events/{id}` | same | One event |
 | `POST /api/v1/events/notes` | `operate.notes.create` | Operator note |
 | `POST /api/v1/events/export` | `operate.events.export` | `{ query, format: "csv" | "xlsx" }` → job (API §5.6) producing a file (FIL in M5; M2: temporary file served by the job endpoint for 1 h) |
-| `GET /api/v1/event-types` | authenticated | Device event definitions + system event catalogue with title keys and severities |
+| `GET /api/v1/event-types` | authenticated | Device event definitions + system event catalogue with title keys and severities; `title` for events of scripts (§6) |
 
 `ITitleTexts.Render(titles, language)` gives the texts of titles as the export writes them, for alarms too, where no interface makes them (scripts, SCR §7).
 

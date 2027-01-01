@@ -262,6 +262,9 @@ System-scope rules (no device) are evaluated by a small dedicated worker (§9 fo
 `sysevent` records; their alarms live in partition `Partitioning.Of(rule.Id)` (records posted
 through `IPartitionDispatcher`).
 
+A rule may name an event of a script (`sysevent:script.<key>.<name>`, SCR §7). In a draft it is checked against the scripts as the draft leaves them (`IDraftEventKinds`), and the scripts ask
+here which rules name an event that would go (`IEventKindUses`). When the events of scripts change, the rules are compiled again if one of them names such an event.
+
 Replayed records (M4, IHO §10): event records flagged `replayed` (buffered by a remote host and
 older than `Hosts:ReplayAlarmCutoff`) do not produce raise requests for `OnEvent`, `OnCount` and
 `OnSequence` triggers; state-based triggers still evaluate the resulting current state. Test
@@ -849,6 +852,7 @@ identity is needed in M2. A failure at start is logged (2634) and retried at the
 | 2655 | Warning | The files of alarms that are no longer needed could not be let go; it is tried again tomorrow |
 | 2657 | Error | The queue for the audit is full, or the service stops: {Action} is not in the audit; {Lost} lost since the start (the first and every 1,000th) |
 | 2658 | Warning | A record about an alarm could not be written to the audit; it is tried again unless it could not be made (§7.4) |
+| 2659 | Error | The rules could not be compiled again after the scripts declared other events; the next change tries again |
 
 Metrics: `watchpoint.alarms.active` (gauge by band, state), `watchpoint.alarms.raised` (counter by
 rule), `watchpoint.alarms.ack.latency` (histogram s, raised→ack), `watchpoint.alarms.eval.duration`

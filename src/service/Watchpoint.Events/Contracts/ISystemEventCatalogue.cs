@@ -26,6 +26,9 @@ public sealed record SystemEventDefinition(
     /// </summary>
     public IReadOnlyList<string> SubjectFields { get; init; } = [];
 
+    /// <summary>Gets the title of an event that the site declares itself, as its author wrote it; <see langword="null"/> when <see cref="TitleKey"/> has the texts.</summary>
+    public string? Title { get; init; }
+
     /// <summary>Returns the definition with the payload fields that name its subject.</summary>
     /// <param name="fields">The fields; each is a field of the payload.</param>
     /// <returns>The definition.</returns>

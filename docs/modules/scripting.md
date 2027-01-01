@@ -42,7 +42,7 @@ declaration files). Main parts:
 | **Devices** | Find devices (by id, name, location, type, tag), read properties and overall state, read history |
 | **Commands** | Send commands and **await their result** (`succeeded`, `failed` with reason, `verified`) |
 | **Alarms** | Raise custom alarms, comment, acknowledge (if granted), read alarms |
-| **Events** | Emit custom events (typed by a schema the script declares) |
+| **Events** | Emit events that the script declares |
 | **Virtual devices** | Create and update **virtual devices** owned by the script (e.g. a computed "Building occupancy" counter) that appear like any device in lists, synoptics and rules |
 | **Notifications** | Send through configured channels (e-mail, SMS, push, webhook) using templates |
 | **HTTP** | `fetch` to the **HTTP entries** of the site only, with timeouts |
@@ -75,6 +75,15 @@ identity may not see looks to the script as if it did not exist.
 - More than 20 alarms in a minute are counted in an open one of the script that is at least as urgent. When there is none, at most 40 are raised in a minute.
 - **Write no names of persons into titles and comments.** They are kept with the alarm, and Watchpoint does not know that they are personal.
 - The audit says which script raised, commented, acknowledged or closed an alarm, and for which script user.
+
+**Events** of a script:
+
+- The script declares each event it emits, with a title, a severity and its fields. It can emit no others. Its script user needs the right *Emit events from scripts*.
+- They stand in the journal among the system events, and an [alarm rule](events-and-alarms.md) can react to them: its event is `script.`, the key of the script and the name of the event.
+  Script and rule can be published together.
+- An event that an alarm rule uses cannot be taken away, and its script neither be deleted nor get another key, until the rule is changed. Both can be done in one publish.
+- At most 60 events in a minute, each with at most 16 KB. More are refused.
+- **Write no names of persons into titles.** A field that holds data about a person is declared as personal: only who may see personal data sees it.
 
 **Requests to other systems** go only to the *HTTP entries* of the site that the script names. An entry has an https address, the methods
 allowed, and the headers that Watchpoint adds, for example an access key. Keys are entered as secret headers: nobody can read them again, and the

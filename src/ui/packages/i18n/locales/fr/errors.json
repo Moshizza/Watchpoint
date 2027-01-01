@@ -948,7 +948,9 @@
       "storage": "Le script conserve plus que permis ({megabytes} Mo en tout).",
       "storage_value": "Une valeur conservée peut avoir au plus {kilobytes} Ko.",
       "timers": "Le script a trop de minuteries actives.",
-      "alarms": "Le script déclenche plus de {max} alarmes en une minute."
+      "alarms": "Le script déclenche plus de {max} alarmes en une minute.",
+      "events": "Le script émet plus de {max} événements en une minute.",
+      "event_size": "Le contenu d'un événement peut avoir au plus {kilobytes} Ko."
     },
     "module": {
       "not_allowed": "Le script importe un module qui n'est pas autorisé."
@@ -960,6 +962,9 @@
       "error": "Le script a échoué.",
       "suspended": "Le script est suspendu après des échecs répétés.",
       "terminated": "Le script a été arrêté car une nouvelle version l'a remplacé."
+    },
+    "event": {
+      "in_use": "Des événements de ce script sont encore utilisés : {events}. Utilisés par {count, plural, one {# objet} other {# objets}} ; modifiez-les d'abord, ou en même temps que le script."
     }
   },
   "workstation": {
