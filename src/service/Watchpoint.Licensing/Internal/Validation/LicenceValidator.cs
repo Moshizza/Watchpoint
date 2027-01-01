@@ -55,6 +55,7 @@ internal sealed class LicenceValidator : IDisposable
     private readonly NodeFootprints? _footprints;
     private readonly IClusterMembership? _cluster;
     private readonly SecondCount? _second;
+    private readonly ChipKeys? _chip;
     private DateTimeOffset? _differ;
     private decimal? _counted;
 
@@ -73,8 +74,10 @@ internal sealed class LicenceValidator : IDisposable
         LicensingOptions? options = null,
         NodeFootprints? footprints = null,
         IClusterMembership? cluster = null,
-        SecondCount? second = null)
+        SecondCount? second = null,
+        ChipKeys? chip = null)
     {
+        _chip = chip;
         _second = second;
         _footprints = footprints;
         _cluster = cluster;
@@ -119,6 +122,12 @@ internal sealed class LicenceValidator : IDisposable
     /// <summary>How long two counts may differ: a change is in the database before every node has it in memory.</summary>
     public static readonly TimeSpan CountsSettle = TimeSpan.FromMinutes(30);
 
+    /// <summary>The reason of a finding when a server has the licensed parts but not the licensed key in its chip.</summary>
+    public const string ChipReason = "chip_key";
+
+    /// <summary>The same when the chip did not answer, or may not be used.</summary>
+    public const string ChipUnusableReason = "chip_unusable";
+
     /// <summary>Gets whether the last evaluation failed: what was known may no longer be so.</summary>
     public bool LastRunFailed { get; private set; }
 
@@ -130,8 +139,9 @@ internal sealed class LicenceValidator : IDisposable
     /// the installation id. Its dates are checked by <see cref="CheckTerm"/>.
     /// </summary>
     /// <param name="document">The document.</param>
+    /// <param name="ct">Cancels the check.</param>
     /// <returns>The refusal, or <see langword="null"/> when the document may become the current licence.</returns>
-    public Error? CheckImport(LicenceDocument document)
+    public async Task<Error?> CheckImportAsync(LicenceDocument document, CancellationToken ct)
     {
         var payload = document.Payload;
         if (payload.Type == LicenceType.OnlineValidated)
@@ -152,8 +162,14 @@ internal sealed class LicenceValidator : IDisposable
 
             var best = payload.Nodes.Select(n => (n.NodeId, FootprintMatcher.Match(n.Footprint, current).MatchedCount))
                 .OrderByDescending(m => m.MatchedCount).FirstOrDefault();
-            if (best.MatchedCount < FootprintMatcher.RequiredMatches)
+            var chip = await ReadChipAsync(payload, ct).ConfigureAwait(false);
+            if (!payload.Nodes.Any(n => n.Names(current, chip.Key)))
             {
+                if (WithoutItsKey(payload, current) is { } node)
+                {
+                    return Error.Create(ErrorKind.Unprocessable, LicensingErrors.ChipKeyMismatch, ("node", node.NodeId));
+                }
+
                 return Error.Create(ErrorKind.Unprocessable, LicensingErrors.FootprintMismatch, ("node", best.NodeId), ("matched", best.MatchedCount));
             }
         }
@@ -385,7 +401,7 @@ internal sealed class LicenceValidator : IDisposable
         LicenceSummary? summary = null;
         if (document is not null)
         {
-            summary = ValidateDocument(document, issues, previous, now);
+            summary = ValidateDocument(document, await ReadChipAsync(document.Payload, ct).ConfigureAwait(false), issues, previous, now);
             await CheckNodeAsync(document, issues, previous, now, ct).ConfigureAwait(false);
             if (document.Payload.Type == LicenceType.OnlineValidated)
             {
@@ -498,7 +514,17 @@ internal sealed class LicenceValidator : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private LicenceSummary ValidateDocument(LicenceDocument document, List<LicenceIssue> issues, IReadOnlyDictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now)
+    // The parts are those of a licensed server, and only its key is missing: the chip was cleared or switched off, or the mainboard changed.
+    private static NodeFootprint? WithoutItsKey(LicencePayload payload, Footprint current) =>
+        payload.Nodes.FirstOrDefault(n => n.ChipKey is not null && FootprintMatcher.Match(n.Footprint, current).IsMatch);
+
+    // Only for a licence that names a key.
+    private async Task<ChipReading> ReadChipAsync(LicencePayload payload, CancellationToken ct) =>
+        _chip is not null && payload.Type == LicenceType.HardwareBound && payload.Nodes.Any(n => n.ChipKey is not null)
+            ? await _chip.ReadAsync(ct).ConfigureAwait(false)
+            : ChipReading.Missing;
+
+    private LicenceSummary ValidateDocument(LicenceDocument document, ChipReading chip, List<LicenceIssue> issues, IReadOnlyDictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now)
     {
         var payload = document.Payload;
         var matches = new List<NodeFootprintMatch>();
@@ -517,13 +543,20 @@ internal sealed class LicenceValidator : IDisposable
                 foreach (var node in payload.Nodes)
                 {
                     var match = FootprintMatcher.Match(node.Footprint, current);
-                    matches.Add(new NodeFootprintMatch(node.NodeId, match.MatchedCount));
+                    matches.Add(new NodeFootprintMatch(node.NodeId, match.MatchedCount, node.ChipKey is null ? null : node.ChipKey == chip.Key));
                     bestMatch = Math.Max(bestMatch, match.MatchedCount);
                 }
 
-                if (payload.Nodes.Count == 0 || matches.All(m => m.MatchedCount < FootprintMatcher.RequiredMatches))
+                if (!payload.Nodes.Any(n => n.Names(current, chip.Key)))
                 {
-                    Add(issues, previous, now, LicenceIssueKind.FootprintMismatch, ("matched", bestMatch));
+                    if (WithoutItsKey(payload, current) is not null)
+                    {
+                        Add(issues, previous, now, LicenceIssueKind.FootprintMismatch, ("matched", bestMatch), ("reason", chip.State == ChipState.Unusable ? ChipUnusableReason : ChipReason));
+                    }
+                    else
+                    {
+                        Add(issues, previous, now, LicenceIssueKind.FootprintMismatch, ("matched", bestMatch));
+                    }
                 }
             }
         }
@@ -591,9 +624,9 @@ internal sealed class LicenceValidator : IDisposable
         var named = new HashSet<Guid>();
         if (payload.Type == LicenceType.HardwareBound)
         {
-            foreach (var (id, footprint) in await _footprints.ReadAsync([.. members.Where(m => m != self).Select(m => m.ToString())], ct).ConfigureAwait(false))
+            foreach (var (id, node) in await _footprints.ReadAsync([.. members.Where(m => m != self).Select(m => m.ToString())], ct).ConfigureAwait(false))
             {
-                if (payload.Nodes.Any(n => FootprintMatcher.Match(n.Footprint, footprint).MatchedCount >= FootprintMatcher.RequiredMatches))
+                if (payload.Nodes.Any(n => n.Names(node.Footprint, node.ChipKey)))
                 {
                     named.Add(Guid.Parse(id));
                 }
@@ -602,7 +635,8 @@ internal sealed class LicenceValidator : IDisposable
             if (mismatch is not null && named.Count > 0)
             {
                 issues.Remove(mismatch);
-                Add(issues, previous, now, LicenceIssueKind.NodeNotLicensed, ("reason", "not_named"));
+                var chip = mismatch.Details.GetValueOrDefault("reason") as string;
+                Add(issues, previous, now, LicenceIssueKind.NodeNotLicensed, ("reason", chip is ChipReason or ChipUnusableReason ? chip : "not_named"));
                 return;
             }
 

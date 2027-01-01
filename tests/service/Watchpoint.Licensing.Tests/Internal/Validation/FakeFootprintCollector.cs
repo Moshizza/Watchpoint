@@ -26,5 +26,9 @@ internal sealed class FakeFootprintCollector(Result<Footprint>? result = null) :
 
     private readonly Result<Footprint> _result = result ?? MatchingFootprint;
 
+    public VirtualisationKind Kind { get; set; }
+
     public Result<Footprint> Collect() => _result;
+
+    public VirtualisationKind Virtualisation() => Kind;
 }

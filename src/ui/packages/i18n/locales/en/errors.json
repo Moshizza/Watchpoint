@@ -989,6 +989,7 @@
       "unknown_key": "This licence was signed with a key that is not trusted ({keyId}).",
       "format_unsupported": "This licence file's format is not supported ({format}).",
       "footprint_mismatch": "This node's hardware does not match any node in the licence closely enough.",
+      "chip_key_mismatch": "This licence names the key of a security chip that this server does not have, or that does not answer. Ask for a new licence on this server.",
       "installation_mismatch": "This installation's id does not match the licence.",
       "expired": "The licence has expired.",
       "too_large": "The licence file is too large.",

@@ -325,7 +325,13 @@ public sealed class LicenceDocument
         var componentsElement = footprintElement.GetProperty("components");
         var components = componentsElement.EnumerateObject()
             .ToDictionary(p => p.Name, p => p.Value.ValueKind == JsonValueKind.Null ? null : p.Value.GetString());
-        return new NodeFootprint(node.GetProperty("nodeId").GetString()!, new Footprint(v, components));
+        var chipKey = node.TryGetProperty("chipKey", out var key) ? key.GetString() : null;
+        if (chipKey is not null && !NodeFootprint.IsChipKey(chipKey))
+        {
+            throw new FormatException("A chipKey is not the name of a key.");
+        }
+
+        return new NodeFootprint(node.GetProperty("nodeId").GetString()!, new Footprint(v, components), chipKey);
     }
 
     private static LicenceModel ParseModel(JsonElement model)

@@ -989,6 +989,7 @@
       "unknown_key": "Cette licence a été signée avec une clé qui n'est pas approuvée ({keyId}).",
       "format_unsupported": "Le format de ce fichier de licence n'est pas pris en charge ({format}).",
       "footprint_mismatch": "Le matériel de ce nœud ne correspond suffisamment à aucun nœud de la licence.",
+      "chip_key_mismatch": "Cette licence désigne la clé d’une puce de sécurité que ce serveur n’a pas, ou qui ne répond pas. Demandez une nouvelle licence sur ce serveur.",
       "installation_mismatch": "L'identifiant de cette installation ne correspond pas à la licence.",
       "expired": "La licence a expiré.",
       "too_large": "Le fichier de licence est trop volumineux.",

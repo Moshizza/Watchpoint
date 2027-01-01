@@ -25874,6 +25874,15 @@
           }
         }
       },
+      "ChipState": {
+        "enum": [
+          "present",
+          "missing",
+          "virtual",
+          "unusable",
+          "notSupported"
+        ]
+      },
       "ClientKind": {
         "enum": [
           "desktop",
@@ -33268,7 +33277,8 @@
       "LicenceRequestListDto": {
         "required": [
           "items",
-          "online"
+          "online",
+          "chip"
         ],
         "type": "object",
         "properties": {
@@ -33280,6 +33290,9 @@
           },
           "online": {
             "type": "boolean"
+          },
+          "chip": {
+            "$ref": "#/components/schemas/ChipState"
           }
         }
       },
@@ -34160,7 +34173,8 @@
       "NodeFootprintMatch": {
         "required": [
           "nodeId",
-          "matchedCount"
+          "matchedCount",
+          "chipKey"
         ],
         "type": "object",
         "properties": {
@@ -34170,6 +34184,12 @@
           "matchedCount": {
             "type": "integer",
             "format": "int32"
+          },
+          "chipKey": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
