@@ -226,6 +226,25 @@ public sealed class CameraVideoTests
     }
 
     [Fact]
+    public async Task RTSP_U_016_A_command_ends_at_its_deadline_when_the_camera_hangs()
+    {
+        await using var h = await CameraHarness.CreateAsync();
+        await h.RoundAsync();
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        h.Device.Instead["GotoHomePosition"] = async c =>
+        {
+            var gone = new TaskCompletionSource();
+            await using var ends = c.RequestAborted.Register(gone.SetResult);
+            await deadline.CancelAsync();
+            await gone.Task;
+        };
+
+        await Should.ThrowAsync<OperationCanceledException>(async () => await h.Connector.ExecuteAsync(Command("ptz.home"), deadline.Token));
+
+        (await h.Connector.ExecuteAsync(Command("ptz.gotoPreset", "1"), Ct)).Outcome.ShouldBe(CommandOutcome.Succeeded, "it holds up nothing");
+    }
+
+    [Fact]
     public async Task RTSP_U_022_A_move_that_is_refused_is_not_sent_again_at_once()
     {
         await using var h = await CameraHarness.CreateAsync();
