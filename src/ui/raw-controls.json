@@ -44,17 +44,5 @@
   "packages/configuration/src/system/licence/ImportLicence.tsx": 1,
   "packages/configuration/src/system/licence/Requests.tsx": 10,
   "packages/configuration/src/system/licence/StatusCards.tsx": 2,
-  "packages/configuration/src/users/BeyondGiver.tsx": 4,
-  "packages/configuration/src/users/CompareUsers.tsx": 2,
-  "packages/configuration/src/users/DirectoriesPage.tsx": 12,
-  "packages/configuration/src/users/GrantDialog.tsx": 10,
-  "packages/configuration/src/users/GroupsEditor.tsx": 8,
-  "packages/configuration/src/users/NewScriptUser.tsx": 3,
-  "packages/configuration/src/users/ProviderTest.tsx": 2,
-  "packages/configuration/src/users/RightsCopyWizard.tsx": 22,
-  "packages/configuration/src/users/RightsEditor.tsx": 7,
-  "packages/configuration/src/users/UserEditor.tsx": 1,
-  "packages/configuration/src/users/UserTabs.tsx": 25,
-  "packages/configuration/src/users/UsersGrid.tsx": 15,
   "packages/configuration/src/validation/ValidationPanel.tsx": 3
 }

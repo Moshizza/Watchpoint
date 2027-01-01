@@ -89,9 +89,7 @@ describe('rights editor', () => {
     const dialog = await screen.findByTestId('grant-dialog');
     const tree = within(dialog).getByRole('tree');
     const scopeLabels = () =>
-      [...within(dialog).getByTestId('scope-fields').querySelectorAll('label')].map((l) =>
-        plain([...l.childNodes].find((node) => node.nodeType === Node.TEXT_NODE)?.textContent).trim(),
-      );
+      [...within(dialog).getByTestId('scope-fields').querySelectorAll('label')].map((l) => plain(l.textContent).trim());
 
     await user.click(within(tree).getByRole('radio', { name: /View audit trail/ }));
     expect(within(dialog).queryByTestId('scope-fields')).toBeNull();

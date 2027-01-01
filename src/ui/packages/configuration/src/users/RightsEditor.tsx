@@ -2,11 +2,12 @@ import { useQuery } from '@tanstack/react-query';
 import { ApiError } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
 import { MoreFound, TabLink, useErrorText } from '@watchpoint/operation';
+import { Badge, Button, Card, Field, Message, Select, TextInput } from '@watchpoint/ui';
+import { CircleCheck, CircleX } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useDraftObject, useObjectSave } from '../forms/useDraftObject.ts';
 import { useLocationPaths, useNameText, useRegistryApi, useTagRecords } from '../registry/queries.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass, primaryButtonClass } from '../shared/Dialog.tsx';
 import { GrantDialog } from './GrantDialog.tsx';
 import { usePermissionCatalogue, usePermissionText, useUserNames, usersKeys } from './queries.ts';
 import {
@@ -18,9 +19,6 @@ import {
   type GrantScope,
   type PermissionRecord,
 } from './usersApi.ts';
-
-const fieldClass = 'rounded border border-wp-border bg-wp-surface px-2 py-1 text-sm';
-const chipClass = 'rounded bg-wp-accent/15 px-1.5 py-0.5 text-xs';
 
 /** Text of a scope: "Everything", or each kind with its references by name. */
 export function useScopeText(): (scope: GrantScope) => string {
@@ -94,9 +92,7 @@ export function ConstraintChips(props: { constraints: GrantConstraints | null })
   return (
     <span className="flex flex-wrap gap-1" data-testid="constraint-chips">
       {chips.map((chip) => (
-        <span key={chip} className={chipClass}>
-          {chip}
-        </span>
+        <Badge key={chip}>{chip}</Badge>
       ))}
     </span>
   );
@@ -190,33 +186,30 @@ export function RightsEditor(props: { userId: string; readOnly: boolean; readOnl
       {object.error === null ? null : <PageError error={object.error} />}
       {error !== undefined && escalation === undefined ? <PageError error={error} /> : null}
       {conflict ? (
-        <p role="alert" className="text-sm" data-testid="rights-conflict">
+        <Message tone="error" testId="rights-conflict">
           {t('config.users.rights.conflict')}
-        </p>
+        </Message>
       ) : null}
       {editable ? (
         <div className="flex gap-2">
-          <button
-            type="button"
-            className={primaryButtonClass}
+          <Button
+            variant="primary"
             disabled={saving || permissions.length === 0}
             onClick={() => {
               setDialog({});
             }}
           >
             {t('config.users.rights.add')}
-          </button>
+          </Button>
           {working === undefined ? null : (
-            <button
-              type="button"
-              className={buttonClass}
+            <Button
               onClick={() => {
                 setWorking(undefined);
                 setError(undefined);
               }}
             >
               {t('config.users.rights.discard')}
-            </button>
+            </Button>
           )}
         </div>
       ) : null}
@@ -224,8 +217,8 @@ export function RightsEditor(props: { userId: string; readOnly: boolean; readOnl
         <p className="text-sm text-wp-text-muted">{t('config.users.rights.none')}</p>
       ) : null}
       {families.map(([family, list]) => (
-        <details key={family} open className="rounded border border-wp-border" data-family={family}>
-          <summary className="cursor-pointer px-2 py-1 font-medium">
+        <details key={family} open className="rounded border border-wp-border bg-wp-surface" data-family={family}>
+          <summary className="cursor-pointer px-3 py-2 text-sm font-semibold">
             {family === '' ? t('config.users.rights.otherFamily') : text.family(family)}
           </summary>
           <ul className="flex flex-col">
@@ -235,28 +228,25 @@ export function RightsEditor(props: { userId: string; readOnly: boolean; readOnl
               return (
                 <li
                   key={grant.id ?? `new-${String(index)}`}
-                  className="flex flex-col gap-1 border-t border-wp-border px-2 py-1 text-sm"
+                  className="flex flex-col gap-1 border-t border-wp-border px-3 py-2 text-sm"
                   data-testid={`grant-${grant.permission}`}
                 >
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium">{text.label(permission ?? grant.permission)}</span>
+                    <span className="font-semibold">{text.label(permission ?? grant.permission)}</span>
                     <span className="text-wp-text-muted" data-testid="grant-scope">
                       {scopeText(grant.scope)}
                     </span>
                     {grant.schedule === null ? null : (
-                      <span className={chipClass}>
-                        {t('config.users.rights.scheduled', { calendar: grant.schedule })}
-                      </span>
+                      <Badge>{t('config.users.rights.scheduled', { calendar: grant.schedule })}</Badge>
                     )}
                     <ConstraintChips constraints={grant.constraints} />
-                    <span className="ms-auto text-xs">
+                    <span className="ms-auto">
                       <SourceCell grant={grant} />
                     </span>
                     {editable ? (
                       <>
-                        <button
-                          type="button"
-                          className={buttonClass}
+                        <Button
+                          size="sm"
                           aria-label={t('config.users.rights.editNamed', {
                             permission: text.label(permission ?? grant.permission),
                           })}
@@ -265,24 +255,23 @@ export function RightsEditor(props: { userId: string; readOnly: boolean; readOnl
                           }}
                         >
                           {t('config.users.rights.edit')}
-                        </button>
-                        <button
-                          type="button"
-                          className={buttonClass}
+                        </Button>
+                        <Button
+                          size="sm"
                           aria-label={t('config.users.rights.removeNamed', {
                             permission: text.label(permission ?? grant.permission),
                           })}
                           onClick={() => void commit(grants.filter((other) => !sameGrant(other, grant)))}
                         >
                           {t('config.users.rights.remove')}
-                        </button>
+                        </Button>
                       </>
                     ) : null}
                   </div>
                   {refused ? (
-                    <p role="alert" className="text-wp-state-alarm-fg" data-testid="escalation-error">
+                    <Message tone="error" testId="escalation-error">
                       {errorText(error).title}
-                    </p>
+                    </Message>
                   ) : null}
                 </li>
               );
@@ -340,89 +329,86 @@ export function EffectiveRightsInspector(props: { userId: string }) {
     retry: false,
   });
   return (
-    <section className="flex flex-col gap-2" aria-label={t('config.users.inspector.title')} data-testid="inspector">
-      <h3 className="font-medium">{t('config.users.inspector.title')}</h3>
-      <label className="flex flex-col gap-1 text-sm">
-        {t('config.users.inspector.permission')}
-        <select
-          className={fieldClass}
-          value={permission}
-          onChange={(event) => {
-            setPermission(event.target.value);
-          }}
-        >
-          <option value="">{t('config.users.inspector.pick')}</option>
-          {catalogue.map((p) => (
-            <option key={p.code} value={p.code}>
-              {text.label(p)}
-            </option>
-          ))}
-        </select>
-      </label>
-      {deviceScoped ? (
-        <div className="flex gap-2">
-          <label className="flex flex-1 flex-col gap-1 text-sm">
-            {t('config.users.inspector.searchDevice')}
-            <input
-              type="search"
-              className={fieldClass}
-              value={search}
-              onChange={(event) => {
-                setSearch(event.target.value);
-              }}
-            />
-          </label>
-          <label className="flex flex-1 flex-col gap-1 text-sm">
-            {t('config.users.inspector.device')}
-            <select
-              className={fieldClass}
-              value={device}
-              onChange={(event) => {
-                setDevice(event.target.value);
-              }}
-            >
-              <option value="">{t('config.users.inspector.anyDevice')}</option>
-              {(devices.data?.items ?? []).map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.displayName}
-                </option>
-              ))}
-            </select>
-          </label>
-          <MoreFound more={devices.data?.nextCursor != null} />
-        </div>
-      ) : null}
-      {effective.error === null ? null : (
-        <p role="alert" className="text-wp-state-alarm-fg">
-          {errorText(effective.error).title}
-        </p>
-      )}
-      {effective.data === undefined ? null : (
-        <div className="flex flex-col gap-2" data-testid="inspector-result">
-          <p
-            className={
-              effective.data.allowed ? 'font-medium text-wp-state-normal-fg' : 'font-medium text-wp-state-alarm-fg'
-            }
-            data-testid="decision"
-            data-allowed={effective.data.allowed}
+    <div data-testid="inspector">
+      <Card title={t('config.users.inspector.title')}>
+        <Field label={t('config.users.inspector.permission')}>
+          <Select
+            size="sm"
+            value={permission}
+            onChange={(event) => {
+              setPermission(event.target.value);
+            }}
           >
-            {effective.data.allowed ? t('config.users.inspector.allowed') : t('config.users.inspector.denied')}
-          </p>
-          {effective.data.allowed ? <ConstraintChips constraints={effective.data.constraints} /> : null}
-          <ul className="flex flex-col gap-1 text-sm" data-testid="explanation">
-            {effective.data.explanation.map((item, index) => (
-              <li key={item.grant.id ?? String(index)} data-matched={item.matched}>
-                <span className="font-medium">{text.label(item.grant.permission)}</span>{' '}
-                <span className="text-wp-text-muted">{scopeText(item.grant.scope)}</span>{' '}
-                <span>{t(`config.users.inspector.reasons.${item.reason}`)}</span>
-              </li>
+            <option value="">{t('config.users.inspector.pick')}</option>
+            {catalogue.map((p) => (
+              <option key={p.code} value={p.code}>
+                {text.label(p)}
+              </option>
             ))}
-          </ul>
-          {effective.data.explanation.length === 0 ? (
-            <p className="text-sm text-wp-text-muted">{t('config.users.inspector.noGrant')}</p>
-          ) : null}
-        </div>
-      )}
-    </section>
+          </Select>
+        </Field>
+        {deviceScoped ? (
+          <div className="flex gap-2">
+            <Field label={t('config.users.inspector.searchDevice')} className="flex-1">
+              <TextInput
+                type="search"
+                size="sm"
+                value={search}
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                }}
+              />
+            </Field>
+            <Field label={t('config.users.inspector.device')} className="flex-1">
+              <Select
+                size="sm"
+                value={device}
+                onChange={(event) => {
+                  setDevice(event.target.value);
+                }}
+              >
+                <option value="">{t('config.users.inspector.anyDevice')}</option>
+                {(devices.data?.items ?? []).map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.displayName}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <MoreFound more={devices.data?.nextCursor != null} />
+          </div>
+        ) : null}
+        {effective.error === null ? null : <Message tone="error">{errorText(effective.error).title}</Message>}
+        {effective.data === undefined ? null : (
+          <div className="flex flex-col gap-2" data-testid="inspector-result">
+            <p
+              className="flex items-center gap-1.5 text-sm font-semibold"
+              data-testid="decision"
+              data-allowed={effective.data.allowed}
+            >
+              {effective.data.allowed ? (
+                <CircleCheck className="size-4" aria-hidden="true" />
+              ) : (
+                <CircleX className="size-4" aria-hidden="true" />
+              )}
+              {effective.data.allowed ? t('config.users.inspector.allowed') : t('config.users.inspector.denied')}
+            </p>
+            {effective.data.allowed ? <ConstraintChips constraints={effective.data.constraints} /> : null}
+            <ul className="flex flex-col gap-1 text-sm" data-testid="explanation">
+              {effective.data.explanation.map((item, index) => (
+                <li key={item.grant.id ?? String(index)} data-matched={item.matched}>
+                  <span className="font-semibold">{text.label(item.grant.permission)}</span>{' '}
+                  <span className="text-wp-text-muted">{scopeText(item.grant.scope)}</span>{' '}
+                  <span>{t(`config.users.inspector.reasons.${item.reason}`)}</span>
+                </li>
+              ))}
+            </ul>
+            {effective.data.explanation.length === 0 ? (
+              <p className="text-sm text-wp-text-muted">{t('config.users.inspector.noGrant')}</p>
+            ) : null}
+          </div>
+        )}
+      </Card>
+    </div>
   );
 }
