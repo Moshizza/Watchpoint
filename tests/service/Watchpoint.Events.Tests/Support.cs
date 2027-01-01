@@ -107,13 +107,17 @@ internal sealed class FakeStates : Watchpoint.State.Contracts.IPartitionStates
 {
     private readonly List<Watchpoint.State.Contracts.DeviceState> _states = [];
 
+    /// <summary>The devices whose server is away in the state that was read back.</summary>
+    public HashSet<Guid> ServerAway { get; } = [];
+
     /// <summary>The state of a device and what its last events said, in their order.</summary>
     public void Add(Guid entity, Connectivity connectivity, string[] faults, DateTimeOffset since, params (string Path, DateTimeOffset At)[] told) => _states.Add(new(
         entity, Watchpoint.State.Contracts.EntityKind.Device, T.DoorType, new Dictionary<PropertyPath, Watchpoint.State.Contracts.PropertyState>(),
         new(connectivity, faults, null, since, since), null!, false,
         told.Select((t, i) => new Watchpoint.State.Contracts.LastEvent(EventPath.FromTrusted(t.Path), t.At, Severity.Normal, i + 1)).ToDictionary(e => e.Path), 1, since));
 
-    public IEnumerable<Watchpoint.State.Contracts.DeviceState> OfPartition(int partition) => _states.Where(s => Partitioning.Of(s.EntityId) == partition);
+    public IEnumerable<Watchpoint.State.Contracts.DeviceState> OfPartition(int partition) => _states.Where(s => Partitioning.Of(s.EntityId) == partition)
+        .Select(s => s with { ServerUnavailable = ServerAway.Contains(s.EntityId) });
 }
 
 internal sealed class FakeSources : IEventSourceResolver
