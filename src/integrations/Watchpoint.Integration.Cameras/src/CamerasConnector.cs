@@ -275,7 +275,7 @@ public sealed class CamerasConnector : ConnectorBase, IStateRefresh
             var (camera, ask) = c;
             if (ask)
             {
-                await camera.RoundAsync(scope.Devices is null ? CommandPriority.Background : CommandPriority.Normal, scope.Devices is not null, report: true, both.Token).ConfigureAwait(false);
+                await camera.RoundAsync(scope.Devices is null ? CommandPriority.Background : CommandPriority.Normal, lookAtStream: true, report: true, both.Token).ConfigureAwait(false);
             }
 
             camera.Report();

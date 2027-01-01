@@ -84,7 +84,7 @@ public sealed class CameraSessionTests
         await using var h = await CameraHarness.CreateAsync();
         await h.RoundAsync();
         h.Gate.NextIn().ShouldBe(_minute);
-        h.Device.Instead["GetSystemDateAndTime"] = Drop;
+        h.Device.Down = true;
 
         (await h.RoundAsync())!.Connectivity.ShouldBe(Connectivity.Online);
         h.Gate.NextIn().ShouldBe(CameraSession.SoonAgain);
@@ -101,7 +101,7 @@ public sealed class CameraSessionTests
 
         waits.ShouldBe([1, 2, 4, 5, 5]);
 
-        h.Device.Instead.Clear();
+        h.Device.Down = false;
         (await h.RoundAsync())!.Connectivity.ShouldBe(Connectivity.Online);
         h.Gate.NextIn().ShouldBe(_minute);
         h.Logs.WithEventId(5503).ShouldHaveSingleItem();
@@ -299,7 +299,7 @@ public sealed class CameraSessionTests
         await h.RoundAsync();
         h.Device.Auth = DeviceAuth.Digest;
         await h.Connector.TestAsync(Ct);
-        h.Device.Instead["GetSystemDateAndTime"] = Drop;
+        h.Device.Down = true;
         for (var i = 0; i < CameraSession.OfflineAfter; i++)
         {
             await h.RoundAsync(after: TimeSpan.FromDays(1));
@@ -330,12 +330,5 @@ public sealed class CameraSessionTests
         result.Message.Args["camera"].ShouldBe("Camera gate");
         h.Context.Sink.DeviceHealths.ShouldBeEmpty();
         h.Context.Sink.InventoryChanges.ShouldBeEmpty();
-    }
-
-    private static Task Drop(Microsoft.AspNetCore.Http.HttpContext context)
-    {
-        // The connection ends without an answer.
-        context.Abort();
-        return Task.CompletedTask;
     }
 }

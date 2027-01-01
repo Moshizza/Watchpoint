@@ -2,12 +2,14 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace Watchpoint.Integration.Cameras.Tests.Support;
@@ -49,6 +51,9 @@ internal sealed partial class OnvifTestDevice : IAsyncDisposable
 
     public TimeSpan ClockOffset { get; set; }
 
+    /// <summary>Gets or sets whether connections end without an answer, as if nobody was there.</summary>
+    public bool Down { get; set; }
+
     public bool KnowsGetServices { get; set; } = true;
 
     public bool KnowsMedia2 { get; set; } = true;
@@ -66,15 +71,35 @@ internal sealed partial class OnvifTestDevice : IAsyncDisposable
 
     public int Count(string action) => _requests.Count(r => r.Action == action);
 
-    public static async Task<OnvifTestDevice> StartAsync(TimeProvider time, int port = 0)
+    public static async Task<OnvifTestDevice> StartAsync(TimeProvider time, int port = 0, X509Certificate2? certificate = null)
+    {
+        var device = Create(time, port, certificate);
+        await device._app.StartAsync();
+        return device;
+    }
+
+    /// <summary>A camera for where nothing can be awaited.</summary>
+    public static OnvifTestDevice Start(TimeProvider time)
+    {
+        var device = Create(time, 0, null);
+        device._app.Start();
+        return device;
+    }
+
+    private static OnvifTestDevice Create(TimeProvider time, int port, X509Certificate2? certificate)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
-        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, port));
+        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, port, listen =>
+        {
+            if (certificate is not null)
+            {
+                listen.UseHttps(certificate);
+            }
+        }));
         var app = builder.Build();
         var device = new OnvifTestDevice(app, time);
         app.Run(device.HandleAsync);
-        await app.StartAsync();
         return device;
     }
 
@@ -93,6 +118,12 @@ internal sealed partial class OnvifTestDevice : IAsyncDisposable
 
     private async Task HandleAsync(HttpContext context)
     {
+        if (Down)
+        {
+            context.Abort();
+            return;
+        }
+
         using var reader = new StreamReader(context.Request.Body);
         var envelope = context.Request.Method == "POST" ? XDocument.Parse(await reader.ReadToEndAsync()).Root! : null;
         var body = envelope?.Elements().Single(e => e.Name.LocalName == "Body").Elements().Single();

@@ -102,6 +102,7 @@ internal sealed class CameraSession : IDisposable
     private readonly CameraSessions _shared;
     private readonly SemaphoreSlim _round = new(1);
     private readonly Lock _lock = new();
+    private readonly Lock _reporting = new();
     private readonly AccessGuard _soapGuard;
     private readonly AccessGuard _rtspGuard;
     private readonly OnvifClient? _client;
@@ -289,9 +290,15 @@ internal sealed class CameraSession : IDisposable
     /// <summary>Says again what is known.</summary>
     public void Report()
     {
-        if (State is { } state)
+        // One report at a time, each of what is known when it is made: an older state never follows a newer one.
+        lock (_reporting)
         {
-            Report(state);
+            if (State is { } state)
+            {
+                List<string> faults = [.. state.Fault is { } fault ? [fault] : Array.Empty<string>(), .. state.ClockDrift ? ["clockDrift"] : Array.Empty<string>()];
+                _shared.Context.Sink.ReportDeviceHealth(Key, state.Connectivity, faults.Count == 0 ? null : faults, state.Reason);
+                _shared.Context.Sink.ReportProperty(Key, "video.streaming", WpValue.Enum(state.Streaming));
+            }
         }
     }
 
@@ -504,7 +511,6 @@ internal sealed class CameraSession : IDisposable
 
     private void Conclude(bool report)
     {
-        CameraState state;
         lock (_lock)
         {
             if (_missed > 0 && _missed < OfflineAfter)
@@ -516,7 +522,7 @@ internal sealed class CameraSession : IDisposable
             var problem = offline ? _contactProblem : _learnProblem ?? _streamProblem;
             var fault = offline || problem is null ? null : CameraProblems.IsConfiguration(problem) ? "configError" : "commFail";
             var streaming = offline || _streamProblem is not null || (problem is not null && _streams?.Main is null) ? "failed" : _streamSeen ? "available" : "unknown";
-            state = new CameraState(offline ? Connectivity.Offline : fault is null ? Connectivity.Online : Connectivity.Degraded, fault, !offline && _drift, problem, streaming);
+            var state = new CameraState(offline ? Connectivity.Offline : fault is null ? Connectivity.Online : Connectivity.Degraded, fault, !offline && _drift, problem, streaming);
             if (state == _state)
             {
                 return;
@@ -527,15 +533,8 @@ internal sealed class CameraSession : IDisposable
 
         if (report)
         {
-            Report(state);
+            Report();
         }
-    }
-
-    private void Report(CameraState state)
-    {
-        List<string> faults = [.. state.Fault is { } fault ? [fault] : Array.Empty<string>(), .. state.ClockDrift ? ["clockDrift"] : Array.Empty<string>()];
-        _shared.Context.Sink.ReportDeviceHealth(Key, state.Connectivity, faults.Count == 0 ? null : faults, state.Reason);
-        _shared.Context.Sink.ReportProperty(Key, "video.streaming", WpValue.Enum(state.Streaming));
     }
 
     /// <summary>A camera that is switched off is not asked; when it is on again, everything is learnt and reported anew.</summary>
