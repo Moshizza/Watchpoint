@@ -31,15 +31,20 @@ public sealed class HealthDerivationTests
 {
     private readonly ILogRecordTypeRegistry _registry = T.Registry();
     private readonly FakeServers _servers = new();
+    private readonly FakeStates _states = new();
 
     private static List<LogEnvelope> Run(HealthEventDeriver deriver, params LogRecord[] records)
     {
         List<LogEnvelope> emitted = [];
-        deriver.Process(records, emitted.Add);
+        foreach (var record in records)
+        {
+            deriver.Process(record.Envelope.P, [record], emitted.Add);
+        }
+
         return emitted;
     }
 
-    private HealthEventDeriver Deriver() => new(_registry, _servers);
+    private HealthEventDeriver Deriver() => new(_registry, _servers, _states);
 
     [Fact]
     public void EVT_U_001_Device_event_record_is_projected_with_source_snapshot_and_title()
@@ -137,6 +142,60 @@ public sealed class HealthDerivationTests
         var first = Run(Deriver(), record).Single();
         var second = Run(Deriver(), record).Single();
         second.Id.ShouldBe(first.Id);
+    }
+
+    [Fact]
+    public async Task EVT_U_051_All_partitions_at_once_lose_no_event()
+    {
+        var deriver = Deriver();
+        var batches = Enumerable.Range(0, 128_000).Select(_ => DeviceId.New()).GroupBy(d => Partitioning.Of(d))
+            .Select(g => (Partition: g.Key, Records: g.Select(d => T.Health(_registry, d, null, Connectivity.Offline)).ToList())).ToList();
+        batches.Count.ShouldBe(Partitioning.PartitionCount);
+        using var start = new ManualResetEventSlim();
+
+        var workers = batches.Select(b => Task.Run(
+            () =>
+            {
+                List<LogEnvelope> emitted = [];
+                start.Wait(TestContext.Current.CancellationToken);
+                deriver.Process(b.Partition, b.Records, emitted.Add);
+                return emitted.Count;
+            },
+            TestContext.Current.CancellationToken)).ToList();
+        start.Set();
+
+        (await Task.WhenAll(workers)).Sum().ShouldBe(128_000);
+    }
+
+    [Fact]
+    public void EVT_U_052_After_a_recovery_what_was_before_is_the_state_not_nothing()
+    {
+        var deriver = Deriver();
+        var partition = Partitioning.Of(T.Door);
+
+        // What this node remembers is from before another node had the partition.
+        Run(deriver, T.Health(_registry, T.Door, null, Connectivity.Online, minute: 0));
+        _states.Add(T.Door.Value, Connectivity.Offline, ["tamper"], T.Now.AddMinutes(1));
+        deriver.OnRecoveryCompleted(partition, 10);
+
+        var emitted = Run(deriver,
+            T.Health(_registry, T.Door, null, Connectivity.Offline, ["tamper"], reason: "another", minute: 2),
+            T.Health(_registry, T.Door, null, Connectivity.Online, minute: 4)).Select(e => T.Derived(_registry, e)).ToList();
+
+        emitted.Select(e => e.Path).ShouldBe(["health.cameOnline", "health.faultCleared"]);
+        emitted[0].Body.Payload["downtime"].AsDuration().ShouldBe(TimeSpan.FromMinutes(3));
+    }
+
+    [Fact]
+    public void EVT_U_053_A_device_that_was_online_before_the_restart_does_not_come_online_again()
+    {
+        var deriver = Deriver();
+        _states.Add(T.Door.Value, Connectivity.Online, ["tamper"], T.Now);
+        deriver.OnRecoveryCompleted(Partitioning.Of(T.Door), 10);
+
+        var emitted = Run(deriver, T.Health(_registry, T.Door, null, Connectivity.Online, ["tamper", "battery"], minute: 1));
+
+        emitted.Select(e => T.Derived(_registry, e).Body.Payload["fault"].AsString()).ShouldBe(["battery"]);
     }
 }
 

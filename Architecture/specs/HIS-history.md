@@ -538,8 +538,8 @@ point number, and `v_num_exact` holds the value as text when that number is not 
 
 1. **Seal**: its days go to `archived_days`. From then on the writers put rows for them into `waiting_<table>`. A lock that every write shares until it ends
    tells the archiver that no older write is on its way; a write can wait for it 2 s at most.
-2. **Write** each day to `….tmp`, flush it, read it back, compare the number of rows and a hash of every column, rename it (never over a file), flush the
-   folders, note it in `archived_files`.
+2. **Write** each day to a `….tmp` of its own, flush it, read it back, compare the number of rows and a hash of every column, give it its name (never over a file,
+   also when two nodes write the same day at once: STO §7.6; the slower one ends with `file_exists` and leaves nothing), flush the folders, note it in `archived_files`.
 3. **Drop** the part when each day still has the noted number of rows, in one transaction that waits for a lock 2 s at most.
 
 - A pass cut at any step is repeated by the next one, on any node. Rows that a file of the day holds already are not written again, so nothing is lost

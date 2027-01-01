@@ -90,6 +90,12 @@ internal sealed class ConfigurationWriter(IConfigurationRevisions revisions, ISt
                 return null;
             }
 
+            if (WriteCollision.Is(ex))
+            {
+                StorageLog.WriteCollided(logger, ex, part);
+                return new Done<T>(StorageErrors.WriteBusy());
+            }
+
             throw;
         }
     }

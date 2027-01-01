@@ -8,12 +8,14 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Api.Internal.Pipeline;
 
 /// <summary>
 /// Exception handler (spec API §4 row 3): an unhandled exception answers 500 <c>common.internal</c> with the trace id
-/// and logs 2001; <see cref="BadHttpRequestException"/> (malformed body, JSON depth &gt; 32, binding) answers 400
+/// and logs 2001; a write that met another one in the database (<see cref="WriteCollision"/>) answers 409 <c>storage.write.busy</c>
+/// and logs 2038; <see cref="BadHttpRequestException"/> (malformed body, JSON depth &gt; 32, binding) answers 400
 /// <c>api.request.invalid</c>, or 413 <c>api.request.too_large</c>.
 /// </summary>
 internal sealed class ExceptionHandlerMiddleware(RequestDelegate next, ILogger<ExceptionHandlerMiddleware> logger, IOptions<ApiOptions> options)
@@ -35,6 +37,13 @@ internal sealed class ExceptionHandlerMiddleware(RequestDelegate next, ILogger<E
         catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
         {
             // The client went away: nothing to answer.
+        }
+        catch (Exception ex) when (!context.Response.HasStarted && WriteCollision.Is(ex))
+        {
+            // Not repeated here: only the person knows whether the request may run twice.
+            ApiLog.WriteCollided(logger, context.Request.Method, RouteOf(context), ProblemDetailsWriter.TraceIdOf(context), ex);
+            context.Response.Clear();
+            await ProblemDetailsWriter.WriteAsync(context, StorageErrors.WriteBusy()).ConfigureAwait(false);
         }
         catch (Exception ex) when (!context.Response.HasStarted)
         {

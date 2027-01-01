@@ -171,8 +171,8 @@ on), flushed, and given its name in one step that fails when the name is taken; 
 that exists is never replaced: of two processes that start at once, both use the key of the faster one. A `.tmp` file that
 was left is removed at the next start, once there is a key; one that is still written is left alone. A key file that
 cannot be used (another size than 32 bytes, DPAPI refuses it) stops the start with `secrets.master_key.unavailable`; the
-reason names the file and says that it may be deleted only on a node that never ran. File systems without hard links
-(FAT, some shares): the last step looks first and renames then, so two *first* starts at once are not covered there.
+reason names the file and says that it may be deleted only on a node that never ran. How the last step refuses a taken name, and on which
+file systems two *first* starts at once are not covered: STO §7.6.
 
 Settings `Secrets:MasterKeyProvider` overrides the default. The vault holds a key ring: the
 current master key plus retired keys still able to unwrap data keys until `RewrapAllAsync` has
@@ -227,8 +227,8 @@ At first start (phase `Infrastructure`, after the vault is ready — the CA priv
 2. Issue the **node server certificate**: ECDSA P-256, validity 2 years, SAN = machine DNS
    name(s), `localhost`, all non-loopback IP addresses of the machine, plus
    `Http:Certificate:ExtraNames`; EKU serverAuth. Private key → bootstrap secret
-   `node-tls.key`; certificate → `<Data>/certs/node.crt`. The key is stored first. A certificate file is flushed before it gets its name, so it
-   is never half there; after a power cut the **older, complete one can be back** beside the new key. That is allowed: a stored certificate that
+   `node-tls.key`; certificate → `<Data>/certs/node.crt`. The key is stored first. A certificate file is written beside its name, flushed and then renamed, so it
+   is never half there, also the ones a node gets when it joins a cluster; after a power cut the **older, complete one can be back** beside the new key. That is allowed: a stored certificate that
    is not for the stored key, or not of the present CA, is issued again at the start (#931).
 3. If `Http:Certificate:Path` is configured (customer certificate, PFX or PEM+key), it is
    used instead of the generated node certificate (the CA is still generated for mTLS).
