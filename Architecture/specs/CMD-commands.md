@@ -252,7 +252,8 @@ worker appends them and hands them to the subscribers before it runs anything el
 command are therefore serialised (two concurrent cancels: one succeeds, the other is `commands.cancel.too_late`), and
 `RequestAsync`/`CancelAsync`/`ApproveAsync`/`RejectAsync` complete once their records are in the log and applied.
 Approval expiry runs in `OnTick`: an `AwaitingApproval` command past `RequestExpiresAt` gets
-`command.rejected { id, error: commands.approval.expired }`.
+`command.rejected { id, error: commands.approval.expired }`. When the log refuses that record for good, it is written again after a minute, and so on until the log takes it (#1013);
+nobody can approve the command meanwhile.
 
 ```mermaid
 stateDiagram-v2
@@ -406,6 +407,8 @@ the node with the connection queues the commands of all its devices. It asks the
   given up counts as late (metric, log 2420) and changes nothing.
 - **Carried out, but the result is not in the log yet.** The request was answered before the command was sent, so nobody is told "failed" because of it: the command
   stays "sent" and gets its result when the log takes it, or ends as `errors.commands.outcome_unknown`. It is not sent again.
+- **The log refuses the result for good** (#1013). The command is not left as "sent": the next tick of the partition ends it as `errors.commands.outcome_unknown`, on one node too. One
+  that was not sent and whose end was refused expires at its time. When that record is refused as well, it is tried again every minute. A log that only does not answer is waited for.
 - **The connection moves:** the queue is emptied, and the node that gains it queues what is `Queued`. This also holds for a node that has never
   run a partition: it takes part from the first record or second it follows (T9.03, CMD-U-126).
   A command that was written down as sent and that the runtime then refused because the connection is moving, or that still waited at the request gate of the connector when it moved, was not sent: it goes back into the queue as the next attempt.
