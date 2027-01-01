@@ -93,6 +93,7 @@ flowchart TB
 |---|---|---|---|
 | `Watchpoint.Integration.Simulator` | Demos, training, tests | `SimulatorConnector`, `ScenarioPlayer` | .NET |
 | `Watchpoint.Integration.Ping` | Reachability of hosts and URLs | `PingConnector`, `HttpCheck` | .NET `Ping`, HttpClient |
+| `Watchpoint.Integration.Cameras` | IP cameras without a VMS: ONVIF and RTSP (in work) | `CamerasConnector`, `CameraSession` | .NET, own client |
 | `Watchpoint.Integration.Modbus` | Modbus TCP points | `ModbusConnector`, `MappingTemplate` | .NET, own client |
 | `Watchpoint.Integration.Mqtt` | MQTT topics as points | `MqttConnector`, `MappingRule`, `TopicPattern` | MQTTnet (MIT) |
 | `Watchpoint.Integration.Snmp` | SNMP polling and traps | `SnmpConnector`, `MibParser` | Lextm.SharpSnmpLib (MIT) |

@@ -1,0 +1,145 @@
+{
+  "packages": {
+    "watchpoint": {
+      "integration": {
+        "cameras": {
+          "name": "IP cameras (ONVIF, RTSP)",
+          "description": "Live video, pictures and movement of IP cameras that are not behind a video management system.",
+          "settings": {
+            "cameras": {
+              "label": "Cameras",
+              "description": "The cameras of this connection; can be imported from and exported to CSV."
+            },
+            "id": {
+              "label": "Identifier",
+              "description": "Stable identifier of the camera or the credential set."
+            },
+            "name": {
+              "label": "Name",
+              "description": "Display name of the camera."
+            },
+            "mode": {
+              "label": "Type",
+              "description": "onvif: the camera says itself what it has. rtsp: only the stream addresses entered here are used."
+            },
+            "address": {
+              "label": "Address",
+              "description": "Host name or IP address of the camera (ONVIF)."
+            },
+            "port": {
+              "label": "Port",
+              "description": "Port of the ONVIF service; 80, or 443 with HTTPS, when empty."
+            },
+            "https": {
+              "label": "HTTPS",
+              "description": "Encrypted connection to the ONVIF service."
+            },
+            "deviceServiceUrl": {
+              "label": "ONVIF address",
+              "description": "Full address of the device service, for cameras that have it in another place than /onvif/device_service."
+            },
+            "pinSha256": {
+              "label": "Public key pin (SHA-256)",
+              "description": "Trusts exactly the certificate with this public key, e.g. one the camera made itself."
+            },
+            "credentials": {
+              "label": "Credential set",
+              "description": "The credential set with the user of this camera."
+            },
+            "allowBasic": {
+              "label": "Allow unencrypted password",
+              "description": "For old cameras that know no digest. Anybody in the same network can then read the password."
+            },
+            "mainUrl": {
+              "label": "Main stream",
+              "description": "rtsp:// address of the full picture, without user and password. Empty with ONVIF: the camera gives it."
+            },
+            "subUrl": {
+              "label": "Sub stream",
+              "description": "rtsp:// address of the small picture for tiles, without user and password."
+            },
+            "profileMain": {
+              "label": "Main profile",
+              "description": "Token of the ONVIF profile of the main stream; empty for the largest picture."
+            },
+            "profileSub": {
+              "label": "Sub profile",
+              "description": "Token of the ONVIF profile of the sub stream; empty for the smallest picture."
+            },
+            "ptz": {
+              "label": "Movable camera",
+              "description": "auto: offered when the camera can move. off: never."
+            },
+            "credentialSets": {
+              "label": "Credential sets",
+              "description": "Named users. The secrets are entered as user:'<id>' and password:'<id>'."
+            },
+            "allowInsecureHttp": {
+              "label": "Allow HTTP without encryption",
+              "description": "Needed for cameras without HTTPS. What the camera answers can then be read and changed on the way; the password is sent as a digest."
+            },
+            "customCaPem": {
+              "label": "Certificate authority (PEM)",
+              "description": "Trusted for the cameras with HTTPS and without a pin; empty for the authorities of the system."
+            },
+            "healthInterval": {
+              "label": "Check interval",
+              "description": "How often each camera is asked whether it is there."
+            },
+            "requestTimeout": {
+              "label": "Timeout",
+              "description": "Longest wait for one answer of a camera."
+            },
+            "maxConcurrency": {
+              "label": "Concurrent requests",
+              "description": "Most requests to cameras at the same time."
+            },
+            "user": {
+              "label": "User"
+            },
+            "password": {
+              "label": "Password"
+            }
+          },
+          "messages": {
+            "test": {
+              "summary": "{good} of {tested} tested cameras work ({cameras} configured). Not working: {wrong}",
+              "empty": "No camera is configured yet."
+            },
+            "problem": {
+              "unreachable": "Camera {camera} does not answer. Check its power, its network cable, the address and the port.",
+              "certificateNotTrusted": "The certificate of camera {camera} is not trusted. Enter its public key pin or the certificate authority, or check whether the camera has HTTPS.",
+              "passwordRefused": "Camera {camera} refuses the user or the password. Check the credential set. Many cameras have users of their own for ONVIF: create one there with the role operator. Watchpoint tries again only now and then, so that the camera does not lock the user.",
+              "passwordInClear": "Camera {camera} takes the password only without encryption. Switch on digest authentication in the camera or use HTTPS. Only if neither is possible, allow the unencrypted password for it.",
+              "onvifFailed": "Camera {camera} is there, but ONVIF does not work. Switch on ONVIF in the camera and check the port, or use the type rtsp with the address of the stream.",
+              "noStream": "Camera {camera} offers no video stream. Create a video profile in the camera, or enter the address of the stream here.",
+              "profileMissing": "Camera {camera} does not have a profile that is entered in the settings. Correct the profile, or leave it empty.",
+              "streamFailed": "Camera {camera} answers, but its video stream does not. Check that RTSP is switched on, its port is open in the network, and the address of the stream is right."
+            }
+          },
+          "errors": {
+            "cameras": {
+              "settings": {
+                "credentials_unknown": "There is no credential set {credentials}.",
+                "http_not_allowed": "Camera {camera} would be reached without encryption. Switch on HTTPS for it, or allow HTTP without encryption for this connection.",
+                "address_invalid": "Enter a host name or an IP address, without http:// and without a path.",
+                "url_invalid": "This is not a complete address ({schemes}).",
+                "url_credentials": "An address must not contain a user or a password. Enter them in a credential set.",
+                "pin_invalid": "A pin is the SHA-256 of a public key, as 64 hexadecimal digits or in base64.",
+                "ca_invalid": "This is not a certificate in the PEM format."
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "types": {
+    "cameras": {
+      "server": {
+        "name": "IP cameras",
+        "description": "The connection's root grouping its cameras."
+      }
+    }
+  }
+}
