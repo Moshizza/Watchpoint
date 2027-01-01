@@ -139,6 +139,24 @@ public sealed class ScriptRunnerTests
         site.Node.Events.ShouldHaveSingleItem().ShouldBe($"not deployed {doors} 1 scr.licence.missing");
     }
 
+    [Fact(DisplayName = "SCR_U_109: a node that stops ends its script host once, also when its services are released twice")]
+    public async Task SCR_U_109_stop()
+    {
+        await using var site = new Running();
+        var doors = Guid.NewGuid();
+        site.Store.Put(doors, "doors", 1, Code);
+        await site.StartAsync();
+        site.Gate.Gain(ScriptRunner.Lease);
+        await site.RunsAsync(doors, 1);
+
+        await site.Runner.StopAsync(TestContext.Current.CancellationToken);
+        await site.Node.Manager.DisposeAsync();
+        await site.Node.Manager.DisposeAsync();
+
+        site.Node.Host.Launches.ShouldBe(1);
+        site.Node.Manager.State.ShouldBe(HostState.Stopped);
+    }
+
     private sealed class Running : IAsyncDisposable
     {
         public Running(bool licensed = true)

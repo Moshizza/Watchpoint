@@ -45,6 +45,7 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
     private readonly Dictionary<Guid, ITimer> _cooldowns = [];
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _turns = new();
     private readonly CancellationTokenSource _stopping = new();
+    private int _disposed;
     private CancellationToken _held = CancellationToken.None;
     private TaskCompletionSource<HostLink> _ready = NewReady();
     private HostLink? _link;
@@ -401,7 +402,9 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
     }
 
     /// <summary>Stops the host: Shutdown, then kill after the grace period.</summary>
-    public async Task StopAsync(CancellationToken ct)
+    public Task StopAsync(CancellationToken ct) => Volatile.Read(ref _disposed) == 0 ? EndAsync(ct) : Task.CompletedTask;
+
+    private async Task EndAsync(CancellationToken ct)
     {
         HostLink? link;
         lock (_gate)
@@ -418,9 +421,15 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
         await _supervisor.StopAsync(_options.ShutdownGrace, ct).ConfigureAwait(false);
     }
 
+    /// <summary>May come twice: the services hold the manager under two types.</summary>
     public async ValueTask DisposeAsync()
     {
-        await StopAsync(CancellationToken.None).ConfigureAwait(false);
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        await EndAsync(CancellationToken.None).ConfigureAwait(false);
         lock (_gate)
         {
             foreach (var timer in _cooldowns.Values)

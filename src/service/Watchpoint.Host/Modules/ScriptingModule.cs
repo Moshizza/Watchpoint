@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Watchpoint.Events.Contracts;
 using Watchpoint.Hosting;
 using Watchpoint.Kernel.Values;
@@ -25,7 +26,7 @@ public sealed partial class ScriptingModule : IWatchpointModule
         ArgumentNullException.ThrowIfNull(context);
         services.AddWatchpointScripting(hosting: IntegrationRuntimeModule.BindHosts(context.Configuration.GetSection("Hosts"))).AddScriptApi().AddScriptObjects();
         services.AddSingleton<IScriptCalendars, Calendars>();
-        services.AddSingleton<IScriptingLicence>(sp => new Licence(sp.GetService<ILicenceGate>()));
+        services.TryAddSingleton<IScriptingLicence>(sp => new Licence(sp.GetService<ILicenceGate>()));
         services.AddSingleton<IScriptObserver, Reports>();
         services.AddStartupTask<StartTask>();
     }
