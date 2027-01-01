@@ -158,7 +158,7 @@ function argumentsOf(signature: TypeScript.Signature, where: string, before: Sch
     items.push(optional && Object.keys(schema).length > 0 ? union([schema, { type: "null" }]) : schema);
   }
   // Without `prefixItems` an empty list would be no schema.
-  return { type: "array", ...(items.length > 0 && { prefixItems: items }), items: false, minItems: least };
+  return { type: "array", ...(items.length > 0 && { prefixItems: items }), maxItems: items.length, minItems: least };
 }
 
 const callable = (owner: TypeScript.Type): [string, TypeScript.Signature][] =>

@@ -759,19 +759,6 @@
           "Watchpoint.Storage": "[1.0.0, )"
         }
       },
-      "watchpoint.scheduling": {
-        "type": "Project",
-        "dependencies": {
-          "Cronos": "[0.13.0, )",
-          "Microsoft.EntityFrameworkCore.Relational": "[10.0.16, )",
-          "Microsoft.Extensions.DependencyInjection.Abstractions": "[10.0.16, )",
-          "Microsoft.Extensions.Logging.Abstractions": "[10.0.16, )",
-          "Microsoft.Extensions.Options": "[10.0.16, )",
-          "Watchpoint.Configuration": "[1.0.0, )",
-          "Watchpoint.Kernel": "[1.0.0, )",
-          "Watchpoint.Storage": "[1.0.0, )"
-        }
-      },
       "watchpoint.scripthost": {
         "type": "Project",
         "dependencies": {
@@ -798,7 +785,6 @@
           "Watchpoint.Model": "[1.0.0, )",
           "Watchpoint.Model.Documents": "[1.0.0, )",
           "Watchpoint.Registry": "[1.0.0, )",
-          "Watchpoint.Scheduling": "[1.0.0, )",
           "Watchpoint.State": "[1.0.0, )"
         }
       },
@@ -853,12 +839,6 @@
           "RBush.Signed": "4.0.0",
           "SixLabors.Fonts": "[1.0.0, 3.0.0)"
         }
-      },
-      "Cronos": {
-        "type": "CentralTransitive",
-        "requested": "[0.13.0, )",
-        "resolved": "0.13.0",
-        "contentHash": "Nkve+Yi0+ol3ntSBRHeW0ka9cJQ8vndSUvvkXqF9LVqwpoqWueyxu/HS275r98RDOmF7/mzRnZW5XXUBXob+TA=="
       },
       "EFCore.NamingConventions": {
         "type": "CentralTransitive",

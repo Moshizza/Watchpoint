@@ -454,6 +454,9 @@ EVT §7.1). History stores events, health events, system events and operator not
   What the caller may not see is not found. The scope is read at every request, so a grant outside its schedule gives nothing.
   Measured with 10,000 visible devices and 3 million commands a year, 31 days: 0.1 s when they have rows; 0.3 s in the worst case, when
   none has a row and the whole range is read.
+- **Without the API**: `IPropertyHistory` reads one series for a reader inside the node (scripts, SCR §7) with the same rights, time limit
+  and answers as the series endpoint. With a bucket at most 1,000 points; without one the changes themselves, more than 5,000 are
+  refused (`history.query.too_many_points`).
 - **Names** of users and workstations as in the recent answers (CMD §11, ALM §8): as they are now, `null` for an unknown or deleted user.
 - **Cursors** of these endpoints carry a mark of the user and the filters: used by another user or with other filters they are
   `common.cursor.invalid`. A change of scope between two pages does not invalidate them.
@@ -651,7 +654,7 @@ fallback aggregate jobs tick every 15 min.
 
 Errors: `history.query.too_many_points`, `history.query.timeout`, `history.query.range_too_large`
 (> 366 days for counts, > 31 days for raw events), `history.query.invalid` (args `field`, `reason`: `not_whitelisted`,
-`value`, `range`, `too_small`, `pattern`, `not_an_object`), `history.retention.invalid`,
+`value`, `range`, `too_small`, `pattern`, `not_an_object`), `history.series.not_found` (`IPropertyHistory`, §7.1), `history.retention.invalid`,
 `history.retention.shortened` (warning of a draft, args `category`, `currentDays`, `newDays`: the publish deletes older history for good).
 
 | EventId | Level | Message |

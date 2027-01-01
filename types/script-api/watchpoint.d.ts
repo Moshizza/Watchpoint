@@ -6,9 +6,9 @@
  * Common to all members:
  * - A script acts as its identity. Every call is checked in the node for that identity and for the target; a refused call
  *   changes nothing and throws a WatchpointError.
- * - Devices, places, tags, calendars and automations are named by id, or by the name or key they have at the site. A name that
+ * - Devices, places, tags and automations are named by id, or by the name or key they have at the site; calendars by key. A name that
  *   fits more than one is refused (`scr.api.ambiguous_name`), never guessed.
- * - Something the identity may not see is answered like something that does not exist.
+ * - Something the identity may not see is answered like something that does not exist (`scr.api.not_found`).
  * - Times are ISO 8601 texts in UTC. Where a time is asked for, a Date does as well.
  * - Lengths of time say their unit in their name.
  *
@@ -43,6 +43,7 @@ declare module "watchpoint" {
   export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
   export type DeviceName = SiteTypes extends { devices: infer D } ? keyof D & string : string;
+  /** A name that several places have goes with those around it: `Building A/Floor 1`. */
   export type LocationName = SiteNames<"locations">;
   export type TagKey = SiteNames<"tags">;
   export type CalendarKey = SiteNames<"calendars">;
@@ -69,9 +70,9 @@ declare module "watchpoint" {
   export type DeviceRef = DeviceName | Id | { readonly id: string };
 
   /**
-   * Which devices are meant. Several members all have to fit; of several entries in one member one has to. An empty selector is refused.
-   * @i18n fr Les appareils visés. Tous les membres doivent correspondre ; dans un membre, une entrée suffit. Un sélecteur vide est refusé.
-   * @i18n ar الأجهزة المقصودة. يجب أن تنطبق كل الأعضاء؛ وداخل العضو الواحد يكفي مدخل واحد. المحدّد الفارغ مرفوض.
+   * Which devices are meant. Several members all have to fit; of several entries in one member one has to. An empty selector and an empty list are refused.
+   * @i18n fr Les appareils visés. Tous les membres doivent correspondre ; dans un membre, une entrée suffit. Un sélecteur vide et une liste vide sont refusés.
+   * @i18n ar الأجهزة المقصودة. يجب أن تنطبق كل الأعضاء؛ وداخل العضو الواحد يكفي مدخل واحد. المحدّد الفارغ والقائمة الفارغة مرفوضان.
    */
   export interface DeviceSelector {
     /** @maxItems 100 */
@@ -104,7 +105,7 @@ declare module "watchpoint" {
    * A handler runs for what happens while the script runs: nothing old is run again after a restart. What the script itself
    * causes does not start it.
    * @i18n fr Ce qui lance le script. Les fonctions sont enregistrées uniquement par le code hors de toute fonction. Rien d'ancien n'est rejoué après un redémarrage.
-   * @i18n ar ما يشغّل السكربت. تُسجَّل الدوال فقط من الشيفرة الواقعة خارج أي دالة. لا يُعاد تشغيل شيء قديم بعد إعادة التشغيل.
+   * @i18n ar ما يشغّل البرنامج النصي. تُسجَّل الدوال فقط من الشيفرة الواقعة خارج أي دالة. لا يُعاد تشغيل شيء قديم بعد إعادة التشغيل.
    */
   export const on: Triggers;
 
@@ -142,7 +143,7 @@ declare module "watchpoint" {
      * A time of the clock or of a calendar. Times that passed while the script did not run are not made up for.
      * @example on.schedule({ cron: "0 20 * * 1-5" }, () => log.info("20:00 on a working day, in the time zone of the site"));
      * @i18n fr Une heure de l'horloge ou d'un calendrier. Les heures passées pendant que le script ne tournait pas ne sont pas rattrapées.
-     * @i18n ar وقت من الساعة أو من تقويم. الأوقات التي مضت والسكربت متوقف لا تُعوَّض.
+     * @i18n ar وقت من الساعة أو من تقويم. الأوقات التي مضت والبرنامج النصي متوقف لا تُعوَّض.
      */
     schedule(filter: ScheduleFilter, handler: (tick: ScheduleTick) => void | Promise<void>): void;
 
@@ -151,7 +152,7 @@ declare module "watchpoint" {
      * What it returns is the answer; nothing returned is 204.
      * @param name Letters, digits and hyphens. @pattern ^[a-z0-9][a-z0-9-]{0,62}$
      * @i18n fr Un autre système appelle le script avec une signature valide. La fonction dispose de 10 secondes ; ce qu'elle renvoie est la réponse.
-     * @i18n ar نظام آخر يستدعي السكربت بتوقيع صحيح. للدالة 10 ثوانٍ؛ وما تعيده هو الجواب.
+     * @i18n ar نظام آخر يستدعي البرنامج النصي بتوقيع صحيح. للدالة 10 ثوانٍ؛ وما تعيده هو الجواب.
      */
     webhook<T = Json>(name: string, options: WebhookOptions, handler: (request: WebhookRequest<T>) => WebhookResponse | void | Promise<WebhookResponse | void>): void;
 
@@ -159,7 +160,7 @@ declare module "watchpoint" {
      * Another script published a message on this channel.
      * @param channel @minLength 1 @maxLength 100
      * @i18n fr Un autre script a publié un message sur ce canal.
-     * @i18n ar نشر سكربت آخر رسالة على هذه القناة.
+     * @i18n ar نشر برنامج نصي آخر رسالة على هذه القناة.
      */
     message<T = Json>(channel: string, handler: (message: ScriptMessage<T>) => void | Promise<void>): void;
   }
@@ -242,7 +243,7 @@ declare module "watchpoint" {
         /** Minute, hour, day of the month, month, day of the week, in the time zone of the site. @minLength 1 @maxLength 100 */
         cron: string;
       }
-    | { calendar: CalendarKey | Id; edge: "start" | "end" | "both" };
+    | { calendar: CalendarKey; edge: "start" | "end" | "both" };
 
   export interface ScheduleTick {
     /** The planned time. */
@@ -289,7 +290,7 @@ declare module "watchpoint" {
 
   export interface Devices {
     /**
-     * A device by name or id. Throws `registry.device.not_found` when there is none.
+     * A device by name or id. Throws `scr.api.not_found` when there is none.
      * @example const door = await devices.get("Main entrance");
      * @i18n fr Un appareil par son nom ou son identifiant.
      * @i18n ar جهاز باسمه أو معرّفه.
@@ -340,10 +341,10 @@ declare module "watchpoint" {
     prop<K extends PropertyPath<T>>(path: K): Promise<PropertyValue<T, K> | null>;
 
     /**
-     * What a property was. With `bucketSeconds` one point for each span of that length, without it each change. At most 5,000 points:
-     * more are refused with `scr.api.too_many_results`.
-     * @i18n fr L'historique d'une propriété : un point par intervalle avec `bucketSeconds`, sinon chaque changement. Au plus 5 000 points.
-     * @i18n ar تاريخ الخاصية: نقطة لكل فترة مع `bucketSeconds`، وإلا كل تغيير. 5000 نقطة على الأكثر.
+     * What a property was, as far as it is recorded. With `bucketSeconds` one point for each span of that length, for numbers only; without
+     * it each change. More than 1,000 spans or 5,000 changes are refused with `history.query.too_many_points`. Needs the right to see history.
+     * @i18n fr L'historique d'une propriété : un point par intervalle avec `bucketSeconds`, sinon chaque changement. Au plus 1 000 intervalles ou 5 000 changements.
+     * @i18n ar تاريخ الخاصية: نقطة لكل فترة مع `bucketSeconds`، وإلا كل تغيير. 1000 فترة أو 5000 تغيير على الأكثر.
      */
     history(path: PropertyPath<T>, range: HistoryRange): Promise<HistoryPoint[]>;
 
@@ -369,7 +370,7 @@ declare module "watchpoint" {
   }
 
   export interface PropertyState {
-    /** The last value known. */
+    /** The last value known, as plain JSON: a time is ISO text, a duration a number of seconds, a position `{ lat, lon }`. */
     readonly value: Json;
     readonly quality: Quality;
     /** When the device said so; null when it never did. */
@@ -392,7 +393,7 @@ declare module "watchpoint" {
     readonly min: number | null;
     readonly avg: number | null;
     readonly max: number | null;
-    /** How many values the span has. */
+    /** How many values the span has; 0 when the one before still held. */
     readonly count: number;
   }
 
@@ -548,7 +549,7 @@ declare module "watchpoint" {
   /**
    * Events of the script's own. Each is declared in the script, with its texts, severity and the schema of its payload.
    * @i18n fr Événements propres au script, déclarés dans celui-ci avec leurs textes, leur gravité et le schéma de leur contenu.
-   * @i18n ar أحداث خاصة بالسكربت، تُعلَن فيه بنصوصها وخطورتها ومخطط محتواها.
+   * @i18n ar أحداث خاصة بالبرنامج النصي، تُعلَن فيه بنصوصها وخطورتها ومخطط محتواها.
    */
   export const events: Events;
 
@@ -558,7 +559,7 @@ declare module "watchpoint" {
      * @param name The name it is declared with. @pattern ^[a-z][a-zA-Z0-9]{0,62}$
      * @param payload At most 16 KB as JSON.
      * @i18n fr Émet un événement, qui peut lancer des règles d'alarme, des automatisations et d'autres scripts.
-     * @i18n ar يصدر حدثًا يمكنه تشغيل قواعد الإنذار والأتمتة وسكربتات أخرى.
+     * @i18n ar يصدر حدثًا يمكنه تشغيل قواعد الإنذار والأتمتة وبرامج نصية أخرى.
      */
     emit(name: string, payload?: { [field: string]: Json }): Promise<void>;
   }
@@ -566,7 +567,7 @@ declare module "watchpoint" {
   /**
    * Messages between the scripts of the site. They are not stored: a script that does not run misses them.
    * @i18n fr Messages entre les scripts du site. Ils ne sont pas conservés : un script à l'arrêt les manque.
-   * @i18n ar رسائل بين سكربتات الموقع. لا تُحفظ: السكربت المتوقف يفوته ما أُرسل.
+   * @i18n ar رسائل بين البرامج النصية في الموقع. لا تُحفظ: البرنامج النصي المتوقف يفوته ما أُرسل.
    */
   export const messages: Messages;
 
@@ -576,7 +577,7 @@ declare module "watchpoint" {
      * @param channel @minLength 1 @maxLength 100
      * @param payload At most 64 KB as JSON.
      * @i18n fr Envoie à tous les autres scripts à l'écoute du canal.
-     * @i18n ar يرسل إلى كل سكربت آخر يستمع إلى القناة.
+     * @i18n ar يرسل إلى كل برنامج نصي آخر يستمع إلى القناة.
      */
     publish(channel: string, payload: Json): Promise<void>;
   }
@@ -624,7 +625,7 @@ declare module "watchpoint" {
   /**
    * Requests to other systems, only to the addresses the site has entered for this script.
    * @i18n fr Requêtes vers d'autres systèmes, uniquement vers les adresses que le site a prévues pour ce script.
-   * @i18n ar طلبات إلى أنظمة أخرى، فقط إلى العناوين التي أدخلها الموقع لهذا السكربت.
+   * @i18n ar طلبات إلى أنظمة أخرى، فقط إلى العناوين التي أدخلها الموقع لهذا البرنامج النصي.
    */
   export const http: Http;
 
@@ -634,7 +635,7 @@ declare module "watchpoint" {
      * @param url Starts with the address of an entry the script declares. @minLength 1 @maxLength 2000
      * @example const answer = await http.fetch("https://weather.example.com/v1/now"); if (answer.ok) { const now = await answer.json(); }
      * @i18n fr Envoie une requête. Le nœud ajoute les secrets de l'entrée ; le script ne les voit jamais.
-     * @i18n ar يرسل طلبًا. تضيف العقدة أسرار المدخل ولا يراها السكربت أبدًا.
+     * @i18n ar يرسل طلبًا. تضيف العقدة أسرار المدخل ولا يراها البرنامج النصي أبدًا.
      */
     fetch(url: string, init?: HttpInit): Promise<HttpResponse>;
   }
@@ -665,7 +666,7 @@ declare module "watchpoint" {
   /**
    * What the script keeps, also across versions and restarts: 10 MB, each value at most 256 KB as JSON. Not for secrets.
    * @i18n fr Ce que le script conserve, y compris entre versions et redémarrages : 10 Mo, 256 Ko par valeur. Pas pour les secrets.
-   * @i18n ar ما يحتفظ به السكربت عبر الإصدارات وإعادة التشغيل: 10 ميغابايت، و256 كيلوبايت لكل قيمة. ليس للأسرار.
+   * @i18n ar ما يحتفظ به البرنامج النصي عبر الإصدارات وإعادة التشغيل: 10 ميغابايت، و256 كيلوبايت لكل قيمة. ليس للأسرار.
    */
   export const storage: Storage;
 
@@ -748,7 +749,7 @@ declare module "watchpoint" {
   /**
    * Devices that exist only through this script, e.g. a counter. They appear like any device. They take no commands.
    * @i18n fr Appareils qui n'existent que par ce script, par ex. un compteur. Ils apparaissent comme tout appareil et ne reçoivent pas de commandes.
-   * @i18n ar أجهزة لا توجد إلا بهذا السكربت، مثل عدّاد. تظهر كأي جهاز ولا تستقبل أوامر.
+   * @i18n ar أجهزة لا توجد إلا بهذا البرنامج النصي، مثل عدّاد. تظهر كأي جهاز ولا تستقبل أوامر.
    */
   export const virtual: Virtual;
 
@@ -756,7 +757,7 @@ declare module "watchpoint" {
     /**
      * Adds the device, or changes it when the script has one with this id. Its state is unknown until it is set.
      * @i18n fr Ajoute l'appareil, ou le modifie si le script en a déjà un avec cet identifiant.
-     * @i18n ar يضيف الجهاز، أو يعدّله إن كان للسكربت جهاز بهذا المعرّف.
+     * @i18n ar يضيف الجهاز، أو يعدّله إن كان للبرنامج النصي جهاز بهذا المعرّف.
      */
     define(device: VirtualDevice): Promise<Device>;
     /**
@@ -778,7 +779,7 @@ declare module "watchpoint" {
      * Removes the device. None there is fine. A device the script no longer defines stays until it is removed.
      * @param id The id it is defined with. @pattern ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$
      * @i18n fr Supprime l'appareil, s'il existe. Un appareil que le script ne définit plus reste jusqu'à sa suppression.
-     * @i18n ar يحذف الجهاز إن وُجد. الجهاز الذي لم يعد السكربت يعرّفه يبقى حتى يُحذف.
+     * @i18n ar يحذف الجهاز إن وُجد. الجهاز الذي لم يعد البرنامج النصي يعرّفه يبقى حتى يُحذف.
      */
     remove(id: string): Promise<void>;
   }
@@ -813,7 +814,7 @@ declare module "watchpoint" {
      * @i18n fr Indique si un calendrier du site est actif en ce moment.
      * @i18n ar هل تقويم الموقع نشط الآن.
      */
-    inSchedule(calendar: CalendarKey | Id): Promise<boolean>;
+    inSchedule(calendar: CalendarKey): Promise<boolean>;
     /**
      * A time as the clock on the wall shows it.
      * @param zone e.g. `Europe/Paris`. Left out: the zone of the site. @minLength 1 @maxLength 100
@@ -849,7 +850,7 @@ declare module "watchpoint" {
   /**
    * The console of the script and the log of the site. Do not log secrets.
    * @i18n fr La console du script et le journal du site. N'y écrivez pas de secrets.
-   * @i18n ar وحدة تحكم السكربت وسجل الموقع. لا تكتب فيهما أسرارًا.
+   * @i18n ar وحدة تحكم البرنامج النصي وسجل الموقع. لا تكتب فيهما أسرارًا.
    */
   export const log: Log;
 

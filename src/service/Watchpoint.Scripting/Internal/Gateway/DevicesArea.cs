@@ -66,7 +66,7 @@ internal sealed class DevicesArea(
             state.Summary.State,
             state.Health.Connectivity,
             state.Health.Faults,
-            state.Properties.ToDictionary(p => p.Key.Value, p => new ScriptPropertyState(p.Value.Value, QualityOf(state, p.Value), p.Value.SourceTime ?? p.Value.ReceivedTime), StringComparer.Ordinal),
+            state.Properties.ToDictionary(p => p.Key.Value, p => new ScriptPropertyState(ScriptJson.Plain(p.Value.Value), QualityOf(state, p.Value), p.Value.SourceTime ?? p.Value.ReceivedTime), StringComparer.Ordinal),
             state.UpdatedAt));
     }
 
@@ -84,7 +84,7 @@ internal sealed class DevicesArea(
         }
 
         var property = states.Get(device.Id.Value).TryGetValue(out var state, out _) ? state.Properties.FirstOrDefault(p => p.Key.Value == path).Value : null;
-        return ScriptJson.Write(property is not null && QualityOf(state!, property) is Quality.Good or Quality.Uncertain ? property!.Value : null);
+        return ScriptJson.Write(property is not null && QualityOf(state!, property) is Quality.Good or Quality.Uncertain ? ScriptJson.Plain(property!.Value) : null);
     }
 
     private async Task<Result<string>> HistoryAsync(ScriptCall call, CancellationToken ct)
@@ -107,7 +107,7 @@ internal sealed class DevicesArea(
 
         TimeSpan? bucket = range.TryGetProperty("bucketSeconds", out var seconds) ? TimeSpan.FromSeconds(seconds.GetInt32()) : null;
         var read = await history.ReadAsync(call.Identity, new SeriesQuery(device.Id, path, from!.Value, to ?? time.GetUtcNow(), bucket), ct).ConfigureAwait(false);
-        return read.Map(points => ScriptJson.Write(points.Select(p => new ScriptHistoryPoint(p.Time, p.Value, p.Min, p.Avg, p.Max, p.Count)).ToArray()));
+        return read.Map(points => ScriptJson.Write(points.Select(p => new ScriptHistoryPoint(p.Time, ScriptJson.Plain(p.Value), p.Min, p.Avg, p.Max, p.Count)).ToArray()));
     }
 
     private async Task<Result<string>> LinkedAsync(ScriptCall call, CancellationToken ct)

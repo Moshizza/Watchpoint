@@ -18,6 +18,7 @@ internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> w
     private readonly ConcurrentDictionary<string, TaskCompletionSource<DeployResult>> _deploys = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _undeploys = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, TaskCompletionSource<InvocationResult>> _invocations = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Guid> _running = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<Guid, long> _deployed = new();
     private readonly Dictionary<(Guid Script, long Version), (ScriptDocument Document, DateTimeOffset? Until)> _versions = [];
     private long _next;
@@ -127,16 +128,27 @@ internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> w
     {
         var id = NextId();
         var done = Pending(_invocations, id);
-        await SendOrFailAsync(
-            new NodeMessage
-            {
-                Invoke = new Invoke { InvocationId = id, ScriptId = invocation.ScriptId.ToString("D"), HandlerId = invocation.HandlerId, Payload = invocation.Payload },
-            },
-            _invocations,
-            id,
-            ct).ConfigureAwait(false);
-        return await done.Task.WaitAsync(ct).ConfigureAwait(false);
+        _running[id] = invocation.ScriptId;
+        try
+        {
+            await SendOrFailAsync(
+                new NodeMessage
+                {
+                    Invoke = new Invoke { InvocationId = id, ScriptId = invocation.ScriptId.ToString("D"), HandlerId = invocation.HandlerId, Payload = invocation.Payload },
+                },
+                _invocations,
+                id,
+                ct).ConfigureAwait(false);
+            return await done.Task.WaitAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _running.TryRemove(id, out _);
+        }
     }
+
+    /// <summary>Whether an invocation of this script runs; the host may name any.</summary>
+    public bool Runs(Guid scriptId, string invocationId) => _running.TryGetValue(invocationId, out var script) && script == scriptId;
 
     /// <summary>Completes what waits for a host message; returns <see langword="false"/> for messages the manager handles.</summary>
     public bool TryComplete(HostMessage message)

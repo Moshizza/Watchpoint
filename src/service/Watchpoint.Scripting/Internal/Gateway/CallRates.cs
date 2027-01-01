@@ -15,6 +15,9 @@ internal sealed class CallRates(TimeProvider time)
     /// <summary>The calls it may make at once after a quiet time.</summary>
     public const int Burst = 1_000;
 
+    /// <summary>The scripts kept before it looks for idle ones.</summary>
+    private const int Kept = 500;
+
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, Budget> _scripts = [];
 
@@ -30,6 +33,7 @@ internal sealed class CallRates(TimeProvider time)
             var now = time.GetTimestamp();
             if (!_scripts.TryGetValue(script, out var budget))
             {
+                Tidy(now);
                 _scripts[script] = budget = new Budget { Left = Burst, At = now };
             }
 
@@ -51,11 +55,15 @@ internal sealed class CallRates(TimeProvider time)
         }
     }
 
-    /// <summary>Forgets a script that was removed.</summary>
-    /// <param name="script">The script.</param>
-    public void Forget(Guid script)
+    /// <summary>A script that made no call long enough has its whole budget again, as one that never made any: it is not kept.</summary>
+    private void Tidy(long now)
     {
-        lock (_gate)
+        if (_scripts.Count < Kept)
+        {
+            return;
+        }
+
+        foreach (var (script, _) in _scripts.Where(s => s.Value.Pending == 0 && time.GetElapsedTime(s.Value.At, now).TotalSeconds * PerSecond >= Burst).ToList())
         {
             _scripts.Remove(script);
         }

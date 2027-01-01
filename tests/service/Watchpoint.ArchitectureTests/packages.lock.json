@@ -1589,7 +1589,6 @@
           "Watchpoint.Model": "[1.0.0, )",
           "Watchpoint.Model.Documents": "[1.0.0, )",
           "Watchpoint.Registry": "[1.0.0, )",
-          "Watchpoint.Scheduling": "[1.0.0, )",
           "Watchpoint.State": "[1.0.0, )"
         }
       },

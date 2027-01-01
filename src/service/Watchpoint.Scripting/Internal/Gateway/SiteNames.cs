@@ -4,7 +4,6 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Registry.Contracts;
-using Watchpoint.Scheduling;
 using Watchpoint.Scripting.Contracts;
 
 namespace Watchpoint.Scripting.Internal.Gateway;
@@ -13,7 +12,7 @@ namespace Watchpoint.Scripting.Internal.Gateway;
 /// What the names in a script stand for (SCR §7): an id, or the name a thing has at the site in its default language. A name of more
 /// than one is refused, not guessed, and what the identity may not see is not there.
 /// </summary>
-internal sealed class SiteNames(IRegistryReader registry, ICalendarService calendars)
+internal sealed class SiteNames(IRegistryReader registry)
 {
     /// <summary>The names kept until the registry changes: looking for a device goes through all of them.</summary>
     private const int MaxKept = 10_000;
@@ -74,12 +73,6 @@ internal sealed class SiteNames(IRegistryReader registry, ICalendarService calen
     /// <returns>The tag.</returns>
     public Result<TagId> Tag(string text) =>
         registry.GetTags().FirstOrDefault(t => TagId.TryParse(text, out var id) ? t.Id == id : t.Key == text) is { } tag ? tag.Id : NotFound(text);
-
-    /// <summary>Finds a calendar.</summary>
-    /// <param name="text">Its id or its key.</param>
-    /// <returns>Its key.</returns>
-    public Result<string> Calendar(string text) =>
-        calendars.GetAll().FirstOrDefault(c => CalendarId.TryParse(text, out var id) ? c.Id == id : c.Key == text) is { } calendar ? calendar.Key : NotFound(text);
 
     /// <summary>The name of a device as scripts read it: that of the default language.</summary>
     /// <param name="device">The device.</param>

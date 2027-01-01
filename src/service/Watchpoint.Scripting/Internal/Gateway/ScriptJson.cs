@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Watchpoint.Kernel.Json;
@@ -19,10 +20,10 @@ internal sealed record ScriptDeviceState(
     Guid Id, OverallState Overall, Connectivity Connectivity, IReadOnlyList<string> Faults, IReadOnlyDictionary<string, ScriptPropertyState> Properties, DateTimeOffset UpdatedAt);
 
 /// <summary>A <c>PropertyState</c>.</summary>
-internal sealed record ScriptPropertyState(WpValue? Value, Quality Quality, DateTimeOffset? Time);
+internal sealed record ScriptPropertyState(JsonNode? Value, Quality Quality, DateTimeOffset? Time);
 
 /// <summary>A <c>HistoryPoint</c>.</summary>
-internal sealed record ScriptHistoryPoint(DateTimeOffset Time, WpValue? Value, decimal? Min, decimal? Avg, decimal? Max, int Count);
+internal sealed record ScriptHistoryPoint(DateTimeOffset Time, JsonNode? Value, decimal? Min, decimal? Avg, decimal? Max, int Count);
 
 /// <summary>A <c>ZonedTime</c>.</summary>
 internal sealed record ScriptZonedTime(string Zone, int Year, int Month, int Day, int Hour, int Minute, int Second, int Weekday, int OffsetMinutes);
@@ -37,6 +38,24 @@ internal static class ScriptJson
     /// <param name="answer">The answer.</param>
     /// <returns>The JSON.</returns>
     public static string Write<T>(T answer) => JsonSerializer.Serialize(answer, (JsonTypeInfo<T>)_options.GetTypeInfo(typeof(T)));
+
+    /// <summary>A value as scripts have it: plain, without its kind. A duration is a number of seconds, as in events.</summary>
+    /// <param name="value">The value.</param>
+    /// <returns>The JSON; <see langword="null"/> for no value.</returns>
+    public static JsonNode? Plain(WpValue? value) => value is not { } v ? null : v.Kind switch
+    {
+        WpValueKind.Null => null,
+        WpValueKind.Bool => JsonValue.Create(v.AsBool()),
+        WpValueKind.Int => JsonValue.Create(v.AsInt()),
+        WpValueKind.Decimal => JsonValue.Create(v.AsDecimal()),
+        WpValueKind.Enum => JsonValue.Create(v.AsEnum()),
+        WpValueKind.String => JsonValue.Create(v.AsString()),
+        WpValueKind.Timestamp => JsonSerializer.SerializeToNode(v.AsTimestamp(), _options.GetTypeInfo(typeof(DateTimeOffset))),
+        WpValueKind.Duration => JsonValue.Create(v.AsDuration().TotalSeconds),
+        WpValueKind.Geo => new JsonObject { ["lat"] = v.AsGeo().Latitude, ["lon"] = v.AsGeo().Longitude },
+        WpValueKind.List => new JsonArray([.. v.AsList().Select(item => Plain(item))]),
+        _ => JsonNode.Parse(v.AsObject().GetRawText()),
+    };
 
     /// <summary>Reads a time from a member of an argument.</summary>
     /// <param name="argument">The argument.</param>
@@ -69,6 +88,7 @@ internal static class ScriptJson
 [JsonSerializable(typeof(ScriptDeviceState))]
 [JsonSerializable(typeof(ScriptHistoryPoint[]))]
 [JsonSerializable(typeof(ScriptZonedTime))]
-[JsonSerializable(typeof(WpValue?))]
+[JsonSerializable(typeof(JsonNode))]
+[JsonSerializable(typeof(DateTimeOffset))]
 [JsonSerializable(typeof(bool))]
 internal sealed partial class ScriptJsonContext : JsonSerializerContext;

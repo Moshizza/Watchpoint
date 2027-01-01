@@ -639,7 +639,10 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
         }
         else
         {
-            var outcome = await _dispatcher.DispatchAsync(new ScriptApiCall(script.ScriptId, script.Key, script.Version, script.Identity, call.InvocationId, call.Method, call.Args) { MaxPending = script.Limits.MaxPendingCalls }, _stopping.Token).ConfigureAwait(false);
+            var invocation = link.Runs(script.ScriptId, call.InvocationId) ? call.InvocationId : string.Empty;
+            var outcome = await _dispatcher.DispatchAsync(
+                new ScriptApiCall(script.ScriptId, script.Key, script.Version, script.Identity, invocation, call.Method, call.Args) { MaxPending = script.Limits.MaxPendingCalls },
+                _stopping.Token).ConfigureAwait(false);
             if (outcome.IsSuccess && Encoding.UTF8.GetByteCount(outcome.Value) > MaxPayloadBytes)
             {
                 result.Error = new ScriptError { Code = ScriptErrors.PayloadTooLarge, Message = $"The result of {call.Method} exceeds {MaxPayloadBytes} bytes." };
