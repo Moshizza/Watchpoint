@@ -162,6 +162,9 @@ public sealed class RestrictedModeTests(RestrictedNodeFixture node) : IClassFixt
         saved.StatusCode.ShouldBe(HttpStatusCode.OK, await saved.Content.ReadAsStringAsync(Ct));
 
         async Task<List<JsonNode?>> MailsAsync() => [.. (await mailpit.MessagesAsync(Ct)).Where(m => m!["To"]![0]!["Address"]!.GetValue<string>() == "office@example.com")];
+
+        // A node looks when it starts, and then every minute.
+        await node.RestartHostAsync(Ct);
         await ApiNodeFixture.PollAsync(async () => (await MailsAsync()).Count == 1, TestTimeouts.Container, "the contact is warned of the restriction", Ct);
         (await MailsAsync())[0]!["Subject"]!.GetValue<string>().ShouldContain("restricted because of the licence");
 
