@@ -82,7 +82,7 @@ internal sealed class AlarmAudit(TimeProvider time, ILogger<AlarmAudit> logger, 
     /// <summary>Somebody switched the sound of the alarms off on their screens. No alarm changes, so there is no record of the log.</summary>
     /// <param name="actor">The person. The same request again is stored once.</param>
     /// <param name="duration">For how long.</param>
-    public void Muted(AlarmActor actor, TimeSpan duration) => Guard(() =>
+    public void Muted(Contracts.AlarmActor actor, TimeSpan duration) => Guard(() =>
     {
         var now = time.GetUtcNow();
         var details = new JsonObject { ["until"] = (now + duration).ToString("O"), ["seconds"] = (long)duration.TotalSeconds };

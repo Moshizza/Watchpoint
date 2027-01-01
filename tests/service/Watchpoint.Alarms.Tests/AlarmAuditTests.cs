@@ -1,9 +1,7 @@
-using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
-using Watchpoint.Alarms.Internal.Engine;
 using Watchpoint.Alarms.Internal.Lifecycle;
 using Watchpoint.Alarms.Internal.Service;
 using Watchpoint.Audit.Contracts;
@@ -57,12 +55,12 @@ public sealed class AlarmAuditTests : AlarmRig, IAsyncDisposable
         _operations.LogRefuses = _ => true;
         (await _actions.AcknowledgeAsync(first, Again(_person), Ct)).IsSuccess.ShouldBeFalse();
         _operations.LogRefuses = _ => false;
-        (await _actions.AcknowledgeAsync(first, Again(_person), Ct)).ShouldBeSuccess();
-        (await _actions.CommentAsync(first, Again(_person), "words of a person", null, Ct)).ShouldBeSuccess();
-        (await _actions.TransferAsync(first, Again(_person), new AlarmOwner(UserId.New(), null), "words of a person", Ct)).ShouldBeSuccess();
-        (await _actions.CloseAsync(first, Again(_person), "words of a person", Ct)).ShouldBeSuccess();
+        (await _actions.AcknowledgeAsync(first, Again(_person), Ct)).IsSuccess.ShouldBeTrue();
+        (await _actions.CommentAsync(first, Again(_person), "words of a person", null, Ct)).IsSuccess.ShouldBeTrue();
+        (await _actions.TransferAsync(first, Again(_person), new AlarmOwner(UserId.New(), null), "words of a person", Ct)).IsSuccess.ShouldBeTrue();
+        (await _actions.CloseAsync(first, Again(_person), "words of a person", Ct)).IsSuccess.ShouldBeTrue();
         var unknown = _person with { WorkstationId = null, WorkstationName = "Desk 3" };
-        (await _actions.ShelveAsync(second, Again(unknown), TimeSpan.FromMinutes(10), "words of a person", Ct)).ShouldBeSuccess();
+        (await _actions.ShelveAsync(second, Again(unknown), TimeSpan.FromMinutes(10), "words of a person", Ct)).IsSuccess.ShouldBeTrue();
 
         // A new owner of the partition reads the same records: the same ids, which the audit stores once.
         var logged = _partitions.Records.ToList();
@@ -88,7 +86,7 @@ public sealed class AlarmAuditTests : AlarmRig, IAsyncDisposable
     {
         var alarm = await RaisedAsync();
         var (automation, run, identity) = (AutomationId.New(), AutomationRunId.New(), UserId.New());
-        (await _actions.FinishAsync(alarm, new AlarmActor(identity, null, ClientKind.Api) { Request = Guid.NewGuid(), Run = run, Automation = automation }, "done", Ct)).ShouldBeSuccess();
+        (await _actions.FinishAsync(alarm, new AlarmActor(identity, null, ClientKind.Api) { Request = Guid.NewGuid(), Run = run, Automation = automation }, "done", Ct)).IsSuccess.ShouldBeTrue();
 
         // A record of an earlier version says only which run it was.
         var closed = _partitions.Records.Single(r => r.Kind == "alarm.closed");
@@ -115,7 +113,7 @@ public sealed class AlarmAuditTests : AlarmRig, IAsyncDisposable
     public async Task ALM_U_307_A_closed_alarm_without_the_report_its_rule_asks_for_stands_out()
     {
         var alarm = await RaisedAsync();
-        (await _actions.FinishAsync(alarm, Again(_person), null, Ct)).ShouldBeSuccess();
+        (await _actions.FinishAsync(alarm, Again(_person), null, Ct)).IsSuccess.ShouldBeTrue();
         var closed = _partitions.Records.Single(r => r.Kind == "alarm.closed");
         _sink.Records.Clear();
         _audit.Logged(closed, reportAsked: true);

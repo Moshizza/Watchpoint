@@ -418,17 +418,18 @@ public sealed class AlarmRestIntegrationTests(AlarmDesktopNodeFixture node) : IC
         AlarmDto? alarm = null;
         await ApiNodeFixture.PollAsync(async () => (alarm = (await admin.GetFromJsonAsync<List<AlarmDto>>("api/v1/alarms", AlarmNodeFixture.Json, Ct))!
             .FirstOrDefault(a => a.AcknowledgedAt is null && a.State != "shelved")) is not null, _wait, "an alarm nobody has acknowledged", Ct);
+        var id = alarm!.Id;
         for (var i = 0; i < 2; i++)
         {
-            (await SendAsync($"api/v1/alarms/{alarm!.Id}/acknowledge", null, "ack-" + alarm.Id)).ShouldBe(HttpStatusCode.NoContent);
-            (await SendAsync("api/v1/alarms/sound/mute", new { durationSeconds = 300 }, "mute-" + alarm.Id)).ShouldBe(HttpStatusCode.NoContent);
+            (await SendAsync($"api/v1/alarms/{id}/acknowledge", null, "ack-" + id)).ShouldBe(HttpStatusCode.NoContent);
+            (await SendAsync("api/v1/alarms/sound/mute", new { durationSeconds = 300 }, "mute-" + id)).ShouldBe(HttpStatusCode.NoContent);
         }
 
         (await SendAsync("api/v1/alarms/sound/mute", new { durationSeconds = 0 }, "none")).ShouldBe(HttpStatusCode.BadRequest);
         (await SendAsync("api/v1/alarms/sound/mute", new { durationSeconds = 86_400 }, "day")).ShouldBe(HttpStatusCode.BadRequest);
 
-        var acknowledged = await EntryAsync("alarms.acknowledged", "&objectId=" + alarm.Id);
-        acknowledged["correlationId"]!.GetValue<string>().ShouldBe(alarm.Id.ToString());
+        var acknowledged = await EntryAsync("alarms.acknowledged", "&objectId=" + id);
+        acknowledged["correlationId"]!.GetValue<string>().ShouldBe(id.ToString());
         acknowledged["actor"]!["id"]!.GetValue<string>().ShouldBe(me);
         var muted = await EntryAsync("alarms.muted", string.Empty);
         muted["actor"]!["id"]!.GetValue<string>().ShouldBe(me);

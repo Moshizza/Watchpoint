@@ -4,7 +4,6 @@ using System.Security.Cryptography.X509Certificates;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Cluster.Contracts;
-using Watchpoint.Commands.Contracts;
 using Watchpoint.Files.Contracts;
 using Watchpoint.Health.Contracts;
 using Watchpoint.Host.Nats;

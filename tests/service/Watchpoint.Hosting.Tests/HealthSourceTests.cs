@@ -4,7 +4,6 @@ using System.Security.Cryptography.X509Certificates;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Watchpoint.Audit.Contracts;
-using Watchpoint.Commands.Contracts;
 using Watchpoint.Health.Contracts;
 using Watchpoint.Host.Modules;
 using Watchpoint.Identity.Contracts;
