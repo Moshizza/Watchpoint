@@ -295,6 +295,24 @@ public sealed class OperationTests : IAsyncDisposable
             Encoding.UTF8.GetString((await operations.InvokeAsync(_p, Handler.Operation, id, Encoding.UTF8.GetBytes("closed"), ct)).Body.Span);
     }
 
+    [Fact]
+    public async Task PIP_U_170_A_single_node_says_that_a_record_is_lost_when_the_handler_asks_for_it()
+    {
+        await using var single = new IngestHarness();
+        var handler = new Handler(single) { MustBeKept = true };
+        await using var operations = Operations(single, new SingleNodeWorkOwnership(), handler);
+        await single.StartAsync();
+
+        single.Log.Broker.PublishFault = (_, _) => Fakes.PublishFault.Rejected;
+        (await Should.ThrowAsync<PipelineException>(AskAsync())).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotConfirmedCode);
+
+        single.Log.Broker.PublishFault = null;
+        (await AskAsync()).ShouldBe("ran closed", "asked again it is done");
+
+        async Task<string> AskAsync() =>
+            Encoding.UTF8.GetString((await operations.InvokeAsync(_p, Handler.Operation, Guid.NewGuid(), Encoding.UTF8.GetBytes("closed"), Ct)).Body.Span);
+    }
+
     private Guid RecordId() => PartitionOperation.RecordId(_id, _a.Door.Value, 0);
 
     private PartitionOperations Operations(IngestHarness node, IWorkOwnership ownership, Handler handler) =>
@@ -349,6 +367,9 @@ public sealed class OperationTests : IAsyncDisposable
 
         public Task<bool>? Written { get; set; }
 
+        /// <summary>A lost record must not be answered as done, on a single node either.</summary>
+        public bool MustBeKept { get; set; }
+
         /// <summary>It does not know enough yet.</summary>
         public bool NotYet { get; set; }
 
@@ -372,7 +393,7 @@ public sealed class OperationTests : IAsyncDisposable
                 context.Emit(node.Log.Envelope(1, node.Door) with { Id = id });
             }
 
-            return new PartitionOperationAnswer(Encoding.UTF8.GetBytes((found ? "found " : "ran ") + Encoding.UTF8.GetString(operation.Request.Span)), Written);
+            return new PartitionOperationAnswer(Encoding.UTF8.GetBytes((found ? "found " : "ran ") + Encoding.UTF8.GetString(operation.Request.Span)), Written, MustBeKept);
         }
     }
 

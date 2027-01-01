@@ -12,6 +12,9 @@ public static class RecordKinds
     /// <summary>A full health state (<see cref="HealthRecordBody"/>), stream <see cref="LogStream.Log"/>.</summary>
     public const string Health = "health";
 
+    /// <summary>The personal data of a property was cleared (<see cref="PropertyClearedBody"/>), stream <see cref="LogStream.Log"/>. No change of the value.</summary>
+    public const string PropertyCleared = "property.cleared";
+
     /// <summary>An applied registry batch (<see cref="RegistryChangedBody"/>), stream <see cref="LogStream.Cfg"/>.</summary>
     public const string RegistryChanged = "registry.changed";
 }

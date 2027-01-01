@@ -88,10 +88,10 @@ internal sealed class MemoryDirectory : IIngestDirectory
     private static readonly IReadOnlySet<CapabilityId> _none = new HashSet<CapabilityId>();
     private readonly ConcurrentDictionary<DeviceId, IngestTarget> _devices = new();
 
-    public DeviceId AddDoor(ConnectionId connection, DeviceId? device = null)
+    public DeviceId AddDoor(ConnectionId connection, DeviceId? device = null, DeviceTypeDefinition? type = null)
     {
         var id = device ?? DeviceId.New();
-        _devices[id] = new IngestTarget(connection, true, IngestNode.DoorType, _none);
+        _devices[id] = new IngestTarget(connection, true, type ?? IngestNode.DoorType, _none);
         return id;
     }
 

@@ -241,6 +241,7 @@ public sealed record LogRecord(long Sequence, LogEnvelope Envelope)
 | Kind | Body | Produced by |
 |---|---|---|
 | `property` | `{ "path": "doorPosition.position", "value": WpValue, "quality": "good", "prev": WpValue? }` | PIP ingest |
+| `property.cleared` | `{ "path": "accessEvents.lastAccess", "upTo": time, "value": WpValue }`: the personal data of the property was cleared, no change of the value (STA §6.7) | STA |
 | `event` | `{ "path": "doorPosition.forced", "payload": { field: WpValue }, "severity": "alarm" }`; `"replayed": true` only for an event a remote host replayed from its buffer later than `Hosts:ReplayAlarmCutoff` (IHO §10; ALM raises no event-type alarm for it) | PIP ingest |
 | `health` | `{ "connectivity": "online", "faults": ["batteryLow"], "reason": "…"? }` (full health state) | PIP ingest |
 | `registry.changed` (WP_CFG) | `{ "revision": 42, "context": {…}, "changes": [{ "entity": "device", "id": "…", "kind": "updated" }] }` | REG |
@@ -702,6 +703,9 @@ Notes (T1.10):
   subscribers receive `OnTouched(target, path, receivedTime)` (STA updates `lastSeen`,
   clears `stale`).
 - Health observation equal to current health → `Unchanged` (touch).
+- **Personal data that is past** (#986, STA §6.7): a value whose source time is not later than what was cleared of the property, one without a source time
+  after something was cleared, and one older than the limit of the site come in without their personal members. If only those differ from the last value,
+  it is `Unchanged`, also when the last value still has them: an old report is no news, and the state clears itself.
 - Events are never deduplicated by value (each is a fact), but by `Observation.Id`
   (JetStream duplicate window) in case of resend.
 - A copy the log already has (same `Observation.Id`, e.g. a remote host's resend, IHO §10) comes back with its old
@@ -1027,7 +1031,8 @@ What a person asks for is decided by the owner of the partition, whichever node 
 `IPartitionOperations.InvokeAsync(partition, name, id, request)` runs it on the worker of the partition: here, or with a NATS request to the owner on
 `<prefix>.ops.<pp>`. A module registers an `IPartitionOperationHandler` per name. A single node calls its worker, answers when it ran, and knows the same
 id again from its memory; it neither sends nor reads the log for it. Known limit: it forgets them at a restart, so an operation repeated after one runs
-again.
+again. A handler that must not answer "done" for a record that was lost says so (`MustBeKept`, used by the erase of a person, STA §6.7): then a single node too
+waits until the records are in its log, for at most 5 s, and answers `pipeline.operation.not_confirmed` otherwise.
 
 - **Rights are checked where the person is signed in**, and who did it travels with the request. The owner checks the state; a handler may ask for the rights
   again, as the actions on alarms do (ALM §7.3). It takes requests from the nodes of the cluster, over their authenticated NATS connection (§13).

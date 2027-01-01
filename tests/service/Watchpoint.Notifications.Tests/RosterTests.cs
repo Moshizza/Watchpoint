@@ -516,6 +516,27 @@ public sealed class RosterTests : IDisposable
         (await _h.Rosters.DeleteAsync(roster, _actor, Ct)).IsSuccess.ShouldBeTrue();
     }
 
+    [Fact]
+    public void NOT_U_131_Documents_are_read_in_both_spellings_and_written_in_the_one_of_the_API()
+    {
+        // As they were stored before: the names of the code.
+        var roster = NotificationsJson.Deserialize<RosterDocument>("""{"name":"Nights","entries":[{"order":1,"ranges":[{"days":["Monday","friday"],"start":"20:00:00","end":"08:00:00"}]}]}""")!;
+        roster.Entries![0].Ranges![0].Days.ShouldBe([DayOfWeek.Monday, DayOfWeek.Friday]);
+        NotificationsJson.Serialize(roster).ShouldContain("""["monday","friday"]""", Case.Sensitive);
+        var channel = NotificationsJson.Deserialize<ChannelDocument>("""{"instanceId":"m","kind":"Email","email":{"host":"h","from":"f","security":"SslOnConnect","authentication":"OAuth2"}}""")!;
+        (channel.Kind, channel.Email!.Security, channel.Email.Authentication).ShouldBe((ChannelKind.Email, SmtpSecurity.SslOnConnect, SmtpAuthentication.OAuth2));
+        var written = NotificationsJson.Serialize(channel);
+        written.ShouldContain("\"kind\":\"email\"", Case.Sensitive);
+        written.ShouldContain("\"security\":\"sslOnConnect\"", Case.Sensitive);
+        written.ShouldContain("\"authentication\":\"oAuth2\"", Case.Sensitive);
+
+        // The document of a draft takes only the spelling: a name, a member that is not known and one that is missing stay.
+        var type = new RosterObjectType(_h.Config, _h.Rosters);
+        type.Respell(JsonOf("""{"name":"Monday","later":"Friday","entries":[{"order":1,"ranges":[{"days":["Monday","Friday"],"start":"20:00"}]}]}""")).GetRawText()
+            .ShouldBe("""{"name":"Monday","later":"Friday","entries":[{"order":1,"ranges":[{"days":["monday","friday"],"start":"20:00"}]}]}""", StringCompareShould.IgnoreLineEndings);
+        type.Respell(JsonOf("""{"name":"Nights","entries":[{"order":1,"ranges":[{"days":["someday"]}]}]}""")).GetRawText().ShouldContain("someday");
+    }
+
     private static RecipientDocument User() => Of(UserId.New());
 
     private static RecipientDocument Of(UserId user) => new(User: user.Value);

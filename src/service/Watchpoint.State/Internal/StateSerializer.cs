@@ -37,7 +37,7 @@ internal static class StateSerializer
         foreach (var (path, property) in state.Properties)
         {
             var quality = property.Quality == Quality.Stale && storedQuality(path) is { } stored ? stored : property.Quality;
-            properties[path.Value] = new SnapshotPropertyDto(property.Value, quality, property.SourceTime, property.ReceivedTime, property.LastSeen, property.Sequence, property.CausedBy?.Value);
+            properties[path.Value] = new SnapshotPropertyDto(property.Value, quality, property.SourceTime, property.ReceivedTime, property.LastSeen, property.Sequence, property.CausedBy?.Value, property.ClearedUpTo);
         }
 
         var lastEvents = new Dictionary<string, SnapshotEventDto>(state.LastEvents.Count);
@@ -76,7 +76,7 @@ internal static class StateSerializer
         foreach (var (key, p) in dto.Properties)
         {
             var path = PropertyPath.FromTrusted(key);
-            properties[path] = new PropertyState(path, p.Value, p.Quality, p.SourceTime, p.ReceivedTime, p.LastSeen, p.Sequence, p.CausedBy is { } command ? CommandId.From(command) : null);
+            properties[path] = new PropertyState(path, p.Value, p.Quality, p.SourceTime, p.ReceivedTime, p.LastSeen, p.Sequence, p.CausedBy is { } command ? CommandId.From(command) : null) { ClearedUpTo = p.ClearedUpTo };
         }
 
         var lastEvents = new Dictionary<EventPath, LastEvent>(dto.LastEvents.Count);
@@ -123,7 +123,7 @@ internal sealed record SnapshotEntityDto(
     DateTimeOffset UpdatedAt);
 
 /// <summary>The persisted JSON form of a property.</summary>
-internal sealed record SnapshotPropertyDto(WpValue? Value, Quality Quality, DateTimeOffset? SourceTime, DateTimeOffset? ReceivedTime, DateTimeOffset? LastSeen, long Sequence, Guid? CausedBy);
+internal sealed record SnapshotPropertyDto(WpValue? Value, Quality Quality, DateTimeOffset? SourceTime, DateTimeOffset? ReceivedTime, DateTimeOffset? LastSeen, long Sequence, Guid? CausedBy, DateTimeOffset? ClearedUpTo = null);
 
 /// <summary>The persisted JSON form of the health.</summary>
 internal sealed record SnapshotHealthDto(Connectivity Connectivity, IReadOnlyList<string> Faults, string? Reason, DateTimeOffset? LastContact, DateTimeOffset? Since);

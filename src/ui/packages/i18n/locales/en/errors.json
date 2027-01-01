@@ -714,6 +714,9 @@
     "export": {
       "too_many_rows": "The export has too many rows: at most {max}."
     },
+    "erase": {
+      "mixed_versions": "A person can be erased only when all servers have the same version. Upgrade all servers first: {nodes}."
+    },
     "live": {
       "resume_expired": "The event feed cannot resume: the log starts at sequence {firstAvailable}."
     }

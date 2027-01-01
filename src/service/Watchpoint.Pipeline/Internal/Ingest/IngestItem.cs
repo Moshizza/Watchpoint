@@ -24,7 +24,8 @@ internal sealed class IngestItem
 
     public PropertyPath Property { get; init; }
 
-    public WpValue Value { get; init; }
+    /// <summary>The value; the partition worker takes out what may not come in (spec PIP §7.2).</summary>
+    public WpValue Value { get; set; }
 
     public Quality Quality { get; init; }
 
