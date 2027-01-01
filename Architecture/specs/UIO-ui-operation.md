@@ -179,7 +179,7 @@ A locked session ends with `MaxSessionLength`, a sign-out or a revocation, and t
 | Location | location path (last 2 levels, full on hover) |
 | Server | server display name |
 | Primary value | `display.primaryProperty` formatted |
-| Last change | time of the latest property change (relative, absolute on hover, in the site time zone) |
+| Last change | `updatedAt` of the live state: when a value, the health or the state last changed, not when the same was reported again (STA §7.1) (relative, absolute on hover, in the site time zone) |
 
 Filters: the text stands beside the button *Filter*, which opens the others and says how many are set: category, type,
 state (multi), tags, maintenance/disabled toggles; server-side

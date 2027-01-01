@@ -46,7 +46,7 @@ function applyDelta(view: DeviceStateView, delta: DeviceDelta): DeviceStateView 
     health: delta.health ?? view.health,
     properties,
     sequence: delta.seq,
-    updatedAt: view.updatedAt,
+    updatedAt: delta.updatedAt ?? view.updatedAt,
   });
 }
 

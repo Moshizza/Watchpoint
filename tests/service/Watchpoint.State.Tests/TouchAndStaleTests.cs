@@ -1,4 +1,5 @@
 using Shouldly;
+using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.State.Tests.Support;
@@ -23,6 +24,44 @@ public sealed class TouchAndStaleTests
         fixture.Touch(new TouchInfo(device.Id, null, TestTypes.Position, touchTime, touchTime), partition);
 
         fixture.Store.Get(device.Id.Value).Value.Properties[TestTypes.Position].LastSeen.ShouldBe(touchTime);
+    }
+
+    [Fact]
+    public void STA_U_117_Last_changed_moves_with_a_change_and_not_with_a_repeat_or_an_edit()
+    {
+        var fixture = new StateFixture();
+        fixture.Types.Add(TestTypes.Door(staleAfter: TimeSpan.FromMinutes(10)));
+        fixture.Types.Add(TestTypes.Server());
+        var server = TestEntities.Server();
+        fixture.Registry.CreateServer(server);
+        var device = TestEntities.Door(serverId: server.Id);
+        fixture.Registry.CreateDevice(device);
+        var partition = Partitioning.Of(device.Id.Value);
+
+        Moves(() => fixture.Apply(fixture.Records.Property(device.Id, null, TestTypes.Position, WpValue.Enum("closed")))).ShouldBeTrue("a value");
+        Moves(() => fixture.Apply(fixture.Records.Health(device.Id, null, Connectivity.Online))).ShouldBeTrue("the health");
+        Moves(() => Touch(TestTypes.Position)).ShouldBeFalse("the same value again");
+        Moves(() => Touch(null)).ShouldBeFalse("the same health again");
+        Moves(() => fixture.Registry.UpdateDevice(device with { VendorName = "Another name", LocationId = LocationId.New() })).ShouldBeFalse("another name and place");
+        Moves(() => fixture.Registry.UpdateDevice(device with { Maintenance = true })).ShouldBeTrue("into maintenance");
+        Moves(() => fixture.Registry.UpdateDevice(device)).ShouldBeTrue("out of maintenance");
+        Moves(() => fixture.Apply(fixture.Records.Health(null, server.Id, Connectivity.Offline))).ShouldBeTrue("its server goes");
+        Moves(() => fixture.Apply(fixture.Records.Health(null, server.Id, Connectivity.Online))).ShouldBeTrue("its server returns");
+        fixture.Time.Advance(TimeSpan.FromMinutes(11));
+        Moves(() => fixture.Tick(partition)).ShouldBeTrue("nothing heard for too long");
+        Moves(() => Touch(TestTypes.Position)).ShouldBeTrue("heard again");
+
+        void Touch(PropertyPath? path) => fixture.Touch(new TouchInfo(device.Id, null, path, fixture.Time.GetUtcNow(), null), partition);
+
+        bool Moves(Action action)
+        {
+            var before = fixture.Store.Get(device.Id.Value).Value.UpdatedAt;
+            fixture.Time.Advance(TimeSpan.FromSeconds(1));
+            action();
+            var after = fixture.Store.Get(device.Id.Value).Value.UpdatedAt;
+            after.ShouldBeOneOf(before, fixture.Time.GetUtcNow());
+            return after != before;
+        }
     }
 
     [Fact]

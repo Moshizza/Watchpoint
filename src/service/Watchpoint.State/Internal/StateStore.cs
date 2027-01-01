@@ -278,11 +278,13 @@ internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
             ? _evaluator.Evaluate(typeDef, new PropertyMapView(properties), newFlags, info.Attributes, current.Summary)
             : current.Summary;
 
-        var newState = current with { Type = info.Type, Properties = properties, Summary = summary, UpdatedAt = now };
-        store.Set(info.Id, newState);
+        var stateChanged = current.Summary.State != summary.State;
+
+        // Another name, place or tag is an edit, not a change of the device.
+        var updated = stateChanged || current.Type != info.Type ? now : current.UpdatedAt;
+        store.Set(info.Id, current with { Type = info.Type, Properties = properties, Summary = summary, UpdatedAt = updated });
         var oldScopes = oldMeta?.Scopes ?? [];
         var membershipChanged = !ScopesEqual(oldScopes, newScopes);
-        var stateChanged = current.Summary.State != summary.State;
         var meta = new EntityMeta(newScopes, newFlags, info.Attributes);
         if (membershipChanged)
         {
@@ -346,7 +348,7 @@ internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
 
         if (touch.Property is not { } path)
         {
-            store.Set(target, current with { Health = current.Health with { LastContact = touch.ReceivedTime }, UpdatedAt = now });
+            store.Set(target, current with { Health = current.Health with { LastContact = touch.ReceivedTime } });
             return;
         }
 
@@ -368,7 +370,7 @@ internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
             summary = Recompute(store, target, current, properties) ?? current.Summary;
         }
 
-        store.Set(target, current with { Properties = properties, Summary = summary, UpdatedAt = now });
+        store.Set(target, current with { Properties = properties, Summary = summary, UpdatedAt = qualityChanged ? now : current.UpdatedAt });
         if (restored)
         {
             store.StaleChanges?.Add((target, path));
@@ -571,7 +573,7 @@ internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
 
         // A time alone is not announced, like a touch.
         var summary = changed.Count > 0 ? Recompute(store, entity.Id, current, properties!) ?? current.Summary : current.Summary;
-        store.Set(entity.Id, current with { Properties = properties ?? current.Properties, Health = health, Summary = summary, UpdatedAt = now });
+        store.Set(entity.Id, current with { Properties = properties ?? current.Properties, Health = health, Summary = summary, UpdatedAt = changed.Count > 0 ? now : current.UpdatedAt });
         if (changed.Count == 0)
         {
             return;
