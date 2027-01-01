@@ -253,7 +253,10 @@ public sealed partial class RemoteLinkTests
         private readonly ConcurrentQueue<NumberedReader> _probes = new();
         private readonly List<GrpcChannel> _channels = [];
         private readonly List<Link> _links = [];
-        private readonly List<Integration.Testing.Fakes.TestConnectorContext> _contexts = [];
+
+        // Read while the next node starts.
+        private readonly ConcurrentQueue<Integration.Testing.Fakes.TestConnectorContext> _contexts = new();
+
         private Task<int>? _running;
         private Grpc.Core.AsyncDuplexStreamingCall<HostToNode, NodeToHost>? _call;
 
@@ -329,7 +332,7 @@ public sealed partial class RemoteLinkTests
             var proxy = (RemoteConnector)link.Hosts.CreateConnector(Host, Spec("/nonexistent", string.Empty) with { ConnectionId = connection });
             var node = HostHarness.Context();
             node.Connection = node.Connection with { Id = connection };
-            _contexts.Add(node);
+            _contexts.Enqueue(node);
             var context = new CountingContext(node) { StoreOverride = Store };
             context.CountingSink.Confirms = Confirms;
             (await proxy.InitializeAsync(context, Ct)).IsSuccess.ShouldBeTrue();
@@ -370,7 +373,11 @@ public sealed partial class RemoteLinkTests
                 await link.DisposeAsync();
             }
 
-            _contexts.ForEach(c => c.Dispose());
+            foreach (var context in _contexts)
+            {
+                context.Dispose();
+            }
+
             Buffer.Dispose();
             _certificate.Dispose();
             _stop.Dispose();
