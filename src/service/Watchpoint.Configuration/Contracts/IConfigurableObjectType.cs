@@ -236,6 +236,12 @@ public interface IConfigurableObjectType
     /// <see langword="null"/> when the type has no place: grants limited to locations are then checked against it.
     /// </summary>
     string? LocationProperty => null;
+
+    /// <summary>
+    /// Gets a value indicating whether an export takes an object of this type along, as a dependency, with the exported documents that point at it
+    /// (spec CFG §10.1): one that has no key another site could know it by, such as a symbol that plans are drawn with.
+    /// </summary>
+    bool ExportedWithReferrers => false;
 }
 
 /// <summary>The object types of the node, registered by the modules at start-up.</summary>

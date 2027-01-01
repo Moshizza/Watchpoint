@@ -5,6 +5,7 @@ using TestIds = Watchpoint.Testing.Ids.TestIds;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Expressions;
 using Watchpoint.Expressions.Contracts;
+using Watchpoint.Kernel.Ids;
 using Watchpoint.Synoptics.Contracts;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Shared;
@@ -337,6 +338,43 @@ public sealed class ValidationTests : IDisposable
             (SynopticErrors.TranslationMissing, "/elements/4/text"),
         ], ignoreOrder: true);
     }
+
+    [Fact]
+    public async Task SYN_U_382_A_plan_may_use_the_location_and_the_devices_its_own_draft_creates()
+    {
+        var (place, door, lost) = (TestIds.Location(50).Value, TestIds.Device(50).Value, TestIds.Device(51).Value);
+        var plan = Plan(
+            _h.DoorElement(1, DeviceId.From(door)),
+            Element("value", 2, ("device", door.ToString()), ("property", "doorPosition.position")),
+            Element("value", 3, ("device", door.ToString()), ("property", "doorPosition.colour")),
+            _h.DoorElement(4, DeviceId.From(lost), x: 500));
+        plan["location"] = place.ToString();
+        var view = new NewDraft(
+            New("registry.location", place, """{"name":{"default":"Hall"}}"""),
+            New("registry.device", door, $$"""{"type":"{{FakeTypes.Door}}","locationId":"{{place}}"}"""),
+            Entry(null, EntryOperation.Delete, lost, "registry.device"));
+
+        (await ErrorsAsync(plan, view)).ShouldBe(
+            [(SynopticErrors.DeviceMissing, "/elements/3/device"), (SynopticErrors.PropertyUnknown, "/elements/2/property")], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task SYN_U_383_A_change_of_a_live_device_in_the_draft_tells_an_editor_nothing_about_it()
+    {
+        _h.Sights.For(Alice).Devices = [_h.Door];
+        var plan = Plan(_h.DoorElement(1, _h.DoorB));
+
+        foreach (var operation in new[] { EntryOperation.Create, EntryOperation.Update })
+        {
+            var entry = New("registry.device", _h.DoorB.Value, $$"""{"type":"{{FakeTypes.Door}}","locationId":"{{_h.BuildingB.Value}}"}""") with { Operation = operation };
+            (await ErrorsAsync(plan, new NewDraft(entry) { Editors = [Alice] })).ShouldBe([(SynopticErrors.DeviceMissing, "/elements/0/device")]);
+        }
+    }
+
+    private async Task<IEnumerable<(string, string?)>> ErrorsAsync(JsonObject plan, IDraftView view) =>
+        (await _h.Type().ValidateAsync(Entry(plan), view, TestContext.Current.CancellationToken)).Where(p => p.Severity == ProblemSeverity.Error).Select(p => (p.Code, p.Path));
+
+    private static DraftEntry New(string type, Guid id, string json) => Entry(JsonNode.Parse(json)!.AsObject(), EntryOperation.Create, id, type);
 }
 
 [Collection(Timed.Name)]
@@ -398,11 +436,15 @@ public sealed class ValidationTimingTests : IDisposable
             elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(2));
         }
     }
+}
 
-    /// <summary>A draft that holds nothing else, over no published plan.</summary>
-    private sealed class NewDraft : IDraftView
-    {
-        public ValueTask<DraftObjectState> GetAsync(ConfigObjectRef reference, CancellationToken ct) =>
-            ValueTask.FromResult(new DraftObjectState(DraftObjectSource.Missing, null, null));
-    }
+/// <summary>A draft over no published plan: it holds these other entries.</summary>
+file sealed class NewDraft(params DraftEntry[] entries) : IDraftView
+{
+    public IReadOnlyCollection<DraftEntry> Entries => entries;
+
+    public IReadOnlyCollection<UserId> Editors { get; init; } = [];
+
+    public ValueTask<DraftObjectState> GetAsync(ConfigObjectRef reference, CancellationToken ct) =>
+        ValueTask.FromResult(new DraftObjectState(DraftObjectSource.Missing, null, null));
 }

@@ -128,6 +128,84 @@ public sealed partial class SynopticConfigIntegrationTests
         (back.GetProperty("creates").GetInt32(), back.GetProperty("files").GetInt32()).ShouldBe((1, 0), back.ToString());
     }
 
+    [Fact]
+    [Trait("spec", "SYN")]
+    public async Task CFG_I_042_A_building_goes_to_an_empty_site_with_its_devices_plans_and_symbols()
+    {
+        await using var source = await StartAsync("cfg-i042a", [], services => services.AddSingleton<ISights, SeesAll>(), new FilesModule(), new SynopticsModule());
+        await using var target = await StartAsync("cfg-i042b", [], services => services.AddSingleton<ISights, SeesAll>(), new FilesModule(), new SynopticsModule());
+        using var there = new HttpClient { BaseAddress = source.BaseAddress }.WithToken(TestApi.UserToken(_alice, administrator: true));
+        using var here = new HttpClient { BaseAddress = target.BaseAddress }.WithToken(TestApi.UserToken(_alice, administrator: true));
+        var (building, hall, annex, symbol) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        var connection = ConnectionId.New();
+        await source.StoreConnectionAsync(connection, Ct);
+        var door = (await DoorAsync(source, connection)).Value;
+        var image = (await source.Services.GetRequiredService<IFileStore>().PutAsync(
+            new NewFile("floor.png", "image/png", "synoptic.plan", _alice, null), new MemoryStream(OnePixel()), Ct)).Value.Id.Value;
+        var registry = source.Services.GetRequiredService<IConfigObjectTypeRegistry>();
+        var server = source.Registry.GetDevice(DeviceId.From(door)).Value.ServerId.Value;
+        async Task<string> MovedAsync(string type, Guid id)
+        {
+            var document = JsonNode.Parse((await registry.Find(type)!.LoadAsync(id, Ct))!.Content.GetRawText())!;
+            document["locationId"] = hall;
+            return document.ToJsonString();
+        }
+
+        static string Location(string name, Guid parent) => $$"""{"name":{"default":"{{name}}"},"kind":"zone","parentId":"{{parent}}"}""";
+        string Plan(Guid id, Guid at, string elements, Guid layer) => $$$"""
+            {"schemaVersion":1,"id":"{{{id}}}","kind":"plan","name":{"en":"Plan"},"location":"{{{at}}}","canvas":{"width":800,"height":600,"background":{"file":"{{{image}}}","kind":"image"}},
+             "layers":[{"id":"{{{layer}}}","name":{"en":"Devices"}}],"elements":[{{{elements}}}]}
+            """;
+        var layer = Guid.CreateVersion7();
+        await PublishAsync(source,
+            ("registry.location", building, EntryOperation.Create, Location("Building", source.Root.Value)),
+            ("registry.location", hall, EntryOperation.Create, Location("Hall", building)),
+            ("registry.location", annex, EntryOperation.Create, Location("Annex", source.Root.Value)));
+        await PublishAsync(source,
+            ("registry.server", server, EntryOperation.Update, await MovedAsync("registry.server", server)),
+            ("registry.device", door, EntryOperation.Update, await MovedAsync("registry.device", door)),
+            ("synoptics.smartSymbol", symbol, EntryOperation.Create, $$"""
+                {"id":"{{symbol}}","name":{"en":"Door"},"parameters":[{"name":"door","kind":"device"}],"elements":[{"type":"device","device":"$door","x":0,"y":0}]}
+                """));
+        var (plan, other) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        await PublishAsync(source,
+            ("synoptics.document", plan, EntryOperation.Create, Plan(plan, hall, $$"""
+                {"id":"{{Guid.CreateVersion7()}}","type":"device","layer":"{{layer}}","device":"{{door}}","x":100,"y":100},
+                {"id":"{{Guid.CreateVersion7()}}","type":"smartSymbolInstance","layer":"{{layer}}","definition":"{{symbol}}","parameters":{"door":"{{door}}"},"x":300,"y":300}
+                """, layer)),
+            ("synoptics.document", other, EntryOperation.Create, Plan(other, annex, string.Empty, layer)));
+
+        using var exported = await there.PostAsJsonAsync("/api/v1/config/export", new { underLocation = building }, Ct);
+        exported.StatusCode.ShouldBe(HttpStatusCode.OK, source.Problems());
+        exported.Content.Headers.ContentType!.MediaType.ShouldBe("application/zip");
+        var zip = await exported.Content.ReadAsByteArrayAsync(Ct);
+        using (var archive = new ZipArchive(new MemoryStream(zip)))
+        {
+            using var bundle = JsonDocument.Parse(archive.GetEntry("bundle.json")!.Open());
+            bundle.RootElement.GetProperty("objects").EnumerateArray().Select(o => o.GetProperty("id").GetGuid())
+                .ShouldBe([building, hall, server, door, plan, symbol], ignoreOrder: true);
+        }
+
+        // The site above the building and the connection are not the building's: whoever imports says what they are here.
+        var connected = ConnectionId.New();
+        await target.StoreConnectionAsync(connected, Ct);
+        var mapping = new Dictionary<Guid, Guid> { [source.Root.Value] = target.Root.Value, [connection.Value] = connected.Value };
+        using var answer = await here.PostAsJsonAsync("/api/v1/config/import", new { file = await UploadAsync(here, zip), mode = "otherSite", mapping }, Ct);
+        answer.StatusCode.ShouldBe(HttpStatusCode.OK, await answer.Content.ReadAsStringAsync(Ct));
+        var report = await answer.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        report.GetProperty("unmappedReferences").GetArrayLength().ShouldBe(0, report.ToString());
+        var draft = (await target.Services.GetRequiredService<IDraftService>().GetAsync(DraftId.From(report.GetProperty("draft").GetGuid()), _alice, Ct)).Value;
+        draft.Problems.ShouldBeEmpty();
+        (await TryPublishAsync(target, draft)).IsSuccess.ShouldBeTrue(target.Problems());
+
+        // The plan is there, at the hall of this site, with the door of this site.
+        var plans = await here.GetFromJsonAsync<JsonElement>("/api/v1/synoptics", Ct);
+        var shown = plans.GetProperty("items").EnumerateArray().ShouldHaveSingleItem();
+        target.Registry.GetLocation(LocationId.From(shown.GetProperty("location").GetGuid())).Value.Name.Default.ShouldBe("Hall");
+        var document = (await here.GetFromJsonAsync<JsonElement>($"/api/v1/synoptics/{shown.GetProperty("id").GetGuid()}", Ct)).GetProperty("document");
+        target.Registry.GetDevice(DeviceId.From(document.GetProperty("elements")[0].GetProperty("device").GetGuid())).IsSuccess.ShouldBeTrue();
+    }
+
     private static async Task<byte[]> ExportPlansAsync(HttpClient client)
     {
         using var exported = await client.PostAsJsonAsync("/api/v1/config/export", new { types = _plansOnly }, Ct);
