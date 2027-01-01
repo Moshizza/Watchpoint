@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv } from 'electron-vite';
 
@@ -33,7 +34,7 @@ export default defineConfig(({ mode }) => {
       server: { host: 'localhost' },
       root: resolve(here, 'src/local'),
       base: './',
-      plugins: [react()],
+      plugins: [react(), tailwindcss()],
       build: {
         minify: true,
         rollupOptions: {

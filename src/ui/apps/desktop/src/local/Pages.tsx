@@ -1,3 +1,4 @@
+import { Badge, Button, Card, Field, Message, PasswordInput, TextInput } from '@watchpoint/ui';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type {
   DiscoveredSite,
@@ -36,12 +37,25 @@ const go = (props: PageProps, page: string) => {
 
 function Layout(props: { title: string; children: ReactNode }) {
   return (
-    <main className="page">
-      <h1>{props.title}</h1>
+    <main className="mx-auto flex w-full max-w-3xl flex-col gap-3 p-5 text-sm sm:gap-4 sm:px-6 sm:py-10">
+      <h1 className="text-2xl font-semibold">{props.title}</h1>
       {props.children}
     </main>
   );
 }
+
+/** An address, a fingerprint, a version: read from left to right in every language, and broken where the line ends. */
+function Exact(props: { children: ReactNode; className?: string }) {
+  return (
+    <bdi dir="ltr" className={`wrap-anywhere ${props.className ?? ''}`}>
+      {props.children}
+    </bdi>
+  );
+}
+
+const fingerprint = 'block font-mono text-lg tracking-wide';
+const list = 'flex flex-col gap-2';
+const row = 'flex flex-wrap items-center justify-between gap-3 rounded border border-wp-border p-3';
 
 const errorKeys: Record<ProbeErrorCode, Parameters<Translate>[0]> = {
   invalidUrl: 'errorInvalidUrl',
@@ -98,83 +112,88 @@ export function ProfilesPage(props: PageProps) {
   return (
     <Layout title={t('sitesTitle')}>
       <p>{t('sitesIntro')}</p>
-      {profiles?.length === 0 && <p className="muted">{t('noSites')}</p>}
-      <ul className="sites">
+      {profiles?.length === 0 && <p className="text-wp-text-muted">{t('noSites')}</p>}
+      <ul className={list}>
         {profiles?.map((profile) => (
-          <li key={profile.id} className="site">
-            <div className="site-main">
-              <strong>{profile.name}</strong>
-              {profile.active && <span className="badge">{t('active')}</span>}
-              {profile.readOnly && <span className="badge">{t('managed')}</span>}
-              <div className="muted ltr">{profile.urls.join(', ')}</div>
-              <div className="muted">
+          <li key={profile.id} className={`${row} bg-wp-surface shadow`}>
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <strong className="text-base">{profile.name}</strong>
+                {profile.active && <Badge>{t('active')}</Badge>}
+                {profile.readOnly && <Badge>{t('managed')}</Badge>}
+              </div>
+              <div className="text-wp-text-muted">
+                <Exact>{profile.urls.join(', ')}</Exact>
+              </div>
+              <div className="text-wp-text-muted">
                 {profile.trustMode === 'pinnedCa'
                   ? t('trustPinned', { fingerprint: profile.formattedFingerprint ?? '' })
                   : t('trustSystem')}
               </div>
             </div>
-            <div className="actions">
-              <button type="button" onClick={() => void api.connect(profile.id)}>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="primary" onClick={() => void api.connect(profile.id)}>
                 {t('connect')}
-              </button>
-              {!profile.readOnly && (
-                <button type="button" className="secondary" onClick={() => void remove(profile)}>
-                  {t('remove')}
-                </button>
-              )}
+              </Button>
+              {!profile.readOnly && <Button onClick={() => void remove(profile)}>{t('remove')}</Button>}
             </div>
           </li>
         ))}
       </ul>
-      <section className="found" aria-labelledby="found-title" aria-busy={found === undefined}>
-        <h2 id="found-title">{t('sitesFound')}</h2>
-        {found === undefined && <p className="muted">{t('searching')}</p>}
-        {discovered?.length === 0 && <p className="muted">{t('noSitesFound')}</p>}
-        <ul className="sites">
-          {discovered?.map((site) => (
-            <li key={site.url} className="site" data-testid="found-site">
-              <div className="site-main">
-                <strong>{site.site ?? site.name}</strong>
-                {site.node !== undefined && <div className="muted">{t('foundNode', { node: site.node })}</div>}
-                <div className="muted ltr">{site.url}</div>
-              </div>
-              <div className="actions">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => {
-                    setUrl(site.url);
-                    void probe(site.url);
-                  }}
-                >
-                  {t('use')}
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </section>
-      <form className="add" onSubmit={(event) => void add(event)}>
-        <h2>{t('addSite')}</h2>
-        <label htmlFor="url">{t('siteUrl')}</label>
-        <input
-          id="url"
-          className="ltr"
-          type="url"
-          required
-          value={url}
-          placeholder={t('siteUrlHint')}
-          onChange={(event) => setUrl(event.target.value)}
-        />
-        <button type="submit" disabled={busy}>
-          {busy ? t('adding') : t('add')}
-        </button>
-        {error !== undefined && (
-          <p role="alert" className="error">
-            {t(errorKeys[error])}
-          </p>
-        )}
-      </form>
+      <div aria-busy={found === undefined}>
+        <Card title={t('sitesFound')}>
+          {found === undefined && <p className="text-wp-text-muted">{t('searching')}</p>}
+          {discovered?.length === 0 && <p className="text-wp-text-muted">{t('noSitesFound')}</p>}
+          <ul className={list}>
+            {discovered?.map((site) => (
+              <li key={site.url} className={row} data-testid="found-site">
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <strong>{site.site ?? site.name}</strong>
+                  {site.node !== undefined && (
+                    <div className="text-wp-text-muted">{t('foundNode', { node: site.node })}</div>
+                  )}
+                  <div className="text-wp-text-muted">
+                    <Exact>{site.url}</Exact>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    disabled={busy}
+                    onClick={() => {
+                      setUrl(site.url);
+                      void probe(site.url);
+                    }}
+                  >
+                    {t('use')}
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      </div>
+      <Card title={t('addSite')}>
+        <form className="flex flex-col items-start gap-3" onSubmit={(event) => void add(event)}>
+          <Field label={t('siteUrl')} className="w-full">
+            <TextInput
+              dir="ltr"
+              type="url"
+              required
+              value={url}
+              placeholder={t('siteUrlHint')}
+              onChange={(event) => setUrl(event.target.value)}
+            />
+          </Field>
+          <Button type="submit" disabled={busy}>
+            {busy ? t('adding') : t('add')}
+          </Button>
+          {error !== undefined && (
+            <Message tone="error" className="w-full">
+              {t(errorKeys[error])}
+            </Message>
+          )}
+        </form>
+      </Card>
     </Layout>
   );
 }
@@ -201,9 +220,9 @@ export function TrustPage(props: PageProps) {
     return null;
   }
   const back = (
-    <button type="button" className="secondary" onClick={() => go(props, 'profiles.html')}>
+    <Button className="self-start" onClick={() => go(props, 'profiles.html')}>
       {t('backToSites')}
-    </button>
+    </Button>
   );
   if (model === undefined || expired) {
     return (
@@ -216,16 +235,24 @@ export function TrustPage(props: PageProps) {
   if (model.kind === 'changed') {
     return (
       <Layout title={t('changedTitle')}>
-        <div role="alert" className="danger">
+        <Message tone="error">
           <p>{t('changedIntro', { name: model.profileName })}</p>
-          <dl>
+          <dl className="[&>dd]:mb-2 [&>dt]:font-semibold">
             <dt>{t('changedExpected')}</dt>
-            <dd className="fingerprint ltr">{model.expected}</dd>
+            <dd>
+              <Exact className={fingerprint}>{model.expected}</Exact>
+            </dd>
             <dt>{t('changedPresented')}</dt>
-            <dd className="fingerprint ltr">{model.presented ?? t('changedNone')}</dd>
+            <dd>
+              {model.presented === undefined ? (
+                t('changedNone')
+              ) : (
+                <Exact className={fingerprint}>{model.presented}</Exact>
+              )}
+            </dd>
           </dl>
           <p>{t('changedAdvice')}</p>
-        </div>
+        </Message>
         {back}
       </Layout>
     );
@@ -244,18 +271,20 @@ export function TrustPage(props: PageProps) {
   return (
     <Layout title={t('trustTitle')}>
       <p>{t('trustIntro', { url: model.url })}</p>
-      <h2>{t('fingerprint')}</h2>
-      <p className="fingerprint ltr" data-testid="fingerprint">
-        {model.formattedFingerprint}
-      </p>
-      <form onSubmit={(event) => void accept(event)}>
-        <label htmlFor="name">{t('profileName')}</label>
-        <input id="name" value={name} maxLength={200} onChange={(event) => setName(event.target.value)} />
-        <div className="actions">
-          <button type="submit">{t('trustAccept')}</button>
-          <button type="button" className="secondary" onClick={() => void reject()}>
-            {t('trustReject')}
-          </button>
+      <Card title={t('fingerprint')}>
+        <p data-testid="fingerprint">
+          <Exact className={fingerprint}>{model.formattedFingerprint}</Exact>
+        </p>
+      </Card>
+      <form className="flex flex-col gap-4" onSubmit={(event) => void accept(event)}>
+        <Field label={t('profileName')}>
+          <TextInput value={name} maxLength={200} onChange={(event) => setName(event.target.value)} />
+        </Field>
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" variant="primary">
+            {t('trustAccept')}
+          </Button>
+          <Button onClick={() => void reject()}>{t('trustReject')}</Button>
         </div>
       </form>
     </Layout>
@@ -281,24 +310,22 @@ export function OfflinePage(props: PageProps & { now?: () => number }) {
   return (
     <Layout title={t('offlineTitle')}>
       <p>{t('offlineIntro', { name: state?.profileName ?? '' })}</p>
-      <p aria-live="polite" className="muted">
+      <p aria-live="polite" className="text-wp-text-muted">
         {state?.retry?.attempting === true
           ? t('offlineTrying')
           : next !== undefined
             ? t('offlineNext', { seconds: Math.max(0, Math.ceil((next - now) / 1_000)) })
             : ''}
       </p>
-      <div className="actions">
-        <button
-          type="button"
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant="primary"
           disabled={state?.retry?.attempting === true}
           onClick={() => void api.retryNow().then(() => api.offlineState().then(setState))}
         >
           {t('retryNow')}
-        </button>
-        <button type="button" className="secondary" onClick={() => go(props, 'profiles.html')}>
-          {t('switchSite')}
-        </button>
+        </Button>
+        <Button onClick={() => go(props, 'profiles.html')}>{t('switchSite')}</Button>
       </div>
     </Layout>
   );
@@ -316,22 +343,25 @@ export function AboutPage(props: PageProps) {
   return (
     <Layout title={t('aboutTitle')}>
       {about !== undefined && (
-        <dl>
+        <dl className="[&>dd]:mb-2 [&>dt]:font-semibold">
           <dt>{t('shellVersion')}</dt>
-          <dd className="ltr">{`${about.shellVersion} (Electron ${about.electron}, Chromium ${about.chrome}, Node.js ${about.node})`}</dd>
+          <dd>
+            <Exact>{`${about.shellVersion} (Electron ${about.electron}, Chromium ${about.chrome}, Node.js ${about.node})`}</Exact>
+          </dd>
           <dt>{t('instanceId')}</dt>
-          <dd className="ltr">{about.clientInstanceId}</dd>
+          <dd>
+            <Exact>{about.clientInstanceId}</Exact>
+          </dd>
         </dl>
       )}
       {about !== undefined && <p>{about.tokensPersistent ? t('tokensPersistent') : t('tokensMemory')}</p>}
       <WorkstationSection {...props} />
-      <button
-        type="button"
-        className="secondary"
+      <Button
+        className="self-start"
         onClick={() => (active === undefined ? go(props, 'profiles.html') : void api.connect(active))}
       >
         {t('back')}
-      </button>
+      </Button>
     </Layout>
   );
 }
@@ -360,35 +390,32 @@ export function KioskExitPage(props: PageProps) {
   return (
     <Layout title={t('kioskExitTitle')}>
       <p>{t('kioskExitIntro')}</p>
-      <form onSubmit={(event) => void submit(event)}>
-        <label>
-          {t('kioskLogin')}
-          <input
+      <form className="flex flex-col gap-4" onSubmit={(event) => void submit(event)}>
+        <Field label={t('kioskLogin')}>
+          <TextInput
             name="login"
             autoComplete="off"
             value={login}
             onChange={(event) => setLogin(event.target.value)}
             required
           />
-        </label>
-        <label>
-          {t('kioskPassword')}
-          <input
+        </Field>
+        <Field label={t('kioskPassword')}>
+          <PasswordInput
             name="password"
-            type="password"
             autoComplete="off"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             required
           />
-        </label>
-        {error !== undefined && <p role="alert">{t(kioskErrors[error])}</p>}
-        <button type="submit" disabled={busy || login === '' || password === ''}>
-          {t('kioskExitSubmit')}
-        </button>
-        <button type="button" className="secondary" onClick={() => void api.kioskCancel()}>
-          {t('kioskCancel')}
-        </button>
+        </Field>
+        {error !== undefined && <Message tone="error">{t(kioskErrors[error])}</Message>}
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" variant="primary" disabled={busy || login === '' || password === ''}>
+            {t('kioskExitSubmit')}
+          </Button>
+          <Button onClick={() => void api.kioskCancel()}>{t('kioskCancel')}</Button>
+        </div>
       </form>
     </Layout>
   );
@@ -429,8 +456,7 @@ function WorkstationSection(props: PageProps) {
   const id = view.workstationId ?? '';
   const date = view.notAfter === undefined ? '' : new Date(view.notAfter).toLocaleDateString();
   return (
-    <section aria-labelledby="workstation">
-      <h2 id="workstation">{t('workstationTitle')}</h2>
+    <Card title={t('workstationTitle')}>
       <p>{t('workstationFor', { site: view.profileName })}</p>
       <p>
         {view.state === 'unavailable'
@@ -442,23 +468,27 @@ function WorkstationSection(props: PageProps) {
               : t('workstationEnrolled', { id, date })}
       </p>
       {view.state !== 'unavailable' && (
-        <form onSubmit={(event) => void enrol(event)}>
-          <label htmlFor="enrol-code">{t('enrolCode')}</label>
-          <input
-            id="enrol-code"
-            name="code"
-            autoComplete="off"
-            className="ltr"
-            value={code}
-            onChange={(event) => setCode(event.target.value)}
-            required
-          />
-          {view.error !== undefined && <p role="alert">{t(enrolErrors[view.error])}</p>}
-          <button type="submit" disabled={busy || code.trim() === ''}>
+        <form className="flex flex-col items-start gap-3" onSubmit={(event) => void enrol(event)}>
+          <Field label={t('enrolCode')} className="w-full">
+            <TextInput
+              name="code"
+              autoComplete="off"
+              dir="ltr"
+              value={code}
+              onChange={(event) => setCode(event.target.value)}
+              required
+            />
+          </Field>
+          {view.error !== undefined && (
+            <Message tone="error" className="w-full">
+              {t(enrolErrors[view.error])}
+            </Message>
+          )}
+          <Button type="submit" disabled={busy || code.trim() === ''}>
             {t('enrol')}
-          </button>
+          </Button>
         </form>
       )}
-    </section>
+    </Card>
   );
 }
