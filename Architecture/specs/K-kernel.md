@@ -493,6 +493,9 @@ Every module declares its own `JsonSerializerContext` (source generation) and pa
 `Create`. Reflection-based serialisation is disabled in the host
 (`JsonSerializerIsReflectionEnabledByDefault=false`).
 
+A context that is used with its own options (`…Json.Default`), not through `Create`, names `CamelCaseEnumConverter<TEnum>` for each of its enums:
+`UseStringEnumConverter` alone writes the names of the code (`Monday`), whatever the naming policy of the properties. A test looks at every context (CFG-U-184).
+
 ### 9.2 `ValidationBuilder`
 
 ```csharp

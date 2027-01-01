@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Json;
 using Watchpoint.Kernel.Time;
+using Watchpoint.Model.Contracts;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Pipeline.Internal;
 using Watchpoint.Pipeline.Internal.Ingest;
@@ -89,6 +90,7 @@ public static class PipelineModule
             sp.GetService<IRegistryCatchUp>() is null ? null : sp.GetRequiredService<IIngestDirectory>(), sp.GetService<IRegistryCatchUp>(), sp.GetRequiredService<ILogRecordTypeRegistry>(),
             sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<RecordsAside>>()));
         services.AddSingleton<IRecordsAside>(sp => sp.GetRequiredService<RecordsAside>());
+        services.AddSingleton(sp => new PersonalValues(sp.GetRequiredService<PersonalData>, sp.GetRequiredService<IIngestDirectory>, sp.GetService<IPersonalDataLimit>()));
         services.AddSingleton<PartitionRouter>();
         services.AddSingleton<IPartitionDispatcher>(sp => sp.GetRequiredService<PartitionRouter>());
         services.AddSingleton<IPipelineLifecycle>(sp =>
@@ -132,6 +134,7 @@ public static class PipelineModule
         var json = WatchpointJson.Create(JsonProfile.Log, PipelineJsonContext.Default);
         var registry = new LogRecordTypeRegistry();
         registry.Register(RecordKinds.Property, 1, (JsonTypeInfo<PropertyRecordBody>)json.GetTypeInfo(typeof(PropertyRecordBody)));
+        registry.Register(RecordKinds.PropertyCleared, 1, (JsonTypeInfo<PropertyClearedBody>)json.GetTypeInfo(typeof(PropertyClearedBody)));
         registry.Register(RecordKinds.Event, 1, (JsonTypeInfo<EventRecordBody>)json.GetTypeInfo(typeof(EventRecordBody)));
         registry.Register(RecordKinds.Health, 1, (JsonTypeInfo<HealthRecordBody>)json.GetTypeInfo(typeof(HealthRecordBody)));
         registry.Register(RecordKinds.RegistryChanged, 1, (JsonTypeInfo<RegistryChangedBody>)json.GetTypeInfo(typeof(RegistryChangedBody)));

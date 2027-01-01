@@ -11,7 +11,7 @@ namespace Watchpoint.State.Internal;
 /// running pipeline.
 /// </summary>
 internal sealed class StateSubscriber(StateStore store, ServerAvailabilityCascade cascade, StateRecovery recovery, StateSharing? sharing = null,
-    IEventLogIdentity? identity = null) : IPartitionFollower
+    IEventLogIdentity? identity = null, PersonalStates? personal = null) : IPartitionFollower
 {
     public int Order => 100;
 
@@ -53,6 +53,10 @@ internal sealed class StateSubscriber(StateStore store, ServerAvailabilityCascad
     {
         store.Tick(context.Partition, context.Now);
         sharing?.OnTick(context.Partition, context.Now);
+        foreach (var record in personal?.Due(context.Partition, context.Now) ?? [])
+        {
+            context.Emit(record);
+        }
     }
 
     public ValueTask OnPartitionsGainedAsync(IReadOnlyCollection<int> partitions, CancellationToken ct) => new(recovery.LoadGainedAsync(partitions, ct));

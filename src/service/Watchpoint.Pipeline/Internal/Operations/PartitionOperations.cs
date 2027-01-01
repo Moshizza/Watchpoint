@@ -199,6 +199,7 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
     private async Task<OperationReply> RunAloneAsync(int partition, IPartitionOperationHandler handler, Guid id, ReadOnlyMemory<byte> request)
     {
         var ran = false;
+        var dropped = 0L;
         try
         {
             var answer = await _router.InvokeAsync(
@@ -206,14 +207,25 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
                 context =>
                 {
                     ran = true;
+                    dropped = _router.RunningWorker(partition)?.DroppedRecords ?? 0;
                     return ValueTask.FromResult(handler.Run(context, new PartitionOperation(id, request)));
                 },
                 CancellationToken.None).ConfigureAwait(false);
-            return answer is null ? OperationReply.NotYet : new OperationReply(OperationOutcome.Done, answer.Body);
+            if (answer is null)
+            {
+                return OperationReply.NotYet;
+            }
+
+            // The worker appends what was emitted before it takes the next work.
+            var kept = !answer.MustBeKept || await _router.InvokeAsync(
+                partition,
+                _ => ValueTask.FromResult(_router.RunningWorker(partition)?.DroppedRecords == dropped),
+                CancellationToken.None).AsTask().WaitAsync(Patience, _time).ConfigureAwait(false);
+            return new OperationReply(kept ? OperationOutcome.Done : OperationOutcome.Unknown, answer.Body);
         }
-        catch (Exception ex) when (ex is ChannelClosedException or OperationCanceledException or PipelineException)
+        catch (Exception ex) when (ex is ChannelClosedException or OperationCanceledException or PipelineException or TimeoutException)
         {
-            // The node stops.
+            // The node stops, or its log does not answer.
             return new OperationReply(ran ? OperationOutcome.Unknown : OperationOutcome.NotTaken, default);
         }
 #pragma warning disable CA1031 // The caller waits for this answer.

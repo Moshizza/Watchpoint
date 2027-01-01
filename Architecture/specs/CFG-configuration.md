@@ -71,6 +71,8 @@ public interface IConfigurableObjectType
     Task<ConfigDocument?> LoadAsync(Guid id, CancellationToken ct);
     IAsyncEnumerable<ConfigDocument> ListAsync(ConfigListQuery query, CancellationToken ct);
 
+    JsonElement Respell(JsonElement content) => content;   // the document in the spelling the type writes ("One spelling", #992)
+
     // Validate one entry in the context of the whole draft (other entries visible through `draft`): module rules beyond the schema.
     // Deterministic; problems are data (code, args, path), never message text; CFG adds the object reference.
     ValueTask<IReadOnlyList<Problem>> ValidateAsync(DraftEntry entry, IDraftView draft, CancellationToken ct);
@@ -121,6 +123,15 @@ servers, else `irt.connection.not_empty` with their number, IRT §7.1, #894); si
 updated; locations, tag families, tags, custom fields and links are created, updated and deleted. Location kinds and link
 kinds use the registry's values (camelCase). The other modules' appliers come with T3.02b (IRT), T3.02b2 (SCH, HIS, RGT groups), T3.02e (IDN) and T3.02c
 (ALM).
+
+**One spelling (#992).** A document leaves the service spelled the same on every way out: read on its own, as the object of a draft, in a comparison, in a
+version and in an export. Values of enums are camelCase, as in the whole API (K §9.1). Drafts and versions hold documents as text, also from before a change of
+the spelling or from a client that spells otherwise: CFG gives every document that comes into a draft or an import, and every one it reads back from
+`draft_entries` and `version_entries`, to `Respell` of its type. A type that stores a typed document implements it with `DocumentSpelling.Take`, which reads the
+document and writes it again and takes only the case of the texts: what the type does not know, leaves out or adds stays as it was, and a document it cannot read
+stays whole. Nothing is rewritten in the database. Two types need it: those of NOT and `reports.template`, which stored the names of the code (`Monday`, `A4`).
+REG, IRT, IDN, SCH, HIS and ALM write camelCase from the start; AUT and SYN keep the document as it was published, so it leaves as it came. One exception: the
+categories and the kinds of clients of a grant (`rights.grants`) are the names of the code on every way out and are read by exactly these names; they stay so.
 
 **Modules that bring their documents (T3.02b2).** SCH, HIS and IDN (T3.02e, as an adapter in CFG) implement `IConfigModuleDocuments`: the live documents
 (`LoadAsync`, `ListAsync`) and the module rules (`ValidateAsync`) of the types described in `ModuleObjectTypes`. `RegisterPublishableTypes`

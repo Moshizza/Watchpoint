@@ -714,6 +714,9 @@
     "export": {
       "too_many_rows": "L'export contient trop de lignes : {max} maximum."
     },
+    "erase": {
+      "mixed_versions": "Une personne ne peut être effacée que si tous les serveurs ont la même version. Mettez d'abord tous les serveurs à jour : {nodes}."
+    },
     "live": {
       "resume_expired": "Le flux d'événements ne peut pas reprendre : le journal commence à la séquence {firstAvailable}."
     }

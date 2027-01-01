@@ -51,7 +51,10 @@ public interface IPartitionOperationHandler
 /// <summary>What a handler answers.</summary>
 /// <param name="Body">The answer for the caller.</param>
 /// <param name="Written">For records that are not emitted to the partition: ends with whether they are in their stream.</param>
-public sealed record PartitionOperationAnswer(ReadOnlyMemory<byte> Body, Task<bool>? Written = null);
+/// <param name="MustBeKept">
+/// Whether a single node too answers only when the emitted records are in the log, as the owner in a cluster always does. Without it a single node answers when it ran.
+/// </param>
+public sealed record PartitionOperationAnswer(ReadOnlyMemory<byte> Body, Task<bool>? Written = null, bool MustBeKept = false);
 
 /// <summary>An operation as its handler gets it.</summary>
 /// <param name="id">The id.</param>

@@ -67,6 +67,11 @@ public static class PrivacyEndpoints
             return HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.InvalidFormatAt("/reason", $"text of at most {MaxReasonLength} characters")]));
         }
 
+        if (requests.WhyNoErase() is { } refused)
+        {
+            return HttpResults.Problem(refused);
+        }
+
         // Last, so that a mistake in the form does not cost the proof.
         var user = http.CurrentUser();
         var proof = proofs.Consume(body.StepUpToken, user.SessionId);
