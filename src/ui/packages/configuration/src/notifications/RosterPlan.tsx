@@ -110,7 +110,6 @@ export function RosterPlanPage() {
         {(['previous', 'today', 'next'] as const).map((step) => (
           <Button
             key={step}
-
             size="sm"
             onClick={() => {
               setDay(
@@ -133,7 +132,6 @@ export function RosterPlanPage() {
           {(['week', 'month'] as const).map((option) => (
             <Radio
               key={option}
-
               name="plan-view"
               checked={view === option}
               onChange={() => {

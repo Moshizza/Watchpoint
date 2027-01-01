@@ -145,7 +145,6 @@ export function TagsField(props: { parts: EditorParts; label: string }) {
         {tags.map((tag) => (
           <Checkbox
             key={tag.id}
-
             checked={value.includes(tag.id)}
             onChange={(event) => {
               set(props.parts, 'tags', event.target.checked ? [...value, tag.id] : value.filter((v) => v !== tag.id));
@@ -174,7 +173,6 @@ export function CheckField(props: { parts: EditorParts; name: string; label: str
   return (
     <Checkbox
       id={id}
-
       checked={typeof value === 'boolean' ? value : props.fallback}
       onChange={(event) => {
         set(props.parts, props.name, event.target.checked);

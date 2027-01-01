@@ -142,7 +142,6 @@ export function LongText(props: { label: string; value: LocalizedName; onChange:
       <TextArea
         id={id}
         rows={4}
-
         dir={language === 'ar' ? 'rtl' : language === 'fr' ? 'ltr' : 'auto'}
         value={text}
         onChange={(event) => {

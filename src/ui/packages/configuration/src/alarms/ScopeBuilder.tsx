@@ -57,7 +57,6 @@ export function MultiPick(props: {
         {props.options.map((option) => (
           <Checkbox
             key={option.id}
-
             disabled={props.disabled}
             checked={props.value.includes(option.id)}
             onChange={(event) => {

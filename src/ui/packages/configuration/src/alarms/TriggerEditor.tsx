@@ -343,7 +343,6 @@ export function KindsField(props: {
         {all.map((kind) => (
           <Checkbox
             key={kind}
-
             disabled={props.disabled}
             checked={props.value.includes(kind)}
             onChange={(event) => {
@@ -574,7 +573,6 @@ export function TriggerEditor(props: {
             {connectivityValues.map((state) => (
               <Checkbox
                 key={state}
-
                 disabled={props.disabled}
                 checked={trigger.connectivity.includes(state)}
                 onChange={(event) => {

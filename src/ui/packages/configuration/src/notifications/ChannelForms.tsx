@@ -183,7 +183,6 @@ function ModemFields({ form }: { form: ChannelForm }) {
         {(['serial', 'gateway'] as const).map((place) => (
           <Radio
             key={place}
-
             name="modem-at"
             checked={gateway === (place === 'gateway')}
             onChange={() => {

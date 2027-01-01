@@ -69,7 +69,6 @@ function RuleForm(props: { parts: EditorParts; id: string; isNew: boolean }) {
           {(id) => (
             <TextArea
               id={id}
-
               value={member<string>(parts, 'descriptionKeyOrText') ?? ''}
               onChange={(event) => {
                 setDocumentMember(parts, 'descriptionKeyOrText', event.target.value === '' ? null : event.target.value);

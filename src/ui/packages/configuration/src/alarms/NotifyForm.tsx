@@ -26,7 +26,6 @@ export function NotifyForm(props: {
         {channels.map((channel) => (
           <Checkbox
             key={channel}
-
             checked={ticked.includes(channel)}
             onChange={(event) => {
               set('channels', event.target.checked ? [...ticked, channel] : ticked.filter((c) => c !== channel));
