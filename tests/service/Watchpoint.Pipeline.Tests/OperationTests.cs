@@ -370,6 +370,66 @@ public sealed class OperationTests : IAsyncDisposable
         single.Log.Broker.PublishFault = null;
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PIP_U_178_In_a_cluster_what_may_not_wait_for_the_log_runs_at_once_right_after_a_takeover_and_is_answered_when_its_record_is_kept(bool here)
+    {
+        var handler = here ? _handlerA : _handlerB;
+        handler.AtOnce = true;
+        await StartAsync();
+        await GainAsync(here ? _a : _b, here ? _ownsA : _ownsB, 7);
+        _a.Log.Broker.StateUnavailable = true;
+        _a.Log.Broker.PublishFault = (_, _) => Fakes.PublishFault.Lost;
+
+        // Without a step of the clock: the log is not read first.
+        var call = AskAsync("closed");
+        await Eventually.UntilAsync(() => handler.Runs == 1, ct: Ct);
+        (await Should.ThrowAsync<PipelineException>(DoneAsync(call))).Error.Code.Value
+            .ShouldBe(PipelineErrors.OperationNotConfirmedCode, "another node may take the partition before the record is kept: whoever asked must ask again");
+
+        _a.Log.Broker.StateUnavailable = false;
+        _a.Log.Broker.PublishFault = null;
+        (await DoneAsync(AskAsync("closed"))).ShouldBe(("ran closed", here));
+        (handler.Runs, _a.Records().Count).ShouldBe((1, 1));
+    }
+
+    [Fact]
+    public async Task PIP_U_179_The_next_owner_does_at_once_what_the_one_before_it_could_not_write()
+    {
+        (_handlerA.AtOnce, _handlerB.AtOnce) = (true, true);
+        await StartAsync();
+        await GainAsync(_b, _ownsB, 7);
+        _a.Log.Broker.PublishFault = (_, _) => Fakes.PublishFault.Lost;
+        (await Should.ThrowAsync<PipelineException>(DoneAsync(AskAsync("closed")))).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotConfirmedCode);
+        _handlerB.Runs.ShouldBe(1);
+
+        await LoseAsync(_b, _ownsB);
+        _a.Log.Broker.PublishFault = null;
+        await GainAsync(_a, _ownsA, 8);
+
+        (await DoneAsync(AskAsync("closed"))).ShouldBe(("ran closed", true));
+        (_handlerA.Runs, _handlerB.Runs).ShouldBe((1, 1));
+        _a.Records().Single().Envelope.Id.ShouldBe(RecordId());
+    }
+
+    [Fact]
+    public async Task PIP_U_180_Nobody_waits_for_ever_for_a_record_that_the_log_refuses_for_good()
+    {
+        _handlerB.AtOnce = true;
+        await StartAsync();
+        await GainAsync(_b, _ownsB, 7);
+        _a.Log.Broker.PublishFault = (_, _) => Fakes.PublishFault.Rejected;
+
+        (await DoneAsync(AskAsync("closed"))).ShouldBe(("ran closed", false), "as on a single node: it was done, and no node will ever have its record");
+        (_handlerB.Runs, _a.Records().Count).ShouldBe((1, 0));
+
+        // A handler that fails says so: to ask again is of no use.
+        _handlerB.Failure = new InvalidOperationException("broken");
+        var failed = (await Should.ThrowAsync<PipelineException>(DoneAsync(AskAsync("closed", Guid.NewGuid())))).Error;
+        (failed.Code.Value, failed.Args.ContainsKey(PipelineErrors.OperationFailedArg)).ShouldBe((PipelineErrors.OperationNotConfirmedCode, true));
+    }
+
     [Fact]
     public async Task PIP_U_176_What_may_not_wait_for_the_log_is_late_but_never_lost_behind_a_record_that_waits_for_it()
     {
@@ -480,7 +540,7 @@ public sealed class OperationTests : IAsyncDisposable
 
         public IReadOnlyList<string> RepeatedKinds { get; init; } = [RecordKinds.Health];
 
-        public bool AtOnce { get; init; }
+        public bool AtOnce { get; set; }
 
         public bool Silent { get; init; }
 

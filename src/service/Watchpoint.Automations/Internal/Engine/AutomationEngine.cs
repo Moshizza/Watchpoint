@@ -50,6 +50,9 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
     /// <summary>How many starts of an automation that do not run for the same reason are recorded one by one within a minute; the others are counted.</summary>
     public const int SkipsInFull = 10;
 
+    /// <summary>Gets or sets how many alarms are asked for at the same time while their runs go on without them.</summary>
+    internal int MaxLateAlarms { get; set; } = 100;
+
     /// <summary>How long a run can be held in all: its values are kept no longer than that and its longest duration together.</summary>
     public static readonly TimeSpan LongestHold = TimeSpan.FromDays(7);
 
@@ -164,6 +167,9 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
         private readonly Dictionary<(AutomationId, string), Skips> _skips = [];
         private readonly Dictionary<AutomationId, Raises> _raises = [];
         private readonly List<LogRecord> _early = [];
+
+        // The alarms that are asked for while their runs go on without them.
+        private readonly Dictionary<AlarmId, (AutomationRunId Run, CancellationTokenSource Stop, Task Asking)> _late = [];
         private Task _feeds = Task.CompletedTask;
         private bool _started;
         private long _observed;
@@ -227,6 +233,13 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
         {
             await _feeds.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             await Task.WhenAll(_driven.Values).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            Task[] late;
+            lock (_late)
+            {
+                late = [.. _late.Values.Select(l => l.Asking)];
+            }
+
+            await Task.WhenAll(late).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
 
         private Task<Guid> AppendAsync<T>(string kind, T body, AutomationId? automation, AutomationRunId? run) => engine._journal.AppendAsync(kind, body, automation, run, ct);
@@ -1095,7 +1108,10 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
             }
         }
 
-        /// <summary>Asks for something until there is an answer. The id is always the same, so what was done is not done again.</summary>
+        /// <summary>
+        /// Asks for something until there is an answer. The id is always the same, so what was done is not done again. After
+        /// <see cref="_effectWithin"/> the run goes on without an answer; an alarm is asked for beside it then, because it may be late but not lost.
+        /// </summary>
         /// <param name="effect">What to do.</param>
         /// <param name="wanted">Whether it is still wanted.</param>
         /// <returns>The result; <see langword="null"/>: it is no longer wanted.</returns>
@@ -1106,6 +1122,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
             while (true)
             {
                 string code;
+                var away = false;
                 try
                 {
                     var effects = engine._effects();
@@ -1139,6 +1156,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                     }
 
                     maybe |= code == PipelineErrors.OperationNotConfirmedCode;
+                    away = IsAway(error);
                 }
                 catch (Exception ex) when (ex is PipelineException or StorageException or DbException)
                 {
@@ -1152,10 +1170,113 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
 
                 if (Now - began + _retry >= _effectWithin)
                 {
+                    if (away && effect is EffectRequest.Raise { Alarm: var late })
+                    {
+                        AskOn(late);
+                    }
+
                     return new StepResult(0, 0, maybe ? AutomationErrors.StepEffectUnknown : code);
                 }
 
                 await Task.Delay(_retry, engine._time, ct).ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>Whether the log or the owner of the partition is away, and not that it was refused or went wrong.</summary>
+        private static bool IsAway(Error error) => !error.Args.ContainsKey(PipelineErrors.OperationFailedArg)
+            && error.Code.Value is PipelineErrors.OperationNotConfirmedCode or PipelineErrors.OperationNotTakenCode or PipelineErrors.OperationNotYetCode;
+
+        /// <summary>Goes on asking for an alarm whose run goes on without it, until it is raised, refused, or its run is cancelled.</summary>
+        private void AskOn(AlarmToRaise alarm)
+        {
+            lock (_late)
+            {
+                if (_late.ContainsKey(alarm.Id))
+                {
+                    return;
+                }
+
+                if (_late.Count >= engine.MaxLateAlarms)
+                {
+                    AutomationsLog.AlarmGivenUp(engine._logger, engine.KeyOf(alarm.Automation), alarm.Run.Value, alarm.Id.Value, "too many wait");
+                    return;
+                }
+
+                var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                _late[alarm.Id] = (alarm.Run, stop, Task.Run(() => AskOnAsync(alarm, stop.Token), CancellationToken.None));
+            }
+        }
+
+        private async Task AskOnAsync(AlarmToRaise alarm, CancellationToken stop)
+        {
+            string? givenUp = null;
+            try
+            {
+                while (true)
+                {
+                    await Task.Delay(_retry, engine._time, stop).ConfigureAwait(false);
+                    try
+                    {
+                        if ((await engine._effects().RaiseAsync(alarm, stop).ConfigureAwait(false)).TryGetValue(out var id, out var error))
+                        {
+                            if (id == alarm.Id)
+                            {
+                                Raised(alarm);
+                            }
+
+                            AutomationsLog.AlarmLate(engine._logger, engine.KeyOf(alarm.Automation), alarm.Run.Value, alarm.Id.Value);
+                            return;
+                        }
+
+                        if (!IsAway(error))
+                        {
+                            givenUp = error.Code.Value;
+                            return;
+                        }
+                    }
+                    catch (Exception ex) when (ex is PipelineException or StorageException or DbException)
+                    {
+                        // As long as nothing answers.
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested)
+            {
+                givenUp = ct.IsCancellationRequested ? "the engine stopped" : "the run was cancelled";
+            }
+#pragma warning disable CA1031 // Nobody waits for this task.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                AutomationsLog.EngineFailed(engine._logger, ex);
+                givenUp = ex.GetType().Name;
+            }
+            finally
+            {
+                if (givenUp is not null)
+                {
+                    AutomationsLog.AlarmGivenUp(engine._logger, engine.KeyOf(alarm.Automation), alarm.Run.Value, alarm.Id.Value, givenUp);
+                }
+
+                lock (_late)
+                {
+                    if (_late.Remove(alarm.Id, out var ended))
+                    {
+                        ended.Stop.Dispose();
+                    }
+                }
+            }
+        }
+
+        private void StopAsking(AutomationRunId cancelled)
+        {
+            lock (_late)
+            {
+                foreach (var late in _late.Values.Where(l => l.Run == cancelled))
+                {
+                    // What goes on then goes on elsewhere: this is the caller's thread, and the lock is held.
+                    _ = late.Stop.CancelAsync();
+                }
             }
         }
 
@@ -1347,6 +1468,11 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
 
         private async Task FinishAsync(RunState run, RunEvent.Finished e)
         {
+            if (e.Status == RunStatus.Cancelled)
+            {
+                StopAsking(run.Id);
+            }
+
             await AppendAsync(AutomationRecords.RunFinished, new RunFinishedBody(run.Id, e.Status, e.Error, e.Message, e.Step, e.Personal), run.Automation, run.Id).ConfigureAwait(false);
             AutomationsLog.RunFinished(engine._logger, engine.KeyOf(run.Automation), run.Id.Value, e.Status.ToString(), (long)(Now - run.StartedAt).TotalMilliseconds);
             engine._metrics.Ended(char.ToLowerInvariant(e.Status.ToString()[0]) + e.Status.ToString()[1..], 1);

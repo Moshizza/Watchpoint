@@ -408,6 +408,10 @@ The steps go through `IAutomationEffects` (the host connects it to ALM and NOT) 
   alarm is remembered for 10 minutes (PIP §8.3); after that a priority or an end that is there already changes nothing, and a comment has the same record id.
 - **How long.** Asked every 500 ms for 30 s, by each engine. No answer until then: `aut.step.effect_unknown` when it may have been done, else the reason. A refusal
   is not asked again. `alarms.not_found` is asked for 5 s: another node may have raised the alarm just now.
+- **An alarm may be late, not lost** (#1012). When the log or the owner of the partition is still away after the 30 s, the step ends as above and the run goes on, but the engine keeps asking for the alarm beside
+  it, every 500 ms with the same id, also after the run ended: until it is raised (2934), refused, or the run is cancelled. 100 alarms at most; one more is not asked for any more. So is one
+  whose engine stops or loses its lease: its step has ended, and the next engine does not know of it. Each that falls out is logged (2933). The run does not learn that the alarm came. The alarm of a failed
+  run (`stopAndAlarm`) is asked for in the same way. On one server the first asking waits for the worker of the partition (PIP §8.3), and the step with it.
 - **`raiseAlarm`**: a new alarm each time, on a device or, without `deviceId`, a system alarm. The identity must be able to see it, place and priority; there is no right
   of its own to raise alarms. It stays active until somebody or `closeAlarm` closes it.
 - **How many**: 20 alarms within a minute for each automation (`Automations:MaxAlarmsPerMinute`), whatever starts it or repeats the step. From then on they are counted in its last
@@ -419,7 +423,7 @@ The steps go through `IAutomationEffects` (the host connects it to ALM and NOT) 
   what is published, as in alarm rules; what the text passes on is what the identity may see (§5.1). Nobody can be reached: `aut.step.nobody_notified`.
 - A text is at most 200 characters (alarm, subject), 2,000 (comment, report) or 4,000 (message); the rest is cut off. An empty one fails the step (`aut.step.text_empty`).
 - **`stopAndAlarm`**: when a run ends as `failed` or `timedOut`, also through an `end` step, the alarm "Automation … failed" is raised first (priority 300, with `safety` 100),
-  then the run ends. A node that stops in between raises it again: the same one. When it cannot be raised within 30 s the run ends all the same (log 2916). A run
+  then the run ends. A node that stops in between raises it again: the same one. When it cannot be raised within 30 s the run ends all the same (log 2916) and it is asked for beside it. A run
   that is cancelled raises none. The failures of one automation are one alarm while it is open.
 - **No circle.** The records of what a run does to alarms name the run, so an automation that starts from its own alarm is a loop like one through commands (§7.2).
 
@@ -657,6 +661,8 @@ Errors: `aut.automation.not_found`, `aut.start.not_manual`, `aut.start.disabled`
 | 2919 | Warning | A webhook request for automation {Key} was refused: {Reason} (at most once a minute for each reason) |
 | 2921 | Warning | The webhook secret of the deleted automation {Id} could not be deleted |
 | 2930 | Warning | Automation {Key} cannot run any more: {Problems} |
+| 2933 | Warning | Automation {Key} run {RunId}: alarm {AlarmId} is not asked for any more and may be missing: {Reason} |
+| 2934 | Information | Automation {Key} run {RunId}: alarm {AlarmId} was raised late; the run went on without it |
 | 2932 | Warning | Automation {Key} asks for something its device types do not have, or uses their attributes in a way that does not fit; it goes on as before until it is corrected: {Paths} |
 | 2931 | Error | The trigger of automation {Key} could not be evaluated for record {RecordId} |
 | 2920 | Information | Operator task {TaskId} answered by {User}: {Answer} |

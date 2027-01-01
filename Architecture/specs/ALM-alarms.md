@@ -439,11 +439,18 @@ An automation (AUT §7.7) raises alarms without a rule of the site: `IAutomation
 | `automation.failed` | `alarms.automationFailed` with the name of the automation | Its condition ends at once, so that to acknowledge it closes it. While it is open, more failures of the same automation are counted in it |
 
 - The **id** comes from the step. One that exists, also closed in the last 24 hours, is not raised again.
+- **What a partition remembers of them** (#1012): the alarms of the two rules that were closed, and the records that counted one in an open alarm, of the last 24 hours and 1,000 at most, only what is in
+  the log (`AnsweredRaises`). It is stored with the evaluation state (§9), and a node that shows the partition keeps it as well. So the next owner knows without reading the log what was asked
+  for before. The stored state also says from when on nothing is missing. When that is less than 10 min ago, because a version before this one stored it or the list was full, the owner reads
+  the last 11 min of the log first, as for other operations (PIP §8.3).
+- **A system alarm in a cluster waits for `WP_SYS`** (#1012). The worker of a partition begins when its own part of `WP_LOG` is replayed; the system stream is read after that (§9). Until this node has read
+  it, the answer is `pipeline.operation.not_yet` and it is asked again: raised at once, an alarm that the last owner raised and somebody closed would come a second time. So it comes late when a
+  node has just taken the partition and the log is away, and never twice. One of a device does not wait, and on one server neither does.
 - **Source**: the device, or none for a system alarm (its records are in `WP_SYS`, as for other rules without a device), and the automation (`AlarmSource.Automation`,
   `detail.automation` of every record). Records of what a run does have the run in their correlation (`corr.automationRun`).
 - **Too many** (AUT §7.7): the request names an open alarm of the automation, and is counted there (`alarm.occurred`, `detail.text`). When that one is closed, the alarm is raised.
 - **After an update** the partitions of the two rules have no position in `WP_SYS` yet, also on a site without rules of its own for the system: the first start reads the stream once from its beginning,
-  in the background. Measured with 1,000,000 records: 18 s (100,000: 2.3 s); the stream has 30 days or 2 GB at most (PIP §5). Until then the node runs, automations raise alarms, and
+  in the background. Measured with 1,000,000 records: 18 s (100,000: 2.3 s); the stream has 30 days or 2 GB at most (PIP §5). Until then the node runs, automations raise alarms (without a device in a cluster: after the reading), and
   device alarms are as always; rules on system events are evaluated when the reading has caught up, in the order of the log.
 - **Right**: the identity must be able to see the alarm it raises (`alarms.view`, place and priority), else `alarms.forbidden`. That an automation failed is said by the
   service and needs none.
@@ -526,7 +533,7 @@ subscription's own task (API §8.4), so a slow subscriber never delays an alarm.
 ## 9. Persistence of active state
 
 `ISnapshotParticipant` (STA §8.1): consumer `alarms`, kinds `alarm` (open alarms) and
-`alarm-eval` (evaluation states with pending timers, composite windows, escalation schedule).
+`alarm-eval` (evaluation states with pending timers, composite windows, escalation schedule, what automations asked for before: §7.4).
 Closed alarms are removed from snapshots. Recovery restores the alarms before the replay.
 
 **Replay after a stop without a last snapshot (kill, power loss).** The log is the truth (T2.10d):
@@ -840,6 +847,7 @@ identity is needed in M2. A failure at start is logged (2634) and retried at the
 | 2653 | Warning | The notifications of alarm {AlarmId} could not be stored; they wait and are tried again |
 | 2654 | Warning | The files of alarms that are no longer needed are looked for again tomorrow: the history does not answer ({Code}) |
 | 2655 | Warning | The files of alarms that are no longer needed could not be let go; it is tried again tomorrow |
+| 2660 | Error | The record of alarm {AlarmId}, raised by automation {AutomationId}, is refused for good: the alarm is not in the log, and no other node shows it |
 
 Metrics: `watchpoint.alarms.active` (gauge by band, state), `watchpoint.alarms.raised` (counter by
 rule), `watchpoint.alarms.ack.latency` (histogram s, raised→ack), `watchpoint.alarms.eval.duration`

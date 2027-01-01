@@ -14,6 +14,9 @@ public static class PipelineErrors
     /// <summary>Code of <see cref="OperationNotConfirmed"/>.</summary>
     public const string OperationNotConfirmedCode = "pipeline.operation.not_confirmed";
 
+    /// <summary>The argument of <see cref="OperationFailed"/>.</summary>
+    public const string OperationFailedArg = "failed";
+
     /// <summary>Code of <see cref="OperationNotTaken"/>.</summary>
     public const string OperationNotTakenCode = "pipeline.operation.not_taken";
 
@@ -106,6 +109,13 @@ public static class PipelineErrors
     /// <summary>The owner of the partition did not answer in time: the operation may have run. Repeated with the same id, it runs once.</summary>
     /// <returns>The error (Unavailable).</returns>
     public static Error OperationNotConfirmed() => Error.Create(ErrorKind.Unavailable, OperationNotConfirmedCode);
+
+    /// <summary>
+    /// The handler of the operation failed; how far it came nobody knows. The same code as <see cref="OperationNotConfirmed"/>, with the argument
+    /// <see cref="OperationFailedArg"/>: to ask again gives the same answer.
+    /// </summary>
+    /// <returns>The error (Unavailable).</returns>
+    public static Error OperationFailed() => Error.Create(ErrorKind.Unavailable, OperationNotConfirmedCode, (OperationFailedArg, true));
 
     /// <summary>No node took the operation in time: it did not run.</summary>
     /// <returns>The error (Unavailable).</returns>

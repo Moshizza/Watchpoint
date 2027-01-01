@@ -1045,6 +1045,13 @@ What a person asks for is decided by the owner of the partition, whichever node 
 - **What may not wait for the log** (`AtOnce`, #997). On a single node such an operation runs without the reading below and its answer comes when it ran; the record follows.
   For an alarm that an automation raises (ALM §9.1). It runs at once as long as the worker of the partition does not already hold records for a log that is away; otherwise as
   soon as the log is back. It is never too late and its caller waits, without the 5 s: an alarm that is late is better than none. The same id still runs once.
+- **The same in a cluster** (#1012). The owner runs it at once too, right after a takeover as well: without the reading and however old the request is. Its handler knows from the
+  state of the partition, which was replayed to the end of the log before the worker began, what earlier owners did. Where it does not (`Knows`), the operation is read for and is too
+  late after 3 s like every other one. The answer still waits for the record, 5 s at most, because this node may lose the partition before the log has it. Who asks gets
+  `not_confirmed` and asks again with the same id: this owner joins the attempt, the next one does what the log never got.
+- **Refused for good** (§7.3): what may not wait for the log counts as done all the same, on one server and in a cluster, as long as the partition and its lease are still the same. No
+  node will ever have the record, and asking again would not change it. The handler is told (`Refused`) and logs it. A handler that fails answers `not_confirmed` with the
+  argument `failed`: it is not worth asking again.
 - **Cost** (#997). One server, log on the same machine, median before → after: an action on an alarm 1.7 → 1.9 ms (400 actions); a command 5.3 → 5.0 ms (200), which
   waited for its record before too. The first operation after a start waits for the reading: 0.04 s with 20,000 records in the last 11 min, 1.0 s with the 3.3 million of a busy
   site (5,000 a second); an alarm raised meanwhile was shown after 8 ms. A longer reading is not waited for: after 5 s the answer is `not_taken`, nothing was changed, and the

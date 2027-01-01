@@ -108,6 +108,11 @@ internal sealed class FakeOperations(AlarmActionHandler handler, FakePartitions 
         var before = partitions.Records.Count;
         var answer = await partitions.RunAsync(partition, emitter => name == raises?.Name
             ? raises.Run(emitter, new PartitionOperation(id, request, recorded)) : handler.Run(emitter, new PartitionOperation(id, request, recorded)), ct);
+        if (answer is null)
+        {
+            throw new PipelineException(PipelineErrors.OperationNotYet());
+        }
+
 
         // As the worker: it appends what was emitted, and then says what was refused.
         var refused = partitions.Records.Skip(before).Where(r => LogRefuses(r.Kind)).ToList();
