@@ -418,4 +418,48 @@ describe('alarm console', () => {
     await user.keyboard('a');
     await waitFor(() => expect(acknowledged()).toEqual(['b', 'a']));
   });
+
+  it('UIO-U-192 a key that is held down acknowledges one alarm only', async () => {
+    const h = await openConsole();
+    snapshot(h, [alarm({ id: 'a', priority: 10 }), alarm({ id: 'b', priority: 20 }), alarm({ id: 'c', priority: 30 })]);
+    await waitFor(() => expect(rows()).toEqual(['a', 'b', 'c']));
+    const acknowledged = () =>
+      h.server.requests
+        .filter((r) => r.url.pathname.endsWith('/acknowledge'))
+        .map((r) => r.url.pathname.split('/').at(-2));
+    const list = screen.getByTestId('alarm-list');
+    fireEvent.keyDown(list, { key: 'a' });
+    await waitFor(() => expect(acknowledged()).toEqual(['a']));
+    // The first one is acknowledged now, so the next most urgent is another one.
+    snapshot(h, [
+      alarm({ id: 'a', priority: 10, state: 'acknowledged', acknowledgedAt: '2026-07-22T10:00:00Z' }),
+      alarm({ id: 'b', priority: 20 }),
+      alarm({ id: 'c', priority: 30 }),
+    ]);
+    await waitFor(() => expect(screen.getAllByTestId('alarm-ack')).toHaveLength(2));
+    fireEvent.keyDown(list, { key: 'a', repeat: true });
+    fireEvent.keyDown(list, { key: 'a', repeat: true });
+    fireEvent.keyUp(list, { key: 'a' });
+    fireEvent.keyDown(list, { key: 'a' });
+    await waitFor(() => expect(acknowledged()).toEqual(['a', 'b']));
+  });
+
+  it('UIO-U-193 Enter that is held down presses a button once, also the one that has the focus by then', async () => {
+    const h = await openConsole();
+    const user = userEvent.setup();
+    snapshot(h, [alarm({ id: 'a', priority: 10 }), alarm({ id: 'b', priority: 20 })]);
+    await waitFor(() => expect(rows()).toEqual(['a', 'b']));
+    (screen.getAllByTestId('alarm-ack')[0] as HTMLElement).focus();
+    await user.keyboard('{Enter>3/}');
+    await waitFor(() =>
+      expect(h.server.requests.filter((r) => r.url.pathname.endsWith('/acknowledge'))).toHaveLength(1),
+    );
+    // The focus goes to the row after that, where Enter opens the details.
+    expect(screen.queryByTestId('alarm-details')).toBeNull();
+
+    // Twice would have closed it again.
+    screen.getByTestId('alarm-filter-open').focus();
+    await user.keyboard('{Enter>2/}');
+    expect(screen.queryByTestId('alarm-filter-category')).not.toBeNull();
+  });
 });
