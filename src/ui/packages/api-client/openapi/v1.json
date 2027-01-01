@@ -24583,6 +24583,18 @@
         "properties": {
           "skin": {
             "type": "string"
+          },
+          "colours": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
           }
         }
       },
@@ -40042,6 +40054,18 @@
         "properties": {
           "skin": {
             "type": "string"
+          },
+          "colours": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
           }
         }
       },
