@@ -105,6 +105,67 @@ public sealed class ScriptObjectTests(PostgresContainerFixture postgres) : Modul
         (await CallAsync("read", "\"Door 1\"")).Outcome.ShouldBe(ScriptInvocationOutcome.Refused);
     }
 
+    [Fact]
+    public async Task SCR_I_009_An_HTTP_entry_is_published_with_its_secret_in_the_vault_and_leads_no_script_to_the_node_itself()
+    {
+        await using var node = await StartAsync("scr009", new() { ["Identity:Mfa:RequireFor"] = "none" }, services => services.AddSingleton<IScriptingLicence, Licensed>(),
+            new SchedulingModule(), new StateModule(), new HistoryModule(), new EventsModule(), new IdentityModule(), new CommandsModule(), new RightsModule(), new AlarmsModule(), new ScriptingModule());
+        var admin = await UserAsync(node, "admin1", administrator: true);
+        var robot = Guid.CreateVersion7();
+        var script = Guid.CreateVersion7();
+        var entry = Guid.CreateVersion7();
+        const string Ref = "$secretRef";
+        string Entry(string secret, string name = "Node", string host = "localhost") =>
+            $$$"""{"key":"node","name":{"default":"{{{name}}}"},"baseUrl":"https://{{{host}}}:1/api","methods":["GET"],"secretHeaders":{"Authorization":{{{secret}}}}}""";
+        async Task<string> ReferenceAsync() => (await node.ScalarAsync<string>("SELECT document->'secretHeaders'->'Authorization'->>'$secretRef' FROM wp_scripting.http_endpoints", Ct))!;
+        Task<long> SecretsAsync(string module) => node.ScalarAsync<long>($"SELECT count(*) FROM wp_secrets.secrets WHERE owner_module = '{module}'", Ct);
+
+        // A new entry decides where a secret goes: it needs the proof. The secret is then that of the entry, and the draft has none left.
+        const string Given = """{"$secret":"Bearer very-secret-1"}""";
+        (await TryPublishAsync(node, await DraftAsync(node, admin, ("scripts.httpEndpoint", entry, EntryOperation.Create, Entry(Given))))).Error.Code.Value.ShouldBe("identity.stepup.required");
+        await PublishAsync(node, admin, ("identity.user", robot, EntryOperation.Create, """{"login":"door-robot","displayName":"Door robot","kind":"script","authSource":"none"}"""));
+        await PublishWithProofAsync(node, admin,
+            ("scripts.script", script, EntryOperation.Create, JsonSerializer.Serialize(new
+            {
+                key = "asks",
+                name = new { @default = "Asks" },
+                identity = robot,
+                entry = "main.js",
+                files = new Dictionary<string, string>
+                {
+                    ["main.js"] = """import { http } from "watchpoint"; export async function ask(url) { try { return (await http.fetch(url)).status; } catch (e) { return e.code; } }""",
+                },
+                httpEndpoints = new[] { entry },
+            })),
+            ("scripts.httpEndpoint", entry, EntryOperation.Create, Entry(Given)));
+        (await SecretsAsync("Scripting")).ShouldBe(1);
+        var kept = await ReferenceAsync();
+
+        var scripts = node.Services.GetRequiredService<IScriptHost>();
+        await Eventually.UntilAsync(() => Task.FromResult(scripts.GetState(script) is { Deployed: true }), TimeSpan.FromSeconds(60), "the script runs", ct: Ct);
+        async Task<string?> AskAsync(string url) => (await scripts.InvokeAsync(new ScriptInvocation(script, "export:ask", JsonSerializer.Serialize(url), DateTimeOffset.UtcNow), Ct)).Result;
+        (await AskAsync("https://localhost:1/api/x")).ShouldBe("\"scr.http.address_not_allowed\"", node.Problems());
+        (await AskAsync("https://localhost:1/other")).ShouldBe("\"scr.http.endpoint_not_allowed\"", node.Problems());
+
+        // A new name keeps the secret and needs no proof; another address needs the secret again, also when a publish is undone.
+        string Kept(string id) => $$"""{"{{Ref}}":"{{id}}"}""";
+        await PublishAsync(node, admin, ("scripts.httpEndpoint", entry, EntryOperation.Update, Entry(Kept(kept), "Other")));
+        (await ReferenceAsync()).ShouldBe(kept);
+        (await DraftAsync(node, admin, ("scripts.httpEndpoint", entry, EntryOperation.Update, Entry(Kept(kept), host: "other.example.com")))).Problems.ShouldContain(p => p.Code == ConfigurationErrors.SecretRequired);
+        await PublishWithProofAsync(node, admin, ("scripts.httpEndpoint", entry, EntryOperation.Update, Entry("""{"$secret":"Bearer very-secret-2"}""", host: "other.example.com")));
+        (await ReferenceAsync()).ShouldNotBe(kept);
+        (await SecretsAsync("Scripting")).ShouldBe(1);
+        var last = await node.ScalarAsync<long>("SELECT max(version) FROM wp_config.versions", Ct);
+        var undo = (await node.Services.GetRequiredService<IVersionService>().CreateRollbackDraftAsync(last, admin, restore: false, Ct)).Value;
+        (await node.Services.GetRequiredService<IDraftService>().GetAsync(undo, admin, Ct)).Value.Problems.ShouldContain(p => p.Code == ConfigurationErrors.SecretRequired);
+
+        // It stays as long as a script names it.
+        (await DraftAsync(node, admin, ("scripts.httpEndpoint", entry, EntryOperation.Delete, null))).Problems.ShouldContain(p => p.Code == ConfigurationErrors.ReferenceInUse);
+        await PublishAsync(node, admin, ("scripts.script", script, EntryOperation.Delete, null), ("scripts.httpEndpoint", entry, EntryOperation.Delete, null));
+        (await SecretsAsync("Scripting")).ShouldBe(0);
+        node.Problems().ShouldNotContain("very-secret");
+    }
+
     private static async Task PublishWithProofAsync(ConnectionNode node, UserId owner, params (string Type, Guid Id, EntryOperation Operation, string? Json)[] entries) =>
         await PublishWithProofAsync(node, await DraftAsync(node, owner, entries));
 

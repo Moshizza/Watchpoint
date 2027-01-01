@@ -62,13 +62,13 @@ public sealed class ScriptStorageTests(PostgresContainerFixture postgres) : Modu
         // A deleted script leaves it behind for 30 days; one that comes back in that time has it again.
         var store = node.Services.GetRequiredService<IScriptStore>();
         await WriteAsync(node, store, new ScriptWrite([Row(script, "doors", 1), Row(other, "other", 1)], []));
-        await WriteAsync(node, store, new ScriptWrite([], [(script, 1), (other, 1)]));
+        await WriteAsync(node, store, new ScriptWrite([], [new ScriptRecord { Id = script, Version = 1 }, new ScriptRecord { Id = other, Version = 1 }]));
         await node.ScalarAsync<long>("WITH u AS (UPDATE wp_scripting.storage SET deleted_at = deleted_at - interval '29 days' RETURNING 1) SELECT count(*) FROM u", Ct);
         await WriteAsync(node, store, new ScriptWrite([Row(script, "doors", 1)], []));
         (await storage.GetAsync(script, "odd", Ct)).ShouldBe(odd);
         (await storage.GetAsync(other, "k", Ct)).ShouldNotBeNull();
         await node.ScalarAsync<long>("WITH u AS (UPDATE wp_scripting.storage SET deleted_at = deleted_at - interval '2 days' RETURNING 1) SELECT count(*) FROM u", Ct);
-        await WriteAsync(node, store, new ScriptWrite([Row(script, "doors", 2)], [(script, 1)]));
+        await WriteAsync(node, store, new ScriptWrite([Row(script, "doors", 2)], [new ScriptRecord { Id = script, Version = 1 }]));
         (await storage.GetAsync(script, "odd", Ct)).ShouldBe(odd);
         (await storage.GetAsync(other, "k", Ct)).ShouldBeNull();
     }
