@@ -233,6 +233,48 @@ public sealed class SystemAlarmFailoverTests
         (await b.RaisedAsync(Ct)).ShouldBe([closed.Id, late.Id], "one record for each");
     }
 
+    [Fact]
+    public async Task ALM_I_038_An_alarm_on_a_device_the_last_owner_raised_without_the_log_is_raised_by_the_next_one()
+    {
+        await using var nats = await NatsTestCluster.StartAsync(3, Ct, partitionable: true);
+        var (settings, pipeline) = Setup();
+        var (actionsA, actionsB) = (new Actions(), new Actions());
+        await using var clusterA = await ClusterTestNode.StartAsync(nats.ClientUrl(0), settings, pipeline, Ct, provisionStreams: true, configure: actionsA.Register);
+        await Eventually.UntilAsync(() => clusterA.OwnedPartitions.Count == Partitioning.PartitionCount, timeout: TimeSpan.FromSeconds(30), because: "A owns all", ct: Ct);
+        await using var a = await Node.StartAsync(clusterA, [], Ct, actionsA);
+        await using var clusterB = await ClusterTestNode.StartAsync(nats.ClientUrl(1), settings, pipeline, Ct, configure: actionsB.Register);
+        await using var b = await Node.StartAsync(clusterB, [], Ct, actionsB);
+
+        // Of two partitions: A was never asked about the second one, and has not read its log for earlier operations, as right after a takeover.
+        var (first, second) = (DeviceId.New(), DeviceId.New());
+        while (Partitioning.Of(second) == Partitioning.Of(first))
+        {
+            second = DeviceId.New();
+        }
+
+        static AutomationAlarm Failed(DeviceId device) => new(AlarmId.New(), AutomationId.New(), AutomationRunId.New(), "Night check", 300, device, Error: "test.failed");
+        var (closed, late) = (Failed(first), Failed(second));
+
+        // Raised by A, and somebody closes it.
+        (await b.Automations.RaiseAsync(closed, Ct)).ShouldBe(Result.Success(closed.Id));
+        (await b.Service.AcknowledgeAsync(closed.Id, new AlarmActor(UserId.New(), SessionId.New(), ClientKind.Web), Ct)).ShouldBeSuccess();
+
+        // A is cut off. It raises the next one at once, as it still has the partition, but the log never gets it.
+        nats.Isolate(0);
+        (await a.Automations.RaiseAsync(late, Ct)).IsSuccess.ShouldBeFalse("its record is not in the log");
+        a.Announced.Count(k => k == "automation.failed:alarm.raised").ShouldBe(2, "A raised it");
+        b.Open.ShouldBeEmpty();
+        await Eventually.UntilAsync(async () => (await b.Automations.RaiseAsync(late, Ct)).IsSuccess, timeout: TimeSpan.FromSeconds(60), because: "B raises it", ct: Ct);
+        (await b.Automations.RaiseAsync(closed, Ct)).ShouldBe(Result.Success(closed.Id));
+        b.Open.ShouldBe([late.Id], "the closed one is not raised a second time");
+
+        nats.Isolate(0, cut: false);
+        await Eventually.UntilAsync(() => clusterA.Membership.HasQuorum && a.Open is [var only] && only == late.Id, timeout: TimeSpan.FromSeconds(60),
+            because: "A shows what the log has", ct: Ct);
+        (await b.RaisedAsync(Ct, first)).ShouldBe([closed.Id], "one record");
+        (await b.RaisedAsync(Ct, second)).ShouldBe([late.Id], "one record");
+    }
+
     private static (Dictionary<string, string?> Settings, PipelineOptions Pipeline) Setup()
     {
         var id = Guid.NewGuid().ToString("N")[..8];
@@ -279,7 +321,11 @@ public sealed class SystemAlarmFailoverTests
         /// <summary>Raises the alarms of automations.</summary>
         public Raises Raising { get; } = new();
 
-        public void Register(IServiceCollection services) => services.AddSingleton<IPartitionOperationHandler>(this).AddSingleton<IPartitionOperationHandler>(Raising);
+        /// <summary>The alarms of devices.</summary>
+        public Follower Devices { get; } = new();
+
+        public void Register(IServiceCollection services) =>
+            services.AddSingleton<IPartitionOperationHandler>(this).AddSingleton<IPartitionOperationHandler>(Raising).AddSingleton<IPartitionSubscriber>(Devices);
 
         public PartitionOperationAnswer Run(PartitionContext context, PartitionOperation operation) => Handler!.Run(context, operation);
     }
@@ -295,6 +341,34 @@ public sealed class SystemAlarmFailoverTests
         public bool Knows(int partition) => Handler!.Knows(partition);
 
         public PartitionOperationAnswer? Run(PartitionContext context, PartitionOperation operation) => Handler!.Run(context, operation);
+    }
+
+    /// <summary>The alarm subscriber of a node, which is made after its services.</summary>
+    private sealed class Follower : IPartitionFollower
+    {
+        public AlarmSubscriber? Inner { get; set; }
+
+        public int Order => 300;
+
+        public string Name => "alarms";
+
+        public void OnRecords(PartitionContext context, IReadOnlyList<LogRecord> records) => Inner!.OnRecords(context, records);
+
+        public void OnFollowed(PartitionContext context, IReadOnlyList<LogRecord> records) => Inner!.OnFollowed(context, records);
+
+        public void OnFollowing(IReadOnlyCollection<int> partitions) => Inner!.OnFollowing(partitions);
+
+        public void OnFollowedTick(PartitionContext context) => Inner!.OnFollowedTick(context);
+
+        public void OnTick(PartitionContext context) => Inner!.OnTick(context);
+
+        public void OnLogReplaced(int partition, long position) => Inner!.OnLogReplaced(partition, position);
+
+        public void OnPartitionsRecovered(IReadOnlyCollection<int> partitions) => Inner!.OnPartitionsRecovered(partitions);
+
+        public long? GetRecoveryCheckpoint(int partition) => Inner!.GetRecoveryCheckpoint(partition);
+
+        public long? GetFollowedPosition(int partition) => Inner!.GetFollowedPosition(partition);
     }
 
     /// <summary>What a node knows of the rights: everything is allowed but one permission.</summary>
@@ -349,6 +423,8 @@ public sealed class SystemAlarmFailoverTests
             Service = new AlarmService(_runtime, services.GetRequiredService<IPartitionOperations>(), rights, TimeProvider.System);
             if (actions is not null)
             {
+                // No events of devices in these tests: what is asked about the devices is never read.
+                actions.Devices.Inner = new AlarmSubscriber(evaluators, registry, new RuntimeSink(_runtime), null!, null!);
                 actions.Handler = new AlarmActionHandler(_runtime, rights, TimeProvider.System, _log);
                 actions.Raising.Handler = new AutomationAlarmHandler(_runtime, authorizer ?? new Allowed(), TimeProvider.System, _log, cluster.Ownership, processor);
             }
@@ -380,10 +456,11 @@ public sealed class SystemAlarmFailoverTests
         public IReadOnlyList<AlarmId> Open => [.. _runtime.Partitions.SelectMany(p => p.All).Where(a => a.IsOpen).Select(a => a.Id)];
 
         /// <summary>The alarms whose raising is in the log, one for each record.</summary>
-        public async Task<IReadOnlyList<AlarmId>> RaisedAsync(CancellationToken ct)
+        public async Task<IReadOnlyList<AlarmId>> RaisedAsync(CancellationToken ct, DeviceId? device = null)
         {
             var raised = new List<AlarmId>();
-            await foreach (var record in _cluster.Services.GetRequiredService<IEventLogReader>().ReadGlobalAsync(LogStream.Sys, 1, ct))
+            var log = _cluster.Services.GetRequiredService<IEventLogReader>();
+            await foreach (var record in device is { } of ? log.ReadPartitionsAsync(new HashSet<int> { Partitioning.Of(of) }, 1, ct) : log.ReadGlobalAsync(LogStream.Sys, 1, ct))
             {
                 if (record.Envelope.Kind == "alarm.raised")
                 {

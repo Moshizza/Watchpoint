@@ -34,7 +34,8 @@ security view of *who did what*, not the operational timeline.
 structured log events, EventId 2890). The SEC and IDN tasks did not create it: they declared their own log-only sinks
 (`IIdentityAuditSink`, `ISecretsAuditSink`). T3.06 therefore creates the project, adds `Watchpoint.Audit` with the real
 writer, and registers **adapters** that replace the log-only sinks of IDN and SEC (`services.Replace`, whatever the module
-order); their callers do not change. Other modules write through `IAuditSink` directly.
+order); their callers do not change. Other modules write through `IAuditSink` directly. Who must not wait for it, such as a partition worker, puts an `AuditOutbox` (same
+assembly) before it: a queue of 10,000 records, written in order by one task that tries again until the audit takes each (CMD §6.1, ALM §7.4).
 
 ## 3. Layout
 
@@ -101,7 +102,7 @@ request context use `AuditActor.System("scheduler")`.
 | rights | `grantsChanged`, `copyApplied`, `copyUndone`, `groupChanged`, `escalationDenied` |
 | commands | `requested`, `rejected`, `approved`, `cancelled` (CMD §6.1; results stay in HIS) |
 | automations | `started`, `cancelled`, `held`, `resumed` (AUT §7.6; by hand only, without the values) |
-| alarms | `acknowledged`, `closed`, `closedWithoutReport`, `shelved`, `transferred`, `muted` |
+| alarms | `acknowledged`, `closed`, `closedWithoutReport`, `shelved`, `transferred`, `muted`; `raised`, `commented` (scripts only, ALM §7.4) |
 | secrets | `created`, `replaced`, `deleted`, `readDenied`, `readAggregate` |
 | maintenance | `started`, `extended`, `ended`, `autoEnded` |
 | integrations | `packageInstalled`, `packageRemoved`, `connectionEnabled`, `connectionDisabled`, `diagnosticActionRun`, `connectionUpgradeStarted`, `connectionUpgradeCancelled`, `connectionUpgraded`, `connectionUpgradeRolledBack`, `connectionUpgradeRefused` (IRT §11), `hostPaired`, `hostPairingCodeCreated`, `hostDeleted`, `hostRestarted`, `hostCertificateRenewed` (M4, IHO §7–§8) |

@@ -21,7 +21,14 @@ namespace Watchpoint.Commands.Contracts;
 /// <param name="Correlation">The correlation of the cause (alarm, automation run).</param>
 public sealed record CommandRequest(CommandTargetSpec Target, CommandPath Path, JsonElement Arguments,
     CommandIssuer Issuer, string? Reason, string? StepUpToken, string? ClientCommandId,
-    CommandPriority? Priority, DateTimeOffset? NotBefore, TimeSpan? Timeout, RecordCorrelation? Correlation);
+    CommandPriority? Priority, DateTimeOffset? NotBefore, TimeSpan? Timeout, RecordCorrelation? Correlation)
+{
+    /// <summary>
+    /// Gets whether a request for several devices is refused as a whole when one of them may not get the command, before anything is recorded. Otherwise
+    /// that one is refused and the others get it. What is lost after that still ends single commands.
+    /// </summary>
+    public bool AllOrNone { get; init; }
+}
 
 /// <summary>The target of a request (spec CMD §5).</summary>
 public abstract record CommandTargetSpec

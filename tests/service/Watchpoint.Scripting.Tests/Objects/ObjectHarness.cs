@@ -17,6 +17,13 @@ internal sealed class FakeScripts : IScriptStore
 
     public int Reads { get; private set; }
 
+    public List<EndpointRecord> Endpoints { get; } = [];
+
+    public ScriptWrite? Written { get; private set; }
+
+    /// <summary>Gets or sets what writing fails with.</summary>
+    public Exception? WriteFault { get; set; }
+
     /// <summary>Gets or sets what reading fails with.</summary>
     public Exception? Fault { get; set; }
 
@@ -41,7 +48,13 @@ internal sealed class FakeScripts : IScriptStore
 
     public Task<bool> HasKeyAsync(string key, IReadOnlyCollection<Guid> except, CancellationToken ct) => Task.FromResult(_rows.Values.Any(r => r.Key == key && !except.Contains(r.Id)));
 
-    public Task WriteAsync(ScriptWrite write, DbConnection connection, DbTransaction transaction, CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyList<EndpointRecord>> ListEndpointsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<EndpointRecord>>([.. Endpoints]);
+
+    public Task WriteAsync(ScriptWrite write, DbConnection connection, DbTransaction transaction, CancellationToken ct)
+    {
+        Written = write;
+        return WriteFault is { } fault ? throw fault : Task.CompletedTask;
+    }
 }
 
 /// <summary>Who may let whom act.</summary>
@@ -64,8 +77,8 @@ internal sealed class View(UserId? actor, params DraftEntry[] entries) : IDraftV
 
     public IReadOnlyCollection<DraftEntry> Entries => entries;
 
-    public static DraftEntry Entry(Guid id, object document, EntryOperation operation = EntryOperation.Create) =>
-        new(Guid.NewGuid(), new ConfigObjectRef(ScriptDocuments.Type, id), operation, null, JsonSerializer.SerializeToElement(document), DateTimeOffset.UnixEpoch);
+    public static DraftEntry Entry(Guid id, object document, EntryOperation operation = EntryOperation.Create, string type = ScriptDocuments.Type) =>
+        new(Guid.NewGuid(), new ConfigObjectRef(type, id), operation, null, JsonSerializer.SerializeToElement(document), DateTimeOffset.UnixEpoch);
 
     public ValueTask<DraftObjectState> GetAsync(ConfigObjectRef reference, CancellationToken ct) => throw new NotSupportedException();
 }

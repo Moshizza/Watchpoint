@@ -16,9 +16,10 @@ namespace Watchpoint.Alarms.Internal.Lifecycle;
 /// <param name="devices">The registry facts (alarms of deleted devices are closed); <see langword="null"/> treats every device as present.</param>
 /// <param name="actions">The action runner (ALM §14); <see langword="null"/> runs no actions.</param>
 /// <param name="time">The clock; the system's by default.</param>
+/// <param name="audit">Hears of every record of a partition of this node that is in the log.</param>
 internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRecordTypeRegistry registry, ISystemAlarmLog? systemLog = null,
     IAlarmNotificationHook? notifications = null, Procedures.IProcedureCatalog? procedures = null, Rules.IDeviceFactsSource? devices = null,
-    Actions.AlarmActionRunner? actions = null, TimeProvider? time = null) : Actions.IAlarmActionRecorder, IDisposable
+    Actions.AlarmActionRunner? actions = null, TimeProvider? time = null, AlarmAudit? audit = null) : Actions.IAlarmActionRecorder, IDisposable
 {
     /// <summary>Gets the record body registry.</summary>
     public ILogRecordTypeRegistry Registry => registry;
@@ -246,6 +247,7 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
         Partition(partition).Unlogged.TryTake(record.Envelope.Id, out _);
         Partition(partition).Replay(body, Rule(AlarmRuleId.From(body.RuleId)), record.Envelope.Kind, record.Envelope.Ts);
         Remember(partition, record.Envelope, Partition(partition).Find(AlarmId.From(body.Id))!);
+        Audit(partition, record.Envelope, AlarmId.From(body.Id)); // the node that had the partition may have stopped before it did
         Shown.Applied(record.Envelope.Id);
     }
 
@@ -294,15 +296,14 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
     public void Written(int partition, LogEnvelope record)
     {
         ArgumentNullException.ThrowIfNull(record);
-        if (!Partition(partition).Unlogged.TryTake(record.Id, out var alarm))
+        if (Partition(partition).Unlogged.TryTake(record.Id, out var alarm))
         {
-            return;
-        }
-
-        Remember(partition, record, alarm);
-        if (record.Kind == "alarm.raised")
-        {
-            RaisedOnce.Logged(alarm);
+            Remember(partition, record, alarm);
+            Audit(partition, record, alarm.Id);
+            if (record.Kind == "alarm.raised")
+            {
+                RaisedOnce.Logged(alarm);
+            }
         }
     }
 
@@ -314,6 +315,8 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
             Answered(partition).Add(new AnsweredRaise(alarm.Id.Value, record.Ts, record.Kind == "alarm.occurred" ? record.Id : null));
         }
     }
+
+    private void Audit(int partition, LogEnvelope record, AlarmId alarm) => audit?.Logged(record, Partition(partition).Find(alarm)?.Policy.ReportRequired == true);
 
     /// <summary>
     /// The records of a partition that are not in the log never will be, because another node runs it or the log refused them: its alarms are set to what the log says.

@@ -1156,11 +1156,17 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                     }
 
                     maybe |= code == PipelineErrors.OperationNotConfirmedCode;
-                    away = IsAway(error);
+                    away = PipelineErrors.IsPassing(error);
                 }
                 catch (Exception ex) when (ex is PipelineException or StorageException or DbException)
                 {
-                    (code, maybe) = ((ex as PipelineException)?.Error.Code.Value ?? AutomationErrors.StepEffectUnknown, true);
+                    if (ex is PipelineException { Error: var refused } && !PipelineErrors.IsPassing(refused))
+                    {
+                        // Asked again, it would be the same. What an earlier attempt did, nobody knows.
+                        return new StepResult(0, 0, maybe ? AutomationErrors.StepEffectUnknown : refused.Code.Value);
+                    }
+
+                    (code, maybe, away) = ((ex as PipelineException)?.Error.Code.Value ?? AutomationErrors.StepEffectUnknown, true, true);
                 }
 
                 if (!wanted())
@@ -1181,10 +1187,6 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                 await Task.Delay(_retry, engine._time, ct).ConfigureAwait(false);
             }
         }
-
-        /// <summary>Whether the log or the owner of the partition is away, and not that it was refused or went wrong.</summary>
-        private static bool IsAway(Error error) => !error.Args.ContainsKey(PipelineErrors.OperationFailedArg)
-            && error.Code.Value is PipelineErrors.OperationNotConfirmedCode or PipelineErrors.OperationNotTakenCode or PipelineErrors.OperationNotYetCode;
 
         /// <summary>Goes on asking for an alarm whose run goes on without it, until it is raised, refused, or its run is cancelled.</summary>
         private void AskOn(AlarmToRaise alarm)
@@ -1228,11 +1230,16 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                             return;
                         }
 
-                        if (!IsAway(error))
+                        if (!PipelineErrors.IsPassing(error))
                         {
                             givenUp = error.Code.Value;
                             return;
                         }
+                    }
+                    catch (PipelineException ex) when (!PipelineErrors.IsPassing(ex.Error))
+                    {
+                        givenUp = ex.Error.Code.Value;
+                        return;
                     }
                     catch (Exception ex) when (ex is PipelineException or StorageException or DbException)
                     {
@@ -1370,25 +1377,24 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
             var several = request.Target is not CommandTargetSpec.Device;
             while (true)
             {
-                string code;
+                Error error;
                 try
                 {
                     var answer = await engine._commands().RequestAsync(request, ct).ConfigureAwait(false);
-                    if (answer.TryGetValue(out var accepted, out var error))
+                    if (answer.TryGetValue(out var accepted, out error!))
                     {
                         return (new SentCommand(accepted.Id, accepted.IsGroup, accepted.TargetCount), null);
-                    }
-
-                    code = error.Code.Value;
-                    if (!code.StartsWith("pipeline.", StringComparison.Ordinal) && code != PipelineErrors.FencedOutCode)
-                    {
-                        return (null, several && error.FieldErrors.Any(f => f.Path == "/target") ? new StepResult(0, 0, AutomationErrors.TargetEmpty) : new StepResult(0, several ? 0 : 1, code));
                     }
                 }
                 catch (PipelineException ex)
                 {
                     // The log does not answer, or another node has the device: the request may have been recorded all the same.
-                    code = ex.Error.Code.Value;
+                    error = ex.Error;
+                }
+
+                if (!PipelineErrors.IsPassing(error))
+                {
+                    return (null, several && error.FieldErrors.Any(f => f.Path == "/target") ? new StepResult(0, 0, AutomationErrors.TargetEmpty) : new StepResult(0, several ? 0 : 1, error.Code.Value));
                 }
 
                 if (At(step) is null)
@@ -1398,7 +1404,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
 
                 if (Now + _retry >= deadline)
                 {
-                    return (null, new StepResult(0, several ? 0 : 1, code));
+                    return (null, new StepResult(0, several ? 0 : 1, error.Code.Value));
                 }
 
                 await Task.Delay(_retry, engine._time, ct).ConfigureAwait(false);

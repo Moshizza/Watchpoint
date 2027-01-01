@@ -86,3 +86,23 @@ Watchpoint.Kernel.Cluster.INodeVersions
 Watchpoint.Kernel.Cluster.INodeVersions.Mixed.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Watchpoint.Kernel.Json.CamelCaseEnumConverter<TEnum>
 Watchpoint.Kernel.Json.CamelCaseEnumConverter<TEnum>.CamelCaseEnumConverter() -> void
+Watchpoint.Kernel.Ids.ScriptRunId
+Watchpoint.Kernel.Ids.ScriptRunId.ScriptRunId() -> void
+Watchpoint.Kernel.Ids.ScriptRunId.CompareTo(Watchpoint.Kernel.Ids.ScriptRunId other) -> int
+Watchpoint.Kernel.Ids.ScriptRunId.Equals(Watchpoint.Kernel.Ids.ScriptRunId other) -> bool
+Watchpoint.Kernel.Ids.ScriptRunId.ToString(string? format, System.IFormatProvider? formatProvider) -> string!
+Watchpoint.Kernel.Ids.ScriptRunId.TryFormat(System.Span<char> destination, out int charsWritten, System.ReadOnlySpan<char> format, System.IFormatProvider? provider) -> bool
+Watchpoint.Kernel.Ids.ScriptRunId.Value.get -> System.Guid
+override Watchpoint.Kernel.Ids.ScriptRunId.GetHashCode() -> int
+override Watchpoint.Kernel.Ids.ScriptRunId.ToString() -> string!
+static Watchpoint.Kernel.Ids.ScriptRunId.From(System.Guid value) -> Watchpoint.Kernel.Ids.ScriptRunId
+static Watchpoint.Kernel.Ids.ScriptRunId.New() -> Watchpoint.Kernel.Ids.ScriptRunId
+static Watchpoint.Kernel.Ids.ScriptRunId.Prefix.get -> string!
+static Watchpoint.Kernel.Ids.ScriptRunId.TryParse(string? s, out Watchpoint.Kernel.Ids.ScriptRunId id) -> bool
+static Watchpoint.Kernel.Ids.ScriptRunId.operator !=(Watchpoint.Kernel.Ids.ScriptRunId left, Watchpoint.Kernel.Ids.ScriptRunId right) -> bool
+static Watchpoint.Kernel.Ids.ScriptRunId.operator <(Watchpoint.Kernel.Ids.ScriptRunId left, Watchpoint.Kernel.Ids.ScriptRunId right) -> bool
+static Watchpoint.Kernel.Ids.ScriptRunId.operator <=(Watchpoint.Kernel.Ids.ScriptRunId left, Watchpoint.Kernel.Ids.ScriptRunId right) -> bool
+static Watchpoint.Kernel.Ids.ScriptRunId.operator ==(Watchpoint.Kernel.Ids.ScriptRunId left, Watchpoint.Kernel.Ids.ScriptRunId right) -> bool
+static Watchpoint.Kernel.Ids.ScriptRunId.operator >(Watchpoint.Kernel.Ids.ScriptRunId left, Watchpoint.Kernel.Ids.ScriptRunId right) -> bool
+static Watchpoint.Kernel.Ids.ScriptRunId.operator >=(Watchpoint.Kernel.Ids.ScriptRunId left, Watchpoint.Kernel.Ids.ScriptRunId right) -> bool
+~override Watchpoint.Kernel.Ids.ScriptRunId.Equals(object obj) -> bool

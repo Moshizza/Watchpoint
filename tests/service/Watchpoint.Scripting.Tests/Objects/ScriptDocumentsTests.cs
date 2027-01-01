@@ -26,7 +26,7 @@ public sealed class ScriptDocumentsTests
     {
         _robot = _users.Add(UserKind.Script);
         _delegation.Trusted.Add(_publisher);
-        _documents = new ScriptDocuments(_store, _users, _delegation, new FakeTimeProvider(new DateTimeOffset(2027, 1, 1, 0, 0, 0, TimeSpan.Zero)), _licence);
+        _documents = new ScriptDocuments(_store, _users, _delegation, new EndpointSecrets(), new FakeTimeProvider(new DateTimeOffset(2027, 1, 1, 0, 0, 0, TimeSpan.Zero)), _licence);
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

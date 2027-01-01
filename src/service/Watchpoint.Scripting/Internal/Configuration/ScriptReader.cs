@@ -70,6 +70,7 @@ internal static class ScriptReader
         {
             Identity = IdentityOf(content),
             Enabled = Enabled(content),
+            HttpEndpoints = content.TryGetProperty("httpEndpoints", out var endpoints) ? [.. endpoints.EnumerateArray().Select(e => e.GetGuid())] : [],
             SkipStaleAfter = Number(content, "skipStaleAfter") is { } seconds ? TimeSpan.FromSeconds(seconds) : null,
             Limits = defaults with
             {
@@ -91,7 +92,7 @@ internal static class ScriptReader
         name.Length <= 200 && name.EndsWith(".js", StringComparison.Ordinal)
         && name.Split('/').All(p => p.Length > 0 && p[0] != '.' && p.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' or '.'));
 
-    private static string? Text(JsonElement? value, string name) =>
+    internal static string? Text(JsonElement? value, string name) =>
         value is { ValueKind: JsonValueKind.Object } o && o.TryGetProperty(name, out var text) && text.ValueKind == JsonValueKind.String ? text.GetString() : null;
 
     private static long? Number(JsonElement value, string name) =>

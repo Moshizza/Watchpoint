@@ -340,7 +340,7 @@ is checked again when its turn comes.
 - The step sends through CMD with the issuer `Automation` and its own key, and waits for what `await` says, `timeout` at most. Every device that
   has not answered by then failed (`aut.step.timed_out`).
 - The command service refuses it → the step fails with that code. A device of another node: CMD asks that node (CMD §6.2). Nobody confirms it, or the
-  log does not answer → the engine asks again every 500 ms with the same key, until the time of the step is over.
+  log does not answer → the engine asks again every 500 ms with the same key, until the time of the step is over. What never changes, such as a record that is too large, fails the step at once.
 - A group: the devices that did not do it are counted; one is enough for the step to have failed (§7.1a).
 
 ### 7.4 Operator tasks
@@ -407,8 +407,8 @@ The steps go through `IAutomationEffects` (the host connects it to ALM and NOT) 
   for a step that was under way. An alarm that exists is not raised again (ALM §7.4), a message with a known id is not sent again (NOT §4), an action on an
   alarm is remembered for 10 minutes (PIP §8.3); after that a priority or an end that is there already changes nothing, and a comment has the same record id.
 - **How long.** Asked every 500 ms for 30 s, by each engine. No answer until then: `aut.step.effect_unknown` when it may have been done, else the reason. A refusal
-  is not asked again. `alarms.not_found` is asked for 5 s: another node may have raised the alarm just now.
-- **An alarm may be late, not lost** (#1012). When the log or the owner of the partition is still away after the 30 s, the step ends as above and the run goes on, but the engine keeps asking for the alarm beside
+  is not asked again, nor is an error of the log that never changes, such as a record that is too large (`PipelineErrors.IsPassing`, PIP §8.3). `alarms.not_found` is asked for 5 s: another node may have raised the alarm just now.
+- **An alarm may be late, not lost** (#1012). When the log, the database or the owner of the partition is still away after the 30 s, the step ends as above and the run goes on, but the engine keeps asking for the alarm beside
   it, every 500 ms with the same id, also after the run ended: until it is raised (2934), refused, or the run is cancelled. 100 alarms at most; one more is not asked for any more. So is one
   whose engine stops or loses its lease: its step has ended, and the next engine does not know of it. Each that falls out is logged (2933). The run does not learn that the alarm came. The alarm of a failed
   run (`stopAndAlarm`) is asked for in the same way. On one server the first asking waits for the worker of the partition (PIP §8.3), and the step with it.

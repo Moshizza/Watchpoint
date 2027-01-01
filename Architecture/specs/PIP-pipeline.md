@@ -210,7 +210,7 @@ Body (`LogEnvelope`, JSON profile `Log`):
 Rules:
 
 - **Deterministic serialisation**: every member is written, in the order above, without
-  whitespace; absent values are `null`; ids are lowercase UUIDs; times are UTC with milliseconds.
+  whitespace (only `corr.script` `{ id, run, depth }` is left out when no script caused the record, SCR §7); absent values are `null`; ids are lowercase UUIDs; times are UTC with milliseconds.
 - **Forward compatibility**: readers ignore members they do not know and accept missing optional
   ones (`src`, `p`, `dev`, `srv`, `origin`, `corr`), so members can be added without a version
   change. A change readers cannot ignore increments `Wp-Envelope`; a record with a newer envelope
@@ -1052,6 +1052,8 @@ What a person asks for is decided by the owner of the partition, whichever node 
 - **Refused for good** (§7.3): what may not wait for the log counts as done all the same, on one server and in a cluster, as long as the partition and its lease are still the same. No
   node will ever have the record, and asking again would not change it. The handler is told (`Refused`) and logs it. A handler that fails answers `not_confirmed` with the
   argument `failed`: it is not worth asking again.
+- **Worth asking again** is one list for everybody who repeats (automations, scripts): `PipelineErrors.IsPassing`. In it are `not_taken`, `not_yet`, `not_confirmed` without `failed`,
+  `pipeline.log.unavailable`, `pipeline.partition.not_owned` and `cluster.fence.stale_token`. Every other error of the pipeline stays as it is.
 - **Cost** (#997). One server, log on the same machine, median before → after: an action on an alarm 1.7 → 1.9 ms (400 actions); a command 5.3 → 5.0 ms (200), which
   waited for its record before too. The first operation after a start waits for the reading: 0.04 s with 20,000 records in the last 11 min, 1.0 s with the 3.3 million of a busy
   site (5,000 a second); an alarm raised meanwhile was shown after 8 ms. A longer reading is not waited for: after 5 s the answer is `not_taken`, nothing was changed, and the

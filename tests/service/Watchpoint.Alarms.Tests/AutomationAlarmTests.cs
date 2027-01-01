@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
@@ -230,6 +231,61 @@ public sealed class AutomationAlarmTests : AlarmRig
         await system.CompleteReplayAsync(Ct);
         handler.Run(new FakeEmitter(partition, _t0, records), request).ShouldNotBeNull();
         node.Find(asked.Id).ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void ALM_U_302_The_next_node_knows_what_a_script_raised_and_leaves_other_scripts_alone()
+    {
+        var partition = Partitioning.Of(Ids.D1);
+        var (doors, lifts) = (new ScriptCause(ScriptId.New(), null, 1), new ScriptCause(ScriptId.New(), null, 1));
+        AutomationAlarm Script(ScriptCause cause) => new(AlarmId.New(), null, null, "Forced", 300, Ids.D1, _identity) { Script = cause, ScriptRule = "script.doors" };
+        var (first, written) = (Node(), new List<LogEnvelope>());
+        var (closed, open, other) = (Script(doors), Script(doors), Script(lifts));
+        foreach (var raised in new[] { closed, open, other })
+        {
+            Ask(first, raised, written);
+        }
+
+        var counted = Script(doors) with { CountedIn = open.Id, CountedInDevice = Ids.D1 };
+        Ask(first, counted, written).Alarm.ShouldBe(open.Id);
+        var actor = new AlarmActor(_identity, null, ClientKind.Api) { Script = doors, Request = Guid.NewGuid() };
+        var finish = new AlarmAction(AlarmActionVerb.Finish, [closed.Id], actor);
+        new AlarmActionHandler(first, _rights, _time).Run(new FakeEmitter(partition, _t0, written),
+            new PartitionOperation(actor.Request!.Value, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(finish, AlarmJson.Info<AlarmAction>())));
+        written.ForEach(r => first.Written(partition, r));
+        first.Find(closed.Id)!.State.ShouldBe(AlarmState.Closed);
+
+        var (alarms, evaluation) = Stored(first, partition);
+        var next = Node();
+        Load(next, partition, alarms, evaluation);
+        Ask(next, closed).ShouldBe((closed.Id, 0));
+        Ask(next, counted).ShouldBe((open.Id, 0));
+        Ask(next, other).ShouldBe((other.Id, 0));
+        next.Partitions.SelectMany(p => p.All).Select(a => (a.Id, a.Count)).ShouldBe([(open.Id, 2), (other.Id, 1)], ignoreOrder: true);
+
+        // It counts one more, loses the partition before that is written and gets it back: written again, and counted once.
+        var more = Script(doors) with { CountedIn = open.Id, CountedInDevice = Ids.D1 };
+        Ask(next, more).ShouldBe((open.Id, 1));
+        Ask(next, more).ShouldBe((open.Id, 1));
+        next.Find(open.Id)!.Count.ShouldBe(3);
+        next.Find(other.Id)!.Count.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ALM_U_303_The_log_names_the_script_or_the_automation_whose_alarm_is_refused_for_good(bool byScript)
+    {
+        var script = new ScriptCause(ScriptId.New(), null, 1);
+        var alarm = byScript ? new AutomationAlarm(AlarmId.New(), null, null, "Forced", 300, Ids.D1, _identity) { Script = script } : Gate();
+        using var logs = new Watchpoint.Testing.Logging.LogCollector();
+        using var factory = Microsoft.Extensions.Logging.LoggerFactory.Create(b => b.Services.AddSingleton<Microsoft.Extensions.Logging.ILoggerProvider>(logs));
+        var handler = new AutomationAlarmHandler(Node(), _granted, _time, ownership: new Clustered(), logger: new Microsoft.Extensions.Logging.Logger<AutomationAlarmHandler>(factory));
+        var answer = handler.Run(new FakeEmitter(Partitioning.Of(Ids.D1), _t0, []),
+            new PartitionOperation(alarm.Id.Value, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(alarm, AlarmJson.Info<AutomationAlarm>())))!;
+        answer.Refused!();
+
+        logs.WithEventId(2660).ShouldHaveSingleItem().RenderedMessage.ShouldContain(byScript ? $"script {script.Id.Value}" : $"automation {_night.Value}");
     }
 
     private AlarmRuntime Node() => new(_rules, new AlarmRecordCodec(_runtime.Registry), _runtime.Registry, time: _time);

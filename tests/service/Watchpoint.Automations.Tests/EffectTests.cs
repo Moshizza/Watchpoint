@@ -262,6 +262,54 @@ public sealed class EffectTests : IDisposable
         string[] Reasons() => [.. node.Logs.Entries.Where(e => e.EventId == 2933).Select(e => (string)e.Properties["Reason"]!)];
     }
 
+    [Theory]
+    [InlineData("log")]
+    [InlineData("partition")]
+    [InlineData("database")]
+    public async Task AUT_U_237_An_alarm_is_asked_for_beside_its_run_also_when_what_does_not_answer_throws(string away)
+    {
+        await using var node = await EngineNode.CreateAsync(_s);
+        node.TakeLease();
+        _s.Effects.Refuses = _ => throw (away switch
+        {
+            "log" => new PipelineException(PipelineErrors.LogUnavailable("test")),
+            "partition" => new PipelineException(PipelineErrors.PartitionNotOwned(1)),
+            _ => new TestDbException(),
+        });
+        await StartAsync(node, Raise);
+        await _s.UntilAsync(() => _s.Ended().Count == 1, "it goes on without the alarm", TimeSpan.FromSeconds(1));
+        _s.Ended()[^1].ShouldBe("Failed aut.step.effect_unknown");
+        _s.Effects.Refuses = _ => null;
+        await _s.UntilAsync(() => Logged(node, 2934) == 1, "it is there again", TimeSpan.FromSeconds(1));
+        _s.Effects.Done.ShouldHaveSingleItem().ShouldBeOfType<AlarmToRaise>();
+    }
+
+    [Fact]
+    public async Task AUT_U_238_What_never_changes_is_not_asked_for_again()
+    {
+        await using var node = await EngineNode.CreateAsync(_s);
+        node.TakeLease();
+
+        // In the step.
+        _s.Effects.Refuses = _ => throw new PipelineException(PipelineErrors.RecordTooLarge(Guid.NewGuid(), 2, 1));
+        await StartAsync(node, Raise);
+        await _s.UntilAsync(() => _s.Ended().Count == 1, "it is refused");
+        _s.Ended()[^1].ShouldBe("Failed pipeline.record.too_large");
+        _s.Effects.Asked.Count.ShouldBe(1);
+
+        // Beside the run.
+        _s.Effects.Refuses = _ => throw new PipelineException(PipelineErrors.LogUnavailable("test"));
+        await StartAsync(node, Raise);
+        await _s.UntilAsync(() => _s.Ended().Count == 2, "it goes on without the alarm", TimeSpan.FromSeconds(1));
+        _s.Effects.Refuses = _ => throw new PipelineException(PipelineErrors.RecordTooLarge(Guid.NewGuid(), 2, 1));
+        await _s.UntilAsync(() => Logged(node, 2933) == 1, "it is refused", TimeSpan.FromSeconds(1));
+        var asked = _s.Effects.Asked.Count;
+        await _s.PassAsync(TimeSpan.FromSeconds(10));
+        _s.Effects.Asked.Count.ShouldBe(asked);
+    }
+
+    private sealed class TestDbException : System.Data.Common.DbException;
+
     private static int Logged(EngineNode node, int id) => node.Logs.Entries.Count(e => e.EventId == id);
 
     private async Task<AutomationRunId> StartAsync(EngineNode node, string nodes, Action<JsonObject>? change = null, string edges = "")

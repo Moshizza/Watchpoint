@@ -56,6 +56,21 @@ public static class PipelineErrors
     /// <summary>A newer owner wrote to the partition: this node's lease token is stale (spec CLU §5).</summary>
     public const string FencedOutCode = "cluster.fence.stale_token";
 
+    // What can be over a moment later. Any other error of the log stays as it is, such as a record that is too large.
+    private static readonly HashSet<string> _passing = new(StringComparer.Ordinal)
+    {
+        OperationNotTakenCode, OperationNotYetCode, OperationNotConfirmedCode, LogUnavailableCode, PartitionNotOwnedCode, FencedOutCode,
+    };
+
+    /// <summary>Whether it is worth asking again, with the same id: the log or the owner of the partition does not answer now, or has just changed.</summary>
+    /// <param name="error">The error.</param>
+    /// <returns><see langword="false"/> for what stays as it is, and for what has nothing to do with the log.</returns>
+    public static bool IsPassing(Error error)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        return _passing.Contains(error.Code.Value) && !error.Args.ContainsKey(OperationFailedArg);
+    }
+
     /// <summary>An observation misses a field its kind needs, or holds contradictory fields.</summary>
     /// <param name="reason">What is wrong (for developers).</param>
     /// <returns>The error (Validation).</returns>

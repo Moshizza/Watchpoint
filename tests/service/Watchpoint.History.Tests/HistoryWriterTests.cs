@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Shouldly;
 using Watchpoint.History.Contracts;
+using Watchpoint.History.Internal.Queries;
 using Watchpoint.History.Internal.Writers;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Values;
@@ -29,7 +30,8 @@ public sealed class HistoryWriterTests : IDisposable
             ["credentialRef"] = WpValue.String("cred-7"),
             ["reader"] = WpValue.String("R1"),
         };
-        var correlation = new RecordCorrelation(CommandId.From(Watchpoint.Testing.Ids.TestIds.Uuid(900)));
+        var correlation = new RecordCorrelation(CommandId.From(Watchpoint.Testing.Ids.TestIds.Uuid(900)),
+            Script: new ScriptCause(ScriptId.From(Watchpoint.Testing.Ids.TestIds.Uuid(901)), ScriptRunId.From(Watchpoint.Testing.Ids.TestIds.Uuid(902)), 3));
         var record = _h.Record(
             41, RecordKinds.Event, new EventRecordBody("credential.rejected", payload, Severity.Warning), ts: _h.Time.GetUtcNow(),
             origin: new RecordOrigin(RecordOriginType.Connection, Watchpoint.Testing.Ids.TestIds.Uuid(5)), correlation: correlation, source: _h.Time.GetUtcNow().AddSeconds(-2));
@@ -67,6 +69,7 @@ public sealed class HistoryWriterTests : IDisposable
         row.PayloadJson.ShouldNotContain("Ann");
         row.TitleArgsJson.ShouldNotContain("Ann");
         row.CorrelationJson.ShouldNotBeNull().ShouldContain(correlation.Command!.Value.Value.ToString("D"));
+        HistoryQueries.Correlation(row.CorrelationJson).ShouldBe(correlation);
 
         // A health event of the pipeline is a health event; an event without personal fields has none stored.
         var health = _h.Record(42, RecordKinds.Event, new EventRecordBody("health.wentOffline", new Dictionary<string, WpValue>(), Severity.Offline));

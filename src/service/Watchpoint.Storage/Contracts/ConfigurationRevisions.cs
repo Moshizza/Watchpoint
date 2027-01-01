@@ -74,6 +74,7 @@ public static class ConfigurationParts
         new(Health, "Health", "settings", []),
         new(Automations, "Automations", "definitions", []),
         new(Scripts, "Scripting", "scripts", []),
+        new(Scripts, "Scripting", "http_endpoints", []),
         new(Reports, "Reports", "templates", []),
         new(Synoptics, "Synoptics", "documents", []),
 

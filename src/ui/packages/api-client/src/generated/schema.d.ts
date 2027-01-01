@@ -6192,6 +6192,8 @@ export interface components {
             type?: "script";
             scriptId: components["schemas"]["ScriptId"];
             identityId: components["schemas"]["UserId"];
+            /** Format: uuid */
+            runId?: null | string;
             identity?: components["schemas"]["UserId"];
         };
         CommandIssuerUser: {

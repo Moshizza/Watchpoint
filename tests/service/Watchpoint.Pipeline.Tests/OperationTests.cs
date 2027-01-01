@@ -17,6 +17,17 @@ namespace Watchpoint.Pipeline.Tests;
 [Trait("spec", "PIP")]
 public sealed class OperationTests : IAsyncDisposable
 {
+    [Fact]
+    public void PIP_U_181_What_is_asked_for_again_is_what_can_be_over_a_moment_later()
+    {
+        Kernel.Results.Error[] passing = [PipelineErrors.OperationNotTaken(), PipelineErrors.OperationNotYet(), PipelineErrors.OperationNotConfirmed(), PipelineErrors.LogUnavailable("test"),
+            PipelineErrors.PartitionNotOwned(1), PipelineErrors.FencedOut(1, 2)];
+        passing.Where(e => !PipelineErrors.IsPassing(e)).ShouldBeEmpty();
+        Kernel.Results.Error[] stays = [PipelineErrors.OperationFailed(), PipelineErrors.RecordTooLarge(Guid.NewGuid(), 2, 1), PipelineErrors.RecordInvalid(Guid.NewGuid(), "test"),
+            PipelineErrors.TargetUnknown(Guid.NewGuid()), Kernel.Results.Error.Unavailable("test.away")];
+        stays.Where(PipelineErrors.IsPassing).ShouldBeEmpty();
+    }
+
     private readonly TestWorkOwnership _ownsA = new();
     private readonly TestWorkOwnership _ownsB = new();
     private readonly IngestHarness _a;

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Watchpoint.Cluster.Contracts;
 using Watchpoint.Events.Contracts;
 using Watchpoint.Hosting;
 using Watchpoint.Kernel.Values;
@@ -25,6 +26,7 @@ public sealed partial class ScriptingModule : IWatchpointModule
         services.AddSingleton<IScriptCalendars, Calendars>();
         services.TryAddSingleton<IScriptingLicence>(sp => new Licence(sp.GetService<ILicenceGate>()));
         services.AddSingleton<IScriptObserver, Reports>();
+        services.AddSingleton<IScriptHttpTargets>(sp => new ScriptHttpTargets(context.Configuration, context.Node, sp.GetRequiredService<TimeProvider>(), sp.GetService<IClusterMembership>()));
         services.AddStartupTask<StartTask>();
     }
 

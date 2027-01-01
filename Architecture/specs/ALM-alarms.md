@@ -406,7 +406,8 @@ batch is one operation per partition: when one owner does not answer, its alarms
   `alarms.forbidden` (arg `permission`). In a batch each alarm is decided by itself and the others are done.
 - **Transfer** only to a user who may see the alarm, or a group with at least one member who may: `alarms.transfer.target_cannot_see` (422). The
   audience counts; when it names workstations, whoever has the right sees the alarm there.
-- **An automation** acts with its identity as `User` and without a session: the same rights and the same audience. The system itself does none of these actions.
+- **An automation** or a **script** acts with its identity as `User` and without a session: the same rights and the same audience. A script that closes (`FinishAsync`) needs
+  `alarms.acknowledge` too, also when somebody has acknowledged already. The system itself does none of these actions.
 - **The rights of now count.** The owner of the partition asks for them again just before it runs the action, and the stricter answer of the two nodes counts:
   a right taken away stops an action that is on its way. A new right counts on every node after at most 2 s (RGT §11.1). While a node has not read the rights
   for 60 s, the actions of people are refused with `rights.unconfirmed`; those of automations go on, as for commands (CMD §7.1).
@@ -428,18 +429,19 @@ public interface IAlarmAuthorizer                        // in memory, no I/O
 public readonly record struct AlarmRight(bool Allowed, TimeSpan? MaxDuration = null);
 ```
 
-### 7.4 Alarms of automations (T8.01)
+### 7.4 Alarms of automations and scripts (T8.01, T8.04)
 
-An automation (AUT §7.7) raises alarms without a rule of the site: `IAutomationAlarms.RaiseAsync`, the operation `alarms.raise` at the owner of the partition
-(PIP §8.3). They belong to two rules that are part of the service; nobody sees or edits them, and their alarms are not closed for want of a rule (§10).
+An automation (AUT §7.7) or a script (SCR §7) raises alarms without a rule of the site: `IAutomationAlarms.RaiseAsync`, the operation `alarms.raise` at the owner of the partition
+(PIP §8.3). They belong to three rules that are part of the service; nobody sees or edits them, and their alarms are not closed for want of a rule (§10).
 
 | Rule key | Alarm | Life |
 |---|---|---|
 | `automation.raised` | What a `raiseAlarm` step says (`alarms.title`), new each time | Active until it is closed; it can be closed once acknowledged |
+| `script.<key of the script>` | What a script says (`alarms.title`), new each time. One rule for all scripts: its id stays, the key in the alarm is that of the script | As `automation.raised` |
 | `automation.failed` | `alarms.automationFailed` with the name of the automation | Its condition ends at once, so that to acknowledge it closes it. While it is open, more failures of the same automation are counted in it |
 
 - The **id** comes from the step. One that exists, also closed in the last 24 hours, is not raised again.
-- **What a partition remembers of them** (#1012): the alarms of the two rules that were closed, and the records that counted one in an open alarm, of the last 24 hours and 1,000 at most, only what is in
+- **What a partition remembers of them** (#1012): the alarms of these rules that were closed, and the records that counted one in an open alarm, of the last 24 hours and 1,000 at most, only what is in
   the log (`AnsweredRaises`). It is stored with the evaluation state (§9), and a node that shows the partition keeps it as well. So the next owner knows without reading the log what was asked
   for before. The stored state also says from when on nothing is missing. When that is less than 10 min ago, because a version before this one stored it or the list was full, the owner reads
   the last 11 min of the log first, as for other operations (PIP §8.3).
@@ -449,8 +451,13 @@ An automation (AUT §7.7) raises alarms without a rule of the site: `IAutomation
 - **Source**: the device, or none for a system alarm (its records are in `WP_SYS`, as for other rules without a device), and the automation (`AlarmSource.Automation`,
   `detail.automation` of every record). Records of what a run does have the run in their correlation (`corr.automationRun`).
 - **Too many** (AUT §7.7): the request names an open alarm of the automation, and is counted there (`alarm.occurred`, `detail.text`). When that one is closed, the alarm is raised.
-- **After an update** the partitions of the two rules have no position in `WP_SYS` yet, also on a site without rules of its own for the system: the first start reads the stream once from its beginning,
-  in the background. Measured with 1,000,000 records: 18 s (100,000: 2.3 s); the stream has 30 days or 2 GB at most (PIP §5). Until then the node runs, automations raise alarms (without a device in a cluster: after the reading), and
+- **Scripts**: the source is the device and the script (`AlarmSource.Script`, `detail.script` of every record); the actor is the identity with the script and its run (`corr.script`, PIP §5.2).
+  Raising needs `alarms.raise.script` besides `alarms.view`.
+- **Audit** (AUD §4.1): what a script raises, comments, acknowledges and closes, with script, run and identity, without the texts. The owner of the partition writes it when the record is
+  in the log, and a new owner again for what it replays; the audit record has the id of the log record, so it is stored once. What is only counted has no entry. A node that is killed can
+  lose what it had not handed to the audit, unless the record is read again by the next owner.
+- **After an update** the partitions of these rules have no position in `WP_SYS` yet, also on a site without rules of its own for the system: the first start reads the stream once from its beginning,
+  in the background. Measured with 1,000,000 records: 18 s (100,000: 2.3 s); the stream has 30 days or 2 GB at most (PIP §5). Until then the node runs, automations and scripts raise alarms (without a device in a cluster: after the reading), and
   device alarms are as always; rules on system events are evaluated when the reading has caught up, in the order of the log.
 - **Right**: the identity must be able to see the alarm it raises (`alarms.view`, place and priority), else `alarms.forbidden`. That an automation failed is said by the
   service and needs none.
@@ -618,10 +625,10 @@ of each `alarm.*` record, with its time and detail as in a replay, and the live 
   The same holds for an action of a person whose record the log refuses for good (PIP §8.3, #997): an alarm is not shown acknowledged when the log does not know
   it, and the person reads that the action could not be confirmed. While the log only does not answer, the node that runs the partition keeps showing the transition,
   because the record is written as soon as the log is back; other nodes show it from then on.
-  An alarm that an automation raises on a single node is shown at once, before its record, as long as the worker of its partition does not already wait for the log; otherwise as
+  An alarm that an automation or a script raises on a single node is shown at once, before its record, as long as the worker of its partition does not already wait for the log; otherwise as
   soon as the log is back, and the step of the run stays under way until then.
   **In a cluster** (#1012) it is raised just as soon, also right after a takeover, by the node that runs the partition; the other nodes show it when its record is in the log. The run asks again until then
-  (AUT §7.7). When the partition moves before, the node that lost it takes the alarm back, and the next owner raises it with the same id: one alarm. An alarm whose record is not in the log is not in the stored
+  (AUT §7.7); a script is told after 30 s that it may still come (SCR §7). When the partition moves before, the node that lost it takes the alarm back, and the next owner raises it with the same id: one alarm. An alarm whose record is not in the log is not in the stored
   state either, so that no node shows what the log never got. A node that gets the partition back writes what it could not write before. One case is left: when the node that shows
   the alarm and the one that runs the automation both stop while the log is away, nobody knows of the alarm any more; the run itself goes on at the next engine when its step was still under way, and asks again.
   The stored state (§9) never has an action of a person that is not in the log: a node that stops meanwhile finds the alarm as it was before, never acknowledged or closed
@@ -851,7 +858,9 @@ identity is needed in M2. A failure at start is logged (2634) and retried at the
 | 2653 | Warning | The notifications of alarm {AlarmId} could not be stored; they wait and are tried again |
 | 2654 | Warning | The files of alarms that are no longer needed are looked for again tomorrow: the history does not answer ({Code}) |
 | 2655 | Warning | The files of alarms that are no longer needed could not be let go; it is tried again tomorrow |
-| 2660 | Error | The record of alarm {AlarmId}, raised by automation {AutomationId}, is refused for good: the alarm is not in the log, and no other node shows it |
+| 2657 | Error | The queue for the audit is full, or the service stops: {Action} is not in the audit; {Lost} lost since the start (the first and every 1,000th) |
+| 2658 | Warning | A record about an alarm could not be written to the audit; it is tried again unless it could not be made (§7.4) |
+| 2660 | Error | The record of alarm {AlarmId}, raised by {Source} {SourceId}, is refused for good: the alarm is not in the log, and no other node shows it |
 
 Metrics: `watchpoint.alarms.active` (gauge by band, state), `watchpoint.alarms.raised` (counter by
 rule), `watchpoint.alarms.ack.latency` (histogram s, raised→ack), `watchpoint.alarms.eval.duration`

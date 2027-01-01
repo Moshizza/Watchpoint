@@ -448,7 +448,7 @@ There is one mechanism for all of them, in the configuration database.
 | `Reports` | `wp_reports`: `templates` | |
 | `Synoptics` | `wp_synoptics`: `documents` | |
 | `Automations` | `wp_automations`: `definitions` | |
-| `Scripts` | `wp_scripting`: `scripts` | |
+| `Scripts` | `wp_scripting`: `scripts`, `http_endpoints` | |
 | `Identity` | `wp_identity`: `users` | `last_sign_in_at`, `row_version`, `updated_at`: a sign-in writes them |
 
 **Not in the list** (STO-I-020 fails for a table that is in neither):
@@ -466,7 +466,7 @@ There is one mechanism for all of them, in the configuration database.
 | `wp_config` | Drafts, versions and locks are read from the database when they are needed |
 | `wp_notifications`: `requests`, `messages`, `roster_calls`, `quota_counters`, `modems`, `verifications`; `wp_scheduling`: `trigger_state`; `wp_reports`: `runs`; `wp_video`: `exports` | Work in progress, read from the database |
 | `wp_automations`: `versions`, `engine` | A version never changes and is read when a run needs it; the snapshot of the engine is read once at the start, afterwards every node follows the log (AUT §7.1) |
-| `wp_history`, `wp_state`, `wp_health.metrics_5m`; `wp_automations`: `runs`, `run_steps`, `history` | Data, not configuration |
+| `wp_history`, `wp_state`, `wp_health.metrics_5m`; `wp_automations`: `runs`, `run_steps`, `history`; `wp_scripting`: `kv`, `storage` | Data, not configuration |
 
 ### 7.5 Two transactions that meet (#953)
 

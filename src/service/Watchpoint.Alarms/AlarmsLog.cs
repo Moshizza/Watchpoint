@@ -95,9 +95,15 @@ internal static partial class AlarmsLog
     [LoggerMessage(EventId = 2654, Level = LogLevel.Warning, Message = "The files of alarms that are no longer needed are looked for again tomorrow: the history does not answer ({Code})")]
     public static partial void AttachmentsNotCleaned(ILogger logger, string code);
 
-    [LoggerMessage(EventId = 2660, Level = LogLevel.Error, Message = "The record of alarm {AlarmId}, raised by automation {AutomationId}, is refused for good: the alarm is not in the log, and no other node shows it")]
-    public static partial void RaisedWithoutRecord(ILogger logger, Guid alarmId, Guid automationId);
+    [LoggerMessage(EventId = 2660, Level = LogLevel.Error, Message = "The record of alarm {AlarmId}, raised by {Source} {SourceId}, is refused for good: the alarm is not in the log, and no other node shows it")]
+    public static partial void RaisedWithoutRecord(ILogger logger, Guid alarmId, string source, Guid? sourceId);
 
     [LoggerMessage(EventId = 2655, Level = LogLevel.Warning, Message = "The files of alarms that are no longer needed could not be let go; it is tried again tomorrow")]
     public static partial void AttachmentCleaningFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 2658, Level = LogLevel.Warning, Message = "A record about an alarm could not be written to the audit; it is tried again unless it could not be made")]
+    public static partial void AuditFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 2657, Level = LogLevel.Error, Message = "The audit takes nothing and the queue for it is full, or the service stops: {Action} is not in the audit; {Lost} lost since the start")]
+    public static partial void AuditLost(ILogger logger, string action, long lost);
 }

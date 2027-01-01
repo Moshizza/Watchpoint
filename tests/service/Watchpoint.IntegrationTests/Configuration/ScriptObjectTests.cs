@@ -1,12 +1,21 @@
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
+using Watchpoint.Alarms.Contracts;
+using Watchpoint.Api.Contracts;
+using Watchpoint.Audit.Contracts;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Host.Modules;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.IntegrationTests.Integrations;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Integrations.Contracts;
+using Watchpoint.Integrations.Testing;
+using Watchpoint.Kernel.Paging;
+using Watchpoint.Kernel.Text;
+using Watchpoint.Registry.Contracts;
 using Watchpoint.Scripting.Contracts;
+using SortDirection = Watchpoint.Audit.Contracts.SortDirection;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
 using Xunit;
@@ -25,6 +34,99 @@ public sealed class ScriptObjectTests(PostgresContainerFixture postgres) : Modul
         export async function read(name) { const door = await devices.get(name); return { id: door.id, type: door.type, version, calls: ++calls }; }
         export async function night() { return await time.inSchedule("nights"); }
         """;
+
+    [Fact]
+    public async Task SCR_I_005_The_forced_door_script_moves_the_cameras_and_raises_an_alarm_within_its_rights()
+    {
+        await using var node = await StartAsync("scr005", new() { ["Identity:Mfa:RequireFor"] = "none" }, services => services.AddSingleton<IScriptingLicence, Licensed>(),
+            new SchedulingModule(), new StateModule(), new HistoryModule(), new EventsModule(), new AuditModule(), new IdentityModule(), new CommandsModule(), new RightsModule(), new AlarmsModule(), new ScriptingModule());
+        var admin = await UserAsync(node, "admin1", administrator: true);
+        (await node.Connections.CreateAsync(
+            new NewConnection(LocalizedName.Of("Simulator"), PackageId.FromTrusted(SimulatorPackage.Id), null, "sim.server",
+                JsonSerializer.SerializeToElement(new { profile = "custom", doors = 1, readersPerDoor = 0, areas = 1, zonesPerArea = 1, cameras = 3, seed = 3, activity = "calm" }),
+                new Dictionary<string, string>(), node.Root, AutoImport: true, StartNow: true),
+            new(null, "test"), Ct)).IsSuccess.ShouldBeTrue();
+        List<DeviceId> Of(string type) =>
+            [.. node.Registry.QueryDevices(new DeviceQuery(), new PageRequest(PageRequest.MaxLimit)).Items.Where(d => d.Type.Id.Value == type).OrderBy(d => d.NativeId, StringComparer.Ordinal).Select(d => d.Id)];
+        await Eventually.UntilAsync(() => Task.FromResult(Of("ac.door").Count == 1 && Of("video.camera").Count == 3), TimeSpan.FromSeconds(60), "the door and the cameras are imported", ct: Ct);
+        var (door, cameras) = (Of("ac.door")[0], Of("video.camera"));
+        (await node.Services.GetRequiredService<IRegistryWriter>().ApplyAsync(
+            new RegistryChangeBatch([.. cameras.Select(c => new RegistryChange.UpsertLink(new DeviceLink(LinkId.New(), LinkKind.CameraViews, c, door, 0)))]),
+            new Watchpoint.Registry.Contracts.ChangeContext(null, "test"), Ct)).IsSuccess.ShouldBeTrue();
+
+        // It sees two of the three cameras and may move one of them (the simulator gives the odd ones a motor). It may raise alarms at the door only.
+        var robot = Guid.CreateVersion7();
+        var script = Guid.CreateVersion7();
+        string Grant(string permission, params DeviceId[] on) => $$$"""{"permission":"{{{permission}}}","scope":{"devices":[{{{string.Join(",", on.Select(d => $"\"{d.Value:D}\""))}}}]}}""";
+        await PublishAsync(node, admin, ("identity.user", robot, EntryOperation.Create, """{"login":"door-robot","displayName":"Door robot","kind":"script","authSource":"none"}"""));
+        await PublishAsync(node, admin, ("rights.grants", robot, EntryOperation.Create, $$"""
+            {"grants":[{{Grant("operate.devices.view", door, cameras[0], cameras[2])}},{{Grant("commands.ptz.gotoPreset", cameras[0])}},{{Grant("alarms.view", door, cameras[0])}},
+            {{Grant("alarms.raise.script", door)}},{{Grant("alarms.comment", door)}},{{Grant("alarms.close", door)}},
+            {"permission":"commands.openable.open","scope":{"devices":["{{door.Value:D}}"]},"constraints":{"requireFourEyes":true} }]}
+            """));
+        await PublishWithProofAsync(node, admin, ("scripts.script", script, EntryOperation.Create, JsonSerializer.Serialize(new
+        {
+            key = "forced-door",
+            name = new { @default = "Forced door" },
+            identity = robot,
+            entry = "main.js",
+            files = new Dictionary<string, string>
+            {
+                ["main.js"] = """
+                    import { on, devices, commands, alarms } from "watchpoint";
+                    const said = async (ask) => { try { return await ask(); } catch (e) { return e.code; } };
+                    on.event({ path: "doorPosition.forced" }, async (e) => {
+                      const door = await devices.get(e.source);
+                      const cameras = await door.linked("cameraViews");
+                      const moved = {};
+                      for (const c of cameras) moved[c.id] = await said(async () => (await commands.send(c, "ptz.gotoPreset", { preset: "2" })).outcome);
+                      const open = await commands.send(door, "openable.open");
+                      const alarm = await alarms.raise({ title: `Forced: ${door.name}`, priority: 200, source: door.id });
+                      await alarms.comment(alarm, "Cameras moved");
+                      return { moved, door: { waits: open.awaitingApproval, outcome: open.outcome }, alarm: alarm.id, name: door.name, open: await alarms.query(),
+                        elsewhere: await said(() => alarms.raise({ title: "x", priority: 200, source: cameras[0].id })),
+                        system: await said(() => alarms.raise({ title: "x", priority: 200 })), close: await said(() => alarms.close(alarm)) };
+                    });
+                    """,
+            },
+        })));
+        var scripts = node.Services.GetRequiredService<IScriptHost>();
+        await Eventually.UntilAsync(() => Task.FromResult(scripts.GetState(script) is { Deployed: true }), TimeSpan.FromSeconds(60), "the script runs", ct: Ct);
+
+        // The trigger itself comes with the triggers of T8.04: until then the event is handed over by the test.
+        var run = await scripts.InvokeAsync(new ScriptInvocation(script, "event:1", $$"""{"source":"{{door.Value:D}}","path":"doorPosition.forced"}""", DateTimeOffset.UtcNow), Ct);
+
+        run.Result.ShouldNotBeNull($"{run.Error} {node.Problems()}");
+        var result = JsonDocument.Parse(run.Result).RootElement;
+        result.GetProperty("moved").EnumerateObject().ToDictionary(c => c.Name, c => c.Value.GetString()).ShouldBe(
+            new Dictionary<string, string?> { [cameras[0].Value.ToString("D")] = "succeeded", [cameras[2].Value.ToString("D")] = ScriptErrors.ApiForbidden }, ignoreOrder: true);
+        // What a second person has to approve is sent to nobody, and holds the script up for nothing.
+        result.GetProperty("door").GetRawText().ShouldBe("""{"waits":true,"outcome":null}""");
+        foreach (var refused in new[] { "elsewhere", "system", "close" })
+        {
+            result.GetProperty(refused).GetString().ShouldBe(ScriptErrors.ApiForbidden, refused);
+        }
+
+        var shown = result.GetProperty("open").EnumerateArray().ShouldHaveSingleItem();
+        (shown.GetProperty("id").GetGuid(), shown.GetProperty("rule").GetString(), shown.GetProperty("title").GetString()).ShouldBe(
+            (result.GetProperty("alarm").GetGuid(), "script.forced-door", "Forced: " + result.GetProperty("name").GetString()));
+        var alarm = node.Services.GetRequiredService<IAlarmQuery>().GetActive(AlarmFilter.All, EverythingScope.Instance).ShouldHaveSingleItem();
+        (alarm.Id.Value, alarm.Source, alarm.State, alarm.Priority).ShouldBe((shown.GetProperty("id").GetGuid(), new AlarmSource(door, null, ScriptId.From(script)), AlarmState.Active, 200));
+
+        // The commands, the refused one too, and the alarm are in the audit, with the script, its run and its identity.
+        IReadOnlyList<AuditEntry> audited = [];
+        await Eventually.UntilAsync(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            audited = (await node.Services.GetRequiredService<IAuditQuery>().QueryAsync(
+                new AuditQuery(now.AddHours(-1), now.AddHours(1), ActionPrefixes: ["commands.", "alarms."], Sort: SortDirection.Ascending), new PageRequest(10), Ct)).Value.Items;
+            return audited.Count >= 5;
+        }, TimeSpan.FromSeconds(60), "the audit has them", ct: Ct);
+        audited.Select(a => a.Action.Value).ShouldBe(["commands.requested", "commands.rejected", "commands.requested", "alarms.raised", "alarms.commented"], ignoreOrder: true);
+        audited.ShouldAllBe(a => a.Actor.Kind == ActorKind.Script && a.Actor.Id == script);
+        audited.Select(a => a.Details!.Value.GetProperty("run").GetString()).Distinct().ShouldHaveSingleItem().ShouldNotBeNull();
+        audited.ShouldAllBe(a => a.Details!.Value.GetProperty("runsAs").GetString() == robot.ToString("D"));
+    }
 
     [Fact]
     public async Task SCR_I_007_A_published_script_runs_in_the_node_and_reaches_it_only_with_the_rights_of_its_identity()
@@ -103,6 +205,67 @@ public sealed class ScriptObjectTests(PostgresContainerFixture postgres) : Modul
         await PublishAsync(node, admin, ("scripts.script", script, EntryOperation.Update, Script(3, enabled: false)));
         await Eventually.UntilAsync(() => Task.FromResult(scripts.GetState(script) is null), TimeSpan.FromSeconds(30), "it ended", ct: Ct);
         (await CallAsync("read", "\"Door 1\"")).Outcome.ShouldBe(ScriptInvocationOutcome.Refused);
+    }
+
+    [Fact]
+    public async Task SCR_I_009_An_HTTP_entry_is_published_with_its_secret_in_the_vault_and_leads_no_script_to_the_node_itself()
+    {
+        await using var node = await StartAsync("scr009", new() { ["Identity:Mfa:RequireFor"] = "none" }, services => services.AddSingleton<IScriptingLicence, Licensed>(),
+            new SchedulingModule(), new StateModule(), new HistoryModule(), new EventsModule(), new IdentityModule(), new CommandsModule(), new RightsModule(), new AlarmsModule(), new ScriptingModule());
+        var admin = await UserAsync(node, "admin1", administrator: true);
+        var robot = Guid.CreateVersion7();
+        var script = Guid.CreateVersion7();
+        var entry = Guid.CreateVersion7();
+        const string Ref = "$secretRef";
+        string Entry(string secret, string name = "Node", string host = "localhost") =>
+            $$$"""{"key":"node","name":{"default":"{{{name}}}"},"baseUrl":"https://{{{host}}}:1/api","methods":["GET"],"secretHeaders":{"Authorization":{{{secret}}}}}""";
+        async Task<string> ReferenceAsync() => (await node.ScalarAsync<string>("SELECT document->'secretHeaders'->'Authorization'->>'$secretRef' FROM wp_scripting.http_endpoints", Ct))!;
+        Task<long> SecretsAsync(string module) => node.ScalarAsync<long>($"SELECT count(*) FROM wp_secrets.secrets WHERE owner_module = '{module}'", Ct);
+
+        // A new entry decides where a secret goes: it needs the proof. The secret is then that of the entry, and the draft has none left.
+        const string Given = """{"$secret":"Bearer very-secret-1"}""";
+        (await TryPublishAsync(node, await DraftAsync(node, admin, ("scripts.httpEndpoint", entry, EntryOperation.Create, Entry(Given))))).Error.Code.Value.ShouldBe("identity.stepup.required");
+        await PublishAsync(node, admin, ("identity.user", robot, EntryOperation.Create, """{"login":"door-robot","displayName":"Door robot","kind":"script","authSource":"none"}"""));
+        await PublishWithProofAsync(node, admin,
+            ("scripts.script", script, EntryOperation.Create, JsonSerializer.Serialize(new
+            {
+                key = "asks",
+                name = new { @default = "Asks" },
+                identity = robot,
+                entry = "main.js",
+                files = new Dictionary<string, string>
+                {
+                    ["main.js"] = """import { http } from "watchpoint"; export async function ask(url) { try { return (await http.fetch(url)).status; } catch (e) { return e.code; } }""",
+                },
+                httpEndpoints = new[] { entry },
+            })),
+            ("scripts.httpEndpoint", entry, EntryOperation.Create, Entry(Given)));
+        (await SecretsAsync("Scripting")).ShouldBe(1);
+        var kept = await ReferenceAsync();
+
+        var scripts = node.Services.GetRequiredService<IScriptHost>();
+        await Eventually.UntilAsync(() => Task.FromResult(scripts.GetState(script) is { Deployed: true }), TimeSpan.FromSeconds(60), "the script runs", ct: Ct);
+        async Task<string?> AskAsync(string url) => (await scripts.InvokeAsync(new ScriptInvocation(script, "export:ask", JsonSerializer.Serialize(url), DateTimeOffset.UtcNow), Ct)).Result;
+        (await AskAsync("https://localhost:1/api/x")).ShouldBe("\"scr.http.address_not_allowed\"", node.Problems());
+        (await AskAsync("https://localhost:1/other")).ShouldBe("\"scr.http.endpoint_not_allowed\"", node.Problems());
+
+        // A new name keeps the secret and needs no proof; another address needs the secret again, also when a publish is undone.
+        string Kept(string id) => $$"""{"{{Ref}}":"{{id}}"}""";
+        await PublishAsync(node, admin, ("scripts.httpEndpoint", entry, EntryOperation.Update, Entry(Kept(kept), "Other")));
+        (await ReferenceAsync()).ShouldBe(kept);
+        (await DraftAsync(node, admin, ("scripts.httpEndpoint", entry, EntryOperation.Update, Entry(Kept(kept), host: "other.example.com")))).Problems.ShouldContain(p => p.Code == ConfigurationErrors.SecretRequired);
+        await PublishWithProofAsync(node, admin, ("scripts.httpEndpoint", entry, EntryOperation.Update, Entry("""{"$secret":"Bearer very-secret-2"}""", host: "other.example.com")));
+        (await ReferenceAsync()).ShouldNotBe(kept);
+        (await SecretsAsync("Scripting")).ShouldBe(1);
+        var last = await node.ScalarAsync<long>("SELECT max(version) FROM wp_config.versions", Ct);
+        var undo = (await node.Services.GetRequiredService<IVersionService>().CreateRollbackDraftAsync(last, admin, restore: false, Ct)).Value;
+        (await node.Services.GetRequiredService<IDraftService>().GetAsync(undo, admin, Ct)).Value.Problems.ShouldContain(p => p.Code == ConfigurationErrors.SecretRequired);
+
+        // It stays as long as a script names it.
+        (await DraftAsync(node, admin, ("scripts.httpEndpoint", entry, EntryOperation.Delete, null))).Problems.ShouldContain(p => p.Code == ConfigurationErrors.ReferenceInUse);
+        await PublishAsync(node, admin, ("scripts.script", script, EntryOperation.Delete, null), ("scripts.httpEndpoint", entry, EntryOperation.Delete, null));
+        (await SecretsAsync("Scripting")).ShouldBe(0);
+        node.Problems().ShouldNotContain("very-secret");
     }
 
     private static async Task PublishWithProofAsync(ConnectionNode node, UserId owner, params (string Type, Guid Id, EntryOperation Operation, string? Json)[] entries) =>
