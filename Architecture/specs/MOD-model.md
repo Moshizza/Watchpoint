@@ -224,7 +224,7 @@ goes over all properties of all standard types.
 | Alarms: title, timeline, and with them e-mail, SMS, push, webhook, export and report | A personal field never gets into a text, whoever reads it (ALM §7.1). Conditions of a rule compare with the whole value |
 | Trial of a condition (`/alarm-rules/test-condition`) | Only devices the caller may see; personal data not known but on devices they may see it of |
 | Automations: start, conditions, texts, dry run | Not known without the right of the identity, in a dry run also of the tester (AUT §5.1) |
-| Scripts (`device.state()`, `prop()`, SCR) | The same, with the right of the identity of the script, through `PersonalData.Remove` (SCR §7) |
+| Scripts (`device.state()`, `prop()`, `on.property`, SCR) | The same, with the right of the identity of the script, through `PersonalData.Remove` (SCR §7). A change of nothing but what it may not see does not start it (SCR §8) |
 | Messages about system events | Without the personal fields of the kind, and without any field of a kind nobody declared (NOT §4): recipients can be contacts without rights |
 | Webhooks that start an automation | Nothing goes out |
 | Audit trail | Has no values of properties and no payloads; ids only (AUD §13) |
