@@ -15,9 +15,9 @@ Newer facts win over this file: look at the open pull requests, the issues and t
 - **Since 29 December, 18:00 UTC:** the owner wants at most three chats at a time on the architect's own account, one task per chat; a chat is closed after its last merge and a new one is started for the next
   task. They are called `claude-moshi1`, `claude-moshi2`, `claude-moshi3` (the names are used again), report with `send_message` and keep no status file. The ezza chats wait for their limit; the owner says when.
   Running (31 December, 20:50 UTC), four chats:
-  - moshi1 (new, the session titled 'moshi1 · #953') #953 small faults left by other tasks, two pull requests. Plan approved.
-  - moshi2 (new, session_01D9bqiY6LMDKMjaT8c9ae8A) #943 reports: A = BI views, B = export folder and three tests. (#946 is done: #948 with #949 merged as 022bc97d.) #955 (part A) read at 41a5f7d2: two points must be repaired (views must not be locked every round; a view must not block a later migration), then the whole run after #942.
-  - moshi3 (new, the session titled 'moshi3 · T6.07') T6.07 cameras without a VMS, three parts.
+  - moshi1 (the session titled 'moshi1 · #953') #953: A = #956 (approved, lands when green), B = #957 (approved at 4b4dae6b with four additions: host of a redirect in the error, the exception JobRegistry drops, one kind of pin for MQTT, texts for the SDK's message keys). Waits for its turn.
+  - moshi2 (session_01D9bqiY6LMDKMjaT8c9ae8A) #943 reports: A = #955 read at 41a5f7d2, six points open (views and locks, later migration, commands on the page, clipboard, `Unsafe`, old rows in RPT §7.1); B = #959 (export folder) approved at 6d91c12e with three points (log the exception, `FinalName` of #956, real-machine list). Lands after A.
+  - moshi3 (the session titled 'moshi3 · T6.07') T6.07 cameras without a VMS: #958, #960, #961 read and approved in substance; they land in one whole run through #961. Open: `AccessGuard` enforced where a signed request goes out, `rtsps` with pin and own authority, several authorities. Then video, pictures, PTZ, commands; then events and discovery.
   - #944 has only the clock rule left, waits for the owner. Rule to build if yes: a finding whose time has ended is marked as ended (new column) and stays so until repaired or a newly issued licence is imported; nothing closes while the clock is behind; LIC-U-070 is kept for it. The chat of #944 is archived and can be brought back (unarchive) for it.
   - moshi4 (session_01D9bqiWMAGtu5DWGrgFytz4) #937 the look: plan approved (order a1 = #939, a2+a3, b, d, c in five parts, e); a2+a3 = #942 approved at 0844e09f with two repairs (focus after a nested dialog, busy button). PAUSED since 21:07 UTC at 50 % (594e0f33, three tests of the nested dialog red); resume after the reset at 23:40: popover, ground of a long page, ready; then the six points of #947 (frame, read and approved at 488e21da), then (d). #945 (moshi3) is approved at 82e21deb and rides with #940. #879 (page to drain a node) waits for the shared parts.
   Accounts: this one is the main team. When ezza resets: one chat for T9.04. When mohcine resets: one new chat that only reviews finished parts, not the old architect chat. Between accounts the branch `coordination`, inside one account messages.
@@ -69,7 +69,7 @@ Small things, for whoever works near them:
 ## 3. How work goes
 - Chats write nothing in their own chat (owner, 31 Dec); they report to the architect only.
 - Open issues found by #941: #943 (running), #944 (running), #946 (done). T6.04 must also name SYN-U-077 and 078.
-- Next run: #942 (shared parts, moshi4), then #947, then #955 and #953 as they get ready.
+- #942 is merged (main 4bf69d39, 1 January). Next runs: #956, #947, #957, #955 and #959, #961.
 - Once a day the architect looks at the last nightly run of `main`: after #953 it is red when a build tool has a known serious hole.
 - Versions nobody raises by himself: ZAP and its rules in `StackTests.cs`; the codes of nats-server in PIP §5.1 are from 2.15.2, look at them with every upgrade.
 - #944, waits for the owner: does a restricted site stay restricted when the clock is corrected (asked 31 December, 22:37 UTC). If yes: a task of its own later, a signed proof of time from the portal.
