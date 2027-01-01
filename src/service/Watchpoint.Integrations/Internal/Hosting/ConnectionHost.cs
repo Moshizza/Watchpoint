@@ -142,6 +142,7 @@ internal sealed class IsolatedHost(PackageCatalog catalog, IIsolatedHosts hosts)
         var spec = new IsolatedConnectorSpec(connection.Id.Value, connection.PackageId.Value, connection.PackageVersion.ToString(), packageDir, definition.Class,
             connection.Settings, [.. schema.Secrets.Select(s => s.Id)], InProcessHost.PermissionsOf(manifest))
         {
+            SecretPatterns = [.. schema.Secrets.Where(s => s.Pattern).Select(s => s.Id)],
             ProtocolTraceUntil = connection.ProtocolTraceUntil,
             Limits = HostResourceLimits.From(definition.Limits?.MemoryLimitMb, definition.Limits?.CpuWeight),
             HostArchitecture = manifest.HostArchitecture ?? IsolationGroups.AnyArchitecture,
