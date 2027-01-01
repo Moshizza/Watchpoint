@@ -1,6 +1,6 @@
 import { formatDuration, useCulture, useT } from '@watchpoint/i18n';
 import { localize } from '@watchpoint/model';
-import { ConfirmDialog } from '@watchpoint/ui';
+import { Button, ConfirmDialog, Loading, Message } from '@watchpoint/ui';
 import { useState, type ReactNode } from 'react';
 import { useParams } from 'react-router';
 import { AttachedFiles } from '../alarms/files.tsx';
@@ -13,8 +13,6 @@ import { useLiveStale } from '../shell/useLiveStatus.ts';
 import { RunStatusBadge } from './AutomationsPage.tsx';
 import { shownStatus, useAutomations, useLiveRuns, useReason, useRun, useRunControl } from './hooks.ts';
 import { between, isOpen, type AutomationRun, type RunDetail, type RunStatus, type RunStep } from './model.ts';
-
-const button = 'rounded border border-wp-border px-3 py-1 text-sm disabled:opacity-50';
 
 /** Pause, go on and end, for who may (`automations.control` on the whole place of the automation). */
 function Controls({ run, status }: { run: AutomationRun; status: RunStatus }) {
@@ -31,44 +29,34 @@ function Controls({ run, status }: { run: AutomationRun; status: RunStatus }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       {status === 'running' || (status === 'held' && run.heldBy === null) ? (
-        <button
-          type="button"
-          className={button}
+        <Button
           disabled={busy}
           onClick={() => {
             pause.mutate({ params });
           }}
         >
           {t('automations.run.pause')}
-        </button>
+        </Button>
       ) : null}
       {status === 'held' && run.heldBy !== null ? (
-        <button
-          type="button"
-          className={button}
+        <Button
           disabled={busy}
           onClick={() => {
             resume.mutate({ params });
           }}
         >
           {t('automations.run.resume')}
-        </button>
+        </Button>
       ) : null}
-      <button
-        type="button"
-        className={button}
+      <Button
         disabled={busy}
         onClick={() => {
           setAsking(true);
         }}
       >
         {t('automations.run.cancel')}
-      </button>
-      {error === null ? null : (
-        <p role="alert" className="text-sm text-wp-state-alarm-fg">
-          {errorText(error).title}
-        </p>
-      )}
+      </Button>
+      {error === null ? null : <Message tone="error">{errorText(error).title}</Message>}
       <ConfirmDialog
         open={asking}
         onOpenChange={setAsking}
@@ -173,7 +161,13 @@ function StepLine({ step, over }: { step: RunStep; over: boolean }) {
         <span className="font-mono" dir="ltr">
           {step.step}
         </span>
-        <span className={outcome === 'failed' ? 'text-wp-state-alarm-fg' : 'text-wp-text-muted'}>
+        <span
+          className={
+            outcome === 'failed'
+              ? 'rounded-chip bg-wp-state-fault-bg px-2 text-wp-state-fault-fg'
+              : 'text-wp-text-muted'
+          }
+        >
           {t(`automations.run.outcomes.${outcome}`)}
         </span>
         {step.branch === null ? null : <span>{t('automations.run.way', { way: step.branch })}</span>}
@@ -248,10 +242,10 @@ export function RunPage() {
         {t('automations.run.back')}
       </TabLink>
       {stale || known.outdated ? <StaleNote /> : null}
-      {known.error === null ? null : <p role="alert">{errorText(known.error).title}</p>}
+      {known.error === null ? null : <Message tone="error">{errorText(known.error).title}</Message>}
       {known.data === undefined ? (
         known.error === null ? (
-          <p role="status">{t('synoptics.loading')}</p>
+          <Loading label={t('synoptics.loading')} />
         ) : null
       ) : (
         <Shown

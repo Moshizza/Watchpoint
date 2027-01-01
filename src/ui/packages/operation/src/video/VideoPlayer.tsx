@@ -1,7 +1,8 @@
 import { useCulture, useT } from '@watchpoint/i18n';
+import { Button } from '@watchpoint/ui';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useOperation } from '../app/context.tsx';
-import { secondaryButtonClass } from '../auth/styles.ts';
+import { overPicture } from './overPicture.ts';
 import { useErrorText } from '../shared/errors.ts';
 import { isTransient } from '../shared/keptQuery.ts';
 import { useLocked } from '../shared/locked.ts';
@@ -228,15 +229,15 @@ export function VideoPlayer(props: {
           {state.kind === 'connecting' && <p>{t('video.connecting')}</p>}
           {state.kind === 'waiting' && <p>{t('video.waiting')}</p>}
           {state.kind === 'ended' && (
-            <button
-              type="button"
-              className={`pointer-events-auto ${secondaryButtonClass}`}
+            <Button
+              size="sm"
+              className={overPicture}
               onClick={() => {
                 player.current?.retry();
               }}
             >
               {t('video.retry')}
-            </button>
+            </Button>
           )}
         </div>
       )}

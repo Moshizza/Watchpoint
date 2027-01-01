@@ -2,9 +2,9 @@ import { useQueries } from '@tanstack/react-query';
 import type { ApiClient } from '@watchpoint/api-client';
 import { useApiClient } from '@watchpoint/api-client/react';
 import { useCulture, useT } from '@watchpoint/i18n';
+import { BareButton, IconButton } from '@watchpoint/ui';
 import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { iconButtonClass } from '../auth/styles.ts';
 import { useErrorText } from '../shared/errors.ts';
 import { useNow, useSiteTimeZone } from '../shared/siteTime.ts';
 import type { RecordingTimeline } from './api.ts';
@@ -195,17 +195,15 @@ export function Timeline(props: { camera: string; cameraName: string; head: Head
   return (
     <div className="flex flex-col gap-1" data-testid="timeline" dir="ltr">
       <div className="flex items-center gap-1">
-        <button
-          type="button"
-          className={iconButtonClass}
-          aria-label={t('video.playback.earlier')}
-          title={t('video.playback.earlier')}
+        <IconButton
+          label={t('video.playback.earlier')}
+          size="sm"
           onClick={() => {
             move(-0.5);
           }}
         >
-          <ChevronLeft size={16} aria-hidden="true" />
-        </button>
+          <ChevronLeft aria-hidden="true" />
+        </IconButton>
         <div className="relative h-16 min-w-0 flex-1">
           <div
             ref={line}
@@ -244,11 +242,7 @@ export function Timeline(props: { camera: string; cameraName: string; head: Head
               className="bottom-5 h-3 bg-wp-accent/60"
               bars={barsOf(recordings, start, level.span)}
             />
-            <Bars
-              kind="motion"
-              className="bottom-5 h-1.5 bg-wp-state-warning"
-              bars={barsOf(motion, start, level.span)}
-            />
+            <Bars kind="motion" className="bottom-5 h-1.5 bg-wp-accent" bars={barsOf(motion, start, level.span)} />
             {ticks.map((tick) => (
               <span
                 key={tick.at}
@@ -274,12 +268,11 @@ export function Timeline(props: { camera: string; cameraName: string; head: Head
               others: mark.texts.length - 1,
             });
             return (
-              <button
+              <BareButton
                 key={mark.at}
-                type="button"
                 aria-label={label}
                 title={label}
-                className="absolute top-1 h-4 w-3 rounded-sm bg-wp-state-normal focus:outline-none focus:ring-2 focus:ring-wp-accent"
+                className="absolute top-1 h-4 w-3 rounded-sm bg-wp-text"
                 style={{ left: `${mark.left}%`, transform: 'translateX(-50%)' }}
                 onClick={() => {
                   jump(mark.at);
@@ -288,41 +281,35 @@ export function Timeline(props: { camera: string; cameraName: string; head: Head
             );
           })}
         </div>
-        <button
-          type="button"
-          className={iconButtonClass}
-          aria-label={t('video.playback.later')}
-          title={t('video.playback.later')}
+        <IconButton
+          label={t('video.playback.later')}
+          size="sm"
           onClick={() => {
             move(0.5);
           }}
         >
-          <ChevronRight size={16} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className={iconButtonClass}
-          aria-label={t('video.playback.closer')}
-          title={t('video.playback.closer')}
+          <ChevronRight aria-hidden="true" />
+        </IconButton>
+        <IconButton
+          label={t('video.playback.closer')}
+          size="sm"
           disabled={index === 0}
           onClick={() => {
             zoom(-1, inside);
           }}
         >
-          <ZoomIn size={16} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className={iconButtonClass}
-          aria-label={t('video.playback.wider')}
-          title={t('video.playback.wider')}
+          <ZoomIn aria-hidden="true" />
+        </IconButton>
+        <IconButton
+          label={t('video.playback.wider')}
+          size="sm"
           disabled={index === levels.length - 1}
           onClick={() => {
             zoom(1, inside);
           }}
         >
-          <ZoomOut size={16} aria-hidden="true" />
-        </button>
+          <ZoomOut aria-hidden="true" />
+        </IconButton>
       </div>
       <p role="status" dir="auto" className="min-h-4 text-xs text-wp-text-muted">
         {error != null

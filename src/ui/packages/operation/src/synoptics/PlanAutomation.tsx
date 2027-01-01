@@ -1,4 +1,5 @@
 import { useT } from '@watchpoint/i18n';
+import { Message } from '@watchpoint/ui';
 import { useAutomations } from '../automations/hooks.ts';
 import { StartAutomation, whyNoStart } from '../automations/StartAutomation.tsx';
 import { useErrorText } from '../shared/errors.ts';
@@ -14,7 +15,7 @@ export function PlanAutomation({ action }: { action: Extract<Action, { kind: 'au
     return known.error === null ? (
       <p role="status">{t('synoptics.loading')}</p>
     ) : (
-      <p role="alert">{errorText(known.error).title}</p>
+      <Message tone="error">{errorText(known.error).title}</Message>
     );
   }
   const found = known.data?.find((a) => a.id === action.automation);

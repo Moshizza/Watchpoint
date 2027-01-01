@@ -248,7 +248,7 @@ another node checks the right (`video.ptz`, §6) and passes the operation on wit
     device without video brings the cameras linked to it (REG link `cameraViews`): the first into the tile, the others into the next free ones. Without one the wall says so.
   - **Stream**: tile area × zoom² < 640×360 → Sub, else Main; back to Sub only below 80 % of that, and a new size counts when it has stayed 0.5 s. The menu *Stream* of the tile overrules it. A
     camera without a sub stream (`capabilities.subStream`) has Main and no menu. A change is a new ticket: the picture is away for a moment.
-  - **Full screen** of one tile (button, `f`). **Digital zoom** 1–8×: wheel, pinch, drag, `+` `-` `0` and arrows; the mini-map shows which part is seen.
+  - **Full screen** of one tile (button, `f`). `f`, `p` and `Delete` held down act once. **Digital zoom** 1–8×: wheel, pinch, drag, `+` `-` `0` and arrows; the mini-map shows which part is seen.
   - **Toolbar** of the tile: stream, whole picture, full screen, remove, a picture, replay, PTZ; each only when camera and rights allow it. There is no audio yet.
   - Right to left the tiles begin at the right; the picture, the zoom and the mini-map are never mirrored.
 - **16 tiles** (VID-U-060): the desktop plays 16 sub streams at once and keeps up with them; the test writes the pictures per second and the processor time into its report.
