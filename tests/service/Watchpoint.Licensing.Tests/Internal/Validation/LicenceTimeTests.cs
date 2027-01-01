@@ -234,6 +234,23 @@ public sealed class LicenceTimeTests
         JsonNode.Parse(entry.Details!.Value.GetRawText())!["seconds"]!.GetValue<long>().ShouldBe(days * 86400);
     }
 
+    [Fact]
+    public async Task LIC_U_184_A_newly_issued_licence_helps_also_when_its_term_ends_before_the_time_that_a_wrong_clock_had_reached()
+    {
+        var (site, node) = await LicensedSite.CreateAsync(Reason.Of(TermExpired));
+        using var _ = site;
+        await node.WrongClockAsync(700 * _day);
+        (await RunAsync(site, node, 31 * _day)).State.ShouldBe(LicenceState.Restricted);
+
+        // The one of before has ended by the time of the licence; the next one is for sixty days from now.
+        (await node.ImportAsync(site.Licence)).IsSuccess.ShouldBeFalse();
+        await node.RenewAsync();
+
+        var status = await RunAsync(site, node, 2 * _day);
+        (status.State, status.Issues.Count).ShouldBe((LicenceState.Licensed, 0));
+        status.EvaluatedAt.ShouldBe(site.Time.GetUtcNow(), TimeSpan.FromMinutes(5));
+    }
+
     private sealed class Events : ILicenceClockEvents
     {
         public bool Fail { get; set; }
