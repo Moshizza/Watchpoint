@@ -619,7 +619,11 @@ of each `alarm.*` record, with its time and detail as in a replay, and the live 
   it, and the person reads that the action could not be confirmed. While the log only does not answer, the node that runs the partition keeps showing the transition,
   because the record is written as soon as the log is back; other nodes show it from then on.
   An alarm that an automation raises on a single node is shown at once, before its record, as long as the worker of its partition does not already wait for the log; otherwise as
-  soon as the log is back, and the step of the run stays under way until then. In a cluster it is raised with its record.
+  soon as the log is back, and the step of the run stays under way until then.
+  **In a cluster** (#1012) it is raised just as soon, also right after a takeover, by the node that runs the partition; the other nodes show it when its record is in the log. The run asks again until then
+  (AUT §7.7). When the partition moves before, the node that lost it takes the alarm back, and the next owner raises it with the same id: one alarm. An alarm whose record is not in the log is not in the stored
+  state either, so that no node shows what the log never got. A node that gets the partition back writes what it could not write before. One case is left: when the node that shows
+  the alarm and the one that runs the automation both stop while the log is away, nobody knows of the alarm any more; the run itself goes on at the next engine when its step was still under way, and asks again.
   The stored state (§9) never has an action of a person that is not in the log: a node that stops meanwhile finds the alarm as it was before, never acknowledged or closed
   without a record. What the alarm did itself stays in it, the raising most of all.
 - **Memory.** Closed alarms are forgotten after the same time as on the owner (`OnFollowedTick`). No snapshot is written for them.

@@ -202,6 +202,37 @@ public sealed class SystemAlarmFailoverTests
         (await b.CommentsAsync(Ct)).ShouldBe(["in time"]);
     }
 
+    [Fact]
+    public async Task ALM_I_037_An_alarm_of_an_automation_is_raised_once_by_the_node_that_takes_over()
+    {
+        await using var nats = await NatsTestCluster.StartAsync(3, Ct, partitionable: true);
+        var (settings, pipeline) = Setup();
+        var (actionsA, actionsB) = (new Actions(), new Actions());
+        await using var clusterA = await ClusterTestNode.StartAsync(nats.ClientUrl(0), settings, pipeline, Ct, provisionStreams: true, configure: actionsA.Register);
+        await Eventually.UntilAsync(() => clusterA.OwnedPartitions.Count == Partitioning.PartitionCount, timeout: TimeSpan.FromSeconds(30), because: "A owns all", ct: Ct);
+        await using var a = await Node.StartAsync(clusterA, [], Ct, actionsA);
+        await using var clusterB = await ClusterTestNode.StartAsync(nats.ClientUrl(1), settings, pipeline, Ct, configure: actionsB.Register);
+        await using var b = await Node.StartAsync(clusterB, [], Ct, actionsB);
+        static AutomationAlarm Failed() => new(AlarmId.New(), AutomationId.New(), AutomationRunId.New(), "Night check", 300, Error: "test.failed");
+        var (closed, late) = (Failed(), Failed());
+
+        // Raised by A, and somebody closes it.
+        await Eventually.UntilAsync(async () => (await b.Automations.RaiseAsync(closed, Ct)).IsSuccess, timeout: TimeSpan.FromSeconds(30), because: "A has read the stream", ct: Ct);
+        (await b.Service.AcknowledgeAsync(closed.Id, new AlarmActor(UserId.New(), SessionId.New(), ClientKind.Web), Ct)).ShouldBeSuccess();
+
+        // A is cut off. What it is asked for now never comes into the log; the automation asks again on B.
+        nats.Isolate(0);
+        (await a.Automations.RaiseAsync(late, Ct)).IsSuccess.ShouldBeFalse("its record is not in the log");
+        await Eventually.UntilAsync(async () => (await b.Automations.RaiseAsync(late, Ct)).IsSuccess, timeout: TimeSpan.FromSeconds(60), because: "B raises it", ct: Ct);
+        (await b.Automations.RaiseAsync(closed, Ct)).ShouldBe(Result.Success(closed.Id));
+        b.Open.ShouldBe([late.Id], "the closed one is not raised a second time");
+
+        nats.Isolate(0, cut: false);
+        await Eventually.UntilAsync(() => a.Open is [var only] && only == late.Id && a.Announced.Contains("automation.failed:alarm.raised"), timeout: TimeSpan.FromSeconds(60),
+            because: "A shows what the log has", ct: Ct);
+        (await b.RaisedAsync(Ct)).ShouldBe([closed.Id, late.Id], "one record for each");
+    }
+
     private static (Dictionary<string, string?> Settings, PipelineOptions Pipeline) Setup()
     {
         var id = Guid.NewGuid().ToString("N")[..8];
@@ -245,9 +276,25 @@ public sealed class SystemAlarmFailoverTests
 
         public string Name => AlarmActionHandler.OperationName;
 
-        public void Register(IServiceCollection services) => services.AddSingleton<IPartitionOperationHandler>(this);
+        /// <summary>Raises the alarms of automations.</summary>
+        public Raises Raising { get; } = new();
+
+        public void Register(IServiceCollection services) => services.AddSingleton<IPartitionOperationHandler>(this).AddSingleton<IPartitionOperationHandler>(Raising);
 
         public PartitionOperationAnswer Run(PartitionContext context, PartitionOperation operation) => Handler!.Run(context, operation);
+    }
+
+    private sealed class Raises : IPartitionOperationHandler
+    {
+        public AutomationAlarmHandler? Handler { get; set; }
+
+        public string Name => AutomationAlarmHandler.OperationName;
+
+        public bool AtOnce => Handler!.AtOnce;
+
+        public bool Knows(int partition) => Handler!.Knows(partition);
+
+        public PartitionOperationAnswer? Run(PartitionContext context, PartitionOperation operation) => Handler!.Run(context, operation);
     }
 
     /// <summary>What a node knows of the rights: everything is allowed but one permission.</summary>
@@ -303,7 +350,10 @@ public sealed class SystemAlarmFailoverTests
             if (actions is not null)
             {
                 actions.Handler = new AlarmActionHandler(_runtime, rights, TimeProvider.System, _log);
+                actions.Raising.Handler = new AutomationAlarmHandler(_runtime, authorizer ?? new Allowed(), TimeProvider.System, _log, cluster.Ownership, processor);
             }
+
+            Automations = new AutomationAlarms(_runtime, services.GetRequiredService<IPartitionOperations>(), TimeProvider.System);
 
             _consumers = new FollowSeen(services.GetRequiredService<ILogConsumerFactory>());
             _worker = new SystemAlarmWorker(_consumers, services.GetRequiredService<IEventLogReader>(), registry, processor, _log,
@@ -322,6 +372,27 @@ public sealed class SystemAlarmFailoverTests
 
         /// <summary>What a person signed in on this node can do.</summary>
         public AlarmService Service { get; }
+
+        /// <summary>What an automation that runs on this node can do.</summary>
+        public AutomationAlarms Automations { get; }
+
+        /// <summary>The alarms that are open on this node.</summary>
+        public IReadOnlyList<AlarmId> Open => [.. _runtime.Partitions.SelectMany(p => p.All).Where(a => a.IsOpen).Select(a => a.Id)];
+
+        /// <summary>The alarms whose raising is in the log, one for each record.</summary>
+        public async Task<IReadOnlyList<AlarmId>> RaisedAsync(CancellationToken ct)
+        {
+            var raised = new List<AlarmId>();
+            await foreach (var record in _cluster.Services.GetRequiredService<IEventLogReader>().ReadGlobalAsync(LogStream.Sys, 1, ct))
+            {
+                if (record.Envelope.Kind == "alarm.raised")
+                {
+                    raised.Add(record.Envelope.Corr.Alarm!.Value);
+                }
+            }
+
+            return raised;
+        }
 
         /// <summary>The alarm of a rule as this node shows it.</summary>
         public Alarm Find(string rule) => _runtime.Partitions.SelectMany(p => p.All).Single(a => a.RuleKey == rule);
