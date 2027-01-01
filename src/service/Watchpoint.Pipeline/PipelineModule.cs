@@ -90,7 +90,7 @@ public static class PipelineModule
             sp.GetService<IRegistryCatchUp>() is null ? null : sp.GetRequiredService<IIngestDirectory>(), sp.GetService<IRegistryCatchUp>(), sp.GetRequiredService<ILogRecordTypeRegistry>(),
             sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<RecordsAside>>()));
         services.AddSingleton<IRecordsAside>(sp => sp.GetRequiredService<RecordsAside>());
-        services.AddSingleton(sp => new PersonalValues(sp.GetRequiredService<PersonalData>, sp.GetRequiredService<IIngestDirectory>(), sp.GetService<IPersonalDataLimit>()));
+        services.AddSingleton(sp => new PersonalValues(sp.GetRequiredService<PersonalData>, sp.GetRequiredService<IIngestDirectory>, sp.GetService<IPersonalDataLimit>()));
         services.AddSingleton<PartitionRouter>();
         services.AddSingleton<IPartitionDispatcher>(sp => sp.GetRequiredService<PartitionRouter>());
         services.AddSingleton<IPipelineLifecycle>(sp =>

@@ -107,7 +107,7 @@ internal sealed class IngestHarness : IAsyncDisposable
         var personal = new PersonalData(new DoorsOnly(DoorType));
         Router = new PartitionRouter(
             Options, Log.Options, Log.Writer, Log.Reader, Log.Registry, subscribers, lastValues ?? [], SideEffects, Time, Metrics,
-            LoggerFactory.CreateLogger<PartitionRouter>(), ownership, subscribers.Any(s => s is IPartitionFollower) ? consumers : null, Identity = new SwitchableIdentity(Watcher), Aside, new PersonalValues(() => personal, Directory, Limit));
+            LoggerFactory.CreateLogger<PartitionRouter>(), ownership, subscribers.Any(s => s is IPartitionFollower) ? consumers : null, Identity = new SwitchableIdentity(Watcher), Aside, new PersonalValues(() => personal, () => Directory, Limit));
         _ids = otherNode is null ? 0 : 500_000;
         Transport = otherNode?.Transport ?? new InMemoryObservationTransport(Time);
         if (ownership is { IsClustered: true })

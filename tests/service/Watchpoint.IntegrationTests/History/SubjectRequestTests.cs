@@ -47,9 +47,9 @@ public sealed class SubjectRequestTests(PostgresContainerFixture postgres)
                     services.AddSingleton<IUserDirectory>(_users);
                     services.AddSingleton<IUserNames>(_users);
                     services.AddSingleton<IAuditSink>(_audit);
-                    services.AddSingleton<INodeVersions>(_versions);
                     services.AddSingleton(new ErasureProof((token, _) => token.StartsWith("proof", StringComparison.Ordinal) ? Result.Success() : IdentityErrors.StepUpRequired(), TimeProvider.System));
-                }),
+                },
+                After: services => services.AddSingleton<INodeVersions>(_versions)),
             Ct);
         using var bob = Http(node, _users.Bob);
         using var alice = Http(node, _users.Alice);
