@@ -68,7 +68,7 @@ public static class ScriptingModule
         services.AddSingleton<ScriptRunner>();
         services.AddHostedService(sp => sp.GetRequiredService<ScriptRunner>());
         services.AddSingleton<IOutsideWork>(sp => sp.GetRequiredService<ScriptRunner>());
-        services.AddConfigurationPart(ConfigurationParts.Scripting, (sp, _) =>
+        services.AddConfigurationPart(ConfigurationParts.Scripts, (sp, _) =>
         {
             sp.GetRequiredService<ScriptRunner>().Changed();
             return Task.CompletedTask;

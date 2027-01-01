@@ -7,6 +7,7 @@ using Watchpoint.Rights.Contracts;
 using Watchpoint.Scripting.Contracts;
 using Watchpoint.Scripting.Internal.Gateway;
 using Watchpoint.Scripting.Internal.Storage;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Scripting.Internal.Configuration;
 
@@ -14,8 +15,8 @@ namespace Watchpoint.Scripting.Internal.Configuration;
 internal sealed class ScriptDocuments(IScriptStore store, IUserDirectory users, IRightsDelegation delegation, TimeProvider time, IScriptingLicence? licence = null)
     : IConfigModuleDocuments
 {
-    /// <summary>The module.</summary>
-    public const string ModuleName = ScriptingDbContext.ModuleName;
+    /// <summary>The module in the catalogue of object types, and the part of the configuration (STO §7.4).</summary>
+    public const string ModuleName = ConfigurationParts.Scripts;
 
     /// <summary>The object type.</summary>
     public const string Type = "scripts.script";

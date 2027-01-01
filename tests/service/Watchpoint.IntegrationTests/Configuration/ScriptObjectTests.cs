@@ -80,6 +80,22 @@ public sealed class ScriptObjectTests(PostgresContainerFixture postgres) : Modul
         await RunsAsync(2);
         (await CallAsync("read", "\"Door 1\"")).Result!.ShouldContain("\"version\":2,\"calls\":1");
 
+        // Undoing the last publish is a new version too, and needs the proof as well.
+        var last = await node.ScalarAsync<long>("SELECT max(version) FROM wp_config.versions", Ct);
+        var id = (await node.Services.GetRequiredService<IVersionService>().CreateRollbackDraftAsync(last, admin, restore: false, Ct)).Value;
+        await PublishWithProofAsync(node, (await node.Services.GetRequiredService<IDraftService>().GetAsync(id, admin, Ct)).Value);
+        await RunsAsync(3);
+        (await CallAsync("read", "\"Door 1\"")).Result!.ShouldContain("\"version\":1,\"calls\":1");
+
+        // Two scripts may exchange their keys in one publish.
+        var other = Guid.CreateVersion7();
+        await PublishWithProofAsync(node, admin, ("scripts.script", other, EntryOperation.Create, Script(1).Replace("\"doors\"", "\"other\"", StringComparison.Ordinal)));
+        await PublishWithProofAsync(node, admin, ("scripts.script", script, EntryOperation.Update, Script(1).Replace("\"doors\"", "\"other\"", StringComparison.Ordinal)),
+            ("scripts.script", other, EntryOperation.Update, Script(1)));
+        await PublishAsync(node, admin, ("scripts.script", other, EntryOperation.Delete, null));
+        await RunsAsync(4);
+        await Eventually.UntilAsync(() => Task.FromResult(scripts.GetState(other) is null), TimeSpan.FromSeconds(30), "the deleted one ended", ct: Ct);
+
         // Its identity stays as long as it is there; switching it off needs no proof and ends it.
         (await DraftAsync(node, admin, ("identity.user", robot, EntryOperation.Delete, null))).Problems.ShouldContain(p => p.Code == ConfigurationErrors.ReferenceInUse);
         await PublishAsync(node, admin, ("scripts.script", script, EntryOperation.Update, Script(3, enabled: false)));
@@ -87,9 +103,11 @@ public sealed class ScriptObjectTests(PostgresContainerFixture postgres) : Modul
         (await CallAsync("read", "\"Door 1\"")).Outcome.ShouldBe(ScriptInvocationOutcome.Refused);
     }
 
-    private static async Task PublishWithProofAsync(ConnectionNode node, UserId owner, params (string Type, Guid Id, EntryOperation Operation, string? Json)[] entries)
+    private static async Task PublishWithProofAsync(ConnectionNode node, UserId owner, params (string Type, Guid Id, EntryOperation Operation, string? Json)[] entries) =>
+        await PublishWithProofAsync(node, await DraftAsync(node, owner, entries));
+
+    private static async Task PublishWithProofAsync(ConnectionNode node, Draft draft)
     {
-        var draft = await DraftAsync(node, owner, entries);
         var session = ((SignInOutcome.Signed)(await SignInAsync(node, "admin1", ClientKind.Desktop)).Value).Tokens.Session;
         var proof = (await node.Services.GetRequiredService<IAuthenticationService>().StepUpAsync(session, new StepUpRequest(UserPassword), Ct)).Value;
         var result = await node.Services.GetRequiredService<IDraftPublisher>().PublishDraftAsync(draft.Id, draft.Owner, draft.Version, null, null, new PublishProof(proof.StepUpToken, session), Ct);
