@@ -1,4 +1,4 @@
-import { ConfirmDialog, type ConfirmDialogProps } from '@watchpoint/ui';
+import { ConfirmDialog, Message, type ConfirmDialogProps } from '@watchpoint/ui';
 import { useRef } from 'react';
 import { useErrorText } from '../shared/errors.ts';
 
@@ -29,11 +29,7 @@ export function AskDialog(
       }}
     >
       {children}
-      {error !== undefined && error !== null && (
-        <p role="alert" className="text-sm text-wp-state-alarm">
-          {errorText(error).title}
-        </p>
-      )}
+      {error !== undefined && error !== null && <Message tone="error">{errorText(error).title}</Message>}
     </ConfirmDialog>
   );
 }

@@ -11,7 +11,8 @@ import {
   useSynopticWatch,
   type DeviceStateView,
 } from '@watchpoint/live';
-import { ErrorView, StateBadge } from '@watchpoint/ui';
+import { BareButton, Button, ErrorView, IconButton, StateBadge } from '@watchpoint/ui';
+import { Minus, Plus } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { useTabs } from '../shell/tabs.tsx';
@@ -514,7 +515,6 @@ function PlanView({ plan }: { plan: Plan }) {
   }, [stage, looks]);
 
   const name = pick(plan.name, culture);
-  const button = 'rounded border border-wp-border px-2 py-1';
   return (
     <section className="flex h-full min-h-0 flex-col gap-2 p-2" aria-labelledby="plan-title" ref={section}>
       <header className="flex flex-wrap items-center gap-2">
@@ -534,7 +534,7 @@ function PlanView({ plan }: { plan: Plan }) {
         {plan.backgroundMissing ? <span role="status">{t('synoptics.backgroundMissing')}</span> : null}
         {wanted.tooMany ? <span role="status">{t('synoptics.zoomForDevices')}</span> : null}
         {placeAnswer === undefined ? null : <span role="status">{t(placeAnswer)}</span>}
-        <span className="ms-auto flex gap-1">
+        <span className="ms-auto flex flex-wrap items-center gap-2">
           {searching ? (
             <PlanSearch
               entries={items.flatMap((item) => {
@@ -550,29 +550,19 @@ function PlanView({ plan }: { plan: Plan }) {
               }}
             />
           ) : (
-            <button type="button" className={button} onClick={() => setSearching(true)}>
+            <Button size="sm" onClick={() => setSearching(true)}>
               {t('synoptics.search')}
-            </button>
+            </Button>
           )}
-          <button
-            type="button"
-            className={button}
-            onClick={() => stage?.zoomBy(1.25)}
-            aria-label={t('synoptics.zoomIn')}
-          >
-            +
-          </button>
-          <button
-            type="button"
-            className={button}
-            onClick={() => stage?.zoomBy(0.8)}
-            aria-label={t('synoptics.zoomOut')}
-          >
-            −
-          </button>
-          <button type="button" className={button} onClick={() => stage?.fit()}>
+          <IconButton label={t('synoptics.zoomIn')} size="sm" onClick={() => stage?.zoomBy(1.25)}>
+            <Plus aria-hidden="true" />
+          </IconButton>
+          <IconButton label={t('synoptics.zoomOut')} size="sm" onClick={() => stage?.zoomBy(0.8)}>
+            <Minus aria-hidden="true" />
+          </IconButton>
+          <Button size="sm" onClick={() => stage?.fit()}>
             {t('synoptics.fit')}
-          </button>
+          </Button>
         </span>
       </header>
       <div ref={frame} className="relative flex min-h-0 flex-1 gap-2">
@@ -685,9 +675,9 @@ const ElementRow = memo(
             {item.action === undefined ? (
               name
             ) : (
-              <button type="button" className="text-wp-accent hover:underline" onClick={() => onActivate(item, false)}>
+              <BareButton className="rounded text-wp-accent hover:underline" onClick={() => onActivate(item, false)}>
                 {name}
-              </button>
+              </BareButton>
             )}{' '}
             {item.value === undefined ? look?.text : look?.noReading === false ? look.text : t('synoptics.noReading')}
           </span>
@@ -698,9 +688,8 @@ const ElementRow = memo(
     return (
       <li className="flex items-center justify-between gap-1">
         {/* The same as a click on the drawing; the menu key and a right click give its menu. */}
-        <button
-          type="button"
-          className="text-start text-wp-accent hover:underline"
+        <BareButton
+          className="min-h-8 rounded text-start text-wp-accent hover:underline"
           onClick={() => onActivate(item, false)}
           onContextMenu={(event) => {
             event.preventDefault();
@@ -708,7 +697,7 @@ const ElementRow = memo(
           }}
         >
           {name || t('synoptics.device')}
-        </button>
+        </BareButton>
         {/* A device that is not followed has no state to say: it may be in alarm. */}
         {followed ? (
           <StateBadge state={toBadgeState(look?.state)} />

@@ -2,9 +2,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@watchpoint/api-client';
 import { useApiMutation } from '@watchpoint/api-client/react';
 import { useCulture, useT } from '@watchpoint/i18n';
-import { DateTimeInput } from '@watchpoint/ui';
-import { useId, useState } from 'react';
-import { inputClass } from '../auth/styles.ts';
+import { DateTimeInput, Field, Message, PasswordInput, Select, TextInput } from '@watchpoint/ui';
+import { useState } from 'react';
 import { StepUpDialog } from '../commands/StepUpDialog.tsx';
 import { deviceTitle } from '../shared/names.ts';
 import { useDeviceReads } from '../shared/queries.ts';
@@ -34,7 +33,6 @@ export function ExportDialog(props: {
   const timeZone = useSiteTimeZone();
   const client = useQueryClient();
   const reads = useDeviceReads(cameras);
-  const id = useId();
   const [from, setFrom] = useState(() => new Date(Math.floor(props.at / minute) * minute - minute));
   const [to, setTo] = useState(
     () => new Date(Math.min(from.getTime() + 5 * minute, Math.floor(Date.now() / minute) * minute)),
@@ -126,21 +124,19 @@ export function ExportDialog(props: {
         ask();
       }}
     >
-      <div className="flex flex-col gap-2 text-sm">
-        <label>
-          {t('video.export.from')}
+      <div className="flex flex-col gap-4 text-sm">
+        <label className="flex flex-col gap-1.5">
+          <span className="font-semibold">{t('video.export.from')}</span>
           <DateTimeInput timeZone={timeZone} value={from} onChange={setFrom} />
         </label>
-        <label>
-          {t('video.export.to')}
+        <label className="flex flex-col gap-1.5">
+          <span className="font-semibold">{t('video.export.to')}</span>
           <DateTimeInput timeZone={timeZone} value={to} onChange={setTo} />
         </label>
-        {wrong && <p role="alert">{t('video.export.wrongRange')}</p>}
+        {wrong && <Message tone="error">{t('video.export.wrongRange')}</Message>}
         {formats.length > 1 && (
-          <label>
-            {t('video.export.format')}
-            <select
-              className={inputClass}
+          <Field label={t('video.export.format')}>
+            <Select
               value={format}
               onChange={(event) => {
                 setFormat(event.target.value);
@@ -151,25 +147,20 @@ export function ExportDialog(props: {
                   {formatName(one)}
                 </option>
               ))}
-            </select>
-          </label>
+            </Select>
+          </Field>
         )}
-        <label htmlFor={`${id}-reason`}>{t('video.export.reason')}</label>
-        <input
-          id={`${id}-reason`}
-          className={inputClass}
-          maxLength={500}
-          aria-invalid={noReason}
-          value={reason}
-          onChange={(event) => {
-            setReason(event.target.value);
-          }}
-        />
-        {noReason && (
-          <p role="alert" className="text-wp-state-alarm">
-            {t('video.export.reasonNeeded')}
-          </p>
-        )}
+        <Field label={t('video.export.reason')}>
+          <TextInput
+            maxLength={500}
+            aria-invalid={noReason}
+            value={reason}
+            onChange={(event) => {
+              setReason(event.target.value);
+            }}
+          />
+        </Field>
+        {noReason && <Message tone="error">{t('video.export.reasonNeeded')}</Message>}
         {props.password && (
           <>
             {(
@@ -178,21 +169,18 @@ export function ExportDialog(props: {
                 ['passwordAgain', again, setAgain],
               ] as const
             ).map(([name, value, set]) => (
-              <label key={name}>
-                {t(`video.export.${name}`)}
-                <input
-                  type="password"
+              <Field key={name} label={t(`video.export.${name}`)}>
+                <PasswordInput
                   autoComplete="new-password"
-                  className={inputClass}
                   maxLength={longestPassword}
                   value={value}
                   onChange={(event) => {
                     set(event.target.value);
                   }}
                 />
-              </label>
+              </Field>
             ))}
-            {differ && again !== '' && <p role="alert">{t('video.export.passwordsDiffer')}</p>}
+            {differ && again !== '' && <Message tone="error">{t('video.export.passwordsDiffer')}</Message>}
           </>
         )}
       </div>

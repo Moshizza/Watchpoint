@@ -2,9 +2,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ApiError, type ApiClient } from '@watchpoint/api-client';
 import { useApiClient, useApiMutation, useApiQuery } from '@watchpoint/api-client/react';
 import { useCulture, useT } from '@watchpoint/i18n';
+import { Button, Field, Message, TextInput } from '@watchpoint/ui';
 import { useLiveCollection } from '@watchpoint/live';
-import { useEffect, useId, useState } from 'react';
-import { inputClass, secondaryButtonClass } from '../auth/styles.ts';
+import { useEffect, useState } from 'react';
 import { useErrorText } from '../shared/errors.ts';
 import { keptQuery } from '../shared/keptQuery.ts';
 import { deviceTitle } from '../shared/names.ts';
@@ -20,7 +20,6 @@ const shown = 50;
 
 function RejectDialog(props: { id: string; onDone(): void; onClose(): void }) {
   const t = useT('app');
-  const field = useId();
   const [reason, setReason] = useState('');
   const reject = useApiMutation<unknown>('POST', `${exportsPath}/{id}/reject`);
   return (
@@ -39,18 +38,15 @@ function RejectDialog(props: { id: string; onDone(): void; onClose(): void }) {
         );
       }}
     >
-      <label htmlFor={field} className="text-sm font-medium">
-        {t('video.export.reason')}
-      </label>
-      <input
-        id={field}
-        className={inputClass}
-        maxLength={500}
-        value={reason}
-        onChange={(event) => {
-          setReason(event.target.value);
-        }}
-      />
+      <Field label={t('video.export.reason')}>
+        <TextInput
+          maxLength={500}
+          value={reason}
+          onChange={(event) => {
+            setReason(event.target.value);
+          }}
+        />
+      </Field>
     </AskDialog>
   );
 }
@@ -100,9 +96,13 @@ function ExportRow(props: {
     (item.error === null ? undefined : errorText(new ApiError({ status: 0, code: item.error })).title);
   const handlers = { onSuccess: onChanged, onError: onChanged };
   return (
-    <li data-testid="export" data-state={state} className="flex flex-col gap-1 rounded-md border border-wp-border p-2">
+    <li
+      data-testid="export"
+      data-state={state}
+      className="flex flex-col gap-1.5 rounded-lg border border-wp-border bg-wp-surface p-4 shadow"
+    >
       <div className="flex flex-wrap items-baseline gap-x-3">
-        <span className="font-medium">{cameras}</span>
+        <span className="font-semibold">{cameras}</span>
         <span>{time.formatRange(new Date(item.from), new Date(item.to))}</span>
         <span className="text-wp-text-muted">{formatName(item.format)}</span>
         {item.hasPassword && <span className="text-wp-text-muted">{t('video.export.locked')}</span>}
@@ -132,57 +132,49 @@ function ExportRow(props: {
       )}
       <div className="flex flex-wrap items-center gap-2 empty:hidden">
         {!decide && fileId !== null && (
-          <button
-            type="button"
-            className={secondaryButtonClass}
+          <Button
+            size="sm"
             disabled={saving}
             onClick={() => {
               void save(fileId);
             }}
           >
             {t('video.export.save')}
-          </button>
+          </Button>
         )}
         {!decide && isOpen({ state }) && (
-          <button
-            type="button"
-            className={secondaryButtonClass}
+          <Button
+            size="sm"
             disabled={cancel.isPending}
             onClick={() => {
               cancel.mutate({ params: { path: { id: item.id } } }, handlers);
             }}
           >
             {t('video.export.cancel')}
-          </button>
+          </Button>
         )}
         {decide && (
           <>
-            <button
-              type="button"
-              className={secondaryButtonClass}
+            <Button
+              size="sm"
               disabled={approve.isPending}
               onClick={() => {
                 approve.mutate({ params: { path: { id: item.id } } }, handlers);
               }}
             >
               {t('video.export.approve')}
-            </button>
-            <button
-              type="button"
-              className={secondaryButtonClass}
+            </Button>
+            <Button
+              size="sm"
               onClick={() => {
                 setRejecting(true);
               }}
             >
               {t('video.export.reject')}
-            </button>
+            </Button>
           </>
         )}
-        {error !== undefined && error !== null && (
-          <span role="alert" className="text-wp-state-alarm">
-            {errorText(error).title}
-          </span>
-        )}
+        {error !== undefined && error !== null && <Message tone="error">{errorText(error).title}</Message>}
       </div>
       {rejecting && (
         <RejectDialog
@@ -235,9 +227,9 @@ export function ExportsPage() {
       {lists.map(({ name, query, decide }) =>
         decide && query.error === null && (query.data?.items.length ?? 0) === 0 ? null : (
           <section key={name} aria-label={t(`video.export.${name}`)} className="flex flex-col gap-2">
-            <h2 className="font-medium">{t(`video.export.${name}`)}</h2>
+            <h2 className="text-base font-semibold">{t(`video.export.${name}`)}</h2>
             {query.outdated && <StaleNote />}
-            {query.error !== null && <p role="alert">{errorText(query.error).title}</p>}
+            {query.error !== null && <Message tone="error">{errorText(query.error).title}</Message>}
             {query.data?.items.length === 0 && <p>{t('video.export.none')}</p>}
             <ul className="flex flex-col gap-2">
               {query.data?.items.map((item) => (

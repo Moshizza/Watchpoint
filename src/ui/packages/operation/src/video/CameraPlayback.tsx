@@ -1,6 +1,6 @@
 import { useT } from '@watchpoint/i18n';
+import { Button } from '@watchpoint/ui';
 import { useRef, useState } from 'react';
-import { secondaryButtonClass } from '../auth/styles.ts';
 import { operationPermissions, usePermissions } from '../permissions/permissions.ts';
 import { PlaybackBar, ReplayButtons } from './PlaybackBar.tsx';
 import { PtzControls, type Hand } from './PtzControls.tsx';
@@ -67,7 +67,7 @@ export function CameraPlayback(props: { camera: string; cameraName: string }) {
           }}
         />
       ) : (
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {can?.playback === true && codes.includes(operationPermissions.videoPlayback) && (
             <ReplayButtons
               onReplay={(ms) => {
@@ -77,28 +77,26 @@ export function CameraPlayback(props: { camera: string; cameraName: string }) {
             />
           )}
           {movable && (
-            <button
-              type="button"
+            <Button
+              size="sm"
               aria-pressed={moving}
-              className={secondaryButtonClass}
               onClick={() => {
                 setWanted(!moving);
                 root.current?.focus();
               }}
             >
               {t('video.ptz.move')}
-            </button>
+            </Button>
           )}
           {can?.snapshot === true && (
-            <button
-              type="button"
-              className={secondaryButtonClass}
+            <Button
+              size="sm"
               onClick={() => {
                 setPicture(true);
               }}
             >
               {t('video.snapshot.button')}
-            </button>
+            </Button>
           )}
         </div>
       )}

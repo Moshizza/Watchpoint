@@ -1,8 +1,8 @@
 import { useApiQuery } from '@watchpoint/api-client/react';
 import { useCulture, useT } from '@watchpoint/i18n';
+import { BareButton, Button, Message, TextInput } from '@watchpoint/ui';
 import { useEffect, useRef, useState } from 'react';
 import { MoreFound } from '../shared/MoreFound.tsx';
-import { inputClass, secondaryButtonClass } from '../auth/styles.ts';
 import { useErrorText } from '../shared/errors.ts';
 import { deviceTitle, type DeviceRow } from '../shared/names.ts';
 import type { Page } from '../shared/queries.ts';
@@ -36,12 +36,13 @@ export function CameraPicker(props: { onPick(id: string): void; onCancel(): void
       className="absolute inset-0 z-10 flex flex-col gap-2 overflow-hidden bg-wp-surface p-2 text-sm"
     >
       <div className="flex gap-2">
-        <input
+        <TextInput
           ref={input}
           type="search"
           aria-label={t('video.wall.search')}
           placeholder={t('video.wall.search')}
-          className={`${inputClass} min-w-0 flex-1 py-1`}
+          size="sm"
+          className="min-w-0 flex-1"
           value={text}
           onChange={(event) => {
             setText(event.target.value);
@@ -52,27 +53,26 @@ export function CameraPicker(props: { onPick(id: string): void; onCancel(): void
             }
           }}
         />
-        <button type="button" className={secondaryButtonClass} onClick={props.onCancel}>
+        <Button size="sm" onClick={props.onCancel}>
           {t('dialog.cancel')}
-        </button>
+        </Button>
       </div>
       {cameras.error !== null ? (
-        <p role="alert">{errorText(cameras.error).title}</p>
+        <Message tone="error">{errorText(cameras.error).title}</Message>
       ) : cameras.data?.items.length === 0 ? (
         <p role="status">{t('video.wall.none')}</p>
       ) : (
         <ul className="min-h-0 flex-1 overflow-y-auto">
           {cameras.data?.items.map((camera) => (
             <li key={camera.id}>
-              <button
-                type="button"
-                className="w-full truncate rounded px-2 py-1 text-start hover:bg-wp-surface-raised"
+              <BareButton
+                className="min-h-9 w-full truncate rounded px-3 text-start -outline-offset-2 hover:bg-wp-surface-raised"
                 onClick={() => {
                   props.onPick(camera.id);
                 }}
               >
                 {deviceTitle(camera, culture)}
-              </button>
+              </BareButton>
             </li>
           ))}
           <li>
