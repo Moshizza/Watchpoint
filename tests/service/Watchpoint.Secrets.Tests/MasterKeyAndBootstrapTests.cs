@@ -1,6 +1,7 @@
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Secrets.Contracts;
@@ -316,6 +317,35 @@ public sealed class MasterKeyAndBootstrapTests : IDisposable
             ids.Distinct().ShouldHaveSingleItem();
         }
     }
+
+    [Theory]
+    [InlineData(FileMasterKeyProvider.ProviderName)]
+    [InlineData(DpapiMasterKeyProvider.ProviderName)]
+    public void SEC_U_032_A_key_is_read_while_another_start_still_gives_it_its_name(string name)
+    {
+        var (provider, path) = Provider(name);
+        using var created = provider.LoadOrCreate();
+        using var naming = HeldAsByAMove(path);
+
+        using var read = provider.LoadOrCreate();
+
+        read.KeyId.ShouldBe(created.KeyId);
+    }
+
+    [Fact]
+    public void SEC_U_033_The_bootstrap_secrets_are_read_while_another_process_still_gives_their_file_its_name()
+    {
+        _harness.Bootstrap.Write("nats.token", "value"u8).IsSuccess.ShouldBeTrue();
+        using var naming = HeldAsByAMove(_harness.Bootstrap.FilePath);
+
+        using var value = _harness.Bootstrap.Read("nats.token").Value;
+
+        value.Use(v => Encoding.UTF8.GetString(v)).ShouldBe("value");
+    }
+
+    /// <summary>Windows renames a file through a handle that may delete it, and refuses each other reader that does not share that.</summary>
+    private static FileStream HeldAsByAMove(string path) =>
+        new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 1, FileOptions.DeleteOnClose);
 
     [Theory]
     [InlineData(FileMasterKeyProvider.ProviderName)]
