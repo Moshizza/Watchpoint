@@ -16,7 +16,7 @@ public sealed partial class AuditActionTests
         ["identity.signedOut"] = "nothing",
         ["identity.passwordChanged"] = "nothing",
         ["identity.tokenTheftDetected"] = "nothing",
-        ["identity.userDisabled"] = "identity.userUpdated",
+        ["identity.userDisabled"] = "the change of the configuration",
         ["rights.grantsChanged"] = "the change of the configuration",
         ["rights.groupChanged"] = "the change of the configuration",
         ["rights.escalationDenied"] = "nothing",

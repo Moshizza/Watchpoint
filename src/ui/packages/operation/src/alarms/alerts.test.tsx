@@ -48,7 +48,11 @@ async function start(
     signedIn: true,
     extensions: [alarmsExtension],
     initialEntries: options.initialEntries ?? ['/explore'],
-    routes: { ...base, 'GET /api/v1/me/permissions': () => ({ permissions: options.permissions ?? [] }), ...options.routes },
+    routes: {
+      ...base,
+      'GET /api/v1/me/permissions': () => ({ permissions: options.permissions ?? [] }),
+      ...options.routes,
+    },
     platform: { windowChannel: windowBus(), ...options.platform },
     ...(options.storage === undefined ? {} : { storage: options.storage }),
     ...(options.idleLockMs === undefined ? {} : { idleLockMs: options.idleLockMs }),

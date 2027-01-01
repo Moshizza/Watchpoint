@@ -415,10 +415,12 @@ public sealed class AlarmRestIntegrationTests(AlarmDesktopNodeFixture node) : IC
     {
         using var admin = await AdminAsync();
         var me = JsonNode.Parse(await admin.GetStringAsync("api/v1/auth/me", Ct))!["user"]!["id"]!.GetValue<string>();
-        var alarm = await OpenForcedAsync(admin);
+        AlarmDto? alarm = null;
+        await ApiNodeFixture.PollAsync(async () => (alarm = (await admin.GetFromJsonAsync<List<AlarmDto>>("api/v1/alarms", AlarmNodeFixture.Json, Ct))!
+            .FirstOrDefault(a => a.AcknowledgedAt is null && a.State != "shelved")) is not null, _wait, "an alarm nobody has acknowledged", Ct);
         for (var i = 0; i < 2; i++)
         {
-            (await SendAsync($"api/v1/alarms/{alarm.Id}/acknowledge", null, "ack-" + alarm.Id)).ShouldBe(HttpStatusCode.NoContent);
+            (await SendAsync($"api/v1/alarms/{alarm!.Id}/acknowledge", null, "ack-" + alarm.Id)).ShouldBe(HttpStatusCode.NoContent);
             (await SendAsync("api/v1/alarms/sound/mute", new { durationSeconds = 300 }, "mute-" + alarm.Id)).ShouldBe(HttpStatusCode.NoContent);
         }
 
