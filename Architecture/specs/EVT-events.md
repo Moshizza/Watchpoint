@@ -96,6 +96,8 @@ returned with it (`ServerUnavailable`, STA §6.1). What counts for a device is w
 - Still offline one minute after the server is back → `health.wentOffline` then, with the time at which the server was seen back; its return is told like any other.
 - Faults that come or clear while the server is away: what is different from what was told is told with the next health record after the outage, or after the same minute. What
   came and cleared again meanwhile stays silent.
+- The fault events follow the state, also of a device that nobody reaches: when it goes `offline` or `unknown` and its health no longer names a fault, that is `health.faultCleared`
+  (at once, or after the minute), although nobody repaired anything; when the device is back with the fault, it is `health.faultRaised` again.
 - A device that was never heard from, or was unknown by itself, still gets `health.cameOnline`.
 
 The minute is looked at on the tick of the partition (`OnTick`, PIP §7.3). A device that says `offline` in the very moment in which its server does can be told before its partition has heard
