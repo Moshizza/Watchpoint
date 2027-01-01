@@ -233,6 +233,15 @@ public sealed class LicenceWarningsTests : IDisposable
         (await node.IsStillDueAsync(warning, Ct)).ShouldBeFalse();
         (await node.IsStillDueAsync(test, Ct)).ShouldBeTrue();
         (await node.IsStillDueAsync(Guid.NewGuid(), Ct)).ShouldBeTrue("another message");
+
+        // What is wrong with one node, another node does not see: it does not drop the warning.
+        foreach (var (kind, stays) in new[] { (LicenceIssueKind.FootprintMismatch, true), (LicenceIssueKind.Tampered, false) })
+        {
+            _gate.Status = Status(LicenceState.Grace, issues: Issue(kind, 0, 5));
+            await node.RunOnceAsync(Ct);
+            _gate.Status = Term(365);
+            (await node.IsStillDueAsync(_port.Sent[^1].Id, Ct)).ShouldBe(stays, kind.ToString());
+        }
     }
 
     [Fact]

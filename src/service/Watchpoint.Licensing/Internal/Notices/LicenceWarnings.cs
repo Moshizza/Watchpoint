@@ -158,7 +158,12 @@ internal sealed class LicenceWarnings(IDbContextFactory<LicensingDbContext> dbFa
 
         await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var cause = await db.WarningsTold.Where(w => w.RequestId == request && w.Cause != Test).Select(w => w.Cause).FirstOrDefaultAsync(ct).ConfigureAwait(false);
-        return cause is null || WarningDue.Of(status, Now, WarningDue.Everything).Any(d => d.Cause == cause);
+        if (cause is null || (Enum.TryParse<LicenceIssueKind>(cause.Split('|')[0], out var kind) && (Findings.OfNode(kind) || kind == LicenceIssueKind.StateUnknown)))
+        {
+            return true; // Perhaps another node sees it.
+        }
+
+        return WarningDue.Of(status, Now, WarningDue.Everything).Any(d => d.Cause == cause);
     }
 
     /// <summary>Forgets what was told so long ago that no step can ask for it.</summary>

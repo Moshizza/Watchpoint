@@ -84,7 +84,6 @@ export function Warnings() {
     <div data-testid="licence-warnings">
       <Card title={t('config.licence.warnings.title')} className="text-sm">
         <p className="text-wp-text-muted">{t('config.licence.warnings.hint')}</p>
-        {failure === null ? null : <PageError error={failure} />}
         <form
           className="flex flex-col gap-4"
           onSubmit={(event) => {
@@ -195,6 +194,7 @@ export function Warnings() {
               </Checkbox>
             ))}
           </Group>
+          {failure === null ? null : <PageError error={failure} />}
           <div className="flex flex-wrap gap-2">
             <Button
               type="submit"
