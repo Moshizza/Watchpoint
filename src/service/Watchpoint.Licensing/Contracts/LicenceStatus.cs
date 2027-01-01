@@ -60,7 +60,7 @@ public enum LicenceIssueKind
     /// <summary>A package or option feature key used is not included in the licence.</summary>
     FeatureMissing,
 
-    /// <summary>The automatic trial ends within seven days.</summary>
+    /// <summary>The automatic trial, or an imported trial or demo licence, ends within seven days.</summary>
     TrialEnding,
 
     /// <summary>
@@ -86,6 +86,9 @@ public enum LicenceIssueKind
 
     /// <summary>The same licence is used by another machine or installation.</summary>
     LicenceCopied,
+
+    /// <summary>The term of the licence ends within thirty days; it restricts nothing.</summary>
+    TermEnding,
 }
 
 /// <summary>One active issue of the current <see cref="LicenceStatus"/> (spec LIC §10).</summary>

@@ -986,6 +986,9 @@
     "licence": {
       "trial": "Licence d’essai.",
       "trialEnding": "L’essai se termine bientôt. Importez une licence.",
+      "trialEndingOn": "L’essai se termine le {date}. Importez une licence.",
+      "termEnding": "La licence se termine bientôt. Demandez son renouvellement.",
+      "termEndingOn": "La licence se termine le {date}. Importez la licence renouvelée avant cette date. La supervision continue dans tous les cas.",
       "grace": "La licence demande votre attention. Le site continue de fonctionner.",
       "restricted": "Le site est restreint : la supervision continue, la nouvelle configuration est refusée.",
       "unlicensed": "Le site n’a pas de licence : la supervision continue, la nouvelle configuration est refusée."
@@ -4281,6 +4284,7 @@
         "clockAhead": "L’horloge de ce serveur a avancé",
         "featureMissing": "Une fonctionnalité utilisée n’est pas sous licence",
         "trialEnding": "L’essai se termine bientôt",
+        "termEnding": "La licence se termine bientôt : importez la licence renouvelée avant sa fin",
         "unverifiable": "Cette version ne peut pas vérifier la licence"
       },
       "models": {
@@ -5417,6 +5421,7 @@
       "historyArchiveNotHere": "Ce nœud n’a pas d’archivage, mais un autre nœud en a un ou en avait un la semaine dernière. Ce nœud ne supprime pas l’ancien historique entre-temps. Réglez l’archivage de la même façon sur tous les nœuds.",
       "licenceTampered": "La licence ou ses enregistrements ont été modifiés hors du produit. Importez une licence nouvellement délivrée avant le {until}.",
       "licenceTrialEnding": "La période d'essai se termine le {until}. Importez une licence avant cette date : le site sera restreint à partir de ce jour.",
+      "licenceTermEnding": "La licence se termine le {until}. Importez la licence renouvelée avant cette date : 30 jours plus tard, le site sera restreint.",
       "licenceUnknown": "La licence ne peut pas être évaluée, en général parce que la base de données ne répond pas. Corrigez cela avant le {until} : ensuite, la licence restreint le produit.",
       "licenceCountsDiffer": "Ce serveur compte {here} unités d’appareils, et la base de données en contient {stored}. Le plus grand nombre compte pour la licence. Redémarrez le service et contactez l’assistance si cela persiste.",
       "licenceUnverifiable": "Cette version ne peut pas vérifier la licence enregistrée (clé ou format inconnus). Mettez le produit à jour ou importez une licence actuelle avant le {until}.",

@@ -552,10 +552,12 @@ public sealed class LiveConnectionTests
         var job = new JobStatusDto(Guid.NewGuid(), "irt.discovery", "failed", 80, "key", "irt.fail", DateTimeOffset.Parse("2026-01-02T03:04:05+00:00", System.Globalization.CultureInfo.InvariantCulture));
 
         LiveSerializer.Deserialize<SystemStateDto>(LiveSerializer.SerializeItems([system])).ShouldBe([system]);
+        var dated = system with { LicenceUntil = job.FinishedAt };
+        LiveSerializer.Deserialize<SystemStateDto>(LiveSerializer.SerializeItems([dated])).ShouldBe([dated]);
         LiveSerializer.Deserialize<JobStatusDto>(LiveSerializer.SerializeItems([job])).ShouldBe([job]);
         // Schema snapshot: the positional keys are the wire contract.
         MessagePack.MessagePackSerializer.ConvertToJson(LiveSerializer.SerializeItems([system with { NodeId = Guid.Empty }]), LiveSerializer.Options, TestContext.Current.CancellationToken)
-            .ShouldBe("""[["00000000-0000-0000-0000-000000000000","n","1.2.3",true,"licence.expiring",null]]""");
+            .ShouldBe("""[["00000000-0000-0000-0000-000000000000","n","1.2.3",true,"licence.expiring",null,null]]""");
         MessagePack.MessagePackSerializer.ConvertToJson(LiveSerializer.SerializeItems([job with { Id = Guid.Empty, FinishedAt = null }]), LiveSerializer.Options, TestContext.Current.CancellationToken)
             .ShouldBe("""[["00000000-0000-0000-0000-000000000000","irt.discovery","failed",80,"key","irt.fail",null]]""");
     }

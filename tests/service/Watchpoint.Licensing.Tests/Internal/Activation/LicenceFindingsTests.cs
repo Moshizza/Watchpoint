@@ -91,7 +91,7 @@ public sealed class LicenceFindingsTests : IDisposable
     public async Task LIC_U_117_The_end_of_the_trial_is_announced_from_seven_days_before()
     {
         await EvaluateAsync();
-        _node.Time.Advance(TrialService.Length - TrialService.EndingNotice - TimeSpan.FromMinutes(1));
+        _node.Time.Advance(TrialService.Length - TermNotice.LastWeek - TimeSpan.FromMinutes(1));
         (await EvaluateAsync()).Issues.ShouldBeEmpty();
         _node.Time.Advance(TimeSpan.FromMinutes(2));
 
@@ -101,6 +101,57 @@ public sealed class LicenceFindingsTests : IDisposable
         var issue = ending.Issues.ShouldHaveSingleItem();
         issue.Kind.ShouldBe(LicenceIssueKind.TrialEnding);
         issue.GraceUntil.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("""{"kind":"subscription","termEnd":"2027-06-01T00:00:00Z"}""", 30, LicenceIssueKind.TermEnding)]
+    [InlineData("""{"kind":"demo","expiresAt":"2027-06-01T00:00:00Z"}""", 7, LicenceIssueKind.TrialEnding)]
+    [InlineData("""{"kind":"trial","expiresAt":"2027-06-01T00:00:00Z"}""", 7, LicenceIssueKind.TrialEnding)]
+    public async Task LIC_U_239_The_end_of_an_imported_licence_is_announced_restricts_nothing_and_leaves_with_a_renewed_one(string model, int days, LicenceIssueKind kind)
+    {
+        var end = new DateTimeOffset(2027, 6, 1, 0, 0, 0, TimeSpan.Zero);
+        string Document(int version, string m) => LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(modelJson: m, version: version));
+        (await _node.Importer.ImportAsync(Document(1, model), UserId.New(), Ct)).ShouldBeSuccess();
+        _node.Time.Advance(end - _node.Time.GetUtcNow() - TimeSpan.FromDays(days) - TimeSpan.FromMinutes(1));
+        await EvaluateAsync();
+        // The jump of the test clock counts after a day (LIC §7).
+        _node.Validator.Cached!.Issues.ShouldNotContain(i => i.Kind == kind);
+        _node.Time.Advance(TimeSpan.FromMinutes(2));
+
+        var ending = await EvaluateAsync();
+
+        ending.State.ShouldBe(LicenceState.Licensed);
+        var issue = ending.Issues.ShouldHaveSingleItem();
+        (issue.Kind, issue.GraceUntil, issue.Ended).ShouldBe((kind, null, false));
+        issue.Details["validUntil"].ShouldBe(end);
+
+        (await _node.Importer.ImportAsync(Document(2, model.Replace("2027-06", "2028-06", StringComparison.Ordinal)), UserId.New(), Ct)).ShouldBeSuccess();
+        (await EvaluateAsync()).Issues.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task LIC_U_240_The_last_week_and_another_date_are_changes_of_the_state_although_the_issue_is_the_same()
+    {
+        var end = new DateTimeOffset(2027, 6, 1, 0, 0, 0, TimeSpan.Zero);
+        string Document(int version, string day) =>
+            LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(modelJson: $$"""{"kind":"subscription","termEnd":"2027-06-{{day}}T00:00:00Z"}""", version: version));
+        (await _node.Importer.ImportAsync(Document(1, "01"), UserId.New(), Ct)).ShouldBeSuccess();
+        _node.Time.Advance(end - _node.Time.GetUtcNow() - TimeSpan.FromDays(8));
+        await EvaluateAsync();
+        var changes = new List<LicenceStatus>();
+        _node.Validator.StatusChanged += changes.Add;
+
+        await EvaluateAsync();
+        changes.ShouldBeEmpty();
+        _node.Time.Advance(TimeSpan.FromDays(1));
+        await EvaluateAsync();
+        await EvaluateAsync();
+        TermNotice.ForEverybody(changes.ShouldHaveSingleItem()).ShouldBeTrue();
+
+        (await _node.Importer.ImportAsync(Document(2, "03"), UserId.New(), Ct)).ShouldBeSuccess();
+        await EvaluateAsync();
+        changes[^1].Licence!.ValidUntil.ShouldBe(end.AddDays(2));
+        TermNotice.ForEverybody(changes[^1]).ShouldBeFalse();
     }
 
     [Fact]

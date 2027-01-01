@@ -120,6 +120,23 @@ public sealed class LicensingApiTests : IAsyncLifetime
         details.GetProperty("nodeNames").ValueKind.ShouldBe(JsonValueKind.Object);
     }
 
+    [Theory]
+    [InlineData(8, false)]
+    [InlineData(7, true)]
+    public async Task LIC_U_242_The_end_of_a_licence_is_told_to_everybody_in_its_last_week_and_before_to_who_manages_it(int days, bool everybody)
+    {
+        var end = _node.Time.GetUtcNow().AddDays(days);
+        var document = LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(modelJson: $$"""{"kind":"subscription","termEnd":"{{end:O}}"}"""));
+        (await _node.Importer.ImportAsync(document, UserId.New(), Ct)).IsSuccess.ShouldBeTrue();
+        await _node.Validator.ValidateAsync(Ct);
+        using var client = Client();
+        async Task<string?[]> IssuesAsync() => [.. (await client.GetFromJsonAsync<JsonElement>("/api/v1/licensing/status", Ct)).GetProperty("issues").EnumerateArray().Select(i => i.GetProperty("kind").GetString())];
+
+        (await IssuesAsync()).ShouldBe(["termEnding"]);
+        _permissions.Allow = false;
+        (await IssuesAsync()).ShouldBe(everybody ? ["termEnding"] : []);
+    }
+
     [Fact]
     public async Task LIC_U_100_A_step_up_proof_imports_once()
     {

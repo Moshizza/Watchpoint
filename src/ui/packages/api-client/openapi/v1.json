@@ -33208,7 +33208,8 @@
           "licenceOutdated",
           "stateUnknown",
           "countsDiffer",
-          "licenceCopied"
+          "licenceCopied",
+          "termEnding"
         ]
       },
       "LicenceModelKind": {

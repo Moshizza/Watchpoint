@@ -7884,7 +7884,7 @@ export interface components {
             details: null | Record<string, never>;
         };
         /** @enum {unknown} */
-        LicenceIssueKind: "quotaExceeded" | "temporaryOveruse" | "supportExpired" | "termExpired" | "onlineValidationOverdue" | "footprintMismatch" | "nodeNotLicensed" | "missing" | "tampered" | "clockRollback" | "featureMissing" | "trialEnding" | "unverifiable" | "clockAhead" | "recordsLost" | "licenceOutdated" | "stateUnknown" | "countsDiffer" | "licenceCopied";
+        LicenceIssueKind: "quotaExceeded" | "temporaryOveruse" | "supportExpired" | "termExpired" | "onlineValidationOverdue" | "footprintMismatch" | "nodeNotLicensed" | "missing" | "tampered" | "clockRollback" | "featureMissing" | "trialEnding" | "unverifiable" | "clockAhead" | "recordsLost" | "licenceOutdated" | "stateUnknown" | "countsDiffer" | "licenceCopied" | "termEnding";
         /** @enum {unknown} */
         LicenceModelKind: "perpetual" | "subscription" | "trial" | "demo" | "nfr" | "developer";
         LicenceRequestBody: {

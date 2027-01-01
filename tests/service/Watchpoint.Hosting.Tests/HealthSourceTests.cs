@@ -11,6 +11,8 @@ using Watchpoint.Identity.Contracts;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Text;
+using Watchpoint.Licensing.Contracts;
+using Watchpoint.Licensing.Format;
 using Watchpoint.Pipeline.Contracts;
 using Xunit;
 
@@ -91,6 +93,38 @@ public sealed class HealthSourceTests
         public required PipelineStatistics Value { get; set; }
 
         public PipelineStatistics Read() => Value;
+    }
+
+    [Theory]
+    [InlineData(LicenceState.Licensed, LicenceIssueKind.TermEnding, LicenceHealthState.TermEnding)]
+    [InlineData(LicenceState.Licensed, LicenceIssueKind.TrialEnding, LicenceHealthState.TermEnding)]
+    [InlineData(LicenceState.Trial, LicenceIssueKind.TrialEnding, LicenceHealthState.TrialEnding)]
+    public void HLT_U_123_The_licence_source_hands_over_the_announced_end_with_its_date(LicenceState state, LicenceIssueKind issue, LicenceHealthState expected)
+    {
+        var end = _start.AddDays(5);
+        var status = new LicenceStatus(state, [new LicenceIssue(issue, _start, null, new Dictionary<string, object?>())],
+            new LicenceSummary("L-1", 1, "professional", LicenceModelKind.Subscription, end, []), Usage.Empty(_start), _start);
+
+        var sample = new HealthModule.LicenceSource(new FakeGate(status)).Sample();
+
+        (sample.State, sample.GraceUntil).ShouldBe((expected, end));
+    }
+
+    private sealed class FakeGate(LicenceStatus status) : ILicenceGate
+    {
+        public event Action<LicenceStatus>? Changed
+        {
+            add { }
+            remove { }
+        }
+
+        public LicenceStatus Status => status;
+
+        public bool ReportSchedulesPaused => false;
+
+        public bool IsAllowed(string feature) => true;
+
+        public QuotaCheck CheckQuota(QuotaName quota, decimal projected) => new(quota, 0, projected, null, true);
     }
 
     private sealed class FakeAudit : IAuditStatistics

@@ -194,10 +194,12 @@ public sealed class HealthModule : IWatchpointModule
                 LicenceState.Grace when status.Issues.Any(i => i.Kind == LicenceIssueKind.StateUnknown) => LicenceHealthState.Unknown,
                 LicenceState.Grace => LicenceHealthState.Grace,
                 LicenceState.Trial when status.Issues.Any(i => i.Kind == LicenceIssueKind.TrialEnding) => LicenceHealthState.TrialEnding,
+                // An imported trial or demo has the days of grace of every licence after its end.
+                LicenceState.Licensed when status.Issues.Any(i => i.Kind is LicenceIssueKind.TermEnding or LicenceIssueKind.TrialEnding) => LicenceHealthState.TermEnding,
                 LicenceState.Restricted or LicenceState.Unlicensed => LicenceHealthState.Restricted,
                 _ => LicenceHealthState.Valid,
             };
-            var graceUntil = state == LicenceHealthState.TrialEnding
+            var graceUntil = state is LicenceHealthState.TrialEnding or LicenceHealthState.TermEnding
                 ? status.Licence?.ValidUntil ?? default
                 : status.Issues.Select(i => i.GraceUntil).OfType<DateTimeOffset>().DefaultIfEmpty().Min();
             var quotas = Enum.GetValues<QuotaName>()

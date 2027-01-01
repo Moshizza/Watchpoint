@@ -1,11 +1,12 @@
 import { useT } from '@watchpoint/i18n';
-import { useLiveSubscription } from '@watchpoint/live';
+import { isoOf, useLiveSubscription } from '@watchpoint/live';
 import { BareButton } from '@watchpoint/ui';
 import { Info, ShieldAlert } from 'lucide-react';
 import { useState } from 'react';
+import { useSiteTime } from '../shared/siteTime.ts';
 
 /** The codes the `system` topic shows (LIC §11); a licensed or not yet known site shows none. */
-const codes = ['trial', 'trialEnding', 'grace', 'restricted', 'unlicensed'];
+const codes = ['trial', 'trialEnding', 'termEnding', 'grace', 'restricted', 'unlicensed'];
 
 /** The codes a node shows about its place in the cluster (CLU §10) and about an event log that records nothing (HST §7.5). */
 const clusterCodes = ['drainedAlone', 'eventLogFull', 'eventLogNotWriting'];
@@ -13,10 +14,12 @@ const clusterCodes = ['drainedAlone', 'eventLogFull', 'eventLogNotWriting'];
 /** What the `system` topic says to everybody on this node. */
 export interface SystemCodes {
   readonly licence?: string;
+  /** The date the licence banner is about. */
+  readonly licenceUntil?: string;
   readonly cluster?: string;
 }
 
-// SystemStateDto as sent: node id, name, version, maintenance, licence banner, cluster alert.
+// SystemStateDto as sent: node id, name, version, maintenance, licence banner, cluster alert, date of the licence banner.
 const codesOf = (item: unknown): SystemCodes => {
   const at = (index: number, known: string[]): string | undefined => {
     const code: unknown = Array.isArray(item) ? (item as unknown[])[index] : undefined;
@@ -24,7 +27,12 @@ const codesOf = (item: unknown): SystemCodes => {
   };
   const licence = at(4, codes);
   const cluster = at(5, clusterCodes);
-  return { ...(licence === undefined ? {} : { licence }), ...(cluster === undefined ? {} : { cluster }) };
+  const until = licence === undefined ? null : isoOf((item as unknown[])[6]);
+  return {
+    ...(licence === undefined ? {} : { licence }),
+    ...(until === null ? {} : { licenceUntil: until }),
+    ...(cluster === undefined ? {} : { cluster }),
+  };
 };
 
 /** The codes of the `system` topic: one subscription for all the places they are shown. */
@@ -53,13 +61,15 @@ export function useSystemCodes(): SystemCodes {
  * nothing to do yet, is a small entry of the top bar (`top`); every other state has one line of its own (`full`), cut
  * when long, whole on hover (its title) and on focus.
  */
-export function LicenceBanner({ code, placement }: { code: string | undefined; placement: 'top' | 'full' }) {
+export function LicenceBanner({ shown, placement }: { shown: SystemCodes; placement: 'top' | 'full' }) {
   const t = useT('app');
+  const date = useSiteTime();
+  const { licence: code, licenceUntil: until } = shown;
   if (code === undefined || (code === 'trial') !== (placement === 'top')) {
     return null;
   }
 
-  const text = t(`shell.licence.${code}`);
+  const text = until === undefined ? t(`shell.licence.${code}`) : t(`shell.licence.${code}On`, { date: date(until) });
   // A restricted site looks like what it is, by its icon, border and weight, not by its colour alone.
   const serious = code === 'restricted' || code === 'unlicensed';
   const Icon = serious ? ShieldAlert : Info;

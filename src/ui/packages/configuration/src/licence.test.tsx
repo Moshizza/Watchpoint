@@ -314,7 +314,7 @@ describe('licence panel', () => {
     expect(screen.getAllByTestId('licence-banner')).toHaveLength(1);
     expect(screen.getByTestId('licence-banner').closest('header')).not.toBeNull();
     // Every other state has a line of its own, with its whole text at hand.
-    for (const code of ['trialEnding', 'grace', 'unlicensed']) {
+    for (const code of ['trialEnding', 'termEnding', 'grace', 'unlicensed']) {
       act(() => h.live.emitDelta('system', state(code)[0] as never, 3));
       await waitFor(() => expect(screen.getByTestId('licence-banner').closest('header')).toBeNull());
       const line = screen.getByTestId('licence-banner');
@@ -322,6 +322,38 @@ describe('licence panel', () => {
     }
     act(() => h.live.emitDelta('system', state(null)[0] as never, 4));
     await waitFor(() => expect(screen.queryByTestId('licence-banner')).toBeNull());
+  });
+
+  it('UIF-U-249 the end of a licence is on both sides with its date, as a quiet line that leaves the alarms their room', async () => {
+    const h = await open();
+    await waitFor(() => expect(h.live.subscriptions.get('system')).toBeDefined());
+    const state = (code: string) => [
+      ['n1', 'node-1', '1.0.0', false, code, null, [new Date('2027-06-01T10:00:00Z'), 0]],
+    ];
+
+    act(() => h.live.emitSnapshot('system', state('termEnding'), 1));
+
+    const banner = await screen.findByTestId('licence-banner');
+    expect(banner.textContent).toMatch(/The licence ends on .*27/);
+    expect(banner.getAttribute('role')).toBe('status');
+    act(() => h.live.emitDelta('system', state('trialEnding')[0] as never, 2));
+    await waitFor(() => expect(screen.getByTestId('licence-banner').textContent).toMatch(/The trial ends on .*27/));
+  });
+
+  it('UIF-U-250 the licence page says how many days are left before the end', async () => {
+    await open({
+      'GET /api/v1/licensing/status': () => ({
+        ...status,
+        state: 'licensed',
+        issues: [{ kind: 'termEnding', since: '2027-05-10T10:00:00Z', graceUntil: null }],
+        evaluatedAt: '2027-05-20T10:00:00Z',
+        licence: { ...status.licence, validUntil: '2027-06-01T10:00:00Z' },
+      }),
+    });
+
+    const line = await screen.findByTestId('licence-issue-termEnding');
+    expect(line.textContent).toContain('The licence ends soon');
+    expect(line.textContent).toContain('12');
   });
 
   it('UIO-U-147 a drained node of which nobody took the work over says so on every screen until that ends', async () => {

@@ -203,12 +203,15 @@ public static class LicensingEndpoints
     {
         // What the licence says about the site is configuration: only its desktop client gets it.
         var user = http.CurrentUser();
-        var details = user.ClientKind == ClientKind.Desktop
-            && await user.HasPermissionAsync(PermissionCode.FromTrusted(Permission), http.RequestAborted).ConfigureAwait(false);
+        var manages = await user.HasPermissionAsync(PermissionCode.FromTrusted(Permission), http.RequestAborted).ConfigureAwait(false);
+        var details = user.ClientKind == ClientKind.Desktop && manages;
         var status = gate.Status;
+
+        // An end that is more than a week away is told to who manages the licence only.
+        var all = manages || TermNotice.ForEverybody(status);
         return ApiResults.Ok(new LicenceStatusDto(
             status.State,
-            [.. status.Issues.Select(i => new LicenceIssueDto(i.Kind, i.Since, i.Ended && i.GraceUntil > status.EvaluatedAt ? status.EvaluatedAt : i.GraceUntil, details ? i.Details : null))],
+            [.. status.Issues.Where(i => all || i.Kind != LicenceIssueKind.TermEnding).Select(i => new LicenceIssueDto(i.Kind, i.Since, i.Ended && i.GraceUntil > status.EvaluatedAt ? status.EvaluatedAt : i.GraceUntil, details ? i.Details : null))],
             status.EvaluatedAt,
             details ? status.Licence : null,
             details ? status.Usage : null,

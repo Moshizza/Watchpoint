@@ -312,7 +312,7 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
   version; of one that is not newly issued, §10, the day it was issued), then restricted mode (grace banners from day 23); a site that was off all the time has 14 days more (§10).
 - **Trial**: the first evaluation of an installation that never had a licence starts it: Professional
   features, 50 units, 2 integrations, 30 days; no seat limit (nor any other quota); watermark banner. Its start is kept in the record (§7.7); the earliest one that verifies counts, so removing one starts no
-  second trial. From seven days before its end it is announced (issue `TrialEnding`: health warning, banner). When it is
+  second trial. From seven days before its end it is announced (issue `TrialEnding`, §10). When it is
   over the site is `Missing` (`licensing.trial.already_used`), restricted at once: the 30 days of grace are for imported
   trial licences only.
 
@@ -323,7 +323,7 @@ public sealed record LicenceStatus(LicenceState State /* Trial | Licensed | Grac
     IReadOnlyList<LicenceIssue> Issues /* kind, since, graceUntil, details */, LicenceSummary? Licence, Usage Usage, DateTimeOffset EvaluatedAt);
 public enum LicenceIssueKind { QuotaExceeded, TemporaryOveruse, SupportExpired, TermExpired, OnlineValidationOverdue, FootprintMismatch,
     NodeNotLicensed, Missing, Tampered, ClockRollback, FeatureMissing, TrialEnding, Unverifiable, ClockAhead, RecordsLost,
-    LicenceOutdated, StateUnknown, CountsDiffer, LicenceCopied }
+    LicenceOutdated, StateUnknown, CountsDiffer, LicenceCopied, TermEnding }
 ```
 
 | Issue | Grace | Effect during grace | Effect after grace (Restricted) |
@@ -331,6 +331,8 @@ public enum LicenceIssueKind { QuotaExceeded, TemporaryOveruse, SupportExpired, 
 | QuotaExceeded (projected) | — | Publish refused (`licensing.quota.exceeded` with numbers) | — |
 | TemporaryOveruse (usage > quota without publish, e.g. failover in M9, devices re-enabled by import) | 30 days | Banner | Restricted |
 | SupportExpired | — | Info banner; newer versions refused by DEP | — |
+| TermEnding (#963: the licence ends within 30 days) | — | Health warning, a line on the licence page, banner with the date (§11): nothing is refused; gone with a renewed licence | — |
+| TrialEnding (the trial, or an imported trial or demo, ends within 7 days) | — | The same, for everybody | — |
 | TermExpired / trial / demo expired | 30 days | Daily banner + notification | Restricted |
 | OnlineValidationOverdue | until day 30; 14 days from now when the site was off and it is first seen after day 27 | Banner from day 23 | Restricted |
 | FootprintMismatch (local node) | 14 days | Banner, full mode | Restricted |
@@ -423,8 +425,11 @@ is told again when a node restarts.
 
 UIF page *Configuration → System → Licence* (`config.licence`):
 
-The page shows the licence banner codes of the live `system` topic: `trial`, `trialEnding`, `grace`, `restricted`,
-`unlicensed`.
+The screens show the licence banner codes of the live `system` topic: `trial`, `trialEnding`, `termEnding`, `grace`, `restricted`,
+`unlicensed`; the first that holds of restricted or unlicensed, grace, and an announced end. `trialEnding` and `termEnding` come with
+the date of the end. **Who is told of a `TermEnding`** (#963): until seven days before the end only who holds `config.licence`, in the banner
+and in `GET /licensing/status`; from then on everybody who is signed in. The days are counted in the time of the licence (§7.6). The
+banner is a line of the page: it makes no sound and covers no alarm.
 
 - Status card (state, issues with remaining grace days, licence id/version, model, dates,
   edition), nodes table (footprint match x/5 per node, and its chip where the licence names a key; §5.4), features list, usage vs quotas (device units, seats by
@@ -436,7 +441,7 @@ The page shows the licence banner codes of the live `system` topic: `trial`, `tr
   file (drag-and-drop, step-up); request history with statuses; "stop waiting" (after a confirmation) for one that is never answered. Answers
   are told (§10).
 - Banners in both sides of the desktop client and web client via live `system` topic
-  (`licence { state, issues }`).
+  (the code and the date, API §8.5).
 
 | Method and path | Permission | Description |
 |---|---|---|

@@ -986,6 +986,9 @@
     "licence": {
       "trial": "Trial licence.",
       "trialEnding": "The trial ends soon. Import a licence.",
+      "trialEndingOn": "The trial ends on {date}. Import a licence.",
+      "termEnding": "The licence ends soon. Ask for a renewal.",
+      "termEndingOn": "The licence ends on {date}. Import the renewed one before then. Supervision continues in any case.",
       "grace": "The licence needs attention. The site keeps working meanwhile.",
       "restricted": "The site is restricted: supervision continues, new configuration is refused.",
       "unlicensed": "The site has no licence: supervision continues, new configuration is refused."
@@ -4281,6 +4284,7 @@
         "clockAhead": "The clock of this server went forward",
         "featureMissing": "A feature in use is not licensed",
         "trialEnding": "The trial ends soon",
+        "termEnding": "The licence ends soon: import the renewed one before its end",
         "unverifiable": "This version cannot verify the licence"
       },
       "models": {
@@ -5417,6 +5421,7 @@
       "historyArchiveNotHere": "This node has no archive, but another node has one or had one in the last week. This node removes no old history meanwhile. Set the archive the same on every node.",
       "licenceTampered": "The licence or its records were changed outside the product. Import a newly issued licence before {until}.",
       "licenceTrialEnding": "The trial ends on {until}. Import a licence before then: the site is restricted from that day.",
+      "licenceTermEnding": "The licence ends on {until}. Import the renewed one before then: 30 days later the site is restricted.",
       "licenceUnknown": "The licence cannot be evaluated, usually because the database does not answer. Put that right before {until}: after that the licence restricts the product.",
       "licenceCountsDiffer": "This server counts {here} device units, and the database has {stored}. The larger number counts for the licence. Restart the service, and contact support if it stays.",
       "licenceUnverifiable": "This version cannot verify the stored licence (unknown key or format). Update the product or import a current licence before {until}.",
