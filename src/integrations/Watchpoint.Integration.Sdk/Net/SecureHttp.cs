@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Security;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -17,7 +18,26 @@ public sealed class SecureHttp : ISecureHttp
     public static SecureHttp Instance { get; } = new();
 
     /// <inheritdoc />
-    public HttpClient CreateClient(HttpClientOptions options)
+    public HttpClient CreateClient(HttpClientOptions options) => Create(options, null);
+
+    /// <summary>
+    /// Creates a client for requests that somebody else chose, a script for example: it connects only where <see cref="OutboundAddresses"/>
+    /// allows it, checked with the addresses the name has at that moment, and never through a proxy, which would look up the name itself.
+    /// </summary>
+    /// <param name="options">The client options.</param>
+    /// <param name="refused">Addresses that are refused besides, such as those of the nodes.</param>
+    /// <returns>The client.</returns>
+    public static HttpClient CreateGuardedClient(HttpClientOptions options, Func<IPAddress, bool> refused)
+    {
+        ArgumentNullException.ThrowIfNull(refused);
+        return Create(options, handler =>
+        {
+            handler.UseProxy = false;
+            handler.ConnectCallback = (context, ct) => OutboundAddresses.ConnectAsync(context.DnsEndPoint, refused, ct);
+        });
+    }
+
+    private static HttpClient Create(HttpClientOptions options, Action<SocketsHttpHandler>? configure)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(options.BaseAddress);
@@ -37,6 +57,7 @@ public sealed class SecureHttp : ISecureHttp
 
         var handler = new SocketsHttpHandler { AllowAutoRedirect = options.FollowRedirects };
 
+        configure?.Invoke(handler);
         if (isHttps)
         {
             ConfigureTls(handler.SslOptions, options);
