@@ -11,11 +11,13 @@ export const fieldClass = 'rounded border border-wp-border bg-wp-surface px-2 py
 /** A labelled control; what is wrong with its value stands under it, and the control says it too. */
 export function ProblemField({
   messages = [],
+  className = 'max-w-2xl',
   ...field
 }: Omit<FieldProps, 'error'> & { messages?: readonly string[] | undefined }) {
   return (
     <LabelledControl
       {...field}
+      className={className}
       error={
         messages.length === 0 ? undefined : (
           <span data-testid="field-problems">

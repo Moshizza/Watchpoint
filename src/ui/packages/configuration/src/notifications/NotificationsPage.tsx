@@ -50,7 +50,10 @@ function Channels(props: { channels: readonly ChannelRecord[] }) {
             return (
               <tr key={channel.id} data-testid={`channel-${channel.id}`}>
                 <td>
-                  <TabLink to={`${notificationsRoot}/channels/${channel.id}`} className="underline">
+                  <TabLink
+                    to={`${notificationsRoot}/channels/${channel.id}`}
+                    className="inline-flex min-h-8 items-center underline"
+                  >
                     <bdi>{document.instanceId}</bdi>
                   </TabLink>
                 </td>
@@ -149,7 +152,7 @@ function Rosters(props: { canEdit: boolean }) {
             {rosters.data.map((roster, index) => (
               <tr key={roster.id} data-testid={`roster-${roster.id}`} className="align-top">
                 <td>
-                  <TabLink to={`${rostersPath}/${roster.id}`} className="underline">
+                  <TabLink to={`${rostersPath}/${roster.id}`} className="inline-flex min-h-8 items-center underline">
                     <bdi>{roster.name}</bdi>
                   </TabLink>
                 </td>
@@ -159,7 +162,7 @@ function Rosters(props: { canEdit: boolean }) {
                 <td className="text-end">
                   <TabLink
                     to={`${rostersPath}/${roster.id}/plan`}
-                    className="underline"
+                    className="inline-flex min-h-8 items-center underline"
                     aria-label={t('config.notifications.rosters.planOf', { name: roster.name })}
                   >
                     {t('config.notifications.rosters.plan')}
@@ -220,7 +223,7 @@ function Contacts(props: { canEdit: boolean }) {
             {contacts.data.map((contact) => (
               <tr key={contact.id} data-testid={`contact-${contact.id}`}>
                 <td>
-                  <TabLink to={`${contactsPath}/${contact.id}`} className="underline">
+                  <TabLink to={`${contactsPath}/${contact.id}`} className="inline-flex min-h-8 items-center underline">
                     <bdi>{contact.name}</bdi>
                   </TabLink>
                 </td>

@@ -62,7 +62,10 @@ export function TemplatesPage() {
                 {template.id === null || template.id === undefined ? (
                   text(template.name)
                 ) : (
-                  <TabLink to={`/config/report-templates/${template.id}`} className="underline">
+                  <TabLink
+                    to={`/config/report-templates/${template.id}`}
+                    className="inline-flex min-h-8 items-center underline"
+                  >
                     <DraftLabel objectRef={{ type: templateObjectType.type, id: template.id }}>
                       {text(template.name)}
                     </DraftLabel>

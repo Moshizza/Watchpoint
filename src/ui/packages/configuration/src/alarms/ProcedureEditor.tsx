@@ -734,7 +734,10 @@ export function ProceduresPage() {
           {(procedures.data ?? []).map((procedure) => (
             <tr key={procedure.id} data-testid={`procedure-${procedure.id}`}>
               <td>
-                <TabLink to={`/config/procedures/${procedure.id}`}>
+                <TabLink
+                  to={`/config/procedures/${procedure.id}`}
+                  className="inline-flex min-h-8 items-center underline"
+                >
                   <DraftLabel objectRef={{ type: procedureObjectType.type, id: procedure.id }}>
                     {text(procedure.name)}
                   </DraftLabel>

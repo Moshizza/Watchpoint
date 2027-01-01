@@ -131,6 +131,23 @@ test('UIC-U-093 a dialog keeps the focus, stays when one clicks beside it, and g
   await expect(focused(page)).toHaveText('New place');
 });
 
+test('UIC-U-120 in Arabic the page stays drawn under a dialog when a code editor has been open', async ({ page }) => {
+  await page.goto('/?culture=ar&part=dialog');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  const shown = await page.screenshot();
+  // What the editor (Monaco) leaves in the page for screen readers, with its own style.
+  await page.evaluate(() => {
+    document.head.append(
+      Object.assign(document.createElement('style'), {
+        textContent: '.monaco-aria-container { position: absolute; left: -999em; width: 1px; height: 1px; }',
+      }),
+    );
+    document.body.append(Object.assign(document.createElement('div'), { className: 'monaco-aria-container' }));
+  });
+  expect(await page.evaluate(() => document.body.scrollWidth - document.body.clientWidth)).toBe(0);
+  expect(shown.equals(await page.screenshot())).toBe(true);
+});
+
 test('UIC-U-118 the words of a button come with the mouse and the keyboard, not when a closed dialog gives the focus back', async ({
   page,
 }) => {

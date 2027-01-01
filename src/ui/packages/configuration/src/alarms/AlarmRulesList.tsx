@@ -185,7 +185,7 @@ export function AlarmRulesPage() {
           {list.map((rule) => (
             <tr key={rule.id} data-testid={`rule-${rule.id}`}>
               <td>
-                <TabLink to={`/config/alarm-rules/${rule.id}`}>
+                <TabLink to={`/config/alarm-rules/${rule.id}`} className="inline-flex min-h-8 items-center underline">
                   <DraftLabel objectRef={{ type: alarmTypes.rule, id: rule.id }}>{text(rule.name)}</DraftLabel>
                 </TabLink>
                 {faults

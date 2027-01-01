@@ -1,5 +1,7 @@
+import { buttonStyle } from '@watchpoint/ui';
+
 export { Dialog } from '@watchpoint/ui';
 
-/** Classes of the dialogs' and bars' buttons. */
-export const buttonClass = 'rounded border border-wp-border px-3 py-1 text-sm disabled:opacity-50';
-export const primaryButtonClass = `${buttonClass} bg-wp-state-normal-bg font-medium`;
+/** The look of a small button: for a link that must look like one, and the pages that are not made of the shared parts yet. */
+export const buttonClass = buttonStyle({ size: 'sm' });
+export const primaryButtonClass = buttonStyle({ variant: 'primary', size: 'sm' });
