@@ -48,6 +48,7 @@ public static class StateModule
         services.AddSingleton<IStateChangeFeed>(sp => sp.GetRequiredService<ChangeFanout>());
         services.AddSingleton<StateStore>();
         services.AddSingleton<IStateReader>(sp => sp.GetRequiredService<StateStore>());
+        services.AddSingleton<IPartitionStates>(sp => sp.GetRequiredService<StateStore>());
         services.AddSingleton<IAggregateReader>(sp => sp.GetRequiredService<StateStore>());
         services.AddSingleton(sp => new Live.VisibleAggregates(sp.GetRequiredService<StateStore>(), sp.GetRequiredService<IStateChangeFeed>()));
         services.AddSingleton<IPartitionWork, DispatcherPartitionWork>();

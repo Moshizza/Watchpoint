@@ -88,6 +88,11 @@ public interface IStateReader
     long CurrentSequence { get; }                                               // max applied over partitions
 }
 
+public interface IPartitionStates                                               // for the partition subscribers (PIP §7.4)
+{
+    IEnumerable<DeviceState> OfPartition(int partition);
+}
+
 public sealed record StateQuery(DeviceQuery Devices /* REG filters */, IReadOnlyList<OverallState>? States = null,
     PropertyCondition? Where = null);
 public sealed record PropertyCondition(PropertyPath Path, WpValue EqualsValue);   // e.g. doorPosition.position == forced
