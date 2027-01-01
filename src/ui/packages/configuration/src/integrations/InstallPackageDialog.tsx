@@ -1,11 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@watchpoint/api-client';
 import { reloadTypesBundle, useT } from '@watchpoint/i18n';
-import { Button, FileInput, Message } from '@watchpoint/ui';
+import { Button, Dialog, FileInput, Message } from '@watchpoint/ui';
 import { useId, useState } from 'react';
 import { PageError } from '../shared/ConfigPage.tsx';
 import { Caution } from '../shared/Refusal.tsx';
-import { Dialog } from '../shared/Dialog.tsx';
 import type { PackageRecord } from './integrationsApi.ts';
 import { Fact, PackageProblems, PackageStateMark, SignatureMark } from './parts.tsx';
 import { integrationKeys, useIntegrationsApi } from './queries.ts';

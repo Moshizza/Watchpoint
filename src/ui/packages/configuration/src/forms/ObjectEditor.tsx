@@ -1,7 +1,7 @@
 import { ApiError } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
 import { TabLink } from '@watchpoint/operation';
-import { Button, buttonStyle, type JSONSchemaProperty, Message, SchemaForm } from '@watchpoint/ui';
+import { Button, buttonStyle, Card, type JSONSchemaProperty, Message, SchemaForm } from '@watchpoint/ui';
 import { CircleX } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { FieldDiff } from '../drafts/DiffView.tsx';
@@ -96,6 +96,8 @@ export function ObjectEditor(props: {
   readOnly?: boolean;
   /** Extra toolbar actions (e.g. the orphaned device's keep/delete, UIF-U-056). */
   actions?: ReactNode;
+  /** The list of its tabs, under the title: usable too when nothing may be changed. */
+  tabs?: ReactNode;
   /** Stands above the form, also when the object is deleted in the draft and has none. */
   notice?: ReactNode;
   /** A custom part holds input it cannot turn into the document yet (e.g. a typed value that does not parse). */
@@ -365,6 +367,7 @@ export function ObjectEditor(props: {
           </TabLink>
         </div>
       </header>
+      {props.tabs}
       <LockBanner lock={lock} onError={setError} />
       {status === 'conflict' ? (
         <Message
@@ -419,21 +422,18 @@ export function ObjectEditor(props: {
       {deletion !== undefined ? null : (
         <fieldset disabled={readOnly} className="flex flex-col gap-3">
           {sections.map((group) => (
-            <section
-              key={group.id}
-              data-testid={`editor-group-${group.id === '' ? 'main' : group.id}`}
-              aria-label={group.title === '' ? props.title : group.title}
-            >
-              {group.title === '' ? null : <h2 className="mb-1 font-medium">{group.title}</h2>}
-              <SchemaForm
-                schema={subSchema(group.id)}
-                values={value}
-                onChange={(next) => {
-                  setValue({ ...value, ...next });
-                }}
-                fieldErrors={fieldErrors}
-              />
-            </section>
+            <div key={group.id} data-testid={`editor-group-${group.id === '' ? 'main' : group.id}`}>
+              <Card {...(group.title === '' ? {} : { title: group.title })}>
+                <SchemaForm
+                  schema={subSchema(group.id)}
+                  values={value}
+                  onChange={(next) => {
+                    setValue({ ...value, ...next });
+                  }}
+                  fieldErrors={fieldErrors}
+                />
+              </Card>
+            </div>
           ))}
           {props.children?.(parts)}
         </fieldset>

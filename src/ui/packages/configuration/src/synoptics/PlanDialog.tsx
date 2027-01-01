@@ -1,11 +1,10 @@
 import { useT } from '@watchpoint/i18n';
 import type { Text } from '@watchpoint/operation/synoptics';
-import { Button, Field, Radio, TextInput } from '@watchpoint/ui';
+import { Button, Dialog, Field, Radio, TextInput } from '@watchpoint/ui';
 import { useId, useState, type FormEvent } from 'react';
 import { LocationSelect } from '../registry/fields.tsx';
 import { useLocationRecords } from '../registry/queries.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { Dialog } from '../shared/Dialog.tsx';
 import type { PlanSettings } from './commands.ts';
 import { isWritten, LanguageFields, written } from './LanguageFields.tsx';
 import { childrenOfPlace, sizeOf, templates, type Template } from './templates.ts';

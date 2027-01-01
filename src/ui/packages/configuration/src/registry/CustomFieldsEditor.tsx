@@ -1,5 +1,6 @@
 import { useT } from '@watchpoint/i18n';
 import { TabLink, useTabs } from '@watchpoint/operation';
+import { Button, Card, Select, Table, TextArea, TextInput } from '@watchpoint/ui';
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import { DraftLabel } from '../drafts/DraftMark.tsx';
@@ -7,9 +8,8 @@ import { useDrafts } from '../drafts/DraftProvider.tsx';
 import type { EditorParts } from '../forms/ObjectEditor.tsx';
 import { ObjectEditor } from '../forms/ObjectEditor.tsx';
 import { ConfigPage } from '../shared/ConfigPage.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { usePermission } from '../shared/usePermission.ts';
-import { CheckField, Field, NameField, fieldClass } from './fields.tsx';
+import { CheckField, Field, NameField } from './fields.tsx';
 import { customFieldTargets, useCustomFields, useNameText } from './queries.ts';
 import { customFieldObjectType, registryTypes, valueTypeOfKind, valueTypes } from './registryTypes.ts';
 
@@ -29,16 +29,15 @@ export function CustomFieldsPage() {
       error={fields.error}
       toolbar={
         canEdit ? (
-          <button
-            type="button"
-            className={buttonClass}
+          <Button
+            size="sm"
             disabled={draft === undefined}
             onClick={() => {
               navigate(`/config/custom-fields/${crypto.randomUUID()}?new=1`);
             }}
           >
             {t('config.registry.customFields.new')}
-          </button>
+          </Button>
         ) : null
       }
     >
@@ -50,7 +49,7 @@ export function CustomFieldsPage() {
         <p className="text-sm">{t('config.registry.customFields.none')}</p>
       ) : null}
       {list.length === 0 ? null : (
-        <table className="text-sm" data-testid="custom-fields-table">
+        <Table data-testid="custom-fields-table">
           <thead>
             <tr>
               <th scope="col">{t('config.registry.columns.name')}</th>
@@ -77,7 +76,7 @@ export function CustomFieldsPage() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </Table>
       )}
     </ConfigPage>
   );
@@ -99,9 +98,8 @@ function OptionsField(props: { parts: EditorParts }) {
   return (
     <Field label={t('config.registry.customFields.options')} pointer="/options" parts={props.parts}>
       {(id) => (
-        <textarea
+        <TextArea
           id={id}
-          className={fieldClass}
           rows={6}
           value={shown}
           disabled={props.parts.readOnly}
@@ -145,14 +143,14 @@ export function CustomFieldEditor() {
       readOnly={canEdit.ready && !canEdit.allowed}
     >
       {(parts) => (
-        <div className="flex flex-col gap-3">
+        <Card>
           <p className="text-sm text-wp-text-muted">{t('config.registry.customFields.noPersonalData')}</p>
           <NameField parts={parts} label={t('config.registry.columns.name')} />
           <Field label={t('config.registry.customFields.target')} pointer="/target" parts={parts}>
             {(fieldId) => (
-              <select
+              <Select
                 id={fieldId}
-                className={fieldClass}
+                size="sm"
                 value={(parts.value['target'] as string | undefined) ?? 'device'}
                 onChange={(event) => {
                   change(parts, 'target', event.target.value);
@@ -163,14 +161,14 @@ export function CustomFieldEditor() {
                     {t(`config.registry.types.${target}`)}
                   </option>
                 ))}
-              </select>
+              </Select>
             )}
           </Field>
           <Field label={t('config.registry.customFields.key')} pointer="/key" parts={parts}>
             {(fieldId) => (
-              <input
+              <TextInput
                 id={fieldId}
-                className={fieldClass}
+                size="sm"
                 value={(parts.value['key'] as string | undefined) ?? ''}
                 onChange={(event) => {
                   change(parts, 'key', event.target.value);
@@ -180,9 +178,9 @@ export function CustomFieldEditor() {
           </Field>
           <Field label={t('config.registry.customFields.kind')} pointer="/valueType" parts={parts}>
             {(fieldId) => (
-              <select
+              <Select
                 id={fieldId}
-                className={fieldClass}
+                size="sm"
                 value={(parts.value['valueType'] as string | undefined) ?? ''}
                 onChange={(event) => {
                   change(parts, 'valueType', event.target.value);
@@ -196,7 +194,7 @@ export function CustomFieldEditor() {
                     {t(`config.registry.customFields.kinds.${kind}`)}
                   </option>
                 ))}
-              </select>
+              </Select>
             )}
           </Field>
           {parts.value['valueType'] === 'enum' ? <OptionsField parts={parts} /> : null}
@@ -206,7 +204,7 @@ export function CustomFieldEditor() {
             label={t('config.registry.customFields.required')}
             fallback={false}
           />
-        </div>
+        </Card>
       )}
     </ObjectEditor>
   );

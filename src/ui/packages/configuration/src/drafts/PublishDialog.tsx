@@ -2,11 +2,10 @@ import { useQuery } from '@tanstack/react-query';
 import { ApiError } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
 import { StepUpDialog, TabLink, useOperation } from '@watchpoint/operation';
-import { DateTimeInput } from '@watchpoint/ui';
+import { Button, Checkbox, DateTimeInput, Dialog, Field, Message, Radio, TextArea } from '@watchpoint/ui';
 import { useState } from 'react';
 import { stepUpInvalid, stepUpRequired, type Draft, type PublishOutcome } from '../shared/configApi.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { Dialog, buttonClass, primaryButtonClass } from '../shared/Dialog.tsx';
 import { ObjectUsers } from '../shared/ObjectUsers.tsx';
 import { useCodeText } from '../shared/problems.ts';
 import { ConflictResolver } from './ConflictResolver.tsx';
@@ -155,13 +154,11 @@ export function PublishDialog(props: { draft: Draft; onClose: () => void }) {
         testId="publish-dialog"
         footer={
           <>
-            <button type="button" className={buttonClass} onClick={props.onClose}>
-              {t('dialog.close')}
-            </button>
+            <Button onClick={props.onClose}>{t('dialog.close')}</Button>
             {result.kind === 'failed' && publishConflict(result.error) ? (
-              <button type="button" className={primaryButtonClass} onClick={() => void merge()}>
+              <Button variant="primary" onClick={() => void merge()}>
                 {t('config.publish.merge')}
-              </button>
+              </Button>
             ) : null}
           </>
         }
@@ -205,55 +202,46 @@ export function PublishDialog(props: { draft: Draft; onClose: () => void }) {
       testId="publish-dialog"
       footer={
         <>
-          <button type="button" className={buttonClass} onClick={props.onClose}>
-            {t('dialog.cancel')}
-          </button>
-          <button type="button" className={primaryButtonClass} disabled={blocked} onClick={() => void publish()}>
+          <Button onClick={props.onClose}>{t('dialog.cancel')}</Button>
+          <Button variant="primary" disabled={blocked} onClick={() => void publish()}>
             {schedule ? t('config.publish.schedule') : t('config.publish.now')}
-          </button>
+          </Button>
         </>
       }
     >
       {refused === undefined ? null : <PageError error={refused} />}
-      <label className="flex flex-col gap-1 text-sm">
-        <span>
-          {t('config.publish.comment')}
-          {commentRequired ? <span className="text-wp-state-alarm-fg"> *</span> : null}
-        </span>
-        <textarea
+      <Field label={t('config.publish.comment')} required={commentRequired}>
+        <TextArea
           value={comment}
           required={commentRequired}
           onChange={(event) => {
             setComment(event.target.value);
           }}
-          className="rounded border border-wp-border bg-wp-surface px-2 py-1"
         />
-      </label>
+      </Field>
       <fieldset className="flex flex-col gap-1 text-sm">
         <legend className="sr-only">{t('config.publish.when')}</legend>
-        <label className="flex items-center gap-2">
-          <input
-            type="radio"
-            name="publish-when"
-            checked={!schedule}
-            onChange={() => {
-              setSchedule(false);
-            }}
-          />
+        <Radio
+          name="publish-when"
+          checked={!schedule}
+          onChange={() => {
+            setSchedule(false);
+          }}
+        >
           {t('config.publish.nowOption')}
-        </label>
-        <label className="flex items-center gap-2">
-          <input
-            type="radio"
-            name="publish-when"
-            checked={schedule}
-            onChange={() => {
-              setSchedule(true);
-            }}
-          />
+        </Radio>
+        <Radio
+          name="publish-when"
+          checked={schedule}
+          onChange={() => {
+            setSchedule(true);
+          }}
+        >
           {t('config.publish.atOption')}
-        </label>
-        {schedule ? <DateTimeInput value={at} onChange={setAt} timeZone={timeZone} /> : null}
+        </Radio>
+        {schedule ? (
+          <DateTimeInput label={t('config.publish.atOption')} value={at} onChange={setAt} timeZone={timeZone} />
+        ) : null}
       </fieldset>
       {needApproval.length > 0 ? (
         <p data-testid="publish-approval" className="text-sm">
@@ -261,8 +249,7 @@ export function PublishDialog(props: { draft: Draft; onClose: () => void }) {
         </p>
       ) : null}
       {errors.length > 0 ? (
-        <section data-testid="publish-errors" className="text-sm text-wp-state-alarm-fg">
-          <p>{t('config.publish.blocked', { count: errors.length })}</p>
+        <Message tone="error" testId="publish-errors" title={t('config.publish.blocked', { count: errors.length })}>
           <ul className="list-disc ps-5">
             {errors.map((problem, index) => (
               <li key={index}>
@@ -271,10 +258,10 @@ export function PublishDialog(props: { draft: Draft; onClose: () => void }) {
               </li>
             ))}
           </ul>
-        </section>
+        </Message>
       ) : null}
       {warnings.length > 0 ? (
-        <section data-testid="publish-warnings" className="text-sm">
+        <Message tone="warning" testId="publish-warnings">
           <ul className="list-disc ps-5">
             {warnings.map((problem, index) => (
               <li key={index}>
@@ -283,17 +270,15 @@ export function PublishDialog(props: { draft: Draft; onClose: () => void }) {
               </li>
             ))}
           </ul>
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={acknowledged}
-              onChange={(event) => {
-                setAcknowledged(event.target.checked);
-              }}
-            />
+          <Checkbox
+            checked={acknowledged}
+            onChange={(event) => {
+              setAcknowledged(event.target.checked);
+            }}
+          >
             {t('config.publish.acknowledge', { count: warnings.length })}
-          </label>
-        </section>
+          </Checkbox>
+        </Message>
       ) : null}
     </Dialog>
   );

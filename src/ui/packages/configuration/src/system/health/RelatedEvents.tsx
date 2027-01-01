@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ApiError } from '@watchpoint/api-client';
 import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
 import { useErrorText, useEventTitle, useOperation } from '@watchpoint/operation';
+import { Message } from '@watchpoint/ui';
 import { useMemo } from 'react';
 import { useUserTimeZone } from '../../drafts/PublishDialog.tsx';
 import { healthApi } from './healthApi.ts';
@@ -37,13 +38,11 @@ export function RelatedEvents(props: { item: string }) {
   const older = events.data?.nextCursor != null || own.length > related.length;
   return (
     <section aria-labelledby="health-events" className="flex flex-col gap-1" data-testid="health-events">
-      <h3 id="health-events" className="font-medium">
+      <h3 id="health-events" className="font-semibold">
         {t('health.ui.events')}
       </h3>
       {events.error !== null ? (
-        <p role="alert" className="text-sm">
-          {errorText(events.error).title}
-        </p>
+        <Message tone="error">{errorText(events.error).title}</Message>
       ) : related.length === 0 ? (
         <p className="text-sm text-wp-text-muted">{t('health.ui.noEvents')}</p>
       ) : (

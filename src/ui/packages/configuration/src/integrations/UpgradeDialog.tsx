@@ -1,12 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
-import { Button, Checkbox, Field, PasswordInput, Select } from '@watchpoint/ui';
+import { Button, Checkbox, Dialog, Field, PasswordInput, Select } from '@watchpoint/ui';
 import { useState } from 'react';
 import { useNameText } from '../registry/queries.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
 import { Caution } from '../shared/Refusal.tsx';
-import { Dialog } from '../shared/Dialog.tsx';
 import type { ConnectionRecord } from './integrationsApi.ts';
 import { compareVersions } from './packageState.ts';
 import { integrationKeys, useIntegrationsApi, usePackages, useSettingsSchema } from './queries.ts';

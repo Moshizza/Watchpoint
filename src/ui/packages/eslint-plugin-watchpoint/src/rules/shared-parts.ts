@@ -1,4 +1,4 @@
-import { AST_NODE_TYPES, type TSESTree } from '@typescript-eslint/utils';
+import { AST_NODE_TYPES } from '@typescript-eslint/utils';
 import { createRule } from '../create-rule.ts';
 
 /** What to take from `@watchpoint/ui` instead of the element. */
@@ -11,9 +11,7 @@ const parts: Readonly<Record<string, string>> = {
   dialog: 'Dialog or ConfirmDialog',
 };
 
-type Options = [allowed: number];
-
-export const sharedParts = createRule<Options, 'raw' | 'fewer'>({
+export const sharedParts = createRule<[], 'raw'>({
   name: 'shared-parts',
   meta: {
     type: 'problem',
@@ -23,27 +21,16 @@ export const sharedParts = createRule<Options, 'raw' | 'fewer'>({
     },
     messages: {
       raw: 'Do not write <{{element}}> here: use {{parts}} of @watchpoint/ui (its README says which when).',
-      fewer:
-        'This file has {{count}} hand-made controls, raw-controls.json still allows {{allowed}}: lower the number there (0: remove the line).',
     },
-    schema: [{ type: 'integer', minimum: 0 }],
+    schema: [],
   },
-  defaultOptions: [0],
-  create(context, [allowed]) {
-    const found: { node: TSESTree.JSXOpeningElement; element: string }[] = [];
+  defaultOptions: [],
+  create(context) {
     return {
       JSXOpeningElement(node) {
         if (node.name.type === AST_NODE_TYPES.JSXIdentifier && Object.hasOwn(parts, node.name.name)) {
-          found.push({ node, element: node.name.name });
-        }
-      },
-      'Program:exit'(program) {
-        if (found.length > allowed) {
-          for (const { node, element } of found) {
-            context.report({ node, messageId: 'raw', data: { element, parts: parts[element] ?? '' } });
-          }
-        } else if (found.length < allowed) {
-          context.report({ node: program, messageId: 'fewer', data: { count: found.length, allowed } });
+          const element = node.name.name;
+          context.report({ node, messageId: 'raw', data: { element, parts: parts[element] ?? '' } });
         }
       },
     };

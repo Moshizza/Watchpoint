@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
 import { useErrorText, useOperation } from '@watchpoint/operation';
+import { Button, Dialog, Field, Message, Table, TextInput } from '@watchpoint/ui';
 import { useMemo, useState } from 'react';
-import { Dialog, buttonClass, primaryButtonClass } from '../../shared/Dialog.tsx';
 import { healthApi, type ThresholdRule, type Thresholds } from './healthApi.ts';
 
 const queryKey = ['health', 'thresholds'] as const;
@@ -42,7 +42,7 @@ export function ThresholdsEditor(props: { onClose: () => void }) {
   return (
     <Dialog title={t('health.ui.thresholds.title')} onClose={props.onClose} testId="health-thresholds" wide>
       {thresholds.error !== null ? (
-        <p role="alert">{errorText(thresholds.error).title}</p>
+        <Message tone="error">{errorText(thresholds.error).title}</Message>
       ) : thresholds.data === undefined ? null : (
         <ThresholdsForm document={thresholds.data} onClose={props.onClose} />
       )}
@@ -106,8 +106,7 @@ function ThresholdsForm(props: { document: Thresholds; onClose: () => void }) {
     >
       <p className="text-sm text-wp-text-muted">{t('health.ui.thresholds.hint')}</p>
       {problems === undefined ? null : (
-        <div role="alert" data-testid="health-thresholds-error" className="text-sm text-wp-state-fault-fg">
-          <p>{problems.title}</p>
+        <Message tone="error" testId="health-thresholds-error" title={problems.title}>
           <ul>
             {problems.fields.map((field) => {
               const metric = problemMetric(field.path);
@@ -119,23 +118,15 @@ function ThresholdsForm(props: { document: Thresholds; onClose: () => void }) {
               );
             })}
           </ul>
-        </div>
+        </Message>
       )}
-      <table className="w-full text-sm">
+      <Table>
         <thead>
           <tr>
-            <th scope="col" className="text-start">
-              {t('health.ui.metric')}
-            </th>
-            <th scope="col" className="text-start">
-              {t('health.ui.warningAt')}
-            </th>
-            <th scope="col" className="text-start">
-              {t('health.ui.errorAt')}
-            </th>
-            <th scope="col" className="text-start">
-              {t('health.ui.thresholds.sustain')}
-            </th>
+            <th scope="col">{t('health.ui.metric')}</th>
+            <th scope="col">{t('health.ui.warningAt')}</th>
+            <th scope="col">{t('health.ui.errorAt')}</th>
+            <th scope="col">{t('health.ui.thresholds.sustain')}</th>
             <th scope="col">
               <span className="sr-only">{t('health.ui.thresholds.reset')}</span>
             </th>
@@ -165,8 +156,8 @@ function ThresholdsForm(props: { document: Thresholds; onClose: () => void }) {
                   const shown = field === 'sustainSeconds' ? undefined : unit;
                   const label = t('health.ui.thresholds.field', { metric: name, field: header });
                   return (
-                    <td key={field} className="pe-2 py-0.5">
-                      <input
+                    <td key={field}>
+                      <TextInput
                         type="number"
                         step={field === 'sustainSeconds' ? 1 : 'any'}
                         min={0}
@@ -174,39 +165,41 @@ function ThresholdsForm(props: { document: Thresholds; onClose: () => void }) {
                         aria-label={shown === undefined ? label : `${label} (${shown})`}
                         value={row[field]}
                         onChange={(event) => set({ ...row, [field]: event.target.value })}
-                        className="w-28 rounded border border-wp-border bg-wp-surface px-2 py-0.5"
+                        size="sm"
+                        className="w-32!"
+                        {...(shown === undefined
+                          ? {}
+                          : {
+                              after: (
+                                <span data-testid="health-unit" aria-hidden="true">
+                                  {shown}
+                                </span>
+                              ),
+                            })}
                       />
-                      {shown === undefined ? null : (
-                        <span data-testid="health-unit" aria-hidden="true" className="ps-1 text-wp-text-muted">
-                          {shown}
-                        </span>
-                      )}
                     </td>
                   );
                 })}
                 <td>
-                  <button
-                    type="button"
-                    className={buttonClass}
+                  <Button
+                    size="sm"
                     disabled={same(row, toRow(rule))}
                     aria-label={t('health.ui.thresholds.resetMetric', { metric: name })}
                     onClick={() => set(toRow(rule))}
                   >
                     {t('health.ui.thresholds.reset')}
-                  </button>
+                  </Button>
                 </td>
               </tr>
             );
           })}
         </tbody>
-      </table>
+      </Table>
       <div className="flex justify-end gap-2">
-        <button type="button" className={buttonClass} onClick={props.onClose}>
-          {t('health.ui.thresholds.cancel')}
-        </button>
-        <button type="submit" className={primaryButtonClass} disabled={saving}>
+        <Button onClick={props.onClose}>{t('health.ui.thresholds.cancel')}</Button>
+        <Button type="submit" variant="primary" disabled={saving}>
           {t('health.ui.thresholds.save')}
-        </button>
+        </Button>
       </div>
     </form>
   );

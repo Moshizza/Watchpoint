@@ -1,11 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
 import { MoreFound } from '@watchpoint/operation';
+import { Button, Field, Select, TextInput } from '@watchpoint/ui';
 import { useState } from 'react';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
-import { fieldClass } from './fields.tsx';
 import { registryKeys, useRegistryApi } from './queries.ts';
 import { linkDocument, linkKinds, registryTypes } from './registryTypes.ts';
 
@@ -166,15 +165,14 @@ export function LinksEditor(props: { deviceId: string; readOnly: boolean }) {
                 <span className="text-wp-text-muted">{t(`config.drafts.mark.${link.mark}`)}</span>
               )}
               {editable && link.mark !== 'delete' ? (
-                <button
-                  type="button"
-                  className={buttonClass}
+                <Button
+                  size="sm"
                   onClick={() => {
                     remove(link);
                   }}
                 >
                   {t('config.registry.links.remove')}
-                </button>
+                </Button>
               ) : null}
             </li>
           );
@@ -185,10 +183,9 @@ export function LinksEditor(props: { deviceId: string; readOnly: boolean }) {
       ) : null}
       {editable ? (
         <div className="flex flex-wrap items-end gap-2 text-sm">
-          <label className="flex flex-col gap-1">
-            {t('config.registry.links.kind')}
-            <select
-              className={fieldClass}
+          <Field label={t('config.registry.links.kind')}>
+            <Select
+              size="sm"
               value={kind}
               onChange={(event) => {
                 setKind(event.target.value);
@@ -199,22 +196,22 @@ export function LinksEditor(props: { deviceId: string; readOnly: boolean }) {
                   {t(`config.registry.links.kinds.${value}`)}
                 </option>
               ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1">
-            {t('config.registry.links.target')}
-            <input
+            </Select>
+          </Field>
+          <Field label={t('config.registry.links.target')}>
+            <TextInput
               type="search"
-              className={fieldClass}
+              size="sm"
               value={search}
               onChange={(event) => {
                 setSearch(event.target.value);
               }}
             />
-          </label>
-          <select
+          </Field>
+          <Select
             aria-label={t('config.registry.links.targetChoice')}
-            className={fieldClass}
+            size="sm"
+            className="w-auto!"
             value={target ?? ''}
             onChange={(event) => {
               setTarget(event.target.value === '' ? undefined : event.target.value);
@@ -228,11 +225,11 @@ export function LinksEditor(props: { deviceId: string; readOnly: boolean }) {
                   {device.displayName}
                 </option>
               ))}
-          </select>
+          </Select>
           <MoreFound more={candidates.data?.nextCursor != null} />
-          <button type="button" className={buttonClass} disabled={target === undefined} onClick={add}>
+          <Button size="sm" disabled={target === undefined} onClick={add}>
             {t('config.registry.links.add')}
-          </button>
+          </Button>
         </div>
       ) : draft === undefined ? (
         <p className="text-sm text-wp-text-muted">{t('config.editor.needsDraft')}</p>

@@ -1,16 +1,26 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDateTime, getI18n, useCulture, useT } from '@watchpoint/i18n';
 import { TabLink } from '@watchpoint/operation';
-import { DataGrid, DateTimeInput, type DataGridColumn } from '@watchpoint/ui';
+import {
+  BareButton,
+  Button,
+  Checkbox,
+  DataGrid,
+  type DataGridColumn,
+  DateTimeInput,
+  Field,
+  ListBox,
+  Select,
+  TextInput,
+} from '@watchpoint/ui';
 import { ShieldAlert, ShieldCheck, ShieldQuestion } from 'lucide-react';
-import { useId, useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { FieldDiff } from '../drafts/DiffView.tsx';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
 import { saveFile } from '../registry/ImportExportDialog.tsx';
 import type { DiffChange } from '../shared/configApi.ts';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass, primaryButtonClass } from '../shared/Dialog.tsx';
 import { configPermissions } from '../shared/routes.ts';
 import { usePermission } from '../shared/usePermission.ts';
 import { useAllUsers } from '../users/queries.ts';
@@ -29,7 +39,6 @@ import type { Page } from '../users/usersApi.ts';
 
 const auditKey = ['system', 'audit'] as const;
 const verificationKey = ['system', 'audit', 'verification'] as const;
-const fieldClass = 'rounded border border-wp-border bg-wp-surface px-2 py-1 text-sm';
 const day = 24 * 3_600_000;
 
 /** The configuration route of an audited object, when it has one. */
@@ -109,7 +118,7 @@ export function JsonTree(props: { value: unknown; name?: string }): ReactNode {
     );
   }
   return (
-    <div className="ms-3">
+    <div className="ms-3 wrap-anywhere">
       {label}
       <code dir="ltr">{JSON.stringify(value)}</code>
     </div>
@@ -149,31 +158,27 @@ function ActionTree(props: { selected: string[]; onChange(selected: string[]): v
       <ul>
         {tree.map(({ family, actions }) => (
           <li key={family}>
-            <label className="flex items-center gap-1">
-              <input
-                type="checkbox"
-                checked={has(family)}
-                onChange={(event) => {
-                  toggle(family, event.target.checked, actions);
-                }}
-              />
+            <Checkbox
+              checked={has(family)}
+              onChange={(event) => {
+                toggle(family, event.target.checked, actions);
+              }}
+            >
               {t(`config.audit.family.${family}`)}
-            </label>
+            </Checkbox>
             {actions.length === 0 ? null : (
               <ul className="ms-5">
                 {actions.map((action) => (
                   <li key={action}>
-                    <label className="flex items-center gap-1">
-                      <input
-                        type="checkbox"
-                        disabled={has(family)}
-                        checked={has(action) || has(family)}
-                        onChange={(event) => {
-                          toggle(action, event.target.checked);
-                        }}
-                      />
+                    <Checkbox
+                      disabled={has(family)}
+                      checked={has(action) || has(family)}
+                      onChange={(event) => {
+                        toggle(action, event.target.checked);
+                      }}
+                    >
                       {t(`audit.action.${action}`)}
-                    </label>
+                    </Checkbox>
                   </li>
                 ))}
               </ul>
@@ -208,27 +213,16 @@ function Filters(props: { initial: AuditFilter; onApply(filter: AuditFilter): vo
   const set = (patch: Partial<AuditFilter>) => {
     setFilter((current) => ({ ...current, ...patch }));
   };
-  const ids = {
-    actor: useId(),
-    objectType: useId(),
-    objectId: useId(),
-    outcome: useId(),
-    severity: useId(),
-    text: useId(),
-    correlation: useId(),
-  };
-  const text = (key: 'objectType' | 'objectId' | 'text' | 'correlationId', id: string, label: string) => (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={id}>{label}</label>
-      <input
-        id={id}
-        className={fieldClass}
+  const text = (key: 'objectType' | 'objectId' | 'text' | 'correlationId', label: string) => (
+    <Field label={label}>
+      <TextInput
+        size="sm"
         value={filter[key] ?? ''}
         onChange={(event) => {
           set({ [key]: event.target.value });
         }}
       />
-    </div>
+    </Field>
   );
   return (
     <form
@@ -239,8 +233,7 @@ function Filters(props: { initial: AuditFilter; onApply(filter: AuditFilter): vo
         props.onApply(filter);
       }}
     >
-      <fieldset className="flex flex-col gap-1">
-        <legend>{t('config.audit.filters.from')}</legend>
+      <Field label={t('config.audit.filters.from')}>
         <DateTimeInput
           value={filter.from}
           timeZone={timeZone}
@@ -248,9 +241,8 @@ function Filters(props: { initial: AuditFilter; onApply(filter: AuditFilter): vo
             set({ from: value.toISOString() });
           }}
         />
-      </fieldset>
-      <fieldset className="flex flex-col gap-1">
-        <legend>{t('config.audit.filters.to')}</legend>
+      </Field>
+      <Field label={t('config.audit.filters.to')}>
         <DateTimeInput
           value={filter.to}
           timeZone={timeZone}
@@ -258,13 +250,10 @@ function Filters(props: { initial: AuditFilter; onApply(filter: AuditFilter): vo
             set({ to: value.toISOString() });
           }}
         />
-      </fieldset>
-      <div className="flex flex-col gap-1">
-        <label htmlFor={ids.actor}>{t('config.audit.filters.actor')}</label>
-        <select
-          id={ids.actor}
-          multiple
-          className={fieldClass}
+      </Field>
+      <Field label={t('config.audit.filters.actor')}>
+        <ListBox
+          rows={3}
           value={filter.actor ?? []}
           onChange={(event) => {
             set({ actor: Array.from(event.target.selectedOptions, (option) => option.value) });
@@ -275,21 +264,19 @@ function Filters(props: { initial: AuditFilter; onApply(filter: AuditFilter): vo
               {user.displayName}
             </option>
           ))}
-        </select>
-      </div>
+        </ListBox>
+      </Field>
       <ActionTree
         selected={filter.action ?? []}
         onChange={(action) => {
           set({ action });
         }}
       />
-      {text('objectType', ids.objectType, t('config.audit.filters.objectType'))}
-      {text('objectId', ids.objectId, t('config.audit.filters.objectId'))}
-      <div className="flex flex-col gap-1">
-        <label htmlFor={ids.outcome}>{t('config.audit.filters.outcome')}</label>
-        <select
-          id={ids.outcome}
-          className={fieldClass}
+      {text('objectType', t('config.audit.filters.objectType'))}
+      {text('objectId', t('config.audit.filters.objectId'))}
+      <Field label={t('config.audit.filters.outcome')}>
+        <Select
+          size="sm"
           value={filter.outcome ?? ''}
           onChange={(event) => {
             const value = event.target.value;
@@ -306,13 +293,11 @@ function Filters(props: { initial: AuditFilter; onApply(filter: AuditFilter): vo
               {t(`config.audit.outcome.${outcome}`)}
             </option>
           ))}
-        </select>
-      </div>
-      <div className="flex flex-col gap-1">
-        <label htmlFor={ids.severity}>{t('config.audit.filters.minSeverity')}</label>
-        <select
-          id={ids.severity}
-          className={fieldClass}
+        </Select>
+      </Field>
+      <Field label={t('config.audit.filters.minSeverity')}>
+        <Select
+          size="sm"
           value={filter.minSeverity ?? ''}
           onChange={(event) => {
             const value = event.target.value;
@@ -329,13 +314,13 @@ function Filters(props: { initial: AuditFilter; onApply(filter: AuditFilter): vo
               {t(`config.audit.severity.${severity}`)}
             </option>
           ))}
-        </select>
-      </div>
-      {text('text', ids.text, t('config.audit.filters.text'))}
-      {text('correlationId', ids.correlation, t('config.audit.filters.correlationId'))}
-      <button type="submit" className={primaryButtonClass}>
+        </Select>
+      </Field>
+      {text('text', t('config.audit.filters.text'))}
+      {text('correlationId', t('config.audit.filters.correlationId'))}
+      <Button type="submit" variant="primary" size="sm">
         {t('config.audit.filters.apply')}
-      </button>
+      </Button>
     </form>
   );
 }
@@ -379,15 +364,15 @@ function AuditDetail(props: { entry: AuditEntry; onClose(): void }) {
     <aside
       aria-label={t('config.audit.detail.title')}
       data-testid="audit-detail"
-      className="flex w-96 shrink-0 flex-col gap-2 overflow-auto border-s border-wp-border p-3 text-sm"
+      className="flex w-96 shrink-0 flex-col gap-3 overflow-auto rounded-lg border border-wp-border bg-wp-surface p-4 text-sm shadow"
     >
       <header className="flex items-center justify-between">
         <h2 className="font-semibold">{actionText(entry)}</h2>
-        <button type="button" className={buttonClass} onClick={props.onClose}>
+        <Button size="sm" onClick={props.onClose}>
           {t('dialog.close')}
-        </button>
+        </Button>
       </header>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-2">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 [&>dt]:text-wp-text-muted">
         <dt>{t('config.audit.columns.occurredAt')}</dt>
         <dd>{formatDateTime(entry.occurredAt, { culture, timeZone, style: 'medium' })}</dd>
         <dt>{t('config.audit.columns.outcome')}</dt>
@@ -490,7 +475,7 @@ function VerificationChip() {
     state === 'valid'
       ? 'text-wp-state-normal-fg'
       : state === 'broken'
-        ? 'text-wp-state-alarm-fg'
+        ? 'text-wp-state-fault-fg'
         : 'text-wp-text-muted';
   const status = job.data?.status ?? (jobId === undefined ? undefined : 'running');
   return (
@@ -498,22 +483,21 @@ function VerificationChip() {
       <span
         data-testid="verification-chip"
         data-state={state}
-        className={`flex items-center gap-1 rounded-full border border-wp-border px-2 py-0.5 ${tone}`}
+        className={`flex items-center gap-1 rounded-chip border border-wp-border bg-wp-surface px-2 py-0.5 font-semibold ${tone}`}
         title={latest === undefined ? undefined : formatDateTime(latest, { culture, timeZone, style: 'short' })}
       >
         <Icon className="h-4 w-4" aria-hidden="true" />
         {t(`config.audit.verification.${state}`, { count: broken.length })}
       </span>
-      <button
-        type="button"
-        className={buttonClass}
+      <Button
+        size="sm"
         disabled={verify.isPending || status === 'running'}
         onClick={() => {
           verify.mutate();
         }}
       >
         {t('config.audit.verification.verifyNow')}
-      </button>
+      </Button>
       {status === undefined ? null : (
         <span data-testid="verification-job" data-status={status}>
           {t(`config.audit.verification.job.${status}`)}
@@ -569,8 +553,7 @@ export function AuditViewer() {
         id: 'action',
         header: t('config.audit.columns.action'),
         cell: ({ row }) => (
-          <button
-            type="button"
+          <BareButton
             className="text-start underline"
             data-testid={`audit-${String(row.original.id)}`}
             onClick={() => {
@@ -578,7 +561,7 @@ export function AuditViewer() {
             }}
           >
             {actionText(row.original)}
-          </button>
+          </BareButton>
         ),
       },
       {
@@ -612,16 +595,15 @@ export function AuditViewer() {
       toolbar={
         <div className="flex items-center gap-2">
           <VerificationChip />
-          <button
-            type="button"
-            className={buttonClass}
+          <Button
+            size="sm"
             disabled={exporting.isPending}
             onClick={() => {
               exporting.mutate();
             }}
           >
             {t('config.audit.export')}
-          </button>
+          </Button>
         </div>
       }
     >

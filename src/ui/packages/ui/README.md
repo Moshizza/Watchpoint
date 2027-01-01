@@ -39,7 +39,6 @@ The look of Watchpoint: four skins, and one set of parts that every page is made
 `Menu` and `Popover` over live video or a plan: `solid`, because a see-through area over moving pictures costs too much.
 
 The lint rule `wp/shared-parts` refuses `<button>`, `<input>`, `<select>`, `<textarea>`, `<table>` and `<dialog>` outside this package.
-`src/ui/raw-controls.json` lists the files that still have some, with how many. The number only goes down.
 
 ## Colours
 

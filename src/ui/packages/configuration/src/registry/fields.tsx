@@ -6,8 +6,6 @@ import type { LocalizedName } from '../shared/configApi.ts';
 import { fieldIdOf } from '../shared/problems.ts';
 import { useLocationPaths, useNameText, useTagRecords } from './queries.ts';
 
-export const fieldClass = 'rounded border border-wp-border bg-wp-surface px-2 py-1 text-sm';
-
 /** A labelled control; what is wrong with its value stands under it, and the control says it too. */
 export function ProblemField({
   messages = [],
@@ -138,7 +136,7 @@ export function TagsField(props: { parts: EditorParts; label: string }) {
   const value = (props.parts.value['tags'] as string[] | undefined) ?? [];
   return (
     <fieldset className="flex flex-col gap-1 text-sm" aria-labelledby={groupId}>
-      <legend id={groupId} className="font-medium">
+      <legend id={groupId} className="font-semibold">
         {props.label}
       </legend>
       <div className="flex flex-wrap gap-2">
