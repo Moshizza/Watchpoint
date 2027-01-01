@@ -1,5 +1,5 @@
 import { useCulture, useT } from '@watchpoint/i18n';
-import { BareButton, cn, IconButton, Select } from '@watchpoint/ui';
+import { BareButton, Button, cn, Select } from '@watchpoint/ui';
 import { Camera, Maximize, Minimize, Move, Radio, X, ZoomOut } from 'lucide-react';
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { operationPermissions, usePermissions } from '../permissions/permissions.ts';
@@ -38,17 +38,19 @@ function MiniMap({ view }: { view: View }) {
   );
 }
 
+/** Its words are the browser's tooltip: ours would lie over the tools of the other row. */
 function Tool(props: { label: string; pressed?: boolean; onClick(): void; children: ReactNode }) {
   return (
-    <IconButton
-      label={props.label}
+    <Button
+      aria-label={props.label}
+      title={props.label}
       aria-pressed={props.pressed}
       size="sm"
       className={cn(overPicture, 'min-h-7! w-auto! min-w-7 px-1! pointer-coarse:min-h-10! pointer-coarse:min-w-10')}
       onClick={props.onClick}
     >
       {props.children}
-    </IconButton>
+    </Button>
   );
 }
 
