@@ -278,7 +278,8 @@ not reuse HST's `Supervisor` (§7 of HST): readiness is the `Hello` handshake, l
 heartbeat, the crash loop has a cooldown retry, and hosts come and go with their groups.
 The same rules are offered to other helper processes by the public `ProcessSupervisor` (Contracts; one process,
 one-time token, ready/alive/link-lost signals from the caller, restart delays, crash loop with cooldown) and
-`HostProcessLaunchers.ForMachine` (the limiter of §6.3): the script host uses them (SCR §4, T8.03).
+`HostProcessLaunchers.ForMachine` (the limiter of §6.3): the script host uses them (SCR §4, T8.03). `Halt` ends the process at once,
+without a grace period and without counting a failure; `Start` works again after it (SCR §6: the node lost its lease).
 
 A group key has one `IsolatedHost`, however many connections of it start at once: the one launched is the one
 found by host id when its session arrives (two objects would refuse every session of the launched one).

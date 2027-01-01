@@ -16,6 +16,7 @@
     <ProjectReference Include="../../../src/service/Watchpoint.Scripting/Watchpoint.Scripting.csproj" />
     <ProjectReference Include="../../../src/service/Watchpoint.Integrations.Hosting/Watchpoint.Integrations.Hosting.csproj" />
     <ProjectReference Include="../../../src/service/Watchpoint.Kernel/Watchpoint.Kernel.csproj" />
+    <ProjectReference Include="../../../src/service/Watchpoint.Kernel.Testing/Watchpoint.Kernel.Testing.csproj" />
     <!-- The host compiles the same protocol into its own internal types: referenced under an alias (HostSide files). -->
     <ProjectReference Include="../../../src/service/Watchpoint.ScriptHost/Watchpoint.ScriptHost.csproj" Aliases="scripthost" />
   </ItemGroup>

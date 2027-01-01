@@ -3,6 +3,15 @@ namespace Watchpoint.Scripting.Contracts;
 /// <summary>Observes scripts (system events, live console, run history — T8.04, T8.06). Handlers must not block.</summary>
 public interface IScriptObserver
 {
+    /// <summary>A published version does not run (system event <c>scripts.notDeployed</c>); the version before it goes on when this node runs one.</summary>
+    /// <param name="scriptId">The script.</param>
+    /// <param name="key">Its key.</param>
+    /// <param name="version">The version.</param>
+    /// <param name="code">Why: an error code (SCR §13).</param>
+    void OnNotDeployed(Guid scriptId, string key, long version, string code)
+    {
+    }
+
     /// <summary>A script was suspended after too many failures (system event <c>scripts.suspended</c>).</summary>
     /// <param name="scriptId">The script.</param>
     /// <param name="key">Its key.</param>

@@ -78,7 +78,7 @@ public sealed class ModuleRevisionTests(PostgresContainerFixture postgres)
         await using var node = await ConnectionNode.StartAsync(postgres, "sto-i020", new NodeOptions(
             [new StateModule(), new HistoryModule(), new SchedulingModule(), new EventsModule(), new IdentityModule(), new RightsModule(), new AlarmsModule(), new NotificationsModule(),
                 new CommandsModule(), new AuditModule(), new FilesModule(), new LicensingModule(), new MaintenanceModule(), new ConfigurationModule(), new HealthModule(),
-                new AutomationsModule(), new SynopticsModule(), new ReportsModule(), new VideoModule()],
+                new AutomationsModule(), new SynopticsModule(), new ReportsModule(), new VideoModule(), new ScriptingModule()],
             new Dictionary<string, string?>(), null), Ct);
         await using var connection = new NpgsqlConnection(node.Database.ConnectionString);
         await connection.OpenAsync(Ct);

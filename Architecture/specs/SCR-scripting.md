@@ -106,19 +106,37 @@ Watchpoint.Integration.Virtual/              (package watchpoint.integration.vir
   source-mapped stack). Counted: `scr.script.error`, `scr.limit.*` except `scr.limit.queue`,
   `scr.payload.too_large`, `scr.module.not_allowed`, `scr.api.invalid_arguments`, and failing timer callbacks; not
   counted: host unavailable, replaced version terminated, full queue. A suspended script is undeployed from the
-  host (no timers) until resumed. ≥ 10 failures in 5 min → script **suspended** (system event
+  host (no timers) until resumed; a new version that loads ends the suspension. ≥ 10 failures in 5 min → script **suspended** (system event
   `scripts.suspended`, alarm-able), resumed manually or after `scr.suspendCooldown` (30 min) if
   configured.
 - Host crash: node restarts the host, redeploys published scripts; events that arrived meanwhile
   are delivered from the subscriber's buffer (≤ 10,000 per script, older dropped) unless the
   script declares `skipStaleAfter` (e.g. 60 s) — then older ones are skipped.
+- A deployment that the node gave up (no answer in time) leaves nothing behind: when the host answers after all, the
+  node makes it run what is published, or nothing. What is done to one script is done one after the other; scripts
+  do not wait for each other, and at most 4 load at once.
 
-## 6. Deployment (T8.03)
+## 6. Deployment (T8.03, T8.04)
 
-- Scripts are CFG object types `scripts.script` (files map, entry file, identity, limits,
-  enabled, `skipStaleAfter`) and `scripts.library` (files, exported API). Publish validation =
-  **server compile** (§11) with zero errors; dependencies on libraries resolved by version
+- Scripts are CFG object types `scripts.script` (below) and `scripts.library` (files, exported API; T8.05). Publish
+  validation = **server compile** (§11) with zero errors; dependencies on libraries resolved by version
   (scripts pin `@site/lib@<publishedVersion>` implicitly at publish).
+- **`scripts.script`**: `key` (one script has it), `name`, `description`, `enabled`, `identity` (a user), `entry` and `files` (path → text),
+  `skipStaleAfter` (seconds), `limits` (`heapMb` 8–512, `cpuMs` 50–10,000, `cpuSharePercent` 1–100, `concurrent` 1–32, `timers` 0–1,000; what is not
+  given has the value of §5). At most 50 files and 1 MB together; names of letters, digits, `_`, `-` and `.`, with folders. Until the
+  server compiles (T8.05) the files are `.js`; `.ts` is refused (`scr.document.typescript`).
+- **Who may publish one**: the identity is a script user that people made, and who publishes has every right of it
+  (`scr.identity.not_delegable`), as for automations (AUT §5). A script that is on needs a step-up proof at every
+  publish, whatever changed: its code does not say beforehand what it will do. For a script that is off, a missing licence
+  or right is a warning, so that switching one off never fails.
+- **One node runs the scripts**: the one with the lease `scripts` (CLU §5). It follows what is published, by any node, and begins
+  after every start with nothing but the published scripts. When it loses the lease it refuses every call, cancels those
+  under way and ends its script host, before another node can have the lease.
+  **What such a change of the node loses** (also a restart): what the script had in variables, its timers,
+  handlers that were running, and a suspension with its count of failures. What was published and what it stored (§8) stays.
+  Nothing old is run again. What must not be lost does not belong in a script alone: an alarm rule or an automation waits for it.
+- A published version that does not load is told once (system event `scripts.notDeployed`) and the one before it goes on, on the node
+  that runs one. That the script host, the licence or the database is missing is tried again every 10 s.
 - Apply: `Deploy` new version into a fresh isolate, run its top-level module code (registers
   handlers via the API, max 5 s), then atomically switch triggers to the new isolate and
   `Undeploy` the old one after its running invocations finish (≤ 30 s, then terminated:
@@ -126,8 +144,6 @@ Watchpoint.Integration.Virtual/              (package watchpoint.integration.vir
   version too, which decides the identity, §7). A version that fails to load (top-level error, `scr.limit.cpu` at registration, refused import) is
   discarded and the previous one keeps running. Handlers are registered by the top-level code only
   (`on.<kind>(…, fn)` → id `<kind>:<n>`); exported functions are handlers `export:<name>`.
-- T8.03 provides the deployment contract (`IScriptHost.DeployAsync`); the CFG object types, their applier and
-  the node's registration of the module arrive with the API gateway (T8.04) and server compile (T8.05).
 - `opt.scripting` licence feature required (LIC gate); without it publish is refused.
 
 ## 7. Script API (T8.04)
@@ -302,6 +318,9 @@ Errors: `scr.compile.failed`, `scr.limit.cpu`, `scr.limit.heap`, `scr.limit.time
 `scr.api.unknown_method` (no such API method, or no gateway installed),
 `scr.api.forbidden` (permission, target), `scr.api.identity_unusable`, `scr.api.not_found`, `scr.api.ambiguous_name`,
 `scr.api.too_many_results`, `scr.limit.calls`, `scr.host.unavailable`, `scr.licence.missing`.
+Of a document (§6): `scr.key.duplicate` (args `key`), `scr.identity.unusable` (args `reason`: `not_found`, `not_script`, `reserved`, `disabled`),
+`scr.identity.not_delegable` (args `identity`, `permission`, `reason`), `scr.document.file_name`, `scr.document.entry_missing` (args `name`),
+`scr.document.typescript`, `scr.document.too_large` (args `files`, `kilobytes`).
 
 | EventId | Level | Message |
 |---|---|---|
@@ -311,6 +330,8 @@ Errors: `scr.compile.failed`, `scr.limit.cpu`, `scr.limit.heap`, `scr.limit.time
 | 3003 | Error | Script host in a crash loop; next try in {Cooldown} |
 | 3010 | Information | Script {Key} v{Version} deployed in {ElapsedMs} ms |
 | 3011 | Warning | Script {Key} v{Version} not deployed: {Error} |
+| 3012 | Warning | The published scripts could not be read; what runs goes on, and it is tried again |
+| 3013 | Warning | The system event {Kind} of script {Key} was not published |
 | 3020 | Warning | Script {Key} invocation {Handler} failed: {Error} |
 | 3021 | Warning | Script {Key} limit breached: {Limit} |
 | 3022 | Error | Script {Key} suspended after {Failures} failures |

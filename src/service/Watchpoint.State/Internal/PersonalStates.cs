@@ -50,7 +50,7 @@ internal sealed class PersonalStates(StateStore store, PersonalData personal, IL
             context.Emit(record);
         }
 
-        return new PartitionOperationAnswer(Encoding.UTF8.GetBytes(cleared.Count.ToString(CultureInfo.InvariantCulture)), MustBeKept: true);
+        return new PartitionOperationAnswer(Encoding.UTF8.GetBytes(cleared.Count.ToString(CultureInfo.InvariantCulture)));
     }
 
     private List<LogEnvelope> Clearing(int partition, DateTimeOffset now, DateTimeOffset upTo, Func<PropertyPath, PropertyState, bool> isDue)

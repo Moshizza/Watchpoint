@@ -96,6 +96,9 @@ internal sealed class AlarmActionHandler(AlarmRuntime runtime, AlarmActionRights
     public string Name => OperationName;
 
     /// <inheritdoc />
+    public IReadOnlyList<string> RepeatedKinds => ["alarm.*"];
+
+    /// <inheritdoc />
     public PartitionOperationAnswer Run(PartitionContext context, PartitionOperation operation) => Run(new PartitionEmitter(context), operation);
 
     /// <summary>Runs an action.</summary>
@@ -108,6 +111,7 @@ internal sealed class AlarmActionHandler(AlarmRuntime runtime, AlarmActionRights
         var lifecycle = runtime.Partition(context.Partition);
         var errors = new List<OperationError?>(action.Alarms.Count);
         var written = new List<Task<bool>>();
+        var emitted = new List<Guid>();
         foreach (var id in action.Alarms)
         {
             var record = PartitionOperation.RecordId(operation.Id, id.Value, 0);
@@ -130,10 +134,16 @@ internal sealed class AlarmActionHandler(AlarmRuntime runtime, AlarmActionRights
             {
                 written.Add(systemLog.WhenWrittenAsync(record));
             }
+            else
+            {
+                emitted.AddRange(transitions.Select((_, i) => PartitionOperation.RecordId(operation.Id, id.Value, i)));
+            }
         }
 
         return new PartitionOperationAnswer(
-            JsonSerializer.SerializeToUtf8Bytes(new AlarmActionOutcome(errors), AlarmJson.Info<AlarmActionOutcome>()), written.Count == 0 ? null : AllAsync(written));
+            JsonSerializer.SerializeToUtf8Bytes(new AlarmActionOutcome(errors), AlarmJson.Info<AlarmActionOutcome>()),
+            written.Count == 0 ? null : AllAsync(written),
+            () => emitted.ForEach(record => runtime.TakeBack(context.Partition, record)));
     }
 
     /// <summary>The action within the rights of now; an alarm that is gone is left to the lifecycle to refuse.</summary>
