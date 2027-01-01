@@ -794,6 +794,45 @@ describe('locations', () => {
   });
 });
 
+describe('appearance', () => {
+  it('UIF-U-237 an example shows the chosen look in the theme that is asked for; the look is a member of the site', async () => {
+    const h = await renderRegistry({ initialEntries: ['/config/appearance'], draft: draftOf() });
+    const user = userEvent.setup();
+    const editor = await screen.findByTestId('object-editor');
+    const option = (name: string) => within(editor).getByRole<HTMLInputElement>('radio', { name });
+    await waitFor(() => {
+      expect(option('Dawn').checked).toBe(true);
+    });
+    expect(['Stone', 'Ocean', 'Beacon'].map((name) => option(name).checked)).toEqual([false, false, false]);
+
+    const sample = () => {
+      const { skin, theme } = screen.getByTestId('skin-sample').dataset;
+      return [skin, theme];
+    };
+    await user.click(option('Light'));
+    expect(sample()).toEqual(['dawn', 'light']);
+    const page = { ...document.documentElement.dataset };
+
+    await waitFor(() => {
+      expect(option('Ocean').disabled).toBe(false);
+    });
+    await user.click(option('Ocean'));
+    expect(sample()).toEqual(['ocean', 'light']);
+    await user.click(within(editor).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(h.stored).toHaveLength(1);
+    });
+    expect(h.stored[0]).toMatchObject({
+      ref: { type: 'registry.site', id: 'site' },
+      operation: 'update',
+      content: { name: { default: 'HQ', translations: {} }, timeZone: 'Europe/Paris', appearance: { skin: 'ocean' } },
+    });
+    // Until it is published the program itself stays as it is.
+    expect({ ...document.documentElement.dataset }).toEqual(page);
+    expectNoUntranslatedText(editor);
+  });
+});
+
 describe('tags', () => {
   it('UIF-U-060 tags editor colour/usage; merge tags creates bulk entries', async () => {
     const h = await renderRegistry({ initialEntries: ['/config/tags'], draft: draftOf() });

@@ -25,6 +25,8 @@ const members: Readonly<Record<string, string>> = {
   range: 'config.registry.device.range',
   timeZone: 'config.registry.locations.timeZone',
   address: 'config.registry.locations.address',
+  appearance: 'config.sections.appearance',
+  skin: 'config.appearance.skin',
   familyId: 'config.registry.tags.family',
   color: 'config.registry.tags.colour',
   target: 'config.registry.customFields.target',

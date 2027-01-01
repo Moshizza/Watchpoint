@@ -151,6 +151,8 @@ export function DraftProvider(props: { objectTypes: readonly ConfigObjectType[];
     }
     setSummary(item);
     if (finished.has(item.status)) {
+      // The site may have another name or look now: whoever published it sees it at once.
+      void queryClient.invalidateQueries({ queryKey: ['/api/v1/system/info'] });
       select(undefined);
       return;
     }
