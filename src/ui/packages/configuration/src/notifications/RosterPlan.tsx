@@ -1,12 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { useCulture, useT } from '@watchpoint/i18n';
 import { TabLink, useOperation } from '@watchpoint/operation';
-import { Button, Radio } from '@watchpoint/ui';
+import { Button, buttonStyle, Radio } from '@watchpoint/ui';
+import { TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
 import { ConfigPage } from '../shared/ConfigPage.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { configPermissions } from '../shared/routes.ts';
 import { usePermission } from '../shared/usePermission.ts';
 import {
@@ -47,7 +47,7 @@ function Span(props: { span: DutySpan; whole: boolean; time(at: string): string 
   return (
     <li
       data-gap={span.usesFallback}
-      className={`rounded px-1 ${span.usesFallback ? 'bg-wp-state-alarm-bg/30' : 'bg-wp-surface-raised'}`}
+      className={`rounded px-1 ${span.usesFallback ? 'border border-dashed border-wp-control' : 'bg-wp-surface-raised'}`}
     >
       <span className="block text-xs text-wp-text-muted">
         {props.whole
@@ -56,7 +56,10 @@ function Span(props: { span: DutySpan; whole: boolean; time(at: string): string 
       </span>
       <People people={span.onDuty} />
       {span.usesFallback ? (
-        <span className="block font-semibold">{t('config.notifications.rosters.onlyFallback')}</span>
+        <span className="flex items-start gap-1 font-semibold">
+          <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+          <span>{t('config.notifications.rosters.onlyFallback')}</span>
+        </span>
       ) : null}
     </li>
   );
@@ -98,7 +101,7 @@ export function RosterPlanPage() {
       title={name === undefined ? t('config.notifications.roster') : t('config.notifications.rosters.planOf', { name })}
       error={plan.error ?? roster.error ?? undefined}
       toolbar={
-        <TabLink to={`${rostersPath}/${id}`} className={buttonClass}>
+        <TabLink to={`${rostersPath}/${id}`} className={buttonStyle()}>
           {t('config.notifications.rosters.open')}
         </TabLink>
       }

@@ -1,6 +1,6 @@
 import { useT } from '@watchpoint/i18n';
 import { TabLink, useTabs } from '@watchpoint/operation';
-import { Button, Checkbox, IconButton, TextInput } from '@watchpoint/ui';
+import { Button, buttonStyle, Checkbox, IconButton, TextInput } from '@watchpoint/ui';
 import { Plus, Trash2 } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { useParams } from 'react-router';
@@ -8,7 +8,6 @@ import { EditorSection } from '../alarms/alarmFields.tsx';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
 import { FieldProblems, ObjectEditor, type EditorParts } from '../forms/ObjectEditor.tsx';
 import { ProblemField } from '../registry/fields.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { fieldIdOf } from '../shared/problems.ts';
 import { configPermissions } from '../shared/routes.ts';
 import { usePermission } from '../shared/usePermission.ts';
@@ -324,7 +323,7 @@ export function RosterEditor() {
       readOnly={!canEdit}
       actions={
         isNew ? null : (
-          <TabLink to={`${rostersPath}/${id}/plan`} className={buttonClass}>
+          <TabLink to={`${rostersPath}/${id}/plan`} className={buttonStyle()}>
             {t('config.notifications.rosters.plan')}
           </TabLink>
         )
