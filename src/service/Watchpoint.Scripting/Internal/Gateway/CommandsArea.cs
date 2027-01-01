@@ -153,7 +153,8 @@ internal sealed class CommandsArea(
 
                 if (!last.Code.Value.StartsWith("pipeline.", StringComparison.Ordinal) && last.Code.Value != PipelineErrors.FencedOutCode)
                 {
-                    return Named(last);
+                    // After an attempt that may have got through, a refusal says nothing about that one.
+                    return mayBe ? Error.Unavailable(ScriptErrors.ApiNotConfirmed) : Named(last);
                 }
 
                 mayBe |= last.Code.Value is not (PipelineErrors.OperationNotTakenCode or PipelineErrors.OperationNotYetCode);

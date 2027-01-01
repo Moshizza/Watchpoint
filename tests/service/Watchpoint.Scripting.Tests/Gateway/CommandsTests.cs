@@ -168,6 +168,29 @@ public sealed class CommandsTests : IDisposable
         _site.Commands.Requests[2].ClientCommandId.ShouldNotBe(_site.Commands.Requests[0].ClientCommandId);
     }
 
+    [Theory(DisplayName = "SCR_U_118: a refusal after an attempt that may have got through does not say that nothing happened")]
+    [InlineData(PipelineErrors.OperationNotConfirmedCode, ScriptErrors.ApiNotConfirmed)]
+    [InlineData(PipelineErrors.OperationNotTakenCode, ScriptErrors.ApiForbidden)]
+    public async Task SCR_U_118_refused_later(string first, string told)
+    {
+        var asked = new SemaphoreSlim(0);
+        _site.Commands.Answer = (n, _) =>
+        {
+            asked.Release();
+            return Task.FromResult<Result<CommandAccepted>>(n == 1 ? Error.Unavailable(first) : Error.Forbidden("common.forbidden"));
+        };
+        var refusal = _site.RefusalAsync("commands.send", "Main entrance", "openable.open");
+        await asked.WaitAsync(SiteHarness.Ct);
+        while (!refusal.IsCompleted)
+        {
+            _site.Time.Advance(TimeSpan.FromSeconds(1));
+            await Task.Yield();
+        }
+
+        (await refusal).Code.Value.ShouldBe(told);
+        _site.Commands.Requests.Count.ShouldBe(2);
+    }
+
     [Fact(DisplayName = "SCR_U_118: the lease moves while the node asks: it may have happened")]
     public async Task SCR_U_118_lease()
     {
