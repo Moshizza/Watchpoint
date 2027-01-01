@@ -338,7 +338,7 @@ export function DiscoveryReview(props: {
   return (
     <section
       aria-label={t('config.integrations.review.title')}
-      className="flex min-h-0 flex-col gap-3"
+      className="flex shrink-0 grow flex-col gap-3"
       data-testid="discovery-review"
     >
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -365,12 +365,15 @@ export function DiscoveryReview(props: {
           <Caution>{t('config.integrations.review.unknownCount', { count: unknownCount })}</Caution>
         )}
       </div>
-      <DataGrid
-        data={items}
-        columns={columns}
-        isLoading={discovered.isLoading}
-        getRowId={(item) => `${item.kind}:${item.nativeId}`}
-      />
+      {/* A list of its own height: in a low window the page scrolls, and the list keeps some rows. */}
+      <div className="min-h-0 shrink-0 grow basis-80">
+        <DataGrid
+          data={items}
+          columns={columns}
+          isLoading={discovered.isLoading}
+          getRowId={(item) => `${item.kind}:${item.nativeId}`}
+        />
+      </div>
       <fieldset disabled={chosen.length === 0} className="flex flex-wrap items-end gap-4 text-sm">
         <legend className="font-semibold">{t('config.integrations.review.forSelection')}</legend>
         <div className="flex items-end gap-2">
