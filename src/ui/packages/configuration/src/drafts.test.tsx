@@ -87,6 +87,17 @@ describe('drafts', () => {
     expect(untouched.querySelector('s')).toBeNull();
   });
 
+  it('UIF-U-247 the draft bar has the sign of errors and warnings only when there are some', async () => {
+    await renderConfig({
+      initialEntries: ['/config'],
+      draft: draftOf({ entries: [entry('l1')], problems: [problemOf('l1', '/name')] }),
+    });
+    const shown = within(await bar());
+    expect(shown.getByTestId('draft-errors').querySelector('svg')).not.toBeNull();
+    expect(shown.getByTestId('draft-warnings').textContent).toBe('0 warnings');
+    expect(shown.getByTestId('draft-warnings').querySelector('svg')).toBeNull();
+  });
+
   it('UIF-U-011 draft bar counts follow the drafts live topic', async () => {
     const draft = draftOf({ entries: [entry('l1')], problems: [problemOf('l1', '/name')] });
     const h = await renderConfig({ initialEntries: ['/config'], draft });

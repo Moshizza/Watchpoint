@@ -104,7 +104,7 @@ export function DraftBar(props: { draft: Draft; onPublish: () => void }) {
       <Button
         variant="quiet"
         size="sm"
-        icon={<CircleX aria-hidden="true" />}
+        icon={shown.errors > 0 && <CircleX aria-hidden="true" />}
         data-testid="draft-errors"
         aria-pressed={problemsOpen}
         onClick={() => {
@@ -116,7 +116,7 @@ export function DraftBar(props: { draft: Draft; onPublish: () => void }) {
       <Button
         variant="quiet"
         size="sm"
-        icon={<TriangleAlert aria-hidden="true" />}
+        icon={shown.warnings > 0 && <TriangleAlert aria-hidden="true" />}
         data-testid="draft-warnings"
         aria-pressed={problemsOpen}
         onClick={() => {
