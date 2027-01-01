@@ -55,6 +55,7 @@ Watchpoint.Kernel/
 │   └── CursorCodec.cs, DecodedCursor.cs
 ├── Text/
 │   ├── Message.cs              translatable message (key + args)
+│   ├── ArgumentText.cs         an argument as text (§5.4)
 │   ├── LocalizedName.cs        user content with optional translations
 │   ├── SupportedCultures.cs
 │   └── NameRules.cs
@@ -251,6 +252,11 @@ cheap and K-U-025 runs in the Release CI build — and
 by unit tests of each module): `string`, `int`, `long`, `double`, `decimal`, `bool`,
 `DateTimeOffset`, `Guid`, any `IEntityId`, string-based ids, `IReadOnlyList<string>`.
 Anything else → `ArgumentException` (programming error). Names of arguments are camelCase.
+
+A time is always passed as `DateTimeOffset`, never as a text that the module makes (WP0007): only the client knows the
+language and the time zone of the reader. Where arguments travel as text (answers of the API, messages between nodes,
+stored records) the time is ISO 8601 in UTC with milliseconds, `yyyy-MM-ddTHH:mm:ss.fffZ`; `ArgumentText.Of` writes it, and
+every place that turns arguments into text uses it. The UI shows such an argument as a time (UIC §8.2).
 
 ### 5.5 Common errors (`CommonErrors`)
 

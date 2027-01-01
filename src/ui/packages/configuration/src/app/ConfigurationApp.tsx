@@ -222,6 +222,7 @@ export function createConfigurationExtension(options: ConfigurationOptions = {})
     side: {
       id: configurationSide,
       root: configRoot,
+      timesOf: 'person',
       home: configRoot,
       navigator: <ConfigSideNavigator />,
       footer: (

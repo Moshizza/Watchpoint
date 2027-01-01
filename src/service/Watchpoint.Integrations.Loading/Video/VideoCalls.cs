@@ -5,6 +5,7 @@ using Watchpoint.Integration.Abstractions.Features.Video;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Kernel.Json;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Text;
 
 namespace Watchpoint.Integrations.Loading.Video;
 
@@ -164,7 +165,7 @@ public static class VideoCalls
 
     /// <summary>Arguments as text: what they were for a translation, whatever their type.</summary>
     internal static Dictionary<string, string>? Scalars(IReadOnlyDictionary<string, object?>? args) =>
-        args is { Count: > 0 } ? args.ToDictionary(a => a.Key, a => Convert.ToString(a.Value, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty, StringComparer.Ordinal) : null;
+        args is { Count: > 0 } ? args.ToDictionary(a => a.Key, a => ArgumentText.Of(a.Value) ?? string.Empty, StringComparer.Ordinal) : null;
 
     private sealed class RemoteProvider(Func<VideoMessage, CancellationToken, ValueTask<VideoMessage>> send) : IVideoProvider
     {

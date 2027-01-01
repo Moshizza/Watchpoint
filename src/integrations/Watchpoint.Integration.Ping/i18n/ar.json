@@ -284,7 +284,8 @@
           },
           "certificateExpiring": {
             "name": "الشهادة على وشك الانتهاء",
-            "title": "تنتهي شهادة {device} خلال {days} يوماً"
+            "title": "تنتهي شهادة {device} خلال {days} يوماً",
+            "titlePlain": "تنتهي شهادة {device} قريباً"
           }
         }
       }

@@ -209,7 +209,7 @@ public sealed class MqttDiagnosticsTests
         message.Key.ShouldBe("messages.diagnostics.testMapping");
         (message.Args["deviceId"], message.Args["type"], message.Args["name"]).ShouldBe(("hq-s1", "generic.analog-input", "s1 temperature"));
         (message.Args["target"], message.Args["value"]).ShouldBe(("measurement.value", "42"));
-        ((string)message.Args["time"]!).ShouldStartWith("2023-11-14T22:13:20");
+        message.Args["time"].ShouldBe(new DateTimeOffset(2023, 11, 14, 22, 13, 20, TimeSpan.Zero));
 
         Succeeded(await RunAsync(connector, "testMapping", new { rule, topic = "elsewhere", payload = "{}" })).Key.ShouldBe("messages.diagnostics.testNoMatch");
         var failed = Succeeded(await RunAsync(connector, "testMapping", new { rule, topic = "site/hq/s1/temp", payload = "not json" }));

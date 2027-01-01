@@ -11,11 +11,13 @@
       "events": {
         "granted": {
           "name": "Accès autorisé",
-          "title": "Accès autorisé pour {holderName}"
+          "title": "Accès autorisé pour {holderName}",
+          "titlePlain": "Accès autorisé"
         },
         "denied": {
           "name": "Accès refusé",
-          "title": "Accès refusé ({reason})"
+          "title": "Accès refusé ({reason})",
+          "titlePlain": "Accès refusé"
         },
         "duress": {
           "name": "Contrainte",
@@ -62,7 +64,8 @@
       "events": {
         "armed": {
           "name": "Armé",
-          "title": "Zone armée ({mode})"
+          "title": "Zone armée ({mode})",
+          "titlePlain": "Zone armée"
         },
         "disarmed": {
           "name": "Désarmé",
@@ -162,7 +165,8 @@
       "events": {
         "modeChanged": {
           "name": "Changement de mode",
-          "title": "Mode de la porte changé en {to}"
+          "title": "Mode de la porte changé en {to}",
+          "titlePlain": "Mode de la porte changé"
         }
       }
     },
@@ -188,7 +192,8 @@
         },
         "heldOpen": {
           "name": "Porte maintenue ouverte",
-          "title": "Porte maintenue ouverte depuis {openFor}"
+          "title": "Porte maintenue ouverte depuis {openFor}",
+          "titlePlain": "Porte maintenue ouverte"
         },
         "closedAgain": {
           "name": "Porte refermée",
@@ -242,11 +247,13 @@
         },
         "faultRaised": {
           "name": "Défaut apparu",
-          "title": "Défaut : {fault}"
+          "title": "Défaut : {fault}",
+          "titlePlain": "Défaut"
         },
         "faultCleared": {
           "name": "Défaut disparu",
-          "title": "Défaut disparu : {fault}"
+          "title": "Défaut disparu : {fault}",
+          "titlePlain": "Défaut disparu"
         }
       }
     },
@@ -285,7 +292,8 @@
       "events": {
         "thresholdCrossed": {
           "name": "Seuil franchi",
-          "title": "Seuil franchi ({threshold}) : {value}"
+          "title": "Seuil franchi ({threshold}) : {value}",
+          "titlePlain": "Seuil franchi"
         }
       }
     },

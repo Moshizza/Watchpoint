@@ -24,6 +24,7 @@ import { ClusterBanner, LicenceBanner, useSystemCodes } from './LicenceBanner.ts
 import { useLiveStatus } from './useLiveStatus.ts';
 import { PopupArea } from './PopupArea.tsx';
 import { PopupsProvider } from './popups.tsx';
+import { ReaderTimeZone } from './ReaderTimeZone.tsx';
 
 /** Whose site it is, and the search. */
 function Brand() {
@@ -263,6 +264,7 @@ export function ShellLayout() {
             <MyCommandsProvider>
               <PopupsProvider>
                 <ExtensionProviders>
+                  <ReaderTimeZone />
                   <ExternalNavigation />
                   <Frame />
                   <PopupArea />

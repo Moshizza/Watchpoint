@@ -167,7 +167,45 @@ public sealed class LibraryValidator : ILibraryValidator
             }
 
             CheckKeys(source.SourcePath, CapabilityKeys(capability));
+            CheckTitles(source.SourcePath, capability);
         }
+
+        /// <summary>
+        /// An event may lack every field that is not required, and a personal one is hidden or erased later: a title that names
+        /// one has a <c>titlePlain</c> beside it that does without (SCM §7).
+        /// </summary>
+        private void CheckTitles(string file, CapabilityDocument capability)
+        {
+            for (var i = 0; i < capability.Events.Count; i++)
+            {
+                var e = capability.Events[i];
+                var certain = RequiredFields(e.Payload).Except(e.PersonalData ?? [], StringComparer.Ordinal).Append("device").ToHashSet(StringComparer.Ordinal);
+                var key = $"capabilities.{capability.Id}.events.{e.Id}.title";
+                foreach (var (culture, bundle) in set.Primary.Bundles)
+                {
+                    var uncertain = Named(bundle.Document, key).Where(n => !certain.Contains(n)).ToList();
+                    var plain = key + "Plain";
+                    if (uncertain.Count == 0 || (HasKey(bundle.Document, plain) && Named(bundle.Document, plain).All(certain.Contains)))
+                    {
+                        continue;
+                    }
+
+                    Problems.Add(new DocumentProblem(options.StrictI18n ? ProblemSeverity.Error : ProblemSeverity.Warning, file, $"/events/{i}",
+                        ErrorCode.FromTrusted(ProblemCodes.TitleFieldOptional),
+                        new Dictionary<string, object?> { ["culture"] = culture, ["key"] = plain, ["fields"] = string.Join(", ", uncertain) }));
+                }
+            }
+        }
+
+        private static IEnumerable<string> RequiredFields(ParameterSchema? schema) =>
+            schema is not null && schema.RawElement.ValueKind == JsonValueKind.Object
+            && schema.RawElement.TryGetProperty("required", out var required) && required.ValueKind == JsonValueKind.Array
+                ? required.EnumerateArray().Select(r => r.GetString()!)
+                : [];
+
+        /// <summary>The arguments that a text names.</summary>
+        private static IReadOnlyCollection<string> Named(JsonElement bundle, string key) =>
+            Find(bundle, key) is { } text ? MessageArguments.Of(text) : [];
 
         private static IEnumerable<string> CapabilityKeys(CapabilityDocument capability)
         {
@@ -405,18 +443,20 @@ public sealed class LibraryValidator : ILibraryValidator
             }
         }
 
-        internal static bool HasKey(JsonElement bundle, string key)
+        internal static bool HasKey(JsonElement bundle, string key) => Find(bundle, key) is { Length: > 0 };
+
+        private static string? Find(JsonElement bundle, string key)
         {
             var node = bundle;
             foreach (var segment in key.Split('.'))
             {
                 if (node.ValueKind != JsonValueKind.Object || !node.TryGetProperty(segment, out node))
                 {
-                    return false;
+                    return null;
                 }
             }
 
-            return node.ValueKind == JsonValueKind.String && node.GetString()!.Length > 0;
+            return node.ValueKind == JsonValueKind.String ? node.GetString() : null;
         }
 
         // ------------------------------------------------------------------ symbols
