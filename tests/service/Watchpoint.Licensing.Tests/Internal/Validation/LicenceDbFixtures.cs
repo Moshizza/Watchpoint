@@ -1,7 +1,10 @@
 using System.Security.Cryptography;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSec.Cryptography;
 using Watchpoint.Licensing.Format;
 using Watchpoint.Licensing.Internal.Storage;
+using Watchpoint.Licensing.Internal.Validation;
+using Watchpoint.Licensing.Tests.Internal.Requests;
 
 namespace Watchpoint.Licensing.Tests.Internal.Validation;
 
@@ -61,6 +64,12 @@ internal static class LicenceDbFixtures
             }
             """;
     }
+
+    /// <summary>The records of a node with its files in <paramref name="folder"/>; nodes of one site share the vault.</summary>
+    public static LicenceRecords Records(Microsoft.EntityFrameworkCore.IDbContextFactory<LicensingDbContext> database, string folder, TimeProvider time, FakeSecretVault? vault = null,
+        FakeBootstrapStore? store = null, string node = "local", Guid site = default, IMachineRun? machine = null, Watchpoint.Audit.Contracts.IAuditSink? audit = null) =>
+        new(database, new LicensingOptions { DataDirectory = folder, NodeId = node, SiteId = site }, new RecordKeys(vault ?? new FakeSecretVault(), store ?? new FakeBootstrapStore()),
+            Trusted, time, NullLogger<LicenceRecords>.Instance, machine, audit);
 
     public static async Task InsertCurrentAsync(Microsoft.EntityFrameworkCore.IDbContextFactory<LicensingDbContext> dbFactory, string document, string licenceId = "LIC-2026-000123")
     {

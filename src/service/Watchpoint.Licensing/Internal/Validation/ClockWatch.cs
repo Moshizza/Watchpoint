@@ -9,12 +9,12 @@ using Watchpoint.Licensing.Contracts;
 namespace Watchpoint.Licensing.Internal.Validation;
 
 /// <summary>Notices a change of the system clock while the service runs, and tells it: a system event, an audit entry, and a new evaluation (spec LIC §7.6).</summary>
-internal sealed class ClockWatch(ClockGuard guard, ValidationScheduler scheduler, LicensingOptions options, IAuditSink audit, TimeProvider time,
+internal sealed class ClockWatch(LicenceRecords records, ValidationScheduler scheduler, LicensingOptions options, IAuditSink audit, TimeProvider time,
     ILogger<ClockWatch> logger, ILicenceClockEvents? events = null) : BackgroundService
 {
     public async Task CheckAsync(CancellationToken ct)
     {
-        if (guard.Clock.TakeChange() is not { } change)
+        if (records.Clock.TakeChange() is not { } change)
         {
             return;
         }
@@ -31,7 +31,7 @@ internal sealed class ClockWatch(ClockGuard guard, ValidationScheduler scheduler
         }
         catch
         {
-            guard.Clock.GiveBack(change);
+            records.Clock.GiveBack(change);
             throw;
         }
 

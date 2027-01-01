@@ -173,7 +173,7 @@ public sealed class LicenceTimeTests
         var (site, node) = await LicensedSite.CreateAsync(Reason.Of(TermExpired));
         using var _ = site;
         await RunAsync(site, node, 5 * _day);
-        node.ForgetClock();
+        await site.GoBackToOldVersionAsync();
         await using (var db = site.Database.CreateDbContext())
         {
             db.Findings.Add(new LicenceFindingRecord
@@ -216,7 +216,7 @@ public sealed class LicenceTimeTests
         using var _ = site;
         using var scheduler = new ValidationScheduler(node.Validator, new LicensingOptions(), node.Clock, NullLogger<ValidationScheduler>.Instance);
         var (events, audit) = (new Events { Fail = true }, new RecordingAudit());
-        using var watch = new ClockWatch(node.ClockGuard, scheduler, new LicensingOptions { NodeId = "node-a" }, audit, node.Clock, NullLogger<ClockWatch>.Instance, events);
+        using var watch = new ClockWatch(node.Records, scheduler, new LicensingOptions { NodeId = "node-a" }, audit, node.Clock, NullLogger<ClockWatch>.Instance, events);
         await watch.CheckAsync(Ct);
         site.Time.Advance(_hour);
         var before = node.Clock.GetUtcNow();
@@ -282,13 +282,13 @@ public sealed class LicenceTimeTests
         await reason.BeginAsync(node);
         await RunAsync(site, node, 4 * _day);
         node.Off(100 * _day);
-        await node.ClockGuard.CheckAsync(Ct);
+        await node.Records.CheckAsync(Ct);
 
         // The time is stored, and the service stops before the findings are, twice.
         site.Time.Advance(LicenceClock.Hold + _hour);
         for (var stop = 0; stop < 2; stop++)
         {
-            await node.ClockGuard.CheckAsync(Ct);
+            await node.Records.CheckAsync(Ct);
             node.Restart();
         }
 

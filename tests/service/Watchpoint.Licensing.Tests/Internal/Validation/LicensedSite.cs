@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -51,6 +52,7 @@ internal sealed record Reason(LicenceIssueKind Kind, int Days, Func<SiteNode, Ta
         new(LicenceIssueKind.FootprintMismatch, 14, n => n.MoveAsync(FakeFootprintCollector.NonMatchingFootprint), n => n.MoveAsync(FakeFootprintCollector.MatchingFootprint)) { OfNode = true },
         new(LicenceIssueKind.NodeNotLicensed, 14, n => n.MoveAsync(FakeFootprintCollector.NonMatchingFootprint), n => n.MoveAsync(FakeFootprintCollector.MatchingFootprint)) { OfNode = true, Cluster = true },
         new(LicenceIssueKind.Tampered, 3, n => n.Site.ReplaceInLicenceAsync("watchpoint-licence/1", ""), n => n.RenewAsync()),
+        new(LicenceIssueKind.RecordsLost, 14, n => n.LoseRecordsAsync(), n => n.RenewAsync()),
         new(LicenceIssueKind.Unverifiable, 14, n => n.Site.ReplaceInLicenceAsync(LicenceDbFixtures.KeyId, "lic-other"), n => n.Site.ReplaceInLicenceAsync("lic-other", LicenceDbFixtures.KeyId)),
     ];
 
@@ -84,6 +86,8 @@ internal sealed class LicensedSite : IDisposable
     public FakeTimeProvider Time { get; } = TestTime.CreateProvider();
 
     public TestLicensingDbContextFactory Database { get; }
+
+    public FakeSecretVault Vault { get; } = new();
 
     public FakeRegistryReader Registry { get; } = new();
 
@@ -168,8 +172,10 @@ internal sealed class LicensedSite : IDisposable
         await db.SaveChangesAsync(Ct);
     }
 
-    public async Task CheckInAsync(DateTimeOffset? at = null)
+    /// <summary>The first node checks in, and the portal accepts it.</summary>
+    public async Task CheckInAsync()
     {
+        LastCheckIn = await _nodes[0].Records.CheckedInAsync(Ct);
         await using var db = Database.CreateDbContext();
         var row = await db.CheckIns.AsTracking().SingleOrDefaultAsync(Ct);
         if (row is null)
@@ -178,8 +184,21 @@ internal sealed class LicensedSite : IDisposable
             db.CheckIns.Add(row);
         }
 
-        row.LastSuccessAt = LastCheckIn = at ?? Time.GetUtcNow();
+        row.LastSuccessAt = LastCheckIn;
         await db.SaveChangesAsync(Ct);
+    }
+
+    /// <summary>The site as an older version would have it: only its rows, its files and no key.</summary>
+    /// <param name="knowsEnd">Whether that version kept when a time of grace ends.</param>
+    public async Task GoBackToOldVersionAsync(bool knowsEnd = true)
+    {
+        var record = await OldVersion.ReadAsync(Database);
+        await OldVersion.WriteRowsAsync(Database, record, knowsEnd);
+        Vault.Secrets.Clear();
+        foreach (var node in _nodes)
+        {
+            node.GoBackToOldVersion(record);
+        }
     }
 
     public void Dispose()
@@ -200,7 +219,6 @@ internal sealed class SiteNode : IDisposable
     private readonly string _id;
     private readonly Hardware _hardware = new();
     private readonly NodeFootprints _footprints;
-    private ClockGuard _guard = null!;
     private LicenceImporter _importer = null!;
 
     public SiteNode(LicensedSite site, string id)
@@ -217,9 +235,16 @@ internal sealed class SiteNode : IDisposable
 
     public FakeMachine Machine { get; }
 
-    public ClockGuard ClockGuard => _guard;
+    /// <summary>What the node keeps without the database; empty for a new server.</summary>
+    public FakeBootstrapStore Store { get; } = new();
 
-    public LicenceClock Time => _guard.Clock;
+    public RecordingAudit Audit { get; } = new();
+
+    public LicenceRecords Records { get; private set; } = null!;
+
+    public string RecordFile => Path.Combine(_folder, "licensing", "record.json");
+
+    public LicenceClock Time => Records.Clock;
 
     public LicenceValidator Validator { get; private set; } = null!;
 
@@ -234,14 +259,13 @@ internal sealed class SiteNode : IDisposable
     {
         Stop();
         database ??= Site.Database;
-        _guard = new ClockGuard(database, Path.Combine(_folder, "clock-guard.json"), Clock, Machine);
+        Records = LicenceDbFixtures.Records(database, _folder, Clock, Site.Vault, Store, _id, ImportHarness.Site, Machine, Audit);
         Usage = new UsageCalculator(Site.Registry, Site.Classes, new FakeSessionRegistry(), new FakeMobileUserSightings(), new FakeRemoteHostsSource(),
             new FakeFeatureUsageSource(), Clock, cluster: Site.Members);
-        Validator = new LicenceValidator(database, _hardware, _guard, Usage, new InstallationIdProvider(ImportHarness.Site, Path.Combine(_folder, "installation-id")),
-            new LongAgo(), Clock, NullLogger<LicenceValidator>.Instance, new LastKnownStatus(Path.Combine(_folder, "last-status.json"), NullLogger.Instance),
-            LicenceDbFixtures.Trusted, options: new LicensingOptions { NodeId = _id }, footprints: _footprints, cluster: Site.Members);
+        Validator = new LicenceValidator(database, _hardware, Records, Usage, new InstallationIdProvider(ImportHarness.Site, Path.Combine(_folder, "installation-id")),
+            new LongAgo(), Clock, NullLogger<LicenceValidator>.Instance, LicenceDbFixtures.Trusted, trial: false, options: new LicensingOptions { NodeId = _id }, footprints: _footprints, cluster: Site.Members);
         Guard = new LicenceGuard(Validator);
-        _importer = new LicenceImporter(database, Validator, _guard, LicenceDbFixtures.Trusted, new RecordingAudit(), Clock, NullLogger<LicenceImporter>.Instance);
+        _importer = new LicenceImporter(database, Validator, Records, LicenceDbFixtures.Trusted, new RecordingAudit(), Clock, NullLogger<LicenceImporter>.Instance);
     }
 
     public Task<LicenceStatus> EvaluateAsync() => Validator.ValidateAsync(Ct);
@@ -263,13 +287,35 @@ internal sealed class SiteNode : IDisposable
         Clock.Ahead = TimeSpan.Zero;
     }
 
-    /// <summary>The file of the clock is one that an older version wrote.</summary>
-    public void ForgetClock()
+    public void GoBackToOldVersion(SiteRecord record)
     {
-        var path = Path.Combine(_folder, "clock-guard.json");
-        var record = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
-        record.Remove("clock").ShouldBeTrue();
-        File.WriteAllText(path, record.ToJsonString());
+        Store.Values.Clear();
+        if (!File.Exists(RecordFile))
+        {
+            return;
+        }
+
+        var node = JsonNode.Parse((string)JsonNode.Parse(File.ReadAllText(RecordFile))!["text"]!)!;
+        OldVersion.WriteFiles(_folder, record, JsonSerializer.Deserialize(node["status"]!.ToJsonString(), LicensingJsonContext.Default.StoredStatus));
+    }
+
+    /// <summary>Every copy of the record is gone; the key and the rest stay.</summary>
+    public async Task LoseRecordsAsync()
+    {
+        await using var db = Site.Database.CreateDbContext();
+        (await db.Records.ExecuteDeleteAsync(Ct)).ShouldBe(1);
+        File.Delete(RecordFile);
+        Store.Values.TryRemove(RecordKeys.LocalRecord, out _).ShouldBeTrue();
+    }
+
+    /// <summary>Another server takes the place of this one: nothing of its disk is left.</summary>
+    public void LoseDisk()
+    {
+        Directory.Delete(_folder, recursive: true);
+        Directory.CreateDirectory(_folder);
+        Store.Values.Clear();
+        Machine.Start();
+        Restart();
     }
 
     /// <summary>The server is switched off for some time and starts again.</summary>
@@ -294,7 +340,7 @@ internal sealed class SiteNode : IDisposable
     {
         _importer?.Dispose();
         Validator?.Dispose();
-        _guard?.Dispose();
+        Records?.Dispose();
     }
 
     private sealed class Hardware : IFootprintCollector

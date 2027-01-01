@@ -14,4 +14,7 @@ namespace Watchpoint.Licensing.Internal.Storage;
 [JsonSerializable(typeof(List<PersistedIssue>))]
 [JsonSerializable(typeof(StoredStatus))]
 [JsonSerializable(typeof(TrialFileRecord))]
+[JsonSerializable(typeof(SiteRecord))]
+[JsonSerializable(typeof(NodeRecord))]
+[JsonSerializable(typeof(SignedText))]
 internal sealed partial class LicensingJsonContext : JsonSerializerContext;

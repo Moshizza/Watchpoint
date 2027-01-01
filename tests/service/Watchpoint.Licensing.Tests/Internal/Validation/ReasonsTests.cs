@@ -387,7 +387,7 @@ public sealed class ReasonsTests
         (await node.EvaluateAsync()).Issues.Single(i => i.Kind == kind).Since.ShouldBe(site.Time.GetUtcNow() + (400 * _day));
         if (reason.Online)
         {
-            await site.CheckInAsync(node.Clock.GetUtcNow());
+            await site.CheckInAsync();
         }
 
         node.Clock.Ahead = TimeSpan.Zero;
@@ -439,9 +439,9 @@ public sealed class ReasonsTests
         await node.EvaluateAsync();
 
         // An older version knows neither when the time ended nor when a licence was issued.
+        await site.GoBackToOldVersionAsync(knowsEnd: false);
         await using (var db = site.Database.CreateDbContext())
         {
-            await db.Findings.ExecuteUpdateAsync(f => f.SetProperty(x => x.EndedAt, (DateTimeOffset?)null).SetProperty(x => x.GraceUntil, (DateTimeOffset?)null), TestContext.Current.CancellationToken);
             await db.Licences.ExecuteUpdateAsync(l => l.SetProperty(x => x.IssuedAt, (DateTimeOffset?)null), TestContext.Current.CancellationToken);
         }
 

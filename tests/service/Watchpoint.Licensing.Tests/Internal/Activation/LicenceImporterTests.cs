@@ -36,7 +36,8 @@ public sealed class LicenceImporterTests : IDisposable
     private async Task ClockAheadAsync()
     {
         var time = TestTime.CreateProvider(_node.Time.GetUtcNow().AddDays(400));
-        using var ahead = new ClockGuard(_node.Database, Path.Combine(Path.GetTempPath(), "wp-lic-ahead-" + Guid.NewGuid().ToString("N"), "guard.json"), time, new FakeMachine(time));
+        using var ahead = LicenceDbFixtures.Records(_node.Database, Path.Combine(Path.GetTempPath(), "wp-lic-ahead-" + Guid.NewGuid().ToString("N")), time, _node.Vault,
+            node: "ahead", site: ImportHarness.Site, machine: new FakeMachine(time));
         await ahead.CheckAsync(Ct);
         time.Advance(LicenceClock.Hold);
         await ahead.CheckAsync(Ct);
@@ -116,7 +117,8 @@ public sealed class LicenceImporterTests : IDisposable
         using var other = new ImportHarness(_node);
         (await _node.Importer.ImportAsync(Licence("LIC-1", issuedAt: "2026-01-02T00:00:00Z"), _user, Ct)).ShouldBeSuccess();
         await ClockAheadAsync();
-        (await other.Guard.CheckAsync(Ct)).RolledBack.ShouldBeTrue();
+        await other.Guard.CheckAsync(Ct);
+        other.Guard.Clock.Behind.ShouldNotBeNull();
 
         // One issued no later than the last proves nothing.
         var same = await _node.Importer.ImportAsync(Licence("LIC-2", issuedAt: "2026-01-02T00:00:00Z"), _user, Ct);
@@ -126,8 +128,8 @@ public sealed class LicenceImporterTests : IDisposable
         newer.Value.ClockReset.ShouldBeTrue();
         _node.Validator.Cached!.Issues.ShouldNotContain(i => i.Kind == LicenceIssueKind.ClockRollback);
         var onOther = await other.Guard.CheckAsync(Ct);
-        onOther.RolledBack.ShouldBeFalse();
-        onOther.Tampered.ShouldBeFalse();
+        other.Guard.Clock.Behind.ShouldBeNull();
+        onOther.Findings.ShouldBeEmpty();
     }
 
     [Fact]
@@ -138,7 +140,8 @@ public sealed class LicenceImporterTests : IDisposable
         await ClockAheadAsync();
 
         // The second node has the later time in its own file, and is then off.
-        (await off.Guard.CheckAsync(Ct)).RolledBack.ShouldBeTrue();
+        await off.Guard.CheckAsync(Ct);
+        off.Guard.Clock.Behind.ShouldNotBeNull();
         (await _node.Importer.ImportAsync(Licence("LIC-2", issuedAt: "2026-01-04T00:00:00Z"), _user, Ct)).Value.ClockReset.ShouldBeTrue();
         _node.Time.Advance(TimeSpan.FromHours(1));
         await _node.Guard.CheckAsync(Ct);
@@ -146,10 +149,10 @@ public sealed class LicenceImporterTests : IDisposable
         var back = await off.Guard.CheckAsync(Ct);
         var after = await _node.Guard.CheckAsync(Ct);
 
-        back.RolledBack.ShouldBeFalse();
-        back.Tampered.ShouldBeFalse();
-        after.RolledBack.ShouldBeFalse();
-        after.MaxSeenUtc.ShouldBe(_node.Time.GetUtcNow());
+        off.Guard.Clock.Behind.ShouldBeNull();
+        back.Findings.ShouldBeEmpty();
+        _node.Guard.Clock.Behind.ShouldBeNull();
+        after.Time.ShouldBe(_node.Time.GetUtcNow());
     }
 
     [Fact]
@@ -160,13 +163,14 @@ public sealed class LicenceImporterTests : IDisposable
         other.Guard.BeforeWrite = async () =>
         {
             other.Guard.BeforeWrite = null;
-            (await _node.Guard.ResetAsync(Ct)).ShouldBeTrue();
+            (await _node.Importer.ImportAsync(Licence("LIC-1", issuedAt: "2026-01-02T00:00:00Z"), _user, Ct)).Value.ClockReset.ShouldBeTrue();
         };
 
-        var late = await other.Guard.CheckAsync(Ct);
+        await other.Guard.CheckAsync(Ct);
 
-        late.RolledBack.ShouldBeFalse();
-        (await _node.Guard.CheckAsync(Ct)).RolledBack.ShouldBeFalse();
+        other.Guard.Clock.Behind.ShouldBeNull();
+        await _node.Guard.CheckAsync(Ct);
+        _node.Guard.Clock.Behind.ShouldBeNull();
     }
 
     [Fact]
