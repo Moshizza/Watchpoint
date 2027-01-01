@@ -288,6 +288,9 @@ describe('system health dashboard', () => {
       'CPU over the last 6 hours, from 20 % to 22 %',
     );
 
+    // The page before it is behind the drawer, where nobody gets to it.
+    expect(await violations(document.body)).toEqual([]);
+
     // By keyboard: the item is a button, the drawer opens on Enter.
     const user = userEvent.setup();
     const database = screen.getAllByTestId('health-item').find((element) => element.dataset['item'] === 'db.reachable');
@@ -298,7 +301,7 @@ describe('system health dashboard', () => {
     const request = h.server.requests.find((r) => r.url.pathname === '/api/v1/events');
     expect(request?.url.searchParams.get('kind')).toBe('health.error,health.warning,health.recovered');
     expectNoUntranslatedText(drawer);
-    expect(await violations(document.body)).toEqual([]);
+    expect(await violations(drawer)).toEqual([]);
   });
 
   it('HLT-U-079 the operation side shows the dashboard read-only', async () => {

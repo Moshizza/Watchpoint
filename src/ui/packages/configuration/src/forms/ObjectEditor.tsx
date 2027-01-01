@@ -1,13 +1,14 @@
 import { ApiError } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
 import { TabLink } from '@watchpoint/operation';
-import { SchemaForm, type JSONSchemaProperty } from '@watchpoint/ui';
+import { Button, type JSONSchemaProperty, Message, SchemaForm } from '@watchpoint/ui';
+import { CircleX } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { FieldDiff } from '../drafts/DiffView.tsx';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { stepUpRequired, type DiffChange, type Problem } from '../shared/configApi.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass, primaryButtonClass } from '../shared/Dialog.tsx';
+import { buttonClass } from '../shared/Dialog.tsx';
 import type { ConfigObjectType, ObjectSchema } from '../shared/objectTypes.ts';
 import { fieldIdOf, useCodeText } from '../shared/problems.ts';
 import { LockBanner } from './LockBanner.tsx';
@@ -24,15 +25,18 @@ export function FieldProblems(props: { messages: readonly string[]; id?: string 
     return null;
   }
   return (
-    <ul
+    <div
       data-testid="field-problems"
       {...(props.id === undefined ? {} : { id: props.id })}
-      className="text-xs text-wp-state-alarm-fg"
+      className="flex items-start gap-1.5 text-sm font-semibold"
     >
-      {props.messages.map((message, index) => (
-        <li key={index}>{message}</li>
-      ))}
-    </ul>
+      <CircleX className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+      <ul>
+        {props.messages.map((message, index) => (
+          <li key={index}>{message}</li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -322,17 +326,15 @@ export function ObjectEditor(props: {
         <div role="toolbar" aria-label={t('config.editor.toolbar')} className="flex flex-1 justify-end gap-2">
           {deletion === undefined ? (
             <>
-              <button
-                type="button"
-                className={primaryButtonClass}
+              <Button
+                variant="primary"
                 disabled={!dirty || readOnly || !canSave || saving || status === 'conflict' || props.invalid === true}
                 onClick={() => void store(operation)}
               >
                 {t('form.save')}
-              </button>
-              <button
-                type="button"
-                className={buttonClass}
+              </Button>
+              <Button
+                size="sm"
                 disabled={!dirty && props.invalid !== true}
                 onClick={() => {
                   if (status === 'conflict') {
@@ -344,23 +346,18 @@ export function ObjectEditor(props: {
                 }}
               >
                 {t('config.editor.revert')}
-              </button>
+              </Button>
               {props.actions}
               {draft !== undefined && operation === 'update' && objectType.permanent !== true ? (
-                <button type="button" className={buttonClass} disabled={readOnly} onClick={() => void store('delete')}>
+                <Button size="sm" disabled={readOnly} onClick={() => void store('delete')}>
                   {t('config.editor.delete')}
-                </button>
+                </Button>
               ) : null}
             </>
           ) : (
-            <button
-              type="button"
-              className={buttonClass}
-              disabled={props.readOnly === true || saving}
-              onClick={() => void keep(deletion.entryId)}
-            >
+            <Button size="sm" disabled={props.readOnly === true || saving} onClick={() => void keep(deletion.entryId)}>
               {t('config.editor.keep')}
-            </button>
+            </Button>
           )}
           <TabLink
             to={`/config/versions?type=${encodeURIComponent(ref.type)}&objectId=${encodeURIComponent(ref.id)}`}
@@ -372,24 +369,36 @@ export function ObjectEditor(props: {
       </header>
       <LockBanner lock={lock} onError={setError} />
       {status === 'conflict' ? (
-        <div role="alert" data-testid="conflict-prompt" className="flex flex-wrap items-center gap-2 text-sm">
-          <span>{t('config.editor.conflict')}</span>
-          <button type="button" className={buttonClass} onClick={() => void reload(true)}>
-            {t('config.editor.merge')}
-          </button>
-          <button type="button" className={buttonClass} onClick={() => void reload(false)}>
-            {t('config.editor.reload')}
-          </button>
+        <Message
+          tone="error"
+          testId="conflict-prompt"
+          title={t('config.editor.conflict')}
+          actions={
+            <>
+              <Button size="sm" onClick={() => void reload(true)}>
+                {t('config.editor.merge')}
+              </Button>
+              <Button size="sm" onClick={() => void reload(false)}>
+                {t('config.editor.reload')}
+              </Button>
+            </>
+          }
+        >
           {theirs.length === 0 ? null : <FieldDiff changes={theirs} type={objectType.type} />}
-        </div>
+        </Message>
       ) : null}
       {status === 'confirm' && draft === undefined && dirty ? (
-        <div role="alert" data-testid="confirm-prompt" className="flex flex-wrap items-center gap-2 text-sm">
-          <span>{t('config.editor.confirmNeeded')}</span>
-          <button type="button" className={buttonClass} disabled={saving} onClick={() => void storeInNewDraft()}>
-            {t('config.editor.saveInNewDraft')}
-          </button>
-        </div>
+        <Message
+          tone="error"
+          testId="confirm-prompt"
+          actions={
+            <Button size="sm" disabled={saving} onClick={() => void storeInNewDraft()}>
+              {t('config.editor.saveInNewDraft')}
+            </Button>
+          }
+        >
+          {t('config.editor.confirmNeeded')}
+        </Message>
       ) : null}
       {deletion !== undefined ? (
         <p role="status" className="text-sm">

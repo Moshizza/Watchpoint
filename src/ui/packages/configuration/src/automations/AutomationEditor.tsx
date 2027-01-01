@@ -4,14 +4,14 @@ import { Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router';
 import type { RuleScope } from '../alarms/alarmApi.ts';
-import { AlarmField, DurationField, EditorSection } from '../alarms/alarmFields.tsx';
+import { DurationField, EditorSection } from '../alarms/alarmFields.tsx';
 import { CelEditor } from '../alarms/CelEditor.tsx';
 import { useRuleRecords } from '../alarms/queries.ts';
 import { member, setDocumentMember } from '../alarms/RuleSections.tsx';
 import { MultiPick, ScopeBuilder } from '../alarms/ScopeBuilder.tsx';
 import { KindsField } from '../alarms/TriggerEditor.tsx';
 import { FieldProblems, ObjectEditor, type EditorParts } from '../forms/ObjectEditor.tsx';
-import { CheckField, fieldClass, LocationSelect, NameField } from '../registry/fields.tsx';
+import { CheckField, Field, fieldClass, LocationSelect, NameField } from '../registry/fields.tsx';
 import { useNameText } from '../registry/queries.ts';
 import { buttonClass } from '../shared/Dialog.tsx';
 import { usePermission } from '../shared/usePermission.ts';
@@ -556,7 +556,7 @@ function AutomationForm(props: { id: string; parts: EditorParts; isNew: boolean 
   return (
     <div className="flex flex-col gap-4">
       <EditorSection title={t('config.alarms.sections.general')} testId="automation-general">
-        <AlarmField label={t('config.alarms.general.key')} pointer="/key" parts={parts}>
+        <Field label={t('config.alarms.general.key')} pointer="/key" parts={parts}>
           {(id) => (
             <input
               id={id}
@@ -568,12 +568,12 @@ function AutomationForm(props: { id: string; parts: EditorParts; isNew: boolean 
               }}
             />
           )}
-        </AlarmField>
+        </Field>
         <NameField parts={parts} label={t('config.alarms.general.name')} />
         <CheckField parts={parts} name="enabled" label={t('config.automations.general.enabled')} fallback />
         <CheckField parts={parts} name="safety" label={t('config.automations.general.safety')} fallback={false} />
         <FieldProblems messages={[...parts.messagesAt('/enabled'), ...parts.messagesAt('/safety')]} />
-        <AlarmField label={t('config.automations.general.location')} pointer="/location" parts={parts}>
+        <Field label={t('config.automations.general.location')} pointer="/location" parts={parts}>
           {(id) => (
             <LocationSelect
               id={id}
@@ -584,7 +584,7 @@ function AutomationForm(props: { id: string; parts: EditorParts; isNew: boolean 
               }}
             />
           )}
-        </AlarmField>
+        </Field>
         <p className="text-xs text-wp-text-muted">{t('config.automations.general.locationHint')}</p>
       </EditorSection>
       <EditorSection title={t('config.automations.sections.identity')} testId="automation-identity">

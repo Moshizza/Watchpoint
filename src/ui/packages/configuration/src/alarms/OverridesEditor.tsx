@@ -1,12 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCulture, useT } from '@watchpoint/i18n';
+import { Button, Field, IconButton, Select, Table, TextInput } from '@watchpoint/ui';
+import { Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { DraftLabel } from '../drafts/DraftMark.tsx';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { useDraftObject, useObjectSave } from '../forms/useDraftObject.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass, Dialog, primaryButtonClass } from '../shared/Dialog.tsx';
-import { fieldClass } from '../registry/fields.tsx';
+import { Dialog } from '../shared/Dialog.tsx';
 import { useLocationPaths, useNameText, useTagRecords } from '../registry/queries.ts';
 import type { ProcedureRecord, RuleOverrideRecord, RuleScope } from './alarmApi.ts';
 import { DurationField } from './alarmFields.tsx';
@@ -80,17 +81,10 @@ function OverrideDialog(props: {
       testId="override-dialog"
       footer={
         <>
-          <button type="button" className={buttonClass} onClick={props.onClose}>
-            {t('config.registry.bulk.close')}
-          </button>
-          <button
-            type="button"
-            className={primaryButtonClass}
-            disabled={overrideLevel(scope) === 'none' || saving}
-            onClick={() => void store()}
-          >
+          <Button onClick={props.onClose}>{t('config.registry.bulk.close')}</Button>
+          <Button variant="primary" disabled={overrideLevel(scope) === 'none' || saving} onClick={() => void store()}>
             {t('config.alarms.overrides.save')}
-          </button>
+          </Button>
         </>
       }
     >
@@ -104,10 +98,10 @@ function OverrideDialog(props: {
           testId="override-tags"
         />
         <LocationsPick value={scope.locationsSubtree ?? []} onChange={setScope('locationsSubtree')} />
-        <label className="flex items-center gap-2">
-          {t('config.alarms.overrides.enabled')}
-          <select
-            className={fieldClass}
+        <Field label={t('config.alarms.overrides.enabled')} className="max-w-xs">
+          <Select
+            size="sm"
+            className="w-auto!"
             value={value.enabled === undefined || value.enabled === null ? '' : String(value.enabled)}
             onChange={(event) => {
               setValue({ ...value, enabled: event.target.value === '' ? null : event.target.value === 'true' });
@@ -116,22 +110,22 @@ function OverrideDialog(props: {
             <option value="">{t('config.alarms.overrides.inherit')}</option>
             <option value="true">{t('config.alarms.overrides.on')}</option>
             <option value="false">{t('config.alarms.overrides.off')}</option>
-          </select>
-        </label>
-        <label className="flex items-center gap-2">
-          {t('config.alarms.overrides.priority')}
-          <input
+          </Select>
+        </Field>
+        <Field label={t('config.alarms.overrides.priority')} className="max-w-xs">
+          <TextInput
             type="number"
             min={1}
             max={1000}
-            className={`${fieldClass} w-24`}
+            size="sm"
+            className="w-24!"
             value={value.priority ?? ''}
             placeholder={t('config.alarms.overrides.inherit')}
             onChange={(event) => {
               setValue({ ...value, priority: nullableNumber(event.target.value) });
             }}
           />
-        </label>
+        </Field>
         <DurationField
           label={t('config.alarms.lifecycle.startDelay')}
           value={value.startDelay}
@@ -150,10 +144,10 @@ function OverrideDialog(props: {
             setValue({ ...value, endDelay });
           }}
         />
-        <label className="flex items-center gap-2">
-          {t('config.alarms.procedure')}
-          <select
-            className={fieldClass}
+        <Field label={t('config.alarms.procedure')} className="max-w-xs">
+          <Select
+            size="sm"
+            className="w-auto!"
             value={value.procedure ?? ''}
             onChange={(event) => {
               setValue({ ...value, procedure: event.target.value === '' ? null : event.target.value });
@@ -165,8 +159,8 @@ function OverrideDialog(props: {
                 {text(procedure.name)}
               </option>
             ))}
-          </select>
-        </label>
+          </Select>
+        </Field>
         {error === undefined ? null : <PageError error={error} />}
       </div>
     </Dialog>
@@ -223,19 +217,19 @@ function OverrideRow(props: {
           : text(props.procedures.find((procedure) => procedure.id === document.procedure)?.name)}
       </td>
       <td className="flex gap-1">
-        <button
-          type="button"
-          className={buttonClass}
+        <Button
+          size="sm"
           disabled={!props.canEdit}
           onClick={() => {
             props.onEdit(document, loaded.data?.baseVersion);
           }}
         >
           {t('config.alarms.overrides.edit')}
-        </button>
-        <button
-          type="button"
-          className={buttonClass}
+        </Button>
+        <IconButton
+          variant="quiet"
+          label={t('config.alarms.list.remove')}
+          size="sm"
           disabled={!props.canEdit}
           onClick={() =>
             void save(undefined, 'delete', loaded.data?.baseVersion).then(() =>
@@ -243,8 +237,8 @@ function OverrideRow(props: {
             )
           }
         >
-          {t('config.alarms.list.remove')}
-        </button>
+          <Trash2 aria-hidden="true" />
+        </IconButton>
       </td>
     </tr>
   );
@@ -275,7 +269,7 @@ export function OverridesEditor(props: { ruleId: string; procedures: readonly Pr
       <p className="text-wp-text-muted" data-testid="overrides-explanation">
         {t('config.alarms.overrides.explanation')}
       </p>
-      <table>
+      <Table>
         <thead>
           <tr>
             <th scope="col">{t('config.alarms.overrides.appliesTo')}</th>
@@ -304,10 +298,11 @@ export function OverridesEditor(props: { ruleId: string; procedures: readonly Pr
             />
           ))}
         </tbody>
-      </table>
-      <button
-        type="button"
-        className={`${buttonClass} self-start`}
+      </Table>
+      <Button
+        size="sm"
+        className="self-start"
+        icon={<Plus aria-hidden="true" />}
         disabled={!canEdit}
         onClick={() => {
           setEditing({
@@ -319,7 +314,7 @@ export function OverridesEditor(props: { ruleId: string; procedures: readonly Pr
         }}
       >
         {t('config.alarms.overrides.add')}
-      </button>
+      </Button>
       {props.canEdit && draft === undefined ? (
         <p className="text-wp-text-muted">{t('config.editor.needsDraft')}</p>
       ) : null}

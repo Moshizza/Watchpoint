@@ -1,12 +1,13 @@
 import { useT } from '@watchpoint/i18n';
 import { useTabs } from '@watchpoint/operation';
+import { TextArea, TextInput } from '@watchpoint/ui';
 import { useEffect, useMemo } from 'react';
 import { useParams } from 'react-router';
 import { FieldProblems, ObjectEditor, type EditorParts } from '../forms/ObjectEditor.tsx';
 import { usePermission } from '../shared/usePermission.ts';
-import { CheckField, fieldClass, NameField } from '../registry/fields.tsx';
+import { CheckField, Field, NameField } from '../registry/fields.tsx';
 import type { RuleScope, RuleTrigger } from './alarmApi.ts';
-import { AlarmField, EditorSection } from './alarmFields.tsx';
+import { EditorSection } from './alarmFields.tsx';
 import { newRuleDocument, ruleObjectType } from './alarmTypes.ts';
 import { CelEditor } from './CelEditor.tsx';
 import { OverridesEditor } from './OverridesEditor.tsx';
@@ -51,31 +52,30 @@ function RuleForm(props: { parts: EditorParts; id: string; isNew: boolean }) {
   return (
     <div className="flex flex-col gap-4">
       <EditorSection title={t('config.alarms.sections.general')} testId="rule-general">
-        <AlarmField label={t('config.alarms.general.key')} pointer="/key" parts={parts}>
+        <Field label={t('config.alarms.general.key')} pointer="/key" parts={parts}>
           {(id) => (
-            <input
+            <TextInput
               id={id}
-              className={fieldClass}
+              size="sm"
               value={member<string>(parts, 'key') ?? ''}
               onChange={(event) => {
                 setDocumentMember(parts, 'key', event.target.value);
               }}
             />
           )}
-        </AlarmField>
+        </Field>
         <NameField parts={parts} label={t('config.alarms.general.name')} />
-        <AlarmField label={t('config.alarms.general.description')} pointer="/descriptionKeyOrText" parts={parts}>
+        <Field label={t('config.alarms.general.description')} pointer="/descriptionKeyOrText" parts={parts}>
           {(id) => (
-            <textarea
+            <TextArea
               id={id}
-              className={fieldClass}
               value={member<string>(parts, 'descriptionKeyOrText') ?? ''}
               onChange={(event) => {
                 setDocumentMember(parts, 'descriptionKeyOrText', event.target.value === '' ? null : event.target.value);
               }}
             />
           )}
-        </AlarmField>
+        </Field>
         <PriorityField
           id="field-priority"
           label={t('config.alarms.general.priority')}
@@ -88,18 +88,18 @@ function RuleForm(props: { parts: EditorParts; id: string; isNew: boolean }) {
           }}
         />
         <CheckField parts={parts} name="enabled" label={t('config.alarms.general.enabled')} fallback />
-        <AlarmField label={t('config.alarms.general.activeCalendar')} pointer="/activeCalendar" parts={parts}>
+        <Field label={t('config.alarms.general.activeCalendar')} pointer="/activeCalendar" parts={parts}>
           {(id) => (
-            <input
+            <TextInput
               id={id}
-              className={fieldClass}
+              size="sm"
               value={member<string>(parts, 'activeCalendar') ?? ''}
               onChange={(event) => {
                 setDocumentMember(parts, 'activeCalendar', event.target.value === '' ? null : event.target.value);
               }}
             />
           )}
-        </AlarmField>
+        </Field>
         <CheckField
           parts={parts}
           name="activeCalendarInverted"

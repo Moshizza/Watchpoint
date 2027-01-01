@@ -164,7 +164,13 @@ export function Select({ size = 'md', className, children, ...rest }: SelectProp
       <select
         {...rest}
         {...field}
-        className={cn(bare, height[size], 'wp-select cursor-pointer appearance-none truncate pe-9!')}
+        // Of one without words (nothing chosen yet) the padding alone would be left.
+        className={cn(
+          bare,
+          height[size],
+          size === 'md' ? 'min-h-10' : 'min-h-7.5',
+          'wp-select cursor-pointer appearance-none truncate pe-9!',
+        )}
       >
         {children}
       </select>

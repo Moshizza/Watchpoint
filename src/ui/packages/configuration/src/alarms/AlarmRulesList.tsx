@@ -1,15 +1,15 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCulture, useT } from '@watchpoint/i18n';
 import { TabLink, useTabs } from '@watchpoint/operation';
+import { Button, Select, Table, TextInput } from '@watchpoint/ui';
+import { Plus, Search, TriangleAlert } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { DraftLabel } from '../drafts/DraftMark.tsx';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { useObjectSave } from '../forms/useDraftObject.ts';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { storedName } from '../shared/storedName.ts';
 import { usePermission } from '../shared/usePermission.ts';
-import { fieldClass } from '../registry/fields.tsx';
 import { useLocationPaths, useNameText, useTagRecords } from '../registry/queries.ts';
 import { bandOf, documentOf, triggerKinds, type AlarmRuleRecord, type TriggerKind } from './alarmApi.ts';
 import { alarmTypes, duplicateRule } from './alarmTypes.ts';
@@ -107,16 +107,16 @@ export function AlarmRulesPage() {
       error={rules.error}
       toolbar={
         canEdit ? (
-          <button
-            type="button"
-            className={buttonClass}
+          <Button
+            variant="primary"
+            icon={<Plus aria-hidden="true" />}
             disabled={draft === undefined}
             onClick={() => {
               navigate(`/config/alarm-rules/${crypto.randomUUID()}?new=1`);
             }}
           >
             {t('config.alarms.list.new')}
-          </button>
+          </Button>
         ) : null
       }
     >
@@ -124,18 +124,21 @@ export function AlarmRulesPage() {
         <p className="text-sm text-wp-text-muted">{t('config.editor.needsDraft')}</p>
       ) : null}
       <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="rule-filters">
-        <input
+        <TextInput
           aria-label={t('config.alarms.list.search')}
+          before={<Search aria-hidden="true" />}
           placeholder={t('config.alarms.list.search')}
-          className={fieldClass}
+          size="sm"
+          className="w-auto!"
           value={filters.text}
           onChange={(event) => {
             setFilters({ ...filters, text: event.target.value });
           }}
         />
-        <select
+        <Select
           aria-label={t('config.alarms.list.enabledFilter')}
-          className={fieldClass}
+          size="sm"
+          className="w-auto!"
           value={filters.enabled}
           onChange={(event) => {
             setFilters({ ...filters, enabled: event.target.value as RuleFilters['enabled'] });
@@ -144,10 +147,11 @@ export function AlarmRulesPage() {
           <option value="all">{t('config.alarms.list.all')}</option>
           <option value="on">{t('config.alarms.list.enabledOnly')}</option>
           <option value="off">{t('config.alarms.list.disabledOnly')}</option>
-        </select>
-        <select
+        </Select>
+        <Select
           aria-label={t('config.alarms.list.kindFilter')}
-          className={fieldClass}
+          size="sm"
+          className="w-auto!"
           value={filters.kind}
           onChange={(event) => {
             setFilters({ ...filters, kind: event.target.value as RuleFilters['kind'] });
@@ -159,10 +163,10 @@ export function AlarmRulesPage() {
               {t(`config.alarms.trigger.kinds.${kind}`)}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
       {error === undefined ? null : <PageError error={error} />}
-      <table className="text-sm" data-testid="rules-table">
+      <Table data-testid="rules-table">
         <thead>
           <tr>
             <th scope="col">{t('config.alarms.general.name')}</th>
@@ -181,7 +185,7 @@ export function AlarmRulesPage() {
           {list.map((rule) => (
             <tr key={rule.id} data-testid={`rule-${rule.id}`}>
               <td>
-                <TabLink to={`/config/alarm-rules/${rule.id}`}>
+                <TabLink to={`/config/alarm-rules/${rule.id}`} className="inline-flex min-h-8 items-center underline">
                   <DraftLabel objectRef={{ type: alarmTypes.rule, id: rule.id }}>{text(rule.name)}</DraftLabel>
                 </TabLink>
                 {faults
@@ -189,10 +193,11 @@ export function AlarmRulesPage() {
                   ?.problems.map((problem) => (
                     <p
                       key={`${problem.code}${problem.path}`}
-                      className="text-xs text-wp-state-warning"
+                      className="flex items-start gap-1.5"
                       data-testid="rule-problem"
                     >
-                      {tErrors(problem.code, problem.args)}
+                      <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                      <span>{tErrors(problem.code, problem.args)}</span>
                     </p>
                   ))}
               </td>
@@ -217,20 +222,15 @@ export function AlarmRulesPage() {
               <td data-testid="rule-overrides">{overrides.filter((candidate) => candidate.rule === rule.id).length}</td>
               <td>
                 {canEdit ? (
-                  <button
-                    type="button"
-                    className={buttonClass}
-                    disabled={draft === undefined}
-                    onClick={() => void duplicate(rule)}
-                  >
+                  <Button size="sm" disabled={draft === undefined} onClick={() => void duplicate(rule)}>
                     {t('config.alarms.list.duplicate')}
-                  </button>
+                  </Button>
                 ) : null}
               </td>
             </tr>
           ))}
         </tbody>
-      </table>
+      </Table>
     </ConfigPage>
   );
 }
