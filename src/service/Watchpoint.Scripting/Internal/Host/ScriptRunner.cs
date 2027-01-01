@@ -85,7 +85,7 @@ internal sealed class ScriptRunner(IScriptStore store, ScriptHostManager host, I
                 settled = await DeployAsync(known, ct).ConfigureAwait(false);
             }
 #pragma warning disable CA1031 // The database is away for a moment: the scripts that run go on, and it is tried again.
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!ct.IsCancellationRequested)
 #pragma warning restore CA1031
             {
                 ScriptingLog.NotRead(_logger, ex);

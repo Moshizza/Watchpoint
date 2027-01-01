@@ -128,15 +128,55 @@ public sealed class ScriptRunnerTests
         await using var site = new Running(licensed: false);
         var doors = Guid.NewGuid();
         site.Store.Put(doors, "doors", 1, Code);
-        site.Store.Away = true;
+        site.Store.Fault = new TimeoutException("away");
         await site.StartAsync();
         site.Gate.Gain(ScriptRunner.Lease);
         await NodeHarness.UntilAsync(() => site.Store.Reads == 1);
-        site.Store.Away = false;
+        site.Store.Fault = null;
         await site.LaterAsync(() => !site.Node.Events.IsEmpty);
         site.Node.Licensed.IsScriptingLicensed = true;
         await site.LaterAsync(() => site.Node.Manager.GetState(doors) is { Deployed: true });
         site.Node.Events.ShouldHaveSingleItem().ShouldBe($"not deployed {doors} 1 scr.licence.missing");
+    }
+
+    [Fact(DisplayName = "SCR_U_108: switching a script off ends it, also when the licence has gone meanwhile")]
+    public async Task SCR_U_108_off_without_licence()
+    {
+        await using var site = new Running();
+        var doors = Guid.NewGuid();
+        site.Store.Put(doors, "doors", 1, Code);
+        await site.StartAsync();
+        site.Gate.Gain(ScriptRunner.Lease);
+        await site.RunsAsync(doors, 1);
+
+        site.Node.Licensed.IsScriptingLicensed = false;
+        site.Store.Put(doors, "doors", 2, Code, enabled: false);
+        site.Runner.Changed();
+
+        await NodeHarness.UntilAsync(() => site.Node.Manager.GetState(doors) is null);
+        site.Node.Events.ShouldBeEmpty();
+    }
+
+    [Fact(DisplayName = "SCR_U_108: a reading that is cancelled by something else than the lease is tried again, and the scripts go on")]
+    public async Task SCR_U_108_cancelled_reading()
+    {
+        await using var site = new Running();
+        var doors = Guid.NewGuid();
+        site.Store.Put(doors, "doors", 1, Code);
+        await site.StartAsync();
+        site.Gate.Gain(ScriptRunner.Lease);
+        await site.RunsAsync(doors, 1);
+        (await site.Node.InvokeAsync(doors, "export:next")).Result.ShouldBe("1");
+
+        var reads = site.Store.Reads;
+        site.Store.Fault = new OperationCanceledException("not ours");
+        site.Runner.Changed();
+        await NodeHarness.UntilAsync(() => site.Store.Reads > reads);
+        site.Store.Fault = null;
+        site.Store.Put(doors, "doors", 2, Code);
+        await site.LaterAsync(() => site.Node.Manager.GetState(doors) is { Deployed: true, Version: 2 });
+
+        site.Node.Host.Launches.ShouldBe(1, "the script host was never ended");
     }
 
     [Fact(DisplayName = "SCR_U_109: a node that stops ends its script host once, also when its services are released twice")]

@@ -17,7 +17,8 @@ internal sealed class FakeScripts : IScriptStore
 
     public int Reads { get; private set; }
 
-    public bool Away { get; set; }
+    /// <summary>Gets or sets what reading fails with.</summary>
+    public Exception? Fault { get; set; }
 
     public void Put(Guid id, string key, long version, string code, bool enabled = true, DateTimeOffset publishedAt = default) => _rows[id] = new ScriptRecord
     {
@@ -33,7 +34,7 @@ internal sealed class FakeScripts : IScriptStore
     public Task<IReadOnlyList<ScriptRecord>> ListAsync(CancellationToken ct)
     {
         Reads++;
-        return Away ? throw new TimeoutException("away") : Task.FromResult<IReadOnlyList<ScriptRecord>>([.. _rows.Values]);
+        return Fault is { } fault ? throw fault : Task.FromResult<IReadOnlyList<ScriptRecord>>([.. _rows.Values]);
     }
 
     public Task<ScriptRecord?> FindAsync(Guid id, CancellationToken ct) => Task.FromResult(_rows.GetValueOrDefault(id));

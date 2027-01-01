@@ -106,6 +106,14 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
     public async Task<Result<ScriptDeployment>> DeployAsync(ScriptDocument script, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(script);
+
+        // First: switching a script off never fails.
+        if (!script.Enabled)
+        {
+            await UndeployAsync(script.ScriptId, ct).ConfigureAwait(false);
+            return new ScriptDeployment(script.ScriptId, 0, [], TimeSpan.Zero);
+        }
+
         if (_licence is not { IsScriptingLicensed: true })
         {
             return Error.Forbidden(ScriptErrors.LicenceMissing);
@@ -114,12 +122,6 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
         if (Validate(script) is { } invalid)
         {
             return invalid;
-        }
-
-        if (!script.Enabled)
-        {
-            await UndeployAsync(script.ScriptId, ct).ConfigureAwait(false);
-            return new ScriptDeployment(script.ScriptId, 0, [], TimeSpan.Zero);
         }
 
         HostLink link;
