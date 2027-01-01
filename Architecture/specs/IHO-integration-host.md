@@ -418,7 +418,7 @@ and `revoked_host_certificates` (thumbprint, host_id, revoked_at, not_after). Lo
    returned once and never logged. Audit `integrations.hostPairingCodeCreated` (expected machine, expiry).
 2. On the remote machine: `Watchpoint.IntegrationHost pair <code> https://<cluster-address> [--ca-fingerprint <sha256>]
    [--data <dir>]` (default data folder: `%ProgramData%\Watchpoint\IntegrationHost` on Windows,
-   `/var/lib/watchpoint-integration-host` elsewhere). The host fetches the site CA from the address (`GET /api/v1/system/ca`,
+   `/var/lib/watchpoint-integration-host` elsewhere; nothing prevents a second host on it yet, unlike the data folder of a node, HST §4). The host fetches the site CA from the address (`GET /api/v1/system/ca`,
    unverified: nothing to pin yet), computes its SHA-256 fingerprint itself (the response's own fingerprint field is
    ignored), shows it and asks for confirmation (`yes`/`y`), or compares it with `--ca-fingerprint` for unattended
    installs (separators and case ignored; mismatch aborts, exit 10). The pair request then goes through a handler that
