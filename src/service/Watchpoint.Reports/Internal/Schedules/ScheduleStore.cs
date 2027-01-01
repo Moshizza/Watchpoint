@@ -18,8 +18,14 @@ namespace Watchpoint.Reports.Internal.Schedules;
 /// <param name="Recipients">The users who get a report of their own.</param>
 /// <param name="Contacts">The external contacts who get the report of the owner by e-mail; <see langword="null"/> for none.</param>
 /// <param name="Attach">Whether the users get the files by e-mail as well, not only a link.</param>
+/// <param name="Export">The folder the report of the owner is written to; <see langword="null"/> for none.</param>
 internal sealed record ScheduleDocument(string Name, string Template, Dictionary<string, JsonElement> Parameters, ScheduleTrigger Trigger, List<ReportFormat> Formats, string? Culture, string TimeZone,
-    List<Guid> Recipients, List<Guid>? Contacts = null, bool Attach = false);
+    List<Guid> Recipients, List<Guid>? Contacts = null, bool Attach = false, ScheduleExport? Export = null);
+
+/// <summary>Where the files of a schedule are written (spec RPT §8.6).</summary>
+/// <param name="Folder">The name of a folder in the settings of the node.</param>
+/// <param name="Pattern">The names of the files: text with <c>{schedule}</c>, <c>{template}</c>, <c>{date}</c> and <c>{time}</c>.</param>
+internal sealed record ScheduleExport(string Folder, string Pattern);
 
 /// <summary>A schedule.</summary>
 internal sealed record Schedule(Guid Id, UserId Owner, ScheduleDocument Document, bool Enabled, DateTimeOffset ArmedAt, DateTimeOffset? LastRunAt, string? Problem, long Version, string? Notice = null)
@@ -104,6 +110,16 @@ internal sealed class ScheduleStore(IDbContextFactory<ReportsDbContext> factory)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         await db.Schedules.Where(s => s.Id == id).ExecuteUpdateAsync(s => s.SetProperty(x => x.Notice, x => x.Notice ?? Schedule.Failed).SetProperty(x => x.Problem, x => problem ?? x.Problem), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>What was wrong is over.</summary>
+    /// <param name="id">The schedule.</param>
+    /// <param name="problems">The problems that are; another one stays.</param>
+    /// <param name="ct">Cancellation.</param>
+    public async Task SolvedAsync(Guid id, IReadOnlyList<string> problems, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        await db.Schedules.Where(s => s.Id == id && s.Problem != null && problems.Contains(s.Problem)).ExecuteUpdateAsync(s => s.SetProperty(x => x.Problem, (string?)null), ct).ConfigureAwait(false);
     }
 
     /// <summary>The schedules about which somebody has to be told something.</summary>

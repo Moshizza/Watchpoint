@@ -88,7 +88,11 @@ public sealed class PingConnectorTests
 
         // Two rounds in a row on time: over. The next skip is news again.
         await QuickRoundAsync(4);
+        h.Logs.WithEventId(5122).ShouldBeEmpty("PING-U-035: one round on time is no end yet");
         await QuickRoundAsync(5);
+        h.Logs.WithEventId(5122).ShouldHaveSingleItem().Properties["TargetId"].ShouldBe("a");
+        await QuickRoundAsync(6);
+        h.Logs.WithEventId(5122).ShouldHaveSingleItem("said once");
         await BusyRoundAsync(4);
         h.Logs.WithEventId(5120).Count().ShouldBe(2);
 

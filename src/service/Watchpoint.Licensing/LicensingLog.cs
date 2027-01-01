@@ -32,4 +32,13 @@ internal static partial class LicensingLog
 
     [LoggerMessage(EventId = 3425, Level = LogLevel.Error, Message = "The notices about the licence could not be looked at")]
     public static partial void NoticesFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 3426, Level = LogLevel.Warning, Message = "The system clock changed from {Before} to {After} (found at the start: {AtStart}; further changes: {More})")]
+    public static partial void ClockChanged(ILogger logger, DateTimeOffset before, DateTimeOffset after, bool atStart, int more);
+
+    [LoggerMessage(EventId = 3427, Level = LogLevel.Warning, Message = "A change of the system clock could not be told; it is tried again")]
+    public static partial void ClockChangeNotTold(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 3428, Level = LogLevel.Warning, Message = "The licence records of node {Node} start anew: {Reason}")]
+    public static partial void RecordsStarted(ILogger logger, string node, string reason);
 }

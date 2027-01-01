@@ -189,7 +189,7 @@ A user package is installed for the whole site, on one node as on a cluster.
   `irt.package.version_conflict`, also when nothing uses the version yet. To replace it, delete the version and upload again.
   A refused upload leaves the file that was in use.
 - **Every 2 s** each node compares the rows with what it has, in the background, one run at a time. It writes what it lacks
-  into its user folder and verifies it as any file found there (§4.3, §4.4): the database gives bytes, never a verdict. So each
+  into its user folder, complete or not at all and never over a file that came meanwhile (STO §7.6), and verifies it as any file found there (§4.3, §4.4): the database gives bytes, never a verdict. So each
   start verifies again, and a node may refuse what another accepted (development key, platform); its verdict is its own and
   never changes the shared row. Packages refused because one they need had not arrived are looked at again.
   Enabling and disabling follow. Without the database a node keeps what it has.
@@ -282,7 +282,9 @@ public enum ConnectionState { Configured, Disabled, Starting, Connected, Degrade
 
 // Reason: a Kernel Message — a connector's reason is qualified (ConnectorMessage.ToMessage → "packages.<packageId>.<key>"),
 // the runtime's own reasons are "irt.connection.<reason>" (faulted, initializeRefused, reconnectTimeout, flooding, restart,
-// settingsChanged, packageDisabled, packageUnavailable, hungCommand, deleted, shutdown).
+// settingsChanged, packageDisabled, packageUnavailable, hungCommand, deleted, shutdown). What the runtime or the host of a connector
+// answers in its place ("deadlineExceeded", "connectorError", "hostLink", …) is qualified like a connector's own message.
+// Every one has a text in each language under `config.integrations.reasons`: what happened and, where there is something to do, what.
 public sealed record ConnectionStatus(ConnectionId Id, ConnectionState State, Message? Reason,
     DateTimeOffset Since, int RestartCount, DateTimeOffset? LastConnectedAt, ConnectionCounters Counters)
 { public SemVersion? UpdateAvailable { get; init; }  public bool Upgrading { get; init; }   // §11
@@ -845,7 +847,8 @@ Live stream topic `connections` (API §8): status changes.
   | `rollingBack` | Stops it | One transaction: old version, settings and secrets exactly as they were, `rolledBack` (log 1880); old version starts |
 
 - A node that runs the connection and is still getting the target version waits for it in `requested`, up to 10 minutes,
-  instead of refusing.
+  instead of refusing. It first asks why the version is not here, then whether the upgrade is possible: so one that arrives at any moment of the
+  wait goes on. Every other refusal stays one.
 - **The trial** (facts an operator reads): within `Upgrade:HealthWindow` the connection is `Connected` **and** its inventory
   reconciled, then stays so for `Upgrade:Stability`. Where the old version was `Degraded` at the switch, `Degraded` counts
   as `Connected`. It is rolled back with reason `irt.upgrade.notConnected`, `faulted` (also one the runtime already restarted; it goes before `connectionLost`),

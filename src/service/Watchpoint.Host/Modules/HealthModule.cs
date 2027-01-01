@@ -40,14 +40,17 @@ public sealed class HealthModule : IWatchpointModule
         services.AddSingleton<INodeLoadSource>(sp => new ClusterLoadSource(sp.GetService<IClusterMembership>(), sp.GetRequiredService<ILiveHubControl>()));
         services.AddSingleton<IIntegrationHealthSource>(sp => new IntegrationSource(sp.GetService<IConnectionManager>(), sp.GetService<IHostRegistry>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IClockOffsetSource>(sp => new ClockSource(sp.GetService<IClusterClocks>()));
+        services.AddSingleton<ISystemClockSource>(sp => new SystemClockSource(sp.GetRequiredService<ILicenceGate>()));
         services.AddSingleton<IClusterHealthSource>(sp => new ClusterSource(
             sp.GetService<IClusterNodesStatus>(), sp.GetService<IEventLogCopies>(), sp.GetService<IFirstNodeStatus>(),
             sp.GetService<IPlacementStatus>(), sp.GetService<IClusterMembership>(), sp.GetService<IConnectionManager>(), sp.GetService<IEventLogLeader>()));
+        services.AddSingleton<ISiteHealthSource>(sp => new SiteSource(sp.GetRequiredService<Watchpoint.Registry.Contracts.IRegistryReader>(), sp.GetRequiredService<NodeSettings>()));
         services.AddSingleton<ICalendarHealthSource>(sp => new CalendarSource(sp.GetService<ICalendarFaults>()));
         services.AddSingleton<INotificationHealthSource>(sp => new NotificationSource(sp.GetService<INotificationStatistics>(), sp.GetService<Watchpoint.Notifications.Contracts.Rosters.IRosterStatus>(), sp.GetService<INotificationQuotaStatus>(), sp.GetService<IModemStatus>()));
         services.AddSingleton<IAlarmNotifierHealthSource>(sp => new AlarmNotifierSource(() => sp.GetService<Watchpoint.Alarms.Contracts.IAlarmNotifierStatus>()));
         services.AddSingleton<IFilesHealthSource>(sp => new FilesSource(sp.GetRequiredService<IFileStatistics>(), sp.GetService<IClusterMembership>(), sp.GetService<IClusterNodesStatus>()));
         services.AddSingleton<IPdfHealthSource>(sp => new PdfSource(sp));
+        services.AddSingleton<IExportFolderHealthSource>(sp => new ExportFolderSource(sp));
         services.AddSingleton<IVideoHealthSource>(sp => new VideoSource(node.Node.Id, sp.GetService<Watchpoint.Video.Contracts.IVideoGateways>()));
         services.AddSingleton<ILicenceHealthSource>(sp => new LicenceSource(sp.GetRequiredService<ILicenceGate>()));
         var snapshotInterval = Watchpoint.State.StateModule.SnapshotInterval(context.Configuration);
@@ -142,6 +145,13 @@ public sealed class HealthModule : IWatchpointModule
         public PdfSample Sample() => new(Watchpoint.Reports.ReportsModule.PdfInstalled(services), Watchpoint.Reports.ReportsModule.PdfProblem(services));
     }
 
+    /// <summary>The export folders of reports (spec RPT §8.6).</summary>
+    private sealed class ExportFolderSource(IServiceProvider services) : IExportFolderHealthSource
+    {
+        public IReadOnlyList<ExportFolderSample> Sample() =>
+            [.. Watchpoint.Reports.ReportsModule.ExportFolders(services).Select(f => new ExportFolderSample(f.Name, f.Problem?["reports.export.".Length..]))];
+    }
+
     /// <summary>The licence state and quota usage (spec LIC) as the licence collector reads them.</summary>
     internal sealed class FilesSource(IFileStatistics files, IClusterMembership? membership = null, IClusterNodesStatus? cluster = null) : IFilesHealthSource
     {
@@ -180,6 +190,7 @@ public sealed class HealthModule : IWatchpointModule
             {
                 LicenceState.Grace when status.Issues.Any(i => i.Kind == LicenceIssueKind.Tampered) => LicenceHealthState.Tampered,
                 LicenceState.Grace when status.Issues.Any(i => i.Kind == LicenceIssueKind.Unverifiable) => LicenceHealthState.Unverifiable,
+                LicenceState.Grace when status.Issues.Any(i => i.Kind == LicenceIssueKind.StateUnknown) => LicenceHealthState.Unknown,
                 LicenceState.Grace => LicenceHealthState.Grace,
                 LicenceState.Trial when status.Issues.Any(i => i.Kind == LicenceIssueKind.TrialEnding) => LicenceHealthState.TrialEnding,
                 LicenceState.Restricted or LicenceState.Unlicensed => LicenceHealthState.Restricted,
@@ -215,6 +226,12 @@ public sealed class HealthModule : IWatchpointModule
     internal sealed class AlarmNotifierSource(Func<Watchpoint.Alarms.Contracts.IAlarmNotifierStatus?> status) : IAlarmNotifierHealthSource
     {
         public TimeSpan? Behind => status()?.Behind;
+    }
+
+    /// <summary>The site of the registry (spec REG §4 R1) and that of the settings, as the configuration collector reads them.</summary>
+    internal sealed class SiteSource(Watchpoint.Registry.Contracts.IRegistryReader registry, NodeSettings settings) : ISiteHealthSource
+    {
+        public OtherSiteSample? Sample() => registry.Site.Id.Value is var stored && stored != settings.Site.Id ? new OtherSiteSample(stored, settings.Site.Id) : null;
     }
 
     /// <summary>The objects whose calendar does not exist (spec SCH §8) as the configuration collector reads them.</summary>
@@ -262,6 +279,19 @@ public sealed class HealthModule : IWatchpointModule
     {
         public ValueTask<IReadOnlyList<ClockOffsetSample>> OffsetsAsync(CancellationToken ct) =>
             ValueTask.FromResult<IReadOnlyList<ClockOffsetSample>>(clocks is null ? [] : [.. clocks.Offsets.Select(o => new ClockOffsetSample(o.Node, Math.Round(o.Offset.TotalSeconds, 3)))]);
+    }
+
+    /// <summary>What the licensing module found out about the clock of this node.</summary>
+    internal sealed class SystemClockSource(ILicenceGate gate) : ISystemClockSource
+    {
+        public SystemClockSample? Sample() => gate.Status.Issues
+            .Select(i => (i.Details.GetValueOrDefault("clockUtc"), i.Kind switch
+            {
+                LicenceIssueKind.ClockRollback => i.Details.GetValueOrDefault("maxSeenUtc"),
+                LicenceIssueKind.ClockAhead => i.Details.GetValueOrDefault("expectedUtc"),
+                _ => null,
+            }) is (DateTimeOffset clock, DateTimeOffset expected) ? new SystemClockSample(clock, expected) : null)
+            .FirstOrDefault(s => s is not null);
     }
 
     /// <summary>The servers, the removed nodes and the pins of the cluster.</summary>

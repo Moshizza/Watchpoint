@@ -48,6 +48,15 @@
             "tampered": {
               "type": "boolean"
             },
+            "recordsLost": {
+              "type": "boolean"
+            },
+            "licenceOutdated": {
+              "type": "boolean"
+            },
+            "stateUnknown": {
+              "type": "boolean"
+            },
             "clockRollback": {
               "type": "boolean"
             },

@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using Shouldly;
 using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Ping.Checks;
+using Watchpoint.Integration.Sdk.Net;
 using Watchpoint.Integration.Testing.Fakes;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Values;
@@ -178,6 +179,17 @@ public sealed class PingCheckTests
 
         (await check.RunAsync(Target(CheckKind.Http, "http://h.test/", http: HttpOptions.Default with { AllowHttp = true }) with { Id = "plain" }, CancellationToken.None))
             .CertificateDays.ShouldBeNull("no certificate on plain http");
+    }
+
+    [Fact]
+    public async Task PING_U_036_A_certificate_without_the_name_of_the_address_has_its_own_error()
+    {
+        using var check = new HttpCheck(new RecordingHttp(_ => throw new HttpRequestException("failed", new ServerNameException("10.0.0.1"))),
+            new TestSecretAccessor(), new FixedProbe(null), TestTime.CreateProvider());
+
+        var result = await check.RunAsync(Target(CheckKind.Http, "https://10.0.0.1/"), CancellationToken.None);
+
+        (result.Success, result.Error).ShouldBe((false, HttpCheck.TlsNameError));
     }
 
     [Fact]

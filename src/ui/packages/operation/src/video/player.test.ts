@@ -1,7 +1,7 @@
 import { ApiError, NetworkError } from '@watchpoint/api-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeMediaSource, FakePeer, FakeSocket, installFakes, screenOf } from './fakes.ts';
-import { createPlayer, type Player, type PlayerState } from './player.ts';
+import { createPlayer, judge, type Player, type PlayerState } from './player.ts';
 
 let states: PlayerState[];
 let video: HTMLVideoElement;
@@ -276,4 +276,12 @@ describe('VID-U-127 a picture is live or not there', () => {
       expect([FakeSocket.last.closed, FakePeer.last.closed]).toEqual([true, true]);
     },
   );
+});
+
+describe('VID-U-143 a refused password', () => {
+  it('VID-U-143 passes by itself: the player asks again and says why it waits', () => {
+    const { again, trouble } = judge({ kind: 'error', code: 'video.camera.signin_refused' });
+    expect(again).toBe(true);
+    expect(trouble).toMatchObject({ kind: 'error', error: { code: 'video.camera.signin_refused' } });
+  });
 });

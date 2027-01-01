@@ -48,6 +48,11 @@ public sealed partial class DevSeedStartupTask(NodeSettings settings, IEnumerabl
 
             var seed = read.Value;
             var bySection = steps.ToDictionary(s => s.Section, StringComparer.Ordinal);
+            if (bySection.Values.SelectMany(s => s.Missing(seed)).ToList() is { Count: > 0 } missing)
+            {
+                LogDevSeedPackagesMissing(logger, string.Join(", ", missing));
+            }
+
             foreach (var section in DevSeedDocument.Sections)
             {
                 step = section;
@@ -100,4 +105,7 @@ public sealed partial class DevSeedStartupTask(NodeSettings settings, IEnumerabl
 
     [LoggerMessage(EventId = 1143, Level = LogLevel.Information, Message = "Development seed {Path} applied: {Sections}")]
     private static partial void LogDevSeedApplied(ILogger logger, string path, List<string> sections);
+
+    [LoggerMessage(EventId = 1144, Level = LogLevel.Warning, Message = "The development seed needs packages that are not installed: {Packages}. Their devices are missing. Make them as README.md says under \"Start it\", then start again from nothing as deploy/README.md says")]
+    private static partial void LogDevSeedPackagesMissing(ILogger logger, string packages);
 }

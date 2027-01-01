@@ -76,3 +76,7 @@ Watchpoint.Kernel.Shutdown.OutlastingToken
 Watchpoint.Kernel.Shutdown.OutlastingToken.Dispose() -> void
 Watchpoint.Kernel.Shutdown.OutlastingToken.OutlastingToken(System.TimeSpan by, System.TimeProvider! time, System.Threading.CancellationToken stop) -> void
 Watchpoint.Kernel.Shutdown.OutlastingToken.Token.get -> System.Threading.CancellationToken
+Watchpoint.Kernel.Security.ServerCertificate
+static Watchpoint.Kernel.Security.ServerCertificate.IsIssuedUnder(System.Security.Cryptography.X509Certificates.X509Certificate? certificate, System.Security.Cryptography.X509Certificates.X509Chain? sent, System.Net.Security.SslPolicyErrors errors, System.Security.Cryptography.X509Certificates.X509Certificate2Collection! roots) -> bool
+static Watchpoint.Kernel.Security.ServerCertificate.PublicKeySha256(System.Security.Cryptography.X509Certificates.X509Certificate! certificate) -> byte[]!
+static Watchpoint.Kernel.Security.ServerCertificate.ParsePin(string? text) -> byte[]?

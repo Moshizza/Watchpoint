@@ -142,7 +142,7 @@ the shared database. The Registry keeps the row, logs event 1504 once at load na
 sets `Site:Id` to the stored id (every node of the site carries the same `Site:Id`). Because the node would
 issue tokens for a site the other nodes do not recognise, the mismatch is **not** silent: the Registry's `ready`
 health check stays unhealthy with reason `siteId` (the node serves no traffic and, in a cluster, does not join,
-CLU-U-081) until `Site:Id` is corrected and the node restarted (2026-11 review, D12; implemented in T1.07c).
+CLU-U-081), and System health shows the item `configuration.site.<node>` with both ids and what to do (HLT §5), until `Site:Id` is corrected and the node restarted (2026-11 review, D12; implemented in T1.07c).
 
 ## 5. Public contract — reading
 
@@ -253,7 +253,7 @@ public sealed record RegistryOutboxRecord(long Revision, DateTimeOffset CreatedA
 0. **Take the revision** (T9.02n): the row of table `revision` is locked first, until the transaction ends, so the writes of all nodes come
    one after the other. When it is not the revision of this node's snapshot, another node wrote: its changes are read in the same
    transaction and put in force (§7.1) before anything is checked, so nothing is decided or written on top of old data. A node that
-   waits longer than 10 s for the row gets `registry.write.busy`; nothing is written and the same request can be sent again
+   waits longer than 10 s for the row, or whose transaction the database ends because of another one at any later step (STO §7.5), gets `registry.write.busy`; nothing is written and the same request can be sent again
    (how long a publish holds it: below).
 1. Validate the whole batch against the **current snapshot plus earlier changes of the same
    batch** (so a batch can create a location and a device in it). Collect all errors
@@ -518,7 +518,7 @@ them in a transaction of their own (CFG §4): `FindAsync`, and `TakeAsync`, whic
 
 | Code | Kind | Args | Invariant |
 |---|---|---|---|
-| `registry.write.busy` | Conflict | — | §6 step 0: another node writes a large change; the same request can be sent again |
+| `registry.write.busy` | Conflict | — | §6 step 0: another write was in the way, on this node or another; the same request can be sent again |
 | `registry.site.not_initialised` | Unavailable | — | R1 (reserved; not reachable through `IRegistryWriter`/`IRegistryReader`, which always expose the default site per R1's note — kept for a future caller that must distinguish an uninitialised installation) |
 | `registry.location.not_found` / `server.not_found` / `device.not_found` / `tag.not_found` / `link.not_found` / `custom_field.not_found` / `tag_family.not_found` | NotFound | `id` | |
 | `registry.connection.not_found` | NotFound | `id` | §6 step 1a: the connection was deleted meanwhile |
@@ -662,7 +662,7 @@ JSON shape of a device (API):
 | 1501 | Information | Registry initialized with {DeviceCount} devices across {ServerCount} servers |
 | 1502 | Information | Registry batch applied by {Origin}: {Created} created, {Updated} updated, {Deleted} deleted, revision {Revision} |
 | 1503 | Warning | Registry optimistic concurrency conflict: {ErrorMessage} |
-| 1504 | Warning | Registry site row {StoredSiteId} differs from Site:Id {ConfiguredSiteId}: keeping the stored row; set Site:Id to the stored id so the token issuer matches the site |
+| 1504 | Warning | The database belongs to site {StoredSiteId}, but this node is set up for site {ConfiguredSiteId} (Site:Id): it does not become ready. … what to do |
 | 1505 | Warning | Registry invariant violation: {Rule} - {ErrorMessage} |
 | 1506 | Information | Registry changed by another node: revision {From} to {To}, {ChangeCount} changes, everything read: {Everything}, in {DurationMs} ms |
 | 1507 | Warning | The registry changes of the other nodes cannot be read: this node goes on with what it has and tries again every 2 s |

@@ -12,8 +12,12 @@ using Watchpoint.Configuration.Contracts;
 using Watchpoint.Configuration.Internal.Drafts;
 using Watchpoint.Files.Contracts;
 using Watchpoint.Host.Modules;
+using Watchpoint.Integrations.Contracts;
+using Watchpoint.Integrations.Testing;
+using Watchpoint.IntegrationTests.Integrations;
 using Watchpoint.IntegrationTests.Testing;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Text;
 using Watchpoint.Synoptics.Internal.Reading;
 using Watchpoint.Testing.Async;
 using Xunit;
@@ -127,6 +131,96 @@ public sealed partial class SynopticConfigIntegrationTests
         var back = await ImportAsync(there, await UploadAsync(there, await ExportPlansAsync(here)), dryRun: false);
         (back.GetProperty("creates").GetInt32(), back.GetProperty("files").GetInt32()).ShouldBe((1, 0), back.ToString());
     }
+
+    [Fact]
+    [Trait("spec", "SYN")]
+    public async Task CFG_I_042_A_building_goes_to_a_site_without_it_with_its_plans_and_their_symbols()
+    {
+        await using var source = await StartAsync("cfg-i042a", [], services => services.AddSingleton<ISights, SeesAll>(), new FilesModule(), new SynopticsModule());
+        await using var target = await StartAsync("cfg-i042b", [], services => services.AddSingleton<ISights, SeesAll>(), new FilesModule(), new SynopticsModule());
+        using var there = new HttpClient { BaseAddress = source.BaseAddress }.WithToken(TestApi.UserToken(_alice, administrator: true));
+        using var here = new HttpClient { BaseAddress = target.BaseAddress }.WithToken(TestApi.UserToken(_alice, administrator: true));
+        var (building, hall, annex, symbol) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        var connection = await ConnectedAsync(source);
+        var door = (await DoorAsync(source, connection)).Value;
+        var image = (await source.Services.GetRequiredService<IFileStore>().PutAsync(
+            new NewFile("floor.png", "image/png", "synoptic.plan", _alice, null), new MemoryStream(OnePixel()), Ct)).Value.Id.Value;
+        var registry = source.Services.GetRequiredService<IConfigObjectTypeRegistry>();
+        var server = source.Registry.GetDevice(DeviceId.From(door)).Value.ServerId.Value;
+        async Task<string> MovedAsync(string type, Guid id)
+        {
+            var document = JsonNode.Parse((await registry.Find(type)!.LoadAsync(id, Ct))!.Content.GetRawText())!;
+            document["locationId"] = hall;
+            return document.ToJsonString();
+        }
+
+        static string Location(string name, Guid parent) => $$"""{"name":{"default":"{{name}}"},"kind":"zone","parentId":"{{parent}}"}""";
+        string Plan(Guid id, Guid at, string elements, Guid layer) => $$$"""
+            {"schemaVersion":1,"id":"{{{id}}}","kind":"plan","name":{"en":"Plan"},"location":"{{{at}}}","canvas":{"width":800,"height":600,"background":{"file":"{{{image}}}","kind":"image"}},
+             "layers":[{"id":"{{{layer}}}","name":{"en":"Devices"}}],"elements":[{{{elements}}}]}
+            """;
+        var layer = Guid.CreateVersion7();
+        await PublishAsync(source,
+            ("registry.location", building, EntryOperation.Create, Location("Building", source.Root.Value)),
+            ("registry.location", hall, EntryOperation.Create, Location("Hall", building)),
+            ("registry.location", annex, EntryOperation.Create, Location("Annex", source.Root.Value)));
+        await PublishAsync(source,
+            ("registry.server", server, EntryOperation.Update, await MovedAsync("registry.server", server)),
+            ("registry.device", door, EntryOperation.Update, await MovedAsync("registry.device", door)),
+            ("synoptics.smartSymbol", symbol, EntryOperation.Create, $$"""
+                {"id":"{{symbol}}","name":{"en":"Door"},"parameters":[{"name":"door","kind":"device"}],"elements":[{"type":"device","device":"$door","x":0,"y":0}]}
+                """));
+        var (plan, other) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        await PublishAsync(source,
+            ("synoptics.document", plan, EntryOperation.Create, Plan(plan, hall, $$"""
+                {"id":"{{Guid.CreateVersion7()}}","type":"device","layer":"{{layer}}","device":"{{door}}","x":100,"y":100},
+                {"id":"{{Guid.CreateVersion7()}}","type":"smartSymbolInstance","layer":"{{layer}}","definition":"{{symbol}}","parameters":{"door":"{{door}}"},"x":300,"y":300}
+                """, layer)),
+            ("synoptics.document", other, EntryOperation.Create, Plan(other, annex, string.Empty, layer)));
+
+        using var exported = await there.PostAsJsonAsync("/api/v1/config/export", new { underLocation = building }, Ct);
+        exported.StatusCode.ShouldBe(HttpStatusCode.OK, source.Problems());
+        exported.Content.Headers.ContentType!.MediaType.ShouldBe("application/zip");
+        var zip = await exported.Content.ReadAsByteArrayAsync(Ct);
+        using (var archive = new ZipArchive(new MemoryStream(zip)))
+        {
+            using var bundle = JsonDocument.Parse(archive.GetEntry("bundle.json")!.Open());
+            bundle.RootElement.GetProperty("objects").EnumerateArray().Select(o => o.GetProperty("id").GetGuid())
+                .ShouldBe([building, hall, server, door, plan, symbol], ignoreOrder: true);
+        }
+
+        // Servers and devices come from the connector of each site, never from a bundle: whoever imports says which ones of here they are, and what
+        // stands for the site above the building. Here there is nothing else: no building, no plan, no symbol.
+        var connected = await ConnectedAsync(target);
+        var found = await DoorAsync(target, connected);
+        var mapping = new Dictionary<Guid, Guid>
+        {
+            [source.Root.Value] = target.Root.Value, [connection.Value] = connected.Value, [door] = found.Value, [server] = target.Registry.GetDevice(found).Value.ServerId.Value,
+        };
+        using var answer = await here.PostAsJsonAsync("/api/v1/config/import", new { file = await UploadAsync(here, zip), mode = "otherSite", mapping }, Ct);
+        answer.StatusCode.ShouldBe(HttpStatusCode.OK, await answer.Content.ReadAsStringAsync(Ct));
+        var report = await answer.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        report.GetProperty("unmappedReferences").GetArrayLength().ShouldBe(0, report.ToString());
+        var draft = (await target.Services.GetRequiredService<IDraftService>().GetAsync(DraftId.From(report.GetProperty("draft").GetGuid()), _alice, Ct)).Value;
+        draft.Problems.ShouldBeEmpty();
+        (await TryPublishAsync(target, draft)).IsSuccess.ShouldBeTrue(target.Problems());
+
+        // The plan is there, at the hall of this site, with the door of this site.
+        var plans = await here.GetFromJsonAsync<JsonElement>("/api/v1/synoptics", Ct);
+        var shown = plans.GetProperty("items").EnumerateArray().ShouldHaveSingleItem();
+        var at = LocationId.From(shown.GetProperty("location").GetGuid());
+        target.Registry.GetLocation(at).Value.Name.Default.ShouldBe("Hall");
+        target.Registry.GetDevice(found).Value.LocationId.ShouldBe(at, "the door is put into the hall as well");
+        var document = (await here.GetFromJsonAsync<JsonElement>($"/api/v1/synoptics/{shown.GetProperty("id").GetGuid()}", Ct)).GetProperty("document");
+        document.GetProperty("elements")[0].GetProperty("device").GetGuid().ShouldBe(found.Value);
+    }
+
+    /// <summary>A connection that the node knows and nobody has started.</summary>
+    private static async Task<ConnectionId> ConnectedAsync(ConnectionNode node) => (await node.Connections.CreateAsync(
+        new NewConnection(LocalizedName.Of("Simulator"), PackageId.FromTrusted(SimulatorPackage.Id), null, "sim.server",
+            JsonSerializer.SerializeToElement(new { profile = "office", doors = 1, areas = 1, zonesPerArea = 1, seed = 3, commandLatency = "PT0S" }),
+            new Dictionary<string, string>(), node.Root, AutoImport: false, StartNow: false),
+        new Watchpoint.Registry.Contracts.ChangeContext(null, "test"), Ct)).Value;
 
     private static async Task<byte[]> ExportPlansAsync(HttpClient client)
     {

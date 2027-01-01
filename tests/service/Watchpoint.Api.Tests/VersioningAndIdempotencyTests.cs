@@ -101,6 +101,47 @@ public sealed class VersioningAndIdempotencyTests
         return request;
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task API_U_117_A_write_that_met_another_one_is_a_conflict_that_can_be_sent_again_with_its_key(bool thrown)
+    {
+        var calls = 0;
+        await using var host = await ApiHost.StartAsync(app => app.MapPost("/api/v1/orders", () => ++calls > 1
+            ? Results.Created("/api/v1/orders/1", new { n = 1 })
+            : thrown ? throw new InvalidOperationException("the save failed", new CollisionException()) : HttpResults.Problem(Error.Create(ErrorKind.Conflict, "registry.write.busy")))
+            .RequireAuthentication().Idempotent().WithName("Orders_Create"));
+        using var client = host.ClientFor();
+
+        await ProblemOf(await client.SendAsync(Post("k", "{}"), Ct), HttpStatusCode.Conflict, thrown ? "storage.write.busy" : "registry.write.busy");
+        calls.ShouldBe(1, "the server does not repeat it by itself");
+        host.Logs.WithEventId(2001).ShouldBeEmpty();
+        host.Logs.WithEventId(2038).Count().ShouldBe(thrown ? 1 : 0);
+
+        (await client.SendAsync(Post("k", "{}"), Ct)).StatusCode.ShouldBe(HttpStatusCode.Created);
+        (await client.SendAsync(Post("k", "{}"), Ct)).StatusCode.ShouldBe(HttpStatusCode.Created);
+        calls.ShouldBe(2, "what was done once is not done again");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("08006")]
+    [InlineData("57P01")]
+    public async Task API_U_118_A_write_whose_outcome_nobody_knows_is_not_called_a_conflict(string? state)
+    {
+        await using var host = await ApiHost.StartAsync(app => app.MapPost("/api/v1/orders", IResult () => throw new InvalidOperationException("the commit failed", new CollisionException(state)))
+            .RequireAuthentication().Idempotent().WithName("Orders_Create"));
+        using var client = host.ClientFor();
+
+        await ProblemOf(await client.SendAsync(Post("k", "{}"), Ct), HttpStatusCode.InternalServerError, "common.internal");
+        host.Logs.WithEventId(2038).ShouldBeEmpty();
+    }
+
+    private sealed class CollisionException(string? state = "40P01") : System.Data.Common.DbException("planned: " + state)
+    {
+        public override string? SqlState => state;
+    }
+
     [Fact]
     public async Task API_U_098_A_repeatable_request_has_the_same_operation_id_for_the_same_user_path_and_key()
     {

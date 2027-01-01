@@ -8,7 +8,7 @@ Connects to MQTT brokers, receives topics, maps to properties and events.
   password and the messages then cross the network in clear.
 - Without a port, 8883 is used with TLS and 1883 without.
 - The broker's certificate is checked against the computer's trusted authorities (`system`), your own authority
-  (`customCa`, including the host name) or one certificate's SHA-256 fingerprint (`pin`).
+  (`customCa`, including the host name) or the SHA-256 of one public key (`pin`).
 - The password, the client certificate and its key are secrets of the connection.
 - With "Clean session" off, the broker keeps QoS 1 and 2 messages while the connection is away (MQTT 5: for a day).
 

@@ -1201,7 +1201,7 @@ describe('connection details', () => {
         connections: withInventory(inventory),
       });
       const alert = await within(await screen.findByTestId('connection-inventory')).findByRole('alert');
-      expect(alert.textContent).toContain('Another node is writing a large change to the registry');
+      expect(alert.textContent).toContain('Something else is being saved in the registry');
       expect(alert.textContent).toContain('What is in stays');
       expect(within(screen.getByTestId('connection-inventory')).queryAllByRole('progressbar')).toHaveLength(
         inventory.run === null ? 0 : 1,
@@ -1412,6 +1412,17 @@ describe('connection details', () => {
     });
     expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe('c1.txt');
     expect(await (createUrl.mock.calls[0]?.[0] as Blob).text()).toBe('> GET');
+  });
+
+  it('UIF-U-237 what the connector SDK says has a text in the application', async () => {
+    const reason = { key: 'packages.vendor.x.connection.tls_name', args: { host: 'vendor.example' } };
+    await renderIntegrations({
+      initialEntries: [connectionPage],
+      connections: [connection({ status: { ...connection().status, state: 'faulted', reason } })],
+    });
+    expect(plain((await screen.findByTestId('connection-reason')).textContent)).toContain(
+      'does not carry the name vendor.example',
+    );
   });
 
   it('UIF-U-048 state timeline rendering', async () => {

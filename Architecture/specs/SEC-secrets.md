@@ -171,8 +171,8 @@ on), flushed, and given its name in one step that fails when the name is taken; 
 that exists is never replaced: of two processes that start at once, both use the key of the faster one. A `.tmp` file that
 was left is removed at the next start, once there is a key; one that is still written is left alone. A key file that
 cannot be used (another size than 32 bytes, DPAPI refuses it) stops the start with `secrets.master_key.unavailable`; the
-reason names the file and says that it may be deleted only on a node that never ran. File systems without hard links
-(FAT, some shares): the last step looks first and renames then, so two *first* starts at once are not covered there.
+reason names the file and says that it may be deleted only on a node that never ran. How the last step refuses a taken name, and on which
+file systems two *first* starts at once are not covered: STO §7.6.
 
 Settings `Secrets:MasterKeyProvider` overrides the default. The vault holds a key ring: the
 current master key plus retired keys still able to unwrap data keys until `RewrapAllAsync` has
@@ -227,8 +227,8 @@ At first start (phase `Infrastructure`, after the vault is ready — the CA priv
 2. Issue the **node server certificate**: ECDSA P-256, validity 2 years, SAN = machine DNS
    name(s), `localhost`, all non-loopback IP addresses of the machine, plus
    `Http:Certificate:ExtraNames`; EKU serverAuth. Private key → bootstrap secret
-   `node-tls.key`; certificate → `<Data>/certs/node.crt`. The key is stored first. A certificate file is flushed before it gets its name, so it
-   is never half there; after a power cut the **older, complete one can be back** beside the new key. That is allowed: a stored certificate that
+   `node-tls.key`; certificate → `<Data>/certs/node.crt`. The key is stored first. A certificate file is written beside its name, flushed and then renamed, so it
+   is never half there, also the ones a node gets when it joins a cluster; after a power cut the **older, complete one can be back** beside the new key. That is allowed: a stored certificate that
    is not for the stored key, or not of the present CA, is issued again at the start (#931).
 3. If `Http:Certificate:Path` is configured (customer certificate, PFX or PEM+key), it is
    used instead of the generated node certificate (the CA is still generated for mTLS).
@@ -240,7 +240,7 @@ At first start (phase `Infrastructure`, after the vault is ready — the CA priv
 
 Renewal: a background check every 12 h; when the node certificate expires in < 30 days,
 re-issue and hot-swap in Kestrel (`ServerCertificateSelector` reads the current one). Log
-2240. CA expiry < 1 year → warning 2241 and system event (HLT).
+2240. When the file cannot be written, the certificate in use stays, log 2243, and the next check tries again. CA expiry < 1 year → warning 2241 and system event (HLT).
 
 **Issuing for a key held elsewhere** (`IssueFromCsrAsync`, T4.02: remote integration hosts, IHO §8): the PKCS#10
 request's self-signature is verified (proof of possession) and only its public key is used: an ECDSA P-256 key, else
@@ -313,6 +313,7 @@ Only the latest version is kept (replace overwrites; history of values is not re
 | 2230 | Information | Legacy NATS token imported as bootstrap secret nats.token |
 | 2231 | Information | Secret audit: {Action} {SecretId} by {Module} ({Count}) — logging audit sink used until AUD exists |
 | 2240 | Information | Node certificate renewed, expires {NotAfter} |
+| 2243 | Error | Node certificate not renewed: the one in use expires {NotAfter}; the next check tries again |
 | 2241 | Warning | Site CA expires on {NotAfter} |
 | 2242 | Information | Site CA {Subject} created, fingerprint {Fingerprint} |
 

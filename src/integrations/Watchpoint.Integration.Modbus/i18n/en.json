@@ -67,7 +67,10 @@
               "description": "Devices of the template that are left out."
             }
           },
+          "discovering": "Reading the configured devices",
+          "connectionLost": "The Modbus system does not answer: {reason}",
           "errors": {
+            "commandFailed": "The Modbus command failed: {reason}",
             "refused": "Modbus command refused by remote device (exception code: {reason}).",
             "timeout": "Modbus request timed out: {reason}.",
             "crcError": "Modbus RTU CRC mismatch.",

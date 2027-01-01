@@ -8,6 +8,9 @@ internal static partial class ApiLog
     [LoggerMessage(EventId = 2001, Level = LogLevel.Error, Message = "Unhandled exception for {Method} {Route} trace {TraceId}")]
     public static partial void UnhandledException(ILogger logger, string method, string route, string traceId, Exception exception);
 
+    [LoggerMessage(EventId = 2038, Level = LogLevel.Warning, Message = "{Method} {Route} was not completed: the database ended the write because of another one (trace {TraceId})")]
+    public static partial void WriteCollided(ILogger logger, string method, string route, string traceId, Exception exception);
+
     [LoggerMessage(EventId = 2002, Message = "{Method} {Route} → {Status} in {DurationMs} ms (user {UserId}, session {SessionId}, client {ClientKind})")]
     public static partial void Request(ILogger logger, LogLevel level, string method, string route, int status, double durationMs, string userId, string sessionId, string clientKind);
 
@@ -34,4 +37,7 @@ internal static partial class ApiLog
 
     [LoggerMessage(EventId = 2037, Level = LogLevel.Debug, Message = "Live connection {ConnectionId}: call of {Method} refused with {Code}")]
     public static partial void LiveCallRefused(ILogger logger, string connectionId, string method, string code);
+
+    [LoggerMessage(EventId = 2039, Level = LogLevel.Error, Message = "Job {Kind} {JobId} failed")]
+    public static partial void JobFailed(ILogger logger, string kind, Guid jobId, Exception exception);
 }

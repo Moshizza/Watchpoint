@@ -17,7 +17,8 @@ public sealed class LicenceFindingsTests : IDisposable
 
     public void Dispose() => _node.Dispose();
 
-    private static string Licence() => LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(quotasJson: """{"deviceUnits":200}"""));
+    private static string Licence(int version = 1, DateTimeOffset? issuedAt = null) => LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(
+        quotasJson: """{"deviceUnits":200}""", version: version, issuedAt: issuedAt?.ToString("O", System.Globalization.CultureInfo.InvariantCulture) ?? "2026-01-02T10:00:00Z"));
 
     private Task<LicenceStatus> EvaluateAsync(ImportHarness? node = null) => (node ?? _node).Validator.ValidateAsync(Ct);
 
@@ -54,17 +55,18 @@ public sealed class LicenceFindingsTests : IDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task LIC_U_107_Removing_the_row_or_the_file_starts_no_second_trial(bool row)
+    public async Task LIC_U_107_Removing_the_row_or_the_files_starts_no_second_trial(bool row)
     {
         var started = (await EvaluateAsync()).Licence!.ValidUntil;
         if (row)
         {
             await using var db = _node.Database.CreateDbContext();
-            await db.Trial.ExecuteDeleteAsync(Ct);
+            await db.Records.ExecuteDeleteAsync(Ct);
         }
         else
         {
-            File.Delete(_node.TrialFile);
+            File.Delete(_node.RecordFile);
+            _node.Store.Values.Clear();
         }
 
         _node.Time.Advance(TimeSpan.FromDays(20));
@@ -76,17 +78,13 @@ public sealed class LicenceFindingsTests : IDisposable
     public async Task LIC_U_116_A_trial_start_the_database_keeps_to_the_microsecond_still_verifies()
     {
         _node.Time.Advance(TimeSpan.FromTicks(1234567));
-        await EvaluateAsync();
-        await using (var db = _node.Database.CreateDbContext())
-        {
-            var row = await db.Trial.AsTracking().SingleAsync(Ct);
-            row.StartedAt = row.StartedAt.AddTicks(-(row.StartedAt.Ticks % 10));
-            await db.SaveChangesAsync(Ct);
-        }
+        var started = _node.Time.GetUtcNow().AddTicks(-7);
+        await OldVersion.WriteRowsAsync(_node.Database, new SiteRecord { Time = started, TrialStart = started });
 
-        File.Delete(_node.TrialFile);
+        var status = await EvaluateAsync();
 
-        (await EvaluateAsync()).Issues.ShouldBeEmpty();
+        status.Issues.ShouldBeEmpty();
+        status.Licence!.ValidUntil.ShouldBe(started + TrialService.Length);
     }
 
     [Fact]
@@ -108,17 +106,26 @@ public sealed class LicenceFindingsTests : IDisposable
     [Fact]
     public async Task LIC_U_108_A_site_that_had_a_licence_gets_no_trial()
     {
+        // Its trial had begun, and its days are not over.
+        (await EvaluateAsync()).State.ShouldBe(LicenceState.Trial);
         (await _node.Importer.ImportAsync(Licence(), UserId.New(), Ct)).ShouldBeSuccess();
+        await EvaluateAsync();
         await using (var db = _node.Database.CreateDbContext())
         {
             await db.Licences.ExecuteUpdateAsync(s => s.SetProperty(l => l.Current, false), Ct);
         }
 
-        (await EvaluateAsync()).State.ShouldBe(LicenceState.Unlicensed);
+        // Two weeks to import it again, without the features and the limits of a trial, then nothing.
+        var status = await EvaluateAsync();
+        (status.State, status.Licence).ShouldBe((LicenceState.Grace, null));
+        status.Issues.ShouldHaveSingleItem().Kind.ShouldBe(LicenceIssueKind.LicenceOutdated);
+        _node.Validator.CachedQuotas!.DeviceUnits.ShouldBe(200m);
+        _node.Time.Advance(TimeSpan.FromDays(14) + TimeSpan.FromMinutes(1));
+        (await EvaluateAsync()).State.ShouldBe(LicenceState.Restricted);
     }
 
     [Fact]
-    public async Task LIC_U_109_A_licence_that_cannot_be_read_keeps_its_limits_for_three_days_that_start_once()
+    public async Task LIC_U_109_A_licence_that_cannot_be_read_keeps_its_limits_for_seven_days_that_start_once()
     {
         (await _node.Importer.ImportAsync(Licence(), UserId.New(), Ct)).ShouldBeSuccess();
         var gate = new LicenceGate(_node.Validator, _node.Time);
@@ -128,11 +135,12 @@ public sealed class LicenceFindingsTests : IDisposable
         var found = await EvaluateAsync();
 
         found.State.ShouldBe(LicenceState.Grace);
-        found.Issues.ShouldHaveSingleItem().GraceUntil.ShouldBe(since + TimeSpan.FromDays(3));
+        found.Issues.ShouldHaveSingleItem().GraceUntil.ShouldBe(since + TimeSpan.FromDays(7));
         gate.CheckQuota(QuotaName.DeviceUnits, 200m).Allowed.ShouldBeTrue();
 
         // A restart and another node: the same start.
-        _node.Time.Advance(TimeSpan.FromDays(2));
+        _node.Time.Advance(TimeSpan.FromDays(6));
+        await EvaluateAsync();
         using var other = new ImportHarness(_node, trial: true, node: "node-b");
         var elsewhere = await EvaluateAsync(other);
         elsewhere.State.ShouldBe(LicenceState.Grace);
@@ -177,8 +185,8 @@ public sealed class LicenceFindingsTests : IDisposable
         (await _node.Importer.ImportAsync(Licence(), UserId.New(), Ct)).ShouldBeSuccess();
         await using (var db = _node.Database.CreateDbContext())
         {
-            var row = await db.ClockGuard.AsTracking().SingleAsync(Ct);
-            row.MaxSeenUtc = row.MaxSeenUtc.AddDays(-1);
+            var row = await db.Records.AsTracking().SingleAsync(Ct);
+            row.Document = row.Document.Replace("resets", "resetS", StringComparison.Ordinal);
             await db.SaveChangesAsync(Ct);
         }
 
@@ -187,7 +195,11 @@ public sealed class LicenceFindingsTests : IDisposable
         again.Issues.ShouldContain(i => i.Kind == LicenceIssueKind.Tampered);
         again.State.ShouldBe(LicenceState.Grace);
 
+        // The licence that is here already proves nothing; one that was issued after it was found does.
         (await _node.Importer.ImportAsync(Licence(), UserId.New(), Ct)).ShouldBeSuccess();
+        _node.Validator.Cached!.Issues.ShouldHaveSingleItem().Kind.ShouldBe(LicenceIssueKind.Tampered);
+        _node.Time.Advance(TimeSpan.FromHours(1));
+        (await _node.Importer.ImportAsync(Licence(2, _node.Time.GetUtcNow()), UserId.New(), Ct)).ShouldBeSuccess();
 
         _node.Validator.Cached!.Issues.ShouldBeEmpty();
         _node.Validator.Cached.State.ShouldBe(LicenceState.Licensed);
@@ -211,16 +223,15 @@ public sealed class LicenceFindingsTests : IDisposable
     {
         (await _node.Importer.ImportAsync(Licence(), UserId.New(), Ct)).ShouldBeSuccess();
         await using var db = _node.Database.CreateDbContext();
-        var backup = await db.ClockGuard.SingleAsync(Ct);
+        var backup = await db.Records.SingleAsync(Ct);
         _node.Time.Advance(TimeSpan.FromDays(5));
         await EvaluateAsync();
 
-        db.ClockGuard.Update(backup);
-        await db.SaveChangesAsync(Ct);
+        (await db.Records.ExecuteUpdateAsync(r => r.SetProperty(x => x.Count, backup.Count).SetProperty(x => x.Document, backup.Document), Ct)).ShouldBe(1);
         var restored = await EvaluateAsync();
 
         restored.Issues.ShouldBeEmpty();
-        (await db.Findings.CountAsync(Ct)).ShouldBe(0);
+        restored.EvaluatedAt.ShouldBe(_node.Time.GetUtcNow());
     }
 
     [Fact]

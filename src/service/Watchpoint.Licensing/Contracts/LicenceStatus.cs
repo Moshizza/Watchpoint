@@ -54,7 +54,7 @@ public enum LicenceIssueKind
     /// <summary>The licence document or the clock guard failed integrity checks.</summary>
     Tampered,
 
-    /// <summary>The system clock moved back past the clock guard's tolerance.</summary>
+    /// <summary>The system clock of the node is behind the time of the licence; it restricts nothing.</summary>
     ClockRollback,
 
     /// <summary>A package or option feature key used is not included in the licence.</summary>
@@ -68,6 +68,18 @@ public enum LicenceIssueKind
     /// product or import a current licence.
     /// </summary>
     Unverifiable,
+
+    /// <summary>The system clock of the node went forward; it counts for the licence after it has held for a day. It restricts nothing.</summary>
+    ClockAhead,
+
+    /// <summary>What the site kept about its licence is gone or cannot be checked, and nothing else shows it.</summary>
+    RecordsLost,
+
+    /// <summary>The database holds no licence, or another one than the last that this site accepted.</summary>
+    LicenceOutdated,
+
+    /// <summary>The licence cannot be evaluated, for example because the database does not answer.</summary>
+    StateUnknown,
 }
 
 /// <summary>One active issue of the current <see cref="LicenceStatus"/> (spec LIC §10).</summary>
@@ -75,7 +87,14 @@ public enum LicenceIssueKind
 /// <param name="Since">When the issue first appeared.</param>
 /// <param name="GraceUntil">When the grace period ends, or <see langword="null"/> when the kind has no grace.</param>
 /// <param name="Details">Extra details for the banner/UI (e.g. node id, matched count, quota numbers).</param>
-public sealed record LicenceIssue(LicenceIssueKind Kind, DateTimeOffset Since, DateTimeOffset? GraceUntil, IReadOnlyDictionary<string, object?> Details);
+public sealed record LicenceIssue(LicenceIssueKind Kind, DateTimeOffset Since, DateTimeOffset? GraceUntil, IReadOnlyDictionary<string, object?> Details)
+{
+    /// <summary>
+    /// Gets whether the grace period has ended. It stays so until the cause is repaired or a newly issued licence is imported, whatever the
+    /// clock says (spec LIC §10).
+    /// </summary>
+    public bool Ended { get; init; }
+}
 
 /// <summary>Summary of the currently active licence, for display and status (spec LIC §10, §11).</summary>
 /// <param name="LicenceId">The licence id.</param>

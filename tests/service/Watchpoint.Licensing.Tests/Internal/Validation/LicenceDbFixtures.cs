@@ -1,7 +1,10 @@
 using System.Security.Cryptography;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSec.Cryptography;
 using Watchpoint.Licensing.Format;
 using Watchpoint.Licensing.Internal.Storage;
+using Watchpoint.Licensing.Internal.Validation;
+using Watchpoint.Licensing.Tests.Internal.Requests;
 
 namespace Watchpoint.Licensing.Tests.Internal.Validation;
 
@@ -25,7 +28,7 @@ internal static class LicenceDbFixtures
 
     public static string PayloadJson(
         string licenceId = "LIC-2026-000123",
-        string issuedAt = "2026-11-03T10:00:00Z",
+        string issuedAt = "2026-01-02T10:00:00Z",
         string type = "hardwareBound",
         string installationId = "install-1",
         string nodesJson = """[{"nodeId":"node-1","footprint":{"v":1,"components":{"board":"aaaa","cpu":"bbbb","os":"cccc","disk":"dddd","nic":"eeee"}}}]""",
@@ -61,6 +64,12 @@ internal static class LicenceDbFixtures
             }
             """;
     }
+
+    /// <summary>The records of a node with its files in <paramref name="folder"/>; nodes of one site share the vault.</summary>
+    public static LicenceRecords Records(Microsoft.EntityFrameworkCore.IDbContextFactory<LicensingDbContext> database, string folder, TimeProvider time, FakeSecretVault? vault = null,
+        FakeBootstrapStore? store = null, string node = "local", Guid site = default, IMachineRun? machine = null, Watchpoint.Audit.Contracts.IAuditSink? audit = null) =>
+        new(database, new LicensingOptions { DataDirectory = folder, NodeId = node, SiteId = site }, new RecordKeys(vault ?? new FakeSecretVault(), store ?? new FakeBootstrapStore()),
+            Trusted, time, NullLogger<LicenceRecords>.Instance, machine, audit);
 
     public static async Task InsertCurrentAsync(Microsoft.EntityFrameworkCore.IDbContextFactory<LicensingDbContext> dbFactory, string document, string licenceId = "LIC-2026-000123")
     {

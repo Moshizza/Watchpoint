@@ -42,7 +42,9 @@ internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source, Data
 
     private static readonly DateTime _binOrigin = new(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
-    public async Task EnsureSchemaAsync(DateTimeOffset now, CancellationToken ct)
+    public Task EnsureSchemaAsync(DateTimeOffset now, CancellationToken ct) => PostgresBiViews.RunAsync(source, () => MakeSchemaAsync(now, ct), ct);
+
+    private async Task MakeSchemaAsync(DateTimeOffset now, CancellationToken ct)
     {
         await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);

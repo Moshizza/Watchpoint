@@ -1,0 +1,182 @@
+{
+  "packages": {
+    "watchpoint": {
+      "integration": {
+        "cameras": {
+          "name": "Caméras IP (ONVIF, RTSP)",
+          "description": "Vidéo en direct, images et déplacement des caméras IP sans système de gestion vidéo.",
+          "settings": {
+            "cameras": {
+              "label": "Caméras",
+              "description": "Les caméras de cette connexion ; importables et exportables en CSV."
+            },
+            "id": {
+              "label": "Identifiant",
+              "description": "Identifiant stable de la caméra ou du jeu d'identifiants."
+            },
+            "name": {
+              "label": "Nom",
+              "description": "Nom affiché de la caméra."
+            },
+            "mode": {
+              "label": "Type",
+              "description": "onvif : la caméra indique elle-même ce qu'elle a. rtsp : seules les adresses de flux saisies ici sont utilisées."
+            },
+            "address": {
+              "label": "Adresse",
+              "description": "Nom d'hôte ou adresse IP de la caméra (ONVIF)."
+            },
+            "port": {
+              "label": "Port",
+              "description": "Port du service ONVIF ; 80, ou 443 en HTTPS, si vide."
+            },
+            "https": {
+              "label": "HTTPS",
+              "description": "Connexion chiffrée au service ONVIF."
+            },
+            "deviceServiceUrl": {
+              "label": "Adresse ONVIF",
+              "description": "Adresse complète du service, pour les caméras où il n'est pas sous /onvif/device_service."
+            },
+            "pinSha256": {
+              "label": "Empreinte de clé publique (SHA-256)",
+              "description": "N'accepte que le certificat ayant cette clé publique, pour HTTPS et rtsps, par exemple celui créé par la caméra."
+            },
+            "credentials": {
+              "label": "Jeu d'identifiants",
+              "description": "Le jeu d'identifiants contenant l'utilisateur de cette caméra."
+            },
+            "allowBasic": {
+              "label": "Autoriser le mot de passe en clair",
+              "description": "Pour les anciennes caméras sans authentification digest. Toute personne sur le même réseau peut alors lire le mot de passe."
+            },
+            "mainUrl": {
+              "label": "Flux principal",
+              "description": "Adresse rtsp:// de l'image complète, sans utilisateur ni mot de passe. Vide avec ONVIF : la caméra la fournit."
+            },
+            "subUrl": {
+              "label": "Flux secondaire",
+              "description": "Adresse rtsp:// de la petite image pour les mosaïques, sans utilisateur ni mot de passe."
+            },
+            "profileMain": {
+              "label": "Profil principal",
+              "description": "Jeton du profil ONVIF du flux principal ; vide pour la plus grande image."
+            },
+            "profileSub": {
+              "label": "Profil secondaire",
+              "description": "Jeton du profil ONVIF du flux secondaire ; vide pour la plus petite image."
+            },
+            "ptz": {
+              "label": "Caméra mobile",
+              "description": "auto : proposé si la caméra peut bouger. off : jamais."
+            },
+            "events": {
+              "label": "Événements",
+              "description": "Mouvement, entrées et autoprotection, quand la caméra les signale (ONVIF). Une connexion vers la caméra reste ouverte pour cela."
+            },
+            "credentialSets": {
+              "label": "Jeux d'identifiants",
+              "description": "Utilisateurs nommés. Les secrets sont saisis sous user:'<id>' et password:'<id>'."
+            },
+            "allowInsecureHttp": {
+              "label": "Autoriser HTTP sans chiffrement",
+              "description": "Nécessaire pour les caméras sans HTTPS. Les réponses de la caméra peuvent alors être lues et modifiées en chemin ; le mot de passe est envoyé sous forme de condensé."
+            },
+            "customCaPem": {
+              "label": "Autorité de certification (PEM)",
+              "description": "Un ou plusieurs certificats, l'un après l'autre. Approuvés pour les caméras en HTTPS ou rtsps sans empreinte ; vide pour les autorités du système."
+            },
+            "healthInterval": {
+              "label": "Intervalle de contrôle",
+              "description": "Fréquence à laquelle chaque caméra est interrogée."
+            },
+            "requestTimeout": {
+              "label": "Délai d'attente",
+              "description": "Attente maximale pour une réponse d'une caméra."
+            },
+            "maxConcurrency": {
+              "label": "Requêtes simultanées",
+              "description": "Nombre maximal de requêtes simultanées aux caméras."
+            },
+            "user": {
+              "label": "Utilisateur"
+            },
+            "password": {
+              "label": "Mot de passe"
+            }
+          },
+          "messages": {
+            "test": {
+              "summary": "{tested} caméras testées, toutes fonctionnent ({cameras} configurées).",
+              "empty": "Aucune caméra n'est encore configurée."
+            },
+            "problem": {
+              "unreachable": "La caméra {camera} ne répond pas. Vérifiez son alimentation, son câble réseau, l'adresse et le port.",
+              "certificateNotTrusted": "Le certificat de la caméra {camera} n'est pas approuvé. Saisissez son empreinte de clé publique ou l'autorité de certification, ou vérifiez que la caméra prend en charge HTTPS.",
+              "passwordRefused": "La caméra {camera} refuse l'utilisateur ou le mot de passe. Vérifiez le jeu d'identifiants. Beaucoup de caméras ont des utilisateurs propres à ONVIF : créez-en un avec le rôle opérateur. Watchpoint ne réessaie que de temps en temps, afin que la caméra ne bloque pas l'utilisateur.",
+              "passwordInClear": "La caméra {camera} demande le mot de passe en clair. Réglez son authentification, aussi celle de RTSP, sur digest seul (pas « digest et basic »), ou utilisez HTTPS et RTSPS. Si rien de cela n'est possible, autorisez le mot de passe en clair pour elle.",
+              "onvifFailed": "La caméra {camera} est présente, mais ONVIF ne fonctionne pas. Activez ONVIF dans la caméra et vérifiez le port, ou utilisez le type rtsp avec l'adresse du flux.",
+              "noStream": "La caméra {camera} ne propose aucun flux vidéo. Créez un profil vidéo dans la caméra, ou saisissez ici l'adresse du flux.",
+              "profileMissing": "La caméra {camera} n'a pas un profil indiqué dans les paramètres. Corrigez le profil, ou laissez-le vide.",
+              "streamFailed": "La caméra {camera} répond, mais pas son flux vidéo. Vérifiez que RTSP est activé, que son port est ouvert dans le réseau et que l'adresse du flux est correcte.",
+              "eventsFailed": "La caméra {camera} ne transmet pas d'événements. Activez les événements dans la caméra et vérifiez que son utilisateur peut les lire, ou désactivez-les ici pour cette caméra."
+            },
+            "command": {
+              "offline": "La caméra ne répond pas.",
+              "presetNotFound": "La caméra n'a pas cette position préréglée.",
+              "refused": "La caméra n'a pas accepté le mouvement. Vérifiez que l'utilisateur de la caméra a le droit de la déplacer (rôle ONVIF operator).",
+              "cameraUnknown": "La connexion n'a plus cette caméra."
+            },
+            "diagnostics": {
+              "discover": "{count} caméras ont répondu dans les réseaux de {interfaces}. {known} d'entre elles sont dans cette connexion. Les autres :\n{cameras}",
+              "probe": "Caméra {camera}\nServices : {services}\nPTZ : {ptz}\nFlux principal : {main}, flux secondaire : {sub}\nProfils :\n{profiles}",
+              "topics": "Caméra {camera}\nÉvénements qu'elle peut envoyer :\n{offered}\nReçus depuis le démarrage :\n{seen}",
+              "rtsp": "Flux de la caméra {camera} :\n{streams}"
+            },
+            "passwordNotSent": "La caméra {camera} a refusé l'utilisateur ou le mot de passe. Rien de ce qui les demande ne lui est envoyé pour l'instant, sinon elle bloquerait l'utilisateur. Vérifiez le jeu d'identifiants : un jeu corrigé est essayé tout de suite, l'actuel de nouveau dans {minutes} min."
+          },
+          "diagnostics": {
+            "camerasOnline": "Caméras en ligne",
+            "camerasDegraded": "Caméras avec un problème",
+            "camerasOffline": "Caméras hors ligne",
+            "camerasUnknown": "Caméras pas encore interrogées",
+            "actions": {
+              "discover": "Rechercher des caméras",
+              "probe": "Ce que possède une caméra",
+              "topics": "Événements d'une caméra",
+              "rtsp": "Vérifier les flux vidéo"
+            }
+          },
+          "errors": {
+            "cameras": {
+              "settings": {
+                "credentials_unknown": "Il n'y a pas de jeu d'identifiants {credentials}.",
+                "http_not_allowed": "La caméra {camera} serait contactée sans chiffrement. Activez HTTPS pour elle, ou autorisez HTTP sans chiffrement pour cette connexion.",
+                "address_invalid": "Saisissez un nom d'hôte ou une adresse IP, sans http:// et sans chemin.",
+                "url_invalid": "Ce n'est pas une adresse complète ({schemes}).",
+                "url_credentials": "Une adresse ne doit contenir ni utilisateur ni mot de passe. Saisissez-les dans un jeu d'identifiants.",
+                "pin_invalid": "Une empreinte est le SHA-256 d'une clé publique, en 64 chiffres hexadécimaux ou en base64.",
+                "ca_invalid": "Ce n'est pas un certificat au format PEM."
+              },
+              "diagnostics": {
+                "unknown_camera": "Cette connexion n'a pas de caméra {cameraId}.",
+                "unknown_action": "Action de diagnostic {actionId} inconnue.",
+                "unknown_interface": "Le nœud n'a pas l'adresse réseau {interface}. Il a : {interfaces}.",
+                "without_onvif": "La caméra {camera} n'a que RTSP. Cette action nécessite ONVIF.",
+                "switched_off": "La caméra {camera} est désactivée dans Watchpoint et n'est pas contactée."
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "types": {
+    "cameras": {
+      "server": {
+        "name": "Caméras IP",
+        "description": "La racine de la connexion, qui regroupe ses caméras."
+      }
+    }
+  }
+}

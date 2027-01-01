@@ -16,7 +16,9 @@ public class LicenceValidatorTests : IDisposable
 {
     private readonly TestLicensingDbContextFactory _dbFactory;
     private readonly Microsoft.Extensions.Time.Testing.FakeTimeProvider _time = TestTime.CreateProvider();
-    private readonly string _clockGuardPath;
+    private readonly string _folder;
+    private readonly FakeSecretVault _vault = new();
+    private readonly FakeBootstrapStore _store = new();
     private readonly string _installationIdPath;
     private IReleaseDateProvider _releaseDate;
 
@@ -25,7 +27,7 @@ public class LicenceValidatorTests : IDisposable
         _dbFactory = new TestLicensingDbContextFactory(_time);
         var tempDir = Path.Combine(Path.GetTempPath(), "wp-lic-val-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tempDir);
-        _clockGuardPath = Path.Combine(tempDir, "clock-guard.json");
+        _folder = tempDir;
         _installationIdPath = Path.Combine(tempDir, "installation-id");
         File.WriteAllText(_installationIdPath, "install-1");
         _releaseDate = new FixedReleaseDateProvider(DateOnly.FromDateTime(_time.GetUtcNow().UtcDateTime));
@@ -40,12 +42,12 @@ public class LicenceValidatorTests : IDisposable
         }
 
         var collector = new FakeFootprintCollector(footprint);
-        var clockGuard = new ClockGuard(_dbFactory, _clockGuardPath, _time);
+        var clockGuard = LicenceDbFixtures.Records(_dbFactory, _folder, _time, _vault, _store, machine: new FakeMachine(_time));
         var registry = new FakeRegistryReader();
         var usage = new UsageCalculator(registry, new FakeLicenceClassResolver(), new FakeSessionRegistry(), new FakeMobileUserSightings(),
             new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), _time);
         var installationId = new InstallationIdProvider(siteId, legacyIdPath ?? _installationIdPath);
-        return new LicenceValidator(_dbFactory, collector, clockGuard, usage, installationId, _releaseDate, _time, NullLogger<LicenceValidator>.Instance, keys: LicenceDbFixtures.Trusted);
+        return new LicenceValidator(_dbFactory, collector, clockGuard, usage, installationId, _releaseDate, _time, NullLogger<LicenceValidator>.Instance, keys: LicenceDbFixtures.Trusted, trial: false);
     }
 
     private sealed class FixedReleaseDateProvider(DateOnly date) : IReleaseDateProvider
@@ -126,8 +128,8 @@ public class LicenceValidatorTests : IDisposable
         var footprints = new Watchpoint.Licensing.Internal.Requests.NodeFootprints(_dbFactory, new FakeFootprintCollector(footprint), _time, options);
         var usage = new UsageCalculator(new FakeRegistryReader(), new FakeLicenceClassResolver(), new FakeSessionRegistry(), new FakeMobileUserSightings(),
             new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), _time, cluster: members);
-        return (new LicenceValidator(_dbFactory, new FakeFootprintCollector(footprint), new ClockGuard(_dbFactory, _clockGuardPath, _time), usage,
-            new InstallationIdProvider(Guid.Empty, _installationIdPath), _releaseDate, _time, NullLogger<LicenceValidator>.Instance, keys: LicenceDbFixtures.Trusted, options: options,
+        return (new LicenceValidator(_dbFactory, new FakeFootprintCollector(footprint), LicenceDbFixtures.Records(_dbFactory, _folder, _time, _vault, _store, machine: new FakeMachine(_time)), usage,
+            new InstallationIdProvider(Guid.Empty, _installationIdPath), _releaseDate, _time, NullLogger<LicenceValidator>.Instance, keys: LicenceDbFixtures.Trusted, trial: false, options: options,
             footprints: footprints, cluster: members), footprints);
     }
 
@@ -188,10 +190,10 @@ public class LicenceValidatorTests : IDisposable
         var services = new ServiceCollection().AddLogging().AddWatchpointLicensing();
         services.ShouldNotContain(s => s.ServiceType == typeof(Watchpoint.Licensing.Format.TrustedKeys));
         typeof(LicensingOptions).GetProperties().ShouldNotContain(p => p.PropertyType == typeof(byte[]) || p.Name.Contains("LicenceKey", StringComparison.Ordinal));
-        var validator = new LicenceValidator(_dbFactory, new FakeFootprintCollector(), new ClockGuard(_dbFactory, _clockGuardPath, _time),
+        var validator = new LicenceValidator(_dbFactory, new FakeFootprintCollector(), LicenceDbFixtures.Records(_dbFactory, _folder, _time, _vault, _store, machine: new FakeMachine(_time)),
             new UsageCalculator(new FakeRegistryReader(), new FakeLicenceClassResolver(), new FakeSessionRegistry(), new FakeMobileUserSightings(),
                 new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), _time),
-            new InstallationIdProvider(Guid.Empty, _installationIdPath), _releaseDate, _time, NullLogger<LicenceValidator>.Instance);
+            new InstallationIdProvider(Guid.Empty, _installationIdPath), _releaseDate, _time, NullLogger<LicenceValidator>.Instance, trial: false);
 
         var status = await validator.ValidateAsync(TestContext.Current.CancellationToken);
 
@@ -261,7 +263,7 @@ public class LicenceValidatorTests : IDisposable
         await LicenceDbFixtures.InsertCurrentAsync(_dbFactory, document);
 
         var collector = new FakeFootprintCollector(FakeFootprintCollector.MatchingFootprint);
-        var clockGuard = new ClockGuard(_dbFactory, _clockGuardPath, _time);
+        var clockGuard = LicenceDbFixtures.Records(_dbFactory, _folder, _time, _vault, _store, machine: new FakeMachine(_time));
         var registry = new FakeRegistryReader();
         var fullType = new Watchpoint.Model.Contracts.TypeRef(Watchpoint.Kernel.Ids.TypeId.FromTrusted("ac.door"), new Watchpoint.Model.Documents.SemVersion(1, 0, 0));
         var classes = new FakeLicenceClassResolver();
@@ -269,7 +271,7 @@ public class LicenceValidatorTests : IDisposable
         registry.Devices.Add(FakeRegistryReader.MakeDevice(type: fullType));
         registry.Devices.Add(FakeRegistryReader.MakeDevice(type: fullType));
         var usage = new UsageCalculator(registry, classes, new FakeSessionRegistry(), new FakeMobileUserSightings(), new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), _time);
-        var validator = new LicenceValidator(_dbFactory, collector, clockGuard, usage, new InstallationIdProvider(Guid.Empty, _installationIdPath), _releaseDate, _time, NullLogger<LicenceValidator>.Instance, keys: LicenceDbFixtures.Trusted);
+        var validator = new LicenceValidator(_dbFactory, collector, clockGuard, usage, new InstallationIdProvider(Guid.Empty, _installationIdPath), _releaseDate, _time, NullLogger<LicenceValidator>.Instance, keys: LicenceDbFixtures.Trusted, trial: false);
 
         var status = await validator.ValidateAsync(CancellationToken.None);
         status.Issues.ShouldContain(i => i.Kind == LicenceIssueKind.TemporaryOveruse);

@@ -20,4 +20,7 @@ public static class ReportPermissions
 
     /// <summary>Change them.</summary>
     public const string ConfigEdit = "config.reports.edit";
+
+    /// <summary>Set, renew and switch off the access of BI tools to the views of the database (spec RPT §7.1).</summary>
+    public const string BiManage = "admin.bi.manage";
 }

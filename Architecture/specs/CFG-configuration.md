@@ -87,6 +87,7 @@ public interface IConfigurableObjectType
     IReadOnlyList<ConfigFileUse> GetFiles(JsonElement content) => [];
     // The property of the document that holds its location id, for types whose grants can be limited to locations.
     string? LocationProperty => null;
+    bool ExportedWithReferrers => false; // §10.1: an export takes it along with what points at it (smart symbols)
 }
 // IDraftView also says whether the draft undoes or restores a version (IsRollback: what it brings back may name things that
 // are gone, a warning for the module), gives the live document of an object (GetLiveAsync) and names who makes the draft
@@ -488,6 +489,7 @@ Metrics: `watchpoint.config.publishes` by `outcome` (`published`, `invalid`, `co
 approval: an approval counts for the publish it was given for. The caller gets the reason and the draft keeps it as a warning, in place of the reason of an earlier try:
 
 - a module refused → the module's own error (for example `registry.write.busy`);
+- another write was in the way and the database ended this one → `409 storage.write.busy` (STO §7.5);
 - the database went away → `503 config.publish.database_lost`;
 - the caller left → `config.publish.interrupted`; anything else → `config.publish.failed` (arg `reason`).
 
@@ -656,7 +658,7 @@ the same moment waits for it and still finds the lock.
 ```
 
 - Export: selection by types and ids, or "everything under location X" (with dependencies:
-  devices, links, rules scoped there, synoptics…). Secrets are never exported (fields exported as
+  devices, links, rules scoped there, the plans placed there…). Secrets are never exported (fields exported as
   `{ "$secretRequired": true }`).
 - Files (T6.01c): the files the exported documents use go with them, each once; the types say which, and for each use the file categories it may be of (`GetFiles`, §4). A file keeps the category it has, with the limits and the cleaning of that; one of a category the use does not name is not referenced by the draft, not exported and refused at the import. See below.
 - Import: creates a draft. Modes: **same site** (ids kept: updates existing objects) or **other
@@ -666,12 +668,21 @@ the same moment waits for it and still finds the lock.
 
 T3.03 details (`IImportExportService`, `ConfigBundleJson`):
 
-- "Under location X" = X, then every live object that refers to an exported one, transitively (sub-locations, servers and
-  devices there, their child devices and links, later rules and synoptics). **Dependencies** = the objects of name-matched
+- "Under location X" = X, then every live object that refers to an exported one **or is placed at an exported location**
+  (`LocationProperty`, §4: the plans), transitively (sub-locations, servers and devices there, their child devices and links). What is
+  only pointed at (`GetSoftReferences`), such as a plan of another location that a plan links to, stays out. **Dependencies** = the objects of name-matched
   types the selection refers to, transitively. A type is name-matched when it declares `IConfigurableObjectType.ImportMatchKey`
   (a JSON pointer): `registry.tagFamily`, `registry.tag`, `registry.customField`, `scheduling.calendar` (`/key`),
-  `identity.user` (`/username`). Device types are strings in device documents, not objects: nothing to map. Objects the user may
-  not view are left out. Secret fields are objects with a `$secret…` member in the live document; the export writes them as
+  `identity.user` (`/username`). Device types are strings in device documents, not objects: nothing to map. A dependency is
+  also an object of a type with `ExportedWithReferrers` that an exported document points at: the smart symbols of a plan, which have no key
+  and come as new objects.
+- Every object is exported only when the user may view it. What is left out brings no dependency along, and the bundle then has
+  `"incomplete": true` beside `site` (absent otherwise, `ConfigBundle.Incomplete`): something was left out, without its name, type or number.
+- What is outside of the location is not in the bundle: the location above X, the connection of a server. An import into another site names them as
+  unmapped references, and the user says with `Mapping` what they are there. The same for servers and devices: a site has those that its own connectors
+  found, and a bundle creates none (§4). Mapped to those, they are moved to the new locations and the plans show them; not mapped, their entries are
+  refused (`config.publish.not_supported`), and must go from the draft with what uses them.
+- Secret fields are objects with a `$secret…` member in the live document; the export writes them as
   `{ "$secretRequired": true }`. Order: catalogue order, then id.
 - Import (`ImportRequest(Mode, DryRun, Mapping, DraftName)`): needs the edit permission of every type in the bundle. Same site:
   target id = bundle id. Other site: an object of a name-matched type whose key exists on the target is **matched** (mapped to the

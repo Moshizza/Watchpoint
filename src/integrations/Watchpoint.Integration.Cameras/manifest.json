@@ -1,0 +1,114 @@
+{
+  "$schema": "https://schemas.watchpoint.dev/manifest/1.json",
+  "id": "watchpoint.integration.cameras",
+  "version": "1.0.0",
+  "vendor": "Watchpoint",
+  "category": "video",
+  "contract": "^1.0",
+  "minWatchpointVersion": "1.0.0",
+  "platforms": [
+    "win-x64",
+    "linux-x64"
+  ],
+  "nativeCode": false,
+  "isolation": "inProcessAllowed",
+  "licence": {
+    "class": "standard"
+  },
+  "connectors": [
+    {
+      "class": "Watchpoint.Integration.Cameras::Watchpoint.Integration.Cameras.CamerasConnector",
+      "serverType": "cameras.server",
+      "supportedVendorVersions": "*",
+      "features": [
+        "stateRefresh",
+        "commandExecution",
+        "videoProvider",
+        "diagnostics"
+      ],
+      "settingsSchema": "settings/cameras.settings.json",
+      "secretsSchema": {
+        "fields": [
+          {
+            "id": "user",
+            "kind": "password",
+            "required": false,
+            "pattern": true
+          },
+          {
+            "id": "password",
+            "kind": "password",
+            "required": false,
+            "pattern": true
+          }
+        ]
+      },
+      "diagnosticActions": [
+        {
+          "id": "discover",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "interface": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "id": "probe",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "cameraId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "cameraId"
+            ]
+          }
+        },
+        {
+          "id": "topics",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "cameraId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "cameraId"
+            ]
+          }
+        },
+        {
+          "id": "rtsp",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "cameraId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "cameraId"
+            ]
+          }
+        }
+      ],
+      "limits": {
+        "maxConcurrency": 128
+      }
+    }
+  ],
+  "types": [
+    "types/cameras.server.json"
+  ],
+  "capabilities": [],
+  "ruleTemplates": [],
+  "i18n": "i18n/",
+  "docs": "docs/",
+  "files": []
+}

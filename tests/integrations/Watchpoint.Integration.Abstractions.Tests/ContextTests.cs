@@ -58,7 +58,7 @@ public sealed class ContextTests
         typeof(HttpClientOptions).GetProperties()
             .ShouldAllBe(p => !typeof(Delegate).IsAssignableFrom(p.PropertyType) && p.PropertyType != typeof(HttpMessageHandler));
         typeof(HttpClientOptions).GetProperties().Select(p => p.Name).Order(StringComparer.Ordinal)
-            .ShouldBe(["AllowHttp", "BaseAddress", "CustomCaPem", "PinnedPublicKeySha256", "Timeout"]);
+            .ShouldBe(["AllowHttp", "BaseAddress", "CustomCaPem", "FollowRedirects", "PinnedPublicKeySha256", "Timeout"]);
     }
 
     [Fact]

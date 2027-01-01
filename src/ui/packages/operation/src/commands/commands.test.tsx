@@ -421,6 +421,23 @@ describe('command buttons', () => {
     expect(status.textContent).not.toContain('⟦');
   });
 
+  it('UIO-U-188 a failure of the runtime of the connections says what happened', async () => {
+    const server = serverWith([available('openable.open')], 'cmd-188');
+    const view = await renderDevice(server);
+    act(() => view.live.emitSnapshot('commands', [], 1));
+    fireEvent.click(screen.getByTestId('command-button'));
+    await waitFor(() => expect(sent(server)).toHaveLength(1));
+    const failure = {
+      category: 'timeout',
+      messageKey: 'packages.vendor.x.deadlineExceeded',
+      args: {},
+      vendorCode: null,
+    };
+    push(view, commandItem({ id: 'cmd-188', state: 'failed', failure }), 2);
+    const status = await screen.findByTestId('command-status');
+    await waitFor(() => expect(status.textContent).toContain('look at the device before you send it again'));
+  });
+
   it('UIO-U-079 failure arguments stored as text format numbers as numbers (plural count)', () => {
     expect(numericArgs({ count: '1', zones: 'Zone 001-01', code: '0012', level: '-2.5', none: null })).toEqual({
       count: 1,

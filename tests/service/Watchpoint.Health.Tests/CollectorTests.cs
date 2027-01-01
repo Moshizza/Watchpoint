@@ -63,6 +63,27 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_121_A_system_clock_that_was_changed_is_a_warning_that_says_what_to_do_and_ends()
+    {
+        var source = new FakeSystemClock();
+        var collector = new SystemClockCollector(_node, source);
+        var key = $"{_prefix}.systemClock";
+        (await RunAsync(collector, 0))[key].ShouldSatisfyAllConditions(i => i.Status.ShouldBe(HealthStatus.Ok), i => i.Message.ShouldBeNull());
+
+        foreach (var (days, text) in new[] { (-3, "health.messages.clockBehind"), (3, "health.messages.clockAhead") })
+        {
+            source.Now = new SystemClockSample(T0.AddDays(days), T0);
+            var item = (await RunAsync(collector, 0))[key];
+            (item.Status, item.Message!.Key).ShouldBe((HealthStatus.Warning, text));
+            (item.Message.Args["clock"], item.Message.Args["expected"]).ShouldBe((T0.AddDays(days), T0));
+        }
+
+        source.Now = null;
+        (await RunAsync(collector, 0))[key].Status.ShouldBe(HealthStatus.Ok);
+        (await new SystemClockCollector(_node, null).CollectAsync(T0, Ct)).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task HLT_U_003_Database()
     {
         var unreachable = await RunAsync(new DatabaseCollector(new FakeDatabase(new DatabaseSample(false, 0, 0, 0, null, 0, 0))));
@@ -401,6 +422,20 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_120_Export_folders_of_reports()
+    {
+        (await new ExportFolderCollector(_node, null).CollectAsync(T0, Ct)).ShouldBeEmpty();
+        var texts = new Dictionary<string, string?>
+        {
+            ["good"] = null, ["folder_not_allowed"] = "exportNotInSettings", ["folder_missing"] = "exportMissing", ["not_writable"] = "exportNotWritable",
+            ["full"] = "exportFull", ["too_slow"] = "exportSlow", ["failed"] = "exportFailed",
+        };
+        var items = await new ExportFolderCollector(_node, new FakeExportFolders([.. texts.Select(t => new ExportFolderSample(t.Key, t.Value is null ? null : t.Key))])).CollectAsync(T0, Ct);
+        items.Select(i => (i.ItemId, i.State, i.Message?.Key)).ShouldBe(texts.Select(t =>
+            ($"node.{_node.Id:N}.export.{t.Key}", (HealthStatus?)(t.Value is null ? HealthStatus.Ok : HealthStatus.Warning), t.Value is null ? null : "health.messages." + t.Value)));
+    }
+
+    [Fact]
     public async Task HLT_U_009_Files()
     {
         var source = new FakeFiles(new FilesSample([new FileCategorySample("recordings", 96, 100), new FileCategorySample("exports", 10, null)], 1, 7));
@@ -531,6 +566,7 @@ public sealed class CollectorTests
         valid.Status.ShouldBe(HealthStatus.Ok);
         valid.Metrics.ShouldHaveSingleItem().ShouldBe(new HealthMetric("licence.usage.devices", 90m, "%", null, null));
         (await Run(new LicenceSample(LicenceHealthState.Grace, At(0).AddDays(10), []))).Status.ShouldBe(HealthStatus.Warning);
+        (await Run(new LicenceSample(LicenceHealthState.Unknown, At(0).AddDays(10), []))).Status.ShouldBe(HealthStatus.Warning);
         (await Run(new LicenceSample(LicenceHealthState.Restricted, null, []))).Status.ShouldBe(HealthStatus.Error);
     }
 
@@ -663,6 +699,20 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_119_A_node_whose_database_belongs_to_another_site_says_both_ids()
+    {
+        var site = new FakeSite();
+        (await RunAsync(new ConfigurationCollector(ThisNode, null, null, site))).ShouldBeEmpty("the site is the right one");
+
+        var (database, node) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        site.Other = new OtherSiteSample(database, node);
+        var item = (await RunAsync(new ConfigurationCollector(ThisNode, null, null, site)))[$"configuration.site.{ThisNode.Id:N}"];
+        item.Status.ShouldBe(HealthStatus.Error);
+        item.Message!.Key.ShouldBe("health.messages.configurationOtherSite");
+        item.Message.Args.ShouldBe(new Dictionary<string, object?> { ["database"] = database.ToString("D"), ["node"] = node.ToString("D") });
+    }
+
+    [Fact]
     public void HLT_U_031_Effective_log_retention_is_reserved_bytes_over_ingest_rate()
     {
         EventLogSample Sample(double bytesPerSecond, bool floor = false) =>
@@ -681,9 +731,23 @@ public sealed class CollectorTests
         EventLogCollector.EffectiveRetention(Sample(1024, floor: true)).Message!.Key.ShouldBe("health.messages.eventLogAtFloor");
     }
 
+    private sealed class FakeSite : ISiteHealthSource
+    {
+        public OtherSiteSample? Other { get; set; }
+
+        public OtherSiteSample? Sample() => Other;
+    }
+
     private sealed class FakeNodeResources(NodeResourceSample sample) : INodeResourceSource
     {
         public NodeResourceSample Sample() => sample;
+    }
+
+    private sealed class FakeSystemClock : ISystemClockSource
+    {
+        public SystemClockSample? Now { get; set; }
+
+        public SystemClockSample? Sample() => Now;
     }
 
     private sealed class FakeClock(IReadOnlyList<ClockOffsetSample> offsets) : IClockOffsetSource
@@ -740,6 +804,11 @@ public sealed class CollectorTests
     private sealed class FakePdf(PdfSample sample) : IPdfHealthSource
     {
         public PdfSample Sample() => sample;
+    }
+
+    private sealed class FakeExportFolders(IReadOnlyList<ExportFolderSample> samples) : IExportFolderHealthSource
+    {
+        public IReadOnlyList<ExportFolderSample> Sample() => samples;
     }
 
     private sealed class FakeFiles(FilesSample sample) : IFilesHealthSource

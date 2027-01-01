@@ -3,12 +3,14 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Shouldly;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Internal.Jobs;
 using Watchpoint.Api.Tests.Support;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Testing.Async;
+using Watchpoint.Testing.Logging;
 using Xunit;
 using static Watchpoint.Api.Tests.ProblemTests;
 
@@ -157,6 +159,21 @@ public sealed class PlatformTests
         var error = answer.RootElement.GetProperty("error");
         error.GetProperty("code").GetString().ShouldBe("test.down");
         error.GetProperty("args").GetProperty("reason").GetString().ShouldBe("no_route");
+    }
+
+    [Fact]
+    public async Task API_U_119_The_exception_of_a_failed_job_is_logged_once_and_its_owner_sees_the_code_only()
+    {
+        var logs = new LogCollector();
+        using var loggers = LoggerFactory.Create(b => b.AddProvider(logs));
+        using var registry = new JobRegistry(TimeProvider.System, loggers.CreateLogger<JobRegistry>());
+        var job = registry.Start("test.broken", default, (_, _) => throw new InvalidOperationException("the cause"));
+        await registry.WhenFinishedAsync(job.Id);
+
+        var entry = logs.WithEventId(2039).ShouldHaveSingleItem();
+        entry.Exception.ShouldBeOfType<InvalidOperationException>().Message.ShouldBe("the cause");
+        (entry.Properties["Kind"], entry.Properties["JobId"]).ShouldBe(("test.broken", job.Id));
+        registry.Find(job.Id)!.Error!.Code.Value.ShouldBe("common.internal");
     }
 
     [Fact]

@@ -57,6 +57,19 @@ public interface IClockOffsetSource
     ValueTask<IReadOnlyList<ClockOffsetSample>> OffsetsAsync(CancellationToken ct);
 }
 
+/// <summary>How the system clock of this node stands to the time it should say.</summary>
+/// <param name="Clock">What it says.</param>
+/// <param name="Expected">What was expected; the same when nothing is wrong.</param>
+public sealed record SystemClockSample(DateTimeOffset Clock, DateTimeOffset Expected);
+
+/// <summary>Says whether the system clock of this node was changed, or is behind (LIC §7.6).</summary>
+public interface ISystemClockSource
+{
+    /// <summary>Samples now.</summary>
+    /// <returns>The sample, or null when the clock is as expected.</returns>
+    SystemClockSample? Sample();
+}
+
 /// <summary>The database health.</summary>
 /// <param name="Reachable">Whether a query succeeded.</param>
 /// <param name="LatencyP95Ms">The 95th percentile query latency, in milliseconds.</param>
@@ -362,6 +375,19 @@ public interface IPdfHealthSource
     PdfSample Sample();
 }
 
+/// <summary>A folder reports are written to (RPT).</summary>
+/// <param name="Name">Its name in the settings.</param>
+/// <param name="Problem"><c>folder_not_allowed</c>, <c>folder_missing</c>, <c>not_writable</c>, <c>full</c>, <c>too_slow</c> or <c>failed</c>.</param>
+public sealed record ExportFolderSample(string Name, string? Problem);
+
+/// <summary>Reads the export folders of this node.</summary>
+public interface IExportFolderHealthSource
+{
+    /// <summary>Reads the last result.</summary>
+    /// <returns>The folders in the settings of the node and those a schedule names.</returns>
+    IReadOnlyList<ExportFolderSample> Sample();
+}
+
 /// <summary>The file storage of one category.</summary>
 /// <param name="Category">The file category.</param>
 /// <param name="UsedBytes">Bytes used.</param>
@@ -466,6 +492,9 @@ public enum LicenceHealthState
 
     /// <summary>This version cannot verify the stored licence and the grace period runs.</summary>
     Unverifiable,
+
+    /// <summary>The licence cannot be evaluated and the grace period runs.</summary>
+    Unknown,
 }
 
 /// <summary>Usage of one licensed quota.</summary>
@@ -553,6 +582,19 @@ public interface ICalendarHealthSource
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The sample.</returns>
     ValueTask<CalendarFaultsSample> SampleAsync(CancellationToken ct);
+}
+
+/// <summary>A node that is set up for another site than its database belongs to (REG §4 R1).</summary>
+/// <param name="OfDatabase">The site of the database.</param>
+/// <param name="OfNode">The <c>Site:Id</c> of the node.</param>
+public sealed record OtherSiteSample(Guid OfDatabase, Guid OfNode);
+
+/// <summary>Compares the site of the node with that of its database.</summary>
+public interface ISiteHealthSource
+{
+    /// <summary>Compares now, from memory.</summary>
+    /// <returns>Both ids when they differ, else <see langword="null"/>.</returns>
+    OtherSiteSample? Sample();
 }
 
 /// <summary>The published automations that do not do what they should (AUT §11).</summary>

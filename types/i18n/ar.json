@@ -395,6 +395,24 @@
         "recording": {
           "name": "التسجيل"
         }
+      },
+      "events": {
+        "motion": {
+          "name": "حركة",
+          "title": "تم كشف حركة ({source})"
+        },
+        "motionEnded": {
+          "name": "انتهاء الحركة",
+          "title": "انتهت الحركة ({source})"
+        },
+        "inputActivated": {
+          "name": "تفعيل مدخل",
+          "title": "تم تفعيل مدخل الكاميرا {input}"
+        },
+        "inputRestored": {
+          "name": "عودة مدخل",
+          "title": "عاد مدخل الكاميرا {input} إلى الوضع العادي"
+        }
       }
     },
     "zoneInput": {

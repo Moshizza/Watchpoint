@@ -49,7 +49,7 @@ public sealed class OnlineTests : IDisposable
             installation, new FakeRegistryReader(), key, _node.Audit, _node.Time);
         _online = new OnlineRequests(_node.Database, _client, key, _node.Importer, _node.Audit, _node.Time);
         _checkIn = new CheckInService(_node.Database, _client, key, installation, _usage, _node.Importer, LicenceDbFixtures.Trusted,
-            _node.Audit, _node.Time);
+            _node.Audit, _node.Time, _node.Guard);
     }
 
     public void Dispose()

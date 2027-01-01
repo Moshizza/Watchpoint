@@ -6,6 +6,7 @@ using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Internal.Storage;
 using Watchpoint.Licensing.Internal.UsageCalculation;
 using Watchpoint.Licensing.Internal.Validation;
+using Watchpoint.Licensing.Tests.Internal.Requests;
 using Watchpoint.Licensing.Tests.Internal.UsageCalculation;
 using Xunit;
 
@@ -16,6 +17,8 @@ public class LicenceGateTests : IDisposable
     private readonly TestLicensingDbContextFactory _dbFactory;
     private readonly Microsoft.Extensions.Time.Testing.FakeTimeProvider _time = TestTime.CreateProvider();
     private readonly string _tempDir;
+    private readonly FakeSecretVault _vault = new();
+    private readonly FakeBootstrapStore _store = new();
 
     public LicenceGateTests()
     {
@@ -27,13 +30,13 @@ public class LicenceGateTests : IDisposable
     private LicenceValidator BuildValidator(IDbContextFactory<LicensingDbContext>? database = null)
     {
         var collector = new FakeFootprintCollector(FakeFootprintCollector.MatchingFootprint);
-        var clockGuard = new ClockGuard(_dbFactory, Path.Combine(_tempDir, "clock-guard.json"), _time);
+        var clockGuard = LicenceDbFixtures.Records(_dbFactory, _tempDir, _time, _vault, _store, machine: new FakeMachine(_time));
         var usage = new UsageCalculator(new FakeRegistryReader(), new FakeLicenceClassResolver(), new FakeSessionRegistry(),
             new FakeMobileUserSightings(), new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), _time);
         var installationId = new InstallationIdProvider(Guid.Empty, Path.Combine(_tempDir, "installation-id"));
         var releaseDate = new FixedReleaseDateProvider(DateOnly.FromDateTime(_time.GetUtcNow().UtcDateTime));
         return new LicenceValidator(database ?? _dbFactory, collector, clockGuard, usage, installationId, releaseDate, _time, NullLogger<LicenceValidator>.Instance,
-            new LastKnownStatus(StatePath, NullLogger.Instance), LicenceDbFixtures.Trusted);
+            LicenceDbFixtures.Trusted, trial: false);
     }
 
     private sealed class FixedReleaseDateProvider(DateOnly date) : Watchpoint.Licensing.Internal.Validation.IReleaseDateProvider
@@ -56,7 +59,7 @@ public class LicenceGateTests : IDisposable
         validator.Cached.ShouldBe(status);
     }
 
-    private string StatePath => Path.Combine(_tempDir, "last-status.json");
+    private string StatePath => Path.Combine(_tempDir, "licensing", "record.json");
 
     private sealed class AwayDatabase : IDbContextFactory<LicensingDbContext>
     {
@@ -100,6 +103,7 @@ public class LicenceGateTests : IDisposable
     [InlineData("{}")]
     public async Task LIC_U_091_A_stored_state_that_cannot_be_read_and_a_database_that_is_away_do_not_stop_the_start(string content)
     {
+        Directory.CreateDirectory(Path.GetDirectoryName(StatePath)!);
         await File.WriteAllTextAsync(StatePath, content, TestContext.Current.CancellationToken);
         var validator = BuildValidator(new AwayDatabase());
 

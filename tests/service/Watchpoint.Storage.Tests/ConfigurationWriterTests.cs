@@ -116,6 +116,25 @@ public sealed class ConfigurationWriterTests : IDisposable
     }
 
     [Fact]
+    public async Task STO_U_045_A_direct_write_that_the_database_ended_is_an_answer_and_not_run_again()
+    {
+        var result = await _writer.WriteAsync<int>(ConfigurationParts.Alarms, async (write, ct) =>
+        {
+            _runs++;
+            await InsertAsync(write, ct);
+            throw new InvalidOperationException("the save failed", new FinalNameTests.StateException("40P01"));
+        }, Ct);
+
+        (result.Error.Kind, result.Error.Code.Value).ShouldBe((ErrorKind.Conflict, "storage.write.busy"));
+        _runs.ShouldBe(1);
+        Written().ShouldBeEmpty();
+        _logs.WithEventId(1232).ShouldHaveSingleItem();
+
+        // Nothing stays held.
+        (await _writer.WriteAsync(ConfigurationParts.Alarms, (write, ct) => RunAsync(write, false, ct), Ct)).IsSuccess.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task STO_U_038_Direct_writes_of_a_part_take_turns_on_a_node_of_its_own_too()
     {
         var (revisions, writer) = Node(clustered: false);

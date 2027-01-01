@@ -188,6 +188,38 @@ public sealed class DevSeedTests : IDisposable
         invalid.ExitCode.ShouldBe(78);
     }
 
+    [Fact]
+    public async Task HST_U_087_A_missing_package_of_the_seed_is_said_at_every_start()
+    {
+        await File.WriteAllTextAsync(_file, Valid, Ct);
+        await Task(new RecordingStep("users"), new RecordingStep("connections") { Lacks = ["watchpoint.integration.simulator"] }).ExecuteAsync(Ct);
+        await Task(new RecordingStep("users") { HasData = true }, new RecordingStep("connections") { Lacks = ["watchpoint.integration.simulator"] }).ExecuteAsync(Ct);
+        var said = _logs.WithEventId(1144).ToList();
+        said.Count.ShouldBe(2);
+        said.ShouldAllBe(s => s.RenderedMessage.Contains("watchpoint.integration.simulator", StringComparison.Ordinal) && s.RenderedMessage.Contains("README.md", StringComparison.Ordinal));
+
+        await Task(new RecordingStep("connections")).ExecuteAsync(Ct);
+        _logs.WithEventId(1144).Count().ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task HST_U_088_A_start_of_the_development_node_writes_into_no_file_of_the_repository()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root.FullName, "global.json")))
+        {
+            root = root.Parent.ShouldNotBeNull();
+        }
+
+        await File.WriteAllBytesAsync(_file, await File.ReadAllBytesAsync(Path.Combine(root.FullName, "deploy", "dev", "watchpoint.dev.json"), Ct), Ct);
+        var before = await File.ReadAllTextAsync(_file, Ct);
+        var settings = new NodeSettings();
+        new ConfigurationBuilder().AddJsonFile(_file).Build().Bind(settings);
+        Watchpoint.Host.Program.EnsureIds(settings, _file, _factory.CreateLogger("test")).ShouldBeTrue();
+        (await File.ReadAllTextAsync(_file, Ct)).ShouldBe(before);
+        settings.Validate(new ValidationContext(settings)).ShouldBeEmpty();
+    }
+
     private static List<string> Paths(string json) =>
         [.. DevSeedReader.Read(Encoding.UTF8.GetBytes(json)).Error.FieldErrors.Select(f => f.Path).Distinct()];
 
@@ -235,6 +267,10 @@ public sealed class DevSeedTests : IDisposable
         public bool HasData { get; init; }
 
         public Result Result { get; init; } = Result.Success();
+
+        public IReadOnlyList<string> Lacks { get; init; } = [];
+
+        public IReadOnlyList<string> Missing(DevSeedDocument seed) => Lacks;
 
         public Exception? Throw { get; init; }
 

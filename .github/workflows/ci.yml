@@ -36,6 +36,7 @@ jobs:
     permissions:
       contents: read
       actions: read # Looks for a green run of the same content.
+      pull-requests: read # Is it still a draft?
     outputs:
       code: ${{ steps.decide.outputs.code }}
       specs: ${{ steps.decide.outputs.specs }}
@@ -63,8 +64,9 @@ jobs:
         id: decide
         env:
           DRAFT: ${{ github.event.pull_request.draft }}
+          NUMBER: ${{ github.event.pull_request.number }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 tools/ci/changes.py "$GITHUB_EVENT_NAME" "$DRAFT" | tee -a "$GITHUB_OUTPUT"
+        run: python3 tools/ci/changes.py "$GITHUB_EVENT_NAME" "$DRAFT" "$NUMBER" | tee -a "$GITHUB_OUTPUT"
 
   # One build for every .NET and E2E job. Later jobs unpack its bin/Release folders at the same paths.
   build:
@@ -449,11 +451,11 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      # Fails for a known hole of severity high in a package that ships (README §10.2); tools only warn. Last, and also after a failure:
+      # Fails for a known hole of severity high in a package that ships (README §10.2); tools fail the nightly run only. Last, and also after a failure:
       # a new advisory has nothing to do with the change, so it must not hide what the other steps say, nor they hide it.
       - name: Package advisories
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: python3 tools/ci/audit.py
+        run: python3 tools/ci/audit.py ${{ github.event_name == 'schedule' && '--tools-fail' || '' }}
 
   secret-scan:
     name: Secret scan (gitleaks)

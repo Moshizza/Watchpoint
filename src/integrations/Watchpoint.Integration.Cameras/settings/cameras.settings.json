@@ -1,0 +1,54 @@
+{
+  "type": "object",
+  "properties": {
+    "cameras": {
+      "type": "array",
+      "maxItems": 2000,
+      "default": [],
+      "x-wp-ui": {
+        "widget": "table",
+        "csv": true,
+        "columns": ["id", "name", "mode", "address", "port", "https", "credentials", "mainUrl", "subUrl"]
+      },
+      "x-wp-items": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+          "name": { "type": "string", "maxLength": 200 },
+          "mode": { "type": "string", "enum": ["onvif", "rtsp"], "default": "onvif" },
+          "address": { "type": "string", "maxLength": 253 },
+          "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+          "https": { "type": "boolean", "default": false },
+          "deviceServiceUrl": { "type": "string", "maxLength": 2048 },
+          "pinSha256": { "type": "string", "maxLength": 128 },
+          "credentials": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$", "default": "default" },
+          "allowBasic": { "type": "boolean", "default": false },
+          "mainUrl": { "type": "string", "maxLength": 2048 },
+          "subUrl": { "type": "string", "maxLength": 2048 },
+          "profileMain": { "type": "string", "maxLength": 64 },
+          "profileSub": { "type": "string", "maxLength": 64 },
+          "ptz": { "type": "string", "enum": ["auto", "off"], "default": "auto" },
+          "events": { "type": "boolean", "default": false }
+        }
+      }
+    },
+    "credentialSets": {
+      "type": "array",
+      "maxItems": 200,
+      "default": [{ "id": "default" }],
+      "x-wp-items": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" }
+        }
+      }
+    },
+    "allowInsecureHttp": { "type": "boolean", "default": false },
+    "customCaPem": { "type": "string", "maxLength": 65536 },
+    "healthInterval": { "type": "duration", "default": "PT1M", "minimum": "PT10S", "maximum": "PT1H" },
+    "requestTimeout": { "type": "duration", "default": "PT5S", "minimum": "PT1S", "maximum": "PT30S" },
+    "maxConcurrency": { "type": "integer", "minimum": 2, "maximum": 128, "default": 64 }
+  }
+}
