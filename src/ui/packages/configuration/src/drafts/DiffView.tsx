@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
+import { ChangeSign, type ChangeKind } from '../shared/ChangeSign.tsx';
 import type { DiffChange, Draft, DraftDiffEntry, EntryOperation, ObjectNames } from '../shared/configApi.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
 import { buttonClass } from '../shared/Dialog.tsx';
@@ -9,7 +9,7 @@ import { useShown } from '../shared/shown.tsx';
 import { ConflictResolver } from './ConflictResolver.tsx';
 import { useDrafts } from './DraftProvider.tsx';
 
-const icons: Record<EntryOperation, typeof Plus> = { create: Plus, update: Pencil, delete: Trash2 };
+const changeKinds: Record<EntryOperation, ChangeKind> = { create: 'added', update: 'changed', delete: 'removed' };
 
 /**
  * Side-by-side field diff of one entry: live value, draft value (design tokens, logical properties for RTL). Fields have
@@ -39,8 +39,8 @@ export function FieldDiff(props: { changes: readonly DiffChange[]; type?: string
             <th scope="row" className="text-start font-normal">
               <bdi>{shown.field(change.path, props.type)}</bdi>
             </th>
-            <td className="bg-wp-state-alarm-bg/30">{shown.value(change.before, change.path)}</td>
-            <td className="bg-wp-state-normal-bg/30">{shown.value(change.after, change.path)}</td>
+            <td className="text-wp-text-muted">{shown.value(change.before, change.path)}</td>
+            <td className="font-semibold">{shown.value(change.after, change.path)}</td>
           </tr>
         ))}
       </tbody>
@@ -95,12 +95,14 @@ export function DiffView(props: { draft: Draft; readOnly?: boolean }) {
           <h2 className="mb-2 font-semibold">{typeName(type)}</h2>
           <ul className="flex flex-col gap-3">
             {entries.map((entry) => {
-              const Icon = icons[entry.operation];
               const label = shown.name(entry.ref.id) ?? entry.ref.id;
               return (
                 <li key={entry.entryId} data-testid="diff-entry" className="rounded border border-wp-border p-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Icon size={14} role="img" aria-label={t(`config.diff.operation.${entry.operation}`)} />
+                    <ChangeSign
+                      kind={changeKinds[entry.operation]}
+                      word={t(`config.diff.operation.${entry.operation}`)}
+                    />
                     <span className="font-medium">
                       <bdi>{label}</bdi>
                     </span>

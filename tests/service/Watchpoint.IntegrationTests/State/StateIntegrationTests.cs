@@ -353,7 +353,8 @@ public sealed class StateIntegrationTests(PostgresContainerFixture postgres, Nat
         var events = await EventsAsync(second);
         events.Where(e => e.Server == server).Select(e => e.Path).ShouldBe(["health.cameOnline", "health.wentOffline", "health.cameOnline"]);
         events.Where(e => e.Device == told).Select(e => e.Path).ShouldBe(["health.cameOnline", "health.wentOffline", "health.cameOnline"], "it was told before its server went");
-        events.Count(e => e.Device is not null && e.Device != told).ShouldBe(199, "only that they came online at the start");
+        first.Devices.Index().Skip(1).Select(d => (Went: d.Index < 100 ? "offline" : "unknown", d.Item.Id, Events: string.Join(", ", events.Where(e => e.Device == d.Item.Id).Select(e => e.Path))))
+            .Where(d => d.Events != "health.cameOnline").ShouldBeEmpty("only that they came online at the start");
         second.Services.GetRequiredService<IServerAvailability>().IsServerUnavailable(Guid.CreateVersion7()).ShouldBeNull("a device that was deleted");
 
         async Task ReportAsync(Node node, Connectivity connectivity, bool server, IEnumerable<Device> devices)

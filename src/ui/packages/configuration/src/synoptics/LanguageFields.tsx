@@ -1,6 +1,6 @@
 import { useCulture } from '@watchpoint/i18n';
 import { pick, type Text } from '@watchpoint/operation/synoptics';
-import { fieldClass } from '../registry/fields.tsx';
+import { Field, TextArea, TextInput } from '@watchpoint/ui';
 
 /** The languages a text of a plan has (`schemas/synoptic.schema.json`). */
 const languages = ['en', 'fr', 'ar'] as const;
@@ -26,7 +26,6 @@ export function LanguageFields(props: {
   const ordered = [...languages].sort((a, b) => Number(b === own) - Number(a === own));
   return ordered.map((language) => {
     const field = {
-      className: fieldClass,
       lang: language,
       dir: 'auto',
       maxLength: 2_000,
@@ -37,10 +36,9 @@ export function LanguageFields(props: {
       onBlur: () => props.onLeave?.(),
     };
     return (
-      <label key={language} className="flex flex-col gap-1">
-        {props.label(language)}
-        {props.long === true ? <textarea rows={2} {...field} /> : <input {...field} />}
-      </label>
+      <Field key={language} label={props.label(language)}>
+        {props.long === true ? <TextArea rows={2} {...field} /> : <TextInput size="sm" {...field} />}
+      </Field>
     );
   });
 }

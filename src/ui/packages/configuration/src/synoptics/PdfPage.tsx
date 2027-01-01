@@ -1,6 +1,6 @@
 import { useT } from '@watchpoint/i18n';
+import { Field, Message, TextInput } from '@watchpoint/ui';
 import { useContext, useEffect, useState } from 'react';
-import { fieldClass } from '../registry/fields.tsx';
 import {
   mayBeDrawn,
   offeredDpi,
@@ -134,7 +134,7 @@ export function PdfPage({ of, disabled }: { of: ReturnType<typeof usePdfPage>; d
   const t = useT('app');
   const { pdf, page, size } = of;
   if (of.problem !== undefined) {
-    return <p role="alert">{t(`config.synoptics.background.pdf.${of.problem}`)}</p>;
+    return <Message tone="error">{t(`config.synoptics.background.pdf.${of.problem}`)}</Message>;
   }
   if (pdf === undefined) {
     return <p role="status">{t('config.synoptics.background.pdf.opening')}</p>;
@@ -142,13 +142,12 @@ export function PdfPage({ of, disabled }: { of: ReturnType<typeof usePdfPage>; d
   return (
     <div className="flex flex-wrap gap-3">
       <div className="flex min-w-48 flex-1 flex-col gap-2">
-        <label className="flex flex-col gap-1">
-          {t('config.synoptics.background.pdf.number', { count: pdf.pages })}
-          <input
+        <Field label={t('config.synoptics.background.pdf.number', { count: pdf.pages })}>
+          <TextInput
             type="number"
             min={1}
             max={pdf.pages}
-            className={fieldClass}
+            size="sm"
             disabled={disabled}
             aria-invalid={of.number === undefined}
             value={of.written}
@@ -156,13 +155,12 @@ export function PdfPage({ of, disabled }: { of: ReturnType<typeof usePdfPage>; d
               of.choose({ number: event.target.value });
             }}
           />
-        </label>
-        <label className="flex flex-col gap-1">
-          {t('config.synoptics.background.pdf.dpi')}
-          <input
+        </Field>
+        <Field label={t('config.synoptics.background.pdf.dpi')}>
+          <TextInput
             type="number"
             min={1}
-            className={fieldClass}
+            size="sm"
             disabled={disabled || page === undefined}
             aria-invalid={page !== undefined && (size === undefined || !mayBeDrawn(size))}
             value={of.dpi}
@@ -170,11 +168,11 @@ export function PdfPage({ of, disabled }: { of: ReturnType<typeof usePdfPage>; d
               of.choose({ dpi: event.target.value });
             }}
           />
-        </label>
+        </Field>
         {size === undefined ? null : mayBeDrawn(size) ? (
           <p role="status">{t('config.synoptics.background.pdf.pixels', { ...size })}</p>
         ) : (
-          <p role="alert">{t('config.synoptics.background.pdf.tooLarge', { ...size })}</p>
+          <Message tone="error">{t('config.synoptics.background.pdf.tooLarge', { ...size })}</Message>
         )}
         {page === undefined || page.facts.left === 0 ? null : (
           <p role="status">{t('config.synoptics.background.pdf.left', { count: page.facts.left })}</p>

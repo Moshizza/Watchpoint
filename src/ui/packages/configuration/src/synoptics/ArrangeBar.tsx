@@ -1,4 +1,5 @@
 import { useT } from '@watchpoint/i18n';
+import { IconButton } from '@watchpoint/ui';
 import {
   AlignCenterHorizontal,
   AlignCenterVertical,
@@ -22,7 +23,6 @@ import {
   Ungroup,
   type LucideIcon,
 } from 'lucide-react';
-import { buttonClass } from '../shared/Dialog.tsx';
 import type { Arrange, ArrangeAction } from './useArrange.ts';
 
 /** The keys are the same in every language, so they are no texts. */
@@ -74,22 +74,19 @@ export function ArrangeBar({ arrange }: { arrange: Arrange }) {
           {actions.map(([action, Icon, key]) => {
             const label = t(`config.synoptics.arrange.${action}`);
             return (
-              <button
+              <IconButton
                 key={action}
-                type="button"
-                className={`${buttonClass} px-2`}
-                aria-label={label}
-                title={
-                  key === undefined ? label : `${label} (${key.replace('ArrowUp', '↑').replace('ArrowDown', '↓')})`
-                }
+                size="sm"
+                label={label}
+                tip={key === undefined ? label : `${label} (${key.replace('ArrowUp', '↑').replace('ArrowDown', '↓')})`}
                 {...(key === undefined ? {} : { 'aria-keyshortcuts': key.replace('Ctrl', 'Control') })}
                 disabled={!arrange.can(action)}
                 onClick={() => {
                   arrange.run(action);
                 }}
               >
-                <Icon aria-hidden className="size-4" />
-              </button>
+                <Icon aria-hidden />
+              </IconButton>
             );
           })}
         </div>

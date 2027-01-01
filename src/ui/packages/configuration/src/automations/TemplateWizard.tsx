@@ -2,16 +2,16 @@ import { useMutation } from '@tanstack/react-query';
 import { ApiError } from '@watchpoint/api-client';
 import { useCulture, useT } from '@watchpoint/i18n';
 import { useErrorText, useOperation, useTabs } from '@watchpoint/operation';
+import { Button, Field, Message, Radio, Select, TextInput } from '@watchpoint/ui';
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { DurationField } from '../alarms/alarmFields.tsx';
 import { DevicePick } from '../alarms/ScopeBuilder.tsx';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { useObjectSave } from '../forms/useDraftObject.ts';
-import { fieldClass, LocationSelect } from '../registry/fields.tsx';
+import { LocationSelect } from '../registry/fields.tsx';
 import { useNameText, useRegistryApi } from '../registry/queries.ts';
 import { useAlarmApi } from '../alarms/queries.ts';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass, primaryButtonClass } from '../shared/Dialog.tsx';
 import { usePermission } from '../shared/usePermission.ts';
 import { automationType, type AutomationDocument } from './automationTypes.ts';
 import { isMembers, textOf } from './parts.tsx';
@@ -29,6 +29,7 @@ import {
   type AutomationTemplate,
   type TemplateAsk,
 } from './templates.ts';
+import { Refusal } from '../shared/Refusal.tsx';
 import { ProblemList } from './TestPanel.tsx';
 import type { TestAnswer } from './trial.ts';
 
@@ -43,12 +44,9 @@ const audience = { group: 'groups', user: 'users' } as const;
 function Labelled(props: { label: string; children(id: string): ReactNode }) {
   const id = useId();
   return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="font-medium">
-        {props.label}
-      </label>
+    <Field label={props.label} id={id} className="max-w-2xl">
       {props.children(id)}
-    </div>
+    </Field>
   );
 }
 
@@ -82,7 +80,7 @@ function AskField(props: { ask: TemplateAsk; value: unknown; onChange(value: unk
             {...(ask.capabilities == null ? {} : { capability: ask.capabilities.join(',') })}
             onChange={onChange}
           />
-          {ask.hint == null ? null : <p className="text-xs text-wp-text-muted">{nameText(ask.hint)}</p>}
+          {ask.hint == null ? null : <p className="text-sm text-wp-text-muted">{nameText(ask.hint)}</p>}
         </div>
       );
     case 'people':
@@ -101,10 +99,11 @@ function AskField(props: { ask: TemplateAsk; value: unknown; onChange(value: unk
       return (
         <Labelled label={label}>
           {(id) => (
-            <input
+            <TextInput
               id={id}
               type="time"
-              className={`${fieldClass} self-start`}
+              size="sm"
+              className="self-start"
               value={dailyOf(textOf(value))?.time ?? ''}
               onChange={(event) => {
                 // Emptied while it is typed: the time stays until there is another one.
@@ -133,10 +132,11 @@ function AskField(props: { ask: TemplateAsk; value: unknown; onChange(value: unk
       return (
         <Labelled label={label}>
           {(id) => (
-            <input
+            <TextInput
               id={id}
               type="number"
-              className={`${fieldClass} self-start`}
+              size="sm"
+              className="self-start"
               {...(typeof ask.min === 'number' ? { min: ask.min } : {})}
               {...(typeof ask.max === 'number' ? { max: ask.max } : {})}
               value={typeof value === 'number' ? value : ''}
@@ -150,23 +150,22 @@ function AskField(props: { ask: TemplateAsk; value: unknown; onChange(value: unk
     case 'yesNo':
       return (
         <fieldset className="flex flex-col gap-1">
-          <legend className="font-medium">{label}</legend>
+          <legend className="mb-1 font-semibold">{label}</legend>
           <div className="flex gap-4">
             {[true, false].map((answer) => (
-              <label key={String(answer)} className="flex items-center gap-2">
-                <input
-                  type="radio"
-                  name={group}
-                  checked={value === answer}
-                  onChange={() => {
-                    onChange(answer);
-                  }}
-                />
+              <Radio
+                key={String(answer)}
+                name={group}
+                checked={value === answer}
+                onChange={() => {
+                  onChange(answer);
+                }}
+              >
                 {t(answer ? 'config.automations.templates.yes' : 'config.automations.templates.no')}
-              </label>
+              </Radio>
             ))}
           </div>
-          {ask.hint == null ? null : <p className="text-xs text-wp-text-muted">{nameText(ask.hint)}</p>}
+          {ask.hint == null ? null : <p className="text-sm text-wp-text-muted">{nameText(ask.hint)}</p>}
         </fieldset>
       );
   }
@@ -290,16 +289,14 @@ function TemplateForm(props: { template: AutomationTemplate; onBack(): void }) {
       <h2 className="text-base font-semibold">{nameText(template.name)}</h2>
       <p>{nameText(template.description)}</p>
       {template.notes.length === 0 ? null : (
-        <section
-          aria-label={t('config.automations.templates.notes')}
-          className="rounded border border-wp-border bg-wp-state-warning-bg p-3 text-wp-state-warning-fg"
-        >
-          <h3 className="font-medium">{t('config.automations.templates.notes')}</h3>
-          <ul className="list-disc ps-5">
-            {template.notes.map((note) => (
-              <li key={note.default}>{nameText(note)}</li>
-            ))}
-          </ul>
+        <section aria-label={t('config.automations.templates.notes')}>
+          <Message tone="warning" title={t('config.automations.templates.notes')}>
+            <ul className="list-disc ps-5">
+              {template.notes.map((note) => (
+                <li key={note.default}>{nameText(note)}</li>
+              ))}
+            </ul>
+          </Message>
         </section>
       )}
       <p className="text-wp-text-muted">{t('config.automations.templates.rights')}</p>
@@ -308,10 +305,10 @@ function TemplateForm(props: { template: AutomationTemplate; onBack(): void }) {
         <>
           <Labelled label={`${t('config.automations.templates.name')} *`}>
             {(field) => (
-              <input
+              <TextInput
                 id={field}
                 dir="auto"
-                className={fieldClass}
+                size="sm"
                 value={name}
                 onChange={(event) => {
                   setName(event.target.value);
@@ -321,9 +318,9 @@ function TemplateForm(props: { template: AutomationTemplate; onBack(): void }) {
           </Labelled>
           <Labelled label={`${t('config.automations.templates.identity')} *`}>
             {(field) => (
-              <select
+              <Select
                 id={field}
-                className={fieldClass}
+                size="sm"
                 value={identity}
                 onChange={(event) => {
                   setIdentity(event.target.value);
@@ -335,7 +332,7 @@ function TemplateForm(props: { template: AutomationTemplate; onBack(): void }) {
                     {one.usable ? one.name : t('config.automations.identity.unusable', { name: one.name })}
                   </option>
                 ))}
-              </select>
+              </Select>
             )}
           </Labelled>
           {identities.isError ? <PageError error={identities.error} /> : null}
@@ -355,17 +352,10 @@ function TemplateForm(props: { template: AutomationTemplate; onBack(): void }) {
             </p>
           )}
           <div className="flex gap-2">
-            <button
-              type="button"
-              className={primaryButtonClass}
-              disabled={missing.length > 0}
-              onClick={() => void look()}
-            >
+            <Button variant="primary" disabled={missing.length > 0} onClick={() => void look()}>
               {t('config.automations.templates.check')}
-            </button>
-            <button type="button" className={buttonClass} onClick={props.onBack}>
-              {t('config.automations.templates.back')}
-            </button>
+            </Button>
+            <Button onClick={props.onBack}>{t('config.automations.templates.back')}</Button>
           </div>
         </>
       ) : (
@@ -374,9 +364,7 @@ function TemplateForm(props: { template: AutomationTemplate; onBack(): void }) {
             {check.isPending ? (
               <p>{t('config.automations.templates.checking')}</p>
             ) : check.isError ? (
-              <p className="text-wp-state-alarm-fg">
-                {t('config.automations.templates.unchecked', { reason: errorText(check.error).title })}
-              </p>
+              <Refusal>{t('config.automations.templates.unchecked', { reason: errorText(check.error).title })}</Refusal>
             ) : problems.length === 0 ? (
               <p>{t('config.automations.templates.good')}</p>
             ) : (
@@ -388,23 +376,16 @@ function TemplateForm(props: { template: AutomationTemplate; onBack(): void }) {
           </div>
           {draft === undefined ? <p className="text-wp-text-muted">{t('config.editor.needsDraft')}</p> : null}
           <div className="flex gap-2">
-            <button
-              type="button"
-              className={primaryButtonClass}
-              disabled={draft === undefined || check.isPending}
-              onClick={() => void make()}
-            >
+            <Button variant="primary" disabled={draft === undefined || check.isPending} onClick={() => void make()}>
               {t('config.automations.templates.make')}
-            </button>
-            <button
-              type="button"
-              className={buttonClass}
+            </Button>
+            <Button
               onClick={() => {
                 setDocument(undefined);
               }}
             >
               {t('config.automations.templates.again')}
-            </button>
+            </Button>
           </div>
         </>
       )}
@@ -422,7 +403,7 @@ export function AutomationTemplatesPage() {
   return (
     <ConfigPage path="/config/automations" title={t('config.automations.templates.title')} error={templates.error}>
       {!canEdit ? (
-        <p role="alert">{t('config.forbidden')}</p>
+        <Message tone="error">{t('config.forbidden')}</Message>
       ) : chosen !== undefined ? (
         <TemplateForm
           key={chosen.key}
@@ -436,19 +417,22 @@ export function AutomationTemplatesPage() {
       ) : (
         <ul className="grid gap-3 md:grid-cols-2" data-testid="templates">
           {(templates.data ?? []).map((template) => (
-            <li key={template.key} className="flex flex-col gap-2 rounded border border-wp-border p-3 text-sm">
-              <h2 className="font-medium">{nameText(template.name)}</h2>
+            <li
+              key={template.key}
+              className="flex flex-col gap-2 rounded-lg border border-wp-border bg-wp-surface p-4 text-sm shadow"
+            >
+              <h2 className="text-base font-semibold">{nameText(template.name)}</h2>
               <p className="flex-1">{nameText(template.description)}</p>
-              <button
-                type="button"
-                className={`${buttonClass} self-start`}
+              <Button
+                size="sm"
+                className="self-start"
                 aria-label={`${t('config.automations.templates.choose')}: ${nameText(template.name)}`}
                 onClick={() => {
                   setChosen(template);
                 }}
               >
                 {t('config.automations.templates.choose')}
-              </button>
+              </Button>
             </li>
           ))}
         </ul>

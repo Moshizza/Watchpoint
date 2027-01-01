@@ -1,7 +1,8 @@
 import { useT } from '@watchpoint/i18n';
+import { Checkbox, Select, TextArea, TextInput } from '@watchpoint/ui';
 import { useId, type ReactNode } from 'react';
 import { FieldProblems, type EditorParts } from '../forms/ObjectEditor.tsx';
-import { fieldClass } from '../registry/fields.tsx';
+import { ProblemField } from '../registry/fields.tsx';
 
 export type Members = Record<string, unknown>;
 
@@ -30,18 +31,18 @@ export function PartField(props: {
   pointer: string;
   parts: EditorParts;
   hint?: string;
-  children(aria: { id: string; 'aria-describedby': string }): ReactNode;
+  children(aria: { id: string }): ReactNode;
 }) {
   const id = controlId(props.pointer);
   return (
-    <div className="flex flex-col gap-1 text-sm">
-      <label htmlFor={id} className="font-medium">
-        {props.label}
-      </label>
-      {props.children({ id, 'aria-describedby': `${id}-problems` })}
-      {props.hint === undefined ? null : <span className="text-xs text-wp-text-muted">{props.hint}</span>}
-      <FieldProblems messages={props.parts.messagesUnder(props.pointer)} id={`${id}-problems`} />
-    </div>
+    <ProblemField
+      label={props.label}
+      id={id}
+      messages={props.parts.messagesUnder(props.pointer)}
+      {...(props.hint === undefined ? {} : { hint: props.hint })}
+    >
+      {props.children({ id })}
+    </ProblemField>
   );
 }
 
@@ -61,14 +62,13 @@ export function TextPart(props: {
       {(aria) => {
         const control = {
           ...aria,
-          className: fieldClass,
           value: textOf(value),
           ...(ltr === true ? { dir: 'ltr' as const } : {}),
           onChange: (event: { target: { value: string } }) => {
             onChange(event.target.value);
           },
         };
-        return lines === undefined ? <input {...control} /> : <textarea {...control} rows={lines} />;
+        return lines === undefined ? <TextInput size="sm" {...control} /> : <TextArea {...control} rows={lines} />;
       }}
     </PartField>
   );
@@ -91,13 +91,14 @@ export function NumberPart(props: {
   return (
     <PartField {...field}>
       {(aria) => (
-        <input
+        <TextInput
           {...aria}
           type="number"
           min={min}
           max={max}
           step={whole === false ? 'any' : 1}
-          className={`${fieldClass} w-28`}
+          size="sm"
+          className="w-28!"
           {...(placeholder === undefined ? {} : { placeholder })}
           value={typeof value === 'number' ? value : ''}
           onChange={(event) => {
@@ -126,9 +127,10 @@ export function ChoicePart(props: {
   return (
     <PartField {...field}>
       {(aria) => (
-        <select
+        <Select
           {...aria}
-          className={`${fieldClass} self-start`}
+          size="sm"
+          className="max-w-md"
           value={chosen}
           onChange={(event) => {
             onChange(event.target.value);
@@ -143,7 +145,7 @@ export function ChoicePart(props: {
               {option.label}
             </option>
           ))}
-        </select>
+        </Select>
       )}
     </PartField>
   );
@@ -162,23 +164,22 @@ export function WordsPart(props: {
   const chosen = Array.isArray(props.value) ? (props.value as string[]) : [];
   return (
     <fieldset className="flex flex-col gap-1 text-sm" aria-labelledby={legendId} id={controlId(props.pointer)}>
-      <legend id={legendId} className="font-medium">
+      <legend id={legendId} className="mb-1 font-semibold">
         {props.label}
       </legend>
       <div className="flex flex-wrap gap-3">
         {props.options.map((option) => (
-          <label key={option.value} className="flex items-center gap-1">
-            <input
-              type="checkbox"
-              checked={chosen.includes(option.value)}
-              onChange={(event) => {
-                props.onChange(
-                  event.target.checked ? [...chosen, option.value] : chosen.filter((word) => word !== option.value),
-                );
-              }}
-            />
+          <Checkbox
+            key={option.value}
+            checked={chosen.includes(option.value)}
+            onChange={(event) => {
+              props.onChange(
+                event.target.checked ? [...chosen, option.value] : chosen.filter((word) => word !== option.value),
+              );
+            }}
+          >
             {option.label}
-          </label>
+          </Checkbox>
         ))}
       </div>
       <FieldProblems messages={props.parts.messagesUnder(props.pointer)} />

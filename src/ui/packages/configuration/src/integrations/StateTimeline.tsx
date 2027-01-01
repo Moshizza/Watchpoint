@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
-import { cn } from '@watchpoint/ui';
+import { Card, cn, Select, Table } from '@watchpoint/ui';
 import { useMemo, useState } from 'react';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
 import { PageError } from '../shared/ConfigPage.tsx';
@@ -55,7 +55,7 @@ const fills = {
   good: 'bg-wp-state-normal',
   info: 'bg-wp-state-maintenance',
   warning: 'bg-wp-state-warning',
-  bad: 'bg-wp-state-alarm',
+  bad: 'bg-wp-state-fault',
   off: 'bg-wp-state-disabled',
 } as const;
 
@@ -102,12 +102,13 @@ export function StateTimeline(props: { connectionId: string; status: ConnectionS
     });
   const legend = [...new Set(segments.map((segment) => segment.state))];
   return (
-    <section aria-label={t('config.integrations.timeline.title')} className="flex flex-col gap-2">
-      <header className="flex items-center gap-3">
-        <h2 className="font-medium">{t('config.integrations.timeline.title')}</h2>
-        <select
+    <Card
+      title={t('config.integrations.timeline.title')}
+      actions={
+        <Select
           aria-label={t('config.integrations.timeline.range')}
-          className="rounded border border-wp-border bg-wp-surface px-2 py-1 text-sm"
+          size="sm"
+          className="w-auto!"
           value={hours}
           onChange={(event) => {
             setHours(Number(event.target.value));
@@ -118,8 +119,9 @@ export function StateTimeline(props: { connectionId: string; status: ConnectionS
               {t('config.integrations.timeline.hours', { hours: range })}
             </option>
           ))}
-        </select>
-      </header>
+        </Select>
+      }
+    >
       {query.error === null ? null : <PageError error={query.error} />}
       {data === undefined ? null : (
         <>
@@ -149,7 +151,7 @@ export function StateTimeline(props: { connectionId: string; status: ConnectionS
           </ul>
           <details className="text-sm">
             <summary>{t('config.integrations.timeline.changes', { count: data.events.length })}</summary>
-            <table className="mt-1 w-full">
+            <Table className="mt-1">
               <thead>
                 <tr className="text-start text-xs text-wp-text-muted">
                   <th scope="col" className="text-start font-normal">
@@ -172,10 +174,10 @@ export function StateTimeline(props: { connectionId: string; status: ConnectionS
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </Table>
           </details>
         </>
       )}
-    </section>
+    </Card>
   );
 }

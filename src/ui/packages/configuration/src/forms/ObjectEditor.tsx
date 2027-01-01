@@ -1,14 +1,13 @@
 import { ApiError } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
 import { TabLink } from '@watchpoint/operation';
-import { Button, type JSONSchemaProperty, Message, SchemaForm } from '@watchpoint/ui';
+import { Button, buttonStyle, type JSONSchemaProperty, Message, SchemaForm } from '@watchpoint/ui';
 import { CircleX } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { FieldDiff } from '../drafts/DiffView.tsx';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { stepUpRequired, type DiffChange, type Problem } from '../shared/configApi.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
 import type { ConfigObjectType, ObjectSchema } from '../shared/objectTypes.ts';
 import { fieldIdOf, useCodeText } from '../shared/problems.ts';
 import { LockBanner } from './LockBanner.tsx';
@@ -334,7 +333,6 @@ export function ObjectEditor(props: {
                 {t('form.save')}
               </Button>
               <Button
-                size="sm"
                 disabled={!dirty && props.invalid !== true}
                 onClick={() => {
                   if (status === 'conflict') {
@@ -349,19 +347,19 @@ export function ObjectEditor(props: {
               </Button>
               {props.actions}
               {draft !== undefined && operation === 'update' && objectType.permanent !== true ? (
-                <Button size="sm" disabled={readOnly} onClick={() => void store('delete')}>
+                <Button disabled={readOnly} onClick={() => void store('delete')}>
                   {t('config.editor.delete')}
                 </Button>
               ) : null}
             </>
           ) : (
-            <Button size="sm" disabled={props.readOnly === true || saving} onClick={() => void keep(deletion.entryId)}>
+            <Button disabled={props.readOnly === true || saving} onClick={() => void keep(deletion.entryId)}>
               {t('config.editor.keep')}
             </Button>
           )}
           <TabLink
             to={`/config/versions?type=${encodeURIComponent(ref.type)}&objectId=${encodeURIComponent(ref.id)}`}
-            className={buttonClass}
+            className={buttonStyle()}
           >
             {t('config.editor.history')}
           </TabLink>

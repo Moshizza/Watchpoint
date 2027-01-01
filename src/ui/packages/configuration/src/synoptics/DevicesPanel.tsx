@@ -1,10 +1,10 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
-import { useDeferredValue, useId, useMemo, useState } from 'react';
-import { fieldClass, LocationSelect } from '../registry/fields.tsx';
+import { Button, Checkbox, Field, Select, TextInput } from '@watchpoint/ui';
+import { useDeferredValue, useMemo, useState } from 'react';
+import { LocationSelect } from '../registry/fields.tsx';
 import { useNameText, useRegistryApi, useServerRecords } from '../registry/queries.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
 import type { PlanDocument } from './document.ts';
 import type { Command } from './history.ts';
 import { mostShown } from './limits.ts';
@@ -41,7 +41,6 @@ export function DevicesPanel(props: {
   const [missing, setMissing] = useState(false);
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const [reading, setReading] = useState(false);
-  const serverId = useId();
   const asked = useDeferredValue(text.trim());
   const filters = {
     sort: 'name',
@@ -73,9 +72,9 @@ export function DevicesPanel(props: {
   return (
     <>
       <div className="flex flex-col gap-2">
-        <input
+        <TextInput
           type="search"
-          className={fieldClass}
+          size="sm"
           aria-label={t('config.synoptics.devices.search')}
           placeholder={t('config.synoptics.devices.search')}
           value={text}
@@ -84,15 +83,12 @@ export function DevicesPanel(props: {
           }}
         />
         <div className="grid grid-cols-2 gap-2">
-          <label className="flex min-w-0 flex-col gap-1">
-            {t('config.synoptics.location')}
+          <Field label={t('config.synoptics.location')} className="min-w-0">
             <LocationSelect value={location} onChange={setLocation} empty={t('config.synoptics.draw.everywhere')} />
-          </label>
-          <div className="flex min-w-0 flex-col gap-1">
-            <label htmlFor={serverId}>{t('config.synoptics.devices.server')}</label>
-            <select
-              id={serverId}
-              className={fieldClass}
+          </Field>
+          <Field label={t('config.synoptics.devices.server')} className="min-w-0">
+            <Select
+              size="sm"
               value={server}
               onChange={(event) => {
                 setServer(event.target.value);
@@ -104,25 +100,22 @@ export function DevicesPanel(props: {
                   {nameText(one.displayName) || one.vendorName}
                 </option>
               ))}
-            </select>
-          </div>
+            </Select>
+          </Field>
         </div>
-        <label className="flex items-center gap-1">
-          <input
-            type="checkbox"
-            checked={missing}
-            onChange={(event) => {
-              setMissing(event.target.checked);
-              setAsOf({ placed, round: asOf.round + 1 });
-            }}
-          />
+        <Checkbox
+          checked={missing}
+          onChange={(event) => {
+            setMissing(event.target.checked);
+            setAsOf({ placed, round: asOf.round + 1 });
+          }}
+        >
           {t('config.synoptics.devices.missing')}
-        </label>
+        </Checkbox>
         {props.symbols.length === 0 ? null : (
-          <label className="flex min-w-0 flex-col gap-1">
-            {t('config.synoptics.smart.as')}
-            <select
-              className={fieldClass}
+          <Field label={t('config.synoptics.smart.as')} className="min-w-0">
+            <Select
+              size="sm"
               value={props.asSymbol}
               onChange={(event) => {
                 props.onAsSymbol(event.target.value);
@@ -134,8 +127,8 @@ export function DevicesPanel(props: {
                   {one.name}
                 </option>
               ))}
-            </select>
-          </label>
+            </Select>
+          </Field>
         )}
       </div>
       {devices.isError ? <PageError error={devices.error} /> : null}
@@ -167,55 +160,52 @@ export function DevicesPanel(props: {
                 props.onDrag(undefined);
               }}
             >
-              <label className="flex min-w-0 flex-1 items-center gap-1">
-                <input
-                  type="checkbox"
-                  checked={element === undefined && ticked.has(device.id)}
-                  disabled={disabled || element !== undefined}
-                  onChange={(event) => {
-                    const next = new Set(ticked);
-                    if (event.target.checked) {
-                      next.add(device.id);
-                    } else {
-                      next.delete(device.id);
-                    }
-                    setTicked(next);
-                  }}
-                />
+              <Checkbox
+                className="min-w-0 flex-1"
+                checked={element === undefined && ticked.has(device.id)}
+                disabled={disabled || element !== undefined}
+                onChange={(event) => {
+                  const next = new Set(ticked);
+                  if (event.target.checked) {
+                    next.add(device.id);
+                  } else {
+                    next.delete(device.id);
+                  }
+                  setTicked(next);
+                }}
+              >
                 <span className="truncate" title={device.displayName}>
                   {device.displayName}
                 </span>
-              </label>
+              </Checkbox>
               {element === undefined ? null : (
-                <button
-                  type="button"
-                  className="shrink-0 text-wp-text-muted underline"
+                <Button
+                  size="sm"
+                  variant="quiet"
                   onClick={() => {
                     props.onReveal(element);
                   }}
                 >
                   {t('config.synoptics.devices.placed')}
-                </button>
+                </Button>
               )}
             </li>
           );
         })}
       </ul>
       <div className="flex flex-wrap gap-1">
-        <button
-          type="button"
-          className={buttonClass}
+        <Button
+          size="sm"
           disabled={disabled || shown.every((d) => placed.has(d.id))}
           onClick={() => {
             setTicked(chosen.length === 0 ? new Set(shown.map((d) => d.id)) : new Set());
           }}
         >
           {t(`config.synoptics.devices.${chosen.length === 0 ? 'all' : 'none'}`)}
-        </button>
+        </Button>
         {props.asSymbol === '' ? null : (
-          <button
-            type="button"
-            className={buttonClass}
+          <Button
+            size="sm"
             disabled={disabled || chosen.length !== 1}
             onClick={() => {
               const [device] = chosen;
@@ -226,31 +216,29 @@ export function DevicesPanel(props: {
             }}
           >
             {t('config.synoptics.smart.putOne')}
-          </button>
+          </Button>
         )}
         {(props.asSymbol === '' ? (['row', 'grid'] as const) : []).map((as) => (
-          <button
+          <Button
             key={as}
-            type="button"
-            className={buttonClass}
+            size="sm"
             disabled={disabled || chosen.length === 0}
             onClick={() => {
               put(as);
             }}
           >
             {t(`config.synoptics.devices.${as}`)}
-          </button>
+          </Button>
         ))}
-        <button
-          type="button"
-          className={buttonClass}
+        <Button
+          size="sm"
           disabled={disabled}
           onClick={() => {
             setReading(true);
           }}
         >
           {t('config.synoptics.devices.file')}
-        </button>
+        </Button>
       </div>
       {reading ? (
         <PositionsDialog

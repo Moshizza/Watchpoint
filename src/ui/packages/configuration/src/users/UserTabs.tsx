@@ -1,11 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
 import { TabLink } from '@watchpoint/operation';
-import { ConfirmDialog, DateTimeInput } from '@watchpoint/ui';
-import { useId, useState, type ReactNode } from 'react';
+import {
+  Button,
+  Card,
+  Checkbox,
+  ConfirmDialog,
+  DateTimeInput,
+  Field,
+  ListBox,
+  PasswordInput,
+  Select,
+  TextInput,
+} from '@watchpoint/ui';
+import { useState } from 'react';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass, primaryButtonClass } from '../shared/Dialog.tsx';
 import { configPermissions } from '../shared/routes.ts';
 import { usePermission } from '../shared/usePermission.ts';
 import { useSystemApi } from '../system/systemApi.ts';
@@ -22,7 +32,6 @@ import {
 } from './usersApi.ts';
 import { usersEdit } from './GroupsEditor.tsx';
 
-const fieldClass = 'rounded border border-wp-border bg-wp-surface px-2 py-1 text-sm';
 export const languages = ['en', 'fr', 'ar'] as const;
 export const mfaPolicies = ['inherit', 'required', 'notRequired'] as const;
 const defaultPolicy: SessionPolicy = { maxConcurrentSessions: 0, idleLockMinutes: 15, maxSessionLengthMinutes: 10_080 };
@@ -71,19 +80,9 @@ export function useAccountGate(user: Pick<UserRecord, 'administrator' | 'kind'>)
 function AdminOnlyNote() {
   const t = useT('app');
   return (
-    <p role="note" className="text-xs opacity-80" data-testid="admin-only">
+    <p role="note" className="text-wp-text-muted" data-testid="admin-only">
       {t('config.users.adminOnly')}
     </p>
-  );
-}
-
-function Field(props: { id: string; label: string; children: ReactNode; hint?: string }) {
-  return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={props.id}>{props.label}</label>
-      {props.children}
-      {props.hint === undefined ? null : <span className="text-xs text-wp-text-muted">{props.hint}</span>}
-    </div>
   );
 }
 
@@ -100,19 +99,18 @@ function OptionalInstant(props: {
   return (
     <fieldset className="flex flex-col gap-1" disabled={props.disabled}>
       <legend>
-        <label className="flex items-center gap-2">
-          <input
-            type="checkbox"
-            checked={set}
-            onChange={(event) => {
-              props.onChange(event.target.checked ? props.fallback().toISOString() : null);
-            }}
-          />
+        <Checkbox
+          checked={set}
+          onChange={(event) => {
+            props.onChange(event.target.checked ? props.fallback().toISOString() : null);
+          }}
+        >
           {props.label}
-        </label>
+        </Checkbox>
       </legend>
       {set ? (
         <DateTimeInput
+          label={props.label}
           value={props.value ?? ''}
           timeZone={timeZone}
           onChange={(value) => {
@@ -153,145 +151,133 @@ export function IdentityTab(props: { user: UserRecord }) {
     setEdits((current) => ({ ...current, ...patch }));
   };
   const patch = patchOf(user, edits ?? {});
-  const ids = { name: useId(), login: useId(), email: useId(), phone: useId(), language: useId(), zone: useId() };
   const directoryLocked = !edit || external;
   const hint = external ? t('config.users.identity.fromDirectory') : undefined;
   return (
     <form
-      className="flex max-w-xl flex-col gap-3 text-sm"
+      className="max-w-xl text-sm"
       data-testid="identity-tab"
       onSubmit={(event) => {
         event.preventDefault();
         save.mutate(patch);
       }}
     >
-      <p data-testid="auth-source">
-        {t('config.users.identity.source', {
-          source: t(`config.users.authSource.${user.authSource ?? 'local'}`),
-          provider: user.externalProvider ?? '',
-        })}
-      </p>
-      <Field id={ids.name} label={t('config.users.identity.displayName')} {...(hint === undefined ? {} : { hint })}>
-        <input
-          id={ids.name}
-          className={fieldClass}
-          readOnly={directoryLocked}
-          value={value.displayName ?? ''}
-          onChange={(event) => {
-            set({ displayName: event.target.value });
-          }}
-        />
-      </Field>
-      <Field id={ids.login} label={t('config.users.identity.login')}>
-        <input id={ids.login} className={fieldClass} readOnly value={user.login} dir="ltr" />
-      </Field>
-      <Field id={ids.email} label={t('config.users.identity.email')} {...(hint === undefined ? {} : { hint })}>
-        <input
-          id={ids.email}
-          type="email"
-          className={fieldClass}
-          readOnly={directoryLocked}
-          value={value.email ?? ''}
-          dir="ltr"
-          onChange={(event) => {
-            set({ email: event.target.value === '' ? null : event.target.value });
-          }}
-        />
-      </Field>
-      <Field id={ids.phone} label={t('config.users.identity.phone')} {...(hint === undefined ? {} : { hint })}>
-        <input
-          id={ids.phone}
-          type="tel"
-          className={fieldClass}
-          readOnly={directoryLocked}
-          value={value.phone ?? ''}
-          dir="ltr"
-          onChange={(event) => {
-            set({ phone: event.target.value === '' ? null : event.target.value });
-          }}
-        />
-      </Field>
-      <Field id={ids.language} label={t('config.users.identity.language')}>
-        <select
-          id={ids.language}
-          className={fieldClass}
+      <Card>
+        <p data-testid="auth-source">
+          {t('config.users.identity.source', {
+            source: t(`config.users.authSource.${user.authSource ?? 'local'}`),
+            provider: user.externalProvider ?? '',
+          })}
+        </p>
+        <Field label={t('config.users.identity.displayName')} hint={hint}>
+          <TextInput
+            size="sm"
+            readOnly={directoryLocked}
+            value={value.displayName ?? ''}
+            onChange={(event) => {
+              set({ displayName: event.target.value });
+            }}
+          />
+        </Field>
+        <Field label={t('config.users.identity.login')}>
+          <TextInput size="sm" readOnly value={user.login} dir="ltr" />
+        </Field>
+        <Field label={t('config.users.identity.email')} hint={hint}>
+          <TextInput
+            type="email"
+            size="sm"
+            readOnly={directoryLocked}
+            value={value.email ?? ''}
+            dir="ltr"
+            onChange={(event) => {
+              set({ email: event.target.value === '' ? null : event.target.value });
+            }}
+          />
+        </Field>
+        <Field label={t('config.users.identity.phone')} hint={hint}>
+          <TextInput
+            type="tel"
+            size="sm"
+            readOnly={directoryLocked}
+            value={value.phone ?? ''}
+            dir="ltr"
+            onChange={(event) => {
+              set({ phone: event.target.value === '' ? null : event.target.value });
+            }}
+          />
+        </Field>
+        <Field label={t('config.users.identity.language')}>
+          <Select
+            size="sm"
+            disabled={!edit}
+            value={value.language}
+            onChange={(event) => {
+              set({ language: event.target.value });
+            }}
+          >
+            {languages.map((language) => (
+              <option key={language} value={language}>
+                {t(`config.users.languages.${language}`)}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label={t('config.users.identity.timeZone')} hint={t('config.users.identity.timeZoneHint')}>
+          <TextInput
+            size="sm"
+            readOnly={!edit}
+            value={value.timeZone ?? ''}
+            dir="ltr"
+            onChange={(event) => {
+              set({ timeZone: event.target.value === '' ? null : event.target.value });
+            }}
+          />
+        </Field>
+        <OptionalInstant
+          label={t('config.users.identity.validFrom')}
+          value={value.validFrom}
           disabled={!edit}
-          value={value.language}
-          onChange={(event) => {
-            set({ language: event.target.value });
-          }}
-        >
-          {languages.map((language) => (
-            <option key={language} value={language}>
-              {t(`config.users.languages.${language}`)}
-            </option>
-          ))}
-        </select>
-      </Field>
-      <Field id={ids.zone} label={t('config.users.identity.timeZone')} hint={t('config.users.identity.timeZoneHint')}>
-        <input
-          id={ids.zone}
-          className={fieldClass}
-          readOnly={!edit}
-          value={value.timeZone ?? ''}
-          dir="ltr"
-          onChange={(event) => {
-            set({ timeZone: event.target.value === '' ? null : event.target.value });
+          fallback={() => new Date()}
+          onChange={(validFrom) => {
+            set({ validFrom });
           }}
         />
-      </Field>
-      <OptionalInstant
-        label={t('config.users.identity.validFrom')}
-        value={value.validFrom}
-        disabled={!edit}
-        fallback={() => new Date()}
-        onChange={(validFrom) => {
-          set({ validFrom });
-        }}
-      />
-      <OptionalInstant
-        label={t('config.users.identity.validUntil')}
-        value={value.validUntil}
-        disabled={!edit}
-        fallback={() => new Date(Date.now() + 365 * 24 * 3_600_000)}
-        onChange={(validUntil) => {
-          set({ validUntil });
-        }}
-      />
-      <label className="flex items-center gap-2">
-        <input
-          type="checkbox"
+        <OptionalInstant
+          label={t('config.users.identity.validUntil')}
+          value={value.validUntil}
+          disabled={!edit}
+          fallback={() => new Date(Date.now() + 365 * 24 * 3_600_000)}
+          onChange={(validUntil) => {
+            set({ validUntil });
+          }}
+        />
+        <Checkbox
           disabled={!edit}
           checked={value.enabled ?? true}
           onChange={(event) => {
             set({ enabled: event.target.checked });
           }}
-        />
-        {t('config.users.identity.enabled')}
-      </label>
-      {gate.adminOnly ? <AdminOnlyNote /> : null}
-      {save.error === null ? null : <PageError error={save.error} />}
-      {edit ? (
-        <div className="flex gap-2">
-          <button
-            type="submit"
-            className={primaryButtonClass}
-            disabled={Object.keys(patch).length === 0 || save.isPending}
-          >
-            {t('config.users.save')}
-          </button>
-          <button
-            type="button"
-            className={buttonClass}
-            disabled={edits === undefined}
-            onClick={() => {
-              setEdits(undefined);
-            }}
-          >
-            {t('config.users.discard')}
-          </button>
-        </div>
-      ) : null}
+        >
+          {t('config.users.identity.enabled')}
+        </Checkbox>
+        {gate.adminOnly ? <AdminOnlyNote /> : null}
+        {save.error === null ? null : <PageError error={save.error} />}
+        {edit ? (
+          <div className="flex gap-2">
+            <Button type="submit" variant="primary" disabled={Object.keys(patch).length === 0 || save.isPending}>
+              {t('config.users.save')}
+            </Button>
+            <Button
+              disabled={edits === undefined}
+              onClick={() => {
+                setEdits(undefined);
+              }}
+            >
+              {t('config.users.discard')}
+            </Button>
+          </div>
+        ) : null}
+      </Card>
     </form>
   );
 }
@@ -300,7 +286,6 @@ export function IdentityTab(props: { user: UserRecord }) {
 function PasswordReset(props: { user: UserRecord; edit: boolean }) {
   const t = useT('app');
   const api = useUsersApi();
-  const passwordId = useId();
   const [password, setPassword] = useState('');
   const [mustChange, setMustChange] = useState(true);
   const reset = useMutation({
@@ -314,12 +299,10 @@ function PasswordReset(props: { user: UserRecord; edit: boolean }) {
   }
   return (
     <div className="flex flex-col gap-2" data-testid="password-reset">
-      <Field id={passwordId} label={t('config.users.security.newPassword')}>
-        <input
-          id={passwordId}
-          type="password"
+      <Field label={t('config.users.security.newPassword')}>
+        <PasswordInput
           autoComplete="new-password"
-          className={fieldClass}
+          size="sm"
           disabled={!props.edit}
           value={password}
           onChange={(event) => {
@@ -327,28 +310,26 @@ function PasswordReset(props: { user: UserRecord; edit: boolean }) {
           }}
         />
       </Field>
-      <label className="flex items-center gap-2">
-        <input
-          type="checkbox"
-          disabled={!props.edit}
-          checked={mustChange}
-          onChange={(event) => {
-            setMustChange(event.target.checked);
-          }}
-        />
+      <Checkbox
+        disabled={!props.edit}
+        checked={mustChange}
+        onChange={(event) => {
+          setMustChange(event.target.checked);
+        }}
+      >
         {t('config.users.security.mustChange')}
-      </label>
+      </Checkbox>
       {props.edit ? (
-        <button
-          type="button"
-          className={buttonClass}
+        <Button
+          size="sm"
+          className="self-start"
           disabled={password === '' || reset.isPending}
           onClick={() => {
             reset.mutate();
           }}
         >
           {t('config.users.security.resetPassword')}
-        </button>
+        </Button>
       ) : null}
       {reset.isSuccess ? (
         <p role="status" data-testid="password-reset-done">
@@ -386,15 +367,14 @@ function Lockout(props: { user: UserRecord; edit: boolean }) {
           : t('config.users.security.notLocked', { count: lockout.data?.recentFailures ?? 0 })}
       </span>
       {locked && props.edit ? (
-        <button
-          type="button"
-          className={buttonClass}
+        <Button
+          size="sm"
           onClick={() => {
             unlock.mutate();
           }}
         >
           {t('config.users.security.unlock')}
-        </button>
+        </Button>
       ) : null}
       {unlock.error === null ? null : <PageError error={unlock.error} />}
     </div>
@@ -440,14 +420,6 @@ export function SecurityTab(props: { user: UserRecord }) {
     setEdits((current) => ({ ...current, ...patch }));
   };
   const patch = patchOf(user, edits ?? {});
-  const ids = {
-    mfa: useId(),
-    workstations: useId(),
-    maxSessions: useId(),
-    idle: useId(),
-    never: useId(),
-    length: useId(),
-  };
   const policy = (key: keyof SessionPolicy, raw: string) => {
     const parsed = Number.parseInt(raw, 10);
     set({ sessionPolicy: { ...value.sessionPolicy, [key]: Number.isFinite(parsed) ? parsed : 0 } });
@@ -462,8 +434,7 @@ export function SecurityTab(props: { user: UserRecord }) {
   };
   return (
     <div className="flex max-w-xl flex-col gap-4 text-sm" data-testid="security-tab">
-      <section className="flex flex-col gap-2">
-        <h3 className="font-semibold">{t('config.users.security.password')}</h3>
+      <Card title={t('config.users.security.password')}>
         {gate.adminOnly ? <AdminOnlyNote /> : null}
         {gate.administrator ? (
           <PasswordReset user={user} edit={edit} />
@@ -473,190 +444,173 @@ export function SecurityTab(props: { user: UserRecord }) {
           </p>
         )}
         <Lockout user={user} edit={edit && gate.administrator} />
-      </section>
-      <section className="flex flex-col gap-2" data-testid="mfa">
-        <h3 className="font-semibold">{t('config.users.security.mfa')}</h3>
-        <p data-testid="mfa-status">
-          {t(user.mfaEnrolled === true ? 'config.users.security.mfaEnrolled' : 'config.users.security.mfaNotEnrolled')}
-        </p>
-        <Field id={ids.mfa} label={t('config.users.security.mfaPolicy')}>
-          <select
-            id={ids.mfa}
-            className={fieldClass}
-            disabled={!edit}
-            value={value.mfa}
-            onChange={(event) => {
-              set({ mfa: event.target.value });
-            }}
-          >
-            {mfaPolicies.map((policyName) => (
-              <option key={policyName} value={policyName}>
-                {t(`config.users.mfa.${policyName}`)}
-              </option>
-            ))}
-          </select>
-        </Field>
-        {edit && gate.administrator ? (
-          <button
-            type="button"
-            className={buttonClass}
-            onClick={() => {
-              setResettingMfa(true);
-            }}
-          >
-            {t('config.users.security.resetMfa')}
-          </button>
-        ) : null}
-        {resetMfa.isSuccess ? (
-          <p role="status" data-testid="mfa-reset-done">
-            {t('config.users.security.mfaReset')}
+      </Card>
+      <div data-testid="mfa">
+        <Card title={t('config.users.security.mfa')}>
+          <p data-testid="mfa-status">
+            {t(
+              user.mfaEnrolled === true ? 'config.users.security.mfaEnrolled' : 'config.users.security.mfaNotEnrolled',
+            )}
           </p>
-        ) : null}
-        {resetMfa.error === null ? null : <PageError error={resetMfa.error} />}
-      </section>
-      <fieldset className="flex flex-col gap-1" disabled={!edit} data-testid="client-kinds">
-        <legend className="font-semibold">{t('config.users.security.clients')}</legend>
-        <span className="text-xs text-wp-text-muted">{t('config.users.security.clientsHint')}</span>
-        {clientKinds.map((kind) => (
-          <label key={kind} className="flex items-center gap-2">
-            <input
-              type="checkbox"
+          <Field label={t('config.users.security.mfaPolicy')}>
+            <Select
+              size="sm"
+              disabled={!edit}
+              value={value.mfa}
+              onChange={(event) => {
+                set({ mfa: event.target.value });
+              }}
+            >
+              {mfaPolicies.map((policyName) => (
+                <option key={policyName} value={policyName}>
+                  {t(`config.users.mfa.${policyName}`)}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          {edit && gate.administrator ? (
+            <Button
+              size="sm"
+              className="self-start"
+              onClick={() => {
+                setResettingMfa(true);
+              }}
+            >
+              {t('config.users.security.resetMfa')}
+            </Button>
+          ) : null}
+          {resetMfa.isSuccess ? (
+            <p role="status" data-testid="mfa-reset-done">
+              {t('config.users.security.mfaReset')}
+            </p>
+          ) : null}
+          {resetMfa.error === null ? null : <PageError error={resetMfa.error} />}
+        </Card>
+      </div>
+      <Card>
+        <fieldset className="flex flex-col gap-1" disabled={!edit} data-testid="client-kinds">
+          <legend className="font-semibold">{t('config.users.security.clients')}</legend>
+          <span className="text-wp-text-muted">{t('config.users.security.clientsHint')}</span>
+          {clientKinds.map((kind) => (
+            <Checkbox
+              key={kind}
               checked={value.allowedClients.includes(kind)}
               onChange={(event) => {
                 toggleClient(kind, event.target.checked);
               }}
-            />
-            {t(`config.users.clientKinds.${kind}`)}
-          </label>
-        ))}
-      </fieldset>
-      <Field
-        id={ids.workstations}
-        label={t('config.users.security.workstations')}
-        hint={t('config.users.security.workstationsHint')}
-      >
-        {workstations.data === undefined ? (
-          <input
-            id={ids.workstations}
-            className={fieldClass}
-            readOnly={!edit}
-            value={value.allowedWorkstations.join(', ')}
-            onChange={(event) => {
-              set({
-                allowedWorkstations: event.target.value
-                  .split(',')
-                  .map((item) => item.trim())
-                  .filter((item) => item !== ''),
-              });
-            }}
-          />
-        ) : (
-          <select
-            id={ids.workstations}
-            multiple
-            className={fieldClass}
-            disabled={!edit}
-            value={value.allowedWorkstations}
-            onChange={(event) => {
-              set({ allowedWorkstations: Array.from(event.target.selectedOptions, (option) => option.value) });
-            }}
-          >
-            {workstations.data
-              .filter((workstation) => workstation.revokedAt === null)
-              .map((workstation) => (
-                <option key={workstation.id} value={workstation.id}>
-                  {workstation.name}
-                </option>
-              ))}
-          </select>
-        )}
-      </Field>
-      <fieldset className="flex flex-col gap-2" disabled={!edit} data-testid="session-policy">
-        <legend className="font-semibold">{t('config.users.security.sessionPolicy')}</legend>
-        <Field
-          id={ids.maxSessions}
-          label={t('config.users.security.maxSessions')}
-          hint={t('config.users.security.maxSessionsHint')}
-        >
-          <input
-            id={ids.maxSessions}
-            type="number"
-            min={0}
-            className={fieldClass}
-            value={value.sessionPolicy.maxConcurrentSessions}
-            onChange={(event) => {
-              policy('maxConcurrentSessions', event.target.value);
-            }}
-          />
-        </Field>
-        <Field id={ids.idle} label={t('config.users.security.idleLock')}>
-          <input
-            id={ids.idle}
-            type="number"
-            min={1}
-            className={fieldClass}
-            disabled={neverLocks}
-            value={
-              neverLocks || Number.isNaN(value.sessionPolicy.idleLockMinutes) ? '' : value.sessionPolicy.idleLockMinutes
-            }
-            onChange={(event) => {
-              // An empty field is no number and is refused: "never" is said with the box below only.
-              setIdleLock(Number.parseInt(event.target.value, 10) || Number.NaN);
-            }}
-          />
-        </Field>
-        <div className="flex flex-col gap-1">
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={neverLocks}
-              aria-describedby={ids.never}
+            >
+              {t(`config.users.clientKinds.${kind}`)}
+            </Checkbox>
+          ))}
+        </fieldset>
+        <Field label={t('config.users.security.workstations')} hint={t('config.users.security.workstationsHint')}>
+          {workstations.data === undefined ? (
+            <TextInput
+              size="sm"
+              readOnly={!edit}
+              value={value.allowedWorkstations.join(', ')}
               onChange={(event) => {
-                setIdleLock(event.target.checked ? 0 : defaultPolicy.idleLockMinutes);
+                set({
+                  allowedWorkstations: event.target.value
+                    .split(',')
+                    .map((item) => item.trim())
+                    .filter((item) => item !== ''),
+                });
               }}
             />
-            {t('config.users.security.idleLockNever')}
-          </label>
-          <span id={ids.never} className="text-xs text-wp-text-muted">
-            {t('config.users.security.idleLockNeverHint')}
-          </span>
-        </div>
-        <Field id={ids.length} label={t('config.users.security.maxLength')}>
-          <input
-            id={ids.length}
-            type="number"
-            min={1}
-            className={fieldClass}
-            value={value.sessionPolicy.maxSessionLengthMinutes}
-            onChange={(event) => {
-              policy('maxSessionLengthMinutes', event.target.value);
-            }}
-          />
+          ) : (
+            <ListBox
+              rows={5}
+              disabled={!edit}
+              value={value.allowedWorkstations}
+              onChange={(event) => {
+                set({ allowedWorkstations: Array.from(event.target.selectedOptions, (option) => option.value) });
+              }}
+            >
+              {workstations.data
+                .filter((workstation) => workstation.revokedAt === null)
+                .map((workstation) => (
+                  <option key={workstation.id} value={workstation.id}>
+                    {workstation.name}
+                  </option>
+                ))}
+            </ListBox>
+          )}
         </Field>
-      </fieldset>
+      </Card>
+      <Card>
+        <fieldset className="flex flex-col gap-2" disabled={!edit} data-testid="session-policy">
+          <legend className="font-semibold">{t('config.users.security.sessionPolicy')}</legend>
+          <Field label={t('config.users.security.maxSessions')} hint={t('config.users.security.maxSessionsHint')}>
+            <TextInput
+              type="number"
+              min={0}
+              size="sm"
+              value={value.sessionPolicy.maxConcurrentSessions}
+              onChange={(event) => {
+                policy('maxConcurrentSessions', event.target.value);
+              }}
+            />
+          </Field>
+          <Field label={t('config.users.security.idleLock')}>
+            <TextInput
+              type="number"
+              min={1}
+              size="sm"
+              disabled={neverLocks}
+              value={
+                neverLocks || Number.isNaN(value.sessionPolicy.idleLockMinutes)
+                  ? ''
+                  : value.sessionPolicy.idleLockMinutes
+              }
+              onChange={(event) => {
+                // An empty field is no number and is refused: "never" is said with the box below only.
+                setIdleLock(Number.parseInt(event.target.value, 10) || Number.NaN);
+              }}
+            />
+          </Field>
+          <Checkbox
+            checked={neverLocks}
+            hint={t('config.users.security.idleLockNeverHint')}
+            onChange={(event) => {
+              setIdleLock(event.target.checked ? 0 : defaultPolicy.idleLockMinutes);
+            }}
+          >
+            {t('config.users.security.idleLockNever')}
+          </Checkbox>
+          <Field label={t('config.users.security.maxLength')}>
+            <TextInput
+              type="number"
+              min={1}
+              size="sm"
+              value={value.sessionPolicy.maxSessionLengthMinutes}
+              onChange={(event) => {
+                policy('maxSessionLengthMinutes', event.target.value);
+              }}
+            />
+          </Field>
+        </fieldset>
+      </Card>
       {save.error === null ? null : <PageError error={save.error} />}
       {edit ? (
         <div className="flex gap-2">
-          <button
-            type="button"
-            className={primaryButtonClass}
+          <Button
+            variant="primary"
             disabled={Object.keys(patch).length === 0 || save.isPending}
             onClick={() => {
               save.mutate(patch);
             }}
           >
             {t('config.users.save')}
-          </button>
-          <button
-            type="button"
-            className={buttonClass}
+          </Button>
+          <Button
             disabled={edits === undefined}
             onClick={() => {
               setEdits(undefined);
             }}
           >
             {t('config.users.discard')}
-          </button>
+          </Button>
         </div>
       ) : null}
       <ConfirmDialog

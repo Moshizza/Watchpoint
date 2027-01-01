@@ -66,13 +66,15 @@ export function Button({ variant, size, icon, busy = false, className, children,
 export interface IconButtonProps extends Omit<ButtonProps, 'icon' | 'busy' | 'children'> {
   /** What it does: read out, and shown as a tooltip. */
   label: string;
+  /** The words of the tooltip, where they say more than the label: its keys. */
+  tip?: string;
   children: ReactNode;
 }
 
 /** A button with a sign only. */
-export function IconButton({ label, variant, size, className, children, ...rest }: IconButtonProps) {
+export function IconButton({ label, tip = label, variant, size, className, children, ...rest }: IconButtonProps) {
   return (
-    <Tooltip text={label}>
+    <Tooltip text={tip}>
       <button
         type="button"
         aria-label={label}

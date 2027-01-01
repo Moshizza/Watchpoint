@@ -1,11 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError, type FieldError } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
+import { Button, Select } from '@watchpoint/ui';
 import { useState } from 'react';
 import { FieldProblems, ObjectEditor, type EditorParts } from '../forms/ObjectEditor.tsx';
-import { CheckField, Field, fieldClass, LocationField, NameField, setMember } from '../registry/fields.tsx';
+import { CheckField, Field, LocationField, NameField, setMember } from '../registry/fields.tsx';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { primaryButtonClass } from '../shared/Dialog.tsx';
 import { usePermission } from '../shared/usePermission.ts';
 import { ConnectionTest } from './ConnectionTest.tsx';
 import { connectionObjectType } from './connectionType.ts';
@@ -77,7 +77,7 @@ function SettingsFields(props: {
   }
   return (
     <section aria-label={props.title} className="flex flex-col gap-3">
-      <h2 className="font-medium">{props.title}</h2>
+      <h2 className="font-semibold">{props.title}</h2>
       <SettingsForm
         connector={connection}
         schema={schema}
@@ -124,9 +124,9 @@ function HostModeField(props: { parts: EditorParts; package: PackageRecord | und
   return (
     <Field label={t('config.integrations.placement.hostMode')} pointer="/hostMode" parts={props.parts}>
       {(id) => (
-        <select
+        <Select
           id={id}
-          className={fieldClass}
+          size="sm"
           value={(props.parts.value['hostMode'] as string | undefined) ?? props.stored}
           onChange={(event) => {
             setMember(props.parts, 'hostMode', event.target.value);
@@ -137,7 +137,7 @@ function HostModeField(props: { parts: EditorParts; package: PackageRecord | und
               {t(`config.integrations.hostModes.${mode}`)}
             </option>
           ))}
-        </select>
+        </Select>
       )}
     </Field>
   );
@@ -207,14 +207,9 @@ function SecretsPart(props: {
         {t('config.integrations.settings.secretsNote')}
       </p>
       <div className="flex items-center gap-2">
-        <button
-          type="button"
-          className={primaryButtonClass}
-          disabled={busy || Object.keys(sent).length === 0}
-          onClick={() => void save()}
-        >
+        <Button variant="primary" disabled={busy || Object.keys(sent).length === 0} onClick={() => void save()}>
           {t('config.integrations.settings.saveSecrets')}
-        </button>
+        </Button>
         {saved ? (
           <span role="status" className="text-sm">
             {t('config.integrations.settings.secretsSaved')}

@@ -1,11 +1,10 @@
 import { useCulture, useT } from '@watchpoint/i18n';
 import { TabLink } from '@watchpoint/operation';
-import { DataGrid, type DataGridColumn } from '@watchpoint/ui';
+import { Button, buttonStyle, Checkbox, DataGrid, type DataGridColumn } from '@watchpoint/ui';
 import { useMemo, useState } from 'react';
 import { DraftLabel } from '../drafts/DraftMark.tsx';
 import { useLocationPaths, useNameText } from '../registry/queries.ts';
 import { ConfigPage } from '../shared/ConfigPage.tsx';
-import { buttonClass, primaryButtonClass } from '../shared/Dialog.tsx';
 import { usePermission } from '../shared/usePermission.ts';
 import { connectionType } from './connectionType.ts';
 import type { ConnectionRecord } from './integrationsApi.ts';
@@ -50,8 +49,7 @@ export function ConnectionsPage() {
                 row.original.updateAvailable == null ||
                 row.original.upgrading === true ||
                 row.original.deleting === true ? null : (
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     aria-label={t('config.integrations.upgrades.chooseOne', { name: nameText(row.original.name) })}
                     checked={chosen.has(row.original.id)}
                     disabled={chosenPackage !== undefined && chosenPackage !== row.original.packageId}
@@ -157,18 +155,17 @@ export function ConnectionsPage() {
         edit.allowed ? (
           <>
             {upgrades ? (
-              <button
-                type="button"
-                className={buttonClass}
+              <Button
+                size="sm"
                 disabled={selected.length === 0}
                 onClick={() => {
                   setUpgrading(true);
                 }}
               >
                 {t('config.integrations.upgrades.upgradeChosen', { count: selected.length })}
-              </button>
+              </Button>
             ) : null}
-            <TabLink to="/config/integrations/new" className={primaryButtonClass}>
+            <TabLink to="/config/integrations/new" className={buttonStyle({ variant: 'primary', size: 'sm' })}>
               {t('config.integrations.connections.add')}
             </TabLink>
           </>

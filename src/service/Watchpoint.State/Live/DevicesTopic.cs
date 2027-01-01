@@ -588,7 +588,7 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
             bool? unavailable = change.HealthChanged || overall is not null ? dto.ServerUnavailable : null;
             sink.Delta(
                 change.Sequence,
-                new DeviceStateDeltaItem(change.EntityId, change.Sequence, changed, change.HealthChanged ? Health(dto.Health) : null, overall, unavailable),
+                new DeviceStateDeltaItem(change.EntityId, change.Sequence, changed, change.HealthChanged ? Health(dto.Health) : null, overall, unavailable, Ms(dto.UpdatedAt)),
                 Id(change.EntityId));
         }
 

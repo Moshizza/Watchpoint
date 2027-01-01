@@ -1,16 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
 import { TabLink, useOperation, useTabs } from '@watchpoint/operation';
+import { Button, Card, Field, Select, Table, TextArea, TextInput } from '@watchpoint/ui';
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass, primaryButtonClass } from '../shared/Dialog.tsx';
+import { primaryButtonClass } from '../shared/Dialog.tsx';
 import { configPermissions } from '../shared/routes.ts';
 import { usePermission } from '../shared/usePermission.ts';
 import { useAllUsers, useGroupRecords, useUserNames, usersKeys } from './queries.ts';
 import { useUsersApi, type GroupRecord } from './usersApi.ts';
 
-const fieldClass = 'rounded border border-wp-border bg-wp-surface px-2 py-1 text-sm';
 export const usersEdit = 'config.users.edit';
 
 type GroupFields = Omit<GroupRecord, 'id' | 'version'>;
@@ -36,7 +36,7 @@ export function GroupsPage() {
       {groups.data !== undefined && groups.data.length === 0 ? (
         <p className="text-wp-text-muted">{t('config.users.groups.none')}</p>
       ) : (
-        <table className="w-full text-sm" data-testid="groups">
+        <Table data-testid="groups">
           <thead>
             <tr>
               <th scope="col">{t('config.users.groups.name')}</th>
@@ -61,7 +61,7 @@ export function GroupsPage() {
               </tr>
             ))}
           </tbody>
-        </table>
+        </Table>
       )}
     </ConfigPage>
   );
@@ -82,30 +82,30 @@ function UserList(props: {
   const candidates = users.filter((user) => !props.value.includes(user.id));
   return (
     <fieldset className="flex flex-col gap-2" data-testid={props.testId}>
-      <legend className="text-sm font-medium">{props.label}</legend>
+      <legend className="text-sm font-semibold">{props.label}</legend>
       <ul className="flex flex-col gap-1 text-sm">
         {props.value.map((id) => (
           <li key={id} className="flex items-center gap-2">
             <bdi>{name(id)}</bdi>
             {props.readOnly ? null : (
-              <button
-                type="button"
-                className={buttonClass}
+              <Button
+                size="sm"
                 aria-label={t('config.users.groups.removeNamed', { name: name(id) })}
                 onClick={() => {
                   props.onChange(props.value.filter((other) => other !== id));
                 }}
               >
                 {t('config.users.groups.remove')}
-              </button>
+              </Button>
             )}
           </li>
         ))}
       </ul>
       {props.readOnly ? null : (
         <div className="flex gap-2">
-          <select
-            className={fieldClass}
+          <Select
+            size="sm"
+            className="w-auto!"
             aria-label={t('config.users.groups.pick', { list: props.label })}
             value={pick}
             onChange={(event) => {
@@ -118,10 +118,9 @@ function UserList(props: {
                 {user.displayName}
               </option>
             ))}
-          </select>
-          <button
-            type="button"
-            className={buttonClass}
+          </Select>
+          <Button
+            size="sm"
             disabled={pick === ''}
             onClick={() => {
               props.onChange([...props.value, pick]);
@@ -129,7 +128,7 @@ function UserList(props: {
             }}
           >
             {t('config.users.groups.add')}
-          </button>
+          </Button>
         </div>
       )}
     </fieldset>
@@ -200,20 +199,17 @@ export function GroupEditor() {
         editable ? (
           <>
             {creating || !canEdit ? null : (
-              <button type="button" className={buttonClass} onClick={() => remove.mutate()}>
-                {t('config.users.groups.delete')}
-              </button>
+              <Button onClick={() => remove.mutate()}>{t('config.users.groups.delete')}</Button>
             )}
-            <button
-              type="button"
-              className={primaryButtonClass}
+            <Button
+              variant="primary"
               disabled={draft.name.trim() === '' || save.isPending}
               onClick={() => {
                 save.mutate();
               }}
             >
               {t('config.users.groups.save')}
-            </button>
+            </Button>
           </>
         ) : null
       }
@@ -226,46 +222,45 @@ export function GroupEditor() {
             {t('config.users.groups.saved')}
           </p>
         ) : null}
-        <label className="flex flex-col gap-1 text-sm">
-          {t('config.users.groups.name')}
-          <input
-            className={fieldClass}
-            value={draft.name}
+        <Card>
+          <Field label={t('config.users.groups.name')}>
+            <TextInput
+              size="sm"
+              value={draft.name}
+              readOnly={!editable}
+              onChange={(event) => {
+                setDraft({ ...draft, name: event.target.value });
+              }}
+            />
+          </Field>
+          <Field label={t('config.users.groups.description')}>
+            <TextArea
+              value={draft.description ?? ''}
+              readOnly={!editable}
+              onChange={(event) => {
+                setDraft({ ...draft, description: event.target.value });
+              }}
+            />
+          </Field>
+          <UserList
+            label={t('config.users.groups.members')}
+            testId="group-members"
+            value={draft.members}
             readOnly={!editable}
-            onChange={(event) => {
-              setDraft({ ...draft, name: event.target.value });
+            onChange={(members) => {
+              setDraft({ ...draft, members });
             }}
           />
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          {t('config.users.groups.description')}
-          <textarea
-            className={fieldClass}
-            value={draft.description ?? ''}
-            readOnly={!editable}
-            onChange={(event) => {
-              setDraft({ ...draft, description: event.target.value });
+          <UserList
+            label={t('config.users.groups.managers')}
+            testId="group-managers"
+            value={draft.managers}
+            readOnly={!canEdit}
+            onChange={(managers) => {
+              setDraft({ ...draft, managers });
             }}
           />
-        </label>
-        <UserList
-          label={t('config.users.groups.members')}
-          testId="group-members"
-          value={draft.members}
-          readOnly={!editable}
-          onChange={(members) => {
-            setDraft({ ...draft, members });
-          }}
-        />
-        <UserList
-          label={t('config.users.groups.managers')}
-          testId="group-managers"
-          value={draft.managers}
-          readOnly={!canEdit}
-          onChange={(managers) => {
-            setDraft({ ...draft, managers });
-          }}
-        />
+        </Card>
       </div>
     </ConfigPage>
   );

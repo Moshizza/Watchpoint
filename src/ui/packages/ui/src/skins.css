@@ -122,6 +122,11 @@
   }
 }
 
+/* How far something is: the browser's own bar. */
+progress {
+  accent-color: var(--wp-accent);
+}
+
 /*
  * The code editor keeps its words for screen readers far left of the page. In Arabic that makes the page as wide as that, and under an open
  * dialog the browser then draws nothing at all: they stay at the edge, as a single dot.

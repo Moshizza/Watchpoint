@@ -290,8 +290,28 @@ public sealed class LiveTopicTests
         (after with { ValueJson = before.ValueJson, Sequence = before.Sequence }).ShouldBe(before, "the times and the quality stay");
 
         // The device list shows this one as "last changed".
+        f.Sink.Deltas[0].Item.ShouldBeOfType<DeviceStateDeltaItem>().UpdatedAt.ShouldBe(changed);
         await subscription.ResyncAsync("rightsChanged", Ct);
         f.Sink.Snapshots[^1].Items.Cast<DeviceStateItem>().Single().UpdatedAt.ShouldBe(changed);
+        await subscription.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task STA_U_118_A_change_brings_the_time_of_the_last_change_to_an_open_list()
+    {
+        using var f = Create();
+        var door = f.AddDoor("A");
+        var subscription = await f.SubscribeAsync($$$"""{"ids":["{{{door.Id.Value}}}"]}""");
+        await subscription.StartAsync(Ct);
+        var opened = f.Sink.Snapshots[^1].Items.Cast<DeviceStateItem>().Single().UpdatedAt;
+
+        f.Advance(TimeSpan.FromMinutes(5));
+        f.Apply(door, "open");
+
+        await Eventually.UntilAsync(() => f.Sink.Deltas.Count == 1, ct: Ct);
+        var delta = f.Sink.Deltas[0].Item.ShouldBeOfType<DeviceStateDeltaItem>();
+        delta.UpdatedAt.ShouldBe(opened.AddMinutes(5));
+        (delta with { UpdatedAt = opened }).Merge(delta).ShouldBeOfType<DeviceStateDeltaItem>().UpdatedAt.ShouldBe(delta.UpdatedAt, "the later one");
         await subscription.DisposeAsync();
     }
 
@@ -565,7 +585,7 @@ public sealed class LiveTopicTests
         var health = new LiveHealthItem("online", ["f1"], "why", DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch);
         var state = new DeviceStateItem(Guid.NewGuid(), "Lobby", "device", "ac.door", "1.0.0", "alarm", "alarm", "doorPosition.position", false, health,
             new Dictionary<string, LivePropertyItem> { ["p"] = Prop("true") }, 12, DateTimeOffset.UnixEpoch);
-        var delta = new DeviceStateDeltaItem(Guid.NewGuid(), 13, new Dictionary<string, LivePropertyItem> { ["p"] = Prop("null") }, health, "normal", true);
+        var delta = new DeviceStateDeltaItem(Guid.NewGuid(), 13, new Dictionary<string, LivePropertyItem> { ["p"] = Prop("null") }, health, "normal", true, DateTimeOffset.UnixEpoch);
         var aggregate = new AggregateItem("location", Guid.NewGuid(), 3, new Dictionary<string, int> { ["alarm"] = 1 });
 
         RoundTrip(state).ShouldBe(state, new ItemComparer());
@@ -575,7 +595,7 @@ public sealed class LiveTopicTests
         MessagePackSerializer.ConvertToJson(MessagePackSerializer.Serialize(aggregate with { ScopeId = Guid.Empty }, Options, Ct), Options, Ct)
             .ShouldBe("""["location","00000000-0000-0000-0000-000000000000",3,{"alarm":1}]""");
         MessagePackSerializer.ConvertToJson(MessagePackSerializer.Serialize(delta with { Id = Guid.Empty, Health = null }, Options, Ct), Options, Ct)
-            .ShouldBe("""["00000000-0000-0000-0000-000000000000",13,{"p":["null","good",null,null,null,1]},null,"normal",true]""");
+            .ShouldBe("""["00000000-0000-0000-0000-000000000000",13,{"p":["null","good",null,null,null,1]},null,"normal",true,["1970-01-01T00:00:00.0000000Z",0]]""");
     }
 
     private static LivePropertyItem Prop(string json) => new(json, "good", null, null, null, 1);
@@ -634,6 +654,8 @@ public sealed class LiveTopicTests
 
         public void Apply(Watchpoint.Registry.Contracts.Device device, string position) =>
             _state.Apply(_state.Records.Property(device.Id, null, TestTypes.Position, WpValue.Enum(position)));
+
+        public void Advance(TimeSpan by) => _state.Time.Advance(by);
 
         public void Access(Watchpoint.Registry.Contracts.Device device, string holder) =>
             _state.Apply(_state.Records.Property(device.Id, null, TestTypes.LastAccess, TestTypes.Access(holder)));

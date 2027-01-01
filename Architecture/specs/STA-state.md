@@ -135,7 +135,7 @@ public sealed record StateChange(Guid EntityId, long Sequence, IReadOnlyList<Pro
 | `property` | Replace `PropertyState` (value, quality, times, sequence, causedBy from `corr.command`). The last to arrive wins, whatever its source time (INT §6.1) |
 | `event` | Update `LastEvents[path]` |
 | `health` | Replace `Health`; `Since` set when connectivity changes; for **servers**: recompute `ServerUnavailable` of all devices of that server (and child servers) — work posted to each affected device's partition through `IPartitionDispatcher`. The devices of the servers are read with one query: page by page, each page sorts all of them again, and 50,000 devices held the partition of the server for 2 to 3 s (#884) |
-| touch (`OnTouched`) | Update `LastSeen`; if quality was `Stale` because of `staleAfter`, restore stored quality |
+| touch (`OnTouched`) | Update `LastSeen`, not `UpdatedAt`; if quality was `Stale` because of `staleAfter`, restore stored quality |
 
   After applying a batch, recompute the summary (MOD `IStateSummaryEvaluator`) for each entity
   touched, update aggregates if the overall state changed, push changes to the fan-out and the
@@ -315,6 +315,12 @@ Live stream topics `devices` and `aggregates` are served by API using `IStateCha
   "sequence": 1234, "updatedAt": "…"
 }
 ```
+
+**`updatedAt` is when the state last changed** (#994), the "last change" of the device list. It moves with a new record of a value, an event or the health, with a value that becomes
+stale or is heard again after that, with a server that goes or returns, with another type and with another overall state (into maintenance, disabled). It stays when the same
+value or health is only reported again: that is `lastSeen` of the property and `lastContact` of the health. It stays too with a clearing of personal data (§6.7) and with an edit
+that leaves the state as it was, such as another name or place. The topic `devices` sends it with every change (API §8.5), so an open list shows the same time as a new one. After
+a restart without the last snapshot, and for the devices of a server that is away, it can be the time of the restart.
 
 ## 8. Snapshots and recovery (T1.12)
 

@@ -46,7 +46,7 @@ public sealed record LiveHealthItem(
 /// <param name="Health">The health.</param>
 /// <param name="Properties">The properties by path.</param>
 /// <param name="Sequence">The last sequence applied to the entity.</param>
-/// <param name="UpdatedAt">When the state was produced.</param>
+/// <param name="UpdatedAt">When the state last changed (STA §7.1).</param>
 [MessagePackObject]
 public sealed record DeviceStateItem(
     [property: Key(0)] Guid Id,
@@ -70,6 +70,7 @@ public sealed record DeviceStateItem(
 /// <param name="Health">The new health, when it changed.</param>
 /// <param name="Overall">The new overall state, when it changed.</param>
 /// <param name="ServerUnavailable">Whether the hosting server is unavailable, sent with every change of the health, the availability or the overall state.</param>
+/// <param name="UpdatedAt">When the state last changed (STA §7.1); <see langword="null"/> from a node of an older version.</param>
 [MessagePackObject]
 public sealed record DeviceStateDeltaItem(
     [property: Key(0)] Guid Id,
@@ -77,7 +78,8 @@ public sealed record DeviceStateDeltaItem(
     [property: Key(2)] IReadOnlyDictionary<string, LivePropertyItem> Changed,
     [property: Key(3)] LiveHealthItem? Health,
     [property: Key(4)] string? Overall,
-    [property: Key(5)] bool? ServerUnavailable) : ILiveDeltaItem
+    [property: Key(5)] bool? ServerUnavailable,
+    [property: Key(6)] DateTimeOffset? UpdatedAt = null) : ILiveDeltaItem
 {
     /// <inheritdoc />
     public object Merge(object later)
@@ -90,7 +92,7 @@ public sealed record DeviceStateDeltaItem(
             changed[path] = value;
         }
 
-        return new DeviceStateDeltaItem(Id, next.Seq, changed, next.Health ?? Health, next.Overall ?? Overall, next.ServerUnavailable ?? ServerUnavailable);
+        return new DeviceStateDeltaItem(Id, next.Seq, changed, next.Health ?? Health, next.Overall ?? Overall, next.ServerUnavailable ?? ServerUnavailable, next.UpdatedAt ?? UpdatedAt);
     }
 }
 

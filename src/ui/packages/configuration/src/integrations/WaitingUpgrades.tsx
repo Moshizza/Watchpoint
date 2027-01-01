@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
 import { TabLink } from '@watchpoint/operation';
+import { Card } from '@watchpoint/ui';
 import { PageError } from '../shared/ConfigPage.tsx';
 import { integrationKeys, isNotOffered, useIntegrationsApi } from './queries.ts';
 
@@ -18,8 +19,7 @@ export function WaitingUpgrades() {
     return null;
   }
   return (
-    <section aria-label={t('config.integrations.upgrades.waiting')} className="flex flex-col gap-1 text-sm">
-      <h2 className="text-base font-medium">{t('config.integrations.upgrades.waiting')}</h2>
+    <Card title={t('config.integrations.upgrades.waiting')}>
       <ul data-testid="waiting-upgrades">
         {waiting.map((batch) => (
           <li key={batch.id}>
@@ -29,6 +29,6 @@ export function WaitingUpgrades() {
           </li>
         ))}
       </ul>
-    </section>
+    </Card>
   );
 }

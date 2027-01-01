@@ -2,14 +2,29 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@watchpoint/api-client';
 import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
 import { TabLink, useErrorText, useTabs } from '@watchpoint/operation';
-import { Check, Minus, Pencil, Plus } from 'lucide-react';
-import { useEffect, useId, useMemo, useState } from 'react';
+import {
+  Button,
+  Card,
+  Checkbox,
+  Field,
+  Radio,
+  Select,
+  Tab,
+  Table,
+  TabList,
+  TabPanel,
+  Tabs,
+  TextArea,
+  TextInput,
+} from '@watchpoint/ui';
+import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { draftRoute } from '../drafts/DraftBar.tsx';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
 import { useLocationPaths, useNameText, useServerRecords, useTagRecords } from '../registry/queries.ts';
+import { ChangeSign, type ChangeKind } from '../shared/ChangeSign.tsx';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass, primaryButtonClass } from '../shared/Dialog.tsx';
+import { Caution } from '../shared/Refusal.tsx';
 import { CompareUsers } from './CompareUsers.tsx';
 import { useAllUsers, useGroupRecords, usePermissionText, useUserNames, usersKeys } from './queries.ts';
 import { useScopeText } from './RightsEditor.tsx';
@@ -31,7 +46,6 @@ import {
 import { templatesFirst } from './queries.ts';
 import { isProtectedAccount, useIsAdministrator, useUsersApi } from './usersApi.ts';
 
-const fieldClass = 'rounded border border-wp-border bg-wp-surface px-2 py-1 text-sm';
 const historyKey = ['users', 'rightsCopy', 'history'] as const;
 
 /** Steps of the wizard (UIF §10). */
@@ -65,25 +79,21 @@ function useNow(active: boolean): number {
   return now;
 }
 
-const diffStyle: Record<string, { className: string; Icon: typeof Plus }> = {
-  Added: { className: 'text-wp-state-normal-fg', Icon: Plus },
-  Removed: { className: 'text-wp-state-alarm-fg', Icon: Minus },
-  Changed: { className: 'text-wp-state-warning-fg', Icon: Pencil },
-};
+const changeKinds: Record<string, ChangeKind> = { Added: 'added', Removed: 'removed', Changed: 'changed' };
 
-/** One grant change: colour, icon and text (UIF-U-108: never colour alone). */
+/** One grant change: sign and word, without a colour of a state (UIF-U-108). */
 function DiffLine(props: { diff: GrantDiff }) {
   const t = useT('app');
   const text = usePermissionText();
   const scopeText = useScopeText();
-  const style = diffStyle[props.diff.kind] ?? { className: '', Icon: Check };
+  const kind = changeKinds[props.diff.kind] ?? 'changed';
   const grant = props.diff.after ?? props.diff.before;
-  const { Icon } = style;
   return (
-    <li className={`flex items-center gap-2 ${style.className}`} data-diff={props.diff.kind}>
-      <Icon aria-hidden="true" className="h-3 w-3" />
-      <span className="font-medium">{t(`config.users.copy.diff.${props.diff.kind}`)}</span>
-      <span>{grant === null ? '' : text.label(grant.permission)}</span>
+    <li className="flex items-center gap-2" data-diff={props.diff.kind}>
+      <ChangeSign kind={kind} word={t(`config.users.copy.diff.${props.diff.kind}`)} />
+      <span className={kind === 'removed' ? 'line-through' : undefined}>
+        {grant === null ? '' : text.label(grant.permission)}
+      </span>
       <span className="text-wp-text-muted">{grant === null ? '' : scopeText(grant.scope)}</span>
     </li>
   );
@@ -96,8 +106,8 @@ function TargetDiff(props: { target: TargetPreview }) {
   const text = usePermissionText();
   const { target } = props;
   return (
-    <details className="rounded border border-wp-border" data-testid={`target-${target.user}`}>
-      <summary className="cursor-pointer px-2 py-1">
+    <details className="rounded border border-wp-border bg-wp-surface" data-testid={`target-${target.user}`}>
+      <summary className="cursor-pointer px-3 py-2">
         <bdi>{target.displayName}</bdi>{' '}
         <span className="text-xs text-wp-text-muted">
           {t('config.users.copy.targetSummary', {
@@ -107,7 +117,7 @@ function TargetDiff(props: { target: TargetPreview }) {
           })}
         </span>
       </summary>
-      <ul className="flex flex-col gap-1 px-2 py-1 text-sm">
+      <ul className="flex flex-col gap-1 px-3 pb-2 text-sm">
         {target.grants.map((diff, index) => (
           <DiffLine key={`${diff.kind}-${String(index)}`} diff={diff} />
         ))}
@@ -122,7 +132,7 @@ function TargetDiff(props: { target: TargetPreview }) {
         ))}
       </ul>
       {target.skippedGrants.length === 0 ? null : (
-        <ul className="flex flex-col gap-1 px-2 py-1 text-sm" data-testid="skipped-grants">
+        <ul className="flex flex-col gap-1 px-3 pb-2 text-sm" data-testid="skipped-grants">
           {target.skippedGrants.map((skipped, index) => (
             <li key={`${skipped.grant.permission}-${String(index)}`}>
               {t('config.users.copy.skippedGrant', {
@@ -162,19 +172,19 @@ export function PreviewStep(props: {
           users: included.length,
         })}
       </p>
-      <p data-testid="preview-countdown" className="text-sm">
+      <p data-testid="preview-countdown" className="flex flex-wrap items-center gap-2 text-sm">
         {left === 0
           ? t('config.users.copy.expired')
           : t('config.users.copy.validFor', { time: `${String(minutes)}:${String(seconds).padStart(2, '0')}` })}
-        <button type="button" className={`${buttonClass} ms-2`} disabled={props.refreshing} onClick={props.onRefresh}>
+        <Button size="sm" disabled={props.refreshing} onClick={props.onRefresh}>
           {t('config.users.copy.previewAgain')}
-        </button>
+        </Button>
       </p>
       {props.preview.warnings.length === 0 ? null : (
         <ul aria-label={t('config.users.copy.warnings')} className="flex flex-col gap-1" data-testid="warnings">
           {props.preview.warnings.map((warning, index) => (
-            <li key={`${warning.code}-${String(index)}`} className="text-sm text-wp-state-warning-fg">
-              {codeText(warning.code, warning.args)}
+            <li key={`${warning.code}-${String(index)}`}>
+              <Caution>{codeText(warning.code, warning.args)}</Caution>
             </li>
           ))}
         </ul>
@@ -186,7 +196,7 @@ export function PreviewStep(props: {
       </div>
       {skipped.length === 0 ? null : (
         <section aria-label={t('config.users.copy.skippedTargets')} data-testid="skipped-targets">
-          <h3 className="text-sm font-medium">{t('config.users.copy.skippedTargets')}</h3>
+          <h3 className="text-sm font-semibold">{t('config.users.copy.skippedTargets')}</h3>
           <ul className="text-sm">
             {skipped.map((target) => (
               <li key={target.user}>
@@ -234,7 +244,7 @@ function ScopeStep(props: {
   }
   return (
     <div className="flex flex-col gap-3">
-      <table className="w-full text-sm" data-testid="scope-translation">
+      <Table data-testid="scope-translation">
         <thead>
           <tr>
             <th scope="col">{t('config.users.copy.referenceKind')}</th>
@@ -256,8 +266,8 @@ function ScopeStep(props: {
                   {options.length === 0 ? (
                     t('config.users.copy.keep')
                   ) : (
-                    <select
-                      className={fieldClass}
+                    <Select
+                      size="sm"
                       aria-label={t('config.users.copy.mapNamed', { name: labelOf(ref.kind, ref.id) })}
                       value={props.mapping[key] ?? ''}
                       onChange={(event) => {
@@ -270,14 +280,14 @@ function ScopeStep(props: {
                           {option.label}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   )}
                 </td>
               </tr>
             );
           })}
         </tbody>
-      </table>
+      </Table>
       <div data-testid="unmapped">
         {kept.length === 0 ? (
           <p className="text-sm">{t('config.users.copy.allMapped')}</p>
@@ -367,7 +377,6 @@ export function RightsCopyWizard(props: {
   const administrator = useIsAdministrator();
   const copy = useRightsCopyApi();
   const queryClient = useQueryClient();
-  const idPrefix = useId();
   const [state, setState] = useState<WizardState>(initialState);
   const [step, setStep] = useState<WizardStep>(props.resume === undefined ? 'source' : 'preview');
   const [filter, setFilter] = useState('');
@@ -442,40 +451,37 @@ export function RightsCopyWizard(props: {
           </li>
         ))}
       </ol>
-      <h2 className="text-base font-semibold" data-testid="wizard-step">
-        {t(`config.users.copy.step.${step}`)}
-      </h2>
-
-      {step === 'source' ? (
-        <label className="flex flex-col gap-1 text-sm">
-          {t('config.users.copy.source')}
-          <select
-            className={fieldClass}
-            value={state.source}
-            onChange={(event) => {
-              set({ source: event.target.value, mapping: {} });
-            }}
-          >
-            <option value="">{t('config.users.copy.pickSource')}</option>
-            {ordered.map((user) => (
-              <option key={user.id} value={user.id}>
-                {user.kind === 'template'
-                  ? t('config.users.copy.templateOption', { name: user.displayName })
-                  : user.displayName}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : null}
-
-      {step === 'targets' ? (
-        <div className="flex flex-col gap-3">
-          <fieldset className="flex flex-col gap-1">
-            <legend className="text-sm font-medium">{t('config.users.copy.targetGroups')}</legend>
-            {groups.map((group) => (
-              <label key={group.id} className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
+      <Card className="max-w-3xl">
+        <h2 className="text-base font-semibold" data-testid="wizard-step">
+          {t(`config.users.copy.step.${step}`)}
+        </h2>
+        {step === 'source' ? (
+          <Field label={t('config.users.copy.source')}>
+            <Select
+              size="sm"
+              value={state.source}
+              onChange={(event) => {
+                set({ source: event.target.value, mapping: {} });
+              }}
+            >
+              <option value="">{t('config.users.copy.pickSource')}</option>
+              {ordered.map((user) => (
+                <option key={user.id} value={user.id}>
+                  {user.kind === 'template'
+                    ? t('config.users.copy.templateOption', { name: user.displayName })
+                    : user.displayName}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        ) : null}
+        {step === 'targets' ? (
+          <div className="flex flex-col gap-3">
+            <fieldset className="flex flex-col gap-1">
+              <legend className="text-sm font-semibold">{t('config.users.copy.targetGroups')}</legend>
+              {groups.map((group) => (
+                <Checkbox
+                  key={group.id}
                   checked={state.targetGroups.includes(group.id)}
                   onChange={(event) => {
                     set({
@@ -484,28 +490,27 @@ export function RightsCopyWizard(props: {
                         : state.targetGroups.filter((other) => other !== group.id),
                     });
                   }}
-                />
-                {t('config.users.copy.groupOption', { name: group.name, count: group.members.length })}
-              </label>
-            ))}
-          </fieldset>
-          <fieldset className="flex flex-col gap-1">
-            <legend className="text-sm font-medium">{t('config.users.copy.targetUsers')}</legend>
-            <input
-              type="search"
-              className={fieldClass}
-              aria-label={t('config.users.copy.searchUsers')}
-              value={filter}
-              onChange={(event) => {
-                setFilter(event.target.value);
-              }}
-            />
-            {shown
-              .filter((user) => user.id !== state.source)
-              .map((user) => (
-                <label key={user.id} className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
+                >
+                  {t('config.users.copy.groupOption', { name: group.name, count: group.members.length })}
+                </Checkbox>
+              ))}
+            </fieldset>
+            <fieldset className="flex flex-col gap-1">
+              <legend className="text-sm font-semibold">{t('config.users.copy.targetUsers')}</legend>
+              <TextInput
+                type="search"
+                size="sm"
+                aria-label={t('config.users.copy.searchUsers')}
+                value={filter}
+                onChange={(event) => {
+                  setFilter(event.target.value);
+                }}
+              />
+              {shown
+                .filter((user) => user.id !== state.source)
+                .map((user) => (
+                  <Checkbox
+                    key={user.id}
                     checked={state.targetUsers.includes(user.id)}
                     onChange={(event) => {
                       set({
@@ -514,136 +519,124 @@ export function RightsCopyWizard(props: {
                           : state.targetUsers.filter((other) => other !== user.id),
                       });
                     }}
-                  />
-                  {user.displayName}
-                </label>
-              ))}
-          </fieldset>
-          <fieldset className="flex flex-col gap-1">
-            <legend className="text-sm font-medium">{t('config.users.copy.exclusions')}</legend>
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
+                  >
+                    {user.displayName}
+                  </Checkbox>
+                ))}
+            </fieldset>
+            <fieldset className="flex flex-col gap-1">
+              <legend className="text-sm font-semibold">{t('config.users.copy.exclusions')}</legend>
+              <Checkbox
                 checked={state.skipAdministrators || !administrator}
                 disabled={!administrator}
                 onChange={(event) => {
                   set({ skipAdministrators: event.target.checked });
                 }}
-              />
-              {t('config.users.copy.skipAdministrators')}
-            </label>
-            {administrator ? null : (
-              <p className="text-wp-text-muted text-xs" data-testid="administrators-hidden">
-                {t('config.users.copy.administratorsHidden')}
-              </p>
-            )}
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
+              >
+                {t('config.users.copy.skipAdministrators')}
+              </Checkbox>
+              {administrator ? null : (
+                <p className="text-sm text-wp-text-muted" data-testid="administrators-hidden">
+                  {t('config.users.copy.administratorsHidden')}
+                </p>
+              )}
+              <Checkbox
                 checked={state.skipDisabled}
                 onChange={(event) => {
                   set({ skipDisabled: event.target.checked });
                 }}
-              />
-              {t('config.users.copy.skipDisabled')}
-            </label>
-          </fieldset>
-          <p className="text-sm" data-testid="target-count">
-            {t('config.users.copy.targetCount', {
-              users: state.targetUsers.length,
-              groups: state.targetGroups.length,
-              members: new Set(
-                groups.filter((group) => state.targetGroups.includes(group.id)).flatMap((group) => group.members),
-              ).size,
-            })}
-          </p>
-        </div>
-      ) : null}
-
-      {step === 'what' ? (
-        <div className="flex flex-col gap-3">
-          <fieldset className="flex flex-col gap-1">
-            <legend className="text-sm font-medium">{t('config.users.copy.what')}</legend>
-            {copyWhat.map((item) => (
-              <label key={item} className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
+              >
+                {t('config.users.copy.skipDisabled')}
+              </Checkbox>
+            </fieldset>
+            <p className="text-sm" data-testid="target-count">
+              {t('config.users.copy.targetCount', {
+                users: state.targetUsers.length,
+                groups: state.targetGroups.length,
+                members: new Set(
+                  groups.filter((group) => state.targetGroups.includes(group.id)).flatMap((group) => group.members),
+                ).size,
+              })}
+            </p>
+          </div>
+        ) : null}
+        {step === 'what' ? (
+          <div className="flex flex-col gap-3">
+            <fieldset className="flex flex-col gap-1">
+              <legend className="text-sm font-semibold">{t('config.users.copy.what')}</legend>
+              {copyWhat.map((item) => (
+                <Checkbox
+                  key={item}
                   checked={state.what.includes(item)}
                   onChange={(event) => {
                     set({
                       what: event.target.checked ? [...state.what, item] : state.what.filter((other) => other !== item),
                     });
                   }}
-                />
-                {t(`config.users.copy.whatItems.${item}`)}
-              </label>
-            ))}
-          </fieldset>
-          <fieldset className="flex flex-col gap-1">
-            <legend className="text-sm font-medium">{t('config.users.copy.mode')}</legend>
-            {copyModes.map((mode) => (
-              <div key={mode} className="flex items-start gap-2 text-sm">
-                <input
-                  id={`${idPrefix}-${mode}`}
-                  type="radio"
+                >
+                  {t(`config.users.copy.whatItems.${item}`)}
+                </Checkbox>
+              ))}
+            </fieldset>
+            <fieldset className="flex flex-col gap-1">
+              <legend className="text-sm font-semibold">{t('config.users.copy.mode')}</legend>
+              {copyModes.map((mode) => (
+                <Radio
+                  key={mode}
                   name="copy-mode"
                   checked={state.mode === mode}
+                  hint={
+                    <span data-testid={`mode-explanation-${mode}`}>
+                      {t(`config.users.copy.modeExplanations.${mode}`)}
+                    </span>
+                  }
                   onChange={() => {
                     set({ mode });
                   }}
-                />
-                <label htmlFor={`${idPrefix}-${mode}`} className="flex flex-col">
-                  <span>{t(`config.users.copy.modes.${mode}`)}</span>
-                  <span className="text-xs text-wp-text-muted" data-testid={`mode-explanation-${mode}`}>
-                    {t(`config.users.copy.modeExplanations.${mode}`)}
-                  </span>
-                </label>
+                >
+                  {t(`config.users.copy.modes.${mode}`)}
+                </Radio>
+              ))}
+            </fieldset>
+          </div>
+        ) : null}
+        {step === 'scope' ? (
+          <ScopeStep
+            references={references}
+            mapping={state.mapping}
+            onChange={(mapping) => {
+              set({ mapping });
+            }}
+          />
+        ) : null}
+        {step === 'preview' && preview !== undefined ? (
+          <PreviewStep
+            preview={preview.preview}
+            createdAt={preview.createdAt}
+            refreshing={runPreview.isPending}
+            onRefresh={() => {
+              runPreview.mutate();
+            }}
+          />
+        ) : null}
+        {step === 'apply' ? (
+          <div className="flex flex-col gap-2">
+            <Field label={t('config.users.copy.reason')}>
+              <TextArea
+                value={reason}
+                onChange={(event) => {
+                  setReason(event.target.value);
+                }}
+              />
+            </Field>
+            {expired ? (
+              <div role="alert">
+                <Caution>{t('config.users.copy.expired')}</Caution>
               </div>
-            ))}
-          </fieldset>
-        </div>
-      ) : null}
-
-      {step === 'scope' ? (
-        <ScopeStep
-          references={references}
-          mapping={state.mapping}
-          onChange={(mapping) => {
-            set({ mapping });
-          }}
-        />
-      ) : null}
-
-      {step === 'preview' && preview !== undefined ? (
-        <PreviewStep
-          preview={preview.preview}
-          createdAt={preview.createdAt}
-          refreshing={runPreview.isPending}
-          onRefresh={() => {
-            runPreview.mutate();
-          }}
-        />
-      ) : null}
-
-      {step === 'apply' ? (
-        <div className="flex flex-col gap-2">
-          <label className="flex flex-col gap-1 text-sm">
-            {t('config.users.copy.reason')}
-            <textarea
-              className={fieldClass}
-              value={reason}
-              onChange={(event) => {
-                setReason(event.target.value);
-              }}
-            />
-          </label>
-          {expired ? (
-            <p role="alert" className="text-sm text-wp-state-alarm-fg">
-              {t('config.users.copy.expired')}
-            </p>
-          ) : null}
-        </div>
-      ) : null}
+            ) : null}
+          </div>
+        ) : null}
+      </Card>
 
       {runPreview.error === null ? null : <PageError error={runPreview.error} />}
       {apply.error === null ? null : (
@@ -651,59 +644,49 @@ export function RightsCopyWizard(props: {
           <PageError error={apply.error} />
           {apply.error instanceof ApiError &&
           (apply.error.code === 'rights.copy.stale_preview' || apply.error.code === 'rights.copy.preview_expired') ? (
-            <button
-              type="button"
-              className={buttonClass}
+            <Button
+              size="sm"
               onClick={() => {
                 apply.reset();
                 runPreview.mutate();
               }}
             >
               {t('config.users.copy.previewAgain')}
-            </button>
+            </Button>
           ) : null}
         </div>
       )}
 
       <div className="flex gap-2">
         {index === 0 || (resumed && step === 'preview') ? null : (
-          <button type="button" className={buttonClass} onClick={back}>
-            {t('config.users.copy.back')}
-          </button>
+          <Button onClick={back}>{t('config.users.copy.back')}</Button>
         )}
         {step === 'apply' ? (
-          <button
-            type="button"
-            className={primaryButtonClass}
+          <Button
+            variant="primary"
             disabled={reason.trim() === '' || expired || apply.isPending}
             onClick={() => {
               apply.mutate();
             }}
           >
             {t('config.users.copy.apply')}
-          </button>
+          </Button>
         ) : step === 'preview' ? (
-          <button
-            type="button"
-            className={primaryButtonClass}
+          <Button
+            variant="primary"
             disabled={expired}
             onClick={() => {
               setStep('apply');
             }}
           >
             {t('config.users.copy.next')}
-          </button>
+          </Button>
         ) : (
-          <button
-            type="button"
-            className={primaryButtonClass}
-            disabled={!stepValid(step, state) || runPreview.isPending}
-            onClick={next}
-          >
+          <Button variant="primary" disabled={!stepValid(step, state) || runPreview.isPending} onClick={next}>
             {step === 'scope' || (step === 'what' && !state.what.includes('grants'))
               ? t('config.users.copy.preview')
               : t('config.users.copy.next')}
-          </button>
+          </Button>
         )}
       </div>
     </div>
@@ -740,7 +723,7 @@ export function RightsCopyHistory(props: {
       {history.data !== undefined && history.data.items.length === 0 ? (
         <p className="text-sm text-wp-text-muted">{t('config.users.copy.noHistory')}</p>
       ) : null}
-      <table className="w-full text-sm">
+      <Table>
         <thead>
           <tr>
             <th scope="col">{t('config.users.copy.when')}</th>
@@ -757,7 +740,7 @@ export function RightsCopyHistory(props: {
               key={operation.id}
               data-testid={`operation-${operation.id}`}
               {...(operation.id === props.highlight ? { 'aria-current': 'true' as const } : {})}
-              className={operation.id === props.highlight ? 'bg-wp-accent/15' : ''}
+              className={operation.id === props.highlight ? 'bg-wp-selected' : ''}
             >
               <td>{formatDateTime(operation.at, { culture, timeZone, style: 'short' })}</td>
               <td>
@@ -768,40 +751,40 @@ export function RightsCopyHistory(props: {
               <td>
                 <bdi>{operation.reason ?? ''}</bdi>
               </td>
-              <td className="flex gap-1">
-                {operation.undoneBy !== null ? (
-                  <span data-testid="undone">{t('config.users.copy.undone')}</span>
-                ) : operation.undoOf !== null ? (
-                  <span>{t('config.users.copy.isUndo')}</span>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      className={buttonClass}
-                      disabled={undo.isPending}
-                      onClick={() => {
-                        undo.mutate(operation.id);
-                      }}
-                    >
-                      {t('config.users.copy.undo')}
-                    </button>
-                    <button
-                      type="button"
-                      className={buttonClass}
-                      disabled={reapply.isPending}
-                      onClick={() => {
-                        reapply.mutate(operation.id);
-                      }}
-                    >
-                      {t('config.users.copy.reapply')}
-                    </button>
-                  </>
-                )}
+              <td>
+                <div className="flex gap-1">
+                  {operation.undoneBy !== null ? (
+                    <span data-testid="undone">{t('config.users.copy.undone')}</span>
+                  ) : operation.undoOf !== null ? (
+                    <span>{t('config.users.copy.isUndo')}</span>
+                  ) : (
+                    <>
+                      <Button
+                        size="sm"
+                        disabled={undo.isPending}
+                        onClick={() => {
+                          undo.mutate(operation.id);
+                        }}
+                      >
+                        {t('config.users.copy.undo')}
+                      </Button>
+                      <Button
+                        size="sm"
+                        disabled={reapply.isPending}
+                        onClick={() => {
+                          reapply.mutate(operation.id);
+                        }}
+                      >
+                        {t('config.users.copy.reapply')}
+                      </Button>
+                    </>
+                  )}
+                </div>
               </td>
             </tr>
           ))}
         </tbody>
-      </table>
+      </Table>
     </div>
   );
 }
@@ -837,81 +820,73 @@ export function RightsCopyPage() {
   };
   return (
     <ConfigPage path="/config/rights-copy" title={t('config.sections.rightsCopy')}>
-      <div role="tablist" aria-label={t('config.users.copy.tabs')} className="flex gap-1 border-b border-wp-border">
-        {['copy', 'history', 'compare'].map((name) => (
-          <button
-            key={name}
-            type="button"
-            role="tab"
-            aria-selected={tab === name}
-            className={tab === name ? 'border-b-2 border-wp-accent px-3 py-1 font-medium' : 'px-3 py-1'}
-            onClick={() => {
-              go(name);
-            }}
-          >
-            {t(`config.users.copy.tab.${name}`)}
-          </button>
-        ))}
-      </div>
-      <div role="tabpanel" aria-label={t(`config.users.copy.tab.${tab}`)}>
-        {tab === 'history' ? (
-          <RightsCopyHistory
-            {...(search.get('operation') === null ? {} : { highlight: search.get('operation') ?? '' })}
-            onReapply={(preview, operationId) => {
-              setResult(undefined);
-              setResume({ preview, operationId, key: Date.now() });
-              go('copy');
-            }}
-          />
-        ) : tab === 'compare' ? (
-          <CompareUsers />
-        ) : result !== undefined ? (
-          <div className="flex flex-col gap-2" role="status" data-testid="copy-result">
-            <p>
-              {result.awaitingApproval
-                ? t('config.users.copy.awaitingApproval')
-                : t('config.users.copy.applied', { count: result.operation.applied.length })}
-            </p>
-            {result.awaitingApproval && result.operation.awaitingDraft !== null ? (
-              <TabLink to={draftRoute(result.operation.awaitingDraft)}>{t('config.users.copy.openDraft')}</TabLink>
-            ) : (
-              <TabLink to={`/config/rights-copy?tab=history&operation=${encodeURIComponent(result.operation.id)}`}>
-                {t('config.users.copy.openOperation')}
-              </TabLink>
-            )}
-            <button
-              type="button"
-              className={buttonClass}
-              onClick={() => {
+      <Tabs value={tab} onValueChange={(name) => go(name)}>
+        <TabList label={t('config.users.copy.tabs')}>
+          {['copy', 'history', 'compare'].map((name) => (
+            <Tab key={name} value={name}>
+              {t(`config.users.copy.tab.${name}`)}
+            </Tab>
+          ))}
+        </TabList>
+        <TabPanel value={tab}>
+          {tab === 'history' ? (
+            <RightsCopyHistory
+              {...(search.get('operation') === null ? {} : { highlight: search.get('operation') ?? '' })}
+              onReapply={(preview, operationId) => {
                 setResult(undefined);
-                setResume(undefined);
-                setWizardKey(wizardKey + 1);
-                if (reapplyId !== null) {
-                  go('copy');
-                }
+                setResume({ preview, operationId, key: Date.now() });
+                go('copy');
               }}
-            >
-              {t('config.users.copy.newCopy')}
-            </button>
-          </div>
-        ) : reapplyId !== null && resume === undefined && reapplied.data === undefined ? (
-          reapplied.error === null ? (
-            <p className="text-wp-text-muted">{t('config.users.copy.loadingPreview')}</p>
+            />
+          ) : tab === 'compare' ? (
+            <CompareUsers />
+          ) : result !== undefined ? (
+            <div className="flex flex-col gap-2" role="status" data-testid="copy-result">
+              <p>
+                {result.awaitingApproval
+                  ? t('config.users.copy.awaitingApproval')
+                  : t('config.users.copy.applied', { count: result.operation.applied.length })}
+              </p>
+              {result.awaitingApproval && result.operation.awaitingDraft !== null ? (
+                <TabLink to={draftRoute(result.operation.awaitingDraft)}>{t('config.users.copy.openDraft')}</TabLink>
+              ) : (
+                <TabLink to={`/config/rights-copy?tab=history&operation=${encodeURIComponent(result.operation.id)}`}>
+                  {t('config.users.copy.openOperation')}
+                </TabLink>
+              )}
+              <Button
+                size="sm"
+                onClick={() => {
+                  setResult(undefined);
+                  setResume(undefined);
+                  setWizardKey(wizardKey + 1);
+                  if (reapplyId !== null) {
+                    go('copy');
+                  }
+                }}
+              >
+                {t('config.users.copy.newCopy')}
+              </Button>
+            </div>
+          ) : reapplyId !== null && resume === undefined && reapplied.data === undefined ? (
+            reapplied.error === null ? (
+              <p className="text-wp-text-muted">{t('config.users.copy.loadingPreview')}</p>
+            ) : (
+              <PageError error={reapplied.error} />
+            )
           ) : (
-            <PageError error={reapplied.error} />
-          )
-        ) : (
-          <RightsCopyWizard
-            key={resumed?.key ?? `fresh-${String(wizardKey)}`}
-            {...(resumed === undefined
-              ? {}
-              : { resume: { preview: resumed.preview, operationId: resumed.operationId } })}
-            onApplied={(operation, awaitingApproval) => {
-              setResult({ operation, awaitingApproval });
-            }}
-          />
-        )}
-      </div>
+            <RightsCopyWizard
+              key={resumed?.key ?? `fresh-${String(wizardKey)}`}
+              {...(resumed === undefined
+                ? {}
+                : { resume: { preview: resumed.preview, operationId: resumed.operationId } })}
+              onApplied={(operation, awaitingApproval) => {
+                setResult({ operation, awaitingApproval });
+              }}
+            />
+          )}
+        </TabPanel>
+      </Tabs>
     </ConfigPage>
   );
 }
