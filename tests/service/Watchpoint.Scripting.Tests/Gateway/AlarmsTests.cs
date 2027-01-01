@@ -138,6 +138,19 @@ public sealed class AlarmsTests : IDisposable
         _site.Alarms.Asked.ShouldAllBe(a => a.CountedIn == null);
     }
 
+    [Fact(DisplayName = "SCR_U_127: what writes into the log costs more than a call that only reads")]
+    public async Task SCR_U_127_cost()
+    {
+        var id = Guid.NewGuid().ToString();
+        for (var i = 0; i < 200; i++)
+        {
+            await _site.AnswerAsync("alarms.comment", id, "seen");
+        }
+
+        (await _site.RefusalAsync("alarms.comment", id, "seen")).Code.Value.ShouldBe(ScriptErrors.LimitCalls);
+        _site.Alarms.Changes.Count.ShouldBe(200);
+    }
+
     [Fact(DisplayName = "SCR_U_126: the query asks with the sight of the identity, and answers titles in its language")]
     public async Task SCR_U_126_query()
     {

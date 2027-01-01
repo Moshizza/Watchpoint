@@ -26,9 +26,9 @@ internal sealed class AlarmsArea(IAutomationAlarms raising, IAlarmService alarms
     public IReadOnlyList<ScriptApiMethod> Methods =>
     [
         new("alarms.raise", RaiseAsync),
-        new("alarms.comment", (call, ct) => ChangeAsync(call, (id, actor, c) => alarms.CommentAsync(id, actor, call.Arguments[1].GetString()!, null, c), ct)),
-        new("alarms.acknowledge", (call, ct) => ChangeAsync(call, (id, actor, c) => alarms.AcknowledgeAsync(id, actor, c), ct)),
-        new("alarms.close", (call, ct) => ChangeAsync(call, (id, actor, c) => alarms.FinishAsync(id, actor, Report(call), c), ct)),
+        new("alarms.comment", (call, ct) => ChangeAsync(call, (id, actor, c) => alarms.CommentAsync(id, actor, call.Arguments[1].GetString()!, null, c), ct), Cost: 5),
+        new("alarms.acknowledge", (call, ct) => ChangeAsync(call, (id, actor, c) => alarms.AcknowledgeAsync(id, actor, c), ct), Cost: 5),
+        new("alarms.close", (call, ct) => ChangeAsync(call, (id, actor, c) => alarms.FinishAsync(id, actor, Report(call), c), ct), Cost: 5),
         new("alarms.query", QueryAsync, Cost: 20),
     ];
 

@@ -98,7 +98,7 @@ Watchpoint.Integration.Virtual/              (package watchpoint.integration.vir
 | Concurrent invocations | 8 per script (async handlers interleave on one thread per isolate) | Further queued (≤ 1,000, then dropped and counted: `scr.limit.queue`) |
 | Timers | 100 active | `scr.limit.timers` |
 | Pending API calls | 50 | `scr.limit.pending` (script host, and again in the gateway) |
-| API calls | 200 per second, 1,000 at once after a quiet time; `devices.find` and `device.history` count as 20, `storage.set` and `storage.delete` as 5 | `scr.limit.calls`, before anything of the call is read (gateway) |
+| API calls | 200 per second, 1,000 at once after a quiet time; `devices.find`, `device.history` and `alarms.query` count as 20, `storage.set`, `storage.delete` and a change of an alarm as 5 | `scr.limit.calls`, before anything of the call is read (gateway) |
 | Alarms | 20 raised a minute each on its own, 40 at most | Counted in an open one, then `scr.limit.alarms` (§7 *Alarms*) |
 | Outbound HTTP | 60 requests per minute, 10 at once, 1 MB each way (§9) | `scr.limit.http` (gateway) |
 | Storage | 10 MB per script, values ≤ 256 KB | gateway |
