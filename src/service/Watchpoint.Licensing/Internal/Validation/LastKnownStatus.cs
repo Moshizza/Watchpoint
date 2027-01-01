@@ -15,7 +15,7 @@ internal sealed record StoredStatus(
     DateTimeOffset EvaluatedAt);
 
 /// <summary>An issue of a <see cref="StoredStatus"/>.</summary>
-internal sealed record PersistedStatusIssue(LicenceIssueKind Kind, DateTimeOffset Since, DateTimeOffset? GraceUntil);
+internal sealed record PersistedStatusIssue(LicenceIssueKind Kind, DateTimeOffset Since, DateTimeOffset? GraceUntil, bool Ended = false);
 
 /// <summary>
 /// The last known status, so that a node that starts without the database behaves as it did before. A file that is
