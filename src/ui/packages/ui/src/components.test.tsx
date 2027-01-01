@@ -45,8 +45,10 @@ describe('UI M1 components unit tests', () => {
 
     const rootLTR = screen.getByTestId('app-shell');
     expect(rootLTR.getAttribute('dir')).toBe('ltr');
-    const nav = screen.getByTestId('app-shell-navigator');
-    expect(nav.className).toContain('border-e');
+    // The panels stand in the order of the text: navigator, content, context.
+    const panels = [...rootLTR.querySelectorAll('aside, main')].map((e) => e.getAttribute('data-testid'));
+    expect(panels).toEqual(['app-shell-navigator', 'app-shell-main', 'app-shell-context-panel']);
+    expect(rootLTR.innerHTML).not.toMatch(/flex-row-reverse/);
 
     // Switch to Arabic / RTL
     await initI18n({ culture: 'ar' });

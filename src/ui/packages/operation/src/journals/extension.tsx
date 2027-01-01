@@ -1,3 +1,4 @@
+import { List, Terminal } from 'lucide-react';
 import { useCulture } from '@watchpoint/i18n';
 import type { OperationExtension } from '../app/extensions.ts';
 import { CommandJournal } from '../commands/CommandJournal.tsx';
@@ -47,12 +48,14 @@ export const journalsExtension: OperationExtension = {
   journals: [
     {
       id: 'events',
+      icon: List,
       labelKey: 'navigator.events',
       path: '/events',
       permitted: (codes) => codes.includes(operationPermissions.eventsView),
     },
     {
       id: 'commands',
+      icon: Terminal,
       labelKey: 'navigator.commands',
       path: '/commands',
       // The caller's own commands need only the right to run one; all commands need `commands.viewAll`.

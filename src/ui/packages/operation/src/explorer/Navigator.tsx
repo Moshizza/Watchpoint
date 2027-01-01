@@ -1,6 +1,6 @@
 import { useCulture, useT } from '@watchpoint/i18n';
 import { displayName, localize, worstState } from '@watchpoint/model';
-import { StateDot } from '@watchpoint/ui';
+import { StateDot, navItem, Segmented } from '@watchpoint/ui';
 import { useAggregates } from '@watchpoint/live';
 import { useMemo, useState } from 'react';
 import { useOperation } from '../app/context.tsx';
@@ -203,12 +203,12 @@ function FavouritesList(props: { onSelect(path: string): void }) {
           <li key={favourite.id} {...dragsDevice(favourite.id)}>
             <button
               type="button"
-              className="w-full truncate rounded px-2 py-1 text-start hover:bg-wp-surface-raised"
+              className={navItem()}
               onClick={() => {
                 props.onSelect(`/devices/${favourite.id}`);
               }}
             >
-              {favourite.name}
+              <span className="truncate">{favourite.name}</span>
             </button>
           </li>
         ))}
@@ -231,18 +231,21 @@ function Links(props: {
     return null;
   }
   return (
-    <div role="group" aria-label={props.title} className="mt-2 border-t border-wp-border pt-2 text-sm">
-      {props.title === undefined ? null : <p className="px-2 text-xs text-wp-text-muted">{props.title}</p>}
+    <div role="group" aria-label={props.title} className="mt-2 border-t border-wp-border pt-2">
+      {props.title === undefined ? null : (
+        <p className="px-3 py-1 text-xs font-semibold text-wp-text-muted">{props.title}</p>
+      )}
       {links.map((link) => (
         <button
           key={link.id}
           type="button"
           aria-current={props.currentPath === link.path ? 'page' : undefined}
-          className="block w-full rounded px-2 py-1 text-start hover:bg-wp-surface-raised aria-[current=page]:bg-wp-surface-raised"
+          className={navItem(props.currentPath === link.path)}
           onClick={() => {
             props.onSelect(link.path);
           }}
         >
+          {link.icon && <link.icon aria-hidden="true" className="text-wp-text-muted" />}
           {t(link.labelKey)}
         </button>
       ))}
@@ -263,23 +266,18 @@ export function Navigator() {
   const screens = extensions.flatMap((extension) => extension.screens ?? []);
 
   return (
-    <nav aria-label={t('shell.navigator')} className="flex min-h-0 flex-1 flex-col p-2">
-      <div role="group" aria-label={t('navigator.tabs')} className="mb-2 flex gap-1">
-        {tabs.map((name) => (
-          <button
-            key={name}
-            type="button"
-            aria-pressed={tab === name}
-            className={`rounded px-2 py-1 text-sm ${tab === name ? 'bg-wp-surface-raised font-medium' : ''}`}
-            onClick={() => {
-              setTab(name);
-              prefs.write('navigatorTab', name);
-            }}
-          >
-            {t(`navigator.${name}`)}
-          </button>
-        ))}
-      </div>
+    <nav aria-label={t('shell.navigator')} className="flex min-h-0 flex-1 flex-col p-3">
+      <Segmented
+        label={t('navigator.tabs')}
+        size="sm"
+        className="mb-3"
+        value={tab}
+        onChange={(name) => {
+          setTab(name);
+          prefs.write('navigatorTab', name);
+        }}
+        options={tabs.map((name) => ({ value: name, label: t(`navigator.${name}`) }))}
+      />
       <div className="flex min-h-0 flex-1 flex-col">
         {tab === 'locations' && (
           <LocationsTree selectedId={match?.[1] === 'locations' ? selectedId : undefined} onSelect={navigate} />

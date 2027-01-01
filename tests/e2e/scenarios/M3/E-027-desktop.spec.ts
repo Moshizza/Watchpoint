@@ -77,7 +77,7 @@ test('E-027 MFA and step-up for a critical command', async () => {
   await openLocation(page, ['HQ', 'Building A']);
   await showDevice(page, 'Area 001');
   await page.getByRole('button', { name: 'User menu' }).click();
-  await page.getByRole('menuitem', { name: 'Sign out' }).click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
   await desktop.enterPassword('op4', m3Password);
   const factor = page.getByTestId('second-factor');
   const code = factor.getByLabel('Code from your authenticator app');

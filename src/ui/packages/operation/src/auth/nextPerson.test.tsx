@@ -33,7 +33,7 @@ async function first(options: Parameters<typeof renderOperation>[0] = {}) {
     await user.type(await screen.findByLabelText('Login'), 'any');
     await user.type(screen.getByLabelText('Password'), 'secret');
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
-    await screen.findByRole('button', { name: 'User menu' });
+    await screen.findByRole('button', { name: /^User menu/ });
   };
   return { h, node, signIn };
 }
@@ -73,7 +73,7 @@ describe('UIO-U-149 the next person at the same page', () => {
         'GET /api/v1/locations': () => (node.person === 1 ? late : nobody),
       },
     });
-    await screen.findByRole('button', { name: 'User menu' });
+    await screen.findByRole('button', { name: /^User menu/ });
     node.person = 2;
     await act(async () => {
       await h.auth.signIn('second', 'secret');
@@ -83,7 +83,7 @@ describe('UIO-U-149 the next person at the same page', () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
 
-    await screen.findByRole('button', { name: 'User menu' });
+    await screen.findByRole('button', { name: /^User menu/ });
     expect(document.body.textContent).not.toContain('Vault of the first');
   });
 

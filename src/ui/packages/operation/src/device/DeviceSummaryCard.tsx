@@ -1,6 +1,6 @@
 import { useCulture, useT } from '@watchpoint/i18n';
 import { useDeviceState } from '@watchpoint/live';
-import { StateBadge } from '@watchpoint/ui';
+import { buttonStyle, StateBadge } from '@watchpoint/ui';
 import { DeviceActions } from '../app/DeviceActions.tsx';
 import { DeviceContext } from '../app/DeviceContext.tsx';
 import { deviceTitle, useTypeName } from '../shared/names.ts';
@@ -22,13 +22,15 @@ export function DeviceSummaryCard(props: { id: string }) {
     return null;
   }
   return (
-    <section aria-label={t('device.summary')} className="flex flex-col gap-2 p-3 text-sm">
-      <h2 className="font-semibold">{deviceTitle(device.data, culture)}</h2>
+    <section aria-label={t('device.summary')} className="flex flex-col gap-3 p-4 text-sm">
+      <header>
+        <h2 className="text-lg font-bold">{deviceTitle(device.data, culture)}</h2>
+        <p className="text-wp-text-muted">{typeName(device.data.type.id)}</p>
+      </header>
       {liveStale || device.outdated ? <StaleNote /> : null}
       <StateBadge state={toBadgeState(state?.overall)} />
-      <p className="text-wp-text-muted">{typeName(device.data.type.id)}</p>
       <DeviceContext deviceId={props.id} />
-      <TabLink to={`/devices/${props.id}`} className="text-wp-accent hover:underline">
+      <TabLink to={`/devices/${props.id}`} className={buttonStyle({ className: 'self-start' })}>
         {t('device.open')}
       </TabLink>
       <DeviceActions deviceId={props.id} />

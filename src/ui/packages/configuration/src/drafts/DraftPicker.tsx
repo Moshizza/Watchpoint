@@ -1,3 +1,5 @@
+import { Plus } from 'lucide-react';
+import { Button, Field, Select, TextInput } from '@watchpoint/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useCulture, useT } from '@watchpoint/i18n';
 import { useState, type FormEvent } from 'react';
@@ -46,10 +48,9 @@ export function DraftPicker() {
   };
 
   return (
-    <div data-testid="draft-picker" className="flex flex-col gap-2 border-b border-wp-border p-2 text-sm">
-      <label className="flex flex-col gap-1">
-        <span className="text-xs text-wp-text-muted">{t('config.drafts.active')}</span>
-        <select
+    <div data-testid="draft-picker" className="flex flex-col gap-2 border-b border-wp-border p-3 text-sm">
+      <Field label={t('config.drafts.active')}>
+        <Select
           value={draftId ?? ''}
           onChange={(event) => {
             const next = event.target.value === '' ? undefined : event.target.value;
@@ -59,7 +60,6 @@ export function DraftPicker() {
               }
             });
           }}
-          className="rounded border border-wp-border bg-wp-surface px-2 py-1"
         >
           <option value="">{t('config.drafts.none')}</option>
           {options.map((item) => (
@@ -67,32 +67,34 @@ export function DraftPicker() {
               {nameText(item.name, culture)}
             </option>
           ))}
-        </select>
-      </label>
+        </Select>
+      </Field>
       {creating ? (
-        <form onSubmit={(event) => void submit(event)} className="flex gap-1">
-          <input
+        <form onSubmit={(event) => void submit(event)} className="flex gap-2">
+          <TextInput
+            size="sm"
             aria-label={t('config.drafts.name')}
             value={name}
             onChange={(event) => {
               setName(event.target.value);
             }}
-            className="min-w-0 flex-1 rounded border border-wp-border bg-wp-surface px-2 py-1"
           />
-          <button type="submit" className="rounded border border-wp-border px-2">
+          <Button type="submit" size="sm">
             {t('config.drafts.create')}
-          </button>
+          </Button>
         </form>
       ) : (
-        <button
-          type="button"
+        <Button
+          variant="quiet"
+          size="sm"
+          className="self-start"
+          icon={<Plus aria-hidden="true" />}
           onClick={() => {
             setCreating(true);
           }}
-          className="self-start text-xs underline"
         >
           {t('config.drafts.new')}
-        </button>
+        </Button>
       )}
       {error === undefined ? null : <PageError error={error} />}
     </div>

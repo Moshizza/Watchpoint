@@ -1,9 +1,9 @@
+import { Button, Field, Message, TextInput } from '@watchpoint/ui';
 import { ApiError, type SignInResult } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { useOperation } from '../app/context.tsx';
 import { useErrorText } from '../shared/errors.ts';
-import { buttonClass, inputClass, linkClass } from './styles.ts';
 
 /** How long the server waits for the second factor, and how many wrong codes it takes (IDN §10). */
 export const secondFactorMs = 5 * 60_000;
@@ -72,57 +72,48 @@ export function SecondFactorStep(props: {
   if (method === undefined) {
     return (
       <>
-        <p role="alert">{t('signIn.mfaUnavailable')}</p>
-        <button type="button" className={linkClass} onClick={props.onCancel}>
+        <Message tone="error">{t('signIn.mfaUnavailable')}</Message>
+        <Button variant="quiet" size="sm" onClick={props.onCancel}>
           {t('signIn.secondFactor.back')}
-        </button>
+        </Button>
       </>
     );
   }
   const other = offered.find((candidate) => candidate !== method);
   return (
     <form
-      className="space-y-3"
+      className="flex flex-col gap-4"
       data-testid="second-factor"
       onSubmit={(event) => {
         void submit(event);
       }}
     >
       <h2 className="font-semibold">{t('signIn.secondFactor.title')}</h2>
-      <label className="block space-y-1 text-sm">
-        <span className="block">{t(`signIn.secondFactor.${method}.label`)}</span>
-        <input
+      <Field label={t(`signIn.secondFactor.${method}.label`)} hint={t(`signIn.secondFactor.${method}.hint`)}>
+        <TextInput
           key={method}
           ref={field}
-          className={`${inputClass} font-mono tracking-widest`}
+          className="font-mono tracking-widest"
           dir="ltr"
           value={code}
           required
           inputMode={method === 'totp' ? 'numeric' : 'text'}
           autoComplete={method === 'totp' ? 'one-time-code' : 'off'}
           spellCheck={false}
-          aria-describedby="second-factor-hint"
           onChange={(event) => {
             setCode(event.target.value);
           }}
         />
-      </label>
-      <p id="second-factor-hint" className="text-sm text-wp-text-muted">
-        {t(`signIn.secondFactor.${method}.hint`)}
-      </p>
-      {error && (
-        <p role="alert" className="text-sm text-wp-state-alarm-fg">
-          {error}
-        </p>
-      )}
-      <button type="submit" className={buttonClass} disabled={busy || code.trim() === ''}>
+      </Field>
+      {error && <Message tone="error">{error}</Message>}
+      <Button type="submit" variant="primary" disabled={busy || code.trim() === ''}>
         {t('signIn.submit')}
-      </button>
-      <div className="flex flex-wrap gap-x-4 gap-y-1">
+      </Button>
+      <div className="flex flex-wrap gap-1">
         {other && (
-          <button
-            type="button"
-            className={linkClass}
+          <Button
+            variant="quiet"
+            size="sm"
             onClick={() => {
               setMethod(other);
               setCode('');
@@ -130,11 +121,11 @@ export function SecondFactorStep(props: {
             }}
           >
             {t(`signIn.secondFactor.${other}.use`)}
-          </button>
+          </Button>
         )}
-        <button type="button" className={linkClass} onClick={props.onCancel}>
+        <Button variant="quiet" size="sm" onClick={props.onCancel}>
           {t('signIn.secondFactor.back')}
-        </button>
+        </Button>
       </div>
     </form>
   );

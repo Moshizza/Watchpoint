@@ -1,3 +1,4 @@
+import { Video, Clapperboard } from 'lucide-react';
 import { useCulture } from '@watchpoint/i18n';
 import type { OperationExtension } from '../app/extensions.ts';
 import { operationPermissions } from '../permissions/permissions.ts';
@@ -34,12 +35,14 @@ export const videoExtension: OperationExtension = {
   screens: [
     {
       id: 'video',
+      icon: Video,
       labelKey: 'video.title',
       path: '/video',
       permitted: (codes) => codes.includes(operationPermissions.videoLive),
     },
     {
       id: 'videoExports',
+      icon: Clapperboard,
       labelKey: 'video.export.list',
       path: '/video/exports',
       permitted: (codes) => codes.includes(operationPermissions.videoExport),
