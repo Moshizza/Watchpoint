@@ -330,7 +330,7 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
 
         if (alarm.State is AlarmState.Acknowledged or AlarmState.Resolved)
         {
-            return Error.Conflict(AlarmErrors.AlreadyAcknowledged, ("by", alarm.AcknowledgedBy?.ToString()), ("at", alarm.AcknowledgedAt?.ToString("O")));
+            return Error.Conflict(AlarmErrors.AlreadyAcknowledged, ("by", alarm.AcknowledgedBy?.ToString()), ("at", alarm.AcknowledgedAt));
         }
 
         if (alarm.State is not (AlarmState.Active or AlarmState.ActiveResolved))

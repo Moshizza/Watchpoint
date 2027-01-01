@@ -12,7 +12,7 @@ public static class IdentityErrors
 
     /// <summary>Unauthenticated: Account locked until a given instant.</summary>
     public static Error Locked(DateTimeOffset until) =>
-        Error.Create(ErrorKind.Unauthenticated, "identity.signin.locked", ("until", until.ToString("o")));
+        Error.Create(ErrorKind.Unauthenticated, "identity.signin.locked", ("until", until));
 
     /// <summary>Forbidden: Account is disabled.</summary>
     public static Error Disabled() =>

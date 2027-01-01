@@ -36,6 +36,12 @@ internal static class LicenceDue
 
         foreach (var issue in status.Issues)
         {
+            if (issue.Kind == LicenceIssueKind.LicenceCopied)
+            {
+                yield return new LicenceNotice(IdOf($"{issue.Kind}|{Date(issue.Since)}"), LicenceNoticeKind.Copied);
+                continue;
+            }
+
             // One id per kind and date, whatever the exact start: an issue that comes and goes begins anew each time, and nodes see it
             // seconds apart. The restriction has an id of its own: another node's reminder of that day must not take its place.
             if (issue.Kind == LicenceIssueKind.Missing || issue.Ended || issue.GraceUntil <= now)

@@ -26,6 +26,9 @@ internal enum VirtualisationKind
 
     /// <summary>A Linux container (spec LIC §5.3).</summary>
     Container,
+
+    /// <summary>A virtual machine of another kind.</summary>
+    Other,
 }
 
 /// <summary>SMBIOS manufacturer/product strings, read from the OS (spec LIC §5.1); faked in unit tests.</summary>
@@ -36,6 +39,8 @@ internal sealed record SmbiosInfo(string? Manufacturer, string? Product);
 /// <summary>Detects the platform kind from SMBIOS strings and container markers (spec LIC §5.1).</summary>
 internal static class VirtualisationDetector
 {
+    private static readonly string[] _others = ["Amazon EC2", "Google Compute Engine", "OpenStack", "Parallels", "BHYVE", "Bochs"];
+
     /// <summary>
     /// Detects whether the process is running in a Linux container (<paramref name="hasContainerFile"/> or a container marker in
     /// <paramref name="cgroupContent"/>) and otherwise the hypervisor, from SMBIOS manufacturer/product.
@@ -82,6 +87,11 @@ internal static class VirtualisationDetector
             if (Contains(manufacturer, "innotek") || Contains(product, "VirtualBox"))
             {
                 return VirtualisationKind.VirtualBox;
+            }
+
+            if (_others.Any(name => Contains(manufacturer, name) || Contains(product, name)))
+            {
+                return VirtualisationKind.Other;
             }
         }
 

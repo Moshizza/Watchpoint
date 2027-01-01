@@ -41,6 +41,7 @@ public sealed class HealthModule : IWatchpointModule
         services.AddSingleton<IIntegrationHealthSource>(sp => new IntegrationSource(sp.GetService<IConnectionManager>(), sp.GetService<IHostRegistry>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IClockOffsetSource>(sp => new ClockSource(sp.GetService<IClusterClocks>()));
         services.AddSingleton<ISystemClockSource>(sp => new SystemClockSource(sp.GetRequiredService<ILicenceGate>()));
+        services.AddSingleton<ILicenceCountSource>(sp => new LicenceCountSource(sp.GetRequiredService<ILicenceGate>()));
         services.AddSingleton<IClusterHealthSource>(sp => new ClusterSource(
             sp.GetService<IClusterNodesStatus>(), sp.GetService<IEventLogCopies>(), sp.GetService<IFirstNodeStatus>(),
             sp.GetService<IPlacementStatus>(), sp.GetService<IClusterMembership>(), sp.GetService<IConnectionManager>(), sp.GetService<IEventLogLeader>()));
@@ -292,6 +293,13 @@ public sealed class HealthModule : IWatchpointModule
                 _ => null,
             }) is (DateTimeOffset clock, DateTimeOffset expected) ? new SystemClockSample(clock, expected) : null)
             .FirstOrDefault(s => s is not null);
+    }
+
+    /// <summary>What the licensing module found out about the count of this node.</summary>
+    internal sealed class LicenceCountSource(ILicenceGate gate) : ILicenceCountSource
+    {
+        public LicenceCountSample? Sample() => gate.Status.Issues.FirstOrDefault(i => i.Kind == LicenceIssueKind.CountsDiffer) is { } issue
+            && (issue.Details.GetValueOrDefault("first"), issue.Details.GetValueOrDefault("second")) is (decimal here, decimal stored) ? new LicenceCountSample(here, stored) : null;
     }
 
     /// <summary>The servers, the removed nodes and the pins of the cluster.</summary>

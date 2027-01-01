@@ -50,10 +50,12 @@ internal sealed class WindowsFootprintCollector(IWindowsHardwareInfo hardware) :
     private static readonly string[] _excludedConnectionNamePrefixes = ["vEthernet", "VPN", "Tunnel", "Loopback", "Docker", "WSL"];
 
     /// <inheritdoc />
+    public VirtualisationKind Virtualisation() => VirtualisationDetector.Detect(hardware.Smbios(), cgroupContent: null, hasContainerFile: false);
+
+    /// <inheritdoc />
     public Result<Footprint> Collect()
     {
-        var smbios = hardware.Smbios();
-        var virtualisation = VirtualisationDetector.Detect(smbios, cgroupContent: null, hasContainerFile: false);
+        var virtualisation = Virtualisation();
 
         var board = hardware.ComputerSystemProductUuid();
         if (!FootprintComponent.TryNormalize(board, out _))

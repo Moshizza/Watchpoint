@@ -8,6 +8,7 @@ using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Text;
 
 namespace Watchpoint.Alarms.Live;
 
@@ -86,7 +87,7 @@ public sealed class AlarmsTopic : ILiveTopic
 
     internal AlarmDto Dto(Alarm a, string language, bool removed = false) => new(
         a.Id.Value, a.RuleId.Value, a.RuleKey, a.Source.Device?.Value, Camel(a.State), a.Priority, _bands.BandOf(a.Priority), a.Title.Key,
-        a.Title.Args.ToDictionary(p => p.Key, p => p.Value?.ToString() ?? string.Empty), a.RaisedAt, a.LastOccurrenceAt, a.Count, a.ConditionActive,
+        a.Title.Args.ToDictionary(p => p.Key, p => ArgumentText.Of(p.Value) ?? string.Empty), a.RaisedAt, a.LastOccurrenceAt, a.Count, a.ConditionActive,
         a.AcknowledgedAt, a.AcknowledgedBy?.Value, a.Owner?.User?.Value, a.Owner?.Group?.Value, a.ShelvedUntil, a.Procedure?.Value, a.EscalationLevel, removed, a.LouderSound,
         _names?.NameOf(a.AcknowledgedBy), _names?.NameOf(a.Owner?.User),
         a.Owner?.Group is { } group ? _authorizer?.GroupName(group, language) : null);

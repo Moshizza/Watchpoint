@@ -20,6 +20,9 @@
         "restricted": {
           "type": "boolean"
         },
+        "copied": {
+          "type": "boolean"
+        },
         "until": {
           "type": "string",
           "format": "date-time"

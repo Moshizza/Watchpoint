@@ -185,6 +185,58 @@ public sealed class LibraryValidatorTests : IDisposable
     }
 
     [Fact]
+    public void SCM_U_046_Title_with_a_field_an_event_may_lack_has_a_text_without_it()
+    {
+        const string Events = """
+            [{"id":"begun","severity":"normal","personalData":["who"],"payload":{"type":"object",
+              "properties":{"sure":{"type":"string"},"maybe":{"type":"string"},"who":{"type":"string"}},"required":["sure","who"]}}]
+            """;
+        _lib.Capability("gadget", events: Events);
+
+        IEnumerable<DocumentProblem> With(string title, string? plain, bool strict = true)
+        {
+            var second = plain is null ? "" : $",\"titlePlain\":\"{plain}\"";
+            _lib.Write("i18n/en.json",
+                """{"capabilities":{"gadget":{"events":{"begun":{"name":"Begun","title":"#"$}}}}}""".Replace("#", title, StringComparison.Ordinal).Replace("$", second, StringComparison.Ordinal));
+            return _lib.Validate(strict).WithCode(ProblemCodes.TitleFieldOptional);
+        }
+
+        var problem = With("{device}: {sure}, {maybe}", null).ShouldHaveSingleItem();
+        problem.Severity.ShouldBe(ProblemSeverity.Error);
+        problem.SourcePath.ShouldBe("capabilities/gadget.json");
+        problem.JsonPath.ShouldBe("/events/0");
+        problem.Args["culture"].ShouldBe("en");
+        problem.Args["key"].ShouldBe("capabilities.gadget.events.begun.titlePlain");
+        problem.Args["fields"].ShouldBe("maybe");
+        With("{maybe}", null, strict: false).ShouldHaveSingleItem().Severity.ShouldBe(ProblemSeverity.Warning);
+
+        // A personal field is hidden or erased later, although every event brings it.
+        With("By {who}", null).ShouldHaveSingleItem().Args["fields"].ShouldBe("who");
+        // In a branch of the text too; the words of a branch are no arguments.
+        With("{sure, select, a {word} other {with {maybe}}}", null).ShouldHaveSingleItem().Args["fields"].ShouldBe("maybe");
+        // The second text must do without as well.
+        With("{maybe}", "Begun {who}").ShouldHaveSingleItem();
+
+        With("{device}: {sure}, '{maybe}'", null).ShouldBeEmpty();
+        With("{maybe}", "{device} began: {sure}").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void SCM_U_047_Every_title_of_the_standard_library_and_of_the_packages_can_do_without_optional_fields()
+    {
+        var integrations = Path.Combine(Path.GetDirectoryName(TempLibrary.FindRepoFolder("types"))!, "src", "integrations");
+        var packages = Directory.GetDirectories(integrations)
+            .Where(d => Directory.Exists(Path.Combine(d, "capabilities")))
+            .Select(d => LibraryLoader.Load(d, DocumentReaderFactory.FromEmbeddedSchemas())).ToList();
+        packages.ShouldNotBeEmpty();
+
+        var problems = packages.Select(p => new LibrarySet(p, [TempLibrary.Standard])).Append(new LibrarySet(TempLibrary.Standard, []))
+            .SelectMany(set => new LibraryValidator().Validate(set, new LibraryValidationOptions(StrictI18n: true)).WithCode(ProblemCodes.TitleFieldOptional));
+
+        problems.Select(p => $"{p.Args["culture"]} {p.Args["key"]}: {p.Args["fields"]}").ShouldBeEmpty();
+    }
+
+    [Fact]
     public void SCM_U_034_Symbols_missing_state_SVG_reported()
     {
         _lib.Type("test.thing", symbol: "test.thing");

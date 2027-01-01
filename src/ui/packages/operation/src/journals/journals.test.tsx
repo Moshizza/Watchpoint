@@ -94,7 +94,7 @@ describe('shell integration', () => {
   it('UIO-U-095 device page events and commands tabs filtered by device', async () => {
     const user = userEvent.setup();
     const h = await open('/devices/d1');
-    await screen.findByRole('heading', { name: 'Front door' });
+    await screen.findByRole('heading', { name: 'Front door', level: 1 });
 
     await user.click(screen.getByRole('tab', { name: 'Events' }));
     await waitFor(() => expect(h.live.subscriptions.get('events')?.filter).toEqual({ entity: ['d1'] }));

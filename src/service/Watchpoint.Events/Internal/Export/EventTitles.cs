@@ -36,11 +36,27 @@ internal sealed partial class EventTitles : IDisposable
         }
     }
 
-    /// <summary>The title of an event; a placeholder is filled from the title arguments, else from the (masked) payload; one without a value, such as an erased name, is "…".</summary>
-    public string Of(JournalEvent e) =>
-        Find(e.Title.Key) is { } text
-            ? Placeholder().Replace(text, m => Argument(e, m.Groups[1].Value) ?? "…")
-            : e.Title.Key;
+    /// <summary>
+    /// The title of an event; a placeholder is filled from the title arguments, else from the (masked) payload. When one has no
+    /// value, such as an erased name, the title is the <c>titlePlain</c> beside it (SCM §3.2); a package from before that text
+    /// has the name of the event type, and without a name the value is "…".
+    /// </summary>
+    public string Of(JournalEvent e)
+    {
+        if (Find(e.Title.Key) is not { } text)
+        {
+            return e.Title.Key;
+        }
+
+        if (Placeholder().Matches(text).Any(m => string.IsNullOrEmpty(Argument(e, m.Groups[1].Value))))
+        {
+            text = Find(e.Title.Key + "Plain")
+                ?? (e.Title.Key.EndsWith(".title", StringComparison.Ordinal) ? Find(e.Title.Key[..^"title".Length] + "name") : null)
+                ?? text;
+        }
+
+        return Placeholder().Replace(text, m => Argument(e, m.Groups[1].Value) is { Length: > 0 } value ? value : "…");
+    }
 
     public void Dispose()
     {

@@ -18,10 +18,7 @@ internal sealed class LinuxFootprintCollector(string root = "/", string? rootBlo
     /// <inheritdoc />
     public Result<Footprint> Collect()
     {
-        var smbios = ReadSmbios();
-        var cgroup = TryReadAllText(Combine("proc", "1", "cgroup"));
-        var hasContainerFile = File.Exists(Combine(".dockerenv")) || File.Exists(Combine("run", ".containerenv"));
-        var virtualisation = VirtualisationDetector.Detect(smbios, cgroup, hasContainerFile);
+        var virtualisation = Virtualisation();
 
         var cpuHash = FootprintComponent.NormalizeAndHash(FootprintComponentKind.Cpu, ReadCpu());
 
@@ -46,6 +43,23 @@ internal sealed class LinuxFootprintCollector(string root = "/", string? rootBlo
             [FootprintComponentKind.Nic] = FootprintComponent.NormalizeAndHash(FootprintComponentKind.Nic, ReadPrimaryNicMac()),
         };
         return Footprint.Create(components);
+    }
+
+    /// <inheritdoc />
+    public VirtualisationKind Virtualisation()
+    {
+        var hasContainerFile = File.Exists(Combine(".dockerenv")) || File.Exists(Combine("run", ".containerenv"));
+        var found = VirtualisationDetector.Detect(ReadSmbios(), TryReadAllText(Combine("proc", "1", "cgroup")), hasContainerFile);
+
+        // A processor of a virtual machine says so, whoever made the machine.
+        return found == VirtualisationKind.None && HasHypervisor() ? VirtualisationKind.Other : found;
+    }
+
+    private bool HasHypervisor()
+    {
+        var path = Combine("proc", "cpuinfo");
+        return File.Exists(path) && File.ReadLines(path).FirstOrDefault(l => l.StartsWith("flags", StringComparison.Ordinal)) is { } flags
+            && flags.Split(' ').Contains("hypervisor");
     }
 
     private string? ReadBoard()

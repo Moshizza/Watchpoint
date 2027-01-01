@@ -1,5 +1,6 @@
 import i18next, { type i18n, type TFunction } from 'i18next';
 import ICU from 'i18next-icu';
+import { IntlMessageFormat } from 'intl-messageformat';
 import { useCallback, useSyncExternalStore } from 'react';
 import { initReactI18next } from 'react-i18next';
 
@@ -293,20 +294,99 @@ export function getI18n(): i18n {
   return i18nInstance;
 }
 
-/** The arguments a text chooses by (`{reason, select, …}`): they must arrive as they are. */
-function selectors(inst: i18n, ns: string, key: string): Set<string> {
+/** The ICU text of a key in the reader's language, else in the one it falls back to. */
+function rawText(inst: i18n, ns: string, key: string): string | undefined {
   const at = key.indexOf(':');
   const [space, path] = at < 0 ? [ns, key] : [key.slice(0, at), key.slice(at + 1)];
   for (const language of inst.languages ?? [inst.language]) {
     const text: unknown = inst.getResource(language, space, path);
     if (typeof text === 'string') {
-      return new Set([...text.matchAll(/\{\s*(\w+)\s*,\s*select\s*,/g)].map((match) => match[1] ?? ''));
+      return text;
     }
   }
-  return new Set();
+  return undefined;
 }
 
-/** Isolates the direction of the texts put into a message, except those that only choose its wording. */
+/** The arguments a text chooses by (`{reason, select, …}`): they must arrive as they are. */
+function selectors(inst: i18n, ns: string, key: string): Set<string> {
+  const text = rawText(inst, ns, key) ?? '';
+  return new Set([...text.matchAll(/\{\s*(\w+)\s*,\s*select\s*,/g)].map((match) => match[1] ?? ''));
+}
+
+type IcuNodes = ReturnType<IntlMessageFormat['getAst']>;
+
+function namesIn(nodes: IcuNodes, names: Set<string>): void {
+  for (const node of nodes) {
+    // A text and the `#` of a plural name nothing; a tag has a name, but not that of an argument.
+    if ('value' in node && !('children' in node) && node.type !== icuLiteral) {
+      names.add(node.value);
+    }
+    if ('children' in node) {
+      namesIn(node.children, names);
+    }
+    if ('options' in node) {
+      Object.values(node.options).forEach((option) => namesIn(option.value, names));
+    }
+  }
+}
+
+/** `TYPE.literal` of the ICU parser. */
+const icuLiteral = 0;
+
+/** The arguments that the text of `key` names, in every branch of it: without a value for one, the text cannot be shown. */
+export function textArguments(key: string, ns = 'app'): readonly string[] {
+  const inst = getI18n();
+  const text = rawText(inst, ns, key);
+  if (text === undefined) {
+    return [];
+  }
+  const names = new Set<string>();
+  try {
+    namesIn(new IntlMessageFormat(text, 'en').getAst(), names);
+  } catch {
+    // A text that is no ICU is shown as it is.
+  }
+  return [...names];
+}
+
+/** A time as the API writes it (K §5.4): the whole text is ISO 8601 with its offset, so no name or serial number counts as one. */
+const isoInstant = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+
+let readerTimeZone: string | undefined;
+let ownTimeZone: string | undefined;
+
+const browserTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+/**
+ * The time zone in which the texts show the times among their arguments, and the reader's own; the browser's until they are
+ * set. A time in another zone than the reader's own says so.
+ */
+export function setReaderTimeZone(timeZone: string | undefined, own?: string): void {
+  if (timeZone !== readerTimeZone || own !== ownTimeZone) {
+    readerTimeZone = timeZone;
+    ownTimeZone = own;
+    notify();
+  }
+}
+
+/** The short name of a time zone at a moment, such as "EDT" or "GMT+4". */
+function zoneName(culture: string, timeZone: string, at: string): string {
+  const parts = new Intl.DateTimeFormat(culture, { timeZone, timeZoneName: 'short' }).formatToParts(new Date(at));
+  return parts.find((part) => part.type === 'timeZoneName')?.value ?? timeZone;
+}
+
+/** An argument as the reader sees it: a time in their language and time zone, any other text as it is. */
+function shownArgument(inst: i18n, text: string): string {
+  if (!isoInstant.test(text) || Number.isNaN(Date.parse(text))) {
+    return bidiIsolate(text);
+  }
+  const timeZone = readerTimeZone ?? browserTimeZone();
+  const time = formatDateTime(text, { culture: inst.language, timeZone, style: 'short' });
+  const foreign = timeZone !== (ownTimeZone ?? browserTimeZone());
+  return bidiIsolate(foreign ? `${time} (${zoneName(inst.language, timeZone, text)})` : time);
+}
+
+/** Writes the arguments for the reader and isolates their direction, except those that only choose the wording. */
 function isolateArguments(
   inst: i18n,
   ns: string,
@@ -315,7 +395,7 @@ function isolateArguments(
 ): Record<string, unknown> {
   const chosenBy = Object.values(args).some((v) => typeof v === 'string') ? selectors(inst, ns, key) : new Set();
   return Object.fromEntries(
-    Object.entries(args).map(([k, v]) => [k, typeof v === 'string' && !chosenBy.has(k) ? bidiIsolate(v) : v]),
+    Object.entries(args).map(([k, v]) => [k, typeof v === 'string' && !chosenBy.has(k) ? shownArgument(inst, v) : v]),
   );
 }
 
@@ -328,7 +408,7 @@ export function useT(ns = 'app'): (key: string, args?: Record<string, unknown>) 
         listeners.delete(onStoreChange);
       };
     },
-    () => `${inst.language} ${typesVersion}`,
+    () => `${inst.language} ${typesVersion} ${readerTimeZone ?? ''} ${ownTimeZone ?? ''}`,
   );
 
   // A new function when the texts change, so that what was computed from them is computed again.
@@ -383,7 +463,7 @@ export function translateError(
 
   const isolatedArgs: Record<string, unknown> = { ns: 'errors' };
   for (const [k, v] of Object.entries(args)) {
-    isolatedArgs[k] = typeof v === 'string' ? bidiIsolate(v) : v;
+    isolatedArgs[k] = typeof v === 'string' ? shownArgument(getI18n(), v) : v;
   }
 
   const titleKey = `errors:${code}`;

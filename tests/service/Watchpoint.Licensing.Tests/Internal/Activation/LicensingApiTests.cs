@@ -47,6 +47,8 @@ public sealed class LicensingApiTests : IAsyncLifetime
         services.AddSingleton<IPermissionEvaluator>(_permissions);
         services.AddSingleton<IDbContextFactory<LicensingDbContext>>(_node.Database);
         services.AddSingleton<IFootprintCollector>(new FakeFootprintCollector());
+        services.AddSingleton<IChip>(new FakeChip { Key = FakeChip.NewKey("api") });
+        services.AddSingleton<ChipKeys>();
         services.AddSingleton<ILicenceGate>(new LicenceGate(_node.Validator, _node.Time));
         services.AddSingleton(_node.Importer);
         services.AddSingleton(_node.Validator);
@@ -176,6 +178,7 @@ public sealed class LicensingApiTests : IAsyncLifetime
         sent.StatusCode.ShouldBe(HttpStatusCode.NoContent, await sent.Content.ReadAsStringAsync(Ct));
         var list = await client.GetFromJsonAsync<JsonElement>("/api/v1/licensing/requests", Ct);
         list.GetProperty("online").GetBoolean().ShouldBeTrue();
+        list.GetProperty("chip").GetString().ShouldBe("present");
         list.GetProperty("items")[0].GetProperty("status").GetString().ShouldBe("submitted");
     }
 

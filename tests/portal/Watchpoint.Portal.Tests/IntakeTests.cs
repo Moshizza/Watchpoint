@@ -57,6 +57,7 @@ public sealed class IntakeTests(PortalDatabase database)
         Change(r => r["nodes"]![0]!["footprint"]!["v"] = 2, "footprint version");
         Change(r => r["nodes"]![0]!["footprint"]!["components"]!["gpu"] = null, "unknown component");
         Change(r => r["nodes"]![0]!["footprint"]!["components"]!["cpu"] = "Intel", "a component that is no hash");
+        Change(r => r["nodes"]![0]!["chipKey"] = "Intel", "a chip key that is none");
         Change(r => r["usage"]!["webSeats"] = -1, "negative usage");
         Change(r => r["usage"]!["nodes"] = 1_000_001, "usage without end");
         Change(r => r["usage"]!["nodes"] = 1.5, "half a node");

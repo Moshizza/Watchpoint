@@ -79,7 +79,7 @@ internal sealed class LicenceImporter(
             return error;
         }
 
-        if (validator.CheckImport(document) is { } refused)
+        if (await validator.CheckImportAsync(document, ct).ConfigureAwait(false) is { } refused)
         {
             return refused;
         }
