@@ -77,7 +77,6 @@ function ContactForm(props: { parts: EditorParts }) {
         {channels.map((channel) => (
           <Checkbox
             key={channel}
-
             checked={preferred.includes(channel)}
             onChange={(event) => {
               set(
@@ -93,7 +92,6 @@ function ContactForm(props: { parts: EditorParts }) {
       <ProblemField {...field('notes')}>
         <TextArea
           rows={3}
-
           value={textAt('notes')}
           onChange={(event) => {
             set('notes', event.target.value);

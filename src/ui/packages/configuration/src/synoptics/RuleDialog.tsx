@@ -1,10 +1,11 @@
 import type { PropertyInfo } from '@watchpoint/expressions';
 import { useT } from '@watchpoint/i18n';
+import { Checkbox, ColorInput, Field, Select, TextInput } from '@watchpoint/ui';
 import { useId, useState } from 'react';
+import { Refusal } from '../shared/Refusal.tsx';
 import { CelEditor } from '../alarms/CelEditor.tsx';
 import { celDiagnostics } from '../alarms/celLanguage.ts';
 import { useExpressionText } from '../alarms/queries.ts';
-import { fieldClass } from '../registry/fields.tsx';
 import { AddDialog } from './AddDialog.tsx';
 import { IconField } from './IconField.tsx';
 import {
@@ -46,18 +47,17 @@ function ValueField(props: {
     const codes = [...new Set([...(info.enumValues ?? []), ...draft.values])];
     return (
       <fieldset className="flex flex-col gap-1">
-        <legend>{t('config.synoptics.rules.oneOf')}</legend>
+        <legend className="mb-1 font-semibold">{t('config.synoptics.rules.oneOf')}</legend>
         {codes.map((code) => (
-          <label key={code} className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={draft.values.includes(code)}
-              onChange={(event) => {
-                onValues(event.target.checked ? [...draft.values, code] : draft.values.filter((one) => one !== code));
-              }}
-            />
+          <Checkbox
+            key={code}
+            checked={draft.values.includes(code)}
+            onChange={(event) => {
+              onValues(event.target.checked ? [...draft.values, code] : draft.values.filter((one) => one !== code));
+            }}
+          >
             {name(draft.property, code)}
-          </label>
+          </Checkbox>
         ))}
       </fieldset>
     );
@@ -70,9 +70,9 @@ function ValueField(props: {
     <div className="flex flex-col gap-1">
       <label htmlFor={id}>{t('config.synoptics.rules.value')}</label>
       {info?.valueType === 'boolean' ? (
-        <select
+        <Select
           id={id}
-          className={fieldClass}
+          size="sm"
           value={draft.values[0] ?? ''}
           onChange={(event) => {
             onValues([event.target.value]);
@@ -81,11 +81,11 @@ function ValueField(props: {
           <option value="">{t('config.synoptics.draw.choose')}</option>
           <option value="true">{t('config.alarms.trigger.yes')}</option>
           <option value="false">{t('config.alarms.trigger.no')}</option>
-        </select>
+        </Select>
       ) : (
-        <input
+        <TextInput
           id={id}
-          className={fieldClass}
+          size="sm"
           maxLength={200}
           aria-invalid={wrong}
           aria-describedby={`${id}-why`}
@@ -97,9 +97,7 @@ function ValueField(props: {
           }}
         />
       )}
-      <span id={`${id}-why`} role="status" className="text-wp-state-alarm-fg">
-        {wrong ? t('config.synoptics.rules.noNumber') : ''}
-      </span>
+      <Refusal id={`${id}-why`}>{wrong ? t('config.synoptics.rules.noNumber') : ''}</Refusal>
     </div>
   );
 }
@@ -121,10 +119,9 @@ function ConditionFields(props: {
   const operators = [...new Set([...operatorsOf(info), draft.operator])];
   return (
     <>
-      <label className="flex flex-col gap-1">
-        {t('config.synoptics.rules.condition')}
-        <select
-          className={fieldClass}
+      <Field label={t('config.synoptics.rules.condition')}>
+        <Select
+          size="sm"
           value={draft.kind}
           onChange={(event) => {
             const kind = event.target.value as ConditionKind;
@@ -136,34 +133,30 @@ function ConditionFields(props: {
               {t(`config.synoptics.rules.kind.${kind}`)}
             </option>
           ))}
-        </select>
-      </label>
+        </Select>
+      </Field>
       {draft.kind === 'state' ? (
         <fieldset className="grid grid-cols-2 gap-1">
-          <legend>{t('config.synoptics.rules.states')}</legend>
+          <legend className="mb-1 font-semibold">{t('config.synoptics.rules.states')}</legend>
           {states.map((state) => (
-            <label key={state} className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={draft.states.includes(state)}
-                onChange={(event) => {
-                  set({
-                    states: event.target.checked
-                      ? [...draft.states, state]
-                      : draft.states.filter((one) => one !== state),
-                  });
-                }}
-              />
+            <Checkbox
+              key={state}
+              checked={draft.states.includes(state)}
+              onChange={(event) => {
+                set({
+                  states: event.target.checked ? [...draft.states, state] : draft.states.filter((one) => one !== state),
+                });
+              }}
+            >
               {common(`states.${state}`)}
-            </label>
+            </Checkbox>
           ))}
         </fieldset>
       ) : draft.kind === 'property' ? (
         <>
-          <label className="flex flex-col gap-1">
-            {t('config.synoptics.rules.property')}
-            <select
-              className={fieldClass}
+          <Field label={t('config.synoptics.rules.property')}>
+            <Select
+              size="sm"
               value={draft.property}
               onChange={(event) => {
                 const property = event.target.value;
@@ -177,13 +170,12 @@ function ConditionFields(props: {
                   {name(path)}
                 </option>
               ))}
-            </select>
-          </label>
+            </Select>
+          </Field>
           {operators.length < 2 ? null : (
-            <label className="flex flex-col gap-1">
-              {t('config.synoptics.rules.comparison')}
-              <select
-                className={fieldClass}
+            <Field label={t('config.synoptics.rules.comparison')}>
+              <Select
+                size="sm"
                 value={draft.operator}
                 onChange={(event) => {
                   set({ operator: event.target.value as Operator });
@@ -194,8 +186,8 @@ function ConditionFields(props: {
                     {t(`config.synoptics.rules.operator.${operator}`)}
                   </option>
                 ))}
-              </select>
-            </label>
+              </Select>
+            </Field>
           )}
           <ValueField
             draft={draft}
@@ -231,7 +223,7 @@ function EffectFields(props: { does: RuleDraft['does']; withIcon: boolean; onCha
   };
   return (
     <fieldset className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2">
-      <legend className="mb-1 font-medium">{t('config.synoptics.rules.does')}</legend>
+      <legend className="mb-1 font-semibold">{t('config.synoptics.rules.does')}</legend>
       {(['fill', 'stroke'] as const).map((key) => {
         const value = typeof does[key] === 'string' ? does[key] : '';
         const own = value !== '' && value !== 'state';
@@ -239,9 +231,10 @@ function EffectFields(props: { does: RuleDraft['does']; withIcon: boolean; onCha
           <div key={key} className="contents">
             <label htmlFor={`${id}-${key}`}>{t(`config.synoptics.properties.${key}`)}</label>
             <div className="flex gap-1">
-              <select
+              <Select
                 id={`${id}-${key}`}
-                className={`${fieldClass} min-w-0 flex-1`}
+                size="sm"
+                className="min-w-0 flex-1"
                 value={own ? 'colour' : value}
                 onChange={(event) => {
                   const to = event.target.value;
@@ -251,11 +244,10 @@ function EffectFields(props: { does: RuleDraft['does']; withIcon: boolean; onCha
                 <option value="">{t('config.synoptics.rules.asEver')}</option>
                 <option value="state">{t('config.synoptics.rules.stateColour')}</option>
                 <option value="colour">{t('config.synoptics.rules.ownColour')}</option>
-              </select>
+              </Select>
               {own ? (
-                <input
-                  type="color"
-                  className="h-8 w-8 shrink-0"
+                <ColorInput
+                  className="h-8 w-8! shrink-0"
                   aria-label={t('config.synoptics.properties.choose', {
                     name: t(`config.synoptics.properties.${key}`),
                   })}
@@ -279,9 +271,9 @@ function EffectFields(props: { does: RuleDraft['does']; withIcon: boolean; onCha
         />
       ) : null}
       <label htmlFor={`${id}-badge`}>{t('config.synoptics.rules.badge')}</label>
-      <input
+      <TextInput
         id={`${id}-badge`}
-        className={fieldClass}
+        size="sm"
         dir="auto"
         maxLength={32}
         value={typeof does.badge === 'string' ? does.badge : ''}
@@ -290,9 +282,9 @@ function EffectFields(props: { does: RuleDraft['does']; withIcon: boolean; onCha
         }}
       />
       <label htmlFor={`${id}-visibility`}>{t('config.synoptics.rules.visibility')}</label>
-      <select
+      <Select
         id={`${id}-visibility`}
-        className={fieldClass}
+        size="sm"
         value={does.visibility === undefined ? '' : String(does.visibility)}
         onChange={(event) => {
           set('visibility', event.target.value === '' ? undefined : event.target.value === 'true');
@@ -301,17 +293,16 @@ function EffectFields(props: { does: RuleDraft['does']; withIcon: boolean; onCha
         <option value="">{t('config.synoptics.rules.asEver')}</option>
         <option value="false">{t('config.synoptics.rules.hidden')}</option>
         <option value="true">{t('config.synoptics.rules.shown')}</option>
-      </select>
-      <label className="col-span-2 flex items-center gap-2">
-        <input
-          type="checkbox"
-          checked={does.blink === true}
-          onChange={(event) => {
-            set('blink', event.target.checked);
-          }}
-        />
+      </Select>
+      <Checkbox
+        className="col-span-2"
+        checked={does.blink === true}
+        onChange={(event) => {
+          set('blink', event.target.checked);
+        }}
+      >
         {t('config.synoptics.rules.blink')}
-      </label>
+      </Checkbox>
     </fieldset>
   );
 }

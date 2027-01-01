@@ -44,7 +44,6 @@ function Shifts(props: {
           {weekdays.map((day) => (
             <Checkbox
               key={day}
-
               checked={shift.days?.includes(day) ?? false}
               onChange={(event) => {
                 set(index, {

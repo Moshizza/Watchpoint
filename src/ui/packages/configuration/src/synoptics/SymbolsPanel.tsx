@@ -1,9 +1,8 @@
 import { useT } from '@watchpoint/i18n';
-import { ConfirmDialog } from '@watchpoint/ui';
+import { Button, ConfirmDialog } from '@watchpoint/ui';
 import { useState } from 'react';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
 import type { PlanDocument } from './document.ts';
 import type { Command } from './history.ts';
 import { deletePlan, smartType } from './planStore.ts';
@@ -48,12 +47,15 @@ export function SymbolsPanel(props: {
         const those = listed.filter((one) => one.of === of);
         return those.length === 0 ? null : (
           <section key={of} aria-label={t(`config.synoptics.smart.of.${of}`)} className="flex flex-col gap-1">
-            <h2 className="font-medium">{t(`config.synoptics.smart.of.${of}`)}</h2>
+            <h2 className="text-base font-semibold">{t(`config.synoptics.smart.of.${of}`)}</h2>
             <ul className="flex flex-col gap-1">
               {those.map((one) => {
                 const here = usesOf(document, one.id);
                 return (
-                  <li key={one.id} className="flex flex-col gap-1 rounded border border-wp-border p-2">
+                  <li
+                    key={one.id}
+                    className="flex flex-col gap-1 rounded border border-wp-border bg-wp-surface-raised p-3"
+                  >
                     <span className="truncate" title={one.name}>
                       {one.name}
                     </span>
@@ -62,9 +64,8 @@ export function SymbolsPanel(props: {
                       {of === 'site' ? ` · ${t('config.synoptics.smart.usedIn', { count: one.plans })}` : ''}
                     </span>
                     <span className="flex gap-1">
-                      <button
-                        type="button"
-                        className={buttonClass}
+                      <Button
+                        size="sm"
                         disabled={disabled}
                         aria-label={t('config.synoptics.smart.put', { name: one.name })}
                         onClick={() => {
@@ -72,11 +73,10 @@ export function SymbolsPanel(props: {
                         }}
                       >
                         {t('config.synoptics.smart.putShort')}
-                      </button>
+                      </Button>
                       {of === 'plan' || props.changesSite ? (
-                        <button
-                          type="button"
-                          className={buttonClass}
+                        <Button
+                          size="sm"
                           // One that stands on this plan is taken off it first: else it would lose its drawing here.
                           disabled={readOnly || here > 0}
                           aria-label={t('config.synoptics.deleteOf', { name: one.name })}
@@ -89,7 +89,7 @@ export function SymbolsPanel(props: {
                           }}
                         >
                           {t('config.editor.delete')}
-                        </button>
+                        </Button>
                       ) : null}
                     </span>
                   </li>

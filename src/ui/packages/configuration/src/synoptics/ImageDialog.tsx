@@ -2,8 +2,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
 import { useOperation } from '@watchpoint/operation';
 import { filePath, num, pictureSize } from '@watchpoint/operation/synoptics';
-import { useEffect, useId, useRef, useState } from 'react';
-import { fieldClass } from '../registry/fields.tsx';
+import { Checkbox, Field, FileInput, Message, Select } from '@watchpoint/ui';
+import { useEffect, useRef, useState } from 'react';
 import { PageError } from '../shared/ConfigPage.tsx';
 import { uploadFile } from '../shared/uploadFile.ts';
 import { AddDialog, type AddProps } from './AddDialog.tsx';
@@ -59,7 +59,7 @@ function SymbolPreview({ file }: { file: string }) {
     };
   }, [api, file]);
   return (
-    <span className="flex h-24 items-center justify-center rounded border border-wp-border p-2">
+    <span className="flex h-24 items-center justify-center rounded border border-wp-border bg-wp-surface-raised p-3">
       {url === undefined ? (
         failed ? (
           <span role="status">{t('config.synoptics.symbols.noPreview')}</span>
@@ -75,7 +75,6 @@ function SymbolPreview({ file }: { file: string }) {
 export function ImageDialog({ element, disabled, changing, onAdd, onClose }: AddProps) {
   const t = useT('app');
   const { api } = useOperation();
-  const field = useId();
   const [file, setFile] = useState<File>();
   /** One the site has already, by its file. */
   const [known, setKnown] = useState('');
@@ -162,10 +161,9 @@ export function ImageDialog({ element, disabled, changing, onAdd, onClose }: Add
       }}
     >
       {library.data === undefined || library.data.site.length === 0 ? null : (
-        <label className="flex flex-col gap-1">
-          {t('config.synoptics.symbols.ofSite')}
-          <select
-            className={fieldClass}
+        <Field label={t('config.synoptics.symbols.ofSite')}>
+          <Select
+            size="sm"
             disabled={part !== undefined}
             value={known}
             onChange={(event) => {
@@ -185,43 +183,38 @@ export function ImageDialog({ element, disabled, changing, onAdd, onClose }: Add
                 </option>
               );
             })}
-          </select>
+          </Select>
           {known === '' ? null : <SymbolPreview key={known} file={known} />}
-        </label>
+        </Field>
       )}
       {library.isError ? <p role="status">{t('config.synoptics.symbols.notRead')}</p> : null}
-      <label htmlFor={field}>{t('config.synoptics.draw.picture')}</label>
-      <input
-        id={field}
-        type="file"
-        accept={pictureKinds.join()}
-        className={fieldClass}
-        disabled={part !== undefined || known !== ''}
-        onChange={(event) => {
-          setFile(event.target.files?.[0]);
-          setStored(undefined);
-          setError(undefined);
-        }}
-      />
-      <label className="flex items-center gap-2">
-        <input
-          type="checkbox"
-          aria-describedby={`${field}-keep`}
+      <Field label={t('config.synoptics.draw.picture')}>
+        <FileInput
+          accept={pictureKinds.join()}
           disabled={part !== undefined || known !== ''}
-          checked={keep}
           onChange={(event) => {
-            setKeep(event.target.checked);
-            // What was sent is in the other category.
+            setFile(event.target.files?.[0]);
             setStored(undefined);
+            setError(undefined);
           }}
         />
+      </Field>
+      <Checkbox
+        hint={t('config.synoptics.symbols.keepHint')}
+        disabled={part !== undefined || known !== ''}
+        checked={keep}
+        onChange={(event) => {
+          setKeep(event.target.checked);
+          // What was sent is in the other category.
+          setStored(undefined);
+        }}
+      >
         {t('config.synoptics.symbols.keep')}
-      </label>
-      <p id={`${field}-keep`} className="text-xs text-wp-text-muted">
-        {t('config.synoptics.symbols.keepHint')}
-      </p>
+      </Checkbox>
       {wrong && known === '' ? (
-        <p role="alert">{t(keep ? 'config.synoptics.symbols.noSymbol' : 'config.synoptics.draw.noPicture')}</p>
+        <Message tone="error">
+          {t(keep ? 'config.synoptics.symbols.noSymbol' : 'config.synoptics.draw.noPicture')}
+        </Message>
       ) : null}
       {error === undefined ? null : <PageError error={error} />}
       {part === undefined ? null : (

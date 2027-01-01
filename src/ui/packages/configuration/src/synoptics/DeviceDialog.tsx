@@ -1,8 +1,8 @@
 import { useT } from '@watchpoint/i18n';
 import { useTypesText } from '@watchpoint/operation';
 import { num, str } from '@watchpoint/operation/synoptics';
+import { Checkbox, Field, Select } from '@watchpoint/ui';
 import { useState } from 'react';
-import { fieldClass } from '../registry/fields.tsx';
 import { AddDialog, type AddProps } from './AddDialog.tsx';
 import { tidy } from './commands.ts';
 import { DeviceField } from './DeviceField.tsx';
@@ -50,10 +50,9 @@ export function DeviceDialog(props: AddProps & { metersPerUnit: number | undefin
     >
       <DeviceField camera={view} value={device} onChange={setDevice} />
       {view ? null : (
-        <label className="flex flex-col gap-1">
-          {t('config.synoptics.symbols.symbol')}
-          <select
-            className={fieldClass}
+        <Field label={t('config.synoptics.symbols.symbol')}>
+          <Select
+            size="sm"
             value={symbol}
             onChange={(event) => {
               setSymbol(event.target.value);
@@ -65,21 +64,19 @@ export function DeviceDialog(props: AddProps & { metersPerUnit: number | undefin
                 {nameOf(`types.${id}.name`, id)}
               </option>
             ))}
-          </select>
-        </label>
+          </Select>
+        </Field>
       )}
       {view || !library.isError ? null : <p role="status">{t('config.synoptics.symbols.notRead')}</p>}
       {isKnown ? (
-        <label className="flex items-center gap-2">
-          <input
-            type="checkbox"
-            checked={asKnown}
-            onChange={(event) => {
-              setAsKnown(event.target.checked);
-            }}
-          />
+        <Checkbox
+          checked={asKnown}
+          onChange={(event) => {
+            setAsKnown(event.target.checked);
+          }}
+        >
           {t('config.synoptics.draw.asInRegistry')}
-        </label>
+        </Checkbox>
       ) : null}
       {isKnown || typeof fieldOfView === 'number' ? <p>{t('config.synoptics.draw.copied')}</p> : null}
       {view && num(range, 0) > 0 && metersPerUnit === undefined ? <p>{t('config.synoptics.draw.noScale')}</p> : null}

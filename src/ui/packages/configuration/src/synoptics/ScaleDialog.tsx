@@ -1,6 +1,6 @@
 import { useT } from '@watchpoint/i18n';
+import { Field, Message, TextInput } from '@watchpoint/ui';
 import { useState } from 'react';
-import { fieldClass } from '../registry/fields.tsx';
 import { AddDialog } from './AddDialog.tsx';
 import { tidy } from './commands.ts';
 import { numberFrom } from './numbers.ts';
@@ -50,18 +50,18 @@ export function ScaleDialog(props: {
       : (other ?? (good && known !== undefined ? String(rounded(scale * known)) : ''));
   const perUnit = written.what === 'scale' ? written.text : (other ?? (good ? String(scale) : ''));
   const field = (label: string, text: string, change: (text: string) => void) => (
-    <label className="flex flex-1 flex-col gap-1">
-      {label}
-      <input
+    <Field label={label} className="flex-1">
+      <TextInput
         inputMode="decimal"
         dir="ltr"
-        className={`${fieldClass} w-full min-w-0`}
+        size="sm"
+        className="w-full! min-w-0"
         value={text}
         onChange={(event) => {
           change(event.target.value);
         }}
       />
-    </label>
+    </Field>
   );
   const place = (which: keyof typeof places) =>
     field(t(`config.synoptics.scale.${which}`), places[which], (text) => {
@@ -92,7 +92,7 @@ export function ScaleDialog(props: {
         {place('y2')}
       </div>
       {known === undefined && written.what === 'distance' ? (
-        <p role="alert">{t('config.synoptics.scale.onePoint')}</p>
+        <Message tone="error">{t('config.synoptics.scale.onePoint')}</Message>
       ) : null}
       {field(t('config.synoptics.scale.perUnit'), perUnit, (text) => {
         setWritten({ what: 'scale', text });
@@ -100,7 +100,7 @@ export function ScaleDialog(props: {
       {props.metersPerUnit === undefined ? null : (
         <p>{t('config.synoptics.scale.now', { scale: String(props.metersPerUnit) })}</p>
       )}
-      {written.text !== '' && !good ? <p role="alert">{t('config.synoptics.scale.wrong')}</p> : null}
+      {written.text !== '' && !good ? <Message tone="error">{t('config.synoptics.scale.wrong')}</Message> : null}
     </AddDialog>
   );
 }

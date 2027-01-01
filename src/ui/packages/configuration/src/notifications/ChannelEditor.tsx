@@ -299,7 +299,6 @@ function Editor(props: { channel: ChannelRecord | undefined; canEdit: boolean })
             {channelKinds.map((kind: ChannelKind) => (
               <Radio
                 key={kind}
-
                 name="channel-kind"
                 checked={document.kind === kind}
                 onChange={() => {

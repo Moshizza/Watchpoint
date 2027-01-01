@@ -2,9 +2,10 @@ import { useQueries } from '@tanstack/react-query';
 import { useCulture, useT } from '@watchpoint/i18n';
 import { useTypesText } from '@watchpoint/operation';
 import { pick, type Text } from '@watchpoint/operation/synoptics';
+import { Checkbox, Field, Message, Radio, Select, TextInput } from '@watchpoint/ui';
 import { useId, useState } from 'react';
+import { Caution, Refusal } from '../shared/Refusal.tsx';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
-import { fieldClass } from '../registry/fields.tsx';
 import { useRegistryApi } from '../registry/queries.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
 import { AddDialog } from './AddDialog.tsx';
@@ -50,16 +51,14 @@ function Losses({ losses }: { losses: readonly Loss[] }) {
     }),
   );
   return (
-    <section
-      aria-label={t('config.synoptics.smart.lost.title')}
-      className="rounded border border-wp-border bg-wp-state-warning-bg p-2 text-wp-state-warning-fg"
-    >
-      <h3 className="font-medium">{t('config.synoptics.smart.lost.title')}</h3>
-      <ul className="list-disc ps-5">
-        {[...lines].map((line) => (
-          <li key={line}>{line}</li>
-        ))}
-      </ul>
+    <section aria-label={t('config.synoptics.smart.lost.title')}>
+      <Message tone="warning" title={t('config.synoptics.smart.lost.title')}>
+        <ul className="list-disc ps-5">
+          {[...lines].map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      </Message>
     </section>
   );
 }
@@ -180,30 +179,28 @@ export function MakeSymbolDialog(props: {
       onClose={props.onClose}
       onSubmit={() => void make()}
     >
-      {refused === undefined ? null : <p role="alert">{refused}</p>}
+      {refused === undefined ? null : <Message tone="error">{refused}</Message>}
       <Losses losses={content.losses} />
       <fieldset className="flex flex-col gap-1">
-        <legend className="font-medium">{t('config.synoptics.smart.keptIn')}</legend>
+        <legend className="mb-1 font-semibold">{t('config.synoptics.smart.keptIn')}</legend>
         {(props.changesSite ? (['plan', 'site'] as const) : (['plan'] as const)).map((one) => (
-          <label key={one} className="flex items-center gap-2">
-            <input
-              type="radio"
-              name={`${id}-of`}
-              checked={of === one}
-              onChange={() => {
-                setOf(one);
-                setAgain(undefined);
-              }}
-            />
+          <Radio
+            key={one}
+            name={`${id}-of`}
+            checked={of === one}
+            onChange={() => {
+              setOf(one);
+              setAgain(undefined);
+            }}
+          >
             {t(`config.synoptics.smart.of.${one}`)}
-          </label>
+          </Radio>
         ))}
         {of === 'site' ? <p className="text-wp-text-muted">{t('config.synoptics.smart.siteHint')}</p> : null}
       </fieldset>
-      <label className="flex flex-col gap-1">
-        {t('config.synoptics.smart.inPlaceOf')}
-        <select
-          className={fieldClass}
+      <Field label={t('config.synoptics.smart.inPlaceOf')}>
+        <Select
+          size="sm"
           value={again ?? ''}
           onChange={(event) => {
             setAgain(event.target.value === '' ? undefined : event.target.value);
@@ -219,19 +216,21 @@ export function MakeSymbolDialog(props: {
                 {one.name}
               </option>
             ))}
-        </select>
-      </label>
+        </Select>
+      </Field>
       {chosen === undefined ? null : (
-        <p role="status" className="text-wp-state-warning-fg">
-          {chosen.of === 'site'
-            ? t('config.synoptics.smart.changesPlans', { count: chosen.plans })
-            : t('config.synoptics.smart.changesHere', { count: usesOf(document, chosen.id) })}
-        </p>
+        <div role="status">
+          <Caution>
+            {chosen.of === 'site'
+              ? t('config.synoptics.smart.changesPlans', { count: chosen.plans })
+              : t('config.synoptics.smart.changesHere', { count: usesOf(document, chosen.id) })}
+          </Caution>
+        </div>
       )}
       <LanguageFields value={full} label={(language) => t(`config.synoptics.nameIn.${language}`)} onChange={setName} />
       {candidates.length === 0 ? null : (
         <fieldset className="flex flex-col gap-2" data-testid="slots">
-          <legend className="font-medium">{t('config.synoptics.smart.slots')}</legend>
+          <legend className="mb-1 font-semibold">{t('config.synoptics.smart.slots')}</legend>
           <p className="text-wp-text-muted">{t('config.synoptics.smart.slotsHint')}</p>
           {candidates.map(({ kind, value }, i) => {
             const device = devices[i]?.data;
@@ -242,58 +241,53 @@ export function MakeSymbolDialog(props: {
             const slot = slotNames[i] ?? '';
             const why = isSlot(i) ? wrongName(slot, used) : undefined;
             return (
-              <div key={i} className="flex flex-col gap-1 rounded border border-wp-border p-2">
+              <div
+                key={i}
+                data-testid="candidate"
+                className="flex flex-col gap-1 rounded border border-wp-border bg-wp-surface-raised p-3"
+              >
                 {kind === 'device' ? (
                   <span>{what}</span>
                 ) : (
-                  <label className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={isSlot(i)}
-                      onChange={() => {
-                        setTexts(toggle(texts, i));
-                      }}
-                    />
+                  <Checkbox
+                    checked={isSlot(i)}
+                    onChange={() => {
+                      setTexts(toggle(texts, i));
+                    }}
+                  >
                     {t('config.synoptics.smart.asSlot', { text: what })}
-                  </label>
+                  </Checkbox>
                 )}
                 {isSlot(i) ? (
-                  <label className="flex flex-col gap-1">
-                    {t('config.synoptics.smart.slotName', { what })}
-                    <input
+                  <Field label={t('config.synoptics.smart.slotName', { what })}>
+                    <TextInput
                       dir="ltr"
-                      className={fieldClass}
+                      size="sm"
                       value={slot}
                       aria-invalid={why !== undefined}
                       onChange={(event) => {
                         setNames(new Map([...names, [i, event.target.value]]));
                       }}
                     />
-                  </label>
+                  </Field>
                 ) : null}
                 {isSlot(i) && known[i]?.unsure === true ? (
-                  <p role="status" className="text-wp-state-warning-fg">
-                    {t('config.synoptics.smart.sameAsBefore')}
-                  </p>
+                  <div role="status">
+                    <Caution>{t('config.synoptics.smart.sameAsBefore')}</Caution>
+                  </div>
                 ) : null}
-                {why === undefined ? null : (
-                  <p role="status" className="text-wp-state-alarm-fg">
-                    {t(`config.synoptics.smart.wrongName.${why}`)}
-                  </p>
-                )}
+                {why === undefined ? null : <Refusal>{t(`config.synoptics.smart.wrongName.${why}`)}</Refusal>}
                 {device === undefined ? null : (
-                  <label className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={!anyType.has(i)}
-                      onChange={() => {
-                        setAnyType(toggle(anyType, i));
-                      }}
-                    />
+                  <Checkbox
+                    checked={!anyType.has(i)}
+                    onChange={() => {
+                      setAnyType(toggle(anyType, i));
+                    }}
+                  >
                     {t('config.synoptics.smart.onlyType', {
                       type: typeName(`types.${device.type.id}.name`, device.type.id),
                     })}
-                  </label>
+                  </Checkbox>
                 )}
               </div>
             );

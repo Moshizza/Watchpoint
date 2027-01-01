@@ -1,9 +1,8 @@
 import { useCulture, useT } from '@watchpoint/i18n';
 import { isRecord, str, type Text } from '@watchpoint/operation/synoptics';
-import { SchemaForm, type JSONSchemaProperty } from '@watchpoint/ui';
+import { Field, type JSONSchemaProperty, SchemaForm, Select } from '@watchpoint/ui';
 import { useMemo, useState } from 'react';
 import { useManualAutomations } from '../alarms/queries.ts';
-import { fieldClass } from '../registry/fields.tsx';
 import { nameText } from '../shared/configApi.ts';
 import { AddDialog, type AddProps } from './AddDialog.tsx';
 import { filled, textOrNone } from './CommandDialog.tsx';
@@ -58,10 +57,9 @@ export function AutomationDialog({ element, disabled, changing, onAdd, onClose }
     >
       <p>{t('config.synoptics.draw.rights')}</p>
       {unseen ? <p>{t('config.synoptics.draw.keptAutomation')}</p> : null}
-      <label className="flex flex-col gap-1">
-        {t('config.synoptics.draw.automation')}
-        <select
-          className={fieldClass}
+      <Field label={t('config.synoptics.draw.automation')}>
+        <Select
+          size="sm"
           value={found === undefined ? '' : automation}
           onChange={(event) => {
             // What the other one was given does not fit this one.
@@ -75,8 +73,8 @@ export function AutomationDialog({ element, disabled, changing, onAdd, onClose }
               {a.title}
             </option>
           ))}
-        </select>
-      </label>
+        </Select>
+      </Field>
       {Object.keys(schema.properties).length === 0 ? null : (
         <SchemaForm key={automation} schema={schema} values={values} onChange={setValues} />
       )}

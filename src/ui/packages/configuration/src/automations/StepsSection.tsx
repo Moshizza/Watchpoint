@@ -1,7 +1,7 @@
 import { useT } from '@watchpoint/i18n';
+import { Button } from '@watchpoint/ui';
 import { Redo2, Undo2 } from 'lucide-react';
 import { lazy, Suspense, useState } from 'react';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { edgesOf } from './flow.ts';
 import { StepsEditor } from './StepsEditor.tsx';
 import type { FlowProps } from './stepView.tsx';
@@ -23,18 +23,18 @@ export function StepsSection(props: FlowProps & { history: ReturnType<typeof use
       <div className="flex flex-wrap items-center gap-2">
         <div role="group" aria-label={t('config.automations.drawing.view')} className="flex gap-1">
           {(['list', 'drawing'] as const).map((one) => (
-            <button
+            <Button
               key={one}
-              type="button"
               aria-pressed={shown === one}
-              className={`${buttonClass} aria-pressed:bg-wp-accent aria-pressed:text-wp-accent-fg`}
+              size="sm"
+              className="aria-pressed:bg-wp-accent aria-pressed:text-wp-accent-fg"
               disabled={one === 'drawing' && !canDraw}
               onClick={() => {
                 setView(one);
               }}
             >
               {t(`config.automations.drawing.views.${one}`)}
-            </button>
+            </Button>
           ))}
         </div>
         {(
@@ -43,17 +43,16 @@ export function StepsSection(props: FlowProps & { history: ReturnType<typeof use
             ['redo', Redo2],
           ] as const
         ).map(([name, Icon]) => (
-          <button
+          <Button
             key={name}
-            type="button"
-            className={buttonClass}
+            size="sm"
             title={t(`config.automations.drawing.${name}`)}
             aria-label={t(`config.automations.drawing.${name}`)}
             disabled={history[name] === undefined}
             onClick={() => history[name]?.()}
           >
             <Icon aria-hidden="true" className="size-4 rtl:-scale-x-100" />
-          </button>
+          </Button>
         ))}
       </div>
       {shown === 'list' ? (

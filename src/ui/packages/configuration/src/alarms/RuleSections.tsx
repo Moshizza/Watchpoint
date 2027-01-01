@@ -132,7 +132,6 @@ export function LifecycleSection(props: { parts: EditorParts }) {
   const flag = (key: keyof LifecyclePolicy) => (
     <Checkbox
       key={key}
-
       disabled={parts.readOnly}
       checked={lifecycle[key] === true}
       onChange={(event) => {
@@ -221,7 +220,6 @@ export function GroupsPick(props: {
         {props.groups.map((group) => (
           <Checkbox
             key={group.id}
-
             disabled={props.disabled}
             checked={props.value.includes(group.id)}
             onChange={(event) => {

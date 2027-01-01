@@ -96,7 +96,6 @@ export function Sortable<T>(props: {
                   label={t('config.reports.moveUp', { name })}
                   size="sm"
                   disabled={disabled || index === 0}
-
                   onClick={() => {
                     move(index, index - 1);
                   }}
@@ -108,7 +107,6 @@ export function Sortable<T>(props: {
                   label={t('config.reports.moveDown', { name })}
                   size="sm"
                   disabled={disabled || index === items.length - 1}
-
                   onClick={() => {
                     move(index, index + 1);
                   }}
@@ -120,7 +118,6 @@ export function Sortable<T>(props: {
                   label={t('config.reports.remove', { name })}
                   size="sm"
                   disabled={disabled}
-
                   onClick={() => {
                     props.onChange(items.filter((_, at) => at !== index));
                   }}

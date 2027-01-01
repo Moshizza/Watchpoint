@@ -1,16 +1,17 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { formatDateTime, formatDuration, useCulture, useT } from '@watchpoint/i18n';
 import { useErrorText, useEventTitle, useOperation, useReason, type JournalEventDto } from '@watchpoint/operation';
-import { useId, useRef, useState } from 'react';
+import { Button, Field, Message, Select, TextInput } from '@watchpoint/ui';
+import { useRef, useState } from 'react';
+import { Refusal } from '../shared/Refusal.tsx';
+import { ProblemField } from '../registry/fields.tsx';
 import { DurationField } from '../alarms/alarmFields.tsx';
 import type { RuleScope } from '../alarms/alarmApi.ts';
 import { DevicePick } from '../alarms/ScopeBuilder.tsx';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
 import { FieldProblems } from '../forms/ObjectEditor.tsx';
-import { fieldClass } from '../registry/fields.tsx';
 import { useNameText } from '../registry/queries.ts';
 import type { LocalizedName } from '../shared/configApi.ts';
-import { buttonClass, primaryButtonClass } from '../shared/Dialog.tsx';
 import { useCodeText } from '../shared/problems.ts';
 import { deviceTriggers, type AutomationDocument } from './automationTypes.ts';
 import { allSteps } from './flow.ts';
@@ -76,7 +77,6 @@ function StartValue(props: {
   onChange(value: string): void;
 }) {
   const t = useT('app');
-  const id = useId();
   const timeZone = useUserTimeZone();
   const { field, value, messages, onChange } = props;
   const name = field.name.startsWith('parameters.') ? field.name.slice('parameters.'.length) : field.name;
@@ -96,14 +96,14 @@ function StartValue(props: {
   }
   const choices = field.type === 'bool' ? ['true', 'false'] : field.choices;
   return (
-    <div className="flex flex-col gap-1 text-sm">
-      <label htmlFor={id} className="font-medium">
-        <bdi>{label}</bdi>
-      </label>
+    <ProblemField
+      label={<bdi>{label}</bdi>}
+      messages={messages}
+      {...(field.type === 'timestamp' ? { hint: timeZone } : {})}
+    >
       {choices === undefined ? (
-        <input
-          id={id}
-          className={fieldClass}
+        <TextInput
+          size="sm"
           type={field.type === 'string' ? 'text' : field.type === 'timestamp' ? 'datetime-local' : 'number'}
           {...(field.type === 'decimal' ? { step: 'any' } : {})}
           value={value}
@@ -112,9 +112,8 @@ function StartValue(props: {
           }}
         />
       ) : (
-        <select
-          id={id}
-          className={fieldClass}
+        <Select
+          size="sm"
           value={value}
           onChange={(event) => {
             onChange(event.target.value);
@@ -126,11 +125,9 @@ function StartValue(props: {
               {field.type === 'bool' ? t(`config.automations.test.${choice}`) : choice}
             </option>
           ))}
-        </select>
+        </Select>
       )}
-      {field.type === 'timestamp' ? <span className="text-xs text-wp-text-muted">{timeZone}</span> : null}
-      <FieldProblems messages={messages} />
-    </div>
+    </ProblemField>
   );
 }
 
@@ -210,13 +207,13 @@ function Outcome(props: { run: TestRun; document: AutomationDocument }) {
   const calendars = supposed('calendar');
   return (
     <>
-      <p className="font-medium">
+      <p className="font-semibold">
         {t('config.automations.test.ended', {
           status: t(`automations.status.${run.status}`),
           after: formatDuration(between(run.startedAt, run.finishedAt), culture),
         })}
       </p>
-      {run.error === null ? null : <p className="text-wp-state-alarm-fg">{reason(run.error)}</p>}
+      {run.error === null ? null : <Refusal>{reason(run.error)}</Refusal>}
       {(run.message ?? '') === '' ? null : <p>{t('config.automations.test.message', { text: run.message })}</p>}
       <ol className="flex flex-col gap-1" aria-label={t('config.automations.test.steps')}>
         {run.steps.map((step) => {
@@ -225,12 +222,12 @@ function Outcome(props: { run: TestRun; document: AutomationDocument }) {
             <li key={step.number} className="rounded border border-wp-border px-2 py-1">
               <div className="flex flex-wrap items-baseline gap-2">
                 <span>{step.number}.</span>
-                <span className="font-medium">{nameOf(step.step)}</span>
+                <span className="font-semibold">{nameOf(step.step)}</span>
                 {step.branch === null || found === undefined ? null : (
                   <span>{t('automations.run.way', { way: wayTitle(found, step.branch) })}</span>
                 )}
                 {step.completedAt === null ? <span>{t('config.automations.test.unfinished')}</span> : null}
-                {step.error === null ? null : <span className="text-wp-state-alarm-fg">{reason(step.error)}</span>}
+                {step.error === null ? null : <Refusal>{reason(step.error)}</Refusal>}
                 <span className="ms-auto text-wp-text-muted">
                   {t('config.automations.test.after', {
                     time: formatDuration(between(run.startedAt, step.startedAt), culture),
@@ -252,7 +249,7 @@ function Outcome(props: { run: TestRun; document: AutomationDocument }) {
       )}
       {run.assumed.length === 0 ? null : (
         <section aria-label={t('config.automations.test.assumed.title')}>
-          <h4 className="font-medium">{t('config.automations.test.assumed.title')}</h4>
+          <h4 className="text-sm font-semibold">{t('config.automations.test.assumed.title')}</h4>
           <ul className="list-disc ps-5">
             {stepNames.length === 0 ? null : (
               <li>{t('config.automations.test.assumed.step', { steps: stepNames.join(', ') })}</li>
@@ -320,7 +317,6 @@ export function TestPanel(props: {
   const { payloadOf, fieldOf } = useAutomationModel(document);
   const pastEvents = usePastEvents(document);
   const past = pastEvents?.data ?? [];
-  const sampleId = useId();
   const [sample, setSample] = useState('');
   const [device, setDevice] = useState<string | undefined>(undefined);
   const [values, setValues] = useState<Readonly<Record<string, string>>>({});
@@ -389,37 +385,35 @@ export function TestPanel(props: {
       <p className="text-wp-text-muted">{t('config.automations.test.real')}</p>
       {pastEvents === undefined ? null : (
         <div className="flex flex-col gap-1">
-          <label htmlFor={sampleId} className="font-medium">
-            {t('config.automations.test.start')}
-          </label>
-          <select
-            id={sampleId}
-            className={fieldClass}
-            value={chosen?.id ?? ''}
-            onChange={(event) => {
-              setSample(event.target.value);
-            }}
-          >
-            <option value="">{t('config.automations.test.byHand')}</option>
-            {past.map((event) => (
-              <option key={event.id} value={event.id}>
-                {[
-                  formatDateTime(event.receivedTime, { culture, timeZone, style: 'short' }),
-                  event.source?.displayName ?? '',
-                  eventTitle(event),
-                ].join(' – ')}
-              </option>
-            ))}
-          </select>
+          <Field label={t('config.automations.test.start')}>
+            <Select
+              size="sm"
+              value={chosen?.id ?? ''}
+              onChange={(event) => {
+                setSample(event.target.value);
+              }}
+            >
+              <option value="">{t('config.automations.test.byHand')}</option>
+              {past.map((event) => (
+                <option key={event.id} value={event.id}>
+                  {[
+                    formatDateTime(event.receivedTime, { culture, timeZone, style: 'short' }),
+                    event.source?.displayName ?? '',
+                    eventTitle(event),
+                  ].join(' – ')}
+                </option>
+              ))}
+            </Select>
+          </Field>
           {past.length < mostOffered ? null : (
-            <p className="text-xs text-wp-text-muted">{t('config.automations.test.latest', { count: mostOffered })}</p>
+            <p className="text-sm text-wp-text-muted">{t('config.automations.test.latest', { count: mostOffered })}</p>
           )}
           {pastEvents.isPending ? null : pastEvents.isError ? (
-            <p className="text-xs text-wp-state-alarm-fg">
+            <Refusal>
               {t('config.automations.test.eventsUnread', { reason: errorText(pastEvents.error).title })}
-            </p>
+            </Refusal>
           ) : (
-            <p className="text-xs text-wp-text-muted">
+            <p className="text-sm text-wp-text-muted">
               {t(past.length === 0 ? 'config.automations.test.noEvents' : 'config.automations.test.events', { days })}
             </p>
           )}
@@ -455,7 +449,7 @@ export function TestPanel(props: {
       )}
       {decided.length === 0 ? null : (
         <details>
-          <summary className="cursor-pointer font-medium">{t('config.automations.test.whatIf')}</summary>
+          <summary className="cursor-pointer font-semibold">{t('config.automations.test.whatIf')}</summary>
           <div className="flex flex-col gap-2 pt-2">
             {decided.map(({ step, possible, choice }) => {
               const name = `${typeText(step.type)} (${step.id})`;
@@ -463,8 +457,9 @@ export function TestPanel(props: {
                 <div key={step.id} className="flex flex-wrap items-center gap-2">
                   <label className="flex flex-wrap items-center gap-2">
                     {name}
-                    <select
-                      className={fieldClass}
+                    <Select
+                      size="sm"
+                      className="w-auto!"
                       value={choice ?? ''}
                       onChange={(event) => {
                         setChoices({ ...choices, [step.id]: event.target.value });
@@ -482,11 +477,12 @@ export function TestPanel(props: {
                           {choiceText(one)}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </label>
                   {choice === 'text' ? (
-                    <input
-                      className={fieldClass}
+                    <TextInput
+                      size="sm"
+                      className="w-auto!"
                       aria-label={t('config.automations.test.answerText', { step: name })}
                       value={answers[step.id] ?? ''}
                       onChange={(event) => {
@@ -502,30 +498,28 @@ export function TestPanel(props: {
         </details>
       )}
       <div className="flex gap-2">
-        <button type="button" className={primaryButtonClass} disabled={test.isPending} onClick={run}>
+        <Button variant="primary" disabled={test.isPending} onClick={run}>
           {t('config.automations.test.run')}
-        </button>
+        </Button>
         {tested === undefined ? null : (
-          <button
-            type="button"
-            className={buttonClass}
+          <Button
+            size="sm"
             onClick={() => {
               onTested(undefined);
             }}
           >
             {t('config.automations.test.clear')}
-          </button>
+          </Button>
         )}
       </div>
       {failure === undefined ? null : (
-        <div role="alert" className="text-wp-state-alarm-fg">
-          <p>{failure.title}</p>
+        <Message tone="error" title={failure.title}>
           {unplaced.map((one) => (
             <p key={one.path}>
               <code dir="ltr">{one.path}</code>: {one.message}
             </p>
           ))}
-        </div>
+        </Message>
       )}
       <div role="status" className="flex flex-col gap-2" data-testid="test-result">
         {tested === undefined ? null : (

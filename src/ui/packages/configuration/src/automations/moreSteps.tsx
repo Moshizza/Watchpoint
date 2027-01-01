@@ -1,11 +1,10 @@
 import { useT } from '@watchpoint/i18n';
-import { LocalizedNameInput } from '@watchpoint/ui';
-import { Trash2 } from 'lucide-react';
+import { Button, IconButton, LocalizedNameInput } from '@watchpoint/ui';
+import { Plus, Trash2 } from 'lucide-react';
 import { DurationField } from '../alarms/alarmFields.tsx';
 import { FieldProblems } from '../forms/ObjectEditor.tsx';
 import { useNameText } from '../registry/queries.ts';
 import type { LocalizedName } from '../shared/configApi.ts';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { WorkstationsPick } from '../shared/WorkstationsPick.tsx';
 import type { FlowDocument } from './flow.ts';
 import { ChoicePart, isMembers, KeptAsItIs, NumberPart, TextPart, textOf, withMember, type Members } from './parts.tsx';
@@ -214,8 +213,8 @@ export function AskStep(props: SetStepProps) {
       />
       {kind === 'choose' ? (
         <fieldset className="flex flex-col gap-2 text-sm">
-          <legend className="font-medium">{t('config.automations.steps.options')}</legend>
-          <p className="text-xs text-wp-text-muted">{t('config.automations.steps.optionsHint')}</p>
+          <legend className="mb-1 font-semibold">{t('config.automations.steps.options')}</legend>
+          <p className="text-sm text-wp-text-muted">{t('config.automations.steps.optionsHint')}</p>
           {options.map((option, index) => (
             <div key={index} className="flex flex-wrap items-end gap-3" data-testid="question-option">
               <TextPart
@@ -240,10 +239,10 @@ export function AskStep(props: SetStepProps) {
                   setOptions(options.map((other, at) => (at === index ? { ...other, label } : other)));
                 }}
               />
-              <button
-                type="button"
-                className={buttonClass}
-                aria-label={t('config.automations.rows.remove', {
+              <IconButton
+                size="sm"
+                variant="quiet"
+                label={t('config.automations.rows.remove', {
                   name: textOf(option['key']) || String(index + 1),
                 })}
                 disabled={options.length <= 1}
@@ -251,14 +250,15 @@ export function AskStep(props: SetStepProps) {
                   setOptions(options.filter((_, at) => at !== index));
                 }}
               >
-                <Trash2 aria-hidden="true" className="size-4" />
-              </button>
+                <Trash2 aria-hidden="true" />
+              </IconButton>
               <FieldProblems messages={parts.messagesUnder(`${pointer}/options/${String(index)}/label`)} />
             </div>
           ))}
-          <button
-            type="button"
-            className={`${buttonClass} self-start`}
+          <Button
+            size="sm"
+            className="self-start"
+            icon={<Plus aria-hidden="true" />}
             disabled={options.length >= 10}
             onClick={() => {
               const key = freeName(
@@ -269,7 +269,7 @@ export function AskStep(props: SetStepProps) {
             }}
           >
             {t('config.automations.steps.addOption')}
-          </button>
+          </Button>
           <FieldProblems messages={parts.messagesAt(`${pointer}/options`)} />
         </fieldset>
       ) : null}
@@ -417,7 +417,7 @@ export function CasesForm(props: StepFormProps) {
   };
   return (
     <fieldset className="flex flex-col gap-2 text-sm">
-      <legend className="font-medium">{t('config.automations.steps.cases')}</legend>
+      <legend className="mb-1 font-semibold">{t('config.automations.steps.cases')}</legend>
       {cases.map((given, index) => {
         const row = isMembers(given) ? given : {};
         const at = `${pointer}/cases/${String(index)}`;
@@ -468,26 +468,27 @@ export function CasesForm(props: StepFormProps) {
             ) : (
               <TextPart label={label} pointer={`${at}/equals`} parts={parts} value={value} onChange={change} />
             )}
-            <button
-              type="button"
-              className={buttonClass}
-              aria-label={t('config.automations.rows.remove', { name: String(value ?? index + 1) })}
+            <IconButton
+              size="sm"
+              variant="quiet"
+              label={t('config.automations.rows.remove', { name: String(value ?? index + 1) })}
               disabled={isFilled || cases.length <= 1}
               title={isFilled ? t('config.automations.steps.filled') : undefined}
               onClick={() => {
                 write(cases.filter((_, place) => place !== index));
               }}
             >
-              <Trash2 aria-hidden="true" className="size-4" />
-            </button>
+              <Trash2 aria-hidden="true" />
+            </IconButton>
             <FieldProblems messages={parts.messagesUnder(`${at}/branch`)} />
           </div>
         );
       })}
-      <p className="text-xs text-wp-text-muted">{t('config.automations.steps.casesHint')}</p>
-      <button
-        type="button"
-        className={`${buttonClass} self-start`}
+      <p className="text-sm text-wp-text-muted">{t('config.automations.steps.casesHint')}</p>
+      <Button
+        size="sm"
+        className="self-start"
+        icon={<Plus aria-hidden="true" />}
         disabled={cases.length >= 20}
         onClick={() => {
           const branch = freeName(
@@ -499,7 +500,7 @@ export function CasesForm(props: StepFormProps) {
         }}
       >
         {t('config.automations.steps.addCase')}
-      </button>
+      </Button>
       <FieldProblems messages={parts.messagesAt(`${pointer}/cases`)} />
     </fieldset>
   );
@@ -527,7 +528,7 @@ export function ParallelForm(props: SetStepProps) {
         }}
       />
       <fieldset className="flex flex-col gap-2 text-sm">
-        <legend className="font-medium">{t('config.automations.steps.parallelWays')}</legend>
+        <legend className="mb-1 font-semibold">{t('config.automations.steps.parallelWays')}</legend>
         {ways.map((given, index) => {
           const way: FlowDocument = isMembers(given) ? given : {};
           const isFilled = listOf(way['nodes']).length > 0;
@@ -543,24 +544,25 @@ export function ParallelForm(props: SetStepProps) {
                   write(ways.map((other, place) => (place === index ? { ...way, name } : other)));
                 }}
               />
-              <button
-                type="button"
-                className={buttonClass}
-                aria-label={t('config.automations.rows.remove', { name: textOf(way['name']) || String(index + 1) })}
+              <IconButton
+                size="sm"
+                variant="quiet"
+                label={t('config.automations.rows.remove', { name: textOf(way['name']) || String(index + 1) })}
                 disabled={isFilled || ways.length <= 1}
                 title={isFilled ? t('config.automations.steps.filled') : undefined}
                 onClick={() => {
                   write(ways.filter((_, place) => place !== index));
                 }}
               >
-                <Trash2 aria-hidden="true" className="size-4" />
-              </button>
+                <Trash2 aria-hidden="true" />
+              </IconButton>
             </div>
           );
         })}
-        <button
-          type="button"
-          className={`${buttonClass} self-start`}
+        <Button
+          size="sm"
+          className="self-start"
+          icon={<Plus aria-hidden="true" />}
           disabled={ways.length >= 10}
           onClick={() => {
             const name = freeName(
@@ -571,7 +573,7 @@ export function ParallelForm(props: SetStepProps) {
           }}
         >
           {t('config.automations.steps.addWay')}
-        </button>
+        </Button>
       </fieldset>
     </>
   );

@@ -1,10 +1,10 @@
 import { useCulture, useT } from '@watchpoint/i18n';
 import { drawList, pick, readPlan, str } from '@watchpoint/operation/synoptics';
+import { Button } from '@watchpoint/ui';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import type { Problem } from '../shared/configApi.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { useCodeText } from '../shared/problems.ts';
 import { AidFields } from './AidFields.tsx';
 import { ArrangeBar } from './ArrangeBar.tsx';
@@ -259,15 +259,14 @@ export function PlanEditor(props: {
   const locked = readOnly || changeable(document, selection).size === 0;
 
   const control = (label: string, onClick: () => void, disabled = false, pressed?: boolean) => (
-    <button
-      type="button"
-      className={`${buttonClass} ${pressed === true ? 'bg-wp-accent/15' : ''}`}
+    <Button
+      size="sm"
       disabled={disabled}
       {...(pressed === undefined ? {} : { 'aria-pressed': pressed })}
       onClick={onClick}
     >
       {t(`config.synoptics.${label}`)}
-    </button>
+    </Button>
   );
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2" data-testid="plan-editor" data-editable={!props.readOnly}>
@@ -314,12 +313,12 @@ export function PlanEditor(props: {
         {simulating ? null : <DrawBar tool={tool} usable={usable} onTool={chooseTool} />}
         {/* Every key of the drawing has a button or a field too. */}
         <div
-          className={`flex min-h-0 min-w-0 flex-1 flex-col ${simulating ? 'border-8 border-double border-wp-state-warning-fg' : ''}`}
+          className={`flex min-h-0 min-w-0 flex-1 flex-col ${simulating ? 'border-8 border-double border-wp-accent' : ''}`}
           data-testid="drawing-frame"
           data-simulating={simulating}
         >
           {simulating ? (
-            <p role="status" className="bg-wp-state-warning-bg p-1 text-center font-bold text-wp-state-warning-fg">
+            <p role="status" className="bg-wp-primary p-1 text-center font-semibold text-wp-primary-fg">
               {t('config.synoptics.simulation.band')}
             </p>
           ) : null}
@@ -452,7 +451,7 @@ export function PlanEditor(props: {
           )}
           {problems.length === 0 ? null : (
             <section aria-label={t('config.problems.title')} data-testid="plan-problems">
-              <h2 className="font-medium">{t('config.problems.title')}</h2>
+              <h2 className="text-base font-semibold">{t('config.problems.title')}</h2>
               <ul className="flex flex-col gap-1">
                 {problems.map((problem, index) => {
                   const element = elementOfProblem(session.saved(), problem.path);
@@ -462,15 +461,16 @@ export function PlanEditor(props: {
                       {element === undefined ? (
                         text
                       ) : (
-                        <button
-                          type="button"
-                          className="text-start underline"
+                        <Button
+                          variant="quiet"
+                          size="sm"
+                          className="h-auto! py-1 text-start"
                           onClick={() => {
                             reveal(element);
                           }}
                         >
                           {text}
-                        </button>
+                        </Button>
                       )}
                     </li>
                   );

@@ -2,14 +2,13 @@ import { useCulture, useT } from '@watchpoint/i18n';
 import { useErrorText, useTabs } from '@watchpoint/operation';
 import { createDrawSchedule, pick } from '@watchpoint/operation/synoptics';
 import { DeviceStateProvider, createDeviceStateManager, useLiveClient } from '@watchpoint/live';
-import { ConfirmDialog } from '@watchpoint/ui';
+import { Button, ConfirmDialog, Message } from '@watchpoint/ui';
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useParams } from 'react-router';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { LockBanner } from '../forms/LockBanner.tsx';
 import { useSoftLock } from '../forms/useSoftLock.ts';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { usePermission } from '../shared/usePermission.ts';
 import { PlanEditor } from './PlanEditor.tsx';
 import { copyName } from './commands.ts';
@@ -124,9 +123,9 @@ function OnePlan({ id }: { id: string }) {
       {isDeleted ? (
         <div role="status" className="flex items-center gap-2 text-sm">
           {t('config.editor.deletedInDraft')}
-          <button type="button" className={buttonClass} onClick={() => void keep()}>
+          <Button size="sm" onClick={() => void keep()}>
             {t('config.editor.keep')}
-          </button>
+          </Button>
         </div>
       ) : null}
       {!isOpen && edit.allowed ? (
@@ -138,17 +137,24 @@ function OnePlan({ id }: { id: string }) {
       <LockBanner lock={lock} onError={setError} />
       {lock.state.kind === 'other' && unsaved ? <p role="status">{t('config.synoptics.waitsForLock')}</p> : null}
       {status.kind === 'conflict' ? (
-        <div role="alert" data-testid="plan-conflict" className="flex flex-wrap items-center gap-2 text-sm">
-          <span>{t('config.synoptics.conflict')}</span>
-          <button type="button" className={buttonClass} disabled={!isOpen} onClick={() => void keepAsCopy()}>
-            {t('config.synoptics.keepAsCopy')}
-          </button>
-          <button type="button" className={buttonClass} onClick={session.takeTheirs}>
-            {t('config.synoptics.takeTheirs')}
-          </button>
-        </div>
+        <Message
+          tone="error"
+          testId="plan-conflict"
+          actions={
+            <>
+              <Button size="sm" disabled={!isOpen} onClick={() => void keepAsCopy()}>
+                {t('config.synoptics.keepAsCopy')}
+              </Button>
+              <Button size="sm" onClick={session.takeTheirs}>
+                {t('config.synoptics.takeTheirs')}
+              </Button>
+            </>
+          }
+        >
+          {t('config.synoptics.conflict')}
+        </Message>
       ) : null}
-      {unreadable && !isDeleted ? <p role="alert">{t('synoptics.unreadable')}</p> : null}
+      {unreadable && !isDeleted ? <Message tone="error">{t('synoptics.unreadable')}</Message> : null}
       {model === undefined && read.isPending ? <p role="status">{t('synoptics.loading')}</p> : null}
       {model === undefined || isDeleted ? null : (
         <PlanEditor
@@ -174,14 +180,9 @@ function Saving({ status, onSave }: { status: SaveStatus; onSave(): void }) {
         {t(`config.synoptics.save.${status.kind}`)}
         {status.kind === 'failed' ? ` ${errorText(status.error).title}` : ''}
       </span>
-      <button
-        type="button"
-        className={buttonClass}
-        disabled={status.kind !== 'unsaved' && status.kind !== 'failed'}
-        onClick={onSave}
-      >
+      <Button size="sm" disabled={status.kind !== 'unsaved' && status.kind !== 'failed'} onClick={onSave}>
         {t('form.save')}
-      </button>
+      </Button>
     </>
   );
 }

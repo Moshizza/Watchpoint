@@ -1,7 +1,8 @@
 import { useCulture, useT } from '@watchpoint/i18n';
 import { TabLink, useOperation, useTabs } from '@watchpoint/operation';
 import { pick } from '@watchpoint/operation/synoptics';
-import { ConfirmDialog } from '@watchpoint/ui';
+import { Button, Checkbox, ConfirmDialog, Table } from '@watchpoint/ui';
+import { Plus } from 'lucide-react';
 import { useState } from 'react';
 import { DraftLabel } from '../drafts/DraftMark.tsx';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
@@ -9,7 +10,6 @@ import { saveFile } from '../registry/ImportExportDialog.tsx';
 import { useLocationPaths, useLocationRecords } from '../registry/queries.ts';
 import { registryApi } from '../registry/registryApi.ts';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { usePermission } from '../shared/usePermission.ts';
 import { copyName, setPlan, type PlanSettings } from './commands.ts';
 import { openDocument, type PlanDocument } from './document.ts';
@@ -92,9 +92,8 @@ export function PlansConfigPage() {
       error={published.error}
       toolbar={
         <>
-          <button
-            type="button"
-            className={buttonClass}
+          <Button
+            size="sm"
             disabled={exported.length === 0 || busy}
             onClick={() =>
               void attempt(async () => {
@@ -105,18 +104,18 @@ export function PlansConfigPage() {
             }
           >
             {t('config.synoptics.export', { count: exported.length })}
-          </button>
+          </Button>
           {canEdit ? (
-            <button
-              type="button"
-              className={buttonClass}
+            <Button
+              variant="primary"
+              icon={<Plus aria-hidden="true" />}
               disabled={draft === undefined}
               onClick={() => {
                 setMaking({});
               }}
             >
               {t('config.synoptics.new')}
-            </button>
+            </Button>
           ) : null}
         </>
       }
@@ -129,14 +128,14 @@ export function PlansConfigPage() {
       {published.isPending ? <p role="status">{t('config.synoptics.loading')}</p> : null}
       {published.isSuccess && rows.length === 0 ? <p>{t('config.synoptics.none')}</p> : null}
       {rows.length === 0 ? null : (
-        <table className="text-start text-sm" data-testid="plans">
+        <Table data-testid="plans">
           <thead>
             <tr>
-              <th scope="col" className="p-1">
+              <th scope="col">
                 <span className="sr-only">{t('config.synoptics.choose')}</span>
               </th>
               {(['name', 'kind', 'location'] as const).map((column) => (
-                <th key={column} scope="col" className="p-1 text-start">
+                <th key={column} scope="col">
                   {t(`config.synoptics.${column}`)}
                 </th>
               ))}
@@ -145,10 +144,9 @@ export function PlansConfigPage() {
           </thead>
           <tbody>
             {rows.map((plan) => (
-              <tr key={plan.id} className="border-t border-wp-border" data-testid={`plan-${plan.id}`}>
-                <td className="p-1">
-                  <input
-                    type="checkbox"
+              <tr key={plan.id} data-testid={`plan-${plan.id}`}>
+                <td>
+                  <Checkbox
                     aria-label={t('config.synoptics.chooseOne', { name: nameOf(plan) })}
                     disabled={!isPublished.has(plan.id)}
                     checked={chosen.has(plan.id)}
@@ -163,45 +161,45 @@ export function PlansConfigPage() {
                     }}
                   />
                 </td>
-                <td className="p-1">
-                  <TabLink to={planRoute(plan.id)} className="underline">
+                <td>
+                  <TabLink to={planRoute(plan.id)} className="inline-flex min-h-8 items-center underline">
                     <DraftLabel objectRef={{ type: planType, id: plan.id }}>{nameOf(plan)}</DraftLabel>
                   </TabLink>
                 </td>
-                <td className="p-1">{t(`config.synoptics.kinds.${plan.kind}`)}</td>
-                <td className="p-1">{plan.location == null ? '' : (paths.get(plan.location) ?? '')}</td>
-                <td className="flex gap-1 p-1">
-                  {canEdit ? (
-                    <>
-                      <button
-                        type="button"
-                        className={buttonClass}
-                        disabled={draft === undefined || busy || isDeleted(plan)}
-                        aria-label={t('config.synoptics.copyOf', { name: nameOf(plan) })}
-                        onClick={() => {
-                          setMaking({ copy: plan });
-                        }}
-                      >
-                        {t('config.synoptics.copy')}
-                      </button>
-                      <button
-                        type="button"
-                        className={buttonClass}
-                        disabled={draft === undefined || busy || isDeleted(plan)}
-                        aria-label={t('config.synoptics.deleteOf', { name: nameOf(plan) })}
-                        onClick={() => {
-                          setDeleting(plan);
-                        }}
-                      >
-                        {t('config.editor.delete')}
-                      </button>
-                    </>
-                  ) : null}
+                <td>{t(`config.synoptics.kinds.${plan.kind}`)}</td>
+                <td>{plan.location == null ? '' : (paths.get(plan.location) ?? '')}</td>
+                <td>
+                  <div className="flex gap-1">
+                    {canEdit ? (
+                      <>
+                        <Button
+                          size="sm"
+                          disabled={draft === undefined || busy || isDeleted(plan)}
+                          aria-label={t('config.synoptics.copyOf', { name: nameOf(plan) })}
+                          onClick={() => {
+                            setMaking({ copy: plan });
+                          }}
+                        >
+                          {t('config.synoptics.copy')}
+                        </Button>
+                        <Button
+                          size="sm"
+                          disabled={draft === undefined || busy || isDeleted(plan)}
+                          aria-label={t('config.synoptics.deleteOf', { name: nameOf(plan) })}
+                          onClick={() => {
+                            setDeleting(plan);
+                          }}
+                        >
+                          {t('config.editor.delete')}
+                        </Button>
+                      </>
+                    ) : null}
+                  </div>
                 </td>
               </tr>
             ))}
           </tbody>
-        </table>
+        </Table>
       )}
       {making === undefined ? null : (
         <PlanDialog

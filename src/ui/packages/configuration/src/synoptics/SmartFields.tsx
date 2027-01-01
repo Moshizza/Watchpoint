@@ -1,7 +1,8 @@
 import { useT } from '@watchpoint/i18n';
 import { isRecord, str } from '@watchpoint/operation/synoptics';
+import { Button } from '@watchpoint/ui';
 import { useState } from 'react';
-import { buttonClass } from '../shared/Dialog.tsx';
+import { Caution } from '../shared/Refusal.tsx';
 import type { PlanDocument, PlanElement } from './document.ts';
 import type { Command } from './history.ts';
 import { mayBeMade, missingSlots, takeApart, type Answers, type SmartSymbol } from './smartSymbols.ts';
@@ -33,14 +34,14 @@ export function SmartFields(props: {
     <>
       {instance === undefined ? (
         selection.length === 0 ? null : (
-          <button type="button" className={`${buttonClass} self-start`} disabled={!possible} onClick={props.onMake}>
+          <Button size="sm" className="self-start" disabled={!possible} onClick={props.onMake}>
             {t('config.synoptics.smart.makeOf')}
-          </button>
+          </Button>
         )
       ) : (
-        <button
-          type="button"
-          className={`${buttonClass} self-start`}
+        <Button
+          size="sm"
+          className="self-start"
           disabled={!possible || symbol === undefined}
           onClick={() => {
             if (symbol !== undefined) {
@@ -51,14 +52,14 @@ export function SmartFields(props: {
           }}
         >
           {t('config.synoptics.smart.apart')}
-        </button>
+        </Button>
       )}
       <div role="status">
         {lossy === document ? <p>{t('config.synoptics.smart.apartLost')}</p> : null}
         {missing.length === 0 ? null : (
-          <p className="text-wp-state-warning-fg">
+          <Caution>
             {t('config.synoptics.smart.missing', { names: missing.map(({ name }) => name).join(', ') })}
-          </p>
+          </Caution>
         )}
       </div>
     </>

@@ -1,7 +1,8 @@
 import { useCulture, useT } from '@watchpoint/i18n';
 import { pick, type Text } from '@watchpoint/operation/synoptics';
+import { Field, Select } from '@watchpoint/ui';
 import { useState } from 'react';
-import { fieldClass, LocationSelect } from '../registry/fields.tsx';
+import { LocationSelect } from '../registry/fields.tsx';
 import { AddDialog, type AddProps } from './AddDialog.tsx';
 import { AddressField, useAddresses } from './AddressField.tsx';
 import { isWritten, LanguageFields, written } from './LanguageFields.tsx';
@@ -48,10 +49,9 @@ export function LinkDialog({ element, disabled, changing, onAdd, onClose, plan }
         onAdd({ ...element, target: kept ?? { [kind]: target }, text: isWritten(text) ? written(text) : undefined });
       }}
     >
-      <label className="flex flex-col gap-1">
-        {t('config.synoptics.draw.leadsTo')}
-        <select
-          className={fieldClass}
+      <Field label={t('config.synoptics.draw.leadsTo')}>
+        <Select
+          size="sm"
           value={kind}
           onChange={(event) => {
             setKept(undefined);
@@ -63,8 +63,8 @@ export function LinkDialog({ element, disabled, changing, onAdd, onClose, plan }
               {t(`config.synoptics.draw.target.${one}`)}
             </option>
           ))}
-        </select>
-      </label>
+        </Select>
+      </Field>
       {unseen ? <p>{t('config.synoptics.draw.keptTarget')}</p> : null}
       {kind === 'url' ? (
         <AddressField value={targets.url ?? ''} allowed={allowed} onChange={choose} />
@@ -74,8 +74,8 @@ export function LinkDialog({ element, disabled, changing, onAdd, onClose, plan }
           {kind === 'location' ? (
             <LocationSelect value={targets.location} onChange={choose} empty={t('config.synoptics.draw.choose')} />
           ) : (
-            <select
-              className={fieldClass}
+            <Select
+              size="sm"
               value={targets.synoptic ?? ''}
               onChange={(event) => {
                 choose(event.target.value);
@@ -89,7 +89,7 @@ export function LinkDialog({ element, disabled, changing, onAdd, onClose, plan }
                     {name}
                   </option>
                 ))}
-            </select>
+            </Select>
           )}
         </label>
       )}
