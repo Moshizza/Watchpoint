@@ -4,7 +4,6 @@ import { useCulture, useT } from '@watchpoint/i18n';
 import type { AggregateCounts } from '@watchpoint/live';
 import { BareButton, StateBadge, PriorityBars } from '@watchpoint/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
-
 import { useAlarms } from '../alarms/AlarmsContext.tsx';
 import { compareAlarms, isUnacknowledged } from '../alarms/model.ts';
 import { useAlarmText } from '../alarms/text.ts';
