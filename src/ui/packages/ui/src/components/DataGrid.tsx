@@ -45,6 +45,8 @@ export interface DataGridProps<TData extends object> {
    */
   sortRows?: boolean;
   onRowSelectionChange?: (selectedRows: TData[]) => void;
+  /** A click on a row selects it alone; a click on a control in it is the control's. */
+  selectOnClick?: boolean;
   getRowId?: (row: TData, index: number) => string;
   className?: string;
   rowHeight?: number;
@@ -60,6 +62,7 @@ export function DataGrid<TData extends object>({
   onSortingChange,
   sortRows = false,
   onRowSelectionChange,
+  selectOnClick = false,
   getRowId,
   className,
   rowHeight = 36,
@@ -274,7 +277,12 @@ export function DataGrid<TData extends object>({
                     role="row"
                     data-index={index}
                     aria-selected={isSelected}
-                    onClick={() => setFocusedRowIndex(index)}
+                    onClick={(event) => {
+                      setFocusedRowIndex(index);
+                      if (selectOnClick && (event.target as Element).closest('button, a, input, select') === null) {
+                        table.setRowSelection({ [row.id]: true });
+                      }
+                    }}
                     className={cn(
                       'border-b border-wp-border/50 transition-colors',
                       isSelected && 'bg-wp-surface-raised font-medium',

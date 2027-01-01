@@ -1,5 +1,6 @@
 import { useCulture, useT } from '@watchpoint/i18n';
 import { displayName } from '@watchpoint/model';
+import { cn, focusRing, IconButton } from '@watchpoint/ui';
 import { ArrowLeft, ArrowRight, Plus, X } from 'lucide-react';
 import { deviceTitle } from '../shared/names.ts';
 import { useDevice, useLocations } from '../shared/queries.ts';
@@ -39,40 +40,34 @@ export function TabTitle(props: { path: string }) {
   return <>{props.path.startsWith('/explore') ? t('tabs.explorer') : props.path}</>;
 }
 
-const iconButton =
-  'rounded p-1 text-wp-text hover:bg-wp-surface-raised disabled:opacity-40 focus:outline-none focus:ring-2 focus:ring-wp-accent';
-
 /** Tab strip with per-tab back/forward (spec UIO §4.2). */
 export function TabBar() {
   const t = useT('app');
   const { tabs, activeId, activate, close, back, forward, canGoBack, canGoForward, openInNewTab } = useTabs();
   return (
-    <div className="mb-2 flex items-center gap-1 border-b border-wp-border pb-1">
-      <button type="button" className={iconButton} aria-label={t('shell.back')} disabled={!canGoBack} onClick={back}>
-        <ArrowLeft size={16} className="rtl:rotate-180" />
-      </button>
-      <button
-        type="button"
-        className={iconButton}
-        aria-label={t('shell.forward')}
-        disabled={!canGoForward}
-        onClick={forward}
-      >
-        <ArrowRight size={16} className="rtl:rotate-180" />
-      </button>
-      <div role="tablist" aria-label={t('shell.tabs')} className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
+    <div className="mb-2 flex shrink-0 items-center gap-1">
+      <IconButton label={t('shell.back')} variant="quiet" size="sm" disabled={!canGoBack} onClick={back}>
+        <ArrowLeft aria-hidden="true" className="rtl:rotate-180" />
+      </IconButton>
+      <IconButton label={t('shell.forward')} variant="quiet" size="sm" disabled={!canGoForward} onClick={forward}>
+        <ArrowRight aria-hidden="true" className="rtl:rotate-180" />
+      </IconButton>
+      <div role="tablist" aria-label={t('shell.tabs')} className="flex min-w-0 flex-1 gap-1 overflow-x-auto p-1">
         {tabs.map((tab) => {
           const selected = tab.id === activeId;
           return (
             <div
               key={tab.id}
-              className={`flex items-center gap-1 rounded-t px-2 py-1 text-sm ${selected ? 'bg-wp-surface-raised' : ''}`}
+              className={cn(
+                'flex shrink-0 items-center rounded-button border border-transparent',
+                selected ? 'border-wp-border bg-wp-surface font-semibold' : 'text-wp-text-muted hover:text-wp-text',
+              )}
             >
               <button
                 type="button"
                 role="tab"
                 aria-selected={selected}
-                className="max-w-48 truncate focus:outline-none focus:ring-2 focus:ring-wp-accent"
+                className={cn('min-h-8 max-w-48 cursor-pointer truncate rounded-button px-3 text-sm', focusRing)}
                 onClick={() => {
                   activate(tab.id);
                 }}
@@ -80,31 +75,31 @@ export function TabBar() {
                 <TabTitle path={tab.entries[tab.index] ?? ''} />
               </button>
               {tabs.length > 1 && (
-                <button
-                  type="button"
-                  className={iconButton}
-                  aria-label={t('shell.closeTab')}
+                <IconButton
+                  label={t('shell.closeTab')}
+                  variant="quiet"
+                  size="sm"
                   onClick={() => {
                     close(tab.id);
                   }}
                 >
-                  <X size={12} />
-                </button>
+                  <X aria-hidden="true" />
+                </IconButton>
               )}
             </div>
           );
         })}
       </div>
-      <button
-        type="button"
-        className={iconButton}
-        aria-label={t('shell.newTab')}
+      <IconButton
+        label={t('shell.newTab')}
+        variant="quiet"
+        size="sm"
         onClick={() => {
           openInNewTab('/explore');
         }}
       >
-        <Plus size={16} />
-      </button>
+        <Plus aria-hidden="true" />
+      </IconButton>
       <SplitButtons />
     </div>
   );

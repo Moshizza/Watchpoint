@@ -31,6 +31,11 @@ export interface CelModel {
   getPositionAt(offset: number): CelPosition;
 }
 
+/** Why completion is asked for: the character that was typed, or none when it is asked for by hand. */
+export interface CelCompletionContext {
+  triggerCharacter?: string | undefined;
+}
+
 export interface CelMarker extends CelRange {
   severity: number;
   message: string;
@@ -50,7 +55,11 @@ export interface MonacoApi {
       id: string,
       provider: {
         triggerCharacters?: string[];
-        provideCompletionItems(model: CelModel, position: CelPosition): { suggestions: unknown[] };
+        provideCompletionItems(
+          model: CelModel,
+          position: CelPosition,
+          context?: CelCompletionContext,
+        ): { suggestions: unknown[] };
       },
     ): unknown;
     registerHoverProvider(
@@ -139,14 +148,25 @@ function rangeOf(model: CelModel, start: number, length: number): CelRange {
   };
 }
 
+/** Whether the text before the offset ends with a whole string: its last quote closes one. */
+const endsString = (source: string, offset: number) =>
+  /^(?:[^"]|"(?:[^"\\]|\\.)*")*"(?:[^"\\]|\\.)*"$/s.test(source.slice(0, offset));
+
 /** Completion proposals at a position, as Monaco `CompletionItem`s (UIF-U-077). */
-export function celCompletions(monaco: MonacoApi, model: CelModel, position: CelPosition) {
+export function celCompletions(
+  monaco: MonacoApi,
+  model: CelModel,
+  position: CelPosition,
+  context?: CelCompletionContext,
+) {
   const found = services.get(model);
-  if (found === undefined) {
+  const source = model.getValue();
+  const offset = model.getOffsetAt(position);
+  // A quote opens the values of a string. The one that closes it asks for nothing: a list would lie over the problems and take Enter.
+  if (found === undefined || (context?.triggerCharacter === '"' && endsString(source, offset))) {
     return { suggestions: [] };
   }
-  const source = model.getValue();
-  const items = complete(source, model.getOffsetAt(position), found.env(), found.t);
+  const items = complete(source, offset, found.env(), found.t);
   return {
     suggestions: items.map((item) => ({
       label: item.label,
@@ -191,7 +211,7 @@ export function registerCelLanguage(monaco: MonacoApi): void {
   monaco.languages.setLanguageConfiguration(celLanguageId, celConfiguration);
   monaco.languages.registerCompletionItemProvider(celLanguageId, {
     triggerCharacters: ['.', '"', '('],
-    provideCompletionItems: (model, position) => celCompletions(monaco, model, position),
+    provideCompletionItems: (model, position, context) => celCompletions(monaco, model, position, context),
   });
   monaco.languages.registerHoverProvider(celLanguageId, {
     provideHover: (model, position) => celHover(model, position),

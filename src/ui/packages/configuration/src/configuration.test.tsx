@@ -26,7 +26,7 @@ function render(permissions: string[], options: HarnessOptions = {}) {
 }
 
 const activeTab = () => screen.getAllByRole('tab').find((tab) => tab.getAttribute('aria-selected') === 'true');
-const radio = (name: string) => screen.getByRole('radio', { name });
+const radio = (name: string) => screen.getByRole<HTMLInputElement>('radio', { name });
 
 describe('configuration shell', () => {
   it('UIF-U-001 side switch shows only with a config.* permission', async () => {
@@ -43,7 +43,7 @@ describe('configuration shell', () => {
 
     await render(['config.registry.view']);
     expect(await screen.findByTestId('side-switch')).toBeTruthy();
-    expect(radio('Operation').getAttribute('aria-checked')).toBe('true');
+    expect(radio('Operation').checked).toBe(true);
   });
 
   it('UIF-U-001 Ctrl+Shift+C switches sides and both sides keep their tabs', async () => {
@@ -55,7 +55,7 @@ describe('configuration shell', () => {
       fireEvent.keyDown(document, { key: 'C', ctrlKey: true, shiftKey: true });
     });
     const navigator = await screen.findByTestId('config-navigator');
-    expect(radio('Configuration').getAttribute('aria-checked')).toBe('true');
+    expect(radio('Configuration').checked).toBe(true);
     expect(activeTab()?.textContent).toContain('Configuration');
 
     // Open two configuration pages, the second in a new tab.
@@ -85,7 +85,7 @@ describe('configuration shell', () => {
     await render(['config.alarms.view'], { initialEntries: ['/config/procedures'] });
     expect(await screen.findByRole('heading', { name: 'Procedures', level: 1 })).toBeTruthy();
     expect(screen.getByTestId('config-navigator')).toBeTruthy();
-    expect((await screen.findByRole('radio', { name: 'Configuration' })).getAttribute('aria-checked')).toBe('true');
+    expect((await screen.findByRole<HTMLInputElement>('radio', { name: 'Configuration' })).checked).toBe(true);
   });
 
   it('UIF-U-002 navigator sections are gated per permission', async () => {

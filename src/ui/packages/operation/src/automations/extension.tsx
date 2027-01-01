@@ -1,3 +1,4 @@
+import { Workflow } from 'lucide-react';
 import type { OperationExtension } from '../app/extensions.ts';
 import { operationPermissions } from '../permissions/permissions.ts';
 import { AutomationsPage } from './AutomationsPage.tsx';
@@ -18,6 +19,7 @@ export const automationsExtension: OperationExtension = {
   screens: [
     {
       id: 'automations',
+      icon: Workflow,
       labelKey: 'navigator.automations',
       path: '/automations',
       permitted: (codes) =>

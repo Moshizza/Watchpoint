@@ -1,7 +1,7 @@
+import { PriorityBars } from '@watchpoint/ui';
 import { ExternalLink } from 'lucide-react';
 import { useErrorText } from '../shared/errors.ts';
 import { StaleNote } from '../shared/StaleNote.tsx';
-import { bandColours } from './AlarmRow.tsx';
 import { useAlarms } from './AlarmsContext.tsx';
 import { useFollowHistory } from './history.ts';
 import { useDeviceAlarmHistory } from './hooks.ts';
@@ -70,7 +70,7 @@ export function DeviceAlarmHistory({ deviceId, justClosed }: { deviceId: string;
               >
                 <td>
                   <span className="flex items-center gap-1">
-                    <span aria-hidden="true" className={`h-4 w-1.5 ${bandColours[alarm.band] ?? 'bg-slate-300'}`} />
+                    <PriorityBars band={alarm.band} />
                     {band(alarm.band)}
                   </span>
                 </td>

@@ -1,9 +1,10 @@
+import { Button, Message } from '@watchpoint/ui';
+import { LonePage } from './LonePage.tsx';
 import { ApiError, NetworkError } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
 import { useState } from 'react';
 import { useOperation } from '../app/context.tsx';
 import { useErrorText } from '../shared/errors.ts';
-import { buttonClass } from './styles.ts';
 
 /** The node did not answer, or could not look at the session. */
 function isUnanswered(error: unknown): boolean {
@@ -41,12 +42,12 @@ export function NetworkMessage(props: { onBack(): void; onOver(): void }) {
     setBusy(false);
   };
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-wp-bg p-8 text-wp-text">
-      <h1 className="max-w-md text-center text-xl font-semibold">{t('signIn.networkNotAllowed')}</h1>
-      {unanswered === undefined ? null : <p role="alert">{errorText(unanswered).title}</p>}
-      <button type="button" className={buttonClass} disabled={busy} onClick={() => void retry()}>
+    <LonePage>
+      <h1 className="text-xl font-bold">{t('signIn.networkNotAllowed')}</h1>
+      {unanswered === undefined ? null : <Message tone="error">{errorText(unanswered).title}</Message>}
+      <Button variant="primary" disabled={busy} onClick={() => void retry()}>
         {t('signIn.networkRetry')}
-      </button>
-    </main>
+      </Button>
+    </LonePage>
   );
 }

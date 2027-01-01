@@ -161,7 +161,7 @@ describe('server tree and favourites', () => {
   const openServer = async () => {
     const user = userEvent.setup();
     const opened = await open();
-    await user.click(screen.getByRole('button', { name: 'Servers' }));
+    await user.click(screen.getByRole('radio', { name: 'Servers' }));
     const nav = await screen.findByRole('tree', { name: 'Servers' });
     await user.click(await within(nav).findByRole('button', { name: 'Expand' }));
     await user.click(within(nav).getAllByRole('button', { name: 'Expand' })[0] as HTMLElement);
@@ -214,7 +214,7 @@ describe('server tree and favourites', () => {
     if (status !== undefined && code !== undefined) {
       opened.fail('GET /api/v1/devices', status, code);
     }
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Favourites' }));
+    await userEvent.setup().click(screen.getByRole('radio', { name: 'Favourites' }));
     return within(screen.getByRole('list', { name: 'Favourites' }));
   };
 
@@ -267,7 +267,7 @@ describe('data a refetch may no longer show', () => {
   it('UIO-U-101 servers leave every view, the rest of the page stays', async () => {
     const user = userEvent.setup();
     const { fail, refetch } = await open();
-    await user.click(screen.getByRole('button', { name: 'Servers' }));
+    await user.click(screen.getByRole('radio', { name: 'Servers' }));
     const devices = await list();
     await within(devices).findByText('NVR 1');
 

@@ -176,12 +176,13 @@ export async function sendCommandFromPage(
 
 /** Switches the operation UI language from the user menu (UIO §3, E-001) and closes the menu again. */
 export async function setLanguage(page: Page, culture: 'en' | 'fr' | 'ar'): Promise<void> {
-  const menuButton = page.locator('button[aria-haspopup="menu"]').first();
+  const menuButton = page.getByTestId('user-menu');
   await menuButton.click();
-  await page.getByRole('menu').locator('select').first().selectOption(culture);
+  const menu = page.getByRole('dialog');
+  await menu.locator('select').first().selectOption(culture);
   await expect(page.locator('html')).toHaveAttribute('lang', new RegExp(`^${culture}`));
   await menuButton.click();
-  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(menu).toHaveCount(0);
 }
 
 /** A translation of the simulator package (`i18n/<culture>.json`, C-SIM §9), e.g. `errors.refused`. */

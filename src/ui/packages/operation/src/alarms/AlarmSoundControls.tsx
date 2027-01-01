@@ -1,4 +1,4 @@
-import { ProblemToast } from '@watchpoint/ui';
+import { Button, IconButton, ProblemToast } from '@watchpoint/ui';
 import { Bell, BellOff, MessageSquare, MessageSquareOff, Volume2, VolumeX } from 'lucide-react';
 import { useState } from 'react';
 import { useOperation } from '../app/context.tsx';
@@ -7,21 +7,23 @@ import { usePreferences } from '../shared/preferences.ts';
 import { mayNotify, notificationsPreference } from './notify.ts';
 import { useAlarmText } from './text.ts';
 
-const button =
-  'inline-flex shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded border border-wp-border ' +
-  'bg-wp-bg px-2 py-1 text-sm text-wp-text hover:bg-wp-surface-raised ' +
-  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-wp-text';
-
 function MuteButton(props: { compact?: boolean }) {
   const { mute } = useAlarmSound();
   const { t } = useAlarmText();
   const label = t('alarms.sound.mute');
   return (
-    <button type="button" data-testid="alarm-mute" className={button} title={label} onClick={mute}>
-      <BellOff size={16} className="shrink-0" aria-hidden="true" />
+    <Button
+      data-testid="alarm-mute"
+      variant={props.compact === true ? 'quiet' : 'secondary'}
+      size="sm"
+      className="text-wp-text"
+      title={label}
+      icon={<BellOff aria-hidden="true" />}
+      onClick={mute}
+    >
       {/* A narrow top bar keeps the icon; the name stays for assistive technology. */}
       <span className={props.compact === true ? 'sr-only lg:not-sr-only' : undefined}>{label}</span>
-    </button>
+    </Button>
   );
 }
 
@@ -66,17 +68,16 @@ export function AlarmNotifyButton() {
   };
   const Icon = on ? MessageSquare : MessageSquareOff;
   return (
-    <button
-      type="button"
+    <IconButton
+      label={label}
       data-testid="alarm-notify"
-      className={button}
+      variant="quiet"
+      size="sm"
       aria-pressed={on}
-      title={label}
       onClick={() => void toggle()}
     >
-      <Icon size={16} className="shrink-0" aria-hidden="true" />
-      <span className="sr-only">{label}</span>
-    </button>
+      <Icon aria-hidden="true" />
+    </IconButton>
   );
 }
 
@@ -110,10 +111,9 @@ export function AlarmSoundStrip() {
           {blocked && (
             <span className="inline-flex items-center gap-2">
               <VolumeX size={20} className="shrink-0" aria-hidden="true" />
-              <button type="button" data-testid="alarm-sound-enable" className={button} onClick={unlock}>
-                <Volume2 size={16} className="shrink-0" aria-hidden="true" />
+              <Button data-testid="alarm-sound-enable" size="sm" icon={<Volume2 aria-hidden="true" />} onClick={unlock}>
                 {t('alarms.sound.enable')}
-              </button>
+              </Button>
             </span>
           )}
           {mutedUntil === undefined ? (
@@ -123,10 +123,9 @@ export function AlarmSoundStrip() {
               <BellOff size={20} className="shrink-0" aria-hidden="true" />
               <span>{t('alarms.sound.muted', { time: new Date(mutedUntil).toLocaleTimeString(culture) })}</span>
               {canMute && (
-                <button type="button" data-testid="alarm-unmute" className={button} onClick={unmute}>
-                  <Bell size={16} className="shrink-0" aria-hidden="true" />
+                <Button data-testid="alarm-unmute" size="sm" icon={<Bell aria-hidden="true" />} onClick={unmute}>
                   {t('alarms.sound.unmute')}
-                </button>
+                </Button>
               )}
             </span>
           )}

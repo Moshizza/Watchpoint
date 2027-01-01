@@ -1,3 +1,4 @@
+import { FileText } from 'lucide-react';
 import type { OperationExtension } from '../app/extensions.ts';
 import { reportPermissions } from './permissions.ts';
 import { RunPage, RunsPage } from './RunPages.tsx';
@@ -19,6 +20,7 @@ export const reportsExtension: OperationExtension = {
   journals: [
     {
       id: 'reports',
+      icon: FileText,
       labelKey: 'reportPages.title',
       path: '/reports',
       permitted: (codes) => codes.includes(reportPermissions.run),

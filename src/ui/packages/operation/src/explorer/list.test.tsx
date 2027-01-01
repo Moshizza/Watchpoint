@@ -103,10 +103,13 @@ describe('device list', () => {
     await screen.findByText('Door one');
     expect(lastQuery(h)?.get('location')).toBe('loc-a');
     await user.type(screen.getByLabelText('Text'), 'door');
+    await user.click(screen.getByRole('button', { name: 'Filter' }));
     await user.type(screen.getByLabelText('Category'), 'access');
     await user.type(screen.getByLabelText('Tag'), 'vip');
     await user.click(screen.getByLabelText('In maintenance'));
     await user.click(screen.getByLabelText('Disabled'));
+    // UIO-U-183: the button says how many are set.
+    expect(screen.getByText('Filter').textContent).toContain('4');
     await waitFor(() => {
       const q = lastQuery(h);
       expect(q?.get('text')).toBe('door');
@@ -116,6 +119,40 @@ describe('device list', () => {
       expect(q?.get('enabled')).toBe('false');
       expect(q?.get('location')).toBe('loc-a');
     });
+  });
+
+  it('UIO-U-186 a click on a row shows the device at the side, the arrows only move, a control in the row keeps its click', async () => {
+    const user = userEvent.setup();
+    await renderOperation({
+      signedIn: true,
+      routes: {
+        ...tree,
+        'GET /api/v1/devices': () => ({
+          items: [device('d1', 'Door one'), device('d2', 'Door two')],
+          nextCursor: null,
+        }),
+        'GET /api/v1/devices/d1': () => device('d1', 'Door one'),
+        'GET /api/v1/devices/d2': () => device('d2', 'Door two'),
+      },
+    });
+    const side = within(await screen.findByTestId('app-shell-context-panel'));
+    const cell = await screen.findByRole('row', { name: /Door two/ });
+    await user.click(screen.getByRole('button', { name: /Add .*Door one.* to favourites/ }));
+    expect(side.queryByRole('heading')).toBeNull();
+
+    await user.click(within(cell).getAllByRole('cell').at(-1) as HTMLElement);
+    expect(await side.findByRole('heading', { name: 'Door two' })).toBeTruthy();
+    expect(screen.getAllByRole('row', { selected: true })).toHaveLength(1);
+    await user.click(
+      within(screen.getByRole('row', { name: /Door one/ }))
+        .getAllByRole('cell')
+        .at(-1) as HTMLElement,
+    );
+    expect(await side.findByRole('heading', { name: 'Door one' })).toBeTruthy();
+    expect(screen.getAllByRole('row', { selected: true })).toHaveLength(1);
+    screen.getByTestId('data-grid').focus();
+    await user.keyboard('{ArrowDown}');
+    expect(side.getByRole('heading', { name: 'Door one' })).toBeTruthy();
   });
 
   it('UIO-U-019 infinite scroll with cursors', async () => {
@@ -167,7 +204,7 @@ describe('device list', () => {
     await screen.findByText('Door one');
     await user.click(screen.getByRole('button', { name: /Add .*Door one.* to favourites/ }));
     expect(JSON.parse(h.storage.data.get('wp.user-1.favourites') ?? '[]')).toEqual([{ id: 'd1', label: 'Door one' }]);
-    await user.click(screen.getByRole('button', { name: 'Favourites' }));
+    await user.click(screen.getByRole('radio', { name: 'Favourites' }));
     expect(within(screen.getByRole('list', { name: 'Favourites' })).getByText('Door one')).not.toBeNull();
     h.unmount();
 
