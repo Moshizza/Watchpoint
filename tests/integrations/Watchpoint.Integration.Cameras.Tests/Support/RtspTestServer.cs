@@ -28,6 +28,9 @@ internal sealed class RtspTestServer : IAsyncDisposable
     /// <summary>Gets or sets the challenge; <see langword="null"/> for a stream that is open to everybody.</summary>
     public string? Challenge { get; set; } = DigestCheck.Challenge;
 
+    /// <summary>Gets or sets the password it knows.</summary>
+    public string Secret { get; set; } = OnvifTestDevice.Password;
+
     /// <summary>Gets or sets the whole answer to a DESCRIBE, instead of the description.</summary>
     public byte[]? Instead { get; set; }
 
@@ -107,7 +110,7 @@ internal sealed class RtspTestServer : IAsyncDisposable
 
         var given = request.Split('\n').FirstOrDefault(l => l.StartsWith("Authorization: ", StringComparison.Ordinal))?["Authorization: ".Length..];
         if (Challenge is not null && !(given is not null && given.StartsWith("Digest ", StringComparison.Ordinal)
-            && DigestCheck.Valid(given[7..], "DESCRIBE", OnvifTestDevice.User, OnvifTestDevice.Password)))
+            && DigestCheck.Valid(given[7..], "DESCRIBE", OnvifTestDevice.User, Secret)))
         {
             return Encoding.UTF8.GetBytes($"RTSP/1.0 401 Unauthorized\r\nCSeq: 1\r\nWWW-Authenticate: {Challenge}\r\n\r\n");
         }

@@ -29,6 +29,9 @@ public sealed partial class CamerasConnector : ConnectorBase, IStateRefresh
     /// <summary>How long changes of the inventory are gathered before one report.</summary>
     internal static readonly TimeSpan InventoryDebounce = TimeSpan.FromSeconds(2);
 
+    /// <summary>In which time the first rounds of all cameras begin, if the interval is not shorter.</summary>
+    internal static readonly TimeSpan FirstRounds = TimeSpan.FromMinutes(1);
+
     private readonly Dictionary<(string Scheme, string? Pin), HttpClient> _http = [];
     private readonly Dictionary<string, CameraSession> _cameras = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CameraCredentials?> _credentials = new(StringComparer.Ordinal);
@@ -190,6 +193,16 @@ public sealed partial class CamerasConnector : ConnectorBase, IStateRefresh
         await ReportInventoryAsync(ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// When the rounds of a camera come, so that not all cameras are asked in the same moment, also after a restart of the node: the first rounds within a minute,
+    /// or little would be known for long, and from the second one on over the whole interval.
+    /// </summary>
+    internal static (TimeSpan Begin, TimeSpan Second) Spread(int index, int count, TimeSpan interval)
+    {
+        var first = interval < FirstRounds ? interval : FirstRounds;
+        return (first * index / count, first + ((interval - first) * index / count));
+    }
+
     /// <summary>Starts the supervision of the cameras. None is waited for: one that hangs must not keep the others waiting.</summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A completed task.</returns>
@@ -201,11 +214,10 @@ public sealed partial class CamerasConnector : ConnectorBase, IStateRefresh
             var onvif = sessions.Count(s => s.Camera.DeviceService is not null);
             CamerasLog.Started(Logger, onvif, sessions.Count - onvif);
 
-            // The first round of all of them within half a minute, whatever the interval is.
-            var spread = TimeSpan.FromTicks(Math.Min(_settings.HealthInterval.Ticks, TimeSpan.FromSeconds(30).Ticks));
             for (var i = 0; i < sessions.Count; i++)
             {
-                _running.Add(sessions[i].RunAsync(spread * i / sessions.Count, ReportAlive, _stop.Token));
+                var (begin, second) = Spread(i, sessions.Count, _settings.HealthInterval);
+                _running.Add(sessions[i].RunAsync(begin, second, ReportAlive, _stop.Token));
                 if (sessions[i].Events is { } events)
                 {
                     _running.Add(events.RunAsync(_stop.Token));

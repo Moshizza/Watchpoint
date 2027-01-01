@@ -27,17 +27,19 @@ internal sealed class OnvifClient(HttpClient http, CameraCredentials? credential
     /// <param name="service">The service, an address of <see cref="CameraAddress"/>.</param>
     /// <param name="action">The SOAP action.</param>
     /// <param name="body">The element in the body.</param>
-    /// <param name="signed">Whether the request needs a user.</param>
+    /// <param name="signIn">Whether the request shows the user and the password, and for whom.</param>
     /// <param name="ct">Cancellation.</param>
     /// <param name="wait">How long the answer may take, when it is not the time of the camera (a long poll).</param>
+    /// <param name="open">Whether cameras answer this without looking at the password, so that an answer says nothing about it.</param>
     /// <param name="headers">More elements for the header of the envelope.</param>
     /// <exception cref="CameraException">There is no answer that can be used.</exception>
-    public async ValueTask<XElement> CallAsync(Uri service, string action, XElement body, bool signed, CancellationToken ct, TimeSpan? wait = null, params XElement[] headers)
+    public async ValueTask<XElement> CallAsync(Uri service, string action, XElement body, SignIn signIn, CancellationToken ct, TimeSpan? wait = null, bool open = false, params XElement[] headers)
     {
-        var (status, answer, _) = await SendAsync(service, signed, () =>
+        using var pass = await PassAsync(signIn, ct).ConfigureAwait(false);
+        var (status, answer, _) = await SendAsync(service, pass, () =>
         {
             // One or the other: the user goes into the envelope until the camera asks for it in a header (ONVIF Core, authentication).
-            object?[] header = signed && credentials is not null && !authenticator.Learned
+            object?[] header = pass is not null && credentials is not null && !authenticator.Learned
                 ? [WsSecurity.Header(credentials, time.GetUtcNow() + ClockOffset), .. headers] : [.. headers];
             var envelope = new XElement(_soap + "Envelope", new XAttribute(XNamespace.Xmlns + "s", _soap),
                 header.Length > 0 ? new XElement(_soap + "Header", header) : null, new XElement(_soap + "Body", body));
@@ -58,7 +60,7 @@ internal sealed class OnvifClient(HttpClient http, CameraCredentials? credential
 
         if (content.Child("Fault") is { } fault)
         {
-            throw Fault(fault, signed);
+            throw Fault(fault, pass);
         }
 
         if (status != HttpStatusCode.OK)
@@ -66,9 +68,9 @@ internal sealed class OnvifClient(HttpClient http, CameraCredentials? credential
             throw Status(status);
         }
 
-        if (signed)
+        if (!open)
         {
-            guard.Accepted();
+            pass?.Accepted();
         }
 
         return content;
@@ -78,7 +80,8 @@ internal sealed class OnvifClient(HttpClient http, CameraCredentials? credential
     /// <exception cref="CameraException">There is no answer that can be used.</exception>
     public async ValueTask<(byte[] Content, string? Type)> GetAsync(Uri address, int maxBytes, CancellationToken ct)
     {
-        var (status, content, type) = await SendAsync(address, signed: true, () => new HttpRequestMessage(HttpMethod.Get, address), maxBytes, timeout, ct).ConfigureAwait(false);
+        using var pass = await PassAsync(SignIn.Person, ct).ConfigureAwait(false);
+        var (status, content, type) = await SendAsync(address, pass, () => new HttpRequestMessage(HttpMethod.Get, address), maxBytes, timeout, ct).ConfigureAwait(false);
         if (status != HttpStatusCode.OK)
         {
             throw Status(status);
@@ -87,7 +90,27 @@ internal sealed class OnvifClient(HttpClient http, CameraCredentials? credential
         return (content, type);
     }
 
-    private async ValueTask<(HttpStatusCode Status, byte[] Content, string? Type)> SendAsync(Uri address, bool signed, Func<HttpRequestMessage> make, int maxBytes, TimeSpan wait,
+    /// <summary>The only way to show the password (<see cref="AccessGuard"/>).</summary>
+    private async ValueTask<AccessGuard.Pass?> PassAsync(SignIn signIn, CancellationToken ct)
+    {
+        if (signIn == SignIn.None)
+        {
+            return null;
+        }
+
+        using var limit = new CancellationTokenSource(timeout, time);
+        using var both = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
+        try
+        {
+            return await guard.EnterAsync(signIn, both.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new CameraException(CameraFailure.Timeout);
+        }
+    }
+
+    private async ValueTask<(HttpStatusCode Status, byte[] Content, string? Type)> SendAsync(Uri address, AccessGuard.Pass? pass, Func<HttpRequestMessage> make, int maxBytes, TimeSpan wait,
         CancellationToken ct)
     {
         using var limit = new CancellationTokenSource(wait, time);
@@ -100,7 +123,7 @@ internal sealed class OnvifClient(HttpClient http, CameraCredentials? credential
 
                 // Thousands of cameras, each asked rarely, and many of them take a few connections only: none is kept.
                 request.Headers.ConnectionClose = true;
-                if (signed)
+                if (pass is not null)
                 {
                     request.Headers.Authorization = authenticator.Header(request.Method.Method, address.PathAndQuery);
                 }
@@ -108,12 +131,12 @@ internal sealed class OnvifClient(HttpClient http, CameraCredentials? credential
                 using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, both.Token).ConfigureAwait(false);
                 if (response.StatusCode == HttpStatusCode.Unauthorized)
                 {
-                    if (!signed)
+                    if (pass is null)
                     {
                         throw new CameraException(CameraFailure.Refused);
                     }
 
-                    Refuse(response, again, address.Scheme == Uri.UriSchemeHttps);
+                    Refuse(pass, response, again, address.Scheme == Uri.UriSchemeHttps);
                     continue;
                 }
 
@@ -130,15 +153,15 @@ internal sealed class OnvifClient(HttpClient http, CameraCredentials? credential
         }
     }
 
-    private void Refuse(HttpResponseMessage response, bool again, bool encrypted)
+    private void Refuse(AccessGuard.Pass pass, HttpResponseMessage response, bool again, bool encrypted)
     {
         try
         {
             authenticator.Refused(response.Headers.WwwAuthenticate, again, encrypted);
         }
-        catch (CameraException)
+        catch (CameraException ex)
         {
-            guard.Refused();
+            pass.Refused(ex.Failure);
             throw;
         }
     }
@@ -167,7 +190,7 @@ internal sealed class OnvifClient(HttpClient http, CameraCredentials? credential
         return buffer.ToArray();
     }
 
-    private CameraException Fault(XElement fault, bool signed)
+    private static CameraException Fault(XElement fault, AccessGuard.Pass? pass)
     {
         // The codes are names with a prefix (ter:NotAuthorized), one in the other: the innermost says most.
         var codes = fault.Child("Code") is { } code
@@ -175,11 +198,7 @@ internal sealed class OnvifClient(HttpClient http, CameraCredentials? credential
             : [];
         if (codes.Intersect(_refusals, StringComparer.OrdinalIgnoreCase).Any())
         {
-            if (signed)
-            {
-                guard.Refused();
-            }
-
+            pass?.Refused(CameraFailure.Refused);
             return new CameraException(CameraFailure.Refused, codes[^1]);
         }
 

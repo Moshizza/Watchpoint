@@ -36,6 +36,9 @@ public sealed partial class CamerasConnector : IDiagnostics
     /// <summary>Every code above, for the test of the translations.</summary>
     internal static IReadOnlyList<string> DiagnosticCodes { get; } = [UnknownCameraCode, UnknownActionCode, UnknownInterfaceCode, WithoutOnvifCode, SwitchedOffCode];
 
+    /// <summary>Every value of <see cref="GetDiagnosticsAsync"/>, for the test of the translations.</summary>
+    internal static IReadOnlyList<string> DiagnosticItems { get; } = ["camerasOnline", "camerasDegraded", "camerasOffline", "camerasUnknown"];
+
     /// <summary>Gets or sets where cameras are searched: another place than all cameras of the network in a test.</summary>
     internal (Func<IReadOnlyList<IPAddress>> From, IPEndPoint To) Search { get; set; } = (WsDiscoveryProbe.Interfaces, WsDiscoveryProbe.Group);
 
@@ -46,7 +49,7 @@ public sealed partial class CamerasConnector : IDiagnostics
         DiagnosticItem Item(string id, Connectivity? connectivity, DiagnosticLevel level)
         {
             var count = states.Count(s => s == connectivity);
-            return new(id, ConnectorMessage.Of("diagnostics." + id), WpValue.Int(count), count > 0 ? level : DiagnosticLevel.Info);
+            return new(id, ConnectorMessage.Of(CamerasMessages.Item(id)), WpValue.Int(count), count > 0 ? level : DiagnosticLevel.Info);
         }
 
         return ValueTask.FromResult<IReadOnlyList<DiagnosticItem>>(
@@ -132,12 +135,12 @@ public sealed partial class CamerasConnector : IDiagnostics
     private static async ValueTask<Result<ConnectorMessage>> ProbeAsync(CameraSession session, CancellationToken ct)
     {
         var services = await ServicesAsync(session, ct).ConfigureAwait(false);
-        var profiles = await session.AskSignedAsync("onvif.profiles", new MediaService(session.Client!, session.Address!, services).GetProfilesAsync, ct).ConfigureAwait(false);
+        var profiles = await session.AskAsync("onvif.profiles", CommandPriority.Normal, new MediaService(session.Client!, session.Address!, services).GetProfilesAsync, ct).ConfigureAwait(false);
         var (main, sub, _) = ProfileSelection.Choose(profiles, session.Camera.ProfileMain, session.Camera.ProfileSub);
         var ptz = PtzFeatures.None;
         if (services.Ptz is { } service && profiles.FirstOrDefault(p => p.PtzConfiguration is not null) is { } moving)
         {
-            ptz = (await session.AskSignedAsync("onvif.ptzNodes", t => new PtzService(session.Client!, service, moving.Token).LearnAsync(moving.PtzNode, t), ct).ConfigureAwait(false)).Features;
+            ptz = (await session.AskAsync("onvif.ptzNodes", CommandPriority.Normal, t => new PtzService(session.Client!, service, moving.Token).LearnAsync(moving.PtzNode, t), ct).ConfigureAwait(false)).Features;
         }
 
         string[] names = [.. new[] { ("Media", services.Media), ("Media2", services.Media2), ("PTZ", services.Ptz), ("Events", services.Events) }.Where(s => s.Item2 is not null).Select(s => s.Item1)];
@@ -162,14 +165,14 @@ public sealed partial class CamerasConnector : IDiagnostics
     {
         var services = await ServicesAsync(session, ct).ConfigureAwait(false);
         IReadOnlyList<string> offered = services.Events is not { } service ? []
-            : await session.AskSignedAsync("onvif.topics", new EventsService(session.Client!, session.Address!, service).GetTopicsAsync, ct).ConfigureAwait(false);
+            : await session.AskAsync("onvif.topics", CommandPriority.Normal, new EventsService(session.Client!, session.Address!, service).GetTopicsAsync, ct).ConfigureAwait(false);
         var seen = session.Events?.Topics ?? [];
         static string Used(CameraSignal? signal) => signal is { } s ? " → " + s.ToString().ToLowerInvariant() : string.Empty;
         return ConnectorMessage.Of(CamerasMessages.Diagnostic(TopicsAction), ("camera", session.Camera.Name),
             ("offered", Lines(offered.Select(t => t + Used(CameraEvents.SignalOf(t))))), ("seen", Lines(seen.Select(t => $"{t.Topic}: {t.Count}{Used(t.Signal)}"))));
     }
 
-    private static async ValueTask<Result<ConnectorMessage>> StreamsAsync(CameraSession session, CancellationToken ct)
+    private async ValueTask<Result<ConnectorMessage>> StreamsAsync(CameraSession session, CancellationToken ct)
     {
         if (session.Client is not null && session.Streams is null)
         {
@@ -212,11 +215,12 @@ public sealed partial class CamerasConnector : IDiagnostics
     }
 
     private static ValueTask<CameraServices> ServicesAsync(CameraSession session, CancellationToken ct) =>
-        session.AskSignedAsync("onvif.services", new DeviceService(session.Client!, session.Address!).GetServicesAsync, ct);
+        session.AskAsync("onvif.services", CommandPriority.Normal, new DeviceService(session.Client!, session.Address!).GetServicesAsync, ct);
 
     /// <summary>The same text as in the state of the camera: it says what to do.</summary>
-    private static ConnectorMessage Problem(CameraSession session, CameraException ex, string other) =>
-        ConnectorMessage.Of(CamerasMessages.Problem(CameraProblems.Of(ex.Failure, ex.Answered ? other : CameraProblems.Unreachable)), ("camera", session.Camera.Name));
+    private ConnectorMessage Problem(CameraSession session, CameraException ex, string other) => ex is { Failure: CameraFailure.Refused, NextTry: { } next }
+        ? ConnectorMessage.Of(CamerasMessages.PasswordNotSent, ("camera", session.Camera.Name), ("minutes", Math.Max(1, (int)Math.Ceiling((next - Time.GetUtcNow()).TotalMinutes))))
+        : ConnectorMessage.Of(CamerasMessages.Problem(CameraProblems.Of(ex.Failure, ex.Answered ? other : CameraProblems.Unreachable)), ("camera", session.Camera.Name));
 
     private static Result<ConnectorMessage> Wrong(string path, string code, params (string, object?)[] args) =>
         CommonErrors.ValidationFailed([FieldError.Create(path, ErrorCode.FromTrusted(code), args)]);

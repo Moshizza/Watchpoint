@@ -8,6 +8,7 @@ using Watchpoint.Integration.Cameras.Onvif;
 using Watchpoint.Integration.Cameras.Tests.Support;
 using Watchpoint.Integration.Sdk.Net;
 using Watchpoint.Kernel.Testing;
+using Watchpoint.Testing.Async;
 using Xunit;
 
 namespace Watchpoint.Integration.Cameras.Tests;
@@ -50,8 +51,9 @@ public sealed class OnvifClientTests : IAsyncLifetime
         camera.Client.ClockOffset = (await camera.Device.GetTimeAsync(Ct))!.Value - _time.GetUtcNow();
 
         camera.Client.ClockOffset.ShouldBe(TimeSpan.FromHours(3));
-        (await camera.Device.GetInformationAsync(Ct)).ShouldBe(new DeviceInformation("Acme & Söhne", "Dome \u0627", "1.2.3", "SN-1"));
-        camera.Guard.Closed.ShouldBeFalse();
+        _time.Advance(AccessGuard.First);
+        (await new DeviceService(camera.Client, camera.Address, SignIn.Supervision).GetInformationAsync(Ct)).ShouldBe(new DeviceInformation("Acme & Söhne", "Dome \u0627", "1.2.3", "SN-1"));
+        camera.Guard.Refusal.ShouldBeNull();
         _device.Requests[1].ShouldBe(new DeviceRequest("GetSystemDateAndTime", "/onvif/device_service", false, null));
     }
 
@@ -78,7 +80,83 @@ public sealed class OnvifClientTests : IAsyncLifetime
         (await FailsAsync(async () => await camera.Device.GetInformationAsync(Ct))).Failure.ShouldBe(CameraFailure.Refused);
 
         _device.Requests.Count.ShouldBe(requests);
-        camera.Guard.MayTry().ShouldBeFalse();
+        camera.Guard.Refusal.ShouldNotBeNull();
+    }
+
+    [Theory]
+    [InlineData(DeviceAuth.UsernameToken)]
+    [InlineData(DeviceAuth.Digest)]
+    public async Task RTSP_U_030_While_the_camera_refuses_the_password_nothing_that_shows_it_is_sent(DeviceAuth auth)
+    {
+        _device.Auth = auth;
+        using var camera = Connect(password: "wrong");
+        await FailsAsync(async () => await camera.Device.GetInformationAsync(Ct));
+        var sent = _device.Requests.Count;
+        var (next, service) = (_time.GetUtcNow() + AccessGuard.First, new Uri(_device.Address, "/onvif/ptz"));
+        Func<Task>[] persons =
+        [
+            async () => await new PtzService(camera.Client, service, "p").MoveAsync(1, 0, 0, TimeSpan.FromSeconds(1), Ct),
+            async () => await camera.Client.GetAsync(new Uri(_device.Address, "/snap.jpg"), 1000, Ct),
+            async () => await new EventsService(camera.Client, camera.Address, service).PullAsync(new EventSubscription(service, [], EventsService.Term), TimeSpan.Zero, TimeSpan.FromSeconds(5), Ct),
+        ];
+        async Task NobodyAsync()
+        {
+            foreach (var person in persons)
+            {
+                var failure = await FailsAsync(person);
+                (failure.Failure, failure.NextTry).ShouldBe((CameraFailure.Refused, next));
+            }
+        }
+
+        await NobodyAsync();
+        var supervision = new DeviceService(camera.Client, camera.Address, SignIn.Supervision);
+        await FailsAsync(async () => await supervision.GetInformationAsync(Ct));
+        _device.Requests.Count.ShouldBe(sent);
+
+        // It is time: for the supervision, once at a time.
+        _time.Advance(AccessGuard.First);
+        await NobodyAsync();
+        _device.Requests.Count.ShouldBe(sent);
+        var (arrived, release) = (new TaskCompletionSource(), new TaskCompletionSource());
+        _device.Instead["GetDeviceInformation"] = async c =>
+        {
+            arrived.SetResult();
+            await release.Task;
+            await OnvifTestDevice.FaultAsync(c, "NotAuthorized");
+        };
+        var first = FailsAsync(async () => await supervision.GetInformationAsync(Ct));
+        await arrived.Task;
+        await FailsAsync(async () => await supervision.GetInformationAsync(Ct));
+        release.SetResult();
+        await first;
+        _device.Requests.Count.ShouldBe(sent + 1);
+        camera.Guard.Refusal!.NextTry.ShouldBe(_time.GetUtcNow() + (2 * AccessGuard.First));
+        (await camera.Device.GetTimeAsync(Ct)).ShouldNotBeNull("what needs no password goes on");
+
+        _time.Advance(2 * AccessGuard.First);
+        _device.Instead.Clear();
+        _device.Secret = "wrong";
+        await supervision.GetInformationAsync(Ct);
+        await camera.Device.GetInformationAsync(Ct);
+    }
+
+    [Fact]
+    public async Task RTSP_U_030_Before_the_password_is_known_to_be_good_one_request_shows_it_and_the_others_wait()
+    {
+        var release = new TaskCompletionSource();
+        _device.Instead["GetDeviceInformation"] = async c =>
+        {
+            await release.Task;
+            await OnvifTestDevice.FaultAsync(c, "NotAuthorized");
+        };
+        using var camera = Connect(password: "wrong");
+
+        var all = Enumerable.Range(0, 5).Select(_ => FailsAsync(async () => await camera.Device.GetInformationAsync(Ct))).ToList();
+        await Eventually.UntilAsync(() => _device.Requests.Count > 0, ct: Ct);
+        release.SetResult();
+
+        (await Task.WhenAll(all)).ShouldAllBe(f => f.Failure == CameraFailure.Refused);
+        _device.Requests.Count.ShouldBe(1);
     }
 
     [Fact]

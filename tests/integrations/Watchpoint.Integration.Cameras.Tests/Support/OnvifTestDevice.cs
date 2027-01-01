@@ -58,6 +58,9 @@ internal sealed partial class OnvifTestDevice : IAsyncDisposable
 
     public TimeSpan ClockOffset { get; set; }
 
+    /// <summary>Gets or sets whether its services can be asked for without a user, as ONVIF has it (PRE_AUTH).</summary>
+    public bool NamesServicesToAll { get; set; }
+
     /// <summary>Gets or sets whether connections end without an answer, as if nobody was there.</summary>
     public bool Down { get; set; }
 
@@ -152,7 +155,7 @@ internal sealed partial class OnvifTestDevice : IAsyncDisposable
             return;
         }
 
-        if (action != "GetSystemDateAndTime" && !await AllowedAsync(context, token))
+        if (action != "GetSystemDateAndTime" && !(NamesServicesToAll && action is "GetServices" or "GetCapabilities") && !await AllowedAsync(context, token))
         {
             return;
         }

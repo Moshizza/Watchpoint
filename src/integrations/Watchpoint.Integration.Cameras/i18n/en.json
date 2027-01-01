@@ -114,7 +114,7 @@
               "unreachable": "Camera {camera} does not answer. Check its power, its network cable, the address and the port.",
               "certificateNotTrusted": "The certificate of camera {camera} is not trusted. Enter its public key pin or the certificate authority, or check whether the camera has HTTPS.",
               "passwordRefused": "Camera {camera} refuses the user or the password. Check the credential set. Many cameras have users of their own for ONVIF: create one there with the role operator. Watchpoint tries again only now and then, so that the camera does not lock the user.",
-              "passwordInClear": "Camera {camera} takes the password only without encryption. Switch on digest authentication in the camera or use HTTPS. Only if neither is possible, allow the unencrypted password for it.",
+              "passwordInClear": "Camera {camera} asks for the password without encryption. Set its authentication, also the one for RTSP, to digest only (not “digest and basic”), or use HTTPS and RTSPS. Only if neither is possible, allow the unencrypted password for it.",
               "onvifFailed": "Camera {camera} is there, but ONVIF does not work. Switch on ONVIF in the camera and check the port, or use the type rtsp with the address of the stream.",
               "noStream": "Camera {camera} offers no video stream. Create a video profile in the camera, or enter the address of the stream here.",
               "profileMissing": "Camera {camera} does not have a profile that is entered in the settings. Correct the profile, or leave it empty.",
@@ -132,7 +132,8 @@
               "probe": "Camera {camera}\nServices: {services}\nPTZ: {ptz}\nMain stream: {main}, sub stream: {sub}\nProfiles:\n{profiles}",
               "topics": "Camera {camera}\nEvents it can send:\n{offered}\nReceived since the start:\n{seen}",
               "rtsp": "Streams of camera {camera}:\n{streams}"
-            }
+            },
+            "passwordNotSent": "Camera {camera} refused the user or the password. Nothing that needs them is sent to it now, or it would lock the user. Check the credential set: a corrected one is tried at once, the present one again in {minutes} min."
           },
           "diagnostics": {
             "camerasOnline": "Cameras online",

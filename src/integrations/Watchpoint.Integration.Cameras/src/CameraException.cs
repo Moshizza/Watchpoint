@@ -49,6 +49,9 @@ internal sealed class CameraException : Exception
     /// <summary>Gets the code of the camera, e.g. <c>ActionNotSupported</c> or <c>404</c>.</summary>
     public string? Code { get; }
 
+    /// <summary>Gets when the password is tried again, if it was refused before and this request was not sent at all.</summary>
+    public DateTimeOffset? NextTry { get; init; }
+
     /// <summary>Whether the camera is there: it answered, whatever it said.</summary>
     public bool Answered => Failure is not (CameraFailure.Unreachable or CameraFailure.Timeout or CameraFailure.Tls);
 

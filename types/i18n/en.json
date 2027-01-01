@@ -399,19 +399,19 @@
       "events": {
         "motion": {
           "name": "Motion",
-          "title": "Motion detected"
+          "title": "Motion detected ({source})"
         },
         "motionEnded": {
           "name": "Motion ended",
-          "title": "Motion ended"
+          "title": "Motion ended ({source})"
         },
         "inputActivated": {
           "name": "Input activated",
-          "title": "Camera input activated"
+          "title": "Camera input {input} activated"
         },
         "inputRestored": {
           "name": "Input restored",
-          "title": "Camera input restored"
+          "title": "Camera input {input} restored"
         }
       }
     },

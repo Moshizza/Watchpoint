@@ -29,7 +29,7 @@ internal sealed class RtspProbe(CameraCredentials? credentials, bool allowBasic,
     {
         try
         {
-            await AskAsync(stream, "OPTIONS", signed: false, ct).ConfigureAwait(false);
+            await AskAsync(stream, "OPTIONS", SignIn.None, ct).ConfigureAwait(false);
         }
         catch (CameraException ex) when (ex.Failure is CameraFailure.Refused or CameraFailure.Fault or CameraFailure.NotSupported)
         {
@@ -39,19 +39,17 @@ internal sealed class RtspProbe(CameraCredentials? credentials, bool allowBasic,
 
     /// <summary>What the stream holds.</summary>
     /// <exception cref="CameraException">There is no such stream, or it is not given to this user.</exception>
-    public async ValueTask<StreamDescription> DescribeAsync(Uri stream, CancellationToken ct)
-    {
-        var description = ReadSdp(await AskAsync(stream, "DESCRIBE", signed: true, ct).ConfigureAwait(false));
-        guard.Accepted();
-        return description;
-    }
+    public async ValueTask<StreamDescription> DescribeAsync(Uri stream, SignIn signIn, CancellationToken ct) =>
+        ReadSdp(await AskAsync(stream, "DESCRIBE", signIn, ct).ConfigureAwait(false));
 
-    private async ValueTask<string> AskAsync(Uri stream, string method, bool signed, CancellationToken ct)
+    private async ValueTask<string> AskAsync(Uri stream, string method, SignIn signIn, CancellationToken ct)
     {
         using var limit = new CancellationTokenSource(timeout, time);
         using var both = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
         try
         {
+            using var pass = signIn == SignIn.None ? null : await guard.EnterAsync(signIn, both.Token).ConfigureAwait(false);
+
             // A challenge is good for its connection only: an answer to an old one counts as a wrong password.
             var authenticator = new Authenticator(credentials, allowBasic);
             using var client = new TcpClient();
@@ -66,7 +64,7 @@ internal sealed class RtspProbe(CameraCredentials? credentials, bool allowBasic,
                     request.Append("Accept: application/sdp\r\n");
                 }
 
-                if (signed && authenticator.Header(method, url) is { } header)
+                if (pass is not null && authenticator.Header(method, url) is { } header)
                 {
                     request.Append(CultureInfo.InvariantCulture, $"Authorization: {header.Scheme} {header.Parameter}\r\n");
                 }
@@ -76,9 +74,10 @@ internal sealed class RtspProbe(CameraCredentials? credentials, bool allowBasic,
                 switch (status)
                 {
                     case 200:
+                        pass?.Accepted();
                         return body;
-                    case 401 when signed:
-                        Refuse(authenticator, headers, attempt > 1, stream.Scheme == "rtsps");
+                    case 401 when pass is not null:
+                        Refuse(pass, authenticator, headers, attempt > 1, stream.Scheme == "rtsps");
                         break;
                     case 401:
                         throw new CameraException(CameraFailure.Refused);
@@ -101,16 +100,23 @@ internal sealed class RtspProbe(CameraCredentials? credentials, bool allowBasic,
         }
     }
 
-    private void Refuse(Authenticator authenticator, List<(string Name, string Value)> headers, bool again, bool encrypted)
+    private void Refuse(AccessGuard.Pass pass, Authenticator authenticator, List<(string Name, string Value)> headers, bool again, bool encrypted)
     {
+        var offers = headers.Where(h => h.Name.Equals("WWW-Authenticate", StringComparison.OrdinalIgnoreCase)).ToList();
         try
         {
-            authenticator.Refused(headers.Where(h => h.Name.Equals("WWW-Authenticate", StringComparison.OrdinalIgnoreCase))
+            // The media gateway answers the first offer, whatever follows, and nothing keeps it from sending the password in clear (spec C-RTSP §5.6).
+            if (!encrypted && !allowBasic && offers.FirstOrDefault().Value?.StartsWith("Basic", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                throw new CameraException(CameraFailure.ClearPasswordOnly);
+            }
+
+            authenticator.Refused(offers
                 .Select(h => AuthenticationHeaderValue.TryParse(h.Value, out var value) ? value : null).OfType<AuthenticationHeaderValue>(), again, encrypted);
         }
-        catch (CameraException)
+        catch (CameraException ex)
         {
-            guard.Refused();
+            pass.Refused(ex.Failure);
             throw;
         }
     }

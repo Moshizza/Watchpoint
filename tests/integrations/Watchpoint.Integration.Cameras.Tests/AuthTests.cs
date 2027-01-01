@@ -9,6 +9,8 @@ namespace Watchpoint.Integration.Cameras.Tests;
 
 public sealed class AuthTests
 {
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
     [Fact]
     public void RTSP_U_001_The_password_digest_is_that_of_the_ONVIF_programmers_guide() =>
         WsSecurity.Digest(Convert.FromBase64String("LKqI6G/AikKCQrN0zqZFlg=="), "2010-09-16T07:50:45Z", "userpassword").ShouldBe("tuOSpGlFlIXsozq4HFNeeGeFLEI=");
@@ -36,19 +38,23 @@ public sealed class AuthTests
     }
 
     [Fact]
-    public void RTSP_U_022_After_a_refusal_the_password_is_tried_slower_and_slower()
+    public async Task RTSP_U_022_After_a_refusal_the_password_is_tried_slower_and_slower()
     {
         var time = TestTime.CreateProvider();
         var guard = new AccessGuard(time);
-        guard.MayTry().ShouldBeTrue();
+        async Task RefuseAsync()
+        {
+            using var pass = await guard.EnterAsync(SignIn.Supervision, Ct);
+            pass.Refused(CameraFailure.Refused);
+        }
 
         var waits = new List<double>();
         for (var i = 0; i < 7; i++)
         {
-            guard.Refused();
-            guard.Closed.ShouldBeTrue();
+            await RefuseAsync();
+            guard.Refusal!.Failure.ShouldBe(CameraFailure.Refused);
             var minutes = 0;
-            for (; !guard.MayTry(); minutes++)
+            for (; !guard.Due; minutes++)
             {
                 time.Advance(TimeSpan.FromMinutes(1));
             }
@@ -57,11 +63,37 @@ public sealed class AuthTests
         }
 
         waits.ShouldBe([2, 4, 8, 16, 32, 60, 60]);
-        guard.Accepted();
-        guard.Closed.ShouldBeFalse();
-        guard.Refused();
-        time.Advance(AccessGuard.First);
-        guard.MayTry().ShouldBeTrue();
+        using (var pass = await guard.EnterAsync(SignIn.Supervision, Ct))
+        {
+            pass.Accepted();
+        }
+
+        guard.Refusal.ShouldBeNull();
+        await RefuseAsync();
+        guard.Refusal!.NextTry.ShouldBe(time.GetUtcNow() + AccessGuard.First);
+    }
+
+    [Fact]
+    public async Task RTSP_U_022_Requests_that_were_under_way_together_are_one_refusal()
+    {
+        var time = TestTime.CreateProvider();
+        var guard = new AccessGuard(time);
+        using (var good = await guard.EnterAsync(SignIn.Person, Ct))
+        {
+            good.Accepted();
+        }
+
+        var passes = new List<AccessGuard.Pass>();
+        for (var i = 0; i < 5; i++)
+        {
+            passes.Add(await guard.EnterAsync(SignIn.Person, Ct));
+        }
+
+        passes.Take(4).ToList().ForEach(p => p.Refused(CameraFailure.Refused));
+        passes[4].Accepted();
+
+        guard.Refusal!.NextTry.ShouldBe(time.GetUtcNow() + AccessGuard.First, "an answer to an older request does not open it either");
+        passes.ForEach(p => p.Dispose());
     }
 
     [Fact]

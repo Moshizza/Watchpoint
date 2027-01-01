@@ -1,5 +1,6 @@
 using Watchpoint.Integration.Abstractions.Features.Video;
 using Watchpoint.Integration.Abstractions.Model;
+using Watchpoint.Integration.Cameras.Auth;
 using Watchpoint.Integration.Cameras.Onvif;
 using Watchpoint.Kernel.Results;
 
@@ -11,6 +12,7 @@ internal sealed class CameraVideo(CameraSession session, TimeProvider time) : ID
     private readonly Lock _lock = new();
     private ITimer? _stopTimer;
     private PtzService? _toStop;
+    private bool _mayStop;
     private Task _stopping = Task.CompletedTask;
 
     /// <summary>What is known, without asking the camera.</summary>
@@ -36,11 +38,21 @@ internal sealed class CameraVideo(CameraSession session, TimeProvider time) : ID
             return VideoProviderErrors.OfflineError();
         }
 
+        if (!session.MayHandOver && session.StreamRefusal is null)
+        {
+            await session.RoundAsync(CommandPriority.Normal, lookAtStream: true, report: true, ct).ConfigureAwait(false);
+        }
+
         // A refused password would be sent by the gateway again and again, and one that the camera wants in clear would go out.
         var streams = session.Streams;
-        if (streams?.Main is null || session.StreamRefused)
+        if (session.StreamRefusal is { } refusal)
         {
-            return VideoProviderErrors.SourceFailedError();
+            return ErrorOf(refusal);
+        }
+
+        if (streams?.Main is null || !session.MayHandOver)
+        {
+            return session.Refusal is { } refused ? ErrorOf(refused) : VideoProviderErrors.SourceFailedError();
         }
 
         var sub = profile == StreamProfile.Sub && streams.Sub is not null;
@@ -59,7 +71,7 @@ internal sealed class CameraVideo(CameraSession session, TimeProvider time) : ID
 
         try
         {
-            var (image, _) = await AskAsync("onvif.picture", CommandPriority.Normal, token => session.Client!.GetAsync(address, VideoSnapshot.MaxBytes, token), ct).ConfigureAwait(false);
+            var (image, _) = await session.AskAsync("onvif.picture", CommandPriority.Normal, token => session.Client!.GetAsync(address, VideoSnapshot.MaxBytes, token), ct).ConfigureAwait(false);
 
             // What the camera calls it does not count, only what it is.
             var type = image.AsSpan().StartsWith((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF]) ? "image/jpeg"
@@ -82,7 +94,7 @@ internal sealed class CameraVideo(CameraSession session, TimeProvider time) : ID
 
         try
         {
-            return Result.Success(await AskAsync("onvif.presets", CommandPriority.Normal, ptz.GetPresetsAsync, ct).ConfigureAwait(false));
+            return Result.Success(await session.AskAsync("onvif.presets", CommandPriority.Normal, ptz.GetPresetsAsync, ct).ConfigureAwait(false));
         }
         catch (CameraException ex)
         {
@@ -103,7 +115,7 @@ internal sealed class CameraVideo(CameraSession session, TimeProvider time) : ID
         Func<CancellationToken, ValueTask>? ask = operation switch
         {
             PtzOperation.ContinuousMove m when can.PanTilt || can.Zoom => token => ptz.MoveAsync(m.Pan, m.Tilt, m.Zoom, m.Limit, token),
-            PtzOperation.Stop => ptz.StopAsync,
+            PtzOperation.Stop => token => ptz.StopAsync(EndOfMove(), token),
             PtzOperation.GotoPreset p when can.Presets => token => ptz.GoToPresetAsync(p.PresetId, token),
             PtzOperation.Home when can.Home => ptz.GoHomeAsync,
             PtzOperation.ClickToCentre c when can.PanTiltInPicture => token => ptz.LookAtAsync(c.X, c.Y, c.ZoomFactor, token),
@@ -116,23 +128,29 @@ internal sealed class CameraVideo(CameraSession session, TimeProvider time) : ID
             return VideoProviderErrors.UnsupportedError("ptz");
         }
 
+        var (taken, sent) = (false, true);
         try
         {
-            await AskAsync("onvif.ptz", CommandPriority.High, async token =>
+            await session.AskAsync("onvif.ptz", CommandPriority.High, async token =>
             {
                 await ask(token).ConfigureAwait(false);
                 return true;
             }, ct).ConfigureAwait(false);
+            taken = true;
             return Result.Success();
         }
         catch (CameraException ex)
         {
+            sent = ex.Failure is not (CameraFailure.Refused or CameraFailure.ClearPasswordOnly);
             return operation is PtzOperation.GotoPreset preset && ex.Code == "NoToken" ? VideoProviderErrors.PresetNotFoundError(preset.PresetId) : ErrorOf(ex);
         }
         finally
         {
-            // Also when no answer came: the camera may move all the same.
-            StopIn(operation is PtzOperation.ContinuousMove move && !ptz.KnowsLimit ? move.Limit : null, ptz);
+            // Also when no answer came: the camera may move all the same. An operation that it did not carry out does not end the move before it.
+            if (operation is PtzOperation.ContinuousMove ? sent : taken)
+            {
+                StopIn(operation is PtzOperation.ContinuousMove m && !ptz.KnowsLimit ? m.Limit : null, ptz, operation is PtzOperation.ContinuousMove && taken);
+            }
         }
     }
 
@@ -143,10 +161,21 @@ internal sealed class CameraVideo(CameraSession session, TimeProvider time) : ID
         await _stopping.WaitAsync(ct).ConfigureAwait(false);
     }
 
-    private void StopIn(TimeSpan? limit, PtzService ptz)
+    /// <summary>The end of a move that the camera had accepted goes out although it refuses the password by now, once.</summary>
+    private SignIn EndOfMove()
     {
         lock (_lock)
         {
+            (var may, _mayStop) = (_mayStop, false);
+            return may ? SignIn.Stop : SignIn.Person;
+        }
+    }
+
+    private void StopIn(TimeSpan? limit, PtzService ptz, bool moves)
+    {
+        lock (_lock)
+        {
+            _mayStop = moves;
             _toStop = limit is null ? null : ptz;
             if (limit is not null)
             {
@@ -174,7 +203,7 @@ internal sealed class CameraVideo(CameraSession session, TimeProvider time) : ID
         {
             await session.AskAsync("onvif.ptz", CommandPriority.Critical, async token =>
             {
-                await ptz.StopAsync(token).ConfigureAwait(false);
+                await ptz.StopAsync(EndOfMove(), token).ConfigureAwait(false);
                 return true;
             }, ct).ConfigureAwait(false);
         }
@@ -184,12 +213,11 @@ internal sealed class CameraVideo(CameraSession session, TimeProvider time) : ID
         }
     }
 
-    private ValueTask<T> AskAsync<T>(string operation, CommandPriority priority, Func<CancellationToken, ValueTask<T>> request, CancellationToken ct) =>
-        session.MaySignIn ? session.AskAsync(operation, priority, request, ct) : throw new CameraException(CameraFailure.Refused);
-
     private bool HasAudio(MediaProfile? profile) => profile?.Audio ?? session.HasAudio;
 
-    private static Error ErrorOf(CameraException ex) => ex.Answered ? VideoProviderErrors.SourceFailedError() : VideoProviderErrors.OfflineError();
+    private Error ErrorOf(CameraException ex) => ex.Failure == CameraFailure.Refused
+        ? VideoProviderErrors.SignInRefusedError(((ex.NextTry ?? session.NextTry) - time.GetUtcNow()) ?? TimeSpan.Zero)
+        : ex.Answered ? VideoProviderErrors.SourceFailedError() : VideoProviderErrors.OfflineError();
 
     public void Dispose() => _stopTimer?.Dispose();
 }

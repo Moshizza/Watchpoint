@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Xml;
 using System.Xml.Linq;
 using Watchpoint.Integration.Abstractions.Features.Video;
+using Watchpoint.Integration.Cameras.Auth;
 
 namespace Watchpoint.Integration.Cameras.Onvif;
 
@@ -88,8 +89,10 @@ internal sealed class PtzService(OnvifClient client, Uri service, string profile
     }
 
     /// <summary>Ends a move.</summary>
-    public async ValueTask StopAsync(CancellationToken ct) =>
-        await CallAsync("Stop", ct, Profile, Element("PanTilt", "true"), Element("Zoom", "true")).ConfigureAwait(false);
+    /// <param name="signIn"><see cref="SignIn.Stop"/> for the end of a move that the camera had accepted.</param>
+    /// <param name="ct">Cancellation.</param>
+    public async ValueTask StopAsync(SignIn signIn, CancellationToken ct) =>
+        await CallAsync("Stop", signIn, ct, Profile, Element("PanTilt", "true"), Element("Zoom", "true")).ConfigureAwait(false);
 
     /// <summary>Looks at a point of the picture (0 to 1 from the left and from the top) and goes closer by a factor.</summary>
     public async ValueTask LookAtAsync(double x, double y, double? factor, CancellationToken ct) =>
@@ -117,6 +120,8 @@ internal sealed class PtzService(OnvifClient client, Uri service, string profile
 
     private static string Number(double value) => Math.Round(value, 4).ToString("0.####", CultureInfo.InvariantCulture);
 
-    private ValueTask<XElement> CallAsync(string name, CancellationToken ct, params object[] content) =>
-        client.CallAsync(service, $"{_ptz.NamespaceName}/{name}", new XElement(_ptz + name, content), signed: true, ct);
+    private ValueTask<XElement> CallAsync(string name, CancellationToken ct, params object[] content) => CallAsync(name, SignIn.Person, ct, content);
+
+    private ValueTask<XElement> CallAsync(string name, SignIn signIn, CancellationToken ct, params object[] content) =>
+        client.CallAsync(service, $"{_ptz.NamespaceName}/{name}", new XElement(_ptz + name, content), signIn, ct);
 }

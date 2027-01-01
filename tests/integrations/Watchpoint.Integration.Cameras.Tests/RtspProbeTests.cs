@@ -30,8 +30,8 @@ public sealed class RtspProbeTests
         var (probe, _) = Create();
 
         await probe.OptionsAsync(server.Stream, Ct);
-        (await probe.DescribeAsync(server.Stream, Ct)).ShouldBe(new StreamDescription("h264", true));
-        (await probe.DescribeAsync(server.Stream, Ct)).ShouldBe(new StreamDescription("h264", true));
+        (await probe.DescribeAsync(server.Stream, SignIn.Person, Ct)).ShouldBe(new StreamDescription("h264", true));
+        (await probe.DescribeAsync(server.Stream, SignIn.Person, Ct)).ShouldBe(new StreamDescription("h264", true));
 
         server.Requests.Count.ShouldBe(5);
         server.Requests[3].ShouldNotContain("Authorization", customMessage: "a challenge is good for its connection only: on another one the server would count a wrong password");
@@ -45,10 +45,47 @@ public sealed class RtspProbeTests
         await using var server = new RtspTestServer();
         var (probe, guard) = Create("wrong");
 
-        (await Should.ThrowAsync<CameraException>(async () => await probe.DescribeAsync(server.Stream, Ct))).Failure.ShouldBe(CameraFailure.Refused);
+        (await Should.ThrowAsync<CameraException>(async () => await probe.DescribeAsync(server.Stream, SignIn.Person, Ct))).Failure.ShouldBe(CameraFailure.Refused);
 
         server.Requests.Count.ShouldBe(2);
-        guard.MayTry().ShouldBeFalse();
+        guard.Refusal.ShouldNotBeNull();
+    }
+
+    [Theory]
+    [InlineData("Basic realm=\"c\"", DigestCheck.Challenge, false, nameof(CameraFailure.ClearPasswordOnly))]
+    [InlineData("Basic realm=\"c\"", null, false, nameof(CameraFailure.ClearPasswordOnly))]
+    [InlineData(DigestCheck.Challenge, "Basic realm=\"c\"", false, null)]
+    [InlineData("Basic realm=\"c\"", DigestCheck.Challenge, true, null)]
+    public async Task RTSP_U_032_A_stream_whose_first_offer_is_the_clear_password_is_refused(string first, string? second, bool allowBasic, string? expected)
+    {
+        await using var server = new RtspTestServer { Challenge = second is null ? first : first + "\r\nWWW-Authenticate: " + second };
+        var guard = new AccessGuard(_time);
+        var probe = new RtspProbe(new CameraCredentials(OnvifTestDevice.User, OnvifTestDevice.Password), allowBasic, guard, TimeSpan.FromSeconds(5), _time);
+
+        var failure = await Record.ExceptionAsync(async () => await probe.DescribeAsync(server.Stream, SignIn.Person, Ct)) as CameraException;
+
+        failure?.Failure.ToString().ShouldBe(expected);
+        (guard.Refusal is null).ShouldBe(expected is null);
+        server.Requests.ShouldAllBe(r => !r.Contains("Authorization: Basic"));
+    }
+
+    [Fact]
+    public async Task RTSP_U_030_A_stream_that_refused_the_password_is_asked_again_by_the_supervision_alone()
+    {
+        await using var server = new RtspTestServer();
+        var (probe, _) = Create("wrong");
+        async Task<CameraException> FailsAsync(SignIn who) => await Should.ThrowAsync<CameraException>(async () => await probe.DescribeAsync(server.Stream, who, Ct));
+        await FailsAsync(SignIn.Person);
+
+        (await FailsAsync(SignIn.Person)).NextTry.ShouldBe(_time.GetUtcNow() + AccessGuard.First);
+        await FailsAsync(SignIn.Supervision);
+        _time.Advance(AccessGuard.First);
+        await FailsAsync(SignIn.Person);
+        server.Requests.Count.ShouldBe(2, "nothing was sent");
+
+        server.Secret = "wrong";
+        (await probe.DescribeAsync(server.Stream, SignIn.Supervision, Ct)).Codec.ShouldBe("h264");
+        await probe.DescribeAsync(server.Stream, SignIn.Person, Ct);
     }
 
     [Theory]
@@ -60,14 +97,14 @@ public sealed class RtspProbeTests
     public async Task RTSP_U_011_An_answer_that_describes_no_stream_is_a_failure(string answer, string expected)
     {
         await using var server = new RtspTestServer { Challenge = null, Instead = Encoding.UTF8.GetBytes(answer) };
-        (await Should.ThrowAsync<CameraException>(async () => await Create().Probe.DescribeAsync(server.Stream, Ct))).Failure.ToString().ShouldBe(expected);
+        (await Should.ThrowAsync<CameraException>(async () => await Create().Probe.DescribeAsync(server.Stream, SignIn.Person, Ct))).Failure.ToString().ShouldBe(expected);
     }
 
     [Fact]
     public async Task RTSP_U_011_Headers_without_an_end_are_cut_at_the_limit()
     {
         await using var server = new RtspTestServer { Challenge = null, Instead = new byte[RtspProbe.MaxAnswer * 2] };
-        (await Should.ThrowAsync<CameraException>(async () => await Create().Probe.DescribeAsync(server.Stream, Ct))).Code.ShouldBe("size");
+        (await Should.ThrowAsync<CameraException>(async () => await Create().Probe.DescribeAsync(server.Stream, SignIn.Person, Ct))).Code.ShouldBe("size");
     }
 
     [Fact]

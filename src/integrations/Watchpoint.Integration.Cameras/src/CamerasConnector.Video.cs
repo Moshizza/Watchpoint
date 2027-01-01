@@ -96,6 +96,8 @@ public sealed partial class CamerasConnector : IVideoProvider, ICommandExecutor
         {
             VideoProviderErrors.Unsupported => ConnectorCommandResult.NotSupported(),
             VideoProviderErrors.Offline => ConnectorCommandResult.Failed(FailureCategory.DeviceOffline, ConnectorMessage.Of(CamerasMessages.CameraOffline)),
+            VideoProviderErrors.SignInRefused => ConnectorCommandResult.Failed(FailureCategory.AuthenticationFailed,
+                ConnectorMessage.Of(CamerasMessages.PasswordNotSent, ("camera", session.Camera.Name), ("minutes", moved.Error.Args["minutes"]))),
             VideoProviderErrors.PresetNotFound => ConnectorCommandResult.Failed(FailureCategory.InvalidState, ConnectorMessage.Of(CamerasMessages.PresetNotFound)),
             _ => ConnectorCommandResult.Failed(FailureCategory.RefusedBySystem, ConnectorMessage.Of(CamerasMessages.MoveRefused)),
         };

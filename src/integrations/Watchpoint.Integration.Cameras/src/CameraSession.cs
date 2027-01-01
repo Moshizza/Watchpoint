@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Abstractions.Model;
@@ -16,7 +17,17 @@ internal sealed record CameraFacts(string? Manufacturer = null, string? Model = 
 internal sealed record CameraStreams(CameraServices? Services, MediaProfile? MainProfile, MediaProfile? SubProfile, Uri? Main, Uri? Sub, Uri? Snapshot, PtzService? Ptz);
 
 /// <summary>What is reported of a camera.</summary>
-internal sealed record CameraState(Connectivity Connectivity, string? Fault, bool ClockDrift, string? Reason, string Streaming);
+/// <param name="Connectivity">Whether it is there.</param>
+/// <param name="Fault">What kind of problem it has.</param>
+/// <param name="ClockDrift">Whether its clock is wrong.</param>
+/// <param name="Reason">One of <see cref="CameraProblems"/>.</param>
+/// <param name="NextTry">When a password that was refused is tried again.</param>
+/// <param name="Streaming">Whether the main stream is there.</param>
+internal sealed record CameraState(Connectivity Connectivity, string? Fault, bool ClockDrift, string? Reason, DateTimeOffset? NextTry, string Streaming)
+{
+    /// <summary>Gets the reason as it is reported, with the time.</summary>
+    public string? Text => Reason is not null && NextTry is { } next ? string.Create(CultureInfo.InvariantCulture, $"{Reason} (next try {next.UtcDateTime:HH:mm} UTC)") : Reason;
+}
 
 /// <summary>What the sessions of a connection have in common.</summary>
 internal sealed class CameraSessions(IConnectorContext context, CameraSettings settings, ILogger logger, Action inventoryChanged) : IDisposable
@@ -123,6 +134,7 @@ internal sealed class CameraSession : IDisposable
     private string? _streamProblem;
     private bool _eventsFail;
     private bool _streamSeen;
+    private volatile bool _offersSeen;
     private CameraState? _state;
 
     /// <summary>Creates the session of a camera.</summary>
@@ -141,7 +153,7 @@ internal sealed class CameraSession : IDisposable
         {
             _address = new CameraAddress(service);
             _client = new OnvifClient(http!, credentials, new Authenticator(credentials, camera.AllowBasic), _soapGuard, timeout, time);
-            _device = new DeviceService(_client, _address);
+            _device = new DeviceService(_client, _address, SignIn.Supervision);
         }
 
         Video = new CameraVideo(this, time);
@@ -165,20 +177,19 @@ internal sealed class CameraSession : IDisposable
     /// <summary>Gets a value indicating whether the main stream had sound when it was last looked at.</summary>
     public bool HasAudio { get; private set; }
 
-    /// <summary>Gets a value indicating whether the password may be sent to the ONVIF services now (spec C-RTSP §5.6).</summary>
-    public bool MaySignIn => _soapGuard.MayTry();
+    /// <summary>Gets why the password is not sent to the ONVIF services now (spec C-RTSP §5.6); <see langword="null"/> while it is.</summary>
+    public CameraException? Refusal => _soapGuard.Refusal;
 
-    /// <summary>Gets a value indicating whether the streams refuse the password, or want it in clear.</summary>
-    public bool StreamRefused
-    {
-        get
-        {
-            lock (_lock)
-            {
-                return _streamProblem is CameraProblems.PasswordRefused or CameraProblems.PasswordInClear;
-            }
-        }
-    }
+    /// <summary>Gets the same for the streams.</summary>
+    public CameraException? StreamRefusal => _rtspGuard.Refusal;
+
+    /// <summary>
+    /// Gets a value indicating whether the gateway may get the password: it is not known how the server of the streams wants to see it before it has described one.
+    /// </summary>
+    public bool MayHandOver => Credentials is null || Camera.AllowBasic || _offersSeen || Streams?.Main?.Scheme == "rtsps";
+
+    /// <summary>Gets when the password is tried again, when the camera refuses it.</summary>
+    public DateTimeOffset? NextTry => (Refusal ?? StreamRefusal)?.NextTry;
 
     public CameraCredentials? Credentials { get; }
 
@@ -236,14 +247,15 @@ internal sealed class CameraSession : IDisposable
 
     /// <summary>Supervises the camera until the connection stops.</summary>
     /// <param name="offset">When to begin, so that not all cameras are asked in the same moment.</param>
+    /// <param name="second">How long after the first round the second one comes, when the camera answers.</param>
     /// <param name="alive">Is told after each round for how long it stands.</param>
     /// <param name="ct">Ends it.</param>
-    public async Task RunAsync(TimeSpan offset, Action<TimeSpan> alive, CancellationToken ct)
+    public async Task RunAsync(TimeSpan offset, TimeSpan second, Action<TimeSpan> alive, CancellationToken ct)
     {
         try
         {
             await Task.Delay(offset, _shared.Context.Time, ct).ConfigureAwait(false);
-            while (true)
+            for (var first = true; ; first = false)
             {
                 try
                 {
@@ -256,6 +268,7 @@ internal sealed class CameraSession : IDisposable
                 }
 
                 var next = NextIn();
+                next = first && second < next ? second : next;
                 alive(next);
                 await Task.Delay(next, _shared.Context.Time, ct).ConfigureAwait(false);
             }
@@ -336,7 +349,7 @@ internal sealed class CameraSession : IDisposable
             if (State is { } state)
             {
                 List<string> faults = [.. state.Fault is { } fault ? [fault] : Array.Empty<string>(), .. state.ClockDrift ? ["clockDrift"] : Array.Empty<string>()];
-                _shared.Context.Sink.ReportDeviceHealth(Key, state.Connectivity, faults.Count == 0 ? null : faults, state.Reason);
+                _shared.Context.Sink.ReportDeviceHealth(Key, state.Connectivity, faults.Count == 0 ? null : faults, state.Text);
                 _shared.Context.Sink.ReportProperty(Key, "video.streaming", WpValue.Enum(state.Streaming));
             }
         }
@@ -492,21 +505,37 @@ internal sealed class CameraSession : IDisposable
     {
         string? before;
         bool first;
+        var refusal = _soapGuard.Refusal;
         lock (_lock)
         {
-            if (Now < _learnAgain || !_soapGuard.MayTry())
+            (before, first) = (_learnProblem, _streams is null);
+            if (refusal is null && Now < _learnAgain)
             {
                 return;
             }
 
-            (before, first) = (_learnProblem, _streams is null);
+            if (refusal is not null)
+            {
+                // It may be a move or the events that was refused. Learning is how the supervision finds out whether the password is good again.
+                _learnProblem = CameraProblems.Of(refusal.Failure, CameraProblems.OnvifFailed);
+            }
+        }
+
+        if (refusal is not null && !_soapGuard.Due)
+        {
+            if (before is null)
+            {
+                CamerasLog.SessionFailed(_shared.Logger, Camera.Id, refusal.Message);
+            }
+
+            return;
         }
 
         try
         {
             var services = await AskAsync("onvif.services", priority, _device!.GetServicesAsync, ct).ConfigureAwait(false);
             var information = await InformationAsync(priority, ct).ConfigureAwait(false);
-            var media = new MediaService(_client!, _address!, services);
+            var media = new MediaService(_client!, _address!, services, SignIn.Supervision);
             var profiles = await AskAsync("onvif.profiles", priority, media.GetProfilesAsync, ct).ConfigureAwait(false);
             var (main, sub, missing) = ProfileSelection.Choose(profiles, Camera.ProfileMain, Camera.ProfileSub);
 
@@ -569,25 +598,35 @@ internal sealed class CameraSession : IDisposable
     private async ValueTask LookAtStreamAsync(bool now, CommandPriority priority, CancellationToken ct)
     {
         string? before;
-        Uri? main;
+        Uri? main, sub;
         lock (_lock)
         {
-            (before, main) = (_streamProblem, _streams?.Main);
-            if (main is null || !(now || before is not null || Now >= _nextStreamCheck))
+            (before, main, sub) = (_streamProblem, _streams?.Main, _streams?.Sub);
+            if (main is null)
+            {
+                return;
+            }
+
+            if (_rtspGuard.Refusal is { } refusal)
+            {
+                _streamProblem = CameraProblems.Of(refusal.Failure, CameraProblems.StreamFailed);
+                if (!_rtspGuard.Due)
+                {
+                    return;
+                }
+            }
+            else if (!(now || before is not null || Now >= _nextStreamCheck))
             {
                 return;
             }
         }
 
-        if (!_rtspGuard.MayTry())
-        {
-            return;
-        }
-
         string? problem = null;
         try
         {
-            var stream = await AskAsync("rtsp.describe", priority, token => _rtsp.DescribeAsync(main, token), ct).ConfigureAwait(false);
+            var stream = await AskAsync("rtsp.describe", priority, token => _rtsp.DescribeAsync(main, SignIn.Supervision, token), ct).ConfigureAwait(false);
+            await LookAtOtherServerAsync(main, sub, priority, ct).ConfigureAwait(false);
+            _offersSeen = true;
             HasAudio = stream.Audio;
             if (stream.Codec is { } codec)
             {
@@ -615,6 +654,24 @@ internal sealed class CameraSession : IDisposable
         }
     }
 
+    /// <summary>A sub stream of another server gets the same password: how that one wants to see it has to be known too.</summary>
+    private async ValueTask LookAtOtherServerAsync(Uri main, Uri? sub, CommandPriority priority, CancellationToken ct)
+    {
+        if (sub is null || (sub.Scheme, sub.Authority) == (main.Scheme, main.Authority))
+        {
+            return;
+        }
+
+        try
+        {
+            await AskAsync("rtsp.describe", priority, token => _rtsp.DescribeAsync(sub, SignIn.Supervision, token), ct).ConfigureAwait(false);
+        }
+        catch (CameraException ex) when (ex.Failure is not (CameraFailure.Refused or CameraFailure.ClearPasswordOnly))
+        {
+            // Whether it works is not the state of the camera: that is the main stream.
+        }
+    }
+
     private void Conclude(bool report)
     {
         lock (_lock)
@@ -628,7 +685,8 @@ internal sealed class CameraSession : IDisposable
             var problem = offline ? _contactProblem : _learnProblem ?? _streamProblem ?? (_eventsFail ? CameraProblems.EventsFailed : null);
             var fault = offline || problem is null ? null : CameraProblems.IsConfiguration(problem) ? "configError" : "commFail";
             var streaming = offline || _streamProblem is not null || (problem is not null && _streams?.Main is null) ? "failed" : _streamSeen ? "available" : "unknown";
-            var state = new CameraState(offline ? Connectivity.Offline : fault is null ? Connectivity.Online : Connectivity.Degraded, fault, !offline && _drift, problem, streaming);
+            var state = new CameraState(offline ? Connectivity.Offline : fault is null ? Connectivity.Online : Connectivity.Degraded, fault, !offline && _drift, problem,
+                offline || problem is not (CameraProblems.PasswordRefused or CameraProblems.PasswordInClear) ? null : NextTry, streaming);
             if (state == _state)
             {
                 return;
@@ -670,15 +728,10 @@ internal sealed class CameraSession : IDisposable
         _shared.InventoryChanged();
     }
 
-    /// <summary>Asks for a person what needs the password, unless the camera has refused it a short time ago.</summary>
-    /// <exception cref="CameraException">It does not answer, or not this.</exception>
-    public ValueTask<T> AskSignedAsync<T>(string operation, Func<CancellationToken, ValueTask<T>> request, CancellationToken ct) =>
-        MaySignIn ? AskAsync(operation, CommandPriority.Normal, request, ct) : throw new CameraException(CameraFailure.Refused);
-
     /// <summary>Looks at a stream for a person.</summary>
     /// <exception cref="CameraException">It is not there, or the password was refused a short time ago.</exception>
     public ValueTask<StreamDescription> DescribeAsync(Uri stream, CancellationToken ct) =>
-        _rtspGuard.MayTry() ? AskAsync("rtsp.describe", CommandPriority.Normal, token => _rtsp.DescribeAsync(stream, token), ct) : throw new CameraException(CameraFailure.Refused);
+        AskAsync("rtsp.describe", CommandPriority.Normal, token => _rtsp.DescribeAsync(stream, SignIn.Person, token), ct);
 
     internal ValueTask<T> AskAsync<T>(string operation, CommandPriority priority, Func<CancellationToken, ValueTask<T>> request, CancellationToken ct)
     {

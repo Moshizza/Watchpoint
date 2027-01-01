@@ -103,15 +103,15 @@ Server `cameras.server` (native id `cameras`) → one `video.camera` device per 
 
 ### 5.2 Supervision of a camera
 
-Each camera has rounds of its own, one after the other (`CameraSession`). Connecting waits for none of them; the first rounds are spread over 30 s, or `healthInterval`
-when that is shorter. A round:
+Each camera has rounds of its own, one after the other (`CameraSession`). Connecting waits for none of them. The first rounds are spread over 1 min, or `healthInterval`
+when that is shorter: little would be known for long otherwise. From the second one on they are spread over the whole interval, also after a restart of the node. A round:
 
 1. **Is it there?** `GetSystemDateAndTime`, without a user. Any answer counts. It gives the clock offset for the `Created` of WS-Security; more than 10 s is the fault
    `clockDrift`, until it is less than 8 s.
 2. **What does it have?** When that is not known, older than 24 h, or the camera was offline: `GetServices` (fallback `GetCapabilities`; used at the configured address, §5.7),
    `GetDeviceInformation`, then Media2 `GetProfiles` (fallback Media ver10), `GetStreamUri` and `GetSnapshotUri`. Main is the largest and sub the smallest picture in H.264 or
    H.265, in other codecs only when there is nothing else.
-3. **Does the stream work?** RTSP `DESCRIBE` of the main stream every 10 min, in every round after a failure. When it fails, the streams are asked for again, at most every 10 min.
+3. **Does the stream work?** RTSP `DESCRIBE` of the main stream every 10 min, in every round after a failure; of the sub stream too when it is on another server (§5.6). When it fails, the streams are asked for again, at most every 10 min.
 
 **No answer** (no connection, no TLS, time limit): again after 10 s; after three times the camera is offline and asked after 1, 2, 4 and then every 5 min (from `healthInterval`
 on, if that is longer). **One camera does not hold up another**: requests in the background to cameras that did not answer last time use at most half of `maxConcurrency`. A device that is
@@ -123,6 +123,8 @@ switched off is not contacted (INT §7.2).
 | degraded | `configError` | `passwordRefused`, `passwordInClear`, `certificateNotTrusted` (RTSP), `profileMissing`, `noStream` |
 | degraded | `commFail` | `onvifFailed`, `streamFailed`, `eventsFailed` |
 | offline | | `unreachable`, `certificateNotTrusted` |
+
+With `passwordRefused` and `passwordInClear` the reported reason has the time of the next try: `passwordRefused (next try 14:05 UTC)`.
 
 `video.streaming`: `available` after a description of the main stream, `failed` when there is none or the camera is offline. Every reason has a text that says what to do
 (`messages.problem.<reason>`). An import and `health.refresh` run a round at once.
@@ -136,15 +138,16 @@ of the subscription go through it. The address of the subscription is used like 
   ended, within 5 s for all together; what is left behind ends by its term.
 - **After a failure** again after 10, 20, 40 s … 5 min. After the second one in a row the camera is `degraded` with `eventsFailed`, until an answer comes.
 - **Pace**: at most one request in a second, and one in 5 s to a camera that says at once that there is nothing.
-- **An event is a change** of a topic and its source (the first `SimpleItem` of `Source`); what is said again is none. Exception: an active state that is said again after 1 min or more, since
+- **An event is a change** of a topic and its source (all of `Source`). For people the source is the item `Rule`, the name of the motion area, else the first one; the titles of the
+  events name it. What is said again is none. Exception: an active state that is said again after 1 min or more, since
   some cameras never say that a motion has ended. A state at the beginning of a subscription counts when it is active or differs from the known one.
 - **Time**: the one of the camera, corrected by the difference of the clocks; none when that is 5 min or more from now.
 - At most 64 topics and 64 states for each camera are kept in mind, and 100 messages are taken from one answer.
 
 | Topic (prefixes do not count) | Active | Ended |
 |---|---|---|
-| `VideoSource/MotionAlarm`, `RuleEngine/CellMotionDetector/Motion`, `RuleEngine/MotionRegionDetector/Motion` | `video.motion` `{source?}` | `video.motionEnded` `{source?}` |
-| `Device/Trigger/DigitalInput` | `video.inputActivated` `{input?}` | `video.inputRestored` `{input?}` |
+| `VideoSource/MotionAlarm`, `RuleEngine/CellMotionDetector/Motion`, `RuleEngine/MotionRegionDetector/Motion` | `video.motion` `{source}` | `video.motionEnded` `{source}` |
+| `Device/Trigger/DigitalInput` | `video.inputActivated` `{input}` | `video.inputRestored` `{input}` |
 | `VideoSource/GlobalSceneChange/*`, `RuleEngine/TamperDetector/*`, `Device/Tamper*` | `tamper.tamper`, and `tamper.tampered` while one source is active | `tamper.tamperRestored` |
 | others | counted for the diagnostics | |
 
@@ -162,7 +165,7 @@ gateway frame grab (VID §10 fallback).
 | Method | Implementation |
 |---|---|
 | `GetCapabilitiesAsync` | What the last round found (§5.2); before the first answer only live. Sound as the profile or the description of the stream says |
-| `GetLiveSourceAsync` | The address of the stream from §5.2, user and password beside it, never in it. A camera that is not known yet, or did not answer last time, is asked first. **No source while the stream refuses the password or wants it in clear without `allowBasic`**: the gateway would send it again and again (§5.6) |
+| `GetLiveSourceAsync` | The address of the stream from §5.2, user and password beside it, never in it. A camera that is not known yet, or did not answer last time, is asked first. **No source while the stream refuses the password or wants it in clear without `allowBasic`**, nor before it is known how it wants to see it: the gateway would send it, again and again (§5.6) |
 | `GetSnapshotAsync` | HTTP GET of the address of the picture, at most `VideoSnapshot.MaxBytes`; JPEG or PNG by its first bytes, whatever the camera calls it. Without an address the node takes a picture from the stream (VID §10) |
 | `GetPresetsAsync` | `GetPresets`, asked each time; at most 256, tokens of at most 64 characters |
 | `PtzAsync` | Below; before everything that §5.2 asks (`CommandPriority.High`) |
@@ -177,8 +180,11 @@ gateway frame grab (VID §10 fallback).
 | `ClickToCentre` | `RelativeMove` in `PanTiltSpaces/TranslationSpaceFov`: the middle is (0, 0), the upper right corner (1, 1). Closer by the factor only with the space of the next row | that space |
 | `AreaZoom` | the same to the middle of the area, and in `ZoomSpaces/TranslationSpaceFov` 1 / the longer side | both spaces |
 
+- Both spaces are in the ONVIF PTZ Service Specification, annex "Additional PTZ Spaces", section "Relative Translation Spaces" (read in version 26.12). The value of the zoom is the width
+  of the picture divided by the width of the wanted part: more than 1 is closer.
 - Without these spaces there is no click to centre: the other spaces say nothing about the picture, and a guess would turn the camera elsewhere.
 - **A camera that does not take the `Timeout`** (`TimeoutNotSupported`) is moved without one. Then the connector says stop after `Limit`, and when the connection ends.
+  A move that the camera did not carry out changes nothing about the end of the one before.
 - Focus and iris are not supported.
 
 Commands: `ptz.gotoPreset` and `ptz.home` are the same operations; `health.refresh` is a round at once (§5.2) and succeeds whatever it finds.
@@ -192,7 +198,7 @@ and the cameras of this one are those of its settings. A list with "add selected
   given one. The same one again after 500 ms; answers are taken for 3 s. IPv4 only.
 - **An answer** counts when it names the question (`RelatesTo`). Anybody in the network can send one: the camera is offered on the address that the answer came from, with the port and
   the path that it reports for that address, else for another one, `https` before `http`. Name, model and place are read from the scopes `onvif://www.onvif.org/…`. At most 500 cameras.
-- **Result**: the cameras that are not in the connection yet, and how many are. Cameras in other networks are added by their address.
+- **Result**: the cameras that are not in the connection yet, and how many are. They are compared by the address in the settings, so one that is there by its host name is listed again. Cameras in other networks are added by their address.
 
 ### 5.6 User and password
 
@@ -200,9 +206,23 @@ and the cameras of this one are those of its settings. A list with "add selected
   no token any more: ONVIF wants one of the two, never both. RTSP always uses the header. Digest is MD5 or SHA-256, the better of what the camera offers.
 - **In clear** (Basic) only over TLS, or when the camera has `allowBasic` in the settings; else the failure is `ClearPasswordOnly`.
 - **RTSP**: every connection asks without a sign-in first. A challenge is good for its connection only; an answer to an old one counts as a wrong password at the camera.
-- **A refused password** is not sent again by anybody, neither for a person nor by a poll, until 2, 4, 8 … 60 min have passed; then the supervision of the camera tries
-  once (`AccessGuard`, one for SOAP and pictures, one for RTSP: many cameras have two lists of users). Cameras lock a user after a few refusals. What needs no user goes
-  on. One try is one request with a token, or the two of a digest.
+- **A refused password** is not sent again by anybody until 2, 4, 8 … 60 min have passed; then by the supervision of the camera alone, one request at a time. Cameras lock a user after
+  a few refusals. What needs no user goes on. One try is one request with a token, or the two of a digest.
+  - **One place**: every request that shows the password needs a pass of the `AccessGuard` (one for SOAP and pictures, one for RTSP: many cameras have two lists of users), which
+    `OnvifClient` and `RtspProbe` take themselves; the caller says for whom it asks (`SignIn`). Without a pass nothing is sent, and the error has the time of the next try.
+  - Until the camera has taken the password once, one request shows it and the others wait for the answer. Of requests that were under way together, one refusal counts.
+  - **What a camera answers to everybody proves nothing**: `GetServices` and `GetCapabilities` need no user (ONVIF access class PRE_AUTH), so an answer to them does not end the waiting.
+  - **A person does not wait after the repair**: new settings and secrets start the connector anew, and the connection test has sessions of its own; both try once at once. Meanwhile the
+    state, a command, a diagnostic action and the video tile (`video.camera.signin_refused`) say when the next try is.
+  - **Exception**: the stop of a move that the camera had accepted goes out although the password is refused by now, once for each move, and does not count as a try. Else the camera would
+    go on turning.
+- **The live stream** is opened by go2rtc with the same password, and it has rules of its own (read in the source of 1.11.0, the newest release in December 2026; the later development
+  version is the same here):
+  - It answers **the first** `WWW-Authenticate` of the camera: Basic when that comes first, also when a digest follows and also without TLS. No setting changes that. So the probe refuses
+    such a stream with `passwordInClear` unless the camera has `allowBasic` or the stream is `rtsps`, and the gateway gets no source before the probe has seen the offers of the server. A
+    camera that changes them later is noticed by the next look at the stream (10 min).
+  - It knows digest with MD5 only.
+  - With **`rtsps`** to an IP address it does not check the certificate at all; to a host name it takes the authorities of the system. It knows neither our pin nor our authority.
 - They are in no log, error, diagnostic result or address. An error has a text of ours (`CameraException`) and at most a code of the camera, of letters and digits;
   the reason a camera writes is dropped.
 
@@ -232,7 +252,7 @@ Items: `camerasOnline`, `camerasDegraded`, `camerasOffline`, `camerasUnknown` (n
 | `topics` | `{ cameraId }` | The topics the camera can send (`GetEventProperties`, at most 256), those received since the start, and what each is used for |
 | `rtsp` | `{ cameraId }` | For main and sub stream the address without its query, and codec and sound or why there is none |
 
-None changes a camera. When the camera fails, the result is the same text as in its state. A password that was refused is not sent again (§5.6). `rtsp` takes a camera
+None changes a camera. When the camera fails, the result is the same text as in its state. A password that was refused is not sent again (§5.6); the result says when it is tried. `rtsp` takes a camera
 and no URL: a person would write the password into one, and the node would connect to any address.
 
 | Error code | When |

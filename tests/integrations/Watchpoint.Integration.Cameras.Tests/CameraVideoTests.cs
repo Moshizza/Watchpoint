@@ -1,6 +1,7 @@
 using Shouldly;
 using Watchpoint.Integration.Abstractions.Features.Video;
 using Watchpoint.Integration.Abstractions.Model;
+using Watchpoint.Integration.Cameras.Auth;
 using Watchpoint.Integration.Cameras.Tests.Support;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Values;
@@ -168,10 +169,59 @@ public sealed class CameraVideoTests
         await using var h = await CameraHarness.CreateAsync(password: "wrong-9999");
         h.Device.Auth = DeviceAuth.None;
 
-        (await h.Connector.GetLiveSourceAsync(Camera(), StreamProfile.Main, Ct)).Error.Code.Value.ShouldBe(VideoProviderErrors.SourceFailed);
+        (await h.Connector.GetLiveSourceAsync(Camera(), StreamProfile.Main, Ct)).Error.Code.Value.ShouldBe(VideoProviderErrors.SignInRefused);
 
         h.Gate.Problem.ShouldBe(CameraProblems.PasswordRefused);
         h.Gate.Streams!.Main.ShouldNotBeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RTSP_U_032_The_gateway_gets_no_password_that_it_would_send_in_clear(bool fromTheBeginning)
+    {
+        await using var h = await CameraHarness.CreateAsync();
+        if (!fromTheBeginning)
+        {
+            (await h.Connector.GetLiveSourceAsync(Camera(), StreamProfile.Main, Ct)).IsSuccess.ShouldBeTrue();
+            h.Context.FakeTime.Advance(CameraSession.StreamInterval);
+        }
+
+        h.Rtsp.Challenge = "Basic realm=\"c\"\r\nWWW-Authenticate: " + DigestCheck.Challenge;
+        if (!fromTheBeginning)
+        {
+            await h.RoundAsync();
+        }
+
+        (await h.Connector.GetLiveSourceAsync(Camera(), StreamProfile.Main, Ct)).Error.Code.Value.ShouldBe(VideoProviderErrors.SourceFailed);
+        h.Gate.State!.Reason.ShouldBe(CameraProblems.PasswordInClear);
+        h.Rtsp.Requests.ShouldAllBe(r => !r.Contains("Basic"));
+
+        h.Rtsp.Challenge = DigestCheck.Challenge;
+        await h.RoundAsync(after: AccessGuard.First);
+        (await h.Connector.GetLiveSourceAsync(Camera(), StreamProfile.Main, Ct)).IsSuccess.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task RTSP_U_032_A_stream_that_could_not_be_asked_is_not_handed_over_and_asked_when_somebody_wants_it()
+    {
+        await using var h = await CameraHarness.CreateAsync();
+        h.Rtsp.Instead = "RTSP/1.0 404 Not Found\r\nCSeq: 1\r\n\r\n"u8.ToArray();
+        (await h.Connector.GetLiveSourceAsync(Camera(), StreamProfile.Main, Ct)).Error.Code.Value.ShouldBe(VideoProviderErrors.SourceFailed);
+
+        h.Rtsp.Instead = null;
+        (await h.Connector.GetLiveSourceAsync(Camera(), StreamProfile.Main, Ct)).IsSuccess.ShouldBeTrue("it does not wait for the next round");
+    }
+
+    [Fact]
+    public async Task RTSP_U_032_A_sub_stream_of_another_server_is_asked_too()
+    {
+        await using var other = new RtspTestServer { Challenge = "Basic realm=\"c\"" };
+        await using var h = await CameraHarness.CreateAsync(x => [new { id = "gate", deviceServiceUrl = x.Device.Address, subUrl = other.Stream }]);
+
+        (await h.Connector.GetLiveSourceAsync(Camera(), StreamProfile.Sub, Ct)).Error.Code.Value.ShouldBe(VideoProviderErrors.SourceFailed);
+
+        h.Gate.Problem.ShouldBe(CameraProblems.PasswordInClear);
     }
 
     [Fact]
@@ -252,10 +302,46 @@ public sealed class CameraVideoTests
         h.Device.Instead["ContinuousMove"] = c => OnvifTestDevice.FaultAsync(c, "NotAuthorized");
         for (var i = 0; i < 5; i++)
         {
-            (await h.Connector.PtzAsync(Camera(), new PtzOperation.ContinuousMove(1, 0, 0, TimeSpan.FromSeconds(1)), Ct)).Error.Code.Value.ShouldBe(VideoProviderErrors.SourceFailed);
+            var refused = (await h.Connector.PtzAsync(Camera(), new PtzOperation.ContinuousMove(1, 0, 0, TimeSpan.FromSeconds(1)), Ct)).Error;
+            (refused.Code.Value, refused.Args["minutes"]).ShouldBe((VideoProviderErrors.SignInRefused, 2), "it says when it is tried again");
         }
 
         h.Device.Count("ContinuousMove").ShouldBe(1);
+        (await h.Connector.GetSnapshotAsync(Camera(), null, Ct)).Error.Code.Value.ShouldBe(VideoProviderErrors.SignInRefused);
+        h.Device.Count("GET").ShouldBe(0);
+        var command = await h.Connector.ExecuteAsync(Command("ptz.home"), Ct);
+        (command.Failure, command.Message!.Key, command.Message.Args["minutes"]).ShouldBe((FailureCategory.AuthenticationFailed, CamerasMessages.PasswordNotSent, 2));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RTSP_U_029_A_move_that_the_camera_had_accepted_is_ended_although_it_refuses_the_password_now(bool byPerson)
+    {
+        await using var h = await CameraHarness.CreateAsync();
+        h.Device.Ptz.KnowsTimeout = false;
+        await h.RoundAsync();
+        var move = new PtzOperation.ContinuousMove(0.5, 0, 0, TimeSpan.FromSeconds(1));
+        (await h.Connector.PtzAsync(Camera(), move, Ct)).IsSuccess.ShouldBeTrue();
+        h.Device.Instead["GetPresets"] = c => OnvifTestDevice.FaultAsync(c, "NotAuthorized");
+        (await h.Connector.GetPresetsAsync(Camera(), Ct)).Error.Code.Value.ShouldBe(VideoProviderErrors.SignInRefused);
+
+        // It is not sent, and so the move before it still has to end.
+        (await h.Connector.PtzAsync(Camera(), move, Ct)).Error.Code.Value.ShouldBe(VideoProviderErrors.SignInRefused);
+        h.Device.Count("ContinuousMove").ShouldBe(2, "once with a limit, which it does not know, and once without");
+        h.Device.Instead["Stop"] = c => OnvifTestDevice.FaultAsync(c, "NotAuthorized");
+        if (byPerson)
+        {
+            await h.Connector.PtzAsync(Camera(), new PtzOperation.Stop(), Ct);
+        }
+
+        h.Context.FakeTime.Advance(TimeSpan.FromSeconds(1));
+        await CameraHarness.UntilAsync(() => h.Device.Count("Stop") == 1, "it goes out");
+
+        await h.Connector.PtzAsync(Camera(), new PtzOperation.Stop(), Ct);
+        await h.Gate.Video.EndAsync(Ct);
+        h.Device.Count("Stop").ShouldBe(1, "once");
+        h.Gate.Refusal!.NextTry.ShouldBe(h.Context.FakeTime.GetUtcNow() + AccessGuard.First - TimeSpan.FromSeconds(1), "that was no try");
     }
 
     [Fact]

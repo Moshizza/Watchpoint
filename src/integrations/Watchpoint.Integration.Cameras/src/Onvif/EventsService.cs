@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Xml;
 using System.Xml.Linq;
+using Watchpoint.Integration.Cameras.Auth;
 
 namespace Watchpoint.Integration.Cameras.Onvif;
 
@@ -12,10 +13,11 @@ internal sealed record EventSubscription(Uri Address, IReadOnlyList<XElement> Re
 
 /// <summary>What happened, as the camera says it.</summary>
 /// <param name="Topic">The topic without the prefixes of its parts, e.g. <c>VideoSource/MotionAlarm</c>.</param>
-/// <param name="Source">Which one of several, e.g. the input.</param>
+/// <param name="Source">Which one of several, for people: the rule (motion area) that saw it, else the input or the picture.</param>
+/// <param name="Origin">The same with everything the camera says of it: two rules of two pictures can have one name.</param>
 /// <param name="Value">The state, when it is one of two.</param>
 /// <param name="At">When, by the clock of the camera.</param>
-internal sealed record CameraMessage(string Topic, string? Source, bool? Value, DateTimeOffset? At);
+internal sealed record CameraMessage(string Topic, string? Source, string Origin, bool? Value, DateTimeOffset? At);
 
 /// <summary>The events of a camera (ONVIF Core, real-time pull-point notification).</summary>
 internal sealed class EventsService(OnvifClient client, CameraAddress address, Uri service)
@@ -29,6 +31,7 @@ internal sealed class EventsService(OnvifClient client, CameraAddress address, U
     private const string Events = "http://www.onvif.org/ver10/events/wsdl";
     private const string Manager = "http://docs.oasis-open.org/wsn/bw-2/SubscriptionManager/";
     private const int MaxTopics = 256;
+    private const int MaxSources = 8;
     private const int MaxReferences = 8;
     private const int MaxReferenceLength = 2048;
     private static readonly XNamespace _tev = Events;
@@ -114,7 +117,7 @@ internal sealed class EventsService(OnvifClient client, CameraAddress address, U
     }
 
     private ValueTask<XElement> CallAsync(Uri to, IReadOnlyList<XElement> references, string action, XElement body, TimeSpan? wait, CancellationToken ct) =>
-        client.CallAsync(to, action, body, signed: true, ct, wait, [new XElement(_wsa + "Action", action), new XElement(_wsa + "To", to.AbsoluteUri), .. references]);
+        client.CallAsync(to, action, body, SignIn.Person, ct, wait, open: false, [new XElement(_wsa + "Action", action), new XElement(_wsa + "To", to.AbsoluteUri), .. references]);
 
     /// <summary>How long it lasts: both times are of the camera, whatever its clock says.</summary>
     private static TimeSpan Lasts(XElement? answer)
@@ -132,11 +135,13 @@ internal sealed class EventsService(OnvifClient client, CameraAddress address, U
         }
 
         var parts = topic.Split('/').Select(p => p[(p.LastIndexOf(':') + 1)..]);
-        return new CameraMessage(string.Join('/', parts), Items(message.Child("Source")).FirstOrDefault(),
-            Items(message.Child("Data")).Select(Bool).FirstOrDefault(v => v is not null), Time(message.Attribute("UtcTime")?.Value));
+        var source = Items(message.Child("Source")).Take(MaxSources).ToList();
+        return new CameraMessage(string.Join('/', parts), (source.FirstOrDefault(s => s.Name == "Rule" && s.Value is not null) is { Value: { } rule } ? rule : source.FirstOrDefault().Value),
+            string.Join('\u001f', source.Select(s => s.Value)), Items(message.Child("Data")).Select(i => Bool(i.Value)).FirstOrDefault(v => v is not null), Time(message.Attribute("UtcTime")?.Value));
     }
 
-    private static IEnumerable<string?> Items(XElement? part) => part.Children("SimpleItem").Select(i => KnownCameras.Text(i.Attribute("Value")?.Value));
+    private static IEnumerable<(string? Name, string? Value)> Items(XElement? part) =>
+        part.Children("SimpleItem").Select(i => (i.Attribute("Name")?.Value, KnownCameras.Text(i.Attribute("Value")?.Value)));
 
     private static bool? Bool(string? text) => text?.ToUpperInvariant() switch
     {

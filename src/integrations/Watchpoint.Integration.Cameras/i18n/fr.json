@@ -114,7 +114,7 @@
               "unreachable": "La caméra {camera} ne répond pas. Vérifiez son alimentation, son câble réseau, l'adresse et le port.",
               "certificateNotTrusted": "Le certificat de la caméra {camera} n'est pas approuvé. Saisissez son empreinte de clé publique ou l'autorité de certification, ou vérifiez que la caméra prend en charge HTTPS.",
               "passwordRefused": "La caméra {camera} refuse l'utilisateur ou le mot de passe. Vérifiez le jeu d'identifiants. Beaucoup de caméras ont des utilisateurs propres à ONVIF : créez-en un avec le rôle opérateur. Watchpoint ne réessaie que de temps en temps, afin que la caméra ne bloque pas l'utilisateur.",
-              "passwordInClear": "La caméra {camera} n'accepte le mot de passe qu'en clair. Activez l'authentification digest dans la caméra ou utilisez HTTPS. Si rien de cela n'est possible, autorisez le mot de passe en clair pour elle.",
+              "passwordInClear": "La caméra {camera} demande le mot de passe en clair. Réglez son authentification, aussi celle de RTSP, sur digest seul (pas « digest et basic »), ou utilisez HTTPS et RTSPS. Si rien de cela n'est possible, autorisez le mot de passe en clair pour elle.",
               "onvifFailed": "La caméra {camera} est présente, mais ONVIF ne fonctionne pas. Activez ONVIF dans la caméra et vérifiez le port, ou utilisez le type rtsp avec l'adresse du flux.",
               "noStream": "La caméra {camera} ne propose aucun flux vidéo. Créez un profil vidéo dans la caméra, ou saisissez ici l'adresse du flux.",
               "profileMissing": "La caméra {camera} n'a pas un profil indiqué dans les paramètres. Corrigez le profil, ou laissez-le vide.",
@@ -132,7 +132,8 @@
               "probe": "Caméra {camera}\nServices : {services}\nPTZ : {ptz}\nFlux principal : {main}, flux secondaire : {sub}\nProfils :\n{profiles}",
               "topics": "Caméra {camera}\nÉvénements qu'elle peut envoyer :\n{offered}\nReçus depuis le démarrage :\n{seen}",
               "rtsp": "Flux de la caméra {camera} :\n{streams}"
-            }
+            },
+            "passwordNotSent": "La caméra {camera} a refusé l'utilisateur ou le mot de passe. Rien de ce qui les demande ne lui est envoyé pour l'instant, sinon elle bloquerait l'utilisateur. Vérifiez le jeu d'identifiants : un jeu corrigé est essayé tout de suite, l'actuel de nouveau dans {minutes} min."
           },
           "diagnostics": {
             "camerasOnline": "Caméras en ligne",

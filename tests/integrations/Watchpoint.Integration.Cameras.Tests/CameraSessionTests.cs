@@ -2,6 +2,8 @@ using System.Text.Json;
 using Shouldly;
 using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Abstractions.Model;
+using Watchpoint.Integration.Cameras.Auth;
+using Watchpoint.Integration.Cameras.Onvif;
 using Watchpoint.Integration.Cameras.Tests.Support;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Testing.Async;
@@ -23,7 +25,7 @@ public sealed class CameraSessionTests
     {
         await using var h = await CameraHarness.CreateAsync();
 
-        (await h.RoundAsync()).ShouldBe(new CameraState(Connectivity.Online, null, false, null, "available"));
+        (await h.RoundAsync()).ShouldBe(new CameraState(Connectivity.Online, null, false, null, null, "available"));
 
         h.Health()!.Faults.ShouldBeNull();
         Streaming(h).ShouldBe(WpValue.Enum("available"));
@@ -66,7 +68,7 @@ public sealed class CameraSessionTests
     {
         await using var h = await CameraHarness.CreateAsync();
         h.Device.ClockOffset = TimeSpan.FromHours(-2);
-        (await h.RoundAsync()).ShouldBe(new CameraState(Connectivity.Online, null, true, null, "available"));
+        (await h.RoundAsync()).ShouldBe(new CameraState(Connectivity.Online, null, true, null, null, "available"));
         h.Health()!.Faults.ShouldBe(["clockDrift"]);
 
         h.Device.ClockOffset = TimeSpan.FromSeconds(9);
@@ -89,7 +91,7 @@ public sealed class CameraSessionTests
         (await h.RoundAsync())!.Connectivity.ShouldBe(Connectivity.Online);
         h.Gate.NextIn().ShouldBe(CameraSession.SoonAgain);
         (await h.RoundAsync())!.Connectivity.ShouldBe(Connectivity.Online);
-        (await h.RoundAsync()).ShouldBe(new CameraState(Connectivity.Offline, null, false, CameraProblems.Unreachable, "failed"));
+        (await h.RoundAsync()).ShouldBe(new CameraState(Connectivity.Offline, null, false, CameraProblems.Unreachable, null, "failed"));
         h.Logs.WithEventId(5501).ShouldHaveSingleItem();
 
         var waits = new List<double>();
@@ -109,15 +111,19 @@ public sealed class CameraSessionTests
     }
 
     [Theory]
-    [InlineData(DeviceAuth.UsernameToken, 1)]
-    [InlineData(DeviceAuth.Digest, 2)]
-    public async Task RTSP_U_022_The_supervision_tries_a_wrong_password_again_only_now_and_then(DeviceAuth auth, int requests)
+    [InlineData(DeviceAuth.UsernameToken, 1, false)]
+    [InlineData(DeviceAuth.Digest, 2, false)]
+    [InlineData(DeviceAuth.UsernameToken, 1, true)]
+    [InlineData(DeviceAuth.Digest, 2, true)]
+    public async Task RTSP_U_022_The_supervision_tries_a_wrong_password_again_only_now_and_then(DeviceAuth auth, int requests, bool open)
     {
         await using var h = await CameraHarness.CreateAsync(password: "wrong");
-        h.Device.Auth = auth;
-        int Tries() => h.Device.Requests.Count(r => r.Action != "GetSystemDateAndTime");
+        (h.Device.Auth, h.Device.NamesServicesToAll) = (auth, open);
+        int Tries() => h.Device.Requests.Count(r => r.Action != "GetSystemDateAndTime" && !(open && r.Action == "GetServices"));
 
-        (await h.RoundAsync()).ShouldBe(new CameraState(Connectivity.Degraded, "configError", false, CameraProblems.PasswordRefused, "failed"));
+        var next = h.Context.FakeTime.GetUtcNow() + AccessGuard.First;
+        (await h.RoundAsync()).ShouldBe(new CameraState(Connectivity.Degraded, "configError", false, CameraProblems.PasswordRefused, next, "failed"));
+        h.Health()!.Reason.ShouldBe($"passwordRefused (next try {next:HH:mm} UTC)");
         h.Health()!.Faults.ShouldBe(["configError"]);
         Tries().ShouldBe(requests);
 
@@ -132,13 +138,65 @@ public sealed class CameraSessionTests
     }
 
     [Fact]
+    public async Task RTSP_U_031_A_repaired_password_is_tried_at_once_by_a_new_start_and_by_the_connection_test()
+    {
+        await using var h = await CameraHarness.CreateAsync(password: "other");
+        await h.RoundAsync();
+        for (var i = 0; i < 40; i++)
+        {
+            await h.RoundAsync(after: _minute);
+        }
+
+        var wait = h.Gate.State!.NextTry!.Value - h.Context.FakeTime.GetUtcNow();
+        wait.ShouldBeGreaterThan(TimeSpan.FromMinutes(20));
+        (h.Device.Secret, h.Rtsp.Secret) = ("other", "other");
+
+        (await h.Connector.TestAsync(Ct)).Message!.Key.ShouldBe(CamerasMessages.TestSummary);
+        (await h.RoundAsync())!.Connectivity.ShouldBe(Connectivity.Degraded, "the test has sessions of its own");
+
+        // New settings and new secrets start the connector anew (IRT).
+        await h.RestartAsync();
+        (await h.RoundAsync())!.Connectivity.ShouldBe(Connectivity.Online);
+    }
+
+    [Fact]
+    public async Task RTSP_U_031_A_refusal_that_a_person_got_is_seen_and_ended_by_the_supervision()
+    {
+        await using var h = await CameraHarness.CreateAsync();
+        await h.RoundAsync();
+        h.Device.Secret = "changed";
+        await Should.ThrowAsync<CameraException>(async () => await new DeviceService(h.Gate.Client!, h.Gate.Address!).GetInformationAsync(Ct));
+
+        (await h.RoundAsync(after: _minute))!.Reason.ShouldBe(CameraProblems.PasswordRefused);
+        h.Logs.WithEventId(5504).ShouldHaveSingleItem();
+        h.Device.Secret = OnvifTestDevice.Password;
+
+        (await h.RoundAsync(after: _minute))!.Connectivity.ShouldBe(Connectivity.Online);
+    }
+
+    [Fact]
+    public void RTSP_U_026_The_rounds_of_2000_cameras_are_spread()
+    {
+        foreach (var minutes in new[] { 0.5, 1, 30 })
+        {
+            var interval = TimeSpan.FromMinutes(minutes);
+            var all = Enumerable.Range(0, 2000).Select(i => CamerasConnector.Spread(i, 2000, interval)).ToList();
+            int Most(Func<(TimeSpan Begin, TimeSpan Second), TimeSpan> when) => all.GroupBy(c => (int)when(c).TotalSeconds).Max(g => g.Count());
+
+            all.ShouldAllBe(c => c.Begin < CamerasConnector.FirstRounds && c.Second <= interval);
+            Most(c => c.Begin).ShouldBeLessThanOrEqualTo((int)Math.Ceiling(2000 / Math.Min(interval.TotalSeconds, 60)) + 1);
+            Most(c => c.Begin + c.Second).ShouldBeLessThanOrEqualTo((int)Math.Ceiling(2000 / interval.TotalSeconds) + 1);
+        }
+    }
+
+    [Fact]
     public async Task RTSP_U_010_A_stream_that_fails_is_a_fault_and_its_address_is_asked_for_again()
     {
         await using var h = await CameraHarness.CreateAsync();
         await h.RoundAsync();
         h.Rtsp.Instead = "RTSP/1.0 404 Not Found\r\nCSeq: 1\r\n\r\n"u8.ToArray();
 
-        (await h.RoundAsync(after: CameraSession.StreamInterval)).ShouldBe(new CameraState(Connectivity.Degraded, "commFail", false, CameraProblems.StreamFailed, "failed"));
+        (await h.RoundAsync(after: CameraSession.StreamInterval)).ShouldBe(new CameraState(Connectivity.Degraded, "commFail", false, CameraProblems.StreamFailed, null, "failed"));
         Streaming(h).ShouldBe(WpValue.Enum("failed"));
         await h.RoundAsync(after: _minute);
         h.Device.Count("GetStreamUri").ShouldBe(4);
@@ -146,7 +204,7 @@ public sealed class CameraSessionTests
         h.Device.Count("GetStreamUri").ShouldBe(4, "not in every round");
 
         h.Rtsp.Instead = null;
-        (await h.RoundAsync(after: _minute)).ShouldBe(new CameraState(Connectivity.Online, null, false, null, "available"));
+        (await h.RoundAsync(after: _minute)).ShouldBe(new CameraState(Connectivity.Online, null, false, null, null, "available"));
     }
 
     [Fact]
@@ -158,7 +216,7 @@ public sealed class CameraSessionTests
             h.Device.Instead[action] = c => c.Response.Body.WriteAsync("<a>"u8.ToArray()).AsTask();
         }
 
-        (await h.RoundAsync()).ShouldBe(new CameraState(Connectivity.Degraded, "commFail", false, CameraProblems.OnvifFailed, "failed"));
+        (await h.RoundAsync()).ShouldBe(new CameraState(Connectivity.Degraded, "commFail", false, CameraProblems.OnvifFailed, null, "failed"));
         h.Device.Instead.Clear();
         (await h.RoundAsync(after: _minute))!.Connectivity.ShouldBe(Connectivity.Online);
     }
@@ -180,7 +238,7 @@ public sealed class CameraSessionTests
     {
         await using var h = await CameraHarness.CreateAsync(x => [new { id = "yard", mode = "rtsp", mainUrl = x.Rtsp.Stream }]);
 
-        (await h.RoundAsync("yard")).ShouldBe(new CameraState(Connectivity.Online, null, false, null, "available"));
+        (await h.RoundAsync("yard")).ShouldBe(new CameraState(Connectivity.Online, null, false, null, null, "available"));
         var camera = (await h.Connector.DescribeAsync(Ct)).Devices.Single();
         (camera.NativeId, camera.VendorName, camera.VendorAttributes["codec"]).ShouldBe(("yard", "yard", WpValue.String("h264")));
         camera.UnsupportedOptionalCapabilities.ShouldBe(["ptz", "tamper"]);

@@ -43,7 +43,7 @@ internal sealed class CameraEvents(CameraSession session, CameraSessions shared)
     public const int MaxKept = 64;
 
     private readonly Lock _lock = new();
-    private readonly Dictionary<(CameraSignal Signal, string? Source), (bool Value, DateTimeOffset At)> _states = [];
+    private readonly Dictionary<(CameraSignal Signal, string Origin), (bool Value, DateTimeOffset At)> _states = [];
     private readonly Dictionary<string, long> _topics = new(StringComparer.Ordinal);
 
     private DateTimeOffset Now => shared.Context.Time.GetUtcNow();
@@ -134,7 +134,7 @@ internal sealed class CameraEvents(CameraSession session, CameraSessions shared)
         return services.Events is { } address ? new EventsService(session.Client!, session.Address!, address) : throw new CameraException(CameraFailure.NotSupported, "events");
     }
 
-    private bool Ready => session.MaySignIn && session.State is { Connectivity: not Connectivity.Offline } && shared.Context.Devices.TryGet(session.Key, out _);
+    private bool Ready => session.Refusal is null && session.State is { Connectivity: not Connectivity.Offline } && shared.Context.Devices.TryGet(session.Key, out _);
 
     private async Task FollowAsync(EventsService service, Action works, CancellationToken ct)
     {
@@ -241,7 +241,7 @@ internal sealed class CameraEvents(CameraSession session, CameraSessions shared)
                 return;
             }
 
-            var key = (which, message.Source);
+            var key = (which, message.Origin);
             var known = _states.TryGetValue(key, out var before);
             if (!known && _states.Count >= MaxKept)
             {
@@ -273,9 +273,10 @@ internal sealed class CameraEvents(CameraSession session, CameraSessions shared)
                 _ => "tamper.tamperRestored",
             };
             var payload = new Dictionary<string, WpValue>(StringComparer.Ordinal);
-            if (signal != CameraSignal.Tamper && message.Source is { } source)
+            if (signal != CameraSignal.Tamper)
             {
-                payload[signal == CameraSignal.Input ? "input" : "source"] = WpValue.String(source);
+                // The title of the event names it, so it is always there.
+                payload[signal == CameraSignal.Input ? "input" : "source"] = WpValue.String(message.Source ?? "–");
             }
 
             shared.Context.Sink.ReportEvent(session.Key, path, payload, TimeOf(message));

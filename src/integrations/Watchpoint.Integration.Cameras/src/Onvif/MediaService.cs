@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using Watchpoint.Integration.Cameras.Auth;
 
 namespace Watchpoint.Integration.Cameras.Onvif;
 
@@ -23,7 +24,7 @@ internal sealed record MediaProfile(string Token, string? Name, string? Codec, i
 /// <summary>
 /// The media service of a camera: the new one (ver20) where the camera has it, since only that one knows H.265, else the old one (ver10).
 /// </summary>
-internal sealed class MediaService(OnvifClient client, CameraAddress address, CameraServices services)
+internal sealed class MediaService(OnvifClient client, CameraAddress address, CameraServices services, SignIn signIn = SignIn.Person)
 {
     private const int MaxProfiles = 64;
     private const string Old = "http://www.onvif.org/ver10/media/wsdl";
@@ -84,7 +85,7 @@ internal sealed class MediaService(OnvifClient client, CameraAddress address, Ca
     private XElement Element(string name, params object[] content) => new(Space + name, content);
 
     private ValueTask<XElement> CallAsync(string name, CancellationToken ct, params object[] content) =>
-        client.CallAsync((_new ? services.Media2 : services.Media)!, $"{Space.NamespaceName}/{name}", new XElement(Space + name, content), signed: true, ct);
+        client.CallAsync((_new ? services.Media2 : services.Media)!, $"{Space.NamespaceName}/{name}", new XElement(Space + name, content), signIn, ct);
 
     private static List<MediaProfile> Read(XElement body)
     {

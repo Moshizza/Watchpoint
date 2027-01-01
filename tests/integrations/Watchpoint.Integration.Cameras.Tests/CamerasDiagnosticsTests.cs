@@ -120,7 +120,7 @@ public sealed class CamerasDiagnosticsTests
         h.Device.KnowsEvents = true;
         h.Device.Instead["GetEventProperties"] = c => OnvifTestDevice.WriteAsync(c,
             "<v:GetEventPropertiesResponse xmlns:v=\"http://www.onvif.org/ver10/events/wsdl\" xmlns:t=\"http://docs.oasis-open.org/wsn/t-1\"><t:TopicSet xmlns:tns1=\"u\"><tns1:VideoSource><MotionAlarm t:topic=\"true\"><tt:MessageDescription/></MotionAlarm></tns1:VideoSource><tns1:Device><Trigger><Relay t:topic=\"true\"/></Trigger></tns1:Device></t:TopicSet></v:GetEventPropertiesResponse>");
-        h.Gate.Events!.Take(new Onvif.CameraMessage("Device/Trigger/DigitalInput", "1", true, null));
+        h.Gate.Events!.Take(new Onvif.CameraMessage("Device/Trigger/DigitalInput", "1", "1", true, null));
 
         var result = (await RunAsync(h, CamerasConnector.TopicsAction)).Value;
 
@@ -156,18 +156,23 @@ public sealed class CamerasDiagnosticsTests
     {
         await using var h = await CameraHarness.CreateAsync(password: "wrong");
 
+        var first = (await RunAsync(h, CamerasConnector.ProbeAction)).Value;
+        (first.Key, first.Args["camera"]).ShouldBe(("messages.problem.passwordRefused", "Camera gate"), "it says what to do");
+        var asked = h.Device.Requests.Count;
         foreach (var action in new[] { CamerasConnector.ProbeAction, CamerasConnector.TopicsAction, CamerasConnector.ProbeAction })
         {
             var result = (await RunAsync(h, action)).Value;
-            (result.Key, result.Args["camera"]).ShouldBe(("messages.problem.passwordRefused", "Camera gate"), "it says what to do");
+            (result.Key, result.Args["camera"], result.Args["minutes"]).ShouldBe((CamerasMessages.PasswordNotSent, "Camera gate", 2), "and when it is tried again");
         }
 
-        var asked = h.Device.Requests.Count;
-        await RunAsync(h, CamerasConnector.ProbeAction);
         h.Device.Requests.Count.ShouldBe(asked);
+    }
 
+    [Fact]
+    public async Task RTSP_U_019_A_camera_that_does_not_answer_is_called_that()
+    {
+        await using var h = await CameraHarness.CreateAsync();
         h.Device.Down = true;
-        h.Context.FakeTime.Advance(TimeSpan.FromHours(1));
         (await RunAsync(h, CamerasConnector.ProbeAction)).Value.Key.ShouldBe("messages.problem.unreachable");
     }
 

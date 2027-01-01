@@ -45,8 +45,14 @@ internal static class CamerasMessages
     /// <summary>What a problem is and what to do, with the name of the camera.</summary>
     public static string Problem(string problem) => "messages.problem." + problem;
 
+    /// <summary>The password was refused before, so nothing was sent; with the name of the camera and the minutes to the next try.</summary>
+    public const string PasswordNotSent = "messages.passwordNotSent";
+
     /// <summary>The result of a diagnostic action.</summary>
     public static string Diagnostic(string action) => "messages.diagnostics." + action;
+
+    /// <summary>The name of a value in the diagnostics.</summary>
+    public static string Item(string id) => "diagnostics." + id;
 
     /// <summary>The camera does not answer a command.</summary>
     public const string CameraOffline = "messages.command.offline";
@@ -61,7 +67,7 @@ internal static class CamerasMessages
     public const string CameraUnknown = "messages.command.cameraUnknown";
 
     /// <summary>Every key, for the test of the translations.</summary>
-    public static IReadOnlyList<string> All { get; } = [TestSummary, TestEmpty, CameraOffline, PresetNotFound, MoveRefused, CameraUnknown, .. CameraProblems.All.Select(Problem),
+    public static IReadOnlyList<string> All { get; } = [TestSummary, TestEmpty, CameraOffline, PresetNotFound, MoveRefused, CameraUnknown, PasswordNotSent, .. CameraProblems.All.Select(Problem),
         .. new[] { CamerasConnector.DiscoverAction, CamerasConnector.ProbeAction, CamerasConnector.TopicsAction, CamerasConnector.RtspAction }.SelectMany(a => new[] { Diagnostic(a), "diagnostics.actions." + a }),
-        "diagnostics.camerasOnline", "diagnostics.camerasDegraded", "diagnostics.camerasOffline", "diagnostics.camerasUnknown"];
+        .. CamerasConnector.DiagnosticItems.Select(Item)];
 }

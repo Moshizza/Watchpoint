@@ -76,7 +76,7 @@ public sealed class CameraEventsTests
 
         h.Device.Count("CreatePullPointSubscription").ShouldBe(knowsRenew ? 1 : h.Device.Count("Unsubscribe") + 1, "a camera that cannot renew gets a new one, and keeps no old one");
         h.Device.Events.Say(Motion, State(true, "IsMotion"));
-        await UntilAsync(h, () => Events(h).Contains("video.motion"), "it is still followed");
+        await UntilAsync(h, () => Events(h).Contains("video.motion source=–"), "it is still followed");
         h.Gate.Problem.ShouldBeNull();
     }
 
@@ -89,7 +89,7 @@ public sealed class CameraEventsTests
         h.Device.Events.Initial.Enqueue(Message(Motion, State(true, "IsMotion"), h.Context.FakeTime.GetUtcNow(), operation: "Initialized"));
         h.Device.Events.Forget();
 
-        await UntilAsync(h, () => Events(h).Contains("video.motion"), "a motion that began meanwhile is told");
+        await UntilAsync(h, () => Events(h).Contains("video.motion source=–"), "a motion that began meanwhile is told");
         h.Device.Events.Open.ShouldBe(1);
         h.Gate.Problem.ShouldBeNull("one failure is the restart of a camera");
     }
@@ -143,7 +143,7 @@ public sealed class CameraEventsTests
     {
         await using var h = await CameraHarness.CreateAsync(x => [new { id = CameraHarness.GateId, deviceServiceUrl = x.Device.Address, events = true }]);
         var events = h.Gate.Events!;
-        void Say(string topic, bool? value, string? source = null) => events.Take(new CameraMessage(topic, source, value, null));
+        void Say(string topic, bool? value, string? source = null) => events.Take(new CameraMessage(topic, source, source ?? "", value, null));
 
         Say("VideoSource/MotionAlarm", false);
         Say("VideoSource/MotionAlarm", true);
@@ -153,13 +153,25 @@ public sealed class CameraEventsTests
         Say(Input, true, "2");
         Say(Input, false, "1");
         Say(Input, null, "2");
-        Events(h).ShouldBe(["video.motion", "video.motionEnded", "video.inputActivated input=1", "video.inputActivated input=2", "video.inputRestored input=1"]);
+        Events(h).ShouldBe(["video.motion source=–", "video.motionEnded source=–", "video.inputActivated input=1", "video.inputActivated input=2", "video.inputRestored input=1"]);
 
         // A camera that never says that a motion has ended.
         Say("VideoSource/MotionAlarm", true);
         h.Context.FakeTime.Advance(TimeSpan.FromMinutes(1));
         Say("VideoSource/MotionAlarm", true);
-        Events(h).Count(e => e == "video.motion").ShouldBe(3);
+        Events(h).Count(e => e == "video.motion source=–").ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task RTSP_U_009_Areas_with_one_name_on_two_pictures_are_two()
+    {
+        await using var h = await CameraHarness.CreateAsync(x => [new { id = CameraHarness.GateId, deviceServiceUrl = x.Device.Address, events = true }]);
+        foreach (var origin in new[] { "picture 1", "picture 2" })
+        {
+            h.Gate.Events!.Take(new CameraMessage(Motion, "Gate left", origin, true, null));
+        }
+
+        Events(h).ShouldBe(["video.motion source=Gate left", "video.motion source=Gate left"]);
     }
 
     [Fact]
@@ -168,9 +180,9 @@ public sealed class CameraEventsTests
         await using var h = await CameraHarness.CreateAsync(x => [new { id = CameraHarness.GateId, deviceServiceUrl = x.Device.Address, events = true }]);
         (await h.Connector.DescribeAsync(Ct)).Devices.Single().UnsupportedOptionalCapabilities.ShouldContain("tamper");
 
-        h.Gate.Events!.Take(new CameraMessage(Scene, "a", false, null));
-        h.Gate.Events.Take(new CameraMessage(Scene, "b", true, null));
-        h.Gate.Events.Take(new CameraMessage(Scene, "a", false, null));
+        h.Gate.Events!.Take(new CameraMessage(Scene, "a", "a", false, null));
+        h.Gate.Events.Take(new CameraMessage(Scene, "b", "b", true, null));
+        h.Gate.Events.Take(new CameraMessage(Scene, "a", "a", false, null));
 
         (await h.Connector.DescribeAsync(Ct)).Devices.Single().UnsupportedOptionalCapabilities.ShouldNotContain("tamper");
         h.Context.Sink.Properties.Where(p => p.PropertyPath == "tamper.tampered").Select(p => p.Value.AsBool()).ShouldBe([false, true, true], "one of two is enough");
@@ -184,12 +196,12 @@ public sealed class CameraEventsTests
     {
         await using var h = await CameraHarness.CreateAsync(x => [new { id = CameraHarness.GateId, deviceServiceUrl = x.Device.Address, events = true }]);
         var events = h.Gate.Events!;
-        events.Take(new CameraMessage("Monitoring/ProcessorUsage", null, null, null));
-        events.Take(new CameraMessage("Monitoring/ProcessorUsage", null, null, null));
+        events.Take(new CameraMessage("Monitoring/ProcessorUsage", null, "", null, null));
+        events.Take(new CameraMessage("Monitoring/ProcessorUsage", null, "", null, null));
         for (var i = 0; i < 500; i++)
         {
-            events.Take(new CameraMessage("Vendor/" + i, null, true, null));
-            events.Take(new CameraMessage(Input, "input " + i, true, null));
+            events.Take(new CameraMessage("Vendor/" + i, null, "", true, null));
+            events.Take(new CameraMessage(Input, "input " + i, "input " + i, true, null));
         }
 
         events.Topics[^1].Topic.ShouldStartWith("Vendor/");
@@ -206,8 +218,8 @@ public sealed class CameraEventsTests
         await h.RoundAsync();
         var now = h.Context.FakeTime.GetUtcNow();
 
-        h.Gate.Events!.Take(new CameraMessage(Motion, null, true, now.AddHours(2).AddSeconds(-3)));
-        h.Gate.Events.Take(new CameraMessage(Motion, null, false, now.AddYears(-20)));
+        h.Gate.Events!.Take(new CameraMessage(Motion, null, "", true, now.AddHours(2).AddSeconds(-3)));
+        h.Gate.Events.Take(new CameraMessage(Motion, null, "", false, now.AddYears(-20)));
 
         (h.Context.Sink.Events[0].SourceTime!.Value - now.AddSeconds(-3)).Duration().ShouldBeLessThan(TimeSpan.FromSeconds(1.1));
         h.Context.Sink.Events[1].SourceTime.ShouldBeNull("it does not know the day");
@@ -219,6 +231,7 @@ public sealed class CameraEventsTests
     [InlineData("<a><Topic>p:VideoSource/q:MotionAlarm</Topic><Message><Message UtcTime='yesterday'><Data><SimpleItem Name='n' Value='many'/><SimpleItem Name='State' Value='1'/></Data></Message></Message></a>",
         "VideoSource/MotionAlarm||True|")]
     [InlineData("<a><Topic>x</Topic><Message><Message UtcTime='2026-01-15T09:00:00Z'><Source><SimpleItem Value='&#10;in 1'/></Source></Message></Message></a>", "x|in 1||2026-01-15 09:00:00Z")]
+    [InlineData("<a><Topic>x</Topic><Message><Message><Source><SimpleItem Name='VideoSource' Value='1'/><SimpleItem Name='Rule' Value='Gate left'/></Source></Message></Message></a>", "x|Gate left||")]
     public void RTSP_U_009_A_notification_is_read(string xml, string? expected)
     {
         var message = EventsService.Read(SafeXml.Parse(Encoding.UTF8.GetBytes(xml)));
