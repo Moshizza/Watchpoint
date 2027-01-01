@@ -1,4 +1,4 @@
-import { expect, test, type Browser } from '@playwright/test';
+import { expect, test, type Browser, type Page } from '@playwright/test';
 import { adminLogin, adminPassword, ApiDriver, startNode, type RunningNode } from '../../e2e/harness/index.ts';
 import { launchChromium, openDesktopUi, openSignInPage } from './support.ts';
 
@@ -123,6 +123,13 @@ test('X-UIF-CFG-C-002 the look of the site is chosen and published, and the prog
   const editor = page.getByTestId('object-editor');
   await editor.getByRole('radio', { name: 'Ocean' }).check();
   await expect(editor.getByTestId('skin-sample')).toHaveAttribute('data-skin', 'ocean');
+  // A colour of the site's own; one that cannot be read on it is not saved, and another is offered.
+  const side = (from: Page) => from.locator('html').evaluate((element) => element.style.getPropertyValue('--wp-side'));
+  await editor.getByLabel('Side with the navigator', { exact: true }).fill('#f4f4f4');
+  await expect(editor.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await expect(editor.getByTestId('refused-colours').getByRole('button')).toHaveCount(1);
+  await editor.getByLabel('Side with the navigator', { exact: true }).fill('#101c2c');
+  await expect(editor.getByTestId('refused-colours')).toHaveCount(0);
   await editor.getByRole('button', { name: 'Save' }).click();
   const bar = page.getByTestId('draft-bar');
   await expect(bar).toContainText('1 change');
@@ -136,10 +143,12 @@ test('X-UIF-CFG-C-002 the look of the site is chosen and published, and the prog
   await expect(look).toHaveAttribute('data-skin', 'ocean');
   await expect(look).toHaveAttribute('data-theme', 'dark');
   expect(await ground()).not.toBe(before);
+  expect(await side(page)).toBe('#101c2c');
 
   // Somebody who has not signed in yet.
   const other = await openSignInPage(browser, node.url);
   await expect(other.locator('html')).toHaveAttribute('data-skin', 'ocean');
+  await expect.poll(() => side(other)).toBe('#101c2c');
   await other.close();
   await page.close();
 });
