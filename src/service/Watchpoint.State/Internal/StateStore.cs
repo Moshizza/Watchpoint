@@ -1160,7 +1160,7 @@ internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
         (query.States is not { } states || states.Contains(state.Summary.State)) && (query.Where is not { } where || MatchesCondition(state, where));
 
     private static bool MatchesCondition(DeviceState state, PropertyCondition where) =>
-        state.Properties.TryGetValue(where.Path, out var property) && property.Value is { } value && value.Equals(where.EqualsValue);
+        state.Properties.TryGetValue(where.Path, out var property) && property.Value is { } value && value.Equals(where.EqualsValue) && where.Readable?.Invoke(state) != false;
 
     private static bool ScopesEqual(IReadOnlyList<AggregateScope> a, IReadOnlyList<AggregateScope> b) =>
         a.Count == b.Count && a.ToHashSet().SetEquals(b);

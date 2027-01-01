@@ -100,6 +100,7 @@ public static class StateEndpoints
             errors.AddRange(paging.Error.FieldErrors);
         }
 
+        var hidden = await HiddenAsync(http, personal).ConfigureAwait(false);
         var q = http.Request.Query;
         List<OverallState>? filter = null;
         if (q.TryGetValue("state", out var stateText) && !StringValues.IsNullOrEmpty(stateText))
@@ -121,7 +122,7 @@ public static class StateEndpoints
         PropertyCondition? where = null;
         if (q.TryGetValue("where", out var whereText) && !StringValues.IsNullOrEmpty(whereText))
         {
-            where = Condition(whereText.ToString());
+            where = Condition(whereText.ToString(), hidden);
             if (where is null)
             {
                 errors.Add(FieldError.Create("/query/where", CommonErrorCodes.ValueInvalidFormat, ("expected", "path:value")));
@@ -134,7 +135,6 @@ public static class StateEndpoints
         }
 
         var page = states.Query(new StateQuery(devices.Value, filter, where), paging.Value.Page);
-        var hidden = await HiddenAsync(http, personal).ConfigureAwait(false);
         return HttpResults.From(page, p => Json(Page(p.Items, p.NextCursor, hidden)));
     }
 
@@ -185,7 +185,7 @@ public static class StateEndpoints
     private static string Camel(string name) => System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(name);
 
     /// <summary><c>path:value</c>: <c>true</c>/<c>false</c> → bool, an integer → int, anything else → enum code.</summary>
-    private static PropertyCondition? Condition(string text)
+    internal static PropertyCondition? Condition(string text, Func<Guid, PersonalData?> hidden)
     {
         var colon = text.LastIndexOf(':');
         if (colon <= 0 || colon == text.Length - 1 || !PropertyPath.Parse(text[..colon]).TryGetValue(out var path, out _))
@@ -197,7 +197,8 @@ public static class StateEndpoints
         var value = bool.TryParse(raw, out var b) ? WpValue.Bool(b)
             : long.TryParse(raw, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var n) ? WpValue.Int(n)
             : WpValue.Enum(raw);
-        return new PropertyCondition(path, value);
+        // A hit says what the value is: on a device whose personal data is hidden from the reader such a property finds nothing.
+        return new PropertyCondition(path, value) { Readable = s => hidden(s.EntityId)?.In(s.Type, path) != true };
     }
 
     private static string Page(IReadOnlyList<DeviceState> items, string? nextCursor, Func<Guid, PersonalData?> hidden)
