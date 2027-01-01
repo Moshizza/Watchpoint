@@ -60,40 +60,42 @@ function OrphanedBanner(props: { device: DeviceRecord; readOnly: boolean }) {
     return null;
   }
   return (
-    <Message
-      tone="warning"
-      testId="orphaned-banner"
-      title={deleted ? t('config.registry.device.orphanedDeleted') : t('config.registry.device.orphaned')}
-      {...(deleted
-        ? {}
-        : {
-            actions: (
-              <>
-                <Button
-                  size="sm"
-                  disabled={draft === undefined || props.readOnly}
-                  onClick={() => {
-                    setError(undefined);
-                    void save(undefined, 'delete', props.device.version).catch(setError);
-                  }}
-                >
-                  {t('config.registry.device.orphanedDelete')}
-                </Button>
-                <Button
-                  size="sm"
-                  onClick={() => {
-                    setKept(true);
-                  }}
-                >
-                  {t('config.registry.device.orphanedKeep')}
-                </Button>
-              </>
-            ),
-          })}
-    >
-      {!deleted && draft === undefined ? <span>{t('config.editor.needsDraft')}</span> : null}
+    <>
+      <Message
+        tone="warning"
+        testId="orphaned-banner"
+        title={deleted ? t('config.registry.device.orphanedDeleted') : t('config.registry.device.orphaned')}
+        {...(deleted
+          ? {}
+          : {
+              actions: (
+                <>
+                  <Button
+                    size="sm"
+                    disabled={draft === undefined || props.readOnly}
+                    onClick={() => {
+                      setError(undefined);
+                      void save(undefined, 'delete', props.device.version).catch(setError);
+                    }}
+                  >
+                    {t('config.registry.device.orphanedDelete')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setKept(true);
+                    }}
+                  >
+                    {t('config.registry.device.orphanedKeep')}
+                  </Button>
+                </>
+              ),
+            })}
+      >
+        {!deleted && draft === undefined ? <span>{t('config.editor.needsDraft')}</span> : null}
+      </Message>
       {error === undefined ? null : <PageError error={error} />}
-    </Message>
+    </>
   );
 }
 

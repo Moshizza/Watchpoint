@@ -435,7 +435,6 @@ export function LocationEditor() {
         <div className="flex flex-col gap-3">
           {isNew ? <InitialParent parts={parts} parent={search.get('parent') ?? undefined} /> : null}
           <Card>
-            {' '}
             <NameField parts={parts} label={t('config.registry.columns.name')} />
             <LocationField
               parts={parts}

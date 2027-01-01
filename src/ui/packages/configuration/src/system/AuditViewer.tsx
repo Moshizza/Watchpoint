@@ -118,7 +118,7 @@ export function JsonTree(props: { value: unknown; name?: string }): ReactNode {
     );
   }
   return (
-    <div className="ms-3">
+    <div className="ms-3 wrap-anywhere">
       {label}
       <code dir="ltr">{JSON.stringify(value)}</code>
     </div>

@@ -306,7 +306,7 @@ function CategoriesGrid(props: {
                       className="flex min-h-8 w-full items-center gap-2 rounded px-1 text-start text-sm hover:bg-wp-surface-raised"
                     >
                       <HealthStatusBadge status={item.status} />
-                      <span className="flex-1">{props.text(item.label)}</span>
+                      <span className="min-w-0 flex-1 wrap-anywhere">{props.text(item.label)}</span>
                     </BareButton>
                   </li>
                 ))}

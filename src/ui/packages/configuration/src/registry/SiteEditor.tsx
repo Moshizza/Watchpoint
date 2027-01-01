@@ -35,11 +35,10 @@ export function SiteEditor() {
       {(parts) => (
         <div className="flex flex-col gap-3">
           <Card>
-            {' '}
             <NameField parts={parts} label={t('config.registry.columns.name')} />
             <PlaceFields parts={parts} />
             <TabLink to="/config/appearance">{t('config.appearance.open')}</TabLink>
-          </Card>{' '}
+          </Card>
           <GeometryForm
             parts={parts}
             member="coordinates"
