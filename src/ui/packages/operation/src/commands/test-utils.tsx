@@ -106,7 +106,12 @@ export const typesBundle = {
         },
       },
     },
-    video: { events: { motion: { title: 'Motion detected ({source})' } } },
+    video: {
+      events: {
+        motion: { name: 'Motion', title: 'Motion detected ({source})' },
+        nameless: { title: 'Seen by {source}' },
+      },
+    },
   },
 };
 

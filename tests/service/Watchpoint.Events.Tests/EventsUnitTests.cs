@@ -874,7 +874,7 @@ public sealed class ExportTests
     [InlineData("en", "doorMode.modeChanged", "{}", "Door mode changed")]
     [InlineData("fr", "doorMode.modeChanged", "{}", "Mode de la porte changé")]
     [InlineData("en", "doorMode.modeChanged", """{"to":{"k":"str","v":"locked"}}""", "Door mode changed to locked")]
-    [InlineData("en", "video.motion", "{}", "Motion detected (…)")]
+    [InlineData("en", "video.motion", "{}", "Motion")]
     public async Task EVT_U_063_An_exported_title_without_a_value_for_a_field_uses_the_text_that_does_without_it(
         string language, string kind, string payload, string title)
     {

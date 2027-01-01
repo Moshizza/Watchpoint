@@ -235,7 +235,9 @@ export function formatDuration(iso: string, culture: string): string;   // "PT1H
 - Bidi: `bidiIsolate(text)` wraps interpolated user content in Unicode FSI/PDI; the ICU formatter is
   configured to isolate all arguments by default. An argument that only chooses the wording (`{reason, select, …}`) arrives as it is.
 - A time among the arguments (ISO 8601 with its offset, K §5.4) is shown in the language of the reader and in the zone of
-  `setReaderTimeZone`, by `useT` and by `translateError`; no screen formats the times of an error itself.
+  `setReaderTimeZone`, by `useT` and by `translateError`; no screen formats the times of an error itself. Only a text that is
+  such a time as a whole counts. The shell sets the zone in which the side on screen shows its other times: the site's on the
+  operation side (UIO §7), the person's on a side with `timesOf: 'person'` (configuration). Without the shell it is the browser's.
 - **Pseudo-locales** (development and tests): `en-XA` (accented, +40 % length), `ar-XB` (RTL
   mirrored pseudo).
 

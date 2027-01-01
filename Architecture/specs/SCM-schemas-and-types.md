@@ -67,6 +67,7 @@ the common names; `info` maps to `normal`.
 An event may lack every payload field that is not in `required`, and a field of `personalData` can be masked or erased later.
 A title that names such a field needs a `titlePlain`, which names only `device` and the fields that are always there. The
 history and the export show it when a field of the title has no value, so events stored before the text existed read well too.
+The texts of a package from before `titlePlain` keep working: the `name` of the event is shown instead.
 
 The packages shipped so far use `packages.<packageId>.settings.<field>.label` / `.description` for their
 settings (one text per field name); clients accept both forms, the table's first (UIF §7).

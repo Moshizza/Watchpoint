@@ -5,7 +5,6 @@ import { useMemo, useSyncExternalStore } from 'react';
 import { RouterProvider, createBrowserRouter, createMemoryRouter } from 'react-router';
 import { OperationContext, type OperationServices } from './context.tsx';
 import { createLiveStatusFeed } from '../shared/liveStatus.ts';
-import { ReaderTimeZone } from './ReaderTimeZone.tsx';
 import { RefetchOnReconnect, RefetchOnRightsChange } from './RefetchOnReconnect.tsx';
 import { createOperationRoutes } from './routes.tsx';
 
@@ -78,7 +77,6 @@ export function OperationApp(props: OperationAppProps) {
         <ApiClientProvider client={api}>
           <LiveClientProvider client={live}>
             <DeviceStateProvider manager={manager}>
-              <ReaderTimeZone />
               <RefetchOnReconnect />
               <RefetchOnRightsChange />
               <RouterProvider router={router} />

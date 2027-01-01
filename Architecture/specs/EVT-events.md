@@ -74,7 +74,7 @@ Title rules: device events use the capability event title key
 `capabilities.<cap>.events.<evt>.title` with payload fields and `device` (display name) as
 arguments; system events use their registered key; operator notes use `events.operator.note`
 with `text`. When a field that the title names has no value, the title is the text `<key>Plain` (`titlePlain`, SCM §3.2);
-where there is none, the value is "…". The record keeps the key of the title, so nothing stored changes.
+where there is none (an older package), the name of the event type, and without a name the value is "…". The record keeps the key of the title, so nothing stored changes.
 
 ## 5. Health events (derived)
 

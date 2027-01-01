@@ -111,7 +111,7 @@ Layout per [desktop client §3.1](../../docs/clients/desktop-client.md#31-main-w
 |---|---|
 | Tabs | Each route opens in the active tab; middle-click / Ctrl+click opens a new tab; back/forward per tab (history 50) |
 | Global search (Ctrl+K) | Searches devices (REG text), locations; results grouped; Enter opens |
-| User menu | Language, theme (dark/light/high contrast), time display (user vs site time zone; a time in the text of an error is in the zone of the user, else of the site, else of the browser), about (versions), sign out |
+| User menu | Language, theme (dark/light/high contrast), time display (user vs site time zone), about (versions), sign out |
 | Connection banner | From `LiveClient` status and REST failures: red banner "Connection to the server lost — reconnecting… Last update 10:41:05"; all live values show a stale marker while disconnected |
 | Session events | `Closing(sessionRevoked)`, `Closing(signedInElsewhere)` → sign-in page with message; `Closing(networkNotAllowed)` → WEB §4; idle lock → §4.2.1 |
 | Start | Goes on with the session of before, if there is one; the page says that it is connecting while the node is asked, on the desktop and in the browser from the first request on (texts of the packages: 10 s at most, #906), up to 12 s when another request renewed the session a moment ago (IDN §6.3), and only then the sign-in form comes (T1.20g) |

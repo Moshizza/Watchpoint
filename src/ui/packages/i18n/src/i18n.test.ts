@@ -162,8 +162,20 @@ describe('i18n tests', () => {
       setReaderTimeZone('UTC');
       const title = (earliest: string) => translateError(error({ earliest }), inst.t.bind(inst)).title;
       expect(title('2026-07-02T00:30:00.0000000+02:00')).toBe(title(at));
-      expect(title('2026-07-01')).toContain('\u20682026-07-01\u2069');
-      expect(title('2026-99-99T99:99:99Z')).toContain('2026-99-99T99:99:99Z');
+      // Names and serial numbers that look like one.
+      for (const text of [
+        '2026-07-01',
+        '20260701T223000Z',
+        '2026-07-01 22:30:00Z',
+        '2026-07-01T22:30:00',
+        '2026-07-01T22:30Z',
+        'SN-2026-07-01T22:30:00Z',
+        '2026-07-01T22:30:00Z (copy)',
+        '2026-07-01T22:30:00Z\n',
+        '2026-99-99T99:99:99Z',
+      ]) {
+        expect(title(text)).toContain(`\u2068${text}\u2069`);
+      }
     } finally {
       setReaderTimeZone(undefined);
     }

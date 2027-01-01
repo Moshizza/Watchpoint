@@ -349,8 +349,8 @@ export function textArguments(key: string, ns = 'app'): readonly string[] {
   return [...names];
 }
 
-/** A time as the API writes it (K §5.4): ISO 8601 with its offset. */
-const isoInstant = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+/** A time as the API writes it (K §5.4): the whole text is ISO 8601 with its offset, so no name or serial number counts as one. */
+const isoInstant = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 
 let readerTimeZone: string | undefined;
 
