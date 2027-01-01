@@ -53,10 +53,6 @@ public sealed class HostLinkTests
             link.Running(script.ScriptId, script.Version).ShouldBe(script);
             link.TryComplete(new HostMessage { DeployResult = new DeployResult { RequestId = request.Deploy.RequestId, Ok = ok } });
             await deploying;
-            if (ok)
-            {
-                link.MarkDeployed(script.ScriptId, script.Version);
-            }
         }
     }
 
@@ -74,7 +70,6 @@ public sealed class HostLinkTests
         var deploying = link.DeployAsync(first, TimeSpan.FromSeconds(30), Ct);
         link.TryComplete(new HostMessage { DeployResult = new DeployResult { RequestId = (await sent.NextAsync()).Deploy.RequestId, Ok = true } });
         await deploying;
-        link.MarkDeployed(first.ScriptId, 1);
 
         using var cancel = new CancellationTokenSource();
         deploying = link.DeployAsync(second, TimeSpan.FromSeconds(30), cancel.Token);

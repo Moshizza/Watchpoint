@@ -12,14 +12,15 @@ namespace Watchpoint.Scripting.Internal.Host;
 /// invocation results, and the scripts deployed in this session. When the session ends, everything pending fails with
 /// <c>scr.host.unavailable</c>.
 /// </summary>
-internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> writer, TimeProvider time)
+internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> writer, TimeProvider time, CancellationToken session = default)
 {
     private readonly Channel<NodeMessage> _out = Channel.CreateBounded<NodeMessage>(new BoundedChannelOptions(10_000) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
-    private readonly ConcurrentDictionary<string, TaskCompletionSource<DeployResult>> _deploys = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Loading> _deploys = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _undeploys = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, TaskCompletionSource<InvocationResult>> _invocations = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Guid> _running = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<Guid, long> _deployed = new();
+    private readonly ConcurrentDictionary<Guid, bool> _strays = new();
     private readonly Dictionary<(Guid Script, long Version), (ScriptDocument Document, DateTimeOffset? Until)> _versions = [];
     private long _next;
     private volatile bool _ended;
@@ -27,17 +28,45 @@ internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> w
     /// <summary>Gets the supervisor generation of the host process.</summary>
     public int Generation { get; } = generation;
 
+    /// <summary>Gets the token that ends the session, and with it every call it asked for.</summary>
+    public CancellationToken Session { get; } = session;
+
+    /// <summary>Gets or sets what is done when the host runs a version that the node gave up (<see cref="HasStray"/>).</summary>
+    public Action<Guid>? Strayed { get; set; }
+
     /// <summary>Gets whether the session ended.</summary>
     public bool HasEnded => _ended;
 
     /// <summary>Gets the version of a script deployed in this session, or 0.</summary>
     public long DeployedVersion(Guid scriptId) => _deployed.TryGetValue(scriptId, out var version) ? version : 0;
 
-    /// <summary>Records that a version runs in this session.</summary>
-    public void MarkDeployed(Guid scriptId, long version)
+    /// <summary>Whether the host runs a version of a script that nobody waited for any longer.</summary>
+    public bool HasStray(Guid scriptId) => _strays.ContainsKey(scriptId);
+
+    /// <summary>Takes an answer about a version, in the order of the host: that of the last one that loaded says what runs.</summary>
+    private void Answered(Loading loading, DeployResult result)
     {
-        _deployed[scriptId] = version;
-        Retire(scriptId, version);
+        var id = loading.Script.ScriptId;
+        if (!loading.Answer(result))
+        {
+            if (result.Ok)
+            {
+                Stray(id);
+            }
+        }
+        else if (result.Ok)
+        {
+            _strays.TryRemove(id, out _);
+            _deployed[id] = loading.Script.Version;
+            Retire(id, loading.Script.Version);
+        }
+    }
+
+    private void Stray(Guid scriptId)
+    {
+        _strays[scriptId] = true;
+        MarkUndeployed(scriptId);
+        Strayed?.Invoke(scriptId);
     }
 
     /// <summary>A version that did not load makes no calls.</summary>
@@ -97,10 +126,12 @@ internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> w
             _versions[(script.ScriptId, script.Version)] = (script, null);
         }
 
+        var id = NextId();
+        var loading = _deploys[id] = new Loading(script);
         var loaded = false;
         try
         {
-            var result = await RequestAsync(script, ct).WaitAsync(timeout, time, ct).ConfigureAwait(false);
+            var result = await RequestAsync(id, loading, ct).WaitAsync(timeout, time, ct).ConfigureAwait(false);
             loaded = result.Ok;
             return result;
         }
@@ -108,15 +139,19 @@ internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> w
         {
             if (!loaded)
             {
+                if (loading.GiveUp() is { Ok: true })
+                {
+                    Stray(script.ScriptId);
+                }
+
                 MarkFailed(script.ScriptId, script.Version);
             }
         }
     }
 
-    private async Task<DeployResult> RequestAsync(ScriptDocument script, CancellationToken ct)
+    private async Task<DeployResult> RequestAsync(string id, Loading loading, CancellationToken ct)
     {
-        var id = NextId();
-        var done = Pending(_deploys, id);
+        var script = loading.Script;
         var deploy = new Deploy
         {
             RequestId = id,
@@ -126,14 +161,20 @@ internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> w
             Limits = ToProto(script.Limits),
         };
         deploy.Modules.AddRange(script.Modules.Select(m => new ScriptModule { Specifier = m.Specifier, Code = m.Code, SourceMap = m.SourceMap }));
-        await SendOrFailAsync(new NodeMessage { Deploy = deploy }, _deploys, id, ct).ConfigureAwait(false);
-        return await done.Task.WaitAsync(ct).ConfigureAwait(false);
+        await SendAsync(new NodeMessage { Deploy = deploy }, ct).ConfigureAwait(false);
+        if (_ended && _deploys.TryRemove(id, out _))
+        {
+            loading.Answer(Unavailable(id));
+        }
+
+        return await loading.Done.WaitAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>Removes a script from the host and waits for the acknowledgement.</summary>
     public async Task UndeployAsync(Guid scriptId, CancellationToken ct)
     {
         MarkUndeployed(scriptId);
+        _strays.TryRemove(scriptId, out _);
         Retire(scriptId, 0);
         var id = NextId();
         var done = Pending(_undeploys, id);
@@ -176,7 +217,7 @@ internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> w
             case HostMessage.BodyOneofCase.DeployResult:
                 if (_deploys.TryRemove(message.DeployResult.RequestId, out var deploy))
                 {
-                    deploy.TrySetResult(message.DeployResult);
+                    Answered(deploy, message.DeployResult);
                 }
 
                 return true;
@@ -204,12 +245,11 @@ internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> w
     {
         _ended = true;
         _out.Writer.TryComplete();
-        var unavailable = new ScriptError { Code = ScriptErrors.HostUnavailable, Message = "The script host process ended." };
         foreach (var id in _deploys.Keys)
         {
             if (_deploys.TryRemove(id, out var done))
             {
-                done.TrySetResult(new DeployResult { RequestId = id, Ok = false, Error = unavailable });
+                done.Answer(Unavailable(id));
             }
         }
 
@@ -225,12 +265,17 @@ internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> w
         {
             if (_invocations.TryRemove(id, out var done))
             {
-                done.TrySetResult(new InvocationResult { InvocationId = id, Ok = false, Error = unavailable });
+                done.TrySetResult(new InvocationResult { InvocationId = id, Ok = false, Error = Ended() });
             }
         }
 
         _deployed.Clear();
+        _strays.Clear();
     }
+
+    private static DeployResult Unavailable(string id) => new() { RequestId = id, Ok = false, Error = Ended() };
+
+    private static ScriptError Ended() => new() { Code = ScriptErrors.HostUnavailable, Message = "The script host process ended." };
 
     internal static HostProtocol.ScriptLimits ToProto(Contracts.ScriptLimits limits) => new()
     {
@@ -292,6 +337,44 @@ internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> w
         var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         pending[id] = done;
         return done;
+    }
+
+    /// <summary>A version that loads in the host, until the host answers or nobody waits for it any longer.</summary>
+    private sealed class Loading(ScriptDocument script)
+    {
+        private readonly TaskCompletionSource<DeployResult> _done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private DeployResult? _answer;
+        private bool _givenUp;
+
+        public ScriptDocument Script { get; } = script;
+
+        public Task<DeployResult> Done => _done.Task;
+
+        /// <summary>Gives the answer of the host; <see langword="false"/> when it comes too late.</summary>
+        public bool Answer(DeployResult result)
+        {
+            lock (_done)
+            {
+                if (_givenUp)
+                {
+                    return false;
+                }
+
+                _answer = result;
+                _done.TrySetResult(result);
+                return true;
+            }
+        }
+
+        /// <summary>Waits no longer; returns the answer when it has come already.</summary>
+        public DeployResult? GiveUp()
+        {
+            lock (_done)
+            {
+                _givenUp = true;
+                return _answer;
+            }
+        }
     }
 
     private string NextId() => Interlocked.Increment(ref _next).ToString(CultureInfo.InvariantCulture);
