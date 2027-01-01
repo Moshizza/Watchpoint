@@ -38,7 +38,7 @@ internal sealed class CameraVideo(CameraSession session, TimeProvider time) : ID
             return VideoProviderErrors.OfflineError();
         }
 
-        if (!session.MayHandOver && session.StreamRefusal is null)
+        if (session.StreamRefusal is null && !(Address(session.Streams, profile) is { } known && session.MayHandOver(known)))
         {
             await session.RoundAsync(CommandPriority.Normal, lookAtStream: true, report: true, ct).ConfigureAwait(false);
         }
@@ -50,16 +50,18 @@ internal sealed class CameraVideo(CameraSession session, TimeProvider time) : ID
             return ErrorOf(refusal);
         }
 
-        if (streams?.Main is null || !session.MayHandOver)
+        if (streams is null || Address(streams, profile) is not { } address || !session.MayHandOver(address))
         {
             return session.Refusal is { } refused ? ErrorOf(refused) : VideoProviderErrors.SourceFailedError();
         }
 
         var sub = profile == StreamProfile.Sub && streams.Sub is not null;
         var chosen = sub ? streams.SubProfile : streams.MainProfile;
-        return new StreamSource(sub ? streams.Sub! : streams.Main, session.Credentials is { } user ? new StreamCredentials(user.User, user.Password) : null, null,
+        return new StreamSource(address, session.Credentials is { } user ? new StreamCredentials(user.User, user.Password) : null, null,
             sub ? chosen?.Codec : session.Facts.Codec ?? chosen?.Codec, HasAudio(chosen));
     }
+
+    private static Uri? Address(CameraStreams? streams, StreamProfile profile) => profile == StreamProfile.Sub && streams?.Sub is { } sub ? sub : streams?.Main;
 
     /// <summary>A picture of now.</summary>
     public async ValueTask<Result<VideoSnapshot>> PictureAsync(CancellationToken ct)

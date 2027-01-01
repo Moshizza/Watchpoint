@@ -135,8 +135,9 @@ internal sealed class CameraSession : IDisposable
     private bool _eventsFail;
     private bool _streamSeen;
 
-    /// <summary>Whether the server of the streams has described one; <see langword="false"/> while it has the wrong certificate.</summary>
-    private bool? _described;
+    /// <summary>The servers that have described a stream to us.</summary>
+    private readonly HashSet<(string Scheme, string Authority)> _seen = [];
+
     private CameraState? _state;
 
     /// <summary>Creates the session of a camera.</summary>
@@ -186,16 +187,13 @@ internal sealed class CameraSession : IDisposable
     public CameraException? StreamRefusal => _rtspGuard.Refusal;
 
     /// <summary>
-    /// Gets a value indicating whether the gateway may get the password: it is not known how the server of the streams wants to see it, nor whether it is the right one, before it has described one.
+    /// Whether the gateway may get this stream. What its server wants to see of the password, and whether it is the right one, is not known before that very server has described a stream.
     /// </summary>
-    public bool MayHandOver
+    public bool MayHandOver(Uri stream)
     {
-        get
+        lock (_lock)
         {
-            lock (_lock)
-            {
-                return _described ?? (Credentials is null || (Camera.AllowBasic && _streams?.Main?.Scheme == "rtsp"));
-            }
+            return _seen.Contains(ServerOf(stream));
         }
     }
 
@@ -483,6 +481,7 @@ internal sealed class CameraSession : IDisposable
             {
                 // It may have been started anew, with other addresses, or be another one.
                 (_learnAgain, _nextStreamCheck) = (default, default);
+                _seen.Clear();
             }
         }
 
@@ -566,6 +565,7 @@ internal sealed class CameraSession : IDisposable
             lock (_lock)
             {
                 _streams = new CameraStreams(services, main, sub, mainUrl, subUrl, snapshot, ptz);
+                _seen.RemoveWhere(server => (mainUrl is null || server != ServerOf(mainUrl)) && (subUrl is null || server != ServerOf(subUrl)));
                 _learnProblem = mainUrl is null ? CameraProblems.NoStream : missing ? CameraProblems.ProfileMissing : null;
                 (_learntAt, _learnAgain) = (Now, Now + (_learnProblem is null ? StreamsValid : StreamInterval));
             }
@@ -632,31 +632,31 @@ internal sealed class CameraSession : IDisposable
             }
         }
 
-        string? problem = null;
-        bool? described = true;
-        try
+        var (stream, failure) = await SeeAsync(main, priority, ct).ConfigureAwait(false);
+        if (sub is not null && ServerOf(sub) != ServerOf(main))
         {
-            var stream = await AskAsync("rtsp.describe", priority, token => _rtsp.DescribeAsync(main, SignIn.Supervision, token), ct).ConfigureAwait(false);
-            await LookAtOtherServerAsync(main, sub, priority, ct).ConfigureAwait(false);
+            // It gets the same password. Whether it works is not the state of the camera, that is the main stream; but what is wrong with the password or the certificate is.
+            var (_, other) = await SeeAsync(sub, priority, ct).ConfigureAwait(false);
+            failure ??= other is not null && IsVerdict(other) ? other : null;
+        }
+
+        if (stream is not null)
+        {
             HasAudio = stream.Audio;
             if (stream.Codec is { } codec)
             {
                 Know(f => f with { Codec = codec });
             }
         }
-        catch (CameraException ex)
+
+        var problem = failure is null ? null : CameraProblems.Of(failure.Failure, CameraProblems.StreamFailed);
+        if (failure is not null && before != problem)
         {
-            problem = CameraProblems.Of(ex.Failure, CameraProblems.StreamFailed);
-            described = ex.Failure == CameraFailure.Tls ? false : null;
-            if (before != problem)
-            {
-                CamerasLog.StreamFailed(_shared.Logger, Camera.Id, ex.Message);
-            }
+            CamerasLog.StreamFailed(_shared.Logger, Camera.Id, failure.Message);
         }
 
         lock (_lock)
         {
-            _described = described ?? _described;
             (_streamProblem, _streamSeen, _nextStreamCheck) = (problem, true, Now + StreamInterval);
             if (problem == CameraProblems.StreamFailed)
             {
@@ -667,23 +667,38 @@ internal sealed class CameraSession : IDisposable
         }
     }
 
-    /// <summary>A sub stream of another server gets the same password: how that one wants to see it has to be known too.</summary>
-    private async ValueTask LookAtOtherServerAsync(Uri main, Uri? sub, CommandPriority priority, CancellationToken ct)
+    /// <summary>Asks the server of a stream to describe it, and keeps whether it is one that the gateway may be sent to.</summary>
+    private async ValueTask<(StreamDescription? Stream, CameraException? Failure)> SeeAsync(Uri stream, CommandPriority priority, CancellationToken ct)
     {
-        if (sub is null || (sub.Scheme, sub.Authority) == (main.Scheme, main.Authority))
-        {
-            return;
-        }
-
         try
         {
-            await AskAsync("rtsp.describe", priority, token => _rtsp.DescribeAsync(sub, SignIn.Supervision, token), ct).ConfigureAwait(false);
+            var description = await AskAsync("rtsp.describe", priority, token => _rtsp.DescribeAsync(stream, SignIn.Supervision, token), ct).ConfigureAwait(false);
+            lock (_lock)
+            {
+                _seen.Add(ServerOf(stream));
+            }
+
+            return (description, null);
         }
-        catch (CameraException ex) when (ex.Failure is not (CameraFailure.Refused or CameraFailure.ClearPasswordOnly or CameraFailure.Tls))
+        catch (CameraException ex)
         {
-            // Whether it works is not the state of the camera: that is the main stream.
+            if (IsVerdict(ex))
+            {
+                lock (_lock)
+                {
+                    _seen.Remove(ServerOf(stream));
+                }
+            }
+
+            // One that was good and is silent now stays so: it may be back before the next look.
+            return (null, ex);
         }
     }
+
+    /// <summary>Whether the server must not get the password, whatever it said before.</summary>
+    private static bool IsVerdict(CameraException failure) => failure.Failure is CameraFailure.Refused or CameraFailure.ClearPasswordOnly or CameraFailure.Tls;
+
+    private static (string Scheme, string Authority) ServerOf(Uri stream) => (stream.Scheme, stream.Authority);
 
     private void Conclude(bool report)
     {
@@ -722,6 +737,7 @@ internal sealed class CameraSession : IDisposable
             (_state, _streams, _missed, _drift, _streamSeen) = (null, null, 0, false, false);
             (_contactProblem, _learnProblem, _streamProblem, _eventsFail) = (null, null, null, false);
             (_learnAgain, _nextStreamCheck) = (default, default);
+            _seen.Clear();
         }
     }
 

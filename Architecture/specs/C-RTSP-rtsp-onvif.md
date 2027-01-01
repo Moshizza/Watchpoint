@@ -219,7 +219,9 @@ and the cameras of this one are those of its settings. A list with "add selected
 - **The live stream** is opened by go2rtc with the same password, and it has rules of its own (read in the source of 1.11.0, the newest release in December 2026; the later development
   version is the same here):
   - It answers **the first** `WWW-Authenticate` of the camera: Basic when that comes first, also when a digest follows and also without TLS. No setting changes that. So the probe refuses
-    such a stream with `passwordInClear` unless the camera has `allowBasic` or the stream is `rtsps`, and the gateway gets no source before the probe has seen the offers of the server. A
+    such a stream with `passwordInClear` unless the camera has `allowBasic` or the stream is `rtsps`, and the gateway gets the source of a stream only
+    when the probe has seen the server of exactly this stream (scheme, host and port): main and sub stream count each for itself, a new address counts as not seen, and so does a
+    server that refused the password, wants it in clear or has the wrong certificate by now. A
     camera that changes them later is noticed by the next look at the stream (10 min).
   - It knows digest with MD5 only.
   - With **`rtsps`** to an IP address it does not check the certificate at all; to a host name it takes the authorities of the system. It knows neither our pin nor our authority.

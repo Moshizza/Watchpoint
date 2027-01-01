@@ -3,6 +3,7 @@ using Watchpoint.Integration.Abstractions.Features.Video;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integration.Cameras.Auth;
 using Watchpoint.Integration.Cameras.Tests.Support;
+using Watchpoint.Kernel.Security;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Values;
 using Xunit;
@@ -239,6 +240,81 @@ public sealed class CameraVideoTests
     }
 
     [Fact]
+    public async Task RTSP_U_034_The_main_stream_is_not_held_back_by_the_silent_server_of_the_sub_stream()
+    {
+        var other = new RtspTestServer();
+        await other.DisposeAsync();
+        await using var h = await CameraHarness.CreateAsync(x => [new { id = "gate", deviceServiceUrl = x.Device.Address, subUrl = other.Stream }]);
+
+        (await LiveAsync(h, StreamProfile.Main)).ShouldBeNull();
+        (await LiveAsync(h, StreamProfile.Sub)).ShouldBe(VideoProviderErrors.SourceFailed, "nobody has seen what is there");
+        h.Gate.Problem.ShouldBeNull("the camera is its main stream");
+    }
+
+    [Fact]
+    public async Task RTSP_U_034_The_sub_stream_is_not_held_back_by_the_silent_server_of_the_main_stream()
+    {
+        await using var other = new RtspTestServer();
+        await using var h = await CameraHarness.CreateAsync(x => [new { id = "gate", deviceServiceUrl = x.Device.Address, subUrl = other.Stream }]);
+        await h.Rtsp.DisposeAsync();
+
+        (await LiveAsync(h, StreamProfile.Sub)).ShouldBeNull();
+        (await LiveAsync(h, StreamProfile.Main)).ShouldBe(VideoProviderErrors.SourceFailed);
+    }
+
+    [Fact]
+    public async Task RTSP_U_034_A_sub_stream_with_the_wrong_certificate_holds_back_itself_alone()
+    {
+        using var certificate = TestCertificate.Create();
+        await using var other = new RtspTestServer(certificate);
+        await using var h = await CameraHarness.CreateAsync(x => [new { id = "gate", deviceServiceUrl = x.Device.Address, subUrl = other.Stream }]);
+
+        (await LiveAsync(h, StreamProfile.Sub)).ShouldBe(VideoProviderErrors.SourceFailed);
+        (await LiveAsync(h, StreamProfile.Main)).ShouldBeNull();
+        h.Gate.Problem.ShouldBe(CameraProblems.CertificateNotTrusted);
+        other.Requests.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RTSP_U_034_A_stream_that_moved_to_a_server_nobody_has_seen_is_not_handed_over(bool sameAddressWithoutTls)
+    {
+        using var certificate = TestCertificate.Create();
+        await using var encrypted = new RtspTestServer(certificate);
+        var nobody = new RtspTestServer();
+        await nobody.DisposeAsync();
+        await using var h = await CameraHarness.CreateAsync(x =>
+            [new { id = "gate", deviceServiceUrl = x.Device.Address, pinSha256 = Convert.ToHexString(ServerCertificate.PublicKeySha256(certificate)) }]);
+        h.Device.StreamUri = $"rtsps://192.168.77.10:{encrypted.Port}/{{0}}";
+        (await LiveAsync(h, StreamProfile.Main)).ShouldBeNull();
+
+        h.Device.StreamUri = sameAddressWithoutTls ? $"rtsp://192.168.77.10:{encrypted.Port}/{{0}}" : $"rtsps://192.168.77.10:{nobody.Port}/{{0}}";
+        await h.RoundAsync(after: CameraSession.StreamsValid);
+
+        h.Gate.Problem.ShouldBe(CameraProblems.StreamFailed);
+        (await LiveAsync(h, StreamProfile.Main)).ShouldBe(VideoProviderErrors.SourceFailed);
+        (await LiveAsync(h, StreamProfile.Sub)).ShouldBe(VideoProviderErrors.SourceFailed);
+    }
+
+    [Fact]
+    public async Task RTSP_U_034_A_server_that_wants_the_clear_password_by_now_counts_as_not_seen()
+    {
+        await using var other = new RtspTestServer();
+        await using var h = await CameraHarness.CreateAsync(x => [new { id = "gate", deviceServiceUrl = x.Device.Address, subUrl = other.Stream }]);
+        (await LiveAsync(h, StreamProfile.Sub)).ShouldBeNull();
+        other.Challenge = "Basic realm=\"c\"";
+        await h.RoundAsync(after: CameraSession.StreamInterval);
+
+        // The main stream is good again and opens the guard; the other server cannot be asked any more.
+        await other.DisposeAsync();
+        await h.RoundAsync(after: AccessGuard.First);
+
+        (await LiveAsync(h, StreamProfile.Main)).ShouldBeNull();
+        (await LiveAsync(h, StreamProfile.Sub)).ShouldBe(VideoProviderErrors.SourceFailed);
+    }
+
+    [Fact]
     public async Task RTSP_U_015_A_picture_is_one_or_an_error()
     {
         await using var h = await CameraHarness.CreateAsync();
@@ -371,4 +447,8 @@ public sealed class CameraVideoTests
         (await h.Connector.PtzAsync(Camera(), new PtzOperation.Stop(), Ct)).Error.Code.Value.ShouldBe(VideoProviderErrors.Unsupported);
         (await h.Connector.GetPresetsAsync(Camera(), Ct)).Value.ShouldBeEmpty();
     }
+
+    /// <summary>The error, or <see langword="null"/> when the gateway gets the source.</summary>
+    private static async Task<string?> LiveAsync(CameraHarness h, StreamProfile profile) =>
+        (await h.Connector.GetLiveSourceAsync(Camera(), profile, Ct)).TryGetValue(out _, out var error) ? null : error.Code.Value;
 }

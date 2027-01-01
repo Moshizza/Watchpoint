@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Shouldly;
@@ -161,9 +160,7 @@ public sealed class CamerasConformanceTests : ConnectorConformanceTests<CamerasC
     {
         var ct = TestContext.Current.CancellationToken;
         await using var sim = new CameraSimulator();
-        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        using var own = new CertificateRequest("CN=camera", key, HashAlgorithmName.SHA256).CreateSelfSigned(DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddYears(200));
-        using var certificate = X509CertificateLoader.LoadPkcs12(own.Export(X509ContentType.Pkcs12), null);
+        using var certificate = TestCertificate.Create();
         await using var camera = await OnvifTestDevice.StartAsync(TimeProvider.System, certificate: certificate);
         camera.StreamUri = sim.Gate.StreamUri;
         var settings = JsonSerializer.SerializeToElement(new { cameras = new[] { new { id = "gate", deviceServiceUrl = camera.Address, pinSha256 = pin?.Invoke(certificate) } } });
