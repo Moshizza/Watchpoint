@@ -264,6 +264,78 @@ public sealed class StateIntegrationTests(PostgresContainerFixture postgres, Nat
         events.Where(e => e.Path == "health.cameOnline").Select(e => e.Payload.ContainsKey("downtime")).ShouldBe(Enumerable.Repeat(true, 10));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EVT_I_011_Devices_that_go_and_return_with_their_server_are_no_events_also_over_a_restart(bool graceful)
+    {
+        var (db, scope) = await PrepareAsync(nameof(EVT_I_011_Devices_that_go_and_return_with_their_server_are_no_events_also_over_a_restart) + graceful);
+        static void Events(IServiceCollection services)
+        {
+            services.AddSingleton<IServerAvailability, StateServerAvailability>();
+            services.AddSingleton<IPartitionSubscriber, HealthEventDeriver>();
+        }
+
+        Node first;
+        await using (first = await StartLifeAsync(db, scope, seed: (n, c) => SeedAsync(n, c, servers: 1, doorsPerServer: 200), configure: Events))
+        {
+            await ReportAsync(first, Connectivity.Online, server: true, first.Devices);
+            await ReportAsync(first, Connectivity.Offline, server: false, first.Devices.Take(1));
+            await ReportAsync(first, Connectivity.Offline, server: true, []);
+            await Eventually.UntilAsync(
+                () => first.Devices.All(d => first.Reader.Get(d.Id.Value).Value.ServerUnavailable), TestTimeouts.Container, "the devices did not follow their server", ct: Ct);
+            await ReportAsync(first, Connectivity.Offline, server: false, first.Devices.Take(100));
+            await ReportAsync(first, Connectivity.Unknown, server: false, first.Devices.Skip(100));
+            if (graceful)
+            {
+                await first.StopGracefullyAsync();
+            }
+        }
+
+        // Everything returns at once: a device may be back before its partition has heard of the server.
+        await using var second = await StartLifeAsync(db, scope, devices: first.Devices, servers: first.Servers, configure: Events);
+        await ReportAsync(second, Connectivity.Online, server: true, second.Devices);
+
+        var (server, told) = (first.Servers[0].Id, first.Devices[0].Id);
+        var events = await EventsAsync(second);
+        events.Where(e => e.Server == server).Select(e => e.Path).ShouldBe(["health.cameOnline", "health.wentOffline", "health.cameOnline"]);
+        events.Where(e => e.Device == told).Select(e => e.Path).ShouldBe(["health.cameOnline", "health.wentOffline", "health.cameOnline"], "it was told before its server went");
+        events.Count(e => e.Device is not null && e.Device != told).ShouldBe(199, "only that they came online at the start");
+        second.Services.GetRequiredService<IServerAvailability>().IsServerUnavailable(Guid.CreateVersion7()).ShouldBeNull("a device that was deleted");
+
+        async Task ReportAsync(Node node, Connectivity connectivity, bool server, IEnumerable<Device> devices)
+        {
+            Observation Health(DeviceId? device) => new()
+            {
+                Id = Guid.CreateVersion7(),
+                Kind = ObservationKind.Health,
+                Device = device,
+                Server = device is null ? node.Servers[0].Id : null,
+                Health = new HealthReport(connectivity, [], null),
+                Connection = node.Servers[0].ConnectionId,
+            };
+            var result = await node.Services.GetRequiredService<IObservationIngest>().IngestAsync([.. server ? [Health(null)] : Array.Empty<Observation>(), .. devices.Select(d => Health(d.Id))], Ct);
+            result.Rejected.ShouldBeEmpty();
+            await WaitAppliedAsync(node);
+        }
+    }
+
+    private static async Task<List<(DeviceId? Device, ServerId? Server, string Path)>> EventsAsync(Node node)
+    {
+        var registry = node.Services.GetRequiredService<ILogRecordTypeRegistry>();
+        var reader = node.Services.GetRequiredService<IEventLogReader>();
+        List<(DeviceId?, ServerId?, string)> events = [];
+        await foreach (var record in reader.ReadPartitionsAsync(Enumerable.Range(0, Partitioning.PartitionCount).ToHashSet(), 1, await reader.GetLastSequenceAsync(Ct), Ct))
+        {
+            if (record.Envelope.Kind == RecordKinds.Event)
+            {
+                events.Add((record.Envelope.Dev, record.Envelope.Srv, record.BodyAs<EventRecordBody>(registry).Path));
+            }
+        }
+
+        return events;
+    }
+
     /// <summary>The pending store of the commands module and its subscriber, without the dispatch side (CMD §6, STA §8.1).</summary>
     private static void AddCommandsParticipant(IServiceCollection services)
     {

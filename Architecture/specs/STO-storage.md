@@ -495,6 +495,8 @@ from the shared catalogue (IRT §4.6).
    `File.Move` alone looks first and renames then on Linux.
 3. `FlushFolder` makes the name last through a power cut.
 
+An `IOException` of 2 and 3 carries the error number of the system in `HResult`, as those of .NET do: who tells a full or a read-only disk apart (RPT §8.6) does so at the last step too (#970).
+
 A file system that knows neither (some network and cloud folders) can only look first: there two that finish in the same moment are not kept apart.
 
 ## 8. Settings

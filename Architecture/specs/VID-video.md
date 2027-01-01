@@ -234,7 +234,7 @@ another node checks the right (`video.ptz`, §6) and passes the operation on wit
     browser says it plays. Nothing playable is `video.codec.unsupported`. Every new try needs a new ticket. No sound is asked for yet.
   - **States**: `idle` (nobody sees it), `connecting`, `playing`, `waiting` (it asks again by itself), `ended` (only a person begins again, with a button). Each says why in plain words.
   - **Again by itself**, after 1, 2, 4 … 30 s (± 20 %; from 1 s again after 10 s of pictures): `sessionEnded`, `gatewayLost`, `shutdown`, `unconfirmed`, a connection that was cut, a
-    node that does not answer, `video.camera.offline`, `video.source.failed`, `video.gateway.unavailable`, `video.limit.reached`. **Not by itself**: `rightLost`, `sessionRevoked`,
+    node that does not answer, `video.camera.offline`, `video.camera.signin_refused`, `video.source.failed`, `video.gateway.unavailable`, `video.limit.reached`. **Not by itself**: `rightLost`, `sessionRevoked`,
     `cameraGone`, `protocol`, a refusal of the ticket, no codec.
   - **What is shown is live or not there**: the pictures are counted, "connected" says nothing. A picture that stands still for 5 s goes away and the player asks again.
   - It lets go of the stream as soon as nobody sees it (out of view, page hidden, tab closed, signed out) and empties the element: no picture stays. The ticket and its address are
@@ -395,7 +395,7 @@ waits for the recorder in the same way.
 | `Video:MaxExportsPerUser` | 2 |
 | `Video:ExportApprovalWindow` | 4 h (1 min to 12 h) |
 
-Errors: `video.camera.no_provider`, `video.camera.offline`, `video.capability.unsupported`,
+Errors: `video.camera.no_provider`, `video.camera.offline`, `video.camera.signin_refused` (argument `minutes` to the next try), `video.capability.unsupported`,
 `video.recording.none`, `video.preset.not_found`, `video.snapshot.too_large`, `video.snapshot.limit_reached`, `video.playback.lookback_exceeded`, `video.playback.limit_reached`, `video.ticket.invalid`, `video.ticket.expired`,
 `video.ptz.locked`, `video.limit.reached`, `video.gateway.unavailable`, `video.source.failed`, `video.codec.unsupported`,
 `video.export.failed`, `video.export.right_lost`, `video.export.interrupted`,

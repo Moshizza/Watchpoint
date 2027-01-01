@@ -136,7 +136,10 @@ Common fields: `id` (string, unique), `type`, `layer`, `x`, `y`, `rotation`, `sc
   on the device type; expressions.
 - **Bindings** (`Bindings`, the one reading of what a document points at): devices, locations, files, linked plans, smart
   symbols, automations. A missing target is an **error** when the reference is new and a **warning** when
-  the published version holds it already or the draft is a rollback or restore. Files are of category `synoptic.plan`.
+  the published version holds it already or the draft is a rollback or restore. Plans, symbols and automations are looked up in the draft
+  and then in the site; a location or a device also exists when the draft itself creates it (an import into a site without them), and a plan may
+  use the properties and commands of its type. Whether a device
+  is outside of the plan's location is asked of the site as the draft leaves it. Files are of category `synoptic.plan`.
   Plans and symbols are **soft references** (CFG §4): deleting a device, a location or a linked plan is never blocked by a
   plan, which then says what is missing; an import maps them and warns.
 - **Addresses.** A `url` of a link or web page widget is `http(s)`, without user information, and at or below an entry of
@@ -154,6 +157,8 @@ Common fields: `id` (string, unique), `type`, `layer`, `x`, `y`, `rotation`, `sc
   what the plan shows now, and by `synoptics/publish/<changeSetId>`, never removed, so that every version a rollback can
   return to keeps its files. While a draft can be published it references the files its documents use (CFG §4).
 - Every node reads the published documents from the database: there is no cache to keep in step.
+- An export of "everything under a location" holds the plans placed there; the smart symbols a plan uses go with it as dependencies (CFG §10.1). A
+  linked plan of another place does not: where the site has none, the link must be taken out before the draft can be published (`synoptic_missing`).
 - Export bundles carry the files of the plans (CFG §10.1), background tiles included; an import stores them and puts their new
   ids into the documents. Bringing them needs `config.synoptics.edit`, also for `synoptic.tiles`, which nobody uploads.
 

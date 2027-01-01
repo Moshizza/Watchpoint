@@ -63,6 +63,22 @@ public sealed class FinalNameTests : IDisposable
         (File.ReadAllText(Target), File.Exists(second)).ShouldBe(("second", false));
     }
 
+    [Fact]
+    [SupportedOSPlatform("linux")]
+    public void STO_U_047_An_error_of_the_last_step_says_which_one_as_those_of_the_system_do()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "The numbers are those of Linux.");
+        const int NameTooLong = 36;
+        var temporary = Written("content");
+
+        var refused = Should.Throw<IOException>(() => FinalName.TryGiveName(temporary, Path.Combine(_root.FullName, new string('x', 300))));
+
+        refused.HResult.ShouldBe(NameTooLong);
+        Should.Throw<IOException>(() => File.WriteAllText("/dev/full", "x")).HResult.ShouldBe(28, "so does .NET, and who looks at it needs to know one way only");
+        File.Exists(temporary).ShouldBeTrue("the content is still there");
+        Should.Throw<IOException>(() => FinalName.FlushFolder(Path.Combine(_root.FullName, "gone"))).HResult.ShouldBe(2);
+    }
+
     [Theory]
     [InlineData("40P01", true)]
     [InlineData("40001", true)]

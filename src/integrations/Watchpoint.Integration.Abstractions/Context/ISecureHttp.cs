@@ -19,4 +19,11 @@ public interface ISecureHttp
 /// <param name="CustomCaPem">The CA certificates (PEM, one or more) one of which the server certificate must chain to; its name is checked too.</param>
 /// <param name="AllowHttp">Allows plain HTTP; only when the settings explicitly allow it.</param>
 public sealed record HttpClientOptions(Uri BaseAddress, TimeSpan Timeout, string? PinnedPublicKeySha256 = null,
-    string? CustomCaPem = null, bool AllowHttp = false);
+    string? CustomCaPem = null, bool AllowHttp = false)
+{
+    /// <summary>
+    /// Gets whether the client goes on to another address when the server says so. <see langword="false"/> for a server that is not
+    /// trusted to choose where the node connects to: the redirect is then an answer like any other.
+    /// </summary>
+    public bool FollowRedirects { get; init; } = true;
+}

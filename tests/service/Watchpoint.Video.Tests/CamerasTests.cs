@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Integration.Abstractions.Features.Video;
 using Watchpoint.Integrations.Contracts;
@@ -33,5 +34,13 @@ public sealed class CamerasTests
             error.ToString().ShouldNotContain("S3cret");
             logs.WithEventId(3311).ShouldHaveSingleItem().RenderedMessage.ShouldNotContain("S3cret");
         }
+    }
+
+    [Fact]
+    public void VID_U_143_A_refused_password_is_shown_with_the_time_of_the_next_try()
+    {
+        var error = new Cameras(null!, null!, null!, NullLogger<Cameras>.Instance).Shown(TestIds.Device(1), VideoProviderErrors.SignInRefusedError(TimeSpan.FromSeconds(61)));
+
+        (error.Code.Value, error.Args["minutes"]).ShouldBe((VideoProviderErrors.SignInRefused, 2));
     }
 }

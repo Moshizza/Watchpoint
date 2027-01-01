@@ -45,13 +45,16 @@ public sealed record ConfigBundle(DateTimeOffset ExportedAt, BundleSite Site, IR
 
     /// <summary>The files the documents use, each once; none in version 1.</summary>
     public IReadOnlyList<BundleFile> Files { get; init; } = [];
+
+    /// <summary>Something of the selection, or that it depends on, was left out because the person who exported may not see it.</summary>
+    public bool Incomplete { get; init; }
 }
 
 /// <summary>What to export.</summary>
 /// <param name="Types">Every object of these types.</param>
 /// <param name="Objects">These objects.</param>
-/// <param name="UnderLocation">Everything under this location: its sub-locations and every object that refers to them, transitively (devices, links, rules…).</param>
-/// <param name="IncludeDependencies">Also export the objects of name-matched types (<see cref="IConfigurableObjectType.ImportMatchKey"/>: tags, calendars…) the selection refers to, so an import on another site can map them.</param>
+/// <param name="UnderLocation">Everything under this location: its sub-locations and every object that refers to them or is placed there, transitively (devices, links, rules, plans…).</param>
+/// <param name="IncludeDependencies">Also export the objects of name-matched types (<see cref="IConfigurableObjectType.ImportMatchKey"/>: tags, calendars…) the selection refers to, so an import on another site can map them, and those that go with what points at them (<see cref="IConfigurableObjectType.ExportedWithReferrers"/>: smart symbols).</param>
 public sealed record ExportRequest(
     IReadOnlyList<string>? Types = null, IReadOnlyList<ConfigObjectRef>? Objects = null, Guid? UnderLocation = null, bool IncludeDependencies = true);
 
@@ -149,7 +152,7 @@ public sealed record TableImportResult(int Rows, int Creates, int Updates, IRead
 /// <summary>Import and export of configuration (spec CFG §10). Imports create a draft: nothing is live until it is published.</summary>
 public interface IImportExportService
 {
-    /// <summary>Exports a selection as a bundle; objects the user may not view are left out, secrets are never exported.</summary>
+    /// <summary>Exports a selection as a bundle; objects the user may not view are left out (<see cref="ConfigBundle.Incomplete"/>), secrets are never exported.</summary>
     /// <param name="request">The selection.</param>
     /// <param name="actor">The user.</param>
     /// <param name="ct">The cancellation token.</param>

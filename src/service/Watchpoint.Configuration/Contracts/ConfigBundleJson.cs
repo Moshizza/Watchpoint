@@ -25,6 +25,11 @@ public static class ConfigBundleJson
             writer.WriteString("id", bundle.Site.Id);
             writer.WriteString("name", bundle.Site.Name);
             writer.WriteEndObject();
+            if (bundle.Incomplete)
+            {
+                writer.WriteBoolean("incomplete", true);
+            }
+
             writer.WriteStartArray("objects");
             foreach (var obj in bundle.Objects)
             {
@@ -113,7 +118,10 @@ public static class ConfigBundleJson
             index++;
         }
 
-        var bundle = new ConfigBundle(exportedAt, site, list);
+        var bundle = new ConfigBundle(exportedAt, site, list)
+        {
+            Incomplete = root.TryGetProperty("incomplete", out var incomplete) && incomplete.ValueKind == JsonValueKind.True,
+        };
         return number == ConfigBundle.FormatVersion ? bundle : ParseFiles(root, bundle);
     }
 

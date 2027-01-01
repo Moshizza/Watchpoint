@@ -17,6 +17,9 @@ public static class VideoProviderErrors
     /// <summary>The camera does not answer.</summary>
     public const string Offline = "video.camera.offline";
 
+    /// <summary>The camera refuses the user or the password, and is not asked with them for some time.</summary>
+    public const string SignInRefused = "video.camera.signin_refused";
+
     /// <summary>The system did not give what was asked for.</summary>
     public const string SourceFailed = "video.source.failed";
 
@@ -41,6 +44,11 @@ public static class VideoProviderErrors
     /// <summary>The camera does not answer.</summary>
     /// <returns>The error.</returns>
     public static Error OfflineError() => Error.Unavailable(Offline);
+
+    /// <summary>The camera refuses the user or the password, and is not asked with them for some time: it would lock the user.</summary>
+    /// <param name="nextTry">After which time they are tried again.</param>
+    /// <returns>The error.</returns>
+    public static Error SignInRefusedError(TimeSpan nextTry) => Error.Unavailable(SignInRefused, ("minutes", Math.Max(1, (int)Math.Ceiling(nextTry.TotalMinutes))));
 
     /// <summary>The system did not give what was asked for.</summary>
     /// <returns>The error.</returns>

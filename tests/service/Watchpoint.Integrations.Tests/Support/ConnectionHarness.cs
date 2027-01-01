@@ -572,11 +572,14 @@ internal sealed class FakePackages : IPackageCatalog
 
     public IReadOnlyList<PackageInfo> List() => [Info, .. Others.Select(o => Info with { Version = o.Key, State = o.Value.State, Isolation = o.Value.Isolation })];
 
-    public Result<PackageInfo> Get(PackageId id, SemVersion version) =>
+    /// <summary>Gets or sets what happens when a question about a version was answered: between it and the next one.</summary>
+    public Action<SemVersion>? Answered { get; set; }
+
+    public Result<PackageInfo> Get(PackageId id, SemVersion version) => Answer<Result<PackageInfo>>(version,
         id != ConnectionHarness.Package ? IntegrationErrors.NotFound(id, version.ToString())
         : version == ConnectionHarness.Version ? Info
         : Others.TryGetValue(version, out var other) ? Info with { Version = version, State = other.State, Isolation = other.Isolation }
-        : IntegrationErrors.NotFound(id, version.ToString());
+        : IntegrationErrors.NotFound(id, version.ToString()));
 
     public Result<PackageInfo> GetLatestActive(PackageId id) => id == ConnectionHarness.Package && State == PackageState.Active ? Info : IntegrationErrors.NotFound(id);
 
@@ -598,8 +601,14 @@ internal sealed class FakePackages : IPackageCatalog
     /// <summary>Why the package is not usable, when its state is not Active.</summary>
     public PackageAbsence? Absence { get; set; }
 
-    public PackageAbsence? WhyNotActive(PackageId id, SemVersion version) =>
-        version == ConnectionHarness.Version ? Absence : Others.TryGetValue(version, out var other) ? other.Absence : new PackageAbsence(PackageAbsence.Missing);
+    public PackageAbsence? WhyNotActive(PackageId id, SemVersion version) => Answer(version,
+        version == ConnectionHarness.Version ? Absence : Others.TryGetValue(version, out var other) ? other.Absence : new PackageAbsence(PackageAbsence.Missing));
+
+    private T Answer<T>(SemVersion version, T answer)
+    {
+        Answered?.Invoke(version);
+        return answer;
+    }
 
     public void RaiseChanged(PackageState? previous) => Changed?.Invoke(this, new PackageChangedEventArgs(Info, previous));
 }

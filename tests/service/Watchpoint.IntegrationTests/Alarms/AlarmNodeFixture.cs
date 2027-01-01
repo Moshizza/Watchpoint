@@ -69,7 +69,8 @@ public class AlarmNodeFixture(PostgresContainerFixture postgres) : ApiNodeFixtur
         Lifecycle = new LifecyclePolicy(),
     };
 
-    private static AlarmRule Rule(string key, RuleTrigger trigger, params string[] types) => new()
+    /// <summary>A rule for devices of some types.</summary>
+    internal static AlarmRule Rule(string key, RuleTrigger trigger, params string[] types) => new()
     {
         Id = AlarmRuleId.New(),
         Key = key,

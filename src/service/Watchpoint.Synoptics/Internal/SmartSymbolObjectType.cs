@@ -22,6 +22,8 @@ internal sealed class SmartSymbolObjectType(SynopticDocuments documents, Synopti
 
     public JsonElement? Schema => null;
 
+    public bool ExportedWithReferrers => true;
+
     public PermissionCode PermissionFor(ConfigAccess access) => SynopticPermissions.For(access);
 
     public Task<ConfigDocument?> LoadAsync(Guid id, CancellationToken ct) => documents.LoadAsync(Type, id, ct);

@@ -5,6 +5,7 @@ using Watchpoint.Expressions.Contracts;
 using Watchpoint.Files.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Model.Contracts;
+using Watchpoint.Model.Documents;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Synoptics.Contracts;
 using Watchpoint.Synoptics.Internal.Backgrounds;
@@ -31,6 +32,8 @@ internal sealed class DocumentValidator(
 {
     private const int MaxWarnings = 100;
     private const double SymbolSize = 32;
+    private const string LocationType = "registry.location";
+    private const string DeviceType = "registry.device";
 
     private static readonly string[] _languages = ["en", "fr", "ar"];
 
@@ -241,7 +244,9 @@ internal sealed class DocumentValidator(
                 exists = binding.Kind switch
                 {
                     BindingKind.Device => Known(DeviceId.From(binding.Id), context),
-                    BindingKind.Location => registry.GetLocation(LocationId.From(binding.Id)).IsSuccess && context.Anyone(s => s.KnowsLocationAsEditor(LocationId.From(binding.Id))),
+                    BindingKind.Location => registry.GetLocation(LocationId.From(binding.Id)).IsSuccess
+                        ? context.Anyone(s => s.KnowsLocationAsEditor(LocationId.From(binding.Id)))
+                        : context.Drafted(LocationType, binding.Id, created: true) is not null,
                     BindingKind.File => await UsableAsync(
                         binding.Id, binding.Path.StartsWith("/canvas/", StringComparison.Ordinal) && background is { } b ? [SynopticTypes.BackgroundCategory(Bindings.Text(b, "kind"))] : SynopticTypes.ImageCategories,
                         context, ct).ConfigureAwait(false),
@@ -305,10 +310,11 @@ internal sealed class DocumentValidator(
         && info.State == FileState.Available && categories.Contains(info.Category.Code) ? info : null;
 
     /// <summary>
-    /// A device that is there and that an editor of the draft knows of: the same answer for "not there" and "not yours", so that
-    /// the problems of a draft tell nothing about the rest of the site.
+    /// A device that is there and that an editor of the draft knows of, or that the draft itself creates: the same answer for "not there"
+    /// and "not yours", so that the problems of a draft tell nothing about the rest of the site.
     /// </summary>
-    private bool Known(DeviceId id, Context context) => registry.GetDevice(id).IsSuccess && context.Anyone(s => s.KnowsAsEditor(id));
+    private bool Known(DeviceId id, Context context) =>
+        registry.GetDevice(id).IsSuccess ? context.Anyone(s => s.KnowsAsEditor(id)) : context.Drafted(DeviceType, id.Value, created: true) is not null;
 
     /// <summary>A plan file that is there and, when the published plan does not use it already, that an editor may read.</summary>
     private async ValueTask<bool> UsableAsync(Guid id, IReadOnlyList<string> categories, Context context, CancellationToken ct)
@@ -347,7 +353,7 @@ internal sealed class DocumentValidator(
         {
             var path = "/elements/" + index++;
             Addresses(element, path, context);
-            var type = DeviceType(Bindings.Text(element, "device"), context);
+            var type = DefinitionOf(Bindings.Text(element, "device"), context);
             if (Bindings.Text(element, "command") is { } command)
             {
                 Command(element, command, type, path, context);
@@ -362,7 +368,7 @@ internal sealed class DocumentValidator(
             foreach (var item in Bindings.Items(element, "series"))
             {
                 var at = path + "/series/" + series++;
-                if (DeviceType(Bindings.Text(item, "device"), context) is { } of && !HasProperty(of, Bindings.Text(item, "property")!))
+                if (DefinitionOf(Bindings.Text(item, "device"), context) is { } of && !HasProperty(of, Bindings.Text(item, "property")!))
                 {
                     Property(context, Bindings.Text(item, "device"), Bindings.Text(item, "property")!, at + "/property");
                 }
@@ -408,9 +414,20 @@ internal sealed class DocumentValidator(
         || markdown.Contains("://", StringComparison.Ordinal) || markdown.Contains("www.", StringComparison.OrdinalIgnoreCase)
         || markdown.Select((c, i) => c == '<' && i + 1 < markdown.Length && (char.IsAsciiLetter(markdown[i + 1]) || markdown[i + 1] is '/' or '!')).Any(x => x);
 
-    private DeviceTypeDefinition? DeviceType(string? device, Context context) =>
-        Guid.TryParse(device, out var id) && Known(DeviceId.From(id), context) && registry.GetDevice(DeviceId.From(id)).TryGetValue(out var found, out _)
-        && types.Get(found.Type).TryGetValue(out var type, out _) ? type : null;
+    private DeviceTypeDefinition? DefinitionOf(string? device, Context context) =>
+        Guid.TryParse(device, out var id) && Known(DeviceId.From(id), context)
+        && (registry.GetDevice(DeviceId.From(id)).TryGetValue(out var found, out _) ? found.Type : TypeOf(context.Drafted(DeviceType, id))) is { } reference
+        && types.Get(reference).TryGetValue(out var type, out _) ? type : null;
+
+    /// <summary>The type (<c>id@version</c>) of a device that the draft creates; a wrong one is the device's problem, which its own entry tells.</summary>
+    private static TypeRef? TypeOf(JsonElement? device)
+    {
+        var text = device is { ValueKind: JsonValueKind.Object } created ? Bindings.Text(created, "type") ?? string.Empty : string.Empty;
+        var at = text.LastIndexOf('@');
+        return at > 0 && TypeId.Parse(text[..at]).TryGetValue(out var id, out _) && SemVersion.Parse(text[(at + 1)..]).TryGetValue(out var version, out _)
+            ? new TypeRef(id, version)
+            : null;
+    }
 
     private static bool HasProperty(DeviceTypeDefinition type, string property) => type.Properties.Keys.Any(k => k.Value == property);
 
@@ -431,7 +448,7 @@ internal sealed class DocumentValidator(
         }
         else
         {
-            return; // The device is missing: said already.
+            return; // The device or its type is missing: said already, or by the device's own entry.
         }
 
         var arguments = element.TryGetProperty("arguments", out var given) ? given : JsonSerializer.SerializeToElement(new Dictionary<string, object>());
@@ -529,14 +546,14 @@ internal sealed class DocumentValidator(
         Dictionary<LocationId, bool> inside = [];
         foreach (var binding in Bindings.Of(document).Where(b => b.Kind == BindingKind.Device))
         {
-            if (!Known(DeviceId.From(binding.Id), context) || !registry.GetDevice(DeviceId.From(binding.Id)).TryGetValue(out var device, out _))
+            if (!Known(DeviceId.From(binding.Id), context) || LocationOf(DeviceId.From(binding.Id), context) is not { } at)
             {
                 continue;
             }
 
-            if (!inside.TryGetValue(device.LocationId, out var within))
+            if (!inside.TryGetValue(at, out var within))
             {
-                within = inside[device.LocationId] = device.LocationId == place || registry.GetAncestors(device.LocationId).Any(a => a.Id == place);
+                within = inside[at] = Inside(at, place, context);
             }
 
             if (!within)
@@ -545,6 +562,32 @@ internal sealed class DocumentValidator(
             }
         }
     }
+
+    /// <summary>Where a device is once the draft is published.</summary>
+    private LocationId? LocationOf(DeviceId id, Context context) =>
+        context.Drafted(DeviceType, id.Value) is { } drafted ? PlaceIn(drafted, "locationId")
+        : registry.GetDevice(id).TryGetValue(out var device, out _) ? device.LocationId : null;
+
+    /// <summary>Whether a location is another one or below it once the draft is published. A draft can put two into each other, which its own entries tell.</summary>
+    private bool Inside(LocationId location, LocationId place, Context context)
+    {
+        HashSet<LocationId> passed = [];
+        for (LocationId? at = location; at is { } current && passed.Add(current);)
+        {
+            if (current == place)
+            {
+                return true;
+            }
+
+            at = context.Drafted(LocationType, current.Value) is { } drafted ? PlaceIn(drafted, "parentId")
+                : registry.GetLocation(current).TryGetValue(out var live, out _) ? live.ParentId : null;
+        }
+
+        return false;
+    }
+
+    private static LocationId? PlaceIn(JsonElement document, string field) =>
+        document.ValueKind == JsonValueKind.Object && Guid.TryParse(Bindings.Text(document, field), out var id) ? LocationId.From(id) : null;
 
     /// <summary>Device symbols that cover more than 80 % of one another, and symbols too small to see; found through a grid.</summary>
     private static void Overlaps(JsonElement document, Context context)
@@ -688,6 +731,13 @@ internal sealed class DocumentValidator(
         private readonly Dictionary<string, int> _warnings = new(StringComparer.Ordinal);
 
         public IDraftView Draft => draft;
+
+        private Dictionary<ConfigObjectRef, DraftEntry>? _registry;
+
+        /// <summary>The document that the draft gives a location or a device, or <see langword="null"/> when it leaves it as it is.</summary>
+        public JsonElement? Drafted(string type, Guid id, bool created = false) =>
+            (_registry ??= draft.Entries.Where(e => e.Operation != EntryOperation.Delete && e.Ref.Type is LocationType or DeviceType).ToDictionary(e => e.Ref))
+                .TryGetValue(new ConfigObjectRef(type, id), out var entry) && (!created || entry.Operation == EntryOperation.Create) ? entry.Content : null;
 
         public Live Live => live;
 

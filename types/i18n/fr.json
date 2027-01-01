@@ -395,6 +395,24 @@
         "recording": {
           "name": "Enregistrement"
         }
+      },
+      "events": {
+        "motion": {
+          "name": "Mouvement",
+          "title": "Mouvement détecté ({source})"
+        },
+        "motionEnded": {
+          "name": "Fin du mouvement",
+          "title": "Fin du mouvement ({source})"
+        },
+        "inputActivated": {
+          "name": "Entrée activée",
+          "title": "Entrée {input} de la caméra activée"
+        },
+        "inputRestored": {
+          "name": "Entrée rétablie",
+          "title": "Entrée {input} de la caméra revenue au repos"
+        }
       }
     },
     "zoneInput": {
