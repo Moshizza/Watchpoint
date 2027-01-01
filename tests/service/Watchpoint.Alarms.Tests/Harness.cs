@@ -77,6 +77,8 @@ internal sealed class FakeDevices : IAlarmDeviceSource
 
     public IExprObject? Find(DeviceId id, DateTimeOffset at) => States.GetValueOrDefault(id);
 
+    public IAlarmDeviceSource SeenBy(Api.Contracts.IVisibleScope personalDataOf) => this;
+
     public IReadOnlyList<WpValue> LinkedState(DeviceId device, string linkKind, string propertyPath) =>
         Linked.GetValueOrDefault((device, linkKind, propertyPath)) ?? [];
 

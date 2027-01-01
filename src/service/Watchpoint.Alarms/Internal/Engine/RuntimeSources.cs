@@ -1,4 +1,5 @@
 using Watchpoint.Alarms.Internal.Rules;
+using Watchpoint.Api.Contracts;
 using Watchpoint.Expressions.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
@@ -53,7 +54,13 @@ internal sealed class RegistryDeviceFactsSource(IRegistryReader registry, ITypeC
 /// registry and the type catalogue, also while there is no state yet: <c>tags</c>, <c>location</c>, <c>type</c>, <c>isA()</c>, <c>name</c>, <c>attributes.*</c>,
 /// <c>maintenance</c> and <c>enabled</c>.
 /// </summary>
-internal sealed class DeviceStateObject(DeviceState? state, Device? device, IRegistryReader registry, ITypeCatalog catalog, DateTimeOffset at) : IExprObject
+/// <param name="state">The state.</param>
+/// <param name="device">The device.</param>
+/// <param name="registry">The registry.</param>
+/// <param name="catalog">The type catalogue.</param>
+/// <param name="at">The time of the evaluation.</param>
+/// <param name="hide">Takes personal data out of the values; <see langword="null"/>: all of them are known.</param>
+internal sealed class DeviceStateObject(DeviceState? state, Device? device, IRegistryReader registry, ITypeCatalog catalog, DateTimeOffset at, PersonalData? hide = null) : IExprObject
 {
     private const string AttributePrefix = "attributes.";
 
@@ -109,12 +116,12 @@ internal sealed class DeviceStateObject(DeviceState? state, Device? device, IReg
         }
     }
 
-    private static WpValue? OfState(DeviceState state, string name) => name switch
+    private WpValue? OfState(DeviceState state, string name) => name switch
     {
         "overall" => WpValue.String(System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(state.Summary.State.ToString())),
         "health.connectivity" => WpValue.String(state.Health.Connectivity.ToString().ToLowerInvariant()),
         "health.faults" => WpValue.List([.. state.Health.Faults.Select(WpValue.String)]),
-        _ => PropertyPath.Parse(name).TryGetValue(out var path, out _) && state.Properties.TryGetValue(path, out var property) ? property.Value : null,
+        _ => PropertyPath.Parse(name).TryGetValue(out var path, out _) && state.Properties.TryGetValue(path, out var property) ? property.Value.Without(hide, state.Type, path) : null,
     };
 
     private WpValue? OfRegistry(Device device, string name) => name switch
@@ -133,13 +140,26 @@ internal sealed class DeviceStateObject(DeviceState? state, Device? device, IReg
 }
 
 /// <summary>Devices for expressions, from the state reader and the registry, and the linked state function over the registry links.</summary>
-internal sealed class StateDeviceSource(IStateReader states, IRegistryReader registry, ITypeCatalog catalog) : IAlarmDeviceSource
+/// <param name="states">The live state.</param>
+/// <param name="registry">The registry.</param>
+/// <param name="catalog">The type catalogue.</param>
+/// <param name="personal">What is personal.</param>
+/// <param name="personalDataOf">The devices whose personal data is known; <see langword="null"/>: of all, as for a rule.</param>
+internal sealed class StateDeviceSource(IStateReader states, IRegistryReader registry, ITypeCatalog catalog, PersonalData personal, IVisibleScope? personalDataOf) : IAlarmDeviceSource
 {
+    public StateDeviceSource(IStateReader states, IRegistryReader registry, ITypeCatalog catalog, PersonalData personal)
+        : this(states, registry, catalog, personal, null)
+    {
+    }
+
+    /// <inheritdoc/>
+    public IAlarmDeviceSource SeenBy(IVisibleScope personalDataOf) => new StateDeviceSource(states, registry, catalog, personal, personalDataOf);
+
     public IExprObject? Find(DeviceId id, DateTimeOffset at)
     {
         var state = states.Get(id.Value).TryGetValue(out var known, out _) ? known : null;
         var device = registry.GetDevice(id).TryGetValue(out var registered, out _) ? registered : null;
-        return state is null && device is null ? null : new DeviceStateObject(state, device, registry, catalog, at);
+        return state is null && device is null ? null : new DeviceStateObject(state, device, registry, catalog, at, Hide(id));
     }
 
     /// <inheritdoc/>
@@ -158,7 +178,7 @@ internal sealed class StateDeviceSource(IStateReader states, IRegistryReader reg
         foreach (var link in registry.GetLinks(device, kind, direction))
         {
             var other = link.From == device ? link.To : link.From;
-            if (states.Get(other.Value).TryGetValue(out var state, out _) && state.Properties.TryGetValue(path, out var property) && property.Value is { } value)
+            if (states.Get(other.Value).TryGetValue(out var state, out _) && state.Properties.TryGetValue(path, out var property) && property.Value.Without(Hide(other), state.Type, path) is { IsNull: false } value)
             {
                 values.Add(value);
             }
@@ -166,4 +186,12 @@ internal sealed class StateDeviceSource(IStateReader states, IRegistryReader reg
 
         return values;
     }
+
+    private PersonalData? Hide(DeviceId device) => personalDataOf is null || personalDataOf.IsEverything || personalDataOf.Devices?.Contains(device) == true ? null : personal;
+}
+
+/// <summary>Values of properties without their personal data.</summary>
+internal static class HiddenValues
+{
+    public static WpValue? Without(this WpValue? value, PersonalData? hide, TypeRef type, PropertyPath path) => value is { } known && hide is not null ? hide.Remove(type, path, known) : value;
 }

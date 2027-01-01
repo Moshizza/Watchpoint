@@ -11,7 +11,7 @@ internal interface ICommandStateView
 {
     WpValue? Current(DeviceId device, PropertyPath property);
 
-    /// <summary>A value as the record of a command keeps it: without personal data, because everybody who sees the command reads it (spec MOD §4.4).</summary>
+    /// <summary>A value as the record of a command keeps it: without personal data, because everybody who sees the command reads it (spec MOD §4.6).</summary>
     WpValue ToRecord(DeviceId device, PropertyPath property, WpValue value);
 }
 

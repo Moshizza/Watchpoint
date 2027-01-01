@@ -12,7 +12,7 @@ using Xunit;
 
 namespace Watchpoint.Commands.Tests;
 
-/// <summary>What the verification observes goes into the record of the command, without personal data (spec MOD §4.4).</summary>
+/// <summary>What the verification observes goes into the record of the command, without personal data (spec MOD §4.6).</summary>
 public sealed class PersonalEffectTests
 {
     [Fact]

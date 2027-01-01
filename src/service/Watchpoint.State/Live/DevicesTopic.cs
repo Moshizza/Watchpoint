@@ -23,7 +23,7 @@ namespace Watchpoint.State.Live;
 /// <param name="registry">The registry (display names, queries).</param>
 /// <param name="states">The state reader.</param>
 /// <param name="feed">The change feed.</param>
-/// <param name="personal">What is personal in a state (spec MOD §4.4).</param>
+/// <param name="personal">What is personal in a state (spec MOD §4.6).</param>
 public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, IStateChangeFeed feed, PersonalData personal) : ILiveTopic
 {
     private readonly IRegistryReader _registry = registry;

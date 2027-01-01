@@ -13,13 +13,13 @@ internal static class DeviceStateJson
 
     /// <summary>Serialises a state to the §7.1 JSON form, applying the effective-quality rule (spec STA §4).</summary>
     /// <param name="state">The state.</param>
-    /// <param name="hide">Masks personal data; <see langword="null"/> only for a reader who may see that of the device (spec MOD §4.4).</param>
+    /// <param name="hide">Masks personal data; <see langword="null"/> only for a reader who may see that of the device (spec MOD §4.6).</param>
     /// <returns>The JSON.</returns>
     public static string ToJson(DeviceState state, PersonalData? hide) => System.Text.Json.JsonSerializer.Serialize(ToDto(state, hide), Options);
 
     /// <summary>Builds the DTO of a state, applying the effective-quality rule (spec STA §4).</summary>
     /// <param name="state">The state.</param>
-    /// <param name="hide">Masks personal data; <see langword="null"/> only for a reader who may see that of the device (spec MOD §4.4).</param>
+    /// <param name="hide">Masks personal data; <see langword="null"/> only for a reader who may see that of the device (spec MOD §4.6).</param>
     /// <returns>The DTO.</returns>
     public static DeviceStateDto ToDto(DeviceState state, PersonalData? hide)
     {

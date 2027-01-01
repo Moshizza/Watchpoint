@@ -11,7 +11,7 @@ namespace Watchpoint.Alarms.Internal.Engine;
 /// <param name="personal">The names of the personal fields; asked only when the title of an alarm is made.</param>
 internal sealed class PayloadObject(string kind, string severity, DateTimeOffset time, IReadOnlyDictionary<string, WpValue> payload, Func<IReadOnlyCollection<string>> personal) : IExprObject
 {
-    /// <summary>Whether a field is personal: conditions may look at it, the text of an alarm never has it (spec ALM §6, MOD §4.4).</summary>
+    /// <summary>Whether a field is personal: conditions may look at it, the text of an alarm never has it (spec ALM §6, MOD §4.6).</summary>
     /// <param name="field">The field.</param>
     /// <returns>Whether it is.</returns>
     public bool IsPersonal(string field) => personal().Contains(field);

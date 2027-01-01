@@ -33,7 +33,7 @@ public sealed class DeviceFieldTests
 
     public DeviceFieldTests()
     {
-        _h.DeviceSource = new StateDeviceSource(_world, _world, _world);
+        _h.DeviceSource = new StateDeviceSource(_world, _world, _world, new PersonalData(_world));
         _h.UseEvaluator(_h.NewEvaluator());
     }
 
@@ -71,7 +71,7 @@ public sealed class DeviceFieldTests
         Holds("device.name == \"DOOR-1\"").ShouldBeTrue();
         _world.Position("open", Quality.Good, Ids.T0.AddSeconds(5), serverUnavailable: true);
         Holds("device.quality(\"doorPosition.position\") == \"stale\" && device.changedAgo(\"doorPosition.position\") == duration(\"PT0S\")").ShouldBeTrue();
-        new StateDeviceSource(_world, _world, _world).Find(Ids.D2, Ids.T0).ShouldBeNull("neither the registry nor the state knows it");
+        new StateDeviceSource(_world, _world, _world, new PersonalData(_world)).Find(Ids.D2, Ids.T0).ShouldBeNull("neither the registry nor the state knows it");
     }
 
     [Fact]

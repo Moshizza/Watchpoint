@@ -193,6 +193,47 @@ public interface ITypeResources
 
 The registered service answers with what the catalogue has now, also to whoever took it before a package was registered.
 
+### 4.6 Personal data in values (`PersonalData`)
+
+What an event declares as personal data (`personalData`) is personal in a **property of the same capability** too: `accessEvents.granted` declares
+`holderName`, so the member `holderName` of `accessEvents.lastAccess` is personal. `PersonalData` is the one place that decides it, for every way a value
+leaves the node. Nobody else compares names of fields.
+
+- **Which**: a property named like a personal field, as a whole; in an object or a list of objects every member with such a name, at any depth. The names
+  are those of all known types for the capability, so an extension that declares one more field counts for all.
+- **Not known is personal**: a member that the schema of an object property does not declare; every member, and every text, of a property that no
+  known type has; every field of an event that no known type declares. So a node of an older version beside a newer one shows less, never more.
+- **The right**: `operate.personalData.view` **for the device**, as for events (EVT §7.1).
+- **`Mask`**, where a person reads: the member stays, its value is `"•••"`. **`Remove`**, where a value is kept or a program reads it: the member is not
+  there, and a property that is personal as a whole is not known (null). No program gets `"•••"` to compare with.
+- A right taken away holds for the next message and the next request.
+
+**Every way out.** A new one is added here. ARCH-16 (TST §6) fails for a class that reads values of properties and does not say what it does; MOD-U-046
+goes over all properties of all standard types.
+
+| Way | What it does |
+|---|---|
+| State over REST (`/devices/…/state`), live topic `devices` | Masked for each reader and device. A device whose type has nothing personal costs one lookup per value |
+| Live topics `aggregates`, `synoptics`, `health` | Numbers and states only; a plan gets its values through `devices` |
+| State on the other node, `WP_LOG`, snapshots (STA §8) | Whole: nodes only, no reader. **Until #986** a value stays there until the next one replaces it, also past the limit for personal data |
+| Events: list, one event, live, export, search, filter by person, numbers | Masked for each event by the right for its device; a person is found and counted only there (EVT §7.1) |
+| History of properties | Stored without (HIS §12): the history, its series, the archive and the search of a person have nothing to mask. A series of numbers refuses only a number that is itself named like a personal field |
+| Reports | Events through the reader of the journal, with the rights of the person the report runs for; properties from the history. A report with personal data goes only to people (RPT §8.3) |
+| Views for BI | Left out: nobody's right can be asked (RPT §7.1) |
+| Commands: answer, live topics, journal | The observed value of a verification is recorded without (CMD §9) |
+| Alarms: title, timeline, and with them e-mail, SMS, push, webhook, export and report | A personal field never gets into a text, whoever reads it (ALM §7.1). Conditions of a rule compare with the whole value |
+| Trial of a condition (`/alarm-rules/test-condition`) | Not known but on devices whose personal data the caller may see |
+| Automations: start, conditions, texts, dry run | Not known without the right of the identity, in a dry run also of the tester (AUT §5.1) |
+| Scripts (`device.state()`, `prop()`, SCR) | The same, with the right of the identity of the script, through `PersonalData.Remove`; comes with the script API |
+| Messages about system events | Without the personal fields of the kind, and without any field of a kind nobody declared (NOT §4): recipients can be contacts without rights |
+| Webhooks that start an automation | Nothing goes out |
+| Audit trail | Has no values of properties and no payloads; ids only (AUD §13) |
+| Diagnostic bundle | Has no values and no events (HLT) |
+| Protocol trace of a connection (IRT §8.1) | **As the system sent it**: the text of another maker has no members to look up, so names can be in it. Only who may operate a connection starts one, 1 hour at most, and it is gone an hour later |
+
+One way stays with a person: an automation whose identity **has** the right can write a name into a text of its own (`raiseAlarm`, `notify`). Its author
+chose both, and needs the right of the identity to do so.
+
 ## 5. Internal design
 
 ### 5.1 Loading and resolution

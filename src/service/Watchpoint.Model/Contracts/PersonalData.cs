@@ -8,7 +8,7 @@ using Watchpoint.Kernel.Values;
 namespace Watchpoint.Model.Contracts;
 
 /// <summary>
-/// What is personal in the values of a device (spec MOD §4.4): what an event declares as personal data is personal in a property of the same capability
+/// What is personal in the values of a device (spec MOD §4.6): what an event declares as personal data is personal in a property of the same capability
 /// too. The one place that decides it, for every way a value leaves the node. What no known type declares counts as personal. Thread-safe.
 /// </summary>
 /// <param name="catalog">The type catalogue.</param>

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Engine;
+using Watchpoint.Api.Contracts;
 using Watchpoint.Expressions.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -57,8 +58,9 @@ internal sealed class RuleTools(IDeviceFactsSource facts, IRuleEnvironment envir
     /// <summary>Compiles an expression against the type of a device and evaluates it with the device's current values.</summary>
     /// <param name="expression">The expression.</param>
     /// <param name="device">The device.</param>
+    /// <param name="personalDataOf">The devices whose personal data the caller may see: on others it is not known (MOD §4.6).</param>
     /// <returns>The test, or <c>registry.device.not_found</c>.</returns>
-    public Result<ConditionTest> Test(string expression, DeviceId device)
+    public Result<ConditionTest> Test(string expression, DeviceId device, IVisibleScope personalDataOf)
     {
         ArgumentNullException.ThrowIfNull(expression);
         if (facts.Find(device) is not { } f)
@@ -76,7 +78,8 @@ internal sealed class RuleTools(IDeviceFactsSource facts, IRuleEnvironment envir
         }
 
         var now = clock.GetUtcNow();
-        var context = new EvaluationContext(now, zone(), device, devices.Find(device, now), null, calendars, devices);
+        var seen = devices.SeenBy(personalDataOf);
+        var context = new EvaluationContext(now, zone(), device, seen.Find(device, now), null, calendars, seen);
         var result = compiled.Expression!.Evaluate(context);
         if (result.ErrorCode is { } error)
         {

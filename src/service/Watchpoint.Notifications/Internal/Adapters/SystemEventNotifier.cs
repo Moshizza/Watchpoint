@@ -122,7 +122,7 @@ internal sealed class SystemEventNotifier(
                 continue;
             }
 
-            // No right of a recipient is asked here, so nothing personal leaves the node; what a kind nobody declared carries is not known (MOD §4.4).
+            // No right of a recipient is asked here, so nothing personal leaves the node; what a kind nobody declared carries is not known (MOD §4.6).
             var text = definition is null ? string.Empty : string.Join(", ", payload.Where(p => !definition.PersonalDataFields.Contains(p.Key, StringComparer.Ordinal)).Select(p => p.Key + ": " + Text(p.Value)));
             var model = new JsonObject
             {

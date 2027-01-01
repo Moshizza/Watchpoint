@@ -1,9 +1,12 @@
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
+using Watchpoint.Alarms.Internal.Engine;
 using Watchpoint.Alarms.Internal.Rules;
+using Watchpoint.Api.Contracts;
 using Watchpoint.Expressions.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Values;
+using Watchpoint.Model.Contracts;
 using Xunit;
 
 namespace Watchpoint.Alarms.Tests;
@@ -53,17 +56,17 @@ public sealed class RuleToolsTests
         _h.Devices.Position(Ids.D1, "heldOpen");
         var tools = Tools();
 
-        var held = tools.Test("device.doorPosition.position == \"heldOpen\"", Ids.D1).Value;
+        var held = tools.Test("device.doorPosition.position == \"heldOpen\"", Ids.D1, EverythingScope.Instance).Value;
         held.Diagnostics.ShouldBeEmpty();
         held.Type.ShouldBe("bool");
         held.Value.ShouldBe(WpValue.Bool(true));
-        tools.Test("device.doorPosition.position == \"heldOpen\"", Ids.D2).Value.Value.ShouldBe(WpValue.Bool(false));
+        tools.Test("device.doorPosition.position == \"heldOpen\"", Ids.D2, EverythingScope.Instance).Value.Value.ShouldBe(WpValue.Bool(false));
 
-        var text = tools.Test("device.doorPosition.position", Ids.D1).Value;
+        var text = tools.Test("device.doorPosition.position", Ids.D1, EverythingScope.Instance).Value;
         text.Type.ShouldBe("string");
         text.Value.ShouldBe(WpValue.String("heldOpen"));
 
-        var unknown = tools.Test("device.doorPosition.nonsense == 1", Ids.D1).Value;
+        var unknown = tools.Test("device.doorPosition.nonsense == 1", Ids.D1, EverythingScope.Instance).Value;
         unknown.Value.ShouldBeNull();
         unknown.Type.ShouldBeNull();
         var error = unknown.Diagnostics.ShouldHaveSingleItem();
@@ -71,7 +74,32 @@ public sealed class RuleToolsTests
         error.Code.ShouldBe(ExpressionErrors.UnknownMember);
         error.Length.ShouldBeGreaterThan(0);
 
-        tools.Test("true", DeviceId.From(Guid.NewGuid())).Error.Code.Value.ShouldBe("registry.device.not_found");
+        tools.Test("true", DeviceId.From(Guid.NewGuid()), EverythingScope.Instance).Error.Code.Value.ShouldBe("registry.device.not_found");
         RuleTools.TypeName(ExprType.ListOf(ExprType.String)).ShouldBe("list<string>");
+    }
+
+    [Fact]
+    public void ALM_U_285_Test_condition_does_not_know_the_personal_data_the_caller_may_not_see()
+    {
+        var world = new DeviceFieldTests.World { Type = Types.DoorType() };
+        var opened = EventPath.FromTrusted("doorPosition.opened");
+        world.Type = world.Type with
+        {
+            Events = new Dictionary<EventPath, EventDefinition>
+            {
+                [opened] = new(opened, Severity.Normal, new Watchpoint.Model.Documents.ParameterSchema(System.Text.Json.JsonDocument.Parse("{}").RootElement), ["position"]),
+            },
+        };
+        world.Position("heldOpen", Quality.Good, DateTimeOffset.UnixEpoch);
+        var rules = new StateDeviceSource(world, world, world, new PersonalData(world));
+        var tools = new RuleTools(_h.Facts, _h.Environment, _h.Compiler, rules, _h.Calendars, TimeProvider.System, () => _h.Zone);
+        ConditionTest Test(IVisibleScope personal) => tools.Test("device.doorPosition.position", Ids.D1, personal).Value;
+
+        Test(new Scope(Ids.D1)).Value.ShouldBe(WpValue.Enum("heldOpen"));
+        (Test(new Scope(Ids.D2)).Value ?? WpValue.Null).IsNull.ShouldBeTrue("the right for another device is none here");
+
+        // A rule itself compares with what is there.
+        rules.Find(Ids.D1, DateTimeOffset.UnixEpoch).ShouldNotBeNull().TryGetMember("doorPosition.position", out var value).ShouldBeTrue();
+        value.ShouldBe(WpValue.Enum("heldOpen"));
     }
 }

@@ -10,7 +10,7 @@ using Watchpoint.Model.Internal;
 
 namespace Watchpoint.Model.Tests;
 
-/// <summary>What is personal in the values of a device (spec MOD §4.4).</summary>
+/// <summary>What is personal in the values of a device (spec MOD §4.6).</summary>
 public class PersonalDataTests
 {
     private const string Name = "Ann Example";

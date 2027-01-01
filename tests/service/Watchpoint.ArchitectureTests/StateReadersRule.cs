@@ -4,7 +4,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Watchpoint.ArchitectureTests;
 
 /// <summary>
-/// ARCH-16 (#983): a value of a property can hold personal data, and every way out of the node follows the right to see it (MOD §4.4). So each class
+/// ARCH-16 (#983): a value of a property can hold personal data, and every way out of the node follows the right to see it (MOD §4.6). So each class
 /// that reads the live state or the records of properties is listed here with what it does about it, and a new one fails until it is.
 /// </summary>
 internal static class StateReadersRule
@@ -17,7 +17,7 @@ internal static class StateReadersRule
     private static readonly Dictionary<string, string> _known = new(StringComparer.Ordinal)
     {
         ["Watchpoint.Alarms: AlarmSubscriber"] = "compares in conditions; the texts of an alarm take the payload of an event without its personal fields",
-        ["Watchpoint.Alarms: StateDeviceSource"] = "compares in conditions",
+        ["Watchpoint.Alarms: StateDeviceSource"] = "compares in conditions; SeenBy hides personal data where somebody sees the result",
         ["Watchpoint.Automations: AutomationSubscriber"] = "PersonalValues: not known to an identity without the right",
         ["Watchpoint.Automations: TriggerDevice"] = "PersonalValues: not known to an identity without the right",
         ["Watchpoint.Commands: CommandProcessor"] = "what was observed goes into the record through ICommandStateView.ToRecord",
@@ -37,7 +37,7 @@ internal static class StateReadersRule
         var found = Readers(repositoryRoot);
         return
         [
-            .. found.Where(r => !_known.ContainsKey(r)).Select(r => $"{r} reads values of properties; say in StateReadersRule and MOD §4.4 what it does with personal data"),
+            .. found.Where(r => !_known.ContainsKey(r)).Select(r => $"{r} reads values of properties; say in StateReadersRule and MOD §4.6 what it does with personal data"),
         ];
     }
 

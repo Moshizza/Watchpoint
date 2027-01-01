@@ -13,6 +13,7 @@ using Watchpoint.History.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Model.Contracts;
 using Watchpoint.Model.Documents;
 
 namespace Watchpoint.Alarms.Contracts;
@@ -136,10 +137,10 @@ public static class AlarmEndpoints
         rules.MapPost("/scope-preview", (RuleScope? body, RuleTools t) =>
             body is null ? HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/")])) : Results.Json(t.Preview(body), ApiJson.Options))
             .RequirePermission(AlarmPermissions.ConfigView).ConfigurationEndpoint().Produces<ScopePreview>().WithName("AlarmRules_ScopePreview").WithSummary("Count the devices a scope matches, with the first 50 by name");
-        rules.MapPost("/test-condition", (TestConditionBody? body, RuleTools t) =>
+        rules.MapPost("/test-condition", async (TestConditionBody? body, RuleTools t, ICurrentUser user, HttpContext h) =>
             body is not { Expression: { } expression, DeviceId: { } device }
                 ? HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt(body?.Expression is null ? "/expression" : "/deviceId")]))
-                : HttpResults.From(t.Test(expression, DeviceId.From(device)), r => Results.Json(r, ApiJson.Options)))
+                : HttpResults.From(t.Test(expression, DeviceId.From(device), await user.GetVisibleScopeAsync(PermissionCode.FromTrusted(PersonalData.Permission), h.RequestAborted).ConfigureAwait(false)), r => Results.Json(r, ApiJson.Options)))
             .RequirePermission(AlarmPermissions.ConfigEdit).ConfigurationEndpoint().Produces<ConditionTest>().WithName("AlarmRules_TestCondition").WithSummary("Evaluate an expression with the current values of a device");
 
         var overrides = endpoints.MapGroup("/api/v1/alarm-rule-overrides").WithTags("Alarm rules");

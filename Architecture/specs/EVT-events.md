@@ -211,7 +211,7 @@ public sealed record OperatorNoteRequest(UserId Author, string Text /* 1–2,000
 `{ "k":"str","v":"•••" }` in the payload and in the title arguments of the same name, and adds `"masked": true`, unless the caller holds
 `operate.personalData.view` **for the device of the event**; an event without a device (also one of a server) needs the right for the whole site.
 Masking happens in the API layer (journal DTO, live topic, exports, and through `IEventReader` the reports); the right is asked once per page or live
-event, as the set of devices it covers. Which fields are personal when the type is not known: MOD §4.4.
+event, as the set of devices it covers. Which fields are personal when the type is not known: MOD §4.6.
 
 A filter on a person (`PersonRef`) requires the permission, and finds and counts only events of devices it covers. The search for a text looks at
 `payload` and `title_args`, which have no personal fields (HIS §5).

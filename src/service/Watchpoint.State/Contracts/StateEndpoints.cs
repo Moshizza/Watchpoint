@@ -47,7 +47,7 @@ public static class StateEndpoints
     private static async Task<IVisibleScope> ScopeAsync(HttpContext http) =>
         await http.CurrentUser().GetVisibleScopeAsync(PermissionCode.FromTrusted(RegistryEndpoints.ViewPermission), http.RequestAborted).ConfigureAwait(false);
 
-    /// <summary>What masks the personal data of a device for this reader: nothing where the reader may see it (spec MOD §4.4).</summary>
+    /// <summary>What masks the personal data of a device for this reader: nothing where the reader may see it (spec MOD §4.6).</summary>
     private static async Task<Func<Guid, PersonalData?>> HiddenAsync(HttpContext http, PersonalData personal)
     {
         var scope = await http.CurrentUser().GetVisibleScopeAsync(PermissionCode.FromTrusted(PersonalData.Permission), http.RequestAborted).ConfigureAwait(false);

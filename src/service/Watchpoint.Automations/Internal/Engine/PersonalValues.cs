@@ -6,7 +6,7 @@ using Watchpoint.Rights.Contracts;
 
 namespace Watchpoint.Automations.Internal.Engine;
 
-/// <summary>The values of a device for an automation: what is personal is not known to it unless its identity may see that of the device (spec MOD §4.4).</summary>
+/// <summary>The values of a device for an automation: what is personal is not known to it unless its identity may see that of the device (spec MOD §4.6).</summary>
 /// <param name="personal">What is personal.</param>
 /// <param name="rights">What the identity may see.</param>
 internal sealed class PersonalValues(PersonalData personal, IRightsEvaluator rights)
