@@ -103,6 +103,14 @@ point changes nothing in what was published with a copy of it (AUT §6). The add
 which is part of the module, so that the server and the clients know the same ones. A write with a name that is not among them is refused, but only when it is new:
 one that is stored already stays, and the clients show the standard look for it. What cannot be read in the column is no look, never a reason not to start.
 
+**Colours of the site (#937).** On top of its skin a site can choose 19 colours, each for dark and for light: `ground`, `side`, `bar`, `list` and `panel`
+(the areas of the screen, UIC §9.1), `state-<state>` and `prio-<band>`. There are no others, and only `#rrggbb`. `SiteColours` checks what is new: text on an
+area, and the text of states, needs a contrast of 4.5 : 1, signs and borders of controls 3 : 1, on everything they can lie on under that skin; else
+`registry.site.colour_unreadable` at the colour. It is checked in a draft, and again by the write against what is published then. Another skin makes every
+colour new. A colour that was published already and cannot be used any more (an update has changed the skin) is not refused; the clients and the reports show
+the colour of the skin in its place. The clients judge by the same rules (`colours.ts`); `own-colours.json` has the cases that both sides are tested with.
+The colours have a column of their own, so a node of the version before them, which writes only what it knows, does not delete them.
+
 **Custom fields** (T3.12b; locations T3.12e). Definitions are for the whole site, not per device type; devices and locations carry values, nothing
 carries those of the target `Server` yet. Values are kept by definition id, so a key can be
 renamed; documents and the API name a field by its key. The registry checks what a change writes:
@@ -544,6 +552,7 @@ them in a transaction of their own (CFG §4): `FindAsync`, and `TakeAsync`, whic
 | `registry.server.not_empty` | Conflict | `devices` | §6 |
 | `registry.link.invalid` | Validation | `reason` (`sourceNotFound`, `targetNotFound`, `duplicate`, `selfLink`) | R9 |
 | `registry.custom_field.in_use` | Conflict | `key`, `target` (`device`, `location`), `count` | §6 step 9 |
+| `registry.site.colour_unreadable` | Validation (field) | `ratio`, `needed` | §4 |
 | `registry.site.time_zone_moves` | (warning) | `from`, `to` | in drafts (CFG §4) |
 | `registry.custom_field.values_deleted` | (warning) | `key`, `target`, `count` | §6 step 9, in drafts (CFG §4) |
 | `registry.batch.too_large` | Validation | `max` (change count, T1.07c) and `bytes` (record size, T1.09c) | §6 |
@@ -573,7 +582,7 @@ published by PIP (§5.5); a log outage or a node stop cannot lose it.
 
 | Table | Columns (type) | Keys and indexes |
 |---|---|---|
-| `sites` | id uuid, name jsonb, time_zone text, address text null, geo_lat double null, geo_lon double null, appearance jsonb null, row_version bigint, created_at, updated_at | PK id |
+| `sites` | id uuid, name jsonb, time_zone text, address text null, geo_lat double null, geo_lon double null, appearance jsonb null, colours jsonb null, row_version bigint, created_at, updated_at | PK id |
 | `locations` | id uuid, parent_id uuid null, name jsonb, kind text, path text, depth smallint, time_zone text null, address text null, geo_lat double null, geo_lon double null, notes text null, custom_fields jsonb null (by definition id; T3.12e), sort_order int, row_version, created_at, updated_at | PK id; FK parent_id → locations; index path (text_pattern_ops); unique (parent_id, name_key) where name_key = normalised default name |
 | `tag_families` | id, name jsonb, exclusive bool, row_version, … | PK id |
 | `tags` | id, key text, name jsonb, family_id uuid null, color text null, row_version, … | PK id; unique key; FK family_id |

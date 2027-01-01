@@ -831,6 +831,94 @@ describe('appearance', () => {
     expect({ ...document.documentElement.dataset }).toEqual(page);
     expectNoUntranslatedText(editor);
   });
+
+  it('UIF-U-244 a colour of the site is shown in the example and saved; one nobody could read is refused, with the nearest that works', async () => {
+    const h = await renderRegistry({ initialEntries: ['/config/appearance'], draft: draftOf() });
+    const user = userEvent.setup();
+    const editor = await screen.findByTestId('object-editor');
+    const states = await within(editor).findByRole('region', { name: 'States' });
+    const save = () => within(editor).getByRole<HTMLButtonElement>('button', { name: 'Save' });
+    const colour = (name: string) => within(states).getByLabelText<HTMLInputElement>(name, { selector: 'input' });
+    await waitFor(() => {
+      expect(colour('Normal').disabled).toBe(false);
+    });
+    const ofSkin = colour('Normal').value;
+    expect(within(states).queryByRole('button')).toBeNull();
+
+    fireEvent.change(colour('Normal'), { target: { value: '#4488ff' } });
+    const shown = () => screen.getByTestId('skin-sample').style.getPropertyValue('--wp-state-normal');
+    expect(shown()).toBe('#4488ff');
+    expect(save().disabled).toBe(false);
+
+    fireEvent.change(colour('Alarm'), { target: { value: '#802020' } });
+    const refused = within(editor).getByTestId('refused-colours');
+    expect(plain(refused.textContent)).toContain('Dark, Alarm: contrast 1.1 : 1, at least 3 : 1 is needed.');
+    expect(save().disabled).toBe(true);
+    await user.click(within(refused).getByRole('button'));
+    expect(within(editor).queryByTestId('refused-colours')).toBeNull();
+    const nearest = colour('Alarm').value;
+    expect(nearest).not.toBe('#802020');
+
+    await user.click(save());
+    await waitFor(() => {
+      expect(h.stored).toHaveLength(1);
+    });
+    expect(h.stored[0]?.content).toMatchObject({
+      appearance: { skin: 'dawn', colours: { dark: { 'state-normal': '#4488ff', 'state-alarm': nearest } } },
+    });
+    expectNoUntranslatedText(editor);
+
+    // One colour goes back, then all of the theme: nothing is left of them in the document.
+    await user.click(within(states).getByRole('button', { name: named('Back to the colour of the look: Normal') }));
+    expect(colour('Normal').value).toBe(ofSkin);
+    await user.click(within(editor).getByRole('button', { name: named('Back to all colours of the look: Dark') }));
+    await user.click(save());
+    await waitFor(() => {
+      expect(h.stored).toHaveLength(2);
+    });
+    expect((h.stored[1]?.content as Record<string, unknown>)['appearance']).toEqual({ skin: 'dawn', colours: {} });
+  });
+
+  it('UIF-U-245 colours that look nearly alike are a warning only; dark and light have their own, high contrast none', async () => {
+    await renderRegistry({ initialEntries: ['/config/appearance'], draft: draftOf() });
+    const user = userEvent.setup();
+    const editor = await screen.findByTestId('object-editor');
+    const colour = (name: string) => within(editor).getByLabelText<HTMLInputElement>(name, { selector: 'input' });
+    await waitFor(() => {
+      expect(colour('Warning').disabled).toBe(false);
+    });
+    const normal = colour('Normal').value;
+    fireEvent.change(colour('Warning'), { target: { value: normal } });
+    expect(plain(within(editor).getByTestId('alike-colours').textContent)).toContain('Warning and Normal');
+    expect(within(editor).getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(false);
+
+    await user.click(within(editor).getByRole('radio', { name: 'Light' }));
+    expect(colour('Warning').value).not.toBe(normal);
+    expect(within(editor).queryByTestId('alike-colours')).toBeNull();
+    await user.click(within(editor).getByRole('radio', { name: 'High contrast' }));
+    expect(within(editor).queryByLabelText('Warning', { selector: 'input' })).toBeNull();
+    expect(within(editor).getByText(/High contrast has its own colours/)).toBeTruthy();
+  });
+
+  it('UIF-U-246 a published colour that a later look makes unreadable is named, and stands in the way of nothing', async () => {
+    await renderRegistry({
+      initialEntries: ['/config/appearance'],
+      draft: draftOf(),
+      site: { appearance: { skin: 'dawn', colours: { dark: { 'state-alarm': '#802020' } } } },
+    });
+    const user = userEvent.setup();
+    const editor = await screen.findByTestId('object-editor');
+    expect(plain((await within(editor).findByTestId('unused-colours')).textContent)).toContain('Dark, Alarm');
+    expect(within(editor).queryByTestId('refused-colours')).toBeNull();
+    const light = within(editor).getByRole<HTMLInputElement>('radio', { name: 'Light' });
+    await user.click(light);
+    fireEvent.change(within(editor).getByLabelText('Normal', { selector: 'input' }), { target: { value: '#0a6b32' } });
+    expect(within(editor).getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(false);
+    // Under another look it is a new choice.
+    await user.click(within(editor).getByRole('radio', { name: 'Ocean' }));
+    expect(within(editor).getByTestId('refused-colours')).toBeTruthy();
+    expect(within(editor).getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(true);
+  });
 });
 
 describe('tags', () => {

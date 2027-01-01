@@ -333,6 +333,10 @@ and saved on their own (`PATCH /connections/{id}`), at once; the form says so be
 - **Appearance** (`/config/appearance`, #937), linked from SiteEditor too: the skin of the site (UIC §9.1), a member of `registry.site` in the active draft. The
   page says that the look changes for everybody when the draft is published. Each skin is shown before it is chosen: a list with its name and colours, and one
   large example (frame, table, states, buttons, an alarm) in the theme asked for, which changes nothing on the page around it. Without the permission to edit it shows the same, read-only.
+  Under the example stand the **colours of the site** for the theme it is shown in (UIC §9.1): areas, states and priorities, each with its sign, its name and a field; one goes back
+  to the skin's with its button, all of the theme with another. The example takes every change at once. What could not be read is named with its contrast and the nearest
+  colour that can be used, in either theme, and the page cannot be saved; what is published already and cannot be used is a warning, as are states or priorities that come so near to
+  each other that some people see them alike. High contrast has no fields, and says why.
 - **TagsEditor**: list with colour, key, family, usage count; merge two tags (bulk entries: every device carrying
   the merged tag gets the other one, then the merged tag's deletion; with more devices than one bulk operation may change,
   5,000, nothing is changed and the dialog says so). Tag documents carry no description (CFG §5).

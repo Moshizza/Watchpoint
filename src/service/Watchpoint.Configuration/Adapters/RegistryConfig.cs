@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Data.Common;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -161,19 +162,24 @@ public static class RegistryDocuments
         };
     }
 
-    /// <summary>The appearance of a site document: without the member the one there is, <c>{}</c> is the standard look.</summary>
+    /// <summary>
+    /// The appearance of a site document: without the member the one there is, <c>{}</c> is the standard look. Without <c>colours</c> the
+    /// colours there are stay: who does not know them, a client or a document of the version before, does not delete them unseen.
+    /// </summary>
     internal static SiteAppearance? AppearanceOf(JsonObject c, SiteAppearance? live)
     {
-        if (c["appearance"] is not JsonObject given)
+        if (c["appearance"] is not JsonObject { Count: > 0 } given)
         {
-            return live;
+            return c["appearance"] is JsonObject ? null : live;
         }
 
-        var colours = (given["colours"] as JsonObject ?? []).Where(t => t.Value is JsonObject { Count: > 0 })
-            .ToDictionary(t => t.Key, t => (IReadOnlyDictionary<string, string>)ColoursOf((JsonObject)t.Value!), StringComparer.Ordinal);
+        var colours = given["colours"] is not JsonObject chosen
+            ? live?.Colours
+            : chosen.Where(t => t.Value is JsonObject { Count: > 0 })
+                .ToDictionary(t => t.Key, t => (IReadOnlyDictionary<string, string>)ColoursOf((JsonObject)t.Value!), StringComparer.Ordinal) is { Count: > 0 } some ? some : null;
         var skin = given["skin"] is JsonValue s && s.TryGetValue(out string? name) ? name : null;
         // Colours are chosen for what is behind them: with the first one the standard skin is a choice too.
-        return skin is null && colours.Count == 0 ? null : new SiteAppearance(skin ?? Skins.Standard) { Colours = colours.Count == 0 ? null : colours };
+        return skin is null && colours is null ? null : new SiteAppearance(skin ?? Skins.Standard) { Colours = colours };
     }
 
     private static Dictionary<string, string> ColoursOf(JsonObject colours) =>
@@ -388,11 +394,9 @@ public static class RegistryDocuments
         if (s.Appearance is { } appearance)
         {
             o["appearance"]!["skin"] = appearance.Skin;
-            if (appearance.Colours is { } colours)
-            {
-                o["appearance"]!["colours"] = new JsonObject(colours.Select(t => KeyValuePair.Create<string, JsonNode?>(t.Key,
-                    new JsonObject(t.Value.Select(c => KeyValuePair.Create<string, JsonNode?>(c.Key, c.Value))))));
-            }
+            // Always there, so that an older version of the site that is brought back takes them away again.
+            o["appearance"]!["colours"] = new JsonObject((appearance.Colours ?? FrozenDictionary<string, IReadOnlyDictionary<string, string>>.Empty).Select(t =>
+                KeyValuePair.Create<string, JsonNode?>(t.Key, new JsonObject(t.Value.Select(c => KeyValuePair.Create<string, JsonNode?>(c.Key, c.Value))))));
         }
 
         if (s.Address is { } address)

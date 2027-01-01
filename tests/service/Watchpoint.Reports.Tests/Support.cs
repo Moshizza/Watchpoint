@@ -148,7 +148,7 @@ internal sealed class Places : IRegistryReader
 
     public long Revision => 1;
 
-    public Site Site { get; } = new(TestIds.Site(1), LocalizedName.Of("Harbour"), "Europe/Paris", 1);
+    public Site Site { get; set; } = new(TestIds.Site(1), LocalizedName.Of("Harbour"), "Europe/Paris", 1);
 
     public Result<Location> GetLocation(LocationId id) => _all.TryGetValue(id, out var l) ? l : Error.NotFound("registry.location.not_found");
 

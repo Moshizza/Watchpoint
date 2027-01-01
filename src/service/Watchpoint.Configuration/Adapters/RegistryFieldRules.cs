@@ -60,7 +60,8 @@ internal sealed class RegistryFieldRules(IRegistryReader registry)
 
         if (document["appearance"] is JsonObject)
         {
-            var (chosen, stored) = (RegistryDocuments.AppearanceOf(document, null), registry.Site.Appearance);
+            var stored = registry.Site.Appearance;
+            var chosen = RegistryDocuments.AppearanceOf(document, stored);
             if (Skins.Check(chosen, stored, "/appearance") is { } skin)
             {
                 yield return Problem(skin);

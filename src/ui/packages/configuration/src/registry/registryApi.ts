@@ -1,3 +1,4 @@
+import type { OwnColours } from '@watchpoint/ui';
 import { largestPage, readWhole, type ApiAnswer, type ApiClient, type DownloadedFile } from '@watchpoint/api-client';
 import { ifMatch, type LocalizedName, type Problem } from '../shared/configApi.ts';
 import { uploadFile } from '../shared/uploadFile.ts';
@@ -49,7 +50,7 @@ export interface SiteRecord {
   defaultTimezone: string;
   address?: string | null;
   coordinates?: Coordinates | null;
-  appearance?: { skin: string } | null;
+  appearance?: { skin: string; colours?: OwnColours | null } | null;
   version: number;
 }
 

@@ -1,5 +1,5 @@
 import data from './skins.json' with { type: 'json' };
-import type { SkinName } from './tokens.ts';
+import type { SkinName, ThemeName } from './tokens.ts';
 
 /**
  * The colours a site may choose on top of its skin (spec UIC §9.1): areas of the screen, states and priorities, each for dark and for
@@ -13,7 +13,10 @@ export const colourThemes: readonly ColourTheme[] = ['dark', 'light'];
 export type Colours = Readonly<Record<string, string>>;
 export type OwnColours = Readonly<Partial<Record<ColourTheme, Colours>>>;
 
-/** One colour of a state or priority: what each is for stands in `tokens.ts`. */
+/**
+ * One state or priority. `sign`: icons, dots and borders on any surface. `bg` with `fg`: a tinted area and its text; `fg` also reads
+ * on every surface. `fill` with `on`: an area in the full colour and what is on it.
+ */
 export interface Signal {
   sign: string;
   bg: string;
@@ -64,7 +67,7 @@ const text = 4.5;
 const sign = 3;
 
 /** The signals of the file by the name a site uses. */
-const signalsOf = (theme: ColourTheme): Readonly<Record<string, Signal>> =>
+const signalsOf = (theme: ThemeName): Readonly<Record<string, Signal>> =>
   Object.fromEntries([
     ...Object.entries(data.signals[theme].states).map(([name, signal]) => [`state-${name}`, signal]),
     ...Object.entries(data.signals[theme].priorities).map(([name, signal]) => [`prio-${name}`, signal]),
@@ -76,9 +79,7 @@ function backgrounds(skin: SkinName, theme: ColourTheme, own: Colours): Readonly
   const chosen = own['ground'];
   // The brightest and the darkest colour a ground of several layers can have: its base and the middle of each glow.
   const grounds =
-    chosen === undefined
-      ? (ground.match(/#[0-9a-f]+/gi) ?? []).filter((colour) => colour.length === 7)
-      : [chosen];
+    chosen === undefined ? (ground.match(/#[0-9a-f]+/gi) ?? []).filter((colour) => colour.length === 7) : [chosen];
   const cards = [colours.surface, colours['surface-raised'], colours.selected];
   const frame = grounds.map((colour) => over(colours.frame, colour));
   return new Map([
@@ -99,13 +100,20 @@ export interface PoorColour {
   needed: number;
 }
 
-/** The colours of a choice that cannot be used, each with its worst pair. Without one the choice is fine. */
+/**
+ * The colours of a choice that cannot be used, each with its worst pair; areas first. A state is not blamed for an area that cannot be
+ * used itself. Without one the choice is fine.
+ */
 export function poorColours(skin: SkinName, theme: ColourTheme, own: Colours): PoorColour[] {
   const { colours } = data.skins[skin][theme];
   const signals = Object.entries(signalsOf(theme)).filter(([name]) => own[name] === undefined);
   const on = backgrounds(skin, theme, own);
   const poor: PoorColour[] = [];
-  const check = (name: string, pairs: readonly (readonly [colour: string, needed: number])[], areas: readonly string[]) => {
+  const check = (
+    name: string,
+    pairs: readonly (readonly [colour: string, needed: number])[],
+    areas: readonly string[],
+  ) => {
     const worst = pairs
       .flatMap(([colour, needed]) => areas.map((area) => ({ name, ratio: contrast(colour, area), needed })))
       .filter(({ ratio, needed }) => ratio < needed)
@@ -114,12 +122,8 @@ export function poorColours(skin: SkinName, theme: ColourTheme, own: Colours): P
       poor.push(worst);
     }
   };
-  for (const name of colourNames) {
-    const colour = own[name];
-    if (colour === undefined) {
-      continue;
-    }
-    if (areaNames.includes(name)) {
+  for (const name of areaNames) {
+    if (own[name] !== undefined) {
       check(
         name,
         [
@@ -134,8 +138,14 @@ export function poorColours(skin: SkinName, theme: ColourTheme, own: Colours): P
         ],
         on.get(name) ?? [],
       );
-    } else {
-      check(name, [[colour, sign]], [...on.values()].flat());
+    }
+  }
+  const left = Object.fromEntries(Object.entries(own).filter(([name]) => !poor.some((area) => area.name === name)));
+  const everywhere = [...backgrounds(skin, theme, left).values()].flat();
+  for (const name of [...stateColours, ...priorityColours]) {
+    const colour = own[name];
+    if (colour !== undefined) {
+      check(name, [[colour, sign]], everywhere);
     }
   }
   return poor;
@@ -165,7 +175,10 @@ export function usableColours(skin: SkinName, theme: ColourTheme, own: OwnColour
 }
 
 /** The colours of states and priorities in a theme: the skin's, and for a colour of the site what goes with it. */
-export function signalsWith(skin: SkinName, theme: ColourTheme, usable: Colours): Readonly<Record<string, Signal>> {
+export function signalsWith(skin: SkinName, theme: ThemeName, usable: Colours): Readonly<Record<string, Signal>> {
+  if (theme === 'high-contrast') {
+    return signalsOf(theme);
+  }
   const { colours } = data.skins[skin][theme];
   const on = [...backgrounds(skin, theme, usable).values()].flat();
   const reads = (colour: string, areas: readonly string[]) => areas.every((area) => contrast(colour, area) >= text);
@@ -189,12 +202,7 @@ export function signalsWith(skin: SkinName, theme: ColourTheme, usable: Colours)
 }
 
 /** The colour nearest to a poor one that can be used in its place: lighter or darker, whichever is the smaller step. */
-export function nearestColour(
-  skin: SkinName,
-  theme: ColourTheme,
-  own: Colours,
-  name: string,
-): string | undefined {
+export function nearestColour(skin: SkinName, theme: ColourTheme, own: Colours, name: string): string | undefined {
   const colour = own[name] ?? '#808080';
   for (let step = 1; step <= 100; step++) {
     for (const end of ['#ffffff', '#000000']) {
@@ -236,7 +244,10 @@ export function distance(a: string, b: string): number {
   const lab = (colour: string, vision: readonly Rgb[]): Rgb => {
     const light = rgb(colour).map(linear);
     const [r = 0, g = 0, bl = 0] = vision.map((row) =>
-      Math.max(0, row.reduce((sum, share, i) => sum + share * (light[i] ?? 0), 0)),
+      Math.max(
+        0,
+        row.reduce((sum, share, i) => sum + share * (light[i] ?? 0), 0),
+      ),
     );
     const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * bl);
     const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * bl);
@@ -252,5 +263,53 @@ export function distance(a: string, b: string): number {
       const [x, y] = [lab(a, vision), lab(b, vision)];
       return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
     }),
+  );
+}
+
+/** The colour a name has on the skin; a see-through area as it looks on the ground. */
+export function skinColour(skin: SkinName, theme: ColourTheme, name: string): string {
+  const signal = signalsOf(theme)[name];
+  return signal === undefined
+    ? (backgrounds(skin, theme, {})
+        .get(name)
+        ?.at(name === 'ground' ? 0 : -1) ?? '#808080')
+    : signal.sign;
+}
+
+/** What `chosen` brings that cannot be used. What was there already, under the same skin, is no news (the server refuses the same). */
+export function refusedColours(
+  chosen: { skin: SkinName; colours?: OwnColours | null | undefined },
+  stored: { skin: SkinName; colours?: OwnColours | null | undefined },
+): (PoorColour & { theme: ColourTheme; refused: boolean })[] {
+  return colourThemes.flatMap((theme) => {
+    const [now, before] = [known(chosen.colours?.[theme]), known(stored.colours?.[theme])];
+    const old = new Set(
+      chosen.skin === stored.skin ? poorColours(stored.skin, theme, before).map(({ name }) => name) : [],
+    );
+    return poorColours(chosen.skin, theme, now).map((poor) => ({
+      ...poor,
+      theme,
+      refused: !(old.has(poor.name) && before[poor.name] === now[poor.name]),
+    }));
+  });
+}
+
+/** Below this two colours look nearly alike. */
+const alike = 0.05;
+
+/**
+ * The pairs of states, and of priorities, that the colours of the site bring nearer together than the skin has them, so near that some
+ * people cannot tell them apart by the colour.
+ */
+export function alikeColours(skin: SkinName, theme: ColourTheme, own: Colours): (readonly [string, string])[] {
+  const colour = (name: string) => own[name] ?? skinColour(skin, theme, name);
+  return [stateColours, priorityColours].flatMap((names) =>
+    names.flatMap((a, at) =>
+      names.slice(at + 1).flatMap((b) => {
+        const near = own[a] === undefined && own[b] === undefined ? alike : distance(colour(a), colour(b));
+        const before = distance(skinColour(skin, theme, a), skinColour(skin, theme, b));
+        return near < alike && near < before ? [[a, b] as const] : [];
+      }),
+    ),
   );
 }

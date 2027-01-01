@@ -1,3 +1,4 @@
+import type { OwnColours } from '@watchpoint/ui';
 import {
   useInfiniteQuery,
   useQueries,
@@ -22,7 +23,7 @@ export interface SiteInfo {
   /** Only when true: the web client has no password sign-in here (spec WEB §7). */
   webSsoOnly?: boolean | null;
   /** The look the site has chosen; without it the standard one. */
-  appearance?: { skin: string } | null;
+  appearance?: { skin: string; colours?: OwnColours | null } | null;
 }
 
 /** `GET /system/info` (anonymous): the site name and supported cultures. */

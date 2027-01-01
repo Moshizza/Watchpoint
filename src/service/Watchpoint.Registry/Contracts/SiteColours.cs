@@ -85,7 +85,7 @@ public static partial class SiteColours
         return left;
     }
 
-    /// <summary>The colours that cannot be used, each with its worst pair.</summary>
+    /// <summary>The colours that cannot be used, each with its worst pair; areas first. A state is not blamed for an area that cannot be used itself.</summary>
     internal static IReadOnlyList<(string Name, double Ratio, double Needed)> Poor(string? skin, string theme, IReadOnlyDictionary<string, string> own)
     {
         if (own.Count == 0)
@@ -96,19 +96,28 @@ public static partial class SiteColours
         var look = Skins.Root.GetProperty("skins").GetProperty(skin is not null && Skins.Names.Contains(skin) ? skin : Skins.Standard).GetProperty(theme);
         string Of(string name) => look.GetProperty("colours").GetProperty(name).GetString()!;
         var on = Backgrounds(look, own);
-        var poor = new List<(string, double, double)>();
-        foreach (var name in Names.Where(own.ContainsKey))
+        var poor = new List<(string Name, double Ratio, double Needed)>();
+        void Check(string name, (string Colour, double Needed)[] pairs, string[] areas)
         {
-            (string Colour, double Needed)[] pairs = _areas.Contains(name)
-                ? [(Of("text"), Text), (Of("text-muted"), Text), (Of("accent"), Text), (Of("control"), Sign),
-                    .. _signals[theme].Where(s => !own.ContainsKey(s.Name)).SelectMany(s => new[] { (s.Fg, Text), (s.Sign, Sign) })]
-                : [(own[name], Sign)];
-            var areas = _areas.Contains(name) ? on[name] : on.Values.SelectMany(a => a);
             var failed = pairs.SelectMany(p => areas.Select(a => (Ratio: Contrast(p.Colour, a), p.Needed))).Where(p => p.Ratio < p.Needed).OrderBy(p => p.Ratio / p.Needed).ToList();
             if (failed.Count > 0)
             {
                 poor.Add((name, failed[0].Ratio, failed[0].Needed));
             }
+        }
+
+        (string, double)[] inked = [(Of("text"), Text), (Of("text-muted"), Text), (Of("accent"), Text), (Of("control"), Sign),
+            .. _signals[theme].Where(s => !own.ContainsKey(s.Name)).SelectMany(s => new[] { (s.Fg, Text), (s.Sign, Sign) })];
+        foreach (var area in _areas.Where(own.ContainsKey))
+        {
+            Check(area, inked, on[area]);
+        }
+
+        var left = own.Where(c => !poor.Exists(p => p.Name == c.Key)).ToDictionary(c => c.Key, c => c.Value, StringComparer.Ordinal);
+        string[] everywhere = [.. Backgrounds(look, left).Values.SelectMany(a => a)];
+        foreach (var (name, _, _) in _signals[theme].Where(s => own.ContainsKey(s.Name)))
+        {
+            Check(name, [(own[name], Sign)], everywhere);
         }
 
         return poor;

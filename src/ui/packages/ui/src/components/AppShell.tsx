@@ -19,7 +19,7 @@ export interface AppShellProps {
 }
 
 /** An area of the frame. Its line lies outside it, so that two areas without a gap between them have one line, not two. */
-const area = 'rounded-lg bg-wp-frame ring-1 ring-wp-frame-border shadow';
+const area = 'rounded-lg ring-1 ring-wp-frame-border shadow';
 
 /**
  * On a narrow window the side panels lie over the content, one at a time, and only when asked for. They are not see-through there, and
@@ -53,7 +53,7 @@ export function AppShell(props: AppShellProps) {
       <div className="relative flex min-h-0 flex-1 flex-col gap-(--wp-gap) p-(--wp-gap) lg:flex-row">
         {/* On a wide window one column; on a narrow one the brand is a bar and the navigator a drawer. */}
         {side && (
-          <div className={cn('max-lg:contents lg:flex lg:w-72 lg:shrink-0 lg:flex-col', area)}>
+          <div className={cn('max-lg:contents lg:flex lg:w-72 lg:shrink-0 lg:flex-col lg:bg-wp-side', area)}>
             <section
               aria-label={t('shell.site')}
               className="flex shrink-0 items-center gap-2 max-lg:h-14 lg:flex-col lg:items-stretch lg:px-3 lg:pt-3"
@@ -100,7 +100,7 @@ export function AppShell(props: AppShellProps) {
           {header && (
             <header
               data-testid="app-shell-header"
-              className={cn('flex min-h-14 shrink-0 items-center px-3 py-1.5', area)}
+              className={cn('flex min-h-14 shrink-0 items-center bg-wp-bar px-3 py-1.5', area)}
             >
               {header}
             </header>
@@ -114,7 +114,7 @@ export function AppShell(props: AppShellProps) {
               {bottomPanel && (
                 <div
                   data-testid="app-shell-bottom-panel"
-                  className={cn('h-2/5 min-h-40 shrink-0 overflow-y-auto p-3', area)}
+                  className={cn('h-2/5 min-h-40 shrink-0 overflow-y-auto bg-wp-list p-3', area)}
                 >
                   {bottomPanel}
                 </div>
@@ -126,7 +126,7 @@ export function AppShell(props: AppShellProps) {
                 data-testid="app-shell-context-panel"
                 aria-label={t('nav.settings')}
                 className={cn(
-                  'flex w-80 shrink-0 flex-col overflow-y-auto max-lg:end-(--wp-gap)',
+                  'flex w-80 shrink-0 flex-col overflow-y-auto bg-wp-panel max-lg:end-(--wp-gap)',
                   area,
                   drawer,
                   open !== 'context' && 'max-lg:hidden',

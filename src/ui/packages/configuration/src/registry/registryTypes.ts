@@ -160,7 +160,13 @@ export function siteDocument(site: SiteRecord): Record<string, unknown> {
     timeZone: site.defaultTimezone,
     ...(site.address == null ? {} : { address: site.address }),
     coordinates: geometryDocument(site.coordinates),
-    appearance: site.appearance ?? {},
+    appearance:
+      site.appearance == null
+        ? {}
+        : {
+            skin: site.appearance.skin,
+            colours: site.appearance.colours ?? {},
+          },
   };
 }
 
