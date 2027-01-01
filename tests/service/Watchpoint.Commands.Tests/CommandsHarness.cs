@@ -424,6 +424,11 @@ internal sealed class FakeState : ICommandStateView
         }
     }
 
+    /// <summary>What a record keeps of every value.</summary>
+    public WpValue? Kept { get; set; }
+
+    public WpValue ToRecord(DeviceId device, PropertyPath property, WpValue value) => Kept ?? value;
+
     public WpValue? Current(DeviceId device, PropertyPath property)
     {
         lock (_values)

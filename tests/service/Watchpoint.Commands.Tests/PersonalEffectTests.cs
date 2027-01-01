@@ -34,9 +34,10 @@ public sealed class PersonalEffectTests
         catalog.Types[door.Ref] = door;
         var access = WpValue.Object(JsonSerializer.SerializeToElement(new { result = "granted", holderName = "Ann Example" }));
 
-        var observed = new StateReaderView(new OneState(door.Ref, path, access), new PersonalData(catalog)).Current(DeviceId.New(), path).ShouldNotBeNull();
+        var state = new StateReaderView(new OneState(door.Ref, path, access), new PersonalData(catalog));
 
-        observed.TryAsObject(out var members).ShouldBeTrue();
+        state.Current(DeviceId.New(), path).ShouldBe(access, "the effect is looked for in the whole value");
+        state.ToRecord(DeviceId.New(), path, access).TryAsObject(out var members).ShouldBeTrue();
         members.EnumerateObject().Select(m => m.Name).ShouldBe(["result"]);
     }
 

@@ -10,24 +10,27 @@ namespace Watchpoint.Commands.Internal.Verification;
 internal interface ICommandStateView
 {
     WpValue? Current(DeviceId device, PropertyPath property);
+
+    /// <summary>A value as the record of a command keeps it: without personal data, because everybody who sees the command reads it (spec MOD §4.4).</summary>
+    WpValue ToRecord(DeviceId device, PropertyPath property, WpValue value);
 }
 
-/// <summary>
-/// The state module's live store (STA applies a batch before the commands subscriber, order 100 &lt; 200). Without personal data: what is observed goes into the
-/// record of the command, which everybody who sees the command reads (spec MOD §4.4).
-/// </summary>
+/// <summary>The state module's live store (STA applies a batch before the commands subscriber, order 100 &lt; 200).</summary>
 internal sealed class StateReaderView(IStateReader state, PersonalData personal) : ICommandStateView
 {
     public WpValue? Current(DeviceId device, PropertyPath property) =>
-        state.Get(device.Value).TryGetValue(out var found, out _) && found.Properties.TryGetValue(property, out var known) && known.Value is { } value
-            ? personal.Remove(found.Type, property, value)
-            : null;
+        state.Get(device.Value).TryGetValue(out var found, out _) && found.Properties.TryGetValue(property, out var value) ? value.Value : null;
+
+    public WpValue ToRecord(DeviceId device, PropertyPath property, WpValue value) =>
+        personal.Remove(state.Get(device.Value).TryGetValue(out var found, out _) ? found.Type : null, property, value);
 }
 
 /// <summary>Without a state module, no current value is known: effects are seen only through property records.</summary>
-internal sealed class NoStateView : ICommandStateView
+internal sealed class NoStateView(PersonalData personal) : ICommandStateView
 {
     public WpValue? Current(DeviceId device, PropertyPath property) => null;
+
+    public WpValue ToRecord(DeviceId device, PropertyPath property, WpValue value) => personal.Remove(null, property, value);
 }
 
 /// <summary>

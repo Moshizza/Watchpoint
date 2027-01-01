@@ -265,8 +265,9 @@ internal sealed class CommandProcessor
             return;
         }
 
+        var kept = observed is { } value && _state is { } state ? state.ToRecord(watch.Device, watch.Effect.Property, value) : observed;
         var after = (long)Math.Max(0, (emitter.Now - (watch.SucceededAt ?? emitter.Now)).TotalMilliseconds);
-        emitter.Emit(_codec.Envelope(kind, command, new CommandVerificationBody(command.Id, observed, after), emitter.Now));
+        emitter.Emit(_codec.Envelope(kind, command, new CommandVerificationBody(command.Id, kept, after), emitter.Now));
     }
 
     /// <summary>Applies one record; returns the command it changed, if any.</summary>

@@ -78,6 +78,34 @@ public sealed class VerificationAndGroupTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task CMD_U_163_Every_way_to_a_verification_records_the_value_without_personal_data()
+    {
+        var kept = WpValue.Enum("kept");
+        _h.State.Kept = kept;
+
+        // By a record after the success, already there at the success, gone before it, and never seen.
+        var later = await SucceedAsync(_h.Door);
+        await _h.PropertyAsync(_h.Door, CommandsHarness.Position, _open);
+        _h.State.Set(_h.Door, CommandsHarness.Position, _open);
+        var there = await SucceedAsync(_h.Door);
+        _h.State.Set(_h.Door, CommandsHarness.Position, _closed);
+        var gone = await DispatchAsync(_h.Door);
+        await MoveAsync(_open);
+        await MoveAsync(_closed);
+        await _h.DeliverAsync(gone, CommandRecordKinds.Succeeded, new CommandSucceededBody(gone, 4000));
+        var never = await SucceedAsync(_h.Door);
+        _h.Time.Advance(TimeSpan.FromSeconds(6));
+        await _h.TickAsync();
+
+        foreach (var (id, state) in new[] { (later, CommandState.Verified), (there, CommandState.Verified), (gone, CommandState.Verified), (never, CommandState.Unverified) })
+        {
+            _h.Command(id).State.ShouldBe(state);
+            _h.RecordsOf(id).Single(r => r.Envelope.Kind is CommandRecordKinds.Verified or CommandRecordKinds.Unverified)
+                .BodyAs<CommandVerificationBody>(CommandsHarness.Records).Observed.ShouldBe(kept);
+        }
+    }
+
+    [Fact]
     public async Task CMD_U_067_An_effect_gone_before_the_result_still_verifies()
     {
         // The door opens and closes again while the system has not answered.

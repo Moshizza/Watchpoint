@@ -386,6 +386,21 @@ public sealed partial class AdapterAndAdminTests : IDisposable
     }
 
     [Fact]
+    public async Task NOT_U_130_A_message_about_a_system_event_leaves_personal_data_out()
+    {
+        var group = _h.Groups.Add(await _h.VerifiedUserAsync("Ops"));
+        var catalogue = new FakeCatalogue();
+        catalogue.Definitions["identity.accountLocked"] = SystemEventDefinition.Create("identity.accountLocked", Severity.Warning, ["user"], ("user", "string"), ("userId", "string"));
+        var rules = new SystemEventOptions { Rules = [new SystemEventRule { Kinds = ["*"], MinSeverity = Severity.Normal, Groups = [group.Value] }] };
+        var notifier = new SystemEventNotifier(_h.Router, Microsoft.Extensions.Options.Options.Create(rules), _h.Clock, NullLogger<SystemEventNotifier>.Instance, catalogue, _h.Maintenance);
+        var payload = new Dictionary<string, WpValue> { ["user"] = WpValue.String("ana"), ["userId"] = WpValue.String("42") };
+        string? TextOf(string kind) => notifier.Requests(kind, payload, null).Single().Model.GetProperty("event").GetProperty("text").GetString();
+
+        TextOf("identity.accountLocked").ShouldBe("userId: 42");
+        TextOf("other.event").ShouldBe(string.Empty, "what an unknown kind carries may be personal");
+    }
+
+    [Fact]
     public async Task NOT_U_075_A_system_event_is_notified_once_per_subject_in_the_window()
     {
         await _h.AddChannelsAsync();
