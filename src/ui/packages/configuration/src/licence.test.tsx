@@ -24,7 +24,7 @@ const status = {
     edition: 'professional',
     modelKind: 'subscription',
     validUntil: '2026-12-10T00:00:00Z',
-    nodeMatches: [{ nodeId: 'node-1', matchedCount: 4 }],
+    nodeMatches: [{ nodeId: 'node-1', matchedCount: 4, chipKey: null }],
   },
   usage: {
     deviceUnits: 491,
@@ -60,7 +60,7 @@ const prepared = {
 
 const licenceRoutes = (extra: Record<string, Handler> = {}, online = true): Record<string, Handler> => ({
   'GET /api/v1/licensing/status': () => status,
-  'GET /api/v1/licensing/requests': () => ({ items: [], online }),
+  'GET /api/v1/licensing/requests': () => ({ items: [], online, chip: 'present' }),
   'GET /api/v1/licensing/forecast': () => ({ current: 491, added: 12.4, projected: 503.4, limit: 500 }),
   'POST /api/v1/auth/step-up': () => ({ stepUpToken: 'proof-1', expiresAt: '2026-12-25T20:00:00Z' }),
   ...extra,
@@ -159,6 +159,39 @@ describe('licence panel', () => {
     },
   );
 
+  it.each([
+    ['footprintMismatch', 'chip_key', 'chipKey'],
+    ['nodeNotLicensed', 'chip_key', 'chipKey'],
+    ['footprintMismatch', 'chip_unusable', 'chipUnusable'],
+    ['footprintMismatch', undefined, 'footprintMismatch'],
+  ] as const)(
+    'LIC-U-235 %s (%s) says what happened and is one click away from a new request',
+    async (kind, reason, text) => {
+      const issue = { kind, since: '2026-12-25T00:00:00Z', graceUntil: '2027-01-08T00:00:00Z', details: { reason } };
+      const licence = { ...status.licence, nodeMatches: [{ nodeId: 'node-1', matchedCount: 5, chipKey: false }] };
+      open({ 'GET /api/v1/licensing/status': () => ({ ...status, state: 'grace', issues: [issue], licence }) });
+
+      const line = await screen.findByTestId(`licence-issue-${kind}`);
+      expect(line.textContent).toContain(en.config.licence.issues[text]);
+      expect(screen.getByTestId('licence-nodes').textContent).toContain(en.config.licence.chip.differs);
+      expect(screen.getByLabelText<HTMLSelectElement>('Request').value).toBe('activation');
+
+      await userEvent.click(within(line).getByRole('button', { name: 'Ask for a new licence' }));
+
+      expect(screen.getByLabelText<HTMLSelectElement>('Request').value).toBe('rehost');
+      expect(document.activeElement).toBe(screen.getByLabelText('Request'));
+    },
+  );
+
+  it.each(['present', 'missing', 'virtual', 'unusable', 'notSupported'] as const)(
+    'LIC-U-235 the page says what the request can name (%s)',
+    async (chip) => {
+      open({ 'GET /api/v1/licensing/requests': () => ({ items: [], online: true, chip }) });
+
+      expect((await screen.findByTestId('licence-chip')).textContent).toBe(en.config.licence.chip[chip]);
+    },
+  );
+
   it('LIC-U-079 the request shows everything that leaves, then is saved as a file or sent with a step-up', async () => {
     const user = userEvent.setup();
     const sent: unknown[] = [];
@@ -202,6 +235,7 @@ describe('licence panel', () => {
         'GET /api/v1/licensing/requests': () => ({
           items: [{ ...prepared, id: 'r9', status: 'submitted', message: '<b>Please wait</b>' }],
           online: false,
+          chip: 'missing',
         }),
         'POST /api/v1/licensing/requests': () => prepared,
         'POST /api/v1/licensing/requests/{id}/close': ({ params }) => {

@@ -4231,6 +4231,16 @@
       "match": "{matched} composants matériels sur 5 correspondent",
       "features": "Fonctionnalités",
       "noFeatures": "Aucune fonctionnalité optionnelle n’est utilisée.",
+      "rehost": "Demander une nouvelle licence",
+      "chip": {
+        "matches": "La puce de sécurité a la clé de la licence",
+        "differs": "Cette entrée désigne une clé que la puce de sécurité de ce serveur n’a pas",
+        "present": "Ce serveur a une puce de sécurité. La demande indique sa clé : la licence appartient alors à ce serveur, et un nouveau disque ou une nouvelle carte réseau ne demande pas de nouvelle licence.",
+        "missing": "Ce serveur n’a pas de puce de sécurité, ou elle est désactivée. La licence se fonde sur les composants matériels. Une licence vérifiée auprès du portail est ici le choix le plus sûr.",
+        "virtual": "Ceci est une machine virtuelle ou un conteneur. La licence se fonde sur les composants matériels. Une licence vérifiée auprès du portail est ici le choix le plus sûr.",
+        "unusable": "La puce de sécurité de ce serveur n’est pas utilisable pour le moment. Une licence demandée maintenant se fonde sur les composants matériels.",
+        "notSupported": "Cette version n’utilise pas la puce de sécurité sur ce système. La licence se fonde sur les composants matériels. Une licence vérifiée auprès du portail est ici le choix le plus sûr."
+      },
       "states": {
         "trial": "Essai",
         "licensed": "Sous licence",
@@ -4246,6 +4256,8 @@
         "termExpired": "La durée de la licence est terminée",
         "onlineValidationOverdue": "Aucune vérification auprès du portail depuis un moment",
         "footprintMismatch": "Le matériel de ce nœud ne correspond plus",
+        "chipKey": "La puce de sécurité de ce serveur n’a plus la clé de la licence : la puce a été effacée ou désactivée, ou la carte mère a été changée. Demandez une nouvelle licence pour ce serveur.",
+        "chipUnusable": "La puce de sécurité de ce serveur ne répond pas, ou Watchpoint n’a pas le droit de l’utiliser. Redémarrez le serveur ; si cela ne suffit pas, demandez une nouvelle licence pour lui.",
         "nodeNotLicensed": "Un nœud n’est pas sous licence",
         "missing": "Il n’y a pas de licence",
         "tampered": "Des données de licence ont été modifiées : importez une licence nouvellement délivrée",

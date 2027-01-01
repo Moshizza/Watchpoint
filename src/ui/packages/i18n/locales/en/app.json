@@ -4231,6 +4231,16 @@
       "match": "{matched} of 5 hardware parts match",
       "features": "Features",
       "noFeatures": "No optional feature is in use.",
+      "rehost": "Ask for a new licence",
+      "chip": {
+        "matches": "The security chip has the licensed key",
+        "differs": "This entry names a key that the security chip of this server does not have",
+        "present": "This server has a security chip. The request names its key: the licence then belongs to this server, and a new disk or network card needs no new licence.",
+        "missing": "This server has no security chip, or it is switched off. The licence goes by the hardware parts. A licence that checks in with the portal is the firmer choice here.",
+        "virtual": "This is a virtual machine or a container. The licence goes by the hardware parts. A licence that checks in with the portal is the firmer choice here.",
+        "unusable": "The security chip of this server cannot be used at the moment. A licence asked for now goes by the hardware parts.",
+        "notSupported": "This version does not use the security chip on this system. The licence goes by the hardware parts. A licence that checks in with the portal is the firmer choice here."
+      },
       "states": {
         "trial": "Trial",
         "licensed": "Licensed",
@@ -4246,6 +4256,8 @@
         "termExpired": "The licence term has ended",
         "onlineValidationOverdue": "No check-in with the portal for some time",
         "footprintMismatch": "This node’s hardware no longer matches",
+        "chipKey": "The security chip of this server no longer has the licensed key: the chip was cleared or switched off, or the mainboard was changed. Ask for a new licence for this server.",
+        "chipUnusable": "The security chip of this server does not answer, or Watchpoint may not use it. Restart the server; if that does not help, ask for a new licence for it.",
         "nodeNotLicensed": "A node is not licensed",
         "missing": "There is no licence",
         "tampered": "Licence data was altered: import a newly issued licence",

@@ -1,7 +1,8 @@
 import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
+import { Button } from '@watchpoint/ui';
 import { ShieldAlert } from 'lucide-react';
 import { useUserTimeZone } from '../../drafts/PublishDialog.tsx';
-import { type UnitShare, usageNames, type LicenceStatus, type UnitsForecast } from './licenceApi.ts';
+import { type LicenceIssue, type UnitShare, usageNames, type LicenceStatus, type UnitsForecast } from './licenceApi.ts';
 
 const dayMs = 24 * 60 * 60 * 1000;
 const cardClass = 'flex flex-col gap-2 rounded border border-wp-border bg-wp-surface p-3';
@@ -10,8 +11,20 @@ const cardClass = 'flex flex-col gap-2 rounded border border-wp-border bg-wp-sur
 export const daysLeft = (until: string, now: number): number =>
   Math.max(0, Math.ceil((Date.parse(until) - now) / dayMs));
 
+/** The finding in words: a changed security chip has its own, with the likely cause and what to do. */
+const issueText = ({ kind, details }: LicenceIssue): string =>
+  details?.reason === 'chip_key'
+    ? 'config.licence.issues.chipKey'
+    : details?.reason === 'chip_unusable'
+      ? 'config.licence.issues.chipUnusable'
+      : `config.licence.issues.${kind}`;
+
+/** Whether a new licence for the hardware as it is now repairs the finding. */
+const isHardware = ({ kind, details }: LicenceIssue): boolean =>
+  kind === 'footprintMismatch' || details?.reason === 'chip_key' || details?.reason === 'chip_unusable';
+
 /** State, issues with their remaining days, and the licence (LIC §11). */
-export function StatusCard({ status }: { status: LicenceStatus }) {
+export function StatusCard({ status, onRehost }: { status: LicenceStatus; onRehost?: (() => void) | undefined }) {
   const t = useT('app');
   const { culture } = useCulture();
   const timeZone = useUserTimeZone();
@@ -32,7 +45,7 @@ export function StatusCard({ status }: { status: LicenceStatus }) {
         <ul className="text-sm">
           {status.issues.map((issue) => (
             <li key={issue.kind} className="flex gap-2" data-testid={`licence-issue-${issue.kind}`}>
-              <span>{t(`config.licence.issues.${issue.kind}`)}</span>
+              <span>{t(issueText(issue))}</span>
               {typeof issue.details?.first === 'number' && typeof issue.details.second === 'number' ? (
                 <span>{t('config.licence.counts', { first: issue.details.first, second: issue.details.second })}</span>
               ) : null}
@@ -42,6 +55,11 @@ export function StatusCard({ status }: { status: LicenceStatus }) {
                     ? t('config.licence.graceOver')
                     : t('config.licence.daysLeft', { count: daysLeft(issue.graceUntil, now) })}
                 </span>
+              )}
+              {onRehost === undefined || !isHardware(issue) ? null : (
+                <Button size="sm" onClick={onRehost}>
+                  {t('config.licence.rehost')}
+                </Button>
               )}
             </li>
           ))}
@@ -198,6 +216,9 @@ export function UsageCards({ status, forecast }: { status: LicenceStatus; foreca
               <li key={node.nodeId}>
                 <bdi>{status.nodeNames?.[node.nodeId] ?? node.nodeId}</bdi>
                 <span className="ms-2">{t('config.licence.match', { matched: node.matchedCount })}</span>
+                {node.chipKey === null ? null : (
+                  <span className="ms-2">{t(`config.licence.chip.${node.chipKey ? 'matches' : 'differs'}`)}</span>
+                )}
               </li>
             ))}
           </ul>
