@@ -1,17 +1,17 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
 import { TabLink, useTabs } from '@watchpoint/operation';
+import { BareButton, Button, Card, Dialog, Message, Select } from '@watchpoint/ui';
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { useParams } from 'react-router';
 import { DraftLabel } from '../drafts/DraftMark.tsx';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { ObjectEditor, type EditorParts } from '../forms/ObjectEditor.tsx';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass, Dialog, primaryButtonClass } from '../shared/Dialog.tsx';
 import { usePermission } from '../shared/usePermission.ts';
 import { useBulkEntries, type BulkChange } from './bulk.ts';
 import { CustomFieldsForm, GeometryForm, type PendingTexts } from './DeviceValues.tsx';
-import { Field, LocationField, NameField, fieldClass, setMember } from './fields.tsx';
+import { Field, LocationField, NameField, setMember } from './fields.tsx';
 import { PlaceFields, PointThatCounts } from './places.tsx';
 import { registryKeys, useLocationRecords, useNameText, useRegistryApi } from './queries.ts';
 import type { LocationRecord } from './registryApi.ts';
@@ -93,8 +93,7 @@ function TreeRows(props: {
         };
         return (
           <li key={location.id} data-selected={props.selected === location.id ? 'true' : undefined}>
-            <button
-              type="button"
+            <BareButton
               data-testid={`location-${location.id}`}
               data-drop-target={over === location.id ? 'true' : undefined}
               aria-pressed={props.selected === location.id}
@@ -114,13 +113,13 @@ function TreeRows(props: {
               onClick={() => {
                 props.onSelect(location.id);
               }}
-              className="flex w-full items-center gap-2 rounded px-1 py-0.5 text-start data-[drop-target=true]:bg-wp-surface-raised"
-              style={{ paddingInlineStart: `${props.depth * 16}px` }}
+              className="flex min-h-8 w-full items-center gap-2 rounded px-2 text-start hover:bg-wp-surface-raised aria-pressed:bg-wp-selected aria-pressed:font-semibold data-[drop-target=true]:bg-wp-selected"
+              style={{ paddingInlineStart: `${8 + props.depth * 16}px` }}
             >
               <DraftLabel objectRef={{ type: registryTypes.location, id: location.id }}>
                 {text(location.name)}
               </DraftLabel>
-            </button>
+            </BareButton>
             {node.children.length === 0 ? null : (
               <ul>
                 <TreeRows {...props} nodes={node.children} depth={props.depth + 1} />
@@ -277,9 +276,8 @@ export function LocationsPage() {
       toolbar={
         canEdit ? (
           <>
-            <button
-              type="button"
-              className={buttonClass}
+            <Button
+              size="sm"
               disabled={draft === undefined}
               onClick={() => {
                 navigate(
@@ -288,10 +286,9 @@ export function LocationsPage() {
               }}
             >
               {t('config.registry.locations.new')}
-            </button>
-            <button
-              type="button"
-              className={buttonClass}
+            </Button>
+            <Button
+              size="sm"
               disabled={chosen === undefined || draft === undefined}
               onClick={() => {
                 if (chosen !== undefined) {
@@ -300,7 +297,7 @@ export function LocationsPage() {
               }}
             >
               {t('config.registry.locations.delete')}
-            </button>
+            </Button>
           </>
         ) : null
       }
@@ -338,18 +335,15 @@ export function LocationsPage() {
           testId="move-confirm"
           footer={
             <>
-              <button
-                type="button"
-                className={buttonClass}
+              <Button
                 onClick={() => {
                   setMove(undefined);
                 }}
               >
                 {t('config.registry.bulk.cancel')}
-              </button>
-              <button
-                type="button"
-                className={primaryButtonClass}
+              </Button>
+              <Button
+                variant="primary"
                 onClick={() => {
                   const pending = move;
                   setMove(undefined);
@@ -357,7 +351,7 @@ export function LocationsPage() {
                 }}
               >
                 {t('config.registry.locations.moveConfirm')}
-              </button>
+              </Button>
             </>
           }
         >
@@ -373,21 +367,26 @@ export function LocationsPage() {
         </Dialog>
       )}
       {blocked === undefined ? null : (
-        <div role="alert" data-testid="delete-blocked" className="flex flex-wrap items-center gap-2 text-sm">
-          <span>
-            {t('config.registry.locations.notEmpty', {
-              name: text(blocked.location.name),
-              children: blocked.children,
-              devices: blocked.devices.count,
-              more: blocked.devices.more ? 'more' : 'exact',
-            })}
-          </span>
-          {blocked.location.parentId === null ? null : (
-            <button type="button" className={buttonClass} onClick={() => void moveContents(blocked.location)}>
-              {t('config.registry.locations.moveContents')}
-            </button>
-          )}
-        </div>
+        <Message
+          tone="error"
+          testId="delete-blocked"
+          {...(blocked.location.parentId === null
+            ? {}
+            : {
+                actions: (
+                  <Button size="sm" onClick={() => void moveContents(blocked.location)}>
+                    {t('config.registry.locations.moveContents')}
+                  </Button>
+                ),
+              })}
+        >
+          {t('config.registry.locations.notEmpty', {
+            name: text(blocked.location.name),
+            children: blocked.children,
+            devices: blocked.devices.count,
+            more: blocked.devices.more ? 'more' : 'exact',
+          })}
+        </Message>
       )}
     </ConfigPage>
   );
@@ -435,34 +434,36 @@ export function LocationEditor() {
       {(parts) => (
         <div className="flex flex-col gap-3">
           {isNew ? <InitialParent parts={parts} parent={search.get('parent') ?? undefined} /> : null}
-          <NameField parts={parts} label={t('config.registry.columns.name')} />
-          <LocationField
-            parts={parts}
-            pointer="/parentId"
-            label={t('config.registry.locations.parent')}
-            empty={t('config.registry.locations.root')}
-            exclude={(candidate) => below.has(candidate)}
-          />
-          <Field label={t('config.registry.locations.kind')} pointer="/kind" parts={parts}>
-            {(fieldId) => (
-              <select
-                id={fieldId}
-                className={fieldClass}
-                value={(parts.value['kind'] as string | undefined) ?? ''}
-                onChange={(event) => {
-                  setMember(parts, 'kind', event.target.value);
-                }}
-              >
-                <option value="">{t('config.registry.locations.kindNone')}</option>
-                {locationKinds.map((kind) => (
-                  <option key={kind} value={kind}>
-                    {t(`config.registry.locations.kinds.${kind}`)}
-                  </option>
-                ))}
-              </select>
-            )}
-          </Field>
-          <PlaceFields parts={parts} noZone={t('config.registry.locations.timeZoneInherit')} />
+          <Card>
+            <NameField parts={parts} label={t('config.registry.columns.name')} />
+            <LocationField
+              parts={parts}
+              pointer="/parentId"
+              label={t('config.registry.locations.parent')}
+              empty={t('config.registry.locations.root')}
+              exclude={(candidate) => below.has(candidate)}
+            />
+            <Field label={t('config.registry.locations.kind')} pointer="/kind" parts={parts}>
+              {(fieldId) => (
+                <Select
+                  id={fieldId}
+                  size="sm"
+                  value={(parts.value['kind'] as string | undefined) ?? ''}
+                  onChange={(event) => {
+                    setMember(parts, 'kind', event.target.value);
+                  }}
+                >
+                  <option value="">{t('config.registry.locations.kindNone')}</option>
+                  {locationKinds.map((kind) => (
+                    <option key={kind} value={kind}>
+                      {t(`config.registry.locations.kinds.${kind}`)}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+            <PlaceFields parts={parts} noZone={t('config.registry.locations.timeZoneInherit')} />
+          </Card>
           <GeometryForm
             parts={parts}
             member="coordinates"

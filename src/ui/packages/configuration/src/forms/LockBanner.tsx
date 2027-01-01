@@ -1,6 +1,6 @@
 import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
 import { useErrorText } from '@watchpoint/operation';
-import { Button, ConfirmDialog, Field, TextArea } from '@watchpoint/ui';
+import { Button, ConfirmDialog, Field, Message, TextArea } from '@watchpoint/ui';
 import { useState } from 'react';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
 import { usePermission } from '../shared/usePermission.ts';
@@ -19,37 +19,49 @@ export function LockBanner(props: { lock: ReturnType<typeof useSoftLock>; onErro
   return (
     <>
       {lock.state.kind === 'other' ? (
-        <div role="status" data-testid="lock-banner" className="flex items-center gap-2 text-sm">
-          <span>
-            {t('config.locks.heldBy', {
-              user: lock.state.lock.userName ?? lock.state.lock.user,
-              since: formatDateTime(lock.state.lock.acquiredAt, { culture, timeZone, style: 'short' }),
-            })}
-          </span>
-          {breakLocks.allowed ? (
-            <Button
-              size="sm"
-              onClick={() => {
-                setTakingOver(true);
-              }}
-            >
-              {t('config.locks.takeOver')}
-            </Button>
-          ) : null}
-        </div>
+        <Message
+          tone="warning"
+          testId="lock-banner"
+          {...(breakLocks.allowed
+            ? {
+                actions: (
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setTakingOver(true);
+                    }}
+                  >
+                    {t('config.locks.takeOver')}
+                  </Button>
+                ),
+              }
+            : {})}
+        >
+          {t('config.locks.heldBy', {
+            user: lock.state.lock.userName ?? lock.state.lock.user,
+            since: formatDateTime(lock.state.lock.acquiredAt, { culture, timeZone, style: 'short' }),
+          })}
+        </Message>
       ) : null}
       {lock.state.kind === 'elsewhere' ? (
-        <div role="status" data-testid="lock-elsewhere" className="flex items-center gap-2 text-sm">
-          <span>{t('config.locks.elsewhere')}</span>
-          <Button size="sm" onClick={lock.goOn}>
-            {t('config.locks.goOn')}
-          </Button>
-        </div>
+        <Message
+          tone="warning"
+          testId="lock-elsewhere"
+          actions={
+            <Button size="sm" onClick={lock.goOn}>
+              {t('config.locks.goOn')}
+            </Button>
+          }
+        >
+          {t('config.locks.elsewhere')}
+        </Message>
       ) : null}
       {lock.state.kind === 'failed' ? (
-        <p role="status" data-testid="lock-missing" className="text-sm">
-          {t('config.locks.missing')} {errorText(lock.state.error).title}
-        </p>
+        <Message tone="warning" testId="lock-missing">
+          <p>
+            {t('config.locks.missing')} {errorText(lock.state.error).title}
+          </p>
+        </Message>
       ) : null}
       <ConfirmDialog
         open={takingOver}

@@ -58,7 +58,8 @@ src/ui/apps/desktop/                       Electron shell
 │   ├── workstation/                       (M3) csr.ts + der.ts (key, PKCS#10), Workstation.ts (store, enrolment), DesktopSignIn.ts (mTLS sign-in)
 │   └── kiosk/Kiosk.ts                     (M3)
 ├── src/preload/preload.ts                 contextBridge.exposeInMainWorld("watchpointDesktop", …)
-└── src/local/                             local pages: profiles.html, trust.html, offline.html, about.html (small React app)
+└── src/local/                             local pages: profiles.html, trust.html, offline.html, about.html, kiosk-exit.html (small React app from the shared parts of
+                                           `@watchpoint/ui`, in the standard skin, dark: no site is open, so none has chosen a look)
 
 src/ui/apps/desktop-ui/                    the UI bundle served by the node at /app/desktop/
 ├── index.html, src/main.tsx               mounts OperationApp (+ configuration side from M3) with the desktop platform adapter

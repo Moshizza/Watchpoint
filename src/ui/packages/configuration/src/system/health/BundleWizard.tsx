@@ -1,9 +1,9 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { formatNumber, useCulture, useT } from '@watchpoint/i18n';
 import { useOperation } from '@watchpoint/operation';
+import { Button, Checkbox, Dialog, Field, Message, Table, TextInput } from '@watchpoint/ui';
 import { useId, useMemo, useState } from 'react';
 import { PageError } from '../../shared/ConfigPage.tsx';
-import { Dialog, buttonClass, primaryButtonClass } from '../../shared/Dialog.tsx';
 import { bundleParts, healthApi, type BundlePart, type BundlePreview } from './healthApi.ts';
 
 /** `yyyy-MM-ddTHH:mm` of a date, for `datetime-local` inputs (local time). */
@@ -75,27 +75,17 @@ export function BundleWizard(props: { onClose: () => void }) {
 
   const footer =
     preview.data === undefined ? (
-      <button
-        type="submit"
-        form={formId}
-        className={primaryButtonClass}
-        disabled={include.length === 0 || preview.isPending}
-      >
+      <Button type="submit" form={formId} variant="primary" disabled={include.length === 0 || preview.isPending}>
         {t('health.ui.bundle.preview')}
-      </button>
+      </Button>
     ) : status === undefined ? (
-      <button
-        type="button"
-        className={primaryButtonClass}
-        disabled={confirm.isPending}
-        onClick={() => confirm.mutate(preview.data.id)}
-      >
+      <Button variant="primary" disabled={confirm.isPending} onClick={() => confirm.mutate(preview.data.id)}>
         {t('health.ui.bundle.confirm')}
-      </button>
+      </Button>
     ) : built === undefined || built === null ? null : (
-      <button type="button" className={primaryButtonClass} onClick={() => void download(built.id)}>
+      <Button variant="primary" onClick={() => void download(built.id)}>
         {t('health.ui.bundle.download')}
-      </button>
+      </Button>
     );
 
   return (
@@ -110,42 +100,33 @@ export function BundleWizard(props: { onClose: () => void }) {
           }}
         >
           <fieldset className="flex flex-col gap-1">
-            <legend className="font-medium">{t('health.ui.bundle.parts')}</legend>
+            <legend className="font-semibold">{t('health.ui.bundle.parts')}</legend>
             {bundleParts.map((part) => (
-              <label key={part} className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={include.includes(part)}
-                  onChange={(event) => toggle(part, event.target.checked)}
-                />
+              <Checkbox
+                key={part}
+                checked={include.includes(part)}
+                onChange={(event) => toggle(part, event.target.checked)}
+              >
                 {t(`health.ui.bundle.part.${part}`)}
-              </label>
+              </Checkbox>
             ))}
           </fieldset>
           <div className="flex flex-wrap gap-3">
-            <label className="flex flex-col text-sm">
-              {t('health.ui.bundle.from')}
-              <input
+            <Field label={t('health.ui.bundle.from')}>
+              <TextInput
                 type="datetime-local"
                 value={from}
                 onChange={(event) => setFrom(event.target.value)}
-                className={buttonClass}
+                size="sm"
               />
-            </label>
-            <label className="flex flex-col text-sm">
-              {t('health.ui.bundle.to')}
-              <input
-                type="datetime-local"
-                value={to}
-                onChange={(event) => setTo(event.target.value)}
-                className={buttonClass}
-              />
-            </label>
+            </Field>
+            <Field label={t('health.ui.bundle.to')}>
+              <TextInput type="datetime-local" value={to} onChange={(event) => setTo(event.target.value)} size="sm" />
+            </Field>
           </div>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={redactIps} onChange={(event) => setRedactIps(event.target.checked)} />
+          <Checkbox checked={redactIps} onChange={(event) => setRedactIps(event.target.checked)}>
             {t('health.ui.bundle.redactIps')}
-          </label>
+          </Checkbox>
           <p className="text-xs text-wp-text-muted">{t('health.ui.bundle.redaction')}</p>
           {preview.error === null ? null : <PageError error={preview.error} />}
         </form>
@@ -160,9 +141,7 @@ export function BundleWizard(props: { onClose: () => void }) {
           {t('health.ui.bundle.ready')}
         </p>
       ) : (
-        <p role="alert" className="text-wp-state-alarm-fg">
-          {t('health.ui.bundle.failed')}
-        </p>
+        <Message tone="error">{t('health.ui.bundle.failed')}</Message>
       )}
     </Dialog>
   );
@@ -171,13 +150,11 @@ export function BundleWizard(props: { onClose: () => void }) {
 function PreviewList(props: { preview: BundlePreview; size: (bytes: number) => string }) {
   const t = useT('app');
   return (
-    <table className="w-full text-sm" data-testid="health-bundle-preview">
-      <caption className="text-start font-medium">{t('health.ui.bundle.files')}</caption>
+    <Table data-testid="health-bundle-preview">
+      <caption className="text-start font-semibold">{t('health.ui.bundle.files')}</caption>
       <thead>
         <tr>
-          <th scope="col" className="text-start">
-            {t('health.ui.bundle.path')}
-          </th>
+          <th scope="col">{t('health.ui.bundle.path')}</th>
           <th scope="col" className="text-end">
             {t('health.ui.bundle.size')}
           </th>
@@ -195,11 +172,11 @@ function PreviewList(props: { preview: BundlePreview; size: (bytes: number) => s
       </tbody>
       <tfoot>
         <tr>
-          <td colSpan={2} className="text-end font-medium">
+          <td colSpan={2} className="text-end font-semibold">
             {t('health.ui.bundle.total', { size: props.size(props.preview.totalBytes) })}
           </td>
         </tr>
       </tfoot>
-    </table>
+    </Table>
   );
 }

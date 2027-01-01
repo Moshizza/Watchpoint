@@ -1,4 +1,4 @@
 import { mount } from './mount.tsx';
 import { OfflinePage } from './Pages.tsx';
 
-mount(OfflinePage);
+void mount(OfflinePage);

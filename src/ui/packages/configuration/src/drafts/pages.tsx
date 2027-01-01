@@ -1,11 +1,11 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
 import { TabLink, useTabs } from '@watchpoint/operation';
+import { Button, Card, Table } from '@watchpoint/ui';
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import { nameText, type VersionDetail } from '../shared/configApi.ts';
 import { ConfigPage } from '../shared/ConfigPage.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { useShown } from '../shared/shown.tsx';
 import { usePermission } from '../shared/usePermission.ts';
 import { WaitingUpgrades } from '../integrations/WaitingUpgrades.tsx';
@@ -25,21 +25,20 @@ export function DraftsPage() {
   const list = useQuery({ queryKey: draftsListKey, queryFn: () => api.listDrafts() });
   return (
     <ConfigPage path="/config/drafts" title={t('config.sections.drafts')} error={list.error ?? undefined}>
-      <ul data-testid="drafts-list" className="flex flex-col gap-1">
+      <ul data-testid="drafts-list" className="flex flex-col gap-1 text-sm">
         {(list.data?.items ?? []).map((item) => (
           <li key={item.id} className="flex items-center gap-2">
             <TabLink to={draftRoute(item.id)}>{nameText(item.name, culture)}</TabLink>
             <span className="text-xs text-wp-text-muted">{t(`config.drafts.status.${item.status}`)}</span>
             {item.id === draftId || item.status !== 'open' ? null : (
-              <button
-                type="button"
-                className={buttonClass}
+              <Button
+                size="sm"
                 onClick={() => {
                   select(item.id);
                 }}
               >
                 {t('config.drafts.makeActive')}
-              </button>
+              </Button>
             )}
           </li>
         ))}
@@ -70,15 +69,14 @@ export function DraftPage() {
       error={active?.id === id ? undefined : (other.error ?? undefined)}
       toolbar={
         draft !== undefined && active?.id !== id && draft.status === 'open' ? (
-          <button
-            type="button"
-            className={buttonClass}
+          <Button
+            size="sm"
             onClick={() => {
               select(id);
             }}
           >
             {t('config.drafts.makeActive')}
-          </button>
+          </Button>
         ) : undefined
       }
     >
@@ -108,24 +106,14 @@ export function VersionsPage() {
   });
   return (
     <ConfigPage path="/config/versions" title={t('config.sections.versions')} error={list.error ?? undefined}>
-      <table data-testid="versions-list" className="w-full text-sm">
+      <Table data-testid="versions-list">
         <thead>
           <tr>
-            <th scope="col" className="text-start">
-              {t('config.versions.version')}
-            </th>
-            <th scope="col" className="text-start">
-              {t('config.versions.when')}
-            </th>
-            <th scope="col" className="text-start">
-              {t('config.versions.author')}
-            </th>
-            <th scope="col" className="text-start">
-              {t('config.versions.comment')}
-            </th>
-            <th scope="col" className="text-start">
-              {t('config.versions.entries')}
-            </th>
+            <th scope="col">{t('config.versions.version')}</th>
+            <th scope="col">{t('config.versions.when')}</th>
+            <th scope="col">{t('config.versions.author')}</th>
+            <th scope="col">{t('config.versions.comment')}</th>
+            <th scope="col">{t('config.versions.entries')}</th>
           </tr>
         </thead>
         <tbody>
@@ -145,16 +133,16 @@ export function VersionsPage() {
             </tr>
           ))}
         </tbody>
-      </table>
+      </Table>
       {list.hasNextPage ? (
-        <button
-          type="button"
-          className={`${buttonClass} self-start`}
+        <Button
+          size="sm"
+          className="self-start"
           disabled={list.isFetchingNextPage}
           onClick={() => void list.fetchNextPage()}
         >
           {t('datagrid.loadMore')}
-        </button>
+        </Button>
       ) : null}
     </ConfigPage>
   );
@@ -190,9 +178,9 @@ export function VersionPage() {
       title={t('config.versions.title', { version: number })}
       error={detail.error ?? error}
       toolbar={
-        <button type="button" className={buttonClass} onClick={() => void rollback()}>
+        <Button size="sm" onClick={() => void rollback()}>
           {t('config.versions.rollback')}
-        </button>
+        </Button>
       }
     >
       {detail.data === undefined ? null : (
@@ -203,14 +191,18 @@ export function VersionPage() {
             </p>
           ) : null}
           {detail.data.diff.map((entry) => (
-            <section key={`${entry.ref.type}/${entry.ref.id}`} className="rounded border border-wp-border p-2">
-              <h2 className="font-medium">
-                {t(`config.diff.operation.${entry.operation}`)} ·{' '}
-                {typeOf(entry.ref.type) === undefined ? entry.ref.type : t(typeOf(entry.ref.type)?.labelKey ?? '')} ·{' '}
-                <bdi>{shown.name(entry.ref.id) ?? entry.ref.id}</bdi>
-              </h2>
+            <Card
+              key={`${entry.ref.type}/${entry.ref.id}`}
+              title={
+                <>
+                  {t(`config.diff.operation.${entry.operation}`)} ·{' '}
+                  {typeOf(entry.ref.type) === undefined ? entry.ref.type : t(typeOf(entry.ref.type)?.labelKey ?? '')} ·{' '}
+                  <bdi>{shown.name(entry.ref.id) ?? entry.ref.id}</bdi>
+                </>
+              }
+            >
               <FieldDiff changes={entry.changes} type={entry.ref.type} names={detail.data.names} />
-            </section>
+            </Card>
           ))}
         </div>
       )}

@@ -1,12 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
 import { TabLink } from '@watchpoint/operation';
-import { Badge, Button, Checkbox, DateTimeInput, Field, Select, Table, TextInput } from '@watchpoint/ui';
+import { Badge, Button, Checkbox, DateTimeInput, Dialog, Field, Select, Table, TextInput } from '@watchpoint/ui';
 import { TriangleAlert } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
-import { Dialog } from '../shared/Dialog.tsx';
 import { configPermissions } from '../shared/routes.ts';
 import { usePermission } from '../shared/usePermission.ts';
 import { BeyondGiverSection } from './BeyondGiver.tsx';

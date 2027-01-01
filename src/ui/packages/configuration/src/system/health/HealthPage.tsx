@@ -2,11 +2,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDateTime, formatNumber, useCulture, useT } from '@watchpoint/i18n';
 import { accessEndedReason, decodeJsonItem, useLiveSubscription } from '@watchpoint/live';
 import { useOperation, usePermissions } from '@watchpoint/operation';
-import { cn, STATE_ICONS, type OverallState } from '@watchpoint/ui';
+import { BareButton, Button, Card, cn, Dialog, Message, type OverallState, STATE_ICONS, Table } from '@watchpoint/ui';
 import { useMemo, useState } from 'react';
 import { useUserTimeZone } from '../../drafts/PublishDialog.tsx';
 import { ConfigPage } from '../../shared/ConfigPage.tsx';
-import { Dialog, buttonClass } from '../../shared/Dialog.tsx';
 import { BundleWizard } from './BundleWizard.tsx';
 import { RelatedEvents } from './RelatedEvents.tsx';
 import { HealthPoint, Sparkline } from './Sparkline.tsx';
@@ -50,7 +49,7 @@ export function HealthStatusBadge(props: { status: HealthStatus; className?: str
       data-testid="health-status"
       data-status={props.status}
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium',
+        'inline-flex items-center gap-1.5 rounded-chip border px-2.5 py-0.5 text-xs font-semibold',
         state === 'normal' && 'border-wp-state-normal bg-wp-state-normal-bg text-wp-state-normal-fg',
         state === 'warning' && 'border-wp-state-warning bg-wp-state-warning-bg text-wp-state-warning-fg',
         state === 'fault' && 'border-wp-state-fault bg-wp-state-fault-bg text-wp-state-fault-fg',
@@ -166,13 +165,13 @@ export function HealthPage(props: { readOnly?: boolean }) {
         props.readOnly === true ? null : (
           <>
             {mayEdit ? (
-              <button type="button" className={buttonClass} onClick={() => setThresholds(true)}>
+              <Button size="sm" onClick={() => setThresholds(true)}>
                 {t('health.ui.thresholds.open')}
-              </button>
+              </Button>
             ) : null}
-            <button type="button" className={buttonClass} onClick={() => setBundle(true)}>
+            <Button size="sm" onClick={() => setBundle(true)}>
               {t('health.ui.bundle.open')}
-            </button>
+            </Button>
           </>
         )
       }
@@ -182,10 +181,10 @@ export function HealthPage(props: { readOnly?: boolean }) {
           <div
             role="status"
             data-testid="health-overall"
-            className="flex items-center gap-3 rounded border border-wp-border p-3"
+            className="flex items-center gap-3 rounded-lg border border-wp-border bg-wp-surface p-4 shadow"
           >
             <HealthStatusBadge status={data.overall} />
-            <span className="font-medium">
+            <span className="font-semibold">
               {t('health.ui.overall', { status: t(`health.status.${data.overall}`) })}
             </span>
             <span className="ms-auto text-xs text-wp-text-muted">
@@ -235,19 +234,16 @@ function NodesPanel(props: { nodes: readonly NodeHealth[]; items: readonly Healt
       .find((item) => item.id === itemId(node, suffix))
       ?.metrics.find((candidate) => candidate.name === metric);
   return (
-    <section aria-labelledby="health-nodes" className="flex flex-col gap-2">
-      <h2 id="health-nodes" className="font-semibold">
-        {t('health.ui.nodes')}
-      </h2>
+    <Card title={t('health.ui.nodes')}>
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-2">
         {props.nodes.map((node) => (
           <li
             key={node.nodeId}
             data-testid="health-node"
-            className="flex flex-col gap-1 rounded border border-wp-border p-2"
+            className="flex flex-col gap-1 rounded border border-wp-border p-3"
           >
             <div className="flex items-center gap-2">
-              <bdi className="font-medium">{node.name}</bdi>
+              <bdi className="font-semibold">{node.name}</bdi>
               <HealthStatusBadge status={node.status} className="ms-auto" />
             </div>
             <span className="text-xs text-wp-text-muted">
@@ -279,7 +275,7 @@ function NodesPanel(props: { nodes: readonly NodeHealth[]; items: readonly Healt
           </li>
         ))}
       </ul>
-    </section>
+    </Card>
   );
 }
 
@@ -295,35 +291,28 @@ function CategoriesGrid(props: {
       {present.map((category) => {
         const items = props.items.filter((item) => item.category === category);
         return (
-          <section
-            key={category}
-            data-testid={`health-category-${category}`}
-            aria-labelledby={`health-category-${category}`}
-            className="flex flex-col gap-2 rounded border border-wp-border p-3"
-          >
-            <header className="flex items-center gap-2">
-              <h2 id={`health-category-${category}`} className="font-semibold">
-                {t(`health.categories.${category}`)}
-              </h2>
-              <HealthStatusBadge status={worst(items.map((item) => item.status))} className="ms-auto" />
-            </header>
-            <ul className="flex flex-col gap-1">
-              {items.map((item) => (
-                <li key={item.id}>
-                  <button
-                    type="button"
-                    data-testid="health-item"
-                    data-item={item.id}
-                    onClick={() => props.onSelect(item.id)}
-                    className="flex w-full items-center gap-2 rounded px-1 py-0.5 text-start text-sm hover:bg-wp-surface-raised"
-                  >
-                    <HealthStatusBadge status={item.status} />
-                    <span className="flex-1">{props.text(item.label)}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
+          <div key={category} data-testid={`health-category-${category}`} className="flex *:flex-1">
+            <Card
+              title={t(`health.categories.${category}`)}
+              actions={<HealthStatusBadge status={worst(items.map((item) => item.status))} />}
+            >
+              <ul className="flex flex-col gap-1">
+                {items.map((item) => (
+                  <li key={item.id}>
+                    <BareButton
+                      data-testid="health-item"
+                      data-item={item.id}
+                      onClick={() => props.onSelect(item.id)}
+                      className="flex min-h-8 w-full items-center gap-2 rounded px-1 text-start text-sm hover:bg-wp-surface-raised"
+                    >
+                      <HealthStatusBadge status={item.status} />
+                      <span className="min-w-0 flex-1 wrap-anywhere">{props.text(item.label)}</span>
+                    </BareButton>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          </div>
         );
       })}
     </div>
@@ -336,30 +325,28 @@ function RecommendationsPanel(props: {
 }) {
   const t = useT('app');
   return (
-    <section
-      aria-labelledby="health-recommendations"
-      className="flex flex-col gap-2"
-      data-testid="health-recommendations"
-    >
-      <h2 id="health-recommendations" className="font-semibold">
-        {t('health.ui.recommendations')}
-      </h2>
-      {props.recommendations.length === 0 ? (
-        <p className="text-sm text-wp-text-muted">{t('health.ui.noRecommendations')}</p>
-      ) : (
-        <ul className="flex flex-col gap-2">
-          {props.recommendations.map((recommendation) => (
-            <li key={`${recommendation.rule}-${props.text(recommendation.action)}`} className="flex items-start gap-2">
-              <HealthStatusBadge status={recommendation.severity} />
-              <div className="flex flex-col">
-                <span>{props.text(recommendation.action)}</span>
-                <MetricsList metrics={recommendation.evidence} caption={t('health.ui.evidence')} compact />
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
+    <div data-testid="health-recommendations">
+      <Card title={t('health.ui.recommendations')}>
+        {props.recommendations.length === 0 ? (
+          <p className="text-sm text-wp-text-muted">{t('health.ui.noRecommendations')}</p>
+        ) : (
+          <ul className="flex flex-col gap-2">
+            {props.recommendations.map((recommendation) => (
+              <li
+                key={`${recommendation.rule}-${props.text(recommendation.action)}`}
+                className="flex items-start gap-2"
+              >
+                <HealthStatusBadge status={recommendation.severity} />
+                <div className="flex flex-col">
+                  <span>{props.text(recommendation.action)}</span>
+                  <MetricsList metrics={recommendation.evidence} caption={t('health.ui.evidence')} compact />
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+    </div>
   );
 }
 
@@ -370,13 +357,11 @@ function MetricsList(props: { metrics: readonly HealthMetric[]; caption: string;
     return null;
   }
   return (
-    <table className={cn('text-sm', props.compact === true ? 'text-xs text-wp-text-muted' : 'w-full')}>
-      <caption className={props.compact === true ? 'sr-only' : 'text-start font-medium'}>{props.caption}</caption>
+    <Table className={props.compact === true ? 'text-xs text-wp-text-muted' : undefined}>
+      <caption className={props.compact === true ? 'sr-only' : 'text-start font-semibold'}>{props.caption}</caption>
       <thead className={props.compact === true ? 'sr-only' : undefined}>
         <tr>
-          <th scope="col" className="text-start">
-            {t('health.ui.metric')}
-          </th>
+          <th scope="col">{t('health.ui.metric')}</th>
           <th scope="col" className="text-end">
             {t('health.ui.value')}
           </th>
@@ -404,7 +389,7 @@ function MetricsList(props: { metrics: readonly HealthMetric[]; caption: string;
           </tr>
         ))}
       </tbody>
-    </table>
+    </Table>
   );
 }
 
@@ -442,11 +427,9 @@ function ItemDrawer(props: {
       </div>
       <MetricsList metrics={item.metrics} caption={t('health.ui.metrics')} />
       <section aria-label={t('health.ui.history')} className="flex flex-col gap-2">
-        <h3 className="font-medium">{t('health.ui.history')}</h3>
+        <h3 className="font-semibold">{t('health.ui.history')}</h3>
         {history.isPending ? null : history.isError ? (
-          <p role="alert" className="text-sm text-wp-state-fault-fg">
-            {t('health.ui.historyFailed')}
-          </p>
+          <Message tone="error">{t('health.ui.historyFailed')}</Message>
         ) : series.length === 0 ? (
           <p className="text-sm text-wp-text-muted">{t('health.ui.noHistory')}</p>
         ) : (

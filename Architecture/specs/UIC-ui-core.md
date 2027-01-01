@@ -309,8 +309,7 @@ All components: keyboard accessible, `aria-*` labels from translations, visible 
 `prefers-reduced-motion` respected.
 
 Pages have no controls of their own: the lint rule `wp/shared-parts` (§3.1) refuses `<button>`, `<input>`, `<select>`, `<textarea>`, `<table>`
-and `<dialog>` outside `@watchpoint/ui`. `src/ui/raw-controls.json` holds the files that still have some and how many; a file with fewer than
-it says is refused too, so the list only shrinks (#937).
+and `<dialog>` outside `@watchpoint/ui`, without exception.
 
 ### 9.3 Showcase
 

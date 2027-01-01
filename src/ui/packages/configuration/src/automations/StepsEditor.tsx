@@ -1,9 +1,8 @@
 import { useT } from '@watchpoint/i18n';
-import { BareButton, Button, IconButton, Message, Select } from '@watchpoint/ui';
+import { BareButton, Button, Dialog, IconButton, Message, Select } from '@watchpoint/ui';
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { FieldProblems } from '../forms/ObjectEditor.tsx';
-import { Dialog } from '../shared/Dialog.tsx';
 import type { EditableStep } from './automationTypes.ts';
 import {
   allSteps,

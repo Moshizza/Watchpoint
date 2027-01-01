@@ -87,6 +87,17 @@ describe('drafts', () => {
     expect(untouched.querySelector('s')).toBeNull();
   });
 
+  it('UIF-U-247 the draft bar has the sign of errors and warnings only when there are some', async () => {
+    await renderConfig({
+      initialEntries: ['/config'],
+      draft: draftOf({ entries: [entry('l1')], problems: [problemOf('l1', '/name')] }),
+    });
+    const shown = within(await bar());
+    expect(shown.getByTestId('draft-errors').querySelector('svg')).not.toBeNull();
+    expect(shown.getByTestId('draft-warnings').textContent).toBe('0 warnings');
+    expect(shown.getByTestId('draft-warnings').querySelector('svg')).toBeNull();
+  });
+
   it('UIF-U-011 draft bar counts follow the drafts live topic', async () => {
     const draft = draftOf({ entries: [entry('l1')], problems: [problemOf('l1', '/name')] });
     const h = await renderConfig({ initialEntries: ['/config'], draft });
@@ -225,7 +236,7 @@ describe('drafts', () => {
     await user.click(within(await bar()).getByRole('button', { name: 'Diff' }));
     const view = await screen.findByTestId('diff-view');
     const groups = await within(view).findAllByTestId('diff-group');
-    expect(groups.map((group) => group.getAttribute('aria-label'))).toEqual(['Locations', 'Tag']);
+    expect(groups.map((group) => within(group).getByRole('heading').textContent)).toEqual(['Locations', 'Tag']);
     const first = within(groups[0] as HTMLElement);
     expect(first.getByText('Update')).toBeTruthy();
     const diff = first.getByTestId('field-diff');

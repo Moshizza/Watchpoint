@@ -1,11 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCulture, useT } from '@watchpoint/i18n';
 import { TabLink, useTabs } from '@watchpoint/operation';
-import { ConfirmDialog } from '@watchpoint/ui';
+import { Button, ConfirmDialog, Message } from '@watchpoint/ui';
+import { CircleX, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { nameText, type Draft } from '../shared/configApi.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { ValidationPanel } from '../validation/ValidationPanel.tsx';
 import { draftsListKey } from './DraftPicker.tsx';
 import { useDrafts } from './DraftProvider.tsx';
@@ -22,29 +22,25 @@ export function ConfigNotices() {
     return null;
   }
   return (
-    <ul data-testid="config-notices" className="flex flex-col gap-1 px-2 text-sm">
+    <ul data-testid="config-notices" className="flex flex-col gap-1 text-sm">
       {notices.map((notice) => (
-        <li
-          key={notice.id}
-          role="status"
-          className={`flex items-center gap-2 rounded border border-wp-border px-2 py-1 ${notice.tone === 'error' ? 'text-wp-state-alarm-fg' : ''}`}
-        >
-          <span className="flex-1">
-            {notice.link === undefined ? (
-              t(notice.key, notice.args)
-            ) : (
-              <TabLink to={notice.link}>{t(notice.key, notice.args)}</TabLink>
-            )}
-          </span>
-          <button
-            type="button"
-            aria-label={t('dialog.close')}
-            onClick={() => {
+        <li key={notice.id}>
+          <Message
+            tone={notice.tone === 'error' ? 'error' : 'info'}
+            onClose={() => {
               dismiss(notice.id);
             }}
           >
-            ×
-          </button>
+            <span>
+              {notice.link === undefined ? (
+                t(notice.key, notice.args)
+              ) : (
+                <TabLink to={notice.link} className="underline">
+                  {t(notice.key, notice.args)}
+                </TabLink>
+              )}
+            </span>
+          </Message>
         </li>
       ))}
     </ul>
@@ -101,23 +97,26 @@ export function DraftBar(props: { draft: Draft; onPublish: () => void }) {
       role="region"
       aria-label={t('config.drafts.bar')}
       data-testid="draft-bar"
-      className="flex flex-wrap items-center gap-2 border-t border-wp-border bg-wp-surface px-2 py-1 text-sm"
+      className="flex flex-wrap items-center gap-2 rounded-lg bg-wp-frame px-3 py-2 text-sm shadow ring-1 ring-wp-frame-border"
     >
-      <span className="font-medium">{nameText(draft.name, culture)}</span>
+      <span className="font-semibold">{nameText(draft.name, culture)}</span>
       <span data-testid="draft-entries">{t('config.drafts.entries', { count: shown.entries })}</span>
-      <button
-        type="button"
+      <Button
+        variant="quiet"
+        size="sm"
+        icon={shown.errors > 0 && <CircleX aria-hidden="true" />}
         data-testid="draft-errors"
         aria-pressed={problemsOpen}
         onClick={() => {
           setProblemsOpen(!problemsOpen);
         }}
-        className={shown.errors > 0 ? 'text-wp-state-alarm-fg' : ''}
       >
         {t('config.drafts.errors', { count: shown.errors })}
-      </button>
-      <button
-        type="button"
+      </Button>
+      <Button
+        variant="quiet"
+        size="sm"
+        icon={shown.warnings > 0 && <TriangleAlert aria-hidden="true" />}
         data-testid="draft-warnings"
         aria-pressed={problemsOpen}
         onClick={() => {
@@ -125,23 +124,21 @@ export function DraftBar(props: { draft: Draft; onPublish: () => void }) {
         }}
       >
         {t('config.drafts.warnings', { count: shown.warnings })}
-      </button>
+      </Button>
       <span className="flex flex-1 justify-end gap-2">
-        <button
-          type="button"
-          className={buttonClass}
+        <Button
+          size="sm"
           onClick={() => {
             navigate(draftRoute(draft.id));
           }}
         >
           {t('config.drafts.diff')}
-        </button>
-        <button type="button" className={buttonClass} onClick={() => void validate()}>
+        </Button>
+        <Button size="sm" onClick={() => void validate()}>
           {t('config.drafts.validate')}
-        </button>
-        <button
-          type="button"
-          className={buttonClass}
+        </Button>
+        <Button
+          size="sm"
           onClick={() =>
             void run(async () => {
               if (await settle()) {
@@ -152,16 +149,15 @@ export function DraftBar(props: { draft: Draft; onPublish: () => void }) {
           disabled={draft.status !== 'open'}
         >
           {t('config.drafts.publish')}
-        </button>
-        <button
-          type="button"
-          className={buttonClass}
+        </Button>
+        <Button
+          size="sm"
           onClick={() => {
             setDiscarding(true);
           }}
         >
           {t('config.drafts.discard')}
-        </button>
+        </Button>
       </span>
       {error === undefined ? null : (
         <div className="w-full">
@@ -186,7 +182,7 @@ export function ConfigFooter() {
   const { draft, problemsOpen } = useDrafts();
   const [publishing, setPublishing] = useState<Draft | undefined>(undefined);
   return (
-    <div data-testid="config-footer" className="flex shrink-0 flex-col">
+    <div data-testid="config-footer" className="flex shrink-0 flex-col gap-2">
       <ConfigNotices />
       {draft !== undefined && problemsOpen ? <ValidationPanel draft={draft} /> : null}
       {draft === undefined ? null : (
