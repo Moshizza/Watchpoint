@@ -66,6 +66,27 @@ public sealed class WriterAndReaderTests : IDisposable
     }
 
     [Fact]
+    public async Task PIP_U_167_The_broker_of_the_tests_holds_back_every_acknowledgement_whose_attempt_was_seen()
+    {
+        var gate = new TaskCompletionSource();
+        _harness.Broker.AckGate = gate.Task;
+
+        // The moment after the attempt can be seen: a test that waited for it takes the gate away.
+        _harness.Broker.PublishFault = (_, _) =>
+        {
+            _harness.Broker.PublishAttempts.Count.ShouldBe(1);
+            _harness.Broker.AckGate = null;
+            return PublishFault.None;
+        };
+        var append = _harness.Writer.AppendAsync([_harness.Envelope(1, PipelineHarness.DeviceIn(3))], Ct).AsTask();
+        await _harness.PumpUntilAsync(() => _harness.Broker.Messages(_harness.LogStreamName).Count == 1);
+
+        append.IsCompleted.ShouldBeFalse("the acknowledgement waits for the gate that stood when the attempt began");
+        gate.SetResult();
+        (await append.WaitAsync(Ct)).ShouldBe([1L]);
+    }
+
+    [Fact]
     public async Task PIP_U_009_Append_completes_only_after_ack()
     {
         var device = PipelineHarness.DeviceIn(3);

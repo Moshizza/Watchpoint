@@ -191,7 +191,7 @@ describe('event journal', () => {
     expect(titles.sort()).toEqual(['Opened by Ana', 'Opened by Cardholder #H-7', 'Opened by Cardholder #pseudonym:1']);
   });
 
-  it('UIO-U-191 a title without a value for a field uses the text that does without it', async () => {
+  it('UIO-U-211 a title without a value for a field uses the text that does without it', async () => {
     const view = await renderOperation(<EventJournal now={() => now} />);
     const armed = { key: 'capabilities.armable.events.armed.title', args: {} };
     const motion = { key: 'capabilities.video.events.motion.title', args: {} };

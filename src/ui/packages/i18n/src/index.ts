@@ -353,13 +353,26 @@ export function textArguments(key: string, ns = 'app'): readonly string[] {
 const isoInstant = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 
 let readerTimeZone: string | undefined;
+let ownTimeZone: string | undefined;
 
-/** The time zone in which the texts show the times among their arguments; the browser's until one is set. */
-export function setReaderTimeZone(timeZone: string | undefined): void {
-  if (timeZone !== readerTimeZone) {
+const browserTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+/**
+ * The time zone in which the texts show the times among their arguments, and the reader's own; the browser's until they are
+ * set. A time in another zone than the reader's own says so.
+ */
+export function setReaderTimeZone(timeZone: string | undefined, own?: string): void {
+  if (timeZone !== readerTimeZone || own !== ownTimeZone) {
     readerTimeZone = timeZone;
+    ownTimeZone = own;
     notify();
   }
+}
+
+/** The short name of a time zone at a moment, such as "EDT" or "GMT+4". */
+function zoneName(culture: string, timeZone: string, at: string): string {
+  const parts = new Intl.DateTimeFormat(culture, { timeZone, timeZoneName: 'short' }).formatToParts(new Date(at));
+  return parts.find((part) => part.type === 'timeZoneName')?.value ?? timeZone;
 }
 
 /** An argument as the reader sees it: a time in their language and time zone, any other text as it is. */
@@ -367,8 +380,10 @@ function shownArgument(inst: i18n, text: string): string {
   if (!isoInstant.test(text) || Number.isNaN(Date.parse(text))) {
     return bidiIsolate(text);
   }
-  const timeZone = readerTimeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-  return bidiIsolate(formatDateTime(text, { culture: inst.language, timeZone, style: 'short' }));
+  const timeZone = readerTimeZone ?? browserTimeZone();
+  const time = formatDateTime(text, { culture: inst.language, timeZone, style: 'short' });
+  const foreign = timeZone !== (ownTimeZone ?? browserTimeZone());
+  return bidiIsolate(foreign ? `${time} (${zoneName(inst.language, timeZone, text)})` : time);
 }
 
 /** Writes the arguments for the reader and isolates their direction, except those that only choose the wording. */
@@ -393,7 +408,7 @@ export function useT(ns = 'app'): (key: string, args?: Record<string, unknown>) 
         listeners.delete(onStoreChange);
       };
     },
-    () => `${inst.language} ${typesVersion} ${readerTimeZone ?? ''}`,
+    () => `${inst.language} ${typesVersion} ${readerTimeZone ?? ''} ${ownTimeZone ?? ''}`,
   );
 
   // A new function when the texts change, so that what was computed from them is computed again.

@@ -219,7 +219,7 @@ Keys: lowercase dotted (`app.devices.list.title`); ICU MessageFormat via `i18nex
 export function initI18n(options: { culture: string; fetchTypesBundle: (culture: string) => Promise<object> }): Promise<i18n>;
 export function useT(ns?: string): (key: string, args?: Record<string, unknown>) => string;
 export function textArguments(key: string, ns?: string): readonly string[];   // the arguments that the text of a key names
-export function setReaderTimeZone(timeZone: string | undefined): void;         // undefined → the zone of the browser
+export function setReaderTimeZone(timeZone: string | undefined, own?: string): void;   // undefined → the zone of the browser
 export function useCulture(): { culture: string; dir: "ltr" | "rtl"; setCulture(c: string): Promise<void> };
 export function translateError(e: ApiError | NetworkError, t: TFunction): { title: string; fields: Record<string, string> };
 export function formatDateTime(d: Date | string, opts: { culture: string; timeZone: string; style?: "short" | "medium" | "long" }): string;
@@ -238,6 +238,7 @@ export function formatDuration(iso: string, culture: string): string;   // "PT1H
   `setReaderTimeZone`, by `useT` and by `translateError`; no screen formats the times of an error itself. Only a text that is
   such a time as a whole counts. The shell sets the zone in which the side on screen shows its other times: the site's on the
   operation side (UIO §7), the person's on a side with `timesOf: 'person'` (configuration). Without the shell it is the browser's.
+  When that zone is not the reader's own (the profile's, else the browser's), its short name stands beside the time: `6:30 PM (EDT)`.
 - **Pseudo-locales** (development and tests): `en-XA` (accented, +40 % length), `ar-XB` (RTL
   mirrored pseudo).
 

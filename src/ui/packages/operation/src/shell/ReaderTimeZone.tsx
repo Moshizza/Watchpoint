@@ -15,10 +15,11 @@ export function ReaderTimeZone() {
   const site = useSiteTimeZone();
   const profile = useSession()?.user?.['timeZone'];
   const ofPerson = extensions.some((extension) => extension.side?.id === side && extension.side.timesOf === 'person');
-  const zone = ofPerson ? (typeof profile === 'string' && profile !== '' ? profile : undefined) : site;
+  const own = typeof profile === 'string' && profile !== '' ? profile : undefined;
+  const zone = ofPerson ? own : site;
   useEffect(() => {
-    setReaderTimeZone(zone);
+    setReaderTimeZone(zone, own);
     return () => setReaderTimeZone(undefined);
-  }, [zone]);
+  }, [zone, own]);
   return null;
 }

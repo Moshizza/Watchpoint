@@ -206,6 +206,8 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
         Task? gate;
         lock (_gate)
         {
+            // Before the attempt can be seen: a test that waits for it may take the gate away then.
+            gate = AckGate;
             PublishAttempts.Add((message.MessageId, message.Subject));
             var attempt = PublishAttempts.Count(a => a.MessageId == message.MessageId);
             var fault = PublishFault?.Invoke(message, attempt) ?? Fakes.PublishFault.None;
@@ -251,8 +253,6 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
             {
                 throw new BrokerUnavailableException("injected: acknowledgement lost");
             }
-
-            gate = AckGate;
         }
 
         if (gate is not null)
