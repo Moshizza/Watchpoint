@@ -21,7 +21,7 @@ logic, calculations, integrations with external web services, complex correlatio
 
 **What a script loses** when the service restarts, or when another node of the cluster takes over: everything it only
 had in its variables, its timers, and the work it was doing at that moment. It begins again as after publishing, and nothing old is run
-again. What it put in its storage stays. So keep in the storage what the script needs later, and use an
+again. What it put in its storage stays, also for at least 30 days after the script was deleted, in case it is brought back. So keep in the storage what the script needs later, and use an
 [alarm rule](events-and-alarms.md) or an [automation](automations.md) for a reaction that must never be missed.
 
 Who publishes a script needs every right of its script user, and confirms it with the password or second factor. Switching

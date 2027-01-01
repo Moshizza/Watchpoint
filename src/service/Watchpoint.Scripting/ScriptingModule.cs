@@ -62,6 +62,7 @@ public static class ScriptingModule
         ArgumentNullException.ThrowIfNull(services);
         services.AddModuleStorage<ScriptingDbContext>(ScriptingDbContext.ModuleName, p => p.Add<ScriptingPostgresDbContext>("postgres"));
         services.AddSingleton<IScriptStore, ScriptStore>();
+        services.AddSingleton<IScriptStorage, ScriptStorage>();
         services.AddSingleton<IConfigModuleDocuments, ScriptDocuments>();
         services.AddSingleton<IConfigApplier, ScriptApplier>();
         services.TryAddSingleton<ILeaseGate, AlwaysHeldLeaseGate>();
@@ -100,6 +101,7 @@ public static class ScriptingModule
         services.AddSingleton<Selectors>();
         services.AddSingleton<IScriptApiArea, DevicesArea>();
         services.AddSingleton<IScriptApiArea, TimeArea>();
+        services.AddSingleton<IScriptApiArea, StorageArea>();
         services.AddSingleton<IScriptApiDispatcher>(sp => ActivatorUtilities.CreateInstance<ScriptApiGateway>(sp, sp.GetRequiredService<ILoggerFactory>().CreateLogger("Watchpoint.Scripting")));
         return services;
     }

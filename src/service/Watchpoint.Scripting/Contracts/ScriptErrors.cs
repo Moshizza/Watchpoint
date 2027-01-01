@@ -83,4 +83,10 @@ public static class ScriptErrors
 
     /// <summary>Too many API calls in a short time.</summary>
     public const string LimitCalls = "scr.limit.calls";
+
+    /// <summary>What the script stores would be more than it may have (args <c>megabytes</c>). Nothing was written.</summary>
+    public const string LimitStorage = "scr.limit.storage";
+
+    /// <summary>One value is larger than a stored one may be (args <c>kilobytes</c>). Nothing was written.</summary>
+    public const string LimitStorageValue = "scr.limit.storage_value";
 }

@@ -27,8 +27,11 @@ internal interface IScriptStore
 }
 
 /// <summary>The published scripts in the database.</summary>
-internal sealed class ScriptStore(IDbContextFactory<ScriptingDbContext> factory) : IScriptStore
+internal sealed class ScriptStore(IDbContextFactory<ScriptingDbContext> factory, TimeProvider time) : IScriptStore
 {
+    /// <summary>How long what a deleted script kept stays at least, for a publish that brings the script back (SCR §8).</summary>
+    public static readonly TimeSpan KeepsAfterDelete = TimeSpan.FromDays(30);
+
     public async Task<IReadOnlyList<ScriptRecord>> ListAsync(CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
@@ -65,5 +68,12 @@ internal sealed class ScriptStore(IDbContextFactory<ScriptingDbContext> factory)
 
         db.Scripts.AddRange(write.Written);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+
+        var now = time.GetUtcNow();
+        var there = write.Written.Select(s => s.Id).ToList();
+        await db.Uses.Where(u => there.Contains(u.ScriptId) && u.DeletedAt != null).ExecuteUpdateAsync(u => u.SetProperty(x => x.DeletedAt, (DateTimeOffset?)null), ct).ConfigureAwait(false);
+        await db.Uses.Where(u => u.DeletedAt == null && !db.Scripts.Any(s => s.Id == u.ScriptId)).ExecuteUpdateAsync(u => u.SetProperty(x => x.DeletedAt, now), ct).ConfigureAwait(false);
+        var old = now - KeepsAfterDelete;
+        await db.Uses.Where(u => u.DeletedAt < old).ExecuteDeleteAsync(ct).ConfigureAwait(false);
     }
 }

@@ -925,6 +925,8 @@
       "heap": "The script used more memory than allowed.",
       "pending": "The script has too many API calls waiting.",
       "queue": "The script has too many invocations waiting; this one was dropped.",
+      "storage": "The script stores more than allowed ({megabytes} MB in all).",
+      "storage_value": "One stored value may have at most {kilobytes} KB.",
       "timers": "The script has too many active timers."
     },
     "module": {

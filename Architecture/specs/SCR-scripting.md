@@ -98,7 +98,7 @@ Watchpoint.Integration.Virtual/              (package watchpoint.integration.vir
 | Concurrent invocations | 8 per script (async handlers interleave on one thread per isolate) | Further queued (≤ 1,000, then dropped and counted: `scr.limit.queue`) |
 | Timers | 100 active | `scr.limit.timers` |
 | Pending API calls | 50 | `scr.limit.pending` (script host, and again in the gateway) |
-| API calls | 200 per second, 1,000 at once after a quiet time; `devices.find` and `device.history` count as 20 | `scr.limit.calls`, before anything of the call is read (gateway) |
+| API calls | 200 per second, 1,000 at once after a quiet time; `devices.find` and `device.history` count as 20, `storage.set` and `storage.delete` as 5 | `scr.limit.calls`, before anything of the call is read (gateway) |
 | Outbound HTTP | 60 calls/min | gateway |
 | Storage | 10 MB per script, values ≤ 256 KB | gateway |
 
@@ -230,8 +230,12 @@ treats one it does not know as "other", which the d.ts says at its top.
 - **Webhooks**: `POST /api/v1/scripts/hooks/{scriptKey}/{name}` authenticated by HMAC/shared token
   (secret per hook), payload validated against the declared schema, handler result → HTTP
   response (status, JSON body ≤ 64 KB); timeout 10 s; rate limit per hook.
-- **Storage**: `wp_scripting.kv (script_id, key, value jsonb, updated_at)` with size accounting,
-  replicated with the database (M9). Secrets must not be stored there (documented; secrets are
+- **Storage**: `wp_scripting.kv (script_id, key, value, bytes)`: the JSON as text, as the script gave it; keys in the order of their bytes.
+  `wp_scripting.storage (script_id, bytes, deleted_at)` has the sum: writers of one script take turns on its row, so nothing gets past the
+  10 MB. A value counts its key, its JSON and 100 bytes. What makes less of it is always possible; what has no room is refused
+  (`scr.limit.storage`, one value over 256 KB `scr.limit.storage_value`) and changes nothing. A write has
+  reached the database when the call returns. What a deleted script kept stays 30 days at least, for a publish that brings
+  the script back, and goes with the first publish of scripts after that. Replicated with the database (M9). Secrets must not be stored there (documented; secrets are
   provided to HTTP calls through the endpoint allow-list, §9).
 
 ## 9. HTTP allow-list and security (T8.04)
@@ -296,7 +300,7 @@ IDE's Monaco TS version — CI check), options `strict`, `target ES2022`, `modul
 
 ## 13. Data, API, errors, observability
 
-Tables `wp_scripting`: `scripts`/`libraries` (via CFG), `kv`, `runs` (id, script_id, version,
+Tables `wp_scripting`: `scripts`/`libraries` (via CFG), `kv`, `storage`, `runs` (id, script_id, version,
 handler, trigger summary, started_at, duration_ms, outcome, error, logs excerpt), `hooks`
 (script_id, name, secret_ref), `test_sessions`.
 
@@ -312,7 +316,7 @@ handler, trigger summary, started_at, duration_ms, outcome, error, logs excerpt)
 | `POST /api/v1/scripts/hooks/{scriptKey}/{name}` | hook signature | Webhooks |
 
 Errors: `scr.compile.failed`, `scr.limit.cpu`, `scr.limit.heap`, `scr.limit.timers`,
-`scr.limit.pending`, `scr.limit.queue`, `scr.limit.http`, `scr.limit.storage`, `scr.payload.too_large`,
+`scr.limit.pending`, `scr.limit.queue`, `scr.limit.http`, `scr.limit.storage` (args `megabytes`), `scr.limit.storage_value` (args `kilobytes`), `scr.payload.too_large`,
 `scr.script.error` (the script threw), `scr.script.terminated` (replaced version did not finish its drain),
 `scr.script.suspended`, `scr.module.not_allowed`, `scr.http.endpoint_not_allowed`, `scr.api.invalid_arguments`,
 `scr.api.unknown_method` (no such API method, or no gateway installed),

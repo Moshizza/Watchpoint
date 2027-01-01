@@ -18,6 +18,7 @@ using Watchpoint.Model.Contracts;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Scripting.Contracts;
 using Watchpoint.Scripting.Internal.Gateway;
+using Watchpoint.Scripting.Internal.Storage;
 using Watchpoint.State.Contracts;
 using Watchpoint.Storage.Contracts;
 using Xunit;
@@ -61,7 +62,7 @@ internal sealed class SiteHarness : IDisposable
         States = new FakeStates(Registry);
         var names = new SiteNames(Registry);
         Gateway = new ScriptApiGateway(
-            [new DevicesArea(Registry, States, History, types, new PersonalData(types), names, new Selectors(names, types), Time), new TimeArea(Calendars, Registry, Time), .. more],
+            [new DevicesArea(Registry, States, History, types, new PersonalData(types), names, new Selectors(names, types), Time), new TimeArea(Calendars, Registry, Time), .. more.Length > 0 ? more : [new StorageArea(Storage)]],
             new ScriptSchemas(), new CallRates(Time), new ScriptErrorTexts(), Users, Rights, Time, NullLogger.Instance);
     }
 
@@ -100,6 +101,8 @@ internal sealed class SiteHarness : IDisposable
     public FakeCalendars Calendars { get; } = new();
 
     public FakeHistory History { get; } = new();
+
+    public FakeStorage Storage { get; } = new();
 
     public ScriptApiGateway Gateway { get; }
 
@@ -189,6 +192,31 @@ internal sealed class FakeHistory : IPropertyHistory
         Asked.Add((reader.UserId, query));
         return Task.FromResult(Answer);
     }
+}
+
+/// <summary>What scripts keep, in memory; how the database does it is tested with one (SCR-I-008).</summary>
+internal sealed class FakeStorage : IScriptStorage
+{
+    public Dictionary<(Guid Script, string Key), string> Values { get; } = [];
+
+    public bool Full { get; set; }
+
+    public Task<string?> GetAsync(Guid script, string key, CancellationToken ct) => Task.FromResult(Values.GetValueOrDefault((script, key)));
+
+    public Task<bool> SetAsync(Guid script, string key, string value, CancellationToken ct)
+    {
+        if (!Full)
+        {
+            Values[(script, key)] = value;
+        }
+
+        return Task.FromResult(!Full);
+    }
+
+    public Task DeleteAsync(Guid script, string key, CancellationToken ct) => Task.FromResult(Values.Remove((script, key)));
+
+    public Task<IReadOnlyList<string>> ListAsync(Guid script, string prefix, string? after, int max, CancellationToken ct) => Task.FromResult<IReadOnlyList<string>>(
+        [.. Values.Keys.Where(k => k.Script == script).Select(k => k.Key).Where(k => k.StartsWith(prefix, StringComparison.Ordinal) && string.CompareOrdinal(k, after) > 0).Order(StringComparer.Ordinal).Take(max)]);
 }
 
 internal sealed class FakeCalendars : IScriptCalendars

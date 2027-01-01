@@ -925,6 +925,8 @@
       "heap": "Le script a utilisé plus de mémoire que permis.",
       "pending": "Le script a trop d'appels d'API en attente.",
       "queue": "Le script a trop d'exécutions en attente ; celle-ci a été abandonnée.",
+      "storage": "Le script conserve plus que permis ({megabytes} Mo en tout).",
+      "storage_value": "Une valeur conservée peut avoir au plus {kilobytes} Ko.",
       "timers": "Le script a trop de minuteries actives."
     },
     "module": {
