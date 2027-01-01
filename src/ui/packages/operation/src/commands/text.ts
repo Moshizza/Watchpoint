@@ -66,7 +66,7 @@ export function useOperationText() {
   const t = useT('app');
   const { culture } = useCulture();
   const commandName = useCallback((command: string) => translateOr(t, commandKey(command), command), [t]);
-  /** The failure's own message key (`errors.<code>` or `packages.<id>.<key>`), else its category. */
+  /** The failure's own message key (`errors.<code>` or `packages.<id>.<key>`), else the runtime's text for it, else its category. */
   const failureText = useCallback(
     (failure: CommandFailure | null) => {
       if (failure === null) {
@@ -75,12 +75,11 @@ export function useOperationText() {
       const key = failure.messageKey.startsWith('errors.')
         ? `errors:${failure.messageKey.slice('errors.'.length)}`
         : `types:${failure.messageKey}`;
-      return translateOr(
-        t,
-        key,
-        t('commands.failure.unknown', { category: failure.category }),
-        numericArgs(failure.args),
-      );
+      const args = numericArgs(failure.args);
+      // The runtime of the connections answers as if it were the connector (`packages.<id>.deadlineExceeded`): its texts are the application's.
+      const runtime = `config.integrations.reasons.${failure.messageKey.split('.').at(-1) ?? ''}`;
+      const unknown = t('commands.failure.unknown', { category: failure.category });
+      return translateOr(t, key, key.startsWith('types:') ? translateOr(t, runtime, unknown, args) : unknown, args);
     },
     [t],
   );

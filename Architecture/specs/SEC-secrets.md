@@ -240,7 +240,7 @@ At first start (phase `Infrastructure`, after the vault is ready — the CA priv
 
 Renewal: a background check every 12 h; when the node certificate expires in < 30 days,
 re-issue and hot-swap in Kestrel (`ServerCertificateSelector` reads the current one). Log
-2240. CA expiry < 1 year → warning 2241 and system event (HLT).
+2240. When the file cannot be written, the certificate in use stays, log 2243, and the next check tries again. CA expiry < 1 year → warning 2241 and system event (HLT).
 
 **Issuing for a key held elsewhere** (`IssueFromCsrAsync`, T4.02: remote integration hosts, IHO §8): the PKCS#10
 request's self-signature is verified (proof of possession) and only its public key is used: an ECDSA P-256 key, else
@@ -313,6 +313,7 @@ Only the latest version is kept (replace overwrites; history of values is not re
 | 2230 | Information | Legacy NATS token imported as bootstrap secret nats.token |
 | 2231 | Information | Secret audit: {Action} {SecretId} by {Module} ({Count}) — logging audit sink used until AUD exists |
 | 2240 | Information | Node certificate renewed, expires {NotAfter} |
+| 2243 | Error | Node certificate not renewed: the one in use expires {NotAfter}; the next check tries again |
 | 2241 | Warning | Site CA expires on {NotAfter} |
 | 2242 | Information | Site CA {Subject} created, fingerprint {Fingerprint} |
 

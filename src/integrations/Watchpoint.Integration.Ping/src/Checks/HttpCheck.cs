@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Sdk.Logging;
+using Watchpoint.Integration.Sdk.Net;
 
 namespace Watchpoint.Integration.Ping.Checks;
 
@@ -82,6 +83,7 @@ internal sealed class HttpCheck(ISecureHttp http, ISecretAccessor secrets, ICert
     public const string StatusError = "status";
     public const string TimeoutError = "timeout";
     public const string TlsError = "tls";
+    public const string TlsNameError = "tls_name";
     public const string DnsError = "dns";
     public const string RefusedError = "refused";
     public const string RequestError = "request";
@@ -232,6 +234,11 @@ internal sealed class HttpCheck(ISecureHttp http, ISecretAccessor secrets, ICert
 
     private static string Classify(HttpRequestException ex)
     {
+        if (ex.InnerException is ServerNameException)
+        {
+            return TlsNameError;
+        }
+
         if (ex.InnerException is AuthenticationException || ex.HttpRequestError == HttpRequestError.SecureConnectionError)
         {
             return TlsError;

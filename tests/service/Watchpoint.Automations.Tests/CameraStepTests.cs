@@ -276,6 +276,22 @@ public sealed class CameraStepTests : IAsyncDisposable
         _s.Effects.Asked.Count.ShouldBe(2, "one picture, one bookmark");
     }
 
+    [Fact]
+    public async Task AUT_U_232_A_stop_between_the_note_and_the_question_still_asks_the_camera()
+    {
+        Task? stopping = null;
+        _s.Log.Written = r => stopping ??= r.Kind == AutomationRecords.StepStarted ? _node!.StopAsync() : null;
+        await PublishedRunAsync($"{Snapshot(Named(_hall))},{Bookmark(Named(_hall))}", """{"from":"shot","to":"mark"}""");
+        await _s.UntilAsync(() => stopping is { IsCompleted: true }, "the node stops");
+        _s.Log.Kinds()[^2..].ShouldBe(["stepStarted", "stepCompleted"]);
+        _s.Effects.Asked.Count.ShouldBe(1, "a node that stops begins no other step");
+
+        await using var next = await EngineNode.CreateAsync(_s);
+        next.TakeLease();
+        (await EndAsync()).ShouldBe("Succeeded");
+        _s.Effects.Asked.Count.ShouldBe(2, "one picture, one bookmark");
+    }
+
     private static string Tell(string text) => $$$"""{"id":"tell","type":"notify","recipients":{"users":["{{{_guard}}}"]},"subject":"x","text":"{{{text}}}"}""";
 
     private async Task PublishedRunAsync(string nodes, string edges = "")

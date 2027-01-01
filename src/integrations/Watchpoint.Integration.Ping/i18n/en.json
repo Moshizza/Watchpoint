@@ -92,7 +92,7 @@
             },
             "tls": {
               "label": "TLS trust",
-              "description": "How the server certificate is trusted: system store, custom CA or key pin."
+              "description": "How the server certificate is trusted: system store, custom CA or key pin. The certificate must carry the name of the address; when it cannot ('tls_name' in Last error), pin its key."
             },
             "mode": {
               "label": "Mode",
@@ -104,7 +104,7 @@
             },
             "pinSha256": {
               "label": "Public key pin (SHA-256)",
-              "description": "Pinned public key used for mode pin."
+              "description": "SHA-256 of the server's public key (SubjectPublicKeyInfo), hex or base64. Used for mode pin; the name of the certificate is then not checked."
             },
             "allowHttp": {
               "label": "Allow plain HTTP",
