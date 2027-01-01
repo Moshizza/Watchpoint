@@ -401,6 +401,20 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_120_Export_folders_of_reports()
+    {
+        (await new ExportFolderCollector(_node, null).CollectAsync(T0, Ct)).ShouldBeEmpty();
+        var texts = new Dictionary<string, string?>
+        {
+            ["good"] = null, ["folder_not_allowed"] = "exportNotInSettings", ["folder_missing"] = "exportMissing", ["not_writable"] = "exportNotWritable",
+            ["full"] = "exportFull", ["too_slow"] = "exportSlow", ["failed"] = "exportFailed",
+        };
+        var items = await new ExportFolderCollector(_node, new FakeExportFolders([.. texts.Select(t => new ExportFolderSample(t.Key, t.Value is null ? null : t.Key))])).CollectAsync(T0, Ct);
+        items.Select(i => (i.ItemId, i.State, i.Message?.Key)).ShouldBe(texts.Select(t =>
+            ($"node.{_node.Id:N}.export.{t.Key}", (HealthStatus?)(t.Value is null ? HealthStatus.Ok : HealthStatus.Warning), t.Value is null ? null : "health.messages." + t.Value)));
+    }
+
+    [Fact]
     public async Task HLT_U_009_Files()
     {
         var source = new FakeFiles(new FilesSample([new FileCategorySample("recordings", 96, 100), new FileCategorySample("exports", 10, null)], 1, 7));
@@ -761,6 +775,11 @@ public sealed class CollectorTests
     private sealed class FakePdf(PdfSample sample) : IPdfHealthSource
     {
         public PdfSample Sample() => sample;
+    }
+
+    private sealed class FakeExportFolders(IReadOnlyList<ExportFolderSample> samples) : IExportFolderHealthSource
+    {
+        public IReadOnlyList<ExportFolderSample> Sample() => samples;
     }
 
     private sealed class FakeFiles(FilesSample sample) : IFilesHealthSource

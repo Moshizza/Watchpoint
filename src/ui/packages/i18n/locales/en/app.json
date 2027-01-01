@@ -192,7 +192,11 @@
         "scheduleChanged": "Report schedule changed",
         "scheduleDeleted": "Report schedule deleted",
         "scheduleStopped": "Report schedule stopped: its owner lacks the rights",
-        "sentExternal": "Report sent to an external contact"
+        "sentExternal": "Report sent to an external contact",
+        "exported": "Report written to an export folder",
+        "biPasswordSet": "Access for BI tools switched on",
+        "biPasswordRenewed": "Password for BI tools renewed",
+        "biDisabled": "Access for BI tools switched off"
       },
       "licence": {
         "activated": "Licence imported",
@@ -355,6 +359,12 @@
         "privacy": {
           "label": "Manage privacy",
           "description": "Handle personal data requests (export, erasure)."
+        },
+        "bi": {
+          "manage": {
+            "label": "Manage the access for BI tools",
+            "description": "Set, renew and switch off the password with which BI tools read the views of the database. Whoever has it sees the devices, alarms, events and commands of the whole site."
+          }
         }
       },
       "commands": {
@@ -1503,7 +1513,8 @@
       "reportTemplates": "Report templates",
       "licence": "Licence",
       "notifications": "Notifications",
-      "synoptics": "Plans"
+      "synoptics": "Plans",
+      "biAccess": "Access for BI tools"
     },
     "groups": {
       "integrations": "Integrations",
@@ -5106,6 +5117,42 @@
         "no": "No",
         "nobody": "Nobody chosen"
       }
+    },
+    "biAccess": {
+      "intro": "Tools such as Power BI or Grafana can read prepared views of the database (schema wp_bi). They cannot change anything and see no other table.",
+      "scope": "Whoever has the password sees the devices, locations, alarms, events and commands of the whole site, whatever rights the person has here. Personal data, names of users and texts that people typed are not included.",
+      "on": "The access is on.",
+      "off": "The access is off: nobody can sign in with this user name.",
+      "connect": "To connect",
+      "user": "User name",
+      "server": "Server",
+      "port": "Port",
+      "database": "Database",
+      "serverNote": "This is the address that Watchpoint uses. From another computer it may differ, and the database must accept connections from there.",
+      "connections": "{count, plural, one {# open connection} other {# open connections}}",
+      "enable": "Switch on",
+      "renew": "New password",
+      "disable": "Switch off",
+      "renewTitle": "Make a new password?",
+      "renewText": "The password of now stops working at once, and open connections are ended. Every BI tool needs the new one.",
+      "disableTitle": "Switch the access off?",
+      "disableText": "Nobody can sign in with this user name any more, and open connections are ended.",
+      "passwordTitle": "Password for BI tools",
+      "passwordOnce": "Copy the password now. It is shown only this once and Watchpoint does not keep it.",
+      "copy": "Copy",
+      "copied": "Copied",
+      "notReady": "The views are not made yet. This takes a few seconds after the first start. If it lasts, look at the log of the node.",
+      "unsafe": "The database has a user {role} that can do more than read the views, or owns something. Watchpoint does not give it the views. An administrator of the database has to remove it or take these rights away.",
+      "notAllowed": "The database user of Watchpoint may not make or change users, as is usual for a managed database. An administrator of the database has to run these commands with psql. The user gets the views from Watchpoint by itself, within 10 minutes.",
+      "commandsEnable": "To switch the access on (psql asks for a password of your choice)",
+      "commandsRenew": "To set a new password",
+      "commandsDisable": "To switch the access off",
+      "names": "Names of devices and locations are shown as they are. If one contains the name of a person, whoever has the password reads it.",
+      "everybody": "Switching it on also takes some rights away from all users of this database that have them only because everybody has: to make temporary tables, tables in the schema public, large objects and, with TimescaleDB, background jobs. Watchpoint keeps working. If other programs use the same database, ask its administrator first.",
+      "lost": "If a password was made but you did not see it, make a new one.",
+      "copyByHand": "The browser does not allow copying here. The password is selected: copy it with the keyboard.",
+      "open": "Everybody who can sign in to this database, so also {role}, can still make something in it, such as large objects or background jobs. No data can be read that way. Watchpoint may not take this away; an administrator of the database can.",
+      "commandsClose": "To take these rights away from everybody"
     }
   },
   "jobs": {
@@ -5196,6 +5243,7 @@
       "load": "Load of {node}",
       "memory": "Memory of {node}",
       "pdf": "PDF documents on {node}",
+      "exportFolder": "Export folder {folder} on {node}",
       "pipelineBacklog": "Pipeline backlog on {node}",
       "pipelineIngest": "Pipeline ingest on {node}",
       "pipelineLatency": "Pipeline latency on {node}",
@@ -5273,6 +5321,12 @@
       "filesPurgesRemoved": "{node} was removed, but its disk still has {count, plural, one {# deleted file} other {# deleted files}}. Erase that disk, then acknowledge the removal of the node.",
       "pdfNotStarted": "The browser that makes PDF documents does not start; the log says why. There is no PDF on this node.",
       "pdfSandbox": "The browser that makes PDF documents cannot use its sandbox on this node, so it is not used: there is no PDF. Allow unprivileged user namespaces for the service account.",
+      "exportNotInSettings": "A schedule writes its reports into this folder, but the settings of this node do not have it (Reports:Export:Folders). Every node needs the same folders.",
+      "exportMissing": "The folder is not there. If it is on a network drive, check that it is connected.",
+      "exportNotWritable": "The service may not write into the folder. Give its account the right to do so.",
+      "exportFull": "The folder has no room left. Free some space or enlarge the drive.",
+      "exportSlow": "The folder does not answer in time. Check the network drive and its connection.",
+      "exportFailed": "The folder could not be used; the log says why.",
       "recordsAsideLost": "{count, plural, one {# record waits} other {# records wait}} for devices this node does not know yet, and older values were given up. Check the database.",
       "recordsAsideWaiting": "{count, plural, one {# record waits} other {# records wait}} since {since}: this node cannot compare its devices with the other nodes. Check the database.",
       "scriptHostDown": "The script host is down.",
@@ -5761,6 +5815,11 @@
       "contactNote": "External contacts get the files of your report by e-mail, made with your rights. Each one is written to the audit trail.",
       "attach": "Send the files by e-mail as well",
       "attachNote": "Everybody gets a message with a link. Files in an e-mail stay in the mailbox, also when somebody loses the right to see them.",
+      "folder": "Write the files into a folder of the server",
+      "noFolder": "No folder",
+      "pattern": "Names of the files",
+      "patternNote": "These words are filled in: {schedule}, {template}, {date}, {time}. The ending follows the format. A file that is already there is kept; the new one gets a number.",
+      "folderNote": "Your report is written there, made with your rights. Who can open the folder can read it, also without an account here, and it is not deleted there. Each time is written to the audit trail.",
       "takeOver": "If you change it, you become its owner and answer for its reports. Switching it on or off leaves the owner.",
       "readAgain": "Show the saved version"
     },

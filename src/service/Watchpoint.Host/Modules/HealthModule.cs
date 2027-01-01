@@ -49,6 +49,7 @@ public sealed class HealthModule : IWatchpointModule
         services.AddSingleton<IAlarmNotifierHealthSource>(sp => new AlarmNotifierSource(() => sp.GetService<Watchpoint.Alarms.Contracts.IAlarmNotifierStatus>()));
         services.AddSingleton<IFilesHealthSource>(sp => new FilesSource(sp.GetRequiredService<IFileStatistics>(), sp.GetService<IClusterMembership>(), sp.GetService<IClusterNodesStatus>()));
         services.AddSingleton<IPdfHealthSource>(sp => new PdfSource(sp));
+        services.AddSingleton<IExportFolderHealthSource>(sp => new ExportFolderSource(sp));
         services.AddSingleton<IVideoHealthSource>(sp => new VideoSource(node.Node.Id, sp.GetService<Watchpoint.Video.Contracts.IVideoGateways>()));
         services.AddSingleton<ILicenceHealthSource>(sp => new LicenceSource(sp.GetRequiredService<ILicenceGate>()));
         var snapshotInterval = Watchpoint.State.StateModule.SnapshotInterval(context.Configuration);
@@ -141,6 +142,13 @@ public sealed class HealthModule : IWatchpointModule
     private sealed class PdfSource(IServiceProvider services) : IPdfHealthSource
     {
         public PdfSample Sample() => new(Watchpoint.Reports.ReportsModule.PdfInstalled(services), Watchpoint.Reports.ReportsModule.PdfProblem(services));
+    }
+
+    /// <summary>The export folders of reports (spec RPT §8.6).</summary>
+    private sealed class ExportFolderSource(IServiceProvider services) : IExportFolderHealthSource
+    {
+        public IReadOnlyList<ExportFolderSample> Sample() =>
+            [.. Watchpoint.Reports.ReportsModule.ExportFolders(services).Select(f => new ExportFolderSample(f.Name, f.Problem?["reports.export.".Length..]))];
     }
 
     /// <summary>The licence state and quota usage (spec LIC) as the licence collector reads them.</summary>

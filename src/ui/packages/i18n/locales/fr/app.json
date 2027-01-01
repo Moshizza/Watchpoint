@@ -192,7 +192,11 @@
         "scheduleChanged": "Planification de rapport modifiée",
         "scheduleDeleted": "Planification de rapport supprimée",
         "scheduleStopped": "Planification de rapport arrêtée : son propriétaire n’a pas les droits",
-        "sentExternal": "Rapport envoyé à un contact externe"
+        "sentExternal": "Rapport envoyé à un contact externe",
+        "exported": "Rapport enregistré dans un dossier d’export",
+        "biPasswordSet": "Accès des outils de BI activé",
+        "biPasswordRenewed": "Mot de passe des outils de BI renouvelé",
+        "biDisabled": "Accès des outils de BI désactivé"
       },
       "licence": {
         "activated": "Licence importée",
@@ -355,6 +359,12 @@
         "privacy": {
           "label": "Gérer la confidentialité",
           "description": "Traiter les demandes sur les données personnelles (export, effacement)."
+        },
+        "bi": {
+          "manage": {
+            "label": "Gérer l’accès des outils de BI",
+            "description": "Définir, renouveler et désactiver le mot de passe avec lequel les outils de BI lisent les vues de la base de données. Qui le possède voit les équipements, alarmes, événements et commandes de tout le site."
+          }
         }
       },
       "commands": {
@@ -1503,7 +1513,8 @@
       "reportTemplates": "Modèles de rapport",
       "licence": "Licence",
       "notifications": "Notifications",
-      "synoptics": "Plans"
+      "synoptics": "Plans",
+      "biAccess": "Accès des outils de BI"
     },
     "groups": {
       "integrations": "Intégrations",
@@ -5106,6 +5117,42 @@
         "no": "Non",
         "nobody": "Personne n’est choisi"
       }
+    },
+    "biAccess": {
+      "intro": "Des outils comme Power BI ou Grafana peuvent lire des vues préparées de la base de données (schéma wp_bi). Ils ne peuvent rien modifier et ne voient aucune autre table.",
+      "scope": "Qui possède le mot de passe voit les équipements, emplacements, alarmes, événements et commandes de tout le site, quels que soient ses droits ici. Les données personnelles, les noms des utilisateurs et les textes saisis n’y figurent pas.",
+      "on": "L’accès est activé.",
+      "off": "L’accès est désactivé : personne ne peut se connecter avec ce nom d’utilisateur.",
+      "connect": "Pour se connecter",
+      "user": "Nom d’utilisateur",
+      "server": "Serveur",
+      "port": "Port",
+      "database": "Base de données",
+      "serverNote": "C’est l’adresse que Watchpoint utilise. Depuis un autre ordinateur, elle peut être différente, et la base de données doit accepter les connexions qui en viennent.",
+      "connections": "{count, plural, one {# connexion ouverte} many {# de connexions ouvertes} other {# connexions ouvertes}}",
+      "enable": "Activer",
+      "renew": "Nouveau mot de passe",
+      "disable": "Désactiver",
+      "renewTitle": "Créer un nouveau mot de passe ?",
+      "renewText": "Le mot de passe actuel cesse aussitôt de fonctionner et les connexions ouvertes sont coupées. Chaque outil de BI a besoin du nouveau.",
+      "disableTitle": "Désactiver l’accès ?",
+      "disableText": "Plus personne ne pourra se connecter avec ce nom d’utilisateur, et les connexions ouvertes sont coupées.",
+      "passwordTitle": "Mot de passe des outils de BI",
+      "passwordOnce": "Copiez le mot de passe maintenant. Il n’est affiché que cette fois et Watchpoint ne le conserve pas.",
+      "copy": "Copier",
+      "copied": "Copié",
+      "notReady": "Les vues ne sont pas encore créées. Cela prend quelques secondes après le premier démarrage. Si cela dure, consultez le journal du nœud.",
+      "unsafe": "La base de données a un utilisateur {role} qui peut faire plus que lire les vues, ou qui possède quelque chose. Watchpoint ne lui donne pas les vues. Un administrateur de la base de données doit le supprimer ou lui retirer ces droits.",
+      "notAllowed": "L’utilisateur de base de données de Watchpoint ne peut ni créer ni modifier d’utilisateurs, ce qui est courant avec une base de données gérée. Un administrateur de la base de données doit exécuter ces commandes avec psql. Watchpoint donne ensuite lui-même les vues à l’utilisateur, dans les 10 minutes.",
+      "commandsEnable": "Pour activer l’accès (psql demande un mot de passe de votre choix)",
+      "commandsRenew": "Pour définir un nouveau mot de passe",
+      "commandsDisable": "Pour désactiver l’accès",
+      "names": "Les noms des équipements et des emplacements sont affichés tels quels. Si l’un d’eux contient le nom d’une personne, quiconque a le mot de passe peut le lire.",
+      "everybody": "L’activation retire aussi certains droits à tous les utilisateurs de cette base de données qui ne les ont que parce que tout le monde les a : créer des tables temporaires, des tables dans le schéma public, des objets volumineux et, avec TimescaleDB, des tâches en arrière-plan. Watchpoint continue de fonctionner. Si d’autres programmes utilisent la même base de données, demandez d’abord à son administrateur.",
+      "lost": "Si un mot de passe a été créé mais que vous ne l’avez pas vu, créez-en un nouveau.",
+      "copyByHand": "Le navigateur n’autorise pas la copie ici. Le mot de passe est sélectionné : copiez-le avec le clavier.",
+      "open": "Quiconque peut se connecter à cette base de données, donc aussi {role}, peut encore y créer quelque chose, comme des objets volumineux ou des tâches en arrière-plan. Aucune donnée ne peut être lue ainsi. Watchpoint n’a pas le droit de retirer cela ; un administrateur de la base de données le peut.",
+      "commandsClose": "Pour retirer ces droits à tout le monde"
     }
   },
   "jobs": {
@@ -5196,6 +5243,7 @@
       "load": "Charge de {node}",
       "memory": "Mémoire de {node}",
       "pdf": "Documents PDF sur {node}",
+      "exportFolder": "Dossier d’export {folder} sur {node}",
       "pipelineBacklog": "File du pipeline sur {node}",
       "pipelineIngest": "Ingestion du pipeline sur {node}",
       "pipelineLatency": "Latence du pipeline sur {node}",
@@ -5273,6 +5321,12 @@
       "filesPurgesRemoved": "{node} a été retiré, mais son disque contient encore {count, plural, one {# fichier supprimé} other {# fichiers supprimés}}. Effacez ce disque, puis confirmez le retrait du nœud.",
       "pdfNotStarted": "Le navigateur qui crée les documents PDF ne démarre pas ; le journal indique pourquoi. Il n’y a pas de PDF sur ce nœud.",
       "pdfSandbox": "Le navigateur qui crée les documents PDF ne peut pas utiliser son bac à sable sur ce nœud ; il n’est donc pas utilisé et il n’y a pas de PDF. Autorisez les espaces de noms utilisateur non privilégiés pour le compte du service.",
+      "exportNotInSettings": "Une planification enregistre ses rapports dans ce dossier, mais il manque dans la configuration de ce nœud (Reports:Export:Folders). Tous les nœuds ont besoin des mêmes dossiers.",
+      "exportMissing": "Le dossier est introuvable. S’il se trouve sur un lecteur réseau, vérifiez qu’il est connecté.",
+      "exportNotWritable": "Le service n’a pas le droit d’écrire dans le dossier. Donnez ce droit à son compte.",
+      "exportFull": "Le dossier n’a plus de place. Libérez de l’espace ou agrandissez le disque.",
+      "exportSlow": "Le dossier ne répond pas à temps. Vérifiez le lecteur réseau et sa connexion.",
+      "exportFailed": "Le dossier n’a pas pu être utilisé ; le journal indique pourquoi.",
       "recordsAsideLost": "{count, plural, one {# enregistrement attend} other {# enregistrements attendent}} des appareils que ce nœud ne connaît pas encore, et des valeurs plus anciennes ont été abandonnées. Vérifiez la base de données.",
       "recordsAsideWaiting": "{count, plural, one {# enregistrement attend} other {# enregistrements attendent}} depuis {since} : ce nœud ne peut pas comparer ses appareils avec les autres nœuds. Vérifiez la base de données.",
       "scriptHostDown": "L’hôte de scripts est arrêté.",
@@ -5761,6 +5815,11 @@
       "contactNote": "Les contacts externes reçoivent par e-mail les fichiers de votre rapport, créé avec vos droits. Chaque envoi est inscrit au journal d’audit.",
       "attach": "Envoyer aussi les fichiers par e-mail",
       "attachNote": "Chacun reçoit un message avec un lien. Les fichiers joints à un e-mail restent dans la boîte de réception, même si la personne perd le droit de les voir.",
+      "folder": "Enregistrer les fichiers dans un dossier du serveur",
+      "noFolder": "Aucun dossier",
+      "pattern": "Noms des fichiers",
+      "patternNote": "Ces mots sont remplacés : {schedule} (planification), {template} (rapport), {date}, {time} (heure). L’extension suit le format. Un fichier déjà présent est conservé ; le nouveau reçoit un numéro.",
+      "folderNote": "Votre rapport, créé avec vos droits, y est enregistré. Toute personne qui a accès au dossier peut le lire, même sans compte ici, et il n’y est pas supprimé. Chaque enregistrement est inscrit au journal d’audit.",
       "takeOver": "Si vous la modifiez, vous en devenez propriétaire et répondez de ses rapports. L’activer ou la désactiver ne change pas le propriétaire.",
       "readAgain": "Afficher la version enregistrée"
     },

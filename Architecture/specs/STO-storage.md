@@ -106,6 +106,7 @@ Default mapping: all four stores → database key `default` → provider `postgr
 | State | `wp_state` | `items`, `checkpoints` (§7.3) |
 | History | `wp_history` | see HIS |
 | Audit | `wp_audit` | see AUD |
+| of all three but State | `wp_bi` | views for BI tools, no tables (RPT §7.1) |
 
 Providers without schemas (MySQL, later) use table prefixes `<schema>__<table>`;
 `IStorageNaming` hides this from modules.
@@ -136,6 +137,7 @@ public interface IStorageProvider
     IHistoryStore CreateHistoryStore(DatabaseDefinition db);   // T2.13 (HIS §4–§7)
     IAuditStore CreateAuditStore(DatabaseDefinition db);   // T3.06 (AUD)
     IRevisionStore CreateRevisionStore(DatabaseDefinition db);   // T9.02m (§7.4)
+    IBiAccess CreateBiAccess(DatabaseDefinition db, IReadOnlyCollection<StoreKind> stores);   // #943 (RPT §7.1)
 }
 
 public sealed record ProviderCapabilities(
@@ -272,6 +274,9 @@ Rules:
   migrations are there. The audit and the history store do the same with their scripts, and read the version again each time, under their lock, because another node can be
   updated while this one runs. Only the partitions of the coming months are still made: they are room for data. If something is missing, the update of the newer version has not finished:
   1230, `storage.version.database_incomplete`, exit 75; the audit and the history store wait for it and try again.
+- **Views for BI tools** (`wp_bi`, RPT §7.1) hold on to the columns they read. When PostgreSQL refuses a migration for that reason (2BP01, 0A000), the runner drops
+  them (`IStorageProvider.MakeWayAsync`) and runs the module's migrations once more; the history and the audit store do the same with their scripts. The node makes
+  the views again by itself.
 - A migration failure stops start-up (`StorageStartupException`, exit 70) and leaves the lock released.
 - Start-up wait (`IStorageStartup.WaitForDatabasesAsync`): probes each database, retrying after
   1, 2, 4, 8, then every 15 s (`STO1202`) until `Database:StartupWait`; then

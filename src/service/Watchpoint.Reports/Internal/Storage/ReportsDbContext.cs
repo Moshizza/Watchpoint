@@ -58,10 +58,12 @@ internal class ReportsDbContext(DbContextOptions options, StorageContextInfo inf
             b.Property(e => e.Formats).HasColumnName("formats").HasColumnType(json).IsRequired();
             b.Property(e => e.Attempt).HasColumnName("attempt");
             b.Property(e => e.DeliveredAt).HasColumnName("delivered_at");
+            b.Property(e => e.ToExport).HasColumnName("to_export");
             b.HasIndex(e => new { e.Reader, e.Id });
             b.HasIndex(e => e.QueuedAt);
             b.HasIndex(e => new { e.Schedule, e.ScheduledAt, e.Reader }).IsUnique();
             b.HasIndex(e => e.FinishedAt).HasFilter("schedule IS NOT NULL AND delivered_at IS NULL");
+            b.HasIndex(e => e.ToExport).HasFilter("to_export");
         });
 
         modelBuilder.Entity<ScheduleRecord>(b =>
@@ -154,6 +156,9 @@ internal sealed class RunRecord
 
     /// <summary>When the messages about it were handed over; only for schedules.</summary>
     public DateTimeOffset? DeliveredAt { get; set; }
+
+    /// <summary>Whether it waits to be written into the export folder of its schedule.</summary>
+    public bool ToExport { get; set; }
 }
 
 internal sealed class ScheduleRecord

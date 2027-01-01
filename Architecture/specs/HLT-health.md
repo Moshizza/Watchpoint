@@ -77,6 +77,7 @@ public sealed record HealthSnapshot(DateTimeOffset At, HealthStatus Overall, IRe
 | Video | Gateways up, streams, WebRTC failures rate, forced restarts (VID §4) | gateway down → Error |
 | Scripts | Script host up, suspended scripts, limit breaches/h | suspended → Warning |
 | PDF | Per node with the browser of PDF reports (RPT §6.3): whether it starts | does not start, or not in its sandbox → Warning |
+| Export folders (#943) | `node.<id>.export.<name>`: each export folder of reports in the settings of the node, and each a schedule names and the node does not have (RPT §8.6) | not in the settings, gone, not writable, full, too slow → Warning |
 | Files | Disk usage per category, quota usage, integrity issues, copies that running nodes lack; per node in a cluster whether it takes copies; files on one node only, files over 1 GB, content without a file, deleted files still on a node (FIL §7–§8) | quota 80/95 %; integrity → Error; no copies, files on one node only, content without a file, deleted files on a removed node → Warning |
 | Security | Certificates expiry (node, CA, SMTP/LDAP pins), audit chain status, audit records not written yet, failed sign-ins rate | cert 30/7 days; chain failure → Error; audit records waiting for 1 min or in a fallback file → Warning, lost → Error |
 | Licence | State, grace, usage vs quotas | Grace → Warning; Restricted → Error |

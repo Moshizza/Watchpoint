@@ -11,6 +11,7 @@ using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Contacts;
 using Watchpoint.Reports.Contracts;
 using Watchpoint.Reports.Internal.Execution;
+using Watchpoint.Reports.Internal.Export;
 using Watchpoint.Reports.Internal.Model;
 using Watchpoint.Reports.Internal.Rendering;
 using Watchpoint.Reports.Internal.Runs;
@@ -24,7 +25,7 @@ namespace Watchpoint.Reports.Internal.Schedules;
 /// owner answers for the schedule: without the rights for it, it stops.
 /// </summary>
 internal sealed partial class ScheduleService(ScheduleStore store, RunStore runs, ReportService reports, ReportExecutor executor, ScheduleTimes times, ScheduleSignal signal, IUserDirectory users,
-    IPermissionEvaluator evaluator, IUserNames names, IAuditSink audit, ReportsNode node, TimeProvider time, ILogger<ScheduleService> logger, ICalendarUsage? calendars = null, ISchedulePause? pause = null, IExternalContacts? contacts = null)
+    IPermissionEvaluator evaluator, IUserNames names, IAuditSink audit, ReportsNode node, TimeProvider time, ILogger<ScheduleService> logger, ICalendarUsage? calendars = null, ISchedulePause? pause = null, IExternalContacts? contacts = null, ExportFolders? folders = null)
 {
     /// <summary>The most users and contacts one schedule is for.</summary>
     public const int MaxRecipients = 20;
@@ -215,8 +216,8 @@ internal sealed partial class ScheduleService(ScheduleStore store, RunStore runs
         var values = JsonSerializer.Serialize(parameters.ToDictionary(), ReportJson.Default.DictionaryStringJsonElement);
         var formats = JsonSerializer.Serialize(document.Formats, ReportJson.Default.ListReportFormat);
 
-        // The contacts get the report of the owner, unless its template has become one that does not leave the application.
-        var external = document.Contacts is { Count: > 0 };
+        // The contacts and the folder get the report of the owner, unless its template has become one that does not leave the application.
+        var external = document.Contacts is { Count: > 0 } || document.Export is not null;
         var refused = external && executor.StaysInside(template.Template);
         var readers = external && !refused ? document.Recipients.Append(schedule.Owner.Value).Distinct() : document.Recipients;
         List<RunRecord> rows = [.. readers.Select(r => new RunRecord
@@ -234,6 +235,7 @@ internal sealed partial class ScheduleService(ScheduleStore store, RunStore runs
             Schedule = id,
             ScheduledAt = at,
             Formats = formats,
+            ToExport = document.Export is not null && !refused && r == schedule.Owner.Value,
         })];
         var started = await runs.AddScheduledAsync(rows, ct).ConfigureAwait(false);
         await store.NoteAsync(id, at, null, ct).ConfigureAwait(false);
@@ -288,9 +290,14 @@ internal sealed partial class ScheduleService(ScheduleStore store, RunStore runs
             fields.Add(CommonErrors.RequiredAt("/formats"));
         }
 
-        if (document.Recipients.Count + (document.Contacts?.Count ?? 0) is 0 or > MaxRecipients)
+        if (document.Recipients.Count + (document.Contacts?.Count ?? 0) is var count && (count > MaxRecipients || (count == 0 && document.Export is null)))
         {
             fields.Add(CommonErrors.OutOfRangeAt("/recipients", 1, MaxRecipients));
+        }
+
+        if (document.Export is { } export && !ExportNames.IsValid(export.Pattern))
+        {
+            fields.Add(FieldError.Create("/export/pattern", ErrorCode.FromTrusted(ReportErrors.ExportPatternCode)));
         }
 
         if (fields.Count > 0)
@@ -323,13 +330,18 @@ internal sealed partial class ScheduleService(ScheduleStore store, RunStore runs
             return error;
         }
 
+        if ((document.Contacts is { Count: > 0 } || document.Export is not null) && executor.StaysInside(template.Template))
+        {
+            return ReportErrors.PersonalDataExternal();
+        }
+
+        if (document.Export is { } target && folders?.Has(target.Folder) != true)
+        {
+            return ReportErrors.ExportNotAllowed(target.Folder);
+        }
+
         if (document.Contacts is { Count: > 0 } external)
         {
-            if (executor.StaysInside(template.Template))
-            {
-                return ReportErrors.PersonalDataExternal();
-            }
-
             foreach (var id in external)
             {
                 if (contacts is null || !(await contacts.GetAsync(new ContactId(id), ct).ConfigureAwait(false)).TryGetValue(out var contact, out _))
@@ -366,7 +378,7 @@ internal sealed partial class ScheduleService(ScheduleStore store, RunStore runs
         && await user.HasPermissionAsync(_own, ct).ConfigureAwait(false)
         && (!ForOthers(document, user.UserId) || await user.HasPermissionAsync(_manage, ct).ConfigureAwait(false));
 
-    private static bool ForOthers(ScheduleDocument document, UserId owner) => document.Contacts is { Count: > 0 } || document.Recipients.Any(r => r != owner.Value);
+    private static bool ForOthers(ScheduleDocument document, UserId owner) => document.Contacts is { Count: > 0 } || document.Export is not null || document.Recipients.Any(r => r != owner.Value);
 
     private static string Text(ScheduleDocument document) => JsonSerializer.Serialize(document, ReportJson.Default.ScheduleDocument);
 

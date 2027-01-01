@@ -78,7 +78,20 @@ export interface ScheduleFields {
   recipients?: string[];
   contacts?: string[];
   attach?: boolean;
+  /** The folder of the node the report of the owner is written to. */
+  export?: ScheduleExport | null;
   enabled: boolean;
+}
+
+export interface ScheduleExport {
+  folder: string;
+  pattern: string;
+}
+
+/** A folder schedules can write to (RPT §8.6). */
+export interface ExportFolder {
+  name: string;
+  problemCode?: string | null;
 }
 
 export interface ReportSchedule extends ScheduleFields {

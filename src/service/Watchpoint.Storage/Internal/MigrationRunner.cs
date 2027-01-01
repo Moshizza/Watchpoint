@@ -68,7 +68,7 @@ internal sealed class MigrationRunner(
 
                 foreach (var registration in ordered)
                 {
-                    await MigrateModuleAsync(registration, ct).ConfigureAwait(false);
+                    await MigrateModuleAsync(provider, db, registration, ct).ConfigureAwait(false);
                 }
 
                 // Last: a table exists only after the migrations of its module.
@@ -128,11 +128,25 @@ internal sealed class MigrationRunner(
         }
     }
 
-    private async Task MigrateModuleAsync(IModuleStorageRegistration registration, CancellationToken ct)
+    private async Task MigrateModuleAsync(IStorageProvider provider, DatabaseDefinition db, IModuleStorageRegistration registration, CancellationToken ct)
     {
         try
         {
-            var applied = await migrator.MigrateAsync(registration, ct).ConfigureAwait(false);
+            IReadOnlyList<string> applied;
+            try
+            {
+                applied = await migrator.MigrateAsync(registration, ct).ConfigureAwait(false);
+            }
+            catch (ModuleMigrationException ex)
+            {
+                if (!await provider.MakeWayAsync(db, ex, ct).ConfigureAwait(false))
+                {
+                    throw;
+                }
+
+                applied = [.. ex.Applied, .. await migrator.MigrateAsync(registration, ct).ConfigureAwait(false)];
+            }
+
             foreach (var migration in applied)
             {
                 StorageLog.MigrationApplied(logger, migration, registration.Module);
@@ -168,4 +182,7 @@ internal sealed class ModuleMigrationException(string migration, Exception inner
     : Exception($"Migration {migration} failed: {inner.Message}", inner)
 {
     public string Migration { get; } = migration;
+
+    /// <summary>What was applied before it.</summary>
+    public IReadOnlyList<string> Applied { get; init; } = [];
 }

@@ -362,6 +362,19 @@ public interface IPdfHealthSource
     PdfSample Sample();
 }
 
+/// <summary>A folder reports are written to (RPT).</summary>
+/// <param name="Name">Its name in the settings.</param>
+/// <param name="Problem"><c>folder_not_allowed</c>, <c>folder_missing</c>, <c>not_writable</c>, <c>full</c>, <c>too_slow</c> or <c>failed</c>.</param>
+public sealed record ExportFolderSample(string Name, string? Problem);
+
+/// <summary>Reads the export folders of this node.</summary>
+public interface IExportFolderHealthSource
+{
+    /// <summary>Reads the last result.</summary>
+    /// <returns>The folders in the settings of the node and those a schedule names.</returns>
+    IReadOnlyList<ExportFolderSample> Sample();
+}
+
 /// <summary>The file storage of one category.</summary>
 /// <param name="Category">The file category.</param>
 /// <param name="UsedBytes">Bytes used.</param>

@@ -65,6 +65,7 @@ public static class HealthModule
         services.AddSingleton<IHealthCollector>(sp => new VideoCollector(sp.GetService<IVideoHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new ScriptsCollector(sp.GetService<IScriptHostHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new PdfCollector(Self(sp), sp.GetService<IPdfHealthSource>()));
+        services.AddSingleton<IHealthCollector>(sp => new ExportFolderCollector(Self(sp), sp.GetService<IExportFolderHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new FilesCollector(sp.GetService<IFilesHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new FileCopiesCollector(Self(sp), sp.GetService<IFilesHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new SecurityCollector(Self(sp), sp.GetService<ISecurityHealthSource>()));

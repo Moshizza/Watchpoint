@@ -84,6 +84,7 @@ const base: Record<string, Handler> = {
     return page(people.filter((p) => (ids.length === 0 || ids.includes(p.id)) && p.name.toLowerCase().includes(text)));
   },
   'GET /api/v1/report-schedules': () => ({ items: [schedule] }),
+  'GET /api/v1/report-schedules/folders': () => ({ items: [] }),
   'GET /api/v1/report-schedules/{id}': () => schedule,
   'GET /api/v1/report-schedules/{id}/runs': () => ({ items: [] }),
 };
@@ -181,6 +182,48 @@ describe('reports', () => {
 
     await open('/reports/runs/r3', { 'GET /api/v1/reports/runs/{id}': () => problem(404, 'reports.run.not_found') });
     expect((await screen.findByRole('alert')).textContent).toBe('There is no such report run.');
+  });
+
+  it('RPT-U-080 who manages the schedules chooses an export folder and sees what is wrong with it', async () => {
+    const user = userEvent.setup();
+    const h = await open('/reports/schedules/new/std.alarmStatistics', {
+      ...manager,
+      'GET /api/v1/report-schedules/folders': () => ({
+        items: [
+          { name: 'Archive', problemCode: null },
+          { name: 'Share', problemCode: 'reports.export.folder_missing' },
+        ],
+      }),
+      'POST /api/v1/report-schedules': () => json(schedule, 201),
+    });
+    const folder = await screen.findByLabelText('Write the files into a folder of the server');
+    expect(screen.queryByLabelText('Names of the files')).toBeNull();
+    await user.selectOptions(folder, 'Share');
+    expect(within(screen.getByTestId('report-export')).getByRole('alert').textContent).toMatch(/folder/);
+    await user.selectOptions(folder, 'Archive');
+    expect(within(screen.getByTestId('report-export')).queryByRole('alert')).toBeNull();
+    const pattern = screen.getByLabelText<HTMLInputElement>('Names of the files');
+    expect(pattern.value).toBe('{schedule} {date}');
+    await user.clear(pattern);
+    await user.type(pattern, 'Week {{date}');
+    await user.selectOptions(screen.getByLabelText('How often'), 'weekly');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(
+        h.server.requests.find((r) => r.method === 'POST' && r.url.pathname.endsWith('/report-schedules'))?.body,
+      ).toMatchObject({ export: { folder: 'Archive', pattern: 'Week {date}' } }),
+    );
+  });
+
+  it('RPT-U-080 without folders in the settings, or without the right, nothing is said about them', async () => {
+    const h = await open('/reports/schedules/new/std.alarmStatistics', manager);
+    await screen.findByLabelText('Name');
+    await waitFor(() => expect(h.server.requests.some((r) => r.url.pathname.endsWith('/folders'))).toBe(true));
+    expect(screen.queryByTestId('report-export')).toBeNull();
+    h.unmount();
+    const own = await open('/reports/schedules/new/std.alarmStatistics');
+    await screen.findByLabelText('Name');
+    expect(own.server.requests.some((r) => r.url.pathname.endsWith('/folders'))).toBe(false);
   });
 
   it('RPT-U-058 who has schedules for oneself chooses no people', async () => {

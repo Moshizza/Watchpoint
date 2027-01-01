@@ -44,6 +44,8 @@ public sealed class PostgresContainerFixture : IAsyncLifetime
     /// <exception cref="InvalidOperationException">The container is not started.</exception>
     public string AdminConnectionString => _adminConnectionString ?? throw new InvalidOperationException("Container not started: call StartAsync first.");
 
+    private PostgreSqlContainer Container => _container ?? throw new InvalidOperationException("Container not started: call StartAsync first.");
+
     /// <inheritdoc />
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
@@ -113,6 +115,57 @@ public sealed class PostgresContainerFixture : IAsyncLifetime
 
         var builder = new NpgsqlConnectionStringBuilder(AdminConnectionString) { Database = name };
         return new PostgresDatabase(this, name, builder.ConnectionString);
+    }
+
+    /// <summary>What the server wrote to its log.</summary>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The log.</returns>
+    public async Task<string> LogsAsync(CancellationToken ct)
+    {
+        var (output, errors) = await Container.GetLogsAsync(timestampsEnabled: false, ct: ct).ConfigureAwait(false);
+        return output + errors;
+    }
+
+    /// <summary>Runs a script with <c>psql</c> as the superuser, as a person does it at a prompt.</summary>
+    /// <param name="database">The database.</param>
+    /// <param name="script">The script, with commands of psql if need be.</param>
+    /// <param name="password">What is typed where <c>\password</c> asks for it (twice).</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>A task that completes when the script succeeded.</returns>
+    /// <exception cref="InvalidOperationException">The script failed.</exception>
+    public async Task PsqlAsync(string database, string script, string password, CancellationToken ct)
+    {
+        await Container.CopyAsync(Encoding.UTF8.GetBytes(script), "/tmp/script.sql", ct: ct).ConfigureAwait(false);
+        await Container.CopyAsync(Encoding.UTF8.GetBytes($"{password}\n{password}\n"), "/tmp/typed", ct: ct).ConfigureAwait(false);
+        var user = new NpgsqlConnectionStringBuilder(AdminConnectionString).Username!;
+        var result = await Container.ExecAsync(["sh", "-c", "psql -v ON_ERROR_STOP=1 -U \"$0\" -d \"$1\" -f /tmp/script.sql < /tmp/typed; r=$?; rm /tmp/typed; exit $r", user, database], ct).ConfigureAwait(false);
+        if (result.ExitCode != 0)
+        {
+            throw new InvalidOperationException($"psql ended with {result.ExitCode}: {result.Stderr}");
+        }
+    }
+
+    /// <summary>Saves a database with <c>pg_dump -Fc</c> and restores it with <c>pg_restore</c> into another one, as a backup does (spec DEP §9).</summary>
+    /// <param name="from">The database.</param>
+    /// <param name="to">An empty one.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>A task that completes when both succeeded.</returns>
+    /// <exception cref="InvalidOperationException">One of them failed.</exception>
+    public async Task CopyWithDumpAsync(string from, string to, CancellationToken ct)
+    {
+        var user = new NpgsqlConnectionStringBuilder(AdminConnectionString).Username!;
+        var result = await Container.ExecAsync(["sh", "-c", """
+            set -e
+            pg_dump -U "$0" -Fc -f /tmp/backup.dump "$1"
+            psql -v ON_ERROR_STOP=1 -U "$0" -d "$2" -c 'SELECT timescaledb_pre_restore()'
+            pg_restore -U "$0" -d "$2" --exit-on-error /tmp/backup.dump
+            psql -v ON_ERROR_STOP=1 -U "$0" -d "$2" -c 'SELECT timescaledb_post_restore()'
+            rm /tmp/backup.dump
+            """.ReplaceLineEndings("\n"), user, from, to], ct).ConfigureAwait(false);
+        if (result.ExitCode != 0)
+        {
+            throw new InvalidOperationException($"The backup or the restore ended with {result.ExitCode}: {result.Stderr}");
+        }
     }
 
     /// <inheritdoc />
