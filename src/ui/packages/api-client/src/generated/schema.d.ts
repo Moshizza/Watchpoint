@@ -5999,6 +5999,8 @@ export interface components {
             success: boolean;
             detail: null | string;
         };
+        /** @enum {unknown} */
+        ChipState: "present" | "missing" | "virtual" | "unusable" | "notSupported";
         /**
          * @description Client software kind (spec IDN §4, §6.1).
          * @enum {unknown}
@@ -7896,6 +7898,7 @@ export interface components {
         LicenceRequestListDto: {
             items: components["schemas"]["LicenceRequestSummaryDto"][];
             online: boolean;
+            chip: components["schemas"]["ChipState"];
         };
         LicenceRequestSummaryDto: {
             /** Format: uuid */
@@ -8142,6 +8145,7 @@ export interface components {
             nodeId: string;
             /** Format: int32 */
             matchedCount: number;
+            chipKey?: null | boolean;
         };
         NodeHealth: {
             /** Format: uuid */
