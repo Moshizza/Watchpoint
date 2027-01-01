@@ -2,6 +2,7 @@ using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Secrets.Contracts;
@@ -342,6 +343,20 @@ public sealed class MasterKeyAndBootstrapTests : IDisposable
         using var value = _harness.Bootstrap.Read("nats.token").Value;
 
         value.Use(v => Encoding.UTF8.GetString(v)).ShouldBe("value");
+    }
+
+    [Fact]
+    public void SEC_U_035_A_bootstrap_secret_is_written_while_another_process_reads_their_file()
+    {
+        _harness.Bootstrap.Write("nats.token", "before"u8).IsSuccess.ShouldBeTrue();
+        using var reader = FinalName.OpenRead(_harness.Bootstrap.FilePath);
+
+        _harness.Bootstrap.Write("nats.token", "after"u8).IsSuccess.ShouldBeTrue();
+
+        using var value = _harness.Bootstrap.Read("nats.token").Value;
+        value.Use(v => Encoding.UTF8.GetString(v)).ShouldBe("after");
+        using var text = new StreamReader(reader);
+        JsonDocument.Parse(text.ReadToEnd()).Dispose(); // the reader still has all of the file it opened
     }
 
     [Theory]
