@@ -1,7 +1,6 @@
 import { useT } from '@watchpoint/i18n';
+import { Button, Select } from '@watchpoint/ui';
 import { useState } from 'react';
-import { fieldClass } from '../registry/fields.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { canSplit, cornersOn, fewestCorners, moveCorner, removeCorner, splitCorner } from './corners.ts';
 import type { PlanElement } from './document.ts';
 import { NumberField } from './GeometryFields.tsx';
@@ -26,11 +25,12 @@ export function CornerFields(props: {
   }
   return (
     <fieldset className="grid grid-cols-2 gap-2 text-sm" data-testid="corners">
-      <legend className="mb-1 font-medium">{t('config.synoptics.corners.title', { count: corners.length })}</legend>
+      <legend className="mb-1 font-semibold">{t('config.synoptics.corners.title', { count: corners.length })}</legend>
       <label className="col-span-2 flex items-center gap-2">
         {t('config.synoptics.corners.corner')}
-        <select
-          className={fieldClass}
+        <Select
+          size="sm"
+          className="w-auto!"
           value={at}
           onChange={(event) => {
             setChosen(Number(event.target.value));
@@ -41,7 +41,7 @@ export function CornerFields(props: {
               {t('config.synoptics.corners.number', { number: i + 1 })}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
       <NumberField
         label={t('config.synoptics.corners.x')}
@@ -59,9 +59,8 @@ export function CornerFields(props: {
           onChange('corner', moveCorner(element.id, at, 0, to - corner.y));
         }}
       />
-      <button
-        type="button"
-        className={buttonClass}
+      <Button
+        size="sm"
         disabled={readOnly || !canSplit(element, at)}
         onClick={() => {
           onChange('corner', splitCorner(element.id, at));
@@ -69,17 +68,16 @@ export function CornerFields(props: {
         }}
       >
         {t('config.synoptics.corners.add')}
-      </button>
-      <button
-        type="button"
-        className={buttonClass}
+      </Button>
+      <Button
+        size="sm"
         disabled={readOnly || corners.length <= fewestCorners(element)}
         onClick={() => {
           onChange('corner', removeCorner(element.id, at));
         }}
       >
         {t('config.synoptics.corners.remove')}
-      </button>
+      </Button>
     </fieldset>
   );
 }

@@ -1,6 +1,8 @@
 import { useT } from '@watchpoint/i18n';
+import { Field, Radio, Select, TextInput } from '@watchpoint/ui';
+import { toBadgeState } from '@watchpoint/operation';
 import { useId } from 'react';
-import { fieldClass } from '../registry/fields.tsx';
+import { Refusal } from '../shared/Refusal.tsx';
 import { useLocationPaths } from '../registry/queries.ts';
 import { usePropertyText } from './RuleDialog.tsx';
 import { states } from './rules.ts';
@@ -33,10 +35,9 @@ function StateField(props: { value: OverallState | undefined; onChange(state: Ov
   const t = useT('app');
   const common = useT('common');
   return (
-    <label className="flex flex-col gap-1">
-      {t('config.synoptics.simulation.state')}
-      <select
-        className={fieldClass}
+    <Field label={t('config.synoptics.simulation.state')}>
+      <Select
+        size="sm"
         value={props.value ?? ''}
         onChange={(event) => {
           props.onChange(states.find((state) => state === event.target.value));
@@ -45,11 +46,11 @@ function StateField(props: { value: OverallState | undefined; onChange(state: Ov
         <option value="">{t('config.synoptics.simulation.asScenario')}</option>
         {states.map((state) => (
           <option key={state} value={state}>
-            {common(`states.${state}`)}
+            {common(`states.${toBadgeState(state)}`)}
           </option>
         ))}
-      </select>
-    </label>
+      </Select>
+    </Field>
   );
 }
 
@@ -78,9 +79,9 @@ function ValueField(props: {
     <div className="flex flex-col gap-1">
       <label htmlFor={id}>{label}</label>
       {choices === undefined ? (
-        <input
+        <TextInput
           id={id}
-          className={fieldClass}
+          size="sm"
           maxLength={200}
           aria-invalid={wrong}
           aria-describedby={`${id}-why`}
@@ -90,9 +91,9 @@ function ValueField(props: {
           }}
         />
       ) : (
-        <select
+        <Select
           id={id}
-          className={fieldClass}
+          size="sm"
           value={value}
           onChange={(event) => {
             onChange(event.target.value);
@@ -104,11 +105,11 @@ function ValueField(props: {
               {text}
             </option>
           ))}
-        </select>
+        </Select>
       )}
-      <span id={`${id}-why`} role="status" className="text-wp-state-alarm-fg">
+      <Refusal id={`${id}-why`}>
         {wrong ? t(`config.synoptics.simulation.${info.valueType === 'integer' ? 'noInteger' : 'noNumber'}`) : ''}
-      </span>
+      </Refusal>
     </div>
   );
 }
@@ -166,27 +167,29 @@ export function SimulationPanel(props: { simulation: Simulation; selection: read
       data-testid="simulation"
     >
       <fieldset className="flex flex-col gap-1">
-        <legend className="font-medium">{t('config.synoptics.simulation.scenario')}</legend>
+        <legend className="mb-1 font-semibold">{t('config.synoptics.simulation.scenario')}</legend>
         {offered.map((one) => (
-          <label key={one} className="flex items-center gap-2">
-            <input
-              type="radio"
-              name={`${group}-scenario`}
-              checked={invented.scenario === one}
-              onChange={() => {
-                // A scenario is about all of them: states set by hand before it end.
-                to({ scenario: one, states: new Map() });
-              }}
-            />
+          <Radio
+            key={one}
+            name={`${group}-scenario`}
+            checked={invented.scenario === one}
+            onChange={() => {
+              // A scenario is about all of them: states set by hand before it end.
+              to({ scenario: one, states: new Map() });
+            }}
+          >
             {t(`config.synoptics.simulation.scenarios.${one}`)}
-          </label>
+          </Radio>
         ))}
       </fieldset>
       {unknown === 0 ? null : <p role="status">{t('config.synoptics.simulation.unknown', { count: unknown })}</p>}
       {devices.length === 0 && zones.length === 0 ? <p>{t('config.synoptics.simulation.select')}</p> : null}
       {devices.slice(0, mostShown).map((device) => (
-        <fieldset key={device.id} className="flex flex-col gap-2 rounded border border-wp-border p-2">
-          <legend className="font-medium">{device.name}</legend>
+        <fieldset
+          key={device.id}
+          className="flex flex-col gap-2 rounded border border-wp-border bg-wp-surface-raised p-3"
+        >
+          <legend className="mb-1 font-semibold">{device.name}</legend>
           <StateField value={invented.states.get(device.id)} onChange={setState(device.id)} />
           {valuesOf(device)}
         </fieldset>
@@ -195,8 +198,11 @@ export function SimulationPanel(props: { simulation: Simulation; selection: read
         <p>{t('config.synoptics.simulation.more', { count: devices.length - mostShown })}</p>
       ) : null}
       {zones.map((location) => (
-        <fieldset key={location} className="flex flex-col gap-2 rounded border border-wp-border p-2">
-          <legend className="font-medium">{paths.get(location) ?? t('config.synoptics.types.zone')}</legend>
+        <fieldset
+          key={location}
+          className="flex flex-col gap-2 rounded border border-wp-border bg-wp-surface-raised p-3"
+        >
+          <legend className="mb-1 font-semibold">{paths.get(location) ?? t('config.synoptics.types.zone')}</legend>
           <StateField value={invented.states.get(location)} onChange={setState(location)} />
         </fieldset>
       ))}

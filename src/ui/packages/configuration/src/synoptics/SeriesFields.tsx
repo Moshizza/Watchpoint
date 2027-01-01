@@ -1,8 +1,8 @@
 import { useCulture, useT } from '@watchpoint/i18n';
 import { isRecord, pick, str, type Text } from '@watchpoint/operation/synoptics';
+import { Button, Field, IconButton, Message, Select, TextInput } from '@watchpoint/ui';
+import { Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import { fieldClass } from '../registry/fields.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { DeviceField } from './DeviceField.tsx';
 import { written } from './LanguageFields.tsx';
 import { usePropertyText } from './RuleDialog.tsx';
@@ -41,11 +41,12 @@ export function SeriesFields(props: { series: readonly Line[]; onChange(series: 
   const titleOf = (line: Line) => pick(line.label, culture) || nameOf(line.property);
   return (
     <fieldset className="flex flex-col gap-2">
-      <legend className="mb-1 font-medium">{t('config.synoptics.draw.line.title')}</legend>
+      <legend className="mb-1 font-semibold">{t('config.synoptics.draw.line.title')}</legend>
       {series.map((line, i) => (
         <div key={`${line.device} ${line.property}`} className="flex items-center gap-2">
-          <input
-            className={`${fieldClass} min-w-0 flex-1`}
+          <TextInput
+            size="sm"
+            className="min-w-0 flex-1"
             dir="auto"
             aria-label={t('config.synoptics.draw.line.name', { number: i + 1 })}
             value={line.label?.[language] ?? pick(line.label, culture)}
@@ -58,23 +59,22 @@ export function SeriesFields(props: { series: readonly Line[]; onChange(series: 
             }}
           />
           <span className="text-wp-text-muted">{nameOf(line.property)}</span>
-          <button
-            type="button"
-            className={buttonClass}
-            aria-label={t('config.synoptics.draw.line.remove', { name: titleOf(line) })}
+          <IconButton
+            size="sm"
+            variant="quiet"
+            label={t('config.synoptics.draw.line.remove', { name: titleOf(line) })}
             onClick={() => {
               onChange(series.filter((other) => other !== line));
             }}
           >
-            <span aria-hidden>×</span>
-          </button>
+            <Trash2 aria-hidden="true" />
+          </IconButton>
         </div>
       ))}
       <DeviceField value={device} onChange={setDevice} />
-      <label className="flex flex-col gap-1">
-        {t('config.synoptics.rules.property')}
-        <select
-          className={fieldClass}
+      <Field label={t('config.synoptics.rules.property')}>
+        <Select
+          size="sm"
           value={property}
           disabled={device === undefined || !bound.ready}
           onChange={(event) => {
@@ -87,15 +87,16 @@ export function SeriesFields(props: { series: readonly Line[]; onChange(series: 
               {nameOf(path)}
             </option>
           ))}
-        </select>
-      </label>
-      {bound.error === undefined ? null : <p role="alert">{t('config.synoptics.draw.typeNotRead')}</p>}
+        </Select>
+      </Field>
+      {bound.error === undefined ? null : <Message tone="error">{t('config.synoptics.draw.typeNotRead')}</Message>}
       {device !== undefined && bound.ready && offered.length === 0 ? (
         <p role="status">{t('config.synoptics.draw.noProperty.trend')}</p>
       ) : null}
-      <button
-        type="button"
-        className={`${buttonClass} self-start`}
+      <Button
+        size="sm"
+        className="self-start"
+        icon={<Plus aria-hidden="true" />}
         disabled={device === undefined || property === '' || isThere || own.data === undefined || series.length >= most}
         onClick={() => {
           if (device !== undefined && own.data !== undefined) {
@@ -107,7 +108,7 @@ export function SeriesFields(props: { series: readonly Line[]; onChange(series: 
         }}
       >
         {t('config.synoptics.draw.line.add')}
-      </button>
+      </Button>
     </fieldset>
   );
 }

@@ -89,6 +89,26 @@ describe('the rules beside the drawing', () => {
     app.unmount();
   });
 
+  it('SYN-U-386 calls every state by its name', async () => {
+    const { app } = await open({ type: 'device', device: 'd1' });
+    const form = await start('New rule…');
+    const names = within(form.getByRole('group', { name: 'In one of these states' }))
+      .getAllByRole('checkbox')
+      .map((box) => box.closest('label')?.textContent);
+    expect(names.toSorted()).toEqual([
+      'Active',
+      'Alarm',
+      'Disabled',
+      'Fault',
+      'Maintenance',
+      'Normal',
+      'Offline',
+      'Unknown',
+      'Warning',
+    ]);
+    app.unmount();
+  });
+
   it('SYN-U-333 builds a condition from the properties the device has, and says whether it holds now', async () => {
     const { app, saved } = await open({ type: 'device', device: 'd1' });
     await start('New rule…');

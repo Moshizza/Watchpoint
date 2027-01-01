@@ -1,4 +1,5 @@
 import { useT } from '@watchpoint/i18n';
+import { IconButton } from '@watchpoint/ui';
 import {
   Cctv,
   Circle,
@@ -20,7 +21,6 @@ import {
   Waypoints,
   type LucideIcon,
 } from 'lucide-react';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { tools, type Tool } from './drawing.ts';
 
 const icons: Readonly<Record<Tool, LucideIcon>> = {
@@ -56,20 +56,18 @@ export function DrawBar(props: {
     const Icon = of === undefined ? MousePointer2 : icons[of];
     const label = t(`config.synoptics.draw.tool.${of ?? 'select'}`);
     return (
-      <button
+      <IconButton
+        size="sm"
         key={of ?? 'select'}
-        type="button"
-        className={`${buttonClass} px-2 ${tool === of ? 'bg-wp-accent/15' : ''}`}
-        aria-label={label}
-        title={label}
+        label={label}
         aria-pressed={tool === of}
         disabled={of !== undefined && !usable(of)}
         onClick={() => {
           onTool(of);
         }}
       >
-        <Icon aria-hidden className="size-4" />
-      </button>
+        <Icon aria-hidden />
+      </IconButton>
     );
   };
   return (

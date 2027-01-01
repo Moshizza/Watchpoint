@@ -1,13 +1,12 @@
 import type { ExpressionEnvironment } from '@watchpoint/expressions';
 import { useCulture, useT } from '@watchpoint/i18n';
+import { Button, Select } from '@watchpoint/ui';
 import { useId, useState } from 'react';
 import { useExpressionText } from '../alarms/queries.ts';
 import { durationText } from '../alarms/summary.ts';
 import type { EditorParts } from '../forms/ObjectEditor.tsx';
-import { fieldClass } from '../registry/fields.tsx';
 import { useNameText } from '../registry/queries.ts';
 import type { LocalizedName } from '../shared/configApi.ts';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { editableSteps, type AutomationDocument, type EditableStep } from './automationTypes.ts';
 import { heldFlows, knownTypes, type FlowDocument, type StepNode } from './flow.ts';
 import { isMembers, textOf } from './parts.tsx';
@@ -94,9 +93,10 @@ export function AddStep(props: { place: string; onAdd(type: EditableStep): void 
       <label htmlFor={id} className="sr-only">
         {t('config.automations.steps.newType', { place: props.place })}
       </label>
-      <select
+      <Select
         id={id}
-        className={fieldClass}
+        size="sm"
+        className="w-auto!"
         value={type}
         onChange={(event) => {
           setType(event.target.value as EditableStep);
@@ -107,17 +107,16 @@ export function AddStep(props: { place: string; onAdd(type: EditableStep): void 
             {t(`config.automations.steps.types.${candidate}`)}
           </option>
         ))}
-      </select>
-      <button
-        type="button"
-        className={buttonClass}
+      </Select>
+      <Button
+        size="sm"
         aria-label={t('config.automations.steps.addTo', { place: props.place })}
         onClick={() => {
           props.onAdd(type);
         }}
       >
         {t('config.automations.steps.add')}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -173,8 +172,10 @@ export function TestMark(props: { mark: StepMark | undefined }) {
       role="img"
       aria-label={said}
       title={said}
-      className={`shrink-0 rounded border px-1 text-xs ${
-        state === 'failed' ? 'border-wp-state-alarm-fg text-wp-state-alarm-fg' : 'border-wp-accent text-wp-text'
+      className={`shrink-0 rounded-chip border px-1.5 text-xs font-semibold ${
+        state === 'failed'
+          ? 'border-wp-state-fault bg-wp-state-fault-bg text-wp-state-fault-fg'
+          : 'border-wp-accent text-wp-text'
       }`}
     >
       {number} {state === 'failed' ? '✗' : state === 'done' ? '✓' : '…'}

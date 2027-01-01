@@ -1,8 +1,8 @@
 import { useCulture, useT } from '@watchpoint/i18n';
 import { num, pick, type Text } from '@watchpoint/operation/synoptics';
-import { ArrowDown, ArrowUp, Eye, EyeOff, Lock, LockOpen, Pencil, Trash2, type LucideIcon } from 'lucide-react';
+import { Button, IconButton } from '@watchpoint/ui';
+import { ArrowDown, ArrowUp, Eye, EyeOff, Lock, LockOpen, type LucideIcon, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import { buttonClass } from '../shared/Dialog.tsx';
 import type { PlanDocument } from './document.ts';
 import type { Command } from './history.ts';
 import { LayerDialog } from './LayerDialog.tsx';
@@ -22,21 +22,20 @@ export function LayersPanel(props: {
   const opened = document.layers.find((l) => l.id === open);
   const top = document.layers.length - 1;
   const button = (label: string, Icon: LucideIcon, onClick: () => void, off = false, pressed?: boolean) => (
-    <button
-      type="button"
-      className="rounded p-1 hover:bg-wp-surface-raised disabled:opacity-40"
-      aria-label={label}
-      title={label}
+    <IconButton
+      size="sm"
+      variant="quiet"
+      label={label}
       disabled={readOnly || off}
       {...(pressed === undefined ? {} : { 'aria-pressed': pressed })}
       onClick={onClick}
     >
-      <Icon aria-hidden className="size-4" />
-    </button>
+      <Icon aria-hidden />
+    </IconButton>
   );
   return (
     <fieldset className="flex flex-col gap-1">
-      <legend className="mb-1 font-medium">
+      <legend className="mb-1 font-semibold">
         {t('config.synoptics.layers.title', { count: document.layers.length })}
       </legend>
       <ul className="flex flex-col">
@@ -100,16 +99,17 @@ export function LayersPanel(props: {
           })
           .reverse()}
       </ul>
-      <button
-        type="button"
-        className={`${buttonClass} self-start`}
+      <Button
+        size="sm"
+        className="self-start"
+        icon={<Plus aria-hidden="true" />}
         disabled={readOnly}
         onClick={() => {
           setOpen(null);
         }}
       >
         {t('config.synoptics.layers.add')}
-      </button>
+      </Button>
       {open === undefined || (open !== null && opened === undefined) ? null : (
         <LayerDialog
           title={t(`config.synoptics.layers.${open === null ? 'new' : 'settings'}`)}

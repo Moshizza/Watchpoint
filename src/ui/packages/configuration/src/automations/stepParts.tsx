@@ -1,5 +1,6 @@
 import type { ExpressionEnvironment } from '@watchpoint/expressions';
 import { useCulture, useT } from '@watchpoint/i18n';
+import { Checkbox } from '@watchpoint/ui';
 import { useState } from 'react';
 import { DurationField, isoSeconds } from '../alarms/alarmFields.tsx';
 import { durationText } from '../alarms/summary.ts';
@@ -64,7 +65,7 @@ export function OnFailure(props: SetStepProps) {
 export function PlaceholderHint(props: { document: AutomationDocument }) {
   const t = useT('app');
   return (
-    <p className="text-xs text-wp-text-muted">
+    <p className="text-sm text-wp-text-muted">
       {t('config.automations.placeholders')}{' '}
       <code dir="ltr">{hasTriggerDevice(props.document) ? '{{trigger.deviceName}}' : '{{trigger.time}}'}</code>
     </p>
@@ -158,7 +159,7 @@ function ValueInput(props: {
     // A list or an object: nothing here can write one.
     return value === undefined ? null : (
       <div className="flex flex-col gap-1 text-sm">
-        <span className="font-medium">{label}</span>
+        <span className="font-semibold">{label}</span>
         <KeptAsItIs value={value} />
       </div>
     );
@@ -210,7 +211,7 @@ function ValueInput(props: {
             onChange(next ?? undefined);
           }}
         />
-        {hint.hint === undefined ? null : <span className="text-xs text-wp-text-muted">{hint.hint}</span>}
+        {hint.hint === undefined ? null : <span className="text-sm text-wp-text-muted">{hint.hint}</span>}
       </div>
     );
   }
@@ -255,18 +256,16 @@ export function ValuesForm(props: {
   }
   return (
     <fieldset className="flex flex-col gap-2 text-sm">
-      <legend className="font-medium">{props.title}</legend>
-      <label className="flex items-center gap-2">
-        <input
-          type="checkbox"
-          checked={asText || hasPlaceholder}
-          disabled={hasPlaceholder}
-          onChange={(event) => {
-            setAsText(event.target.checked);
-          }}
-        />
+      <legend className="mb-1 font-semibold">{props.title}</legend>
+      <Checkbox
+        checked={asText || hasPlaceholder}
+        disabled={hasPlaceholder}
+        onChange={(event) => {
+          setAsText(event.target.checked);
+        }}
+      >
         {t('config.automations.steps.argumentsAsText')}
-      </label>
+      </Checkbox>
       {fields.map((field) => (
         <div key={field.name} data-testid={`schema-field-${field.name}`}>
           <ValueInput

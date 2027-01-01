@@ -235,7 +235,6 @@ function Editor(props: { channel: ChannelRecord | undefined; canEdit: boolean })
             {t('form.save')}
           </Button>
           <Button
-            size="sm"
             disabled={!dirty || saving}
             onClick={() => {
               setDocument(stored?.document ?? newChannel(document.kind));
@@ -247,7 +246,6 @@ function Editor(props: { channel: ChannelRecord | undefined; canEdit: boolean })
           </Button>
           {stored === undefined ? null : (
             <Button
-              size="sm"
               disabled={saving}
               onClick={() => {
                 setDeleting(true);

@@ -1,10 +1,11 @@
 import { useT } from '@watchpoint/i18n';
 import type { Text } from '@watchpoint/operation/synoptics';
+import { Button, Field, Radio, TextInput } from '@watchpoint/ui';
 import { useId, useState, type FormEvent } from 'react';
-import { fieldClass, LocationSelect } from '../registry/fields.tsx';
+import { LocationSelect } from '../registry/fields.tsx';
 import { useLocationRecords } from '../registry/queries.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass, Dialog, primaryButtonClass } from '../shared/Dialog.tsx';
+import { Dialog } from '../shared/Dialog.tsx';
 import type { PlanSettings } from './commands.ts';
 import { isWritten, LanguageFields, written } from './LanguageFields.tsx';
 import { childrenOfPlace, sizeOf, templates, type Template } from './templates.ts';
@@ -80,35 +81,31 @@ export function PlanDialog(props: {
       testId="plan-dialog"
       footer={
         <>
-          <button type="button" className={buttonClass} onClick={props.onClose}>
-            {t('form.cancel')}
-          </button>
-          <button type="submit" form={form} className={primaryButtonClass} disabled={!complete || busy}>
+          <Button onClick={props.onClose}>{t('form.cancel')}</Button>
+          <Button type="submit" form={form} variant="primary" disabled={!complete || busy}>
             {props.confirm}
-          </button>
+          </Button>
         </>
       }
     >
       <form id={form} onSubmit={(event) => void submit(event)} className="flex flex-col gap-3 text-sm">
         {props.templated === true ? (
           <fieldset className="flex flex-col gap-1">
-            <legend className="font-medium">{t('config.synoptics.template.title')}</legend>
+            <legend className="mb-1 font-semibold">{t('config.synoptics.template.title')}</legend>
             {templates.map((one) => (
-              <label key={one} className="flex items-start gap-2">
-                <input
-                  type="radio"
-                  name={`${form}-template`}
-                  className="mt-1"
-                  checked={template === one}
-                  onChange={() => {
-                    choose(one);
-                  }}
-                />
+              <Radio
+                key={one}
+                name={`${form}-template`}
+                checked={template === one}
+                onChange={() => {
+                  choose(one);
+                }}
+              >
                 <span>
                   {t(`config.synoptics.template.${one}`)}
                   <span className="block text-wp-text-muted">{t(`config.synoptics.template.${one}Hint`)}</span>
                 </span>
-              </label>
+              </Radio>
             ))}
           </fieldset>
         ) : null}
@@ -117,10 +114,9 @@ export function PlanDialog(props: {
           label={(language) => t(`config.synoptics.nameIn.${language}`)}
           onChange={setName}
         />
-        <label className="flex flex-col gap-1">
-          {`${t('config.synoptics.location')}${building ? ' *' : ''}`}
+        <Field label={`${t('config.synoptics.location')}${building ? ' *' : ''}`}>
           <LocationSelect value={location} onChange={setLocation} empty={t('config.synoptics.noLocation')} />
-        </label>
+        </Field>
         {building && location !== undefined && locations.data !== undefined ? (
           <p role="status">{t('config.synoptics.template.zones', { count: zones })}</p>
         ) : null}
@@ -128,20 +124,19 @@ export function PlanDialog(props: {
         {props.sized ? (
           <div className="flex gap-3">
             {(['width', 'height'] as const).map((which) => (
-              <label key={which} className="flex flex-1 flex-col gap-1">
-                {t(`config.synoptics.${which}`)}
-                <input
+              <Field key={which} label={t(`config.synoptics.${which}`)} className="flex-1">
+                <TextInput
                   type="number"
                   min={1}
                   max={largest}
                   step="any"
-                  className={fieldClass}
+                  size="sm"
                   value={size[which]}
                   onChange={(event) => {
                     setSize({ ...size, [which]: event.target.value });
                   }}
                 />
-              </label>
+              </Field>
             ))}
           </div>
         ) : null}

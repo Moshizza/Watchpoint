@@ -1,7 +1,8 @@
 import { useT } from '@watchpoint/i18n';
 import { str, type Text } from '@watchpoint/operation/synoptics';
+import { Field, Select } from '@watchpoint/ui';
 import { useState } from 'react';
-import { fieldClass, LocationSelect } from '../registry/fields.tsx';
+import { LocationSelect } from '../registry/fields.tsx';
 import { AddDialog, type AddProps } from './AddDialog.tsx';
 import { AddressField, useAddresses } from './AddressField.tsx';
 import { DeviceField } from './DeviceField.tsx';
@@ -62,10 +63,9 @@ export function WidgetDialog({ element, disabled, changing, onAdd, onClose }: Ad
         onAdd({ ...element, widget: kind, ...held });
       }}
     >
-      <label className="flex flex-col gap-1">
-        {t('config.synoptics.draw.kind')}
-        <select
-          className={fieldClass}
+      <Field label={t('config.synoptics.draw.kind')}>
+        <Select
+          size="sm"
           value={kind}
           onChange={(event) => {
             setKind(event.target.value as Kind);
@@ -76,11 +76,10 @@ export function WidgetDialog({ element, disabled, changing, onAdd, onClose }: Ad
               {t(`config.synoptics.draw.widget.${one}`)}
             </option>
           ))}
-        </select>
-      </label>
+        </Select>
+      </Field>
       {lists || kind === 'stateCounters' ? (
-        <label className="flex flex-col gap-1">
-          {t('config.synoptics.location')}
+        <Field label={t('config.synoptics.location')}>
           <LocationSelect
             value={location}
             onChange={(id) => {
@@ -89,7 +88,7 @@ export function WidgetDialog({ element, disabled, changing, onAdd, onClose }: Ad
             }}
             empty={t(`config.synoptics.draw.${lists ? 'everywhere' : 'choose'}`)}
           />
-        </label>
+        </Field>
       ) : null}
       {lists && (kept?.locations?.length ?? 0) + (kept?.devices?.length ?? 0) > 1 ? (
         <p>{t('config.synoptics.draw.keptFilter')}</p>

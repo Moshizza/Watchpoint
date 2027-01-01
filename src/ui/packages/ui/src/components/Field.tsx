@@ -182,6 +182,29 @@ export function Select({ size = 'md', className, children, ...rest }: SelectProp
   );
 }
 
+/** Some of a list that stays open, with `<option>` as its children; the keys are the browser's own. */
+export function ListBox({ rows, className, children, ...rest }: Omit<SelectProps, 'size'> & { rows: number }) {
+  const field = useField(rest);
+  return (
+    <span className={cn(box, 'overflow-hidden', className)}>
+      <select
+        multiple
+        size={rows}
+        {...rest}
+        {...field}
+        className={cn(
+          bare,
+          'p-1 [&>option]:rounded-sm [&>option]:p-1',
+          // The browser keeps its grey as the colour of a chosen row, but not as a picture over it.
+          '[&>option:checked]:bg-[image:linear-gradient(var(--wp-selected),var(--wp-selected))]',
+        )}
+      >
+        {children}
+      </select>
+    </span>
+  );
+}
+
 /** A file from this machine; the browser shows its name beside the button. */
 export function FileInput({ className, ...rest }: Omit<ComponentProps<'input'>, 'type' | 'size'>) {
   const field = useField(rest);

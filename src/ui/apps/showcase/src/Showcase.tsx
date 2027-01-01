@@ -14,6 +14,7 @@ import {
   Field,
   FileInput,
   IconButton,
+  ListBox,
   Loading,
   LocalizedNameInput,
   Menu,
@@ -22,6 +23,7 @@ import {
   Message,
   type OverallState,
   PasswordInput,
+  PictureRadio,
   Popover,
   PriorityBadge,
   type PriorityBand,
@@ -145,6 +147,15 @@ function Fields({ t }: PartProps) {
         <Field label={t.colour}>
           <ColorInput defaultValue="#2f7a47" />
         </Field>
+        <Field label={t.someDoors}>
+          <ListBox rows={3} defaultValue={['1']}>
+            {t.places.map((place, index) => (
+              <option key={place} value={index}>
+                {place}
+              </option>
+            ))}
+          </ListBox>
+        </Field>
         <Field label={t.file}>
           <FileInput />
         </Field>
@@ -184,6 +195,11 @@ function Choices({ t }: PartProps) {
           onChange={setView}
           options={numbered(t.views).map((option, index) => ({ ...option, icon: icons[index] }))}
         />
+        {numbered(t.places.slice(0, 3)).map(({ value, label }, index) => (
+          <PictureRadio key={value} name="picture" label={label} defaultChecked={index === 1}>
+            {icons[index]}
+          </PictureRadio>
+        ))}
       </Row>
       <Tabs defaultValue="0">
         <TabList label={t.title}>

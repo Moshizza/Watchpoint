@@ -44,3 +44,4 @@ export {
 export { useTypesText } from './shared/names.ts';
 export { typeInfoOf, type TypeDefinition } from './shared/typeInfo.ts';
 export { useReason } from './automations/hooks.ts';
+export { toBadgeState } from './shared/states.ts';

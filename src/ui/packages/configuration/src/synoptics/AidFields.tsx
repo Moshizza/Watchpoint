@@ -1,4 +1,5 @@
 import { useT } from '@watchpoint/i18n';
+import { Checkbox } from '@watchpoint/ui';
 import { NumberField } from './GeometryFields.tsx';
 import type { AidSettings } from './useAids.ts';
 
@@ -19,16 +20,15 @@ export function AidFields(props: {
       className="flex flex-wrap items-center gap-3 text-sm"
     >
       {(['snap', ofPlan ? 'columns' : 'grid'] as const).map((which) => (
-        <label key={which} className="flex items-center gap-1">
-          <input
-            type="checkbox"
-            checked={settings[which] ?? true}
-            onChange={(event) => {
-              onChange({ [which]: event.target.checked });
-            }}
-          />
+        <Checkbox
+          key={which}
+          checked={settings[which] ?? true}
+          onChange={(event) => {
+            onChange({ [which]: event.target.checked });
+          }}
+        >
           {t(`config.synoptics.aids.${which}`)}
-        </label>
+        </Checkbox>
       ))}
       {ofPlan ? null : (
         <div className="w-40">

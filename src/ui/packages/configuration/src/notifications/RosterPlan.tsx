@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useCulture, useT } from '@watchpoint/i18n';
 import { TabLink, useOperation } from '@watchpoint/operation';
-import { Button, buttonStyle, Radio } from '@watchpoint/ui';
+import { Button, buttonStyle, Segmented } from '@watchpoint/ui';
 import { TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { useParams } from 'react-router';
@@ -127,21 +127,15 @@ export function RosterPlanPage() {
             ? format(day, { month: 'long', year: 'numeric' })
             : t('config.notifications.rosters.weekFrom', { day: format(from, { dateStyle: 'long' }) })}
         </h2>
-        <fieldset className="flex gap-2">
-          <legend className="sr-only">{t('config.notifications.rosters.view')}</legend>
-          {(['week', 'month'] as const).map((option) => (
-            <Radio
-              key={option}
-              name="plan-view"
-              checked={view === option}
-              onChange={() => {
-                setView(option);
-              }}
-            >
-              {t(`config.notifications.rosters.${option}`)}
-            </Radio>
-          ))}
-        </fieldset>
+        <Segmented
+          label={t('config.notifications.rosters.view')}
+          value={view}
+          options={(['week', 'month'] as const).map((value) => ({
+            value,
+            label: t(`config.notifications.rosters.${value}`),
+          }))}
+          onChange={setView}
+        />
       </div>
       {plan.data === undefined ? null : (
         <>
@@ -158,16 +152,16 @@ export function RosterPlanPage() {
                 key={date}
                 data-testid={`day-${date}`}
                 {...(date === today ? { 'aria-current': 'date' as const } : {})}
-                className={`flex min-w-0 flex-col gap-1 rounded border p-1 break-words ${date === today ? 'border-wp-text' : 'border-wp-border'} ${view === 'month' && date.slice(0, 7) !== day.slice(0, 7) ? 'opacity-60' : ''}`}
+                className={`flex min-w-0 flex-col gap-1 rounded border p-2 break-words ${date === today ? 'border-2 border-wp-accent' : 'border-wp-border'} ${view === 'month' && date.slice(0, 7) !== day.slice(0, 7) ? '' : 'bg-wp-surface'}`}
               >
                 <span className="flex flex-wrap items-center justify-between gap-1">
-                  <time dateTime={date} aria-label={long(date)} className="font-medium">
+                  <time dateTime={date} aria-label={long(date)} className="font-semibold">
                     {view === 'month' ? format(date, { weekday: 'short', day: 'numeric' }) : long(date)}
                   </time>
                   {canEdit ? (
                     <TabLink
                       to={`${rostersPath}/${id}?swap=${date}`}
-                      className="underline"
+                      className="inline-flex min-h-8 items-center underline"
                       aria-label={t('config.notifications.rosters.swapOn', { day: long(date) })}
                     >
                       {t('config.notifications.rosters.swap')}

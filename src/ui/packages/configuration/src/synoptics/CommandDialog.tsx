@@ -1,8 +1,8 @@
 import { useT } from '@watchpoint/i18n';
 import { CommandForm, parameterDefaults, useOperationText } from '@watchpoint/operation';
 import { isRecord, str, type Text } from '@watchpoint/operation/synoptics';
+import { Field, Message, Select } from '@watchpoint/ui';
 import { useState } from 'react';
-import { fieldClass } from '../registry/fields.tsx';
 import { AddDialog, type AddProps } from './AddDialog.tsx';
 import { DeviceField } from './DeviceField.tsx';
 import type { NewElement } from './drawing.ts';
@@ -53,10 +53,9 @@ export function CommandDialog({ element, disabled, changing, onAdd, onClose }: A
       {isGroup ? <p>{t('config.synoptics.draw.keptGroup')}</p> : null}
       <DeviceField value={device} onChange={setDevice} />
       {isGroup ? null : (
-        <label className="flex flex-col gap-1">
-          {t('config.synoptics.draw.command')}
-          <select
-            className={fieldClass}
+        <Field label={t('config.synoptics.draw.command')}>
+          <Select
+            size="sm"
             value={command}
             disabled={device === undefined || !ready}
             onChange={(event) => {
@@ -71,10 +70,10 @@ export function CommandDialog({ element, disabled, changing, onAdd, onClose }: A
                 {commandName(path)}
               </option>
             ))}
-          </select>
-        </label>
+          </Select>
+        </Field>
       )}
-      {error === undefined ? null : <p role="alert">{t('config.synoptics.draw.typeNotRead')}</p>}
+      {error === undefined ? null : <Message tone="error">{t('config.synoptics.draw.typeNotRead')}</Message>}
       {device !== undefined && ready && Object.keys(commands).length === 0 ? (
         <p role="status">{t('config.synoptics.draw.noCommand')}</p>
       ) : null}
