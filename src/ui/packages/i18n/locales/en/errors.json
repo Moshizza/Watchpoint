@@ -1323,7 +1323,8 @@
     },
     "camera": {
       "offline": "The camera does not answer.",
-      "no_provider": "This device has no video."
+      "no_provider": "This device has no video.",
+      "signin_refused": "The camera refuses the user or the password. It is tried again in {minutes} min, or at once when the connection gets other ones."
     },
     "source": {
       "failed": "The video system did not give the video."

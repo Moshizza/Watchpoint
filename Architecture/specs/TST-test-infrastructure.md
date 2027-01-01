@@ -201,6 +201,7 @@ collection stopped the process, the processor time used and the load of the mach
 |---|---|---|
 | PostgreSQL + TimescaleDB | `timescale/timescaledb:<version>-pg17` pinned by digest in `ContainerImages.cs` | Same version as bundled |
 | NATS | `nats:<2.x>` pinned by digest, started with `-js` | JetStream enabled, memory storage for speed |
+| MediaMTX | `bluenviron/mediamtx:<1.x>` pinned by digest (MIT) | The RTSP server of a camera, with digest sign-in (RTSP-I-001) |
 
 Digests are updated by the dependency-upgrade task, never ad hoc.
 

@@ -53,6 +53,7 @@ const final: Record<string, Trouble> = {
 /** Errors that pass by themselves: the camera, its system or the gateway comes back, another tile closes. */
 const passing = new Set([
   'video.camera.offline',
+  'video.camera.signin_refused',
   'video.source.failed',
   'video.gateway.unavailable',
   'video.limit.reached',

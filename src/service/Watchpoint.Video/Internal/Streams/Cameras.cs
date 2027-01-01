@@ -37,8 +37,8 @@ internal sealed class Cameras(IRegistryReader registry, IConnectionManager conne
 {
     private static readonly HashSet<string> _shown = new(StringComparer.Ordinal)
     {
-        VideoProviderErrors.NoProvider, VideoProviderErrors.Unsupported, VideoProviderErrors.Offline, VideoProviderErrors.SourceFailed, VideoProviderErrors.NoRecording,
-        VideoProviderErrors.PictureTooLarge, VideoProviderErrors.PresetNotFound, PtzErrors.Locked,
+        VideoProviderErrors.NoProvider, VideoProviderErrors.Unsupported, VideoProviderErrors.Offline, VideoProviderErrors.SignInRefused, VideoProviderErrors.SourceFailed,
+        VideoProviderErrors.NoRecording, VideoProviderErrors.PictureTooLarge, VideoProviderErrors.PresetNotFound, PtzErrors.Locked,
     };
 
     public Result<CameraProvider> Find(DeviceId camera)
