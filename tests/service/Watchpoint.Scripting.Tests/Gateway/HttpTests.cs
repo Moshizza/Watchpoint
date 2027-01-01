@@ -81,7 +81,7 @@ public sealed class HttpTests
         answer.GetRawText().ShouldNotContain("lue-1", Case.Insensitive);
         answer.GetRawText().ShouldContain("***");
 
-        foreach (var header in new[] { "authorization", "x-site", "ACCEPT", "Host", "Content-Length", "Transfer-Encoding", "Proxy-Authorization", "a b", "a:b", "" })
+        foreach (var header in new[] { "authorization", "x-site", "ACCEPT", "Host", "Content-Length", "Transfer-Encoding", "Proxy-Authorization", "accept-encoding", "X-HTTP-Method-Override", "x-http-method", "X-Method-Override", "a b", "a:b", "" })
         {
             (await site.RefusalAsync("http.fetch", server.Url, new { headers = new Dictionary<string, string> { [header] = "x" } })).Code.Value.ShouldBe(ScriptErrors.HttpHeaderNotAllowed, header);
         }

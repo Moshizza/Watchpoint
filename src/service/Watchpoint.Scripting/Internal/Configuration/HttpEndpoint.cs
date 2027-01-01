@@ -29,11 +29,14 @@ internal sealed record HttpEndpoint(Guid Id, string Key, Uri BaseUrl, IReadOnlyS
     /// <summary>The shortest secret: a shorter one could not be told from ordinary text in an answer.</summary>
     public const int MinSecretLength = 8;
 
-    /// <summary>What belongs to the connection, which the node makes.</summary>
+    /// <summary>What belongs to the connection, which the node makes, and how an answer is packed, which it must be able to read.</summary>
     private static readonly HashSet<string> _ofTheConnection = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Host", "Content-Length", "Transfer-Encoding", "Connection", "Keep-Alive", "Upgrade", "TE", "Trailer", "Expect", "HTTP2-Settings",
+        "Host", "Content-Length", "Transfer-Encoding", "Connection", "Keep-Alive", "Upgrade", "TE", "Trailer", "Expect", "HTTP2-Settings", "Accept-Encoding",
     };
+
+    /// <summary>What tells a server to take another method than that of the request.</summary>
+    private static readonly HashSet<string> _otherMethod = new(StringComparer.OrdinalIgnoreCase) { "X-HTTP-Method-Override", "X-HTTP-Method", "X-Method-Override" };
 
     private static readonly string[] _material = ["baseUrl", "methods", "headers", "secretHeaders", "tls"];
 
@@ -125,6 +128,9 @@ internal sealed record HttpEndpoint(Guid Id, string Key, Uri BaseUrl, IReadOnlyS
     public static bool IsHeader(string name) =>
         name.Length is > 0 and <= 100 && name.All(c => char.IsAsciiLetterOrDigit(c) || "!#$%&'*+-.^_`|~".Contains(c, StringComparison.Ordinal))
         && !_ofTheConnection.Contains(name) && !name.StartsWith("Proxy-", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether a script may set a header that its entry does not set: the methods of the entry hold for the other system too.</summary>
+    public bool MaySet(string name) => IsHeader(name) && !_otherMethod.Contains(name) && !Headers.ContainsKey(name) && !SecretHeaders.ContainsKey(name);
 
     /// <summary>Whether the value of a header can be sent: visible ASCII and spaces, no line break.</summary>
     public static bool IsHeaderValue(string value) => value.All(c => c is >= ' ' and <= '~' or '\t');

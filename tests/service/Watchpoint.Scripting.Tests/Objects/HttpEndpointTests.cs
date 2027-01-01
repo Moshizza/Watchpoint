@@ -47,6 +47,8 @@ public sealed class HttpEndpointTests
     [InlineData("""{"baseUrl":"https://a.b","headers":{"X-MyToken":"x"}}""", "scr.endpoint.header_secret /headers/X-MyToken")]
     [InlineData("""{"baseUrl":"https://a.b","headers":{"Client-Secret":"x"}}""", "scr.endpoint.header_secret /headers/Client-Secret")]
     [InlineData("""{"baseUrl":"https://a.b","headers":{"Host":"x"}}""", "scr.endpoint.header /headers/Host")]
+    [InlineData("""{"baseUrl":"https://a.b","headers":{"Accept-Encoding":"gzip"}}""", "scr.endpoint.header /headers/Accept-Encoding")]
+    [InlineData("""{"baseUrl":"https://a.b","headers":{"X-HTTP-Method-Override":"PUT"}}""", "")]
     [InlineData("""{"baseUrl":"https://a.b","headers":{"X A":"x"}}""", "scr.endpoint.header /headers/X A")]
     [InlineData("""{"baseUrl":"https://a.b","headers":{"X-A":"a\r\nX-B: b"}}""", "scr.endpoint.header /headers/X-A")]
     [InlineData("""{"baseUrl":"https://a.b","headers":{"X-A":"1","x-a":"2"}}""", "scr.endpoint.header /headers/x-a")]

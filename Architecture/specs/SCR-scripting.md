@@ -260,7 +260,9 @@ treats one it does not know as "other", which the d.ts says at its top.
   not know cannot be recognised.
 - **Redirects are not followed**: the script gets the answer as it is, and may ask for the new address when an entry has it.
 - **Headers of the script**: refused (`scr.http.header_not_allowed`) when the entry sets them, when they belong to the connection (`Host`,
-  `Content-Length`, `Proxy-*`…) or cannot be sent. `body: null` is no body.
+  `Content-Length`, `Proxy-*`…) or cannot be sent. So is `Accept-Encoding`, in an entry too: an answer comes as plain text, which the node can
+  read. The methods of an entry hold for the other system too, so a script may not set a header that names another method
+  (`X-HTTP-Method-Override`, `X-HTTP-Method`, `X-Method-Override`); an entry may. `body: null` is no body.
 - **Answer**: `Set-Cookie` is left out. Where a secret of the entry stands in the answer, as it is or as in JSON or an address, there is `***`.
   Another encoding is not recognised: who sets up an entry must not point it at a system that sends back what it gets.
 - **Limits**: 60 requests a minute and 10 at once for each script (`scr.limit.http`; a refused one counts too), 1 MB for a request and for an answer, as

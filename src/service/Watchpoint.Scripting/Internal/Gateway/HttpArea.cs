@@ -125,7 +125,7 @@ internal sealed class HttpArea(IScriptStore store, IScriptHttpTargets targets, T
             foreach (var header in headers.EnumerateObject())
             {
                 var value = header.Value.GetString()!;
-                if (!HttpEndpoint.IsHeader(header.Name) || !HttpEndpoint.IsHeaderValue(value) || endpoint.Headers.ContainsKey(header.Name) || endpoint.SecretHeaders.ContainsKey(header.Name))
+                if (!endpoint.MaySet(header.Name) || !HttpEndpoint.IsHeaderValue(value))
                 {
                     return Error.Create(ErrorKind.Forbidden, ScriptErrors.HttpHeaderNotAllowed, ("header", header.Name));
                 }
