@@ -48,6 +48,9 @@ public static class NotificationErrors
     /// <summary>The message is not a dead letter (retry/discard).</summary>
     public const string MessageNotDeadLetter = "notifications.message.not_dead_letter";
 
+    /// <summary>The reason of a warning that waited is gone: it was not sent (kept with the message).</summary>
+    public const string NoLongerDue = "notifications.message.no_longer_due";
+
     /// <summary>The contact does not exist.</summary>
     public const string ContactNotFound = "notifications.contact.not_found";
 

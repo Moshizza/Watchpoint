@@ -1001,7 +1001,8 @@
     },
     "message": {
       "not_found": "Le message {id} est introuvable.",
-      "not_dead_letter": "Le message {id} n'est pas en lettres mortes."
+      "not_dead_letter": "Le message {id} n'est pas en lettres mortes.",
+      "no_longer_due": "La licence a été renouvelée avant l’envoi de ce message."
     },
     "contact": {
       "not_found": "Le contact {id} est introuvable.",
@@ -1071,6 +1072,10 @@
     "portal": {
       "not_configured": "Aucun portail de licences n’est configuré. Enregistrez la demande dans un fichier et déposez-le sur le portail.",
       "unreachable": "Le portail de licences ne répond pas. Réessayez plus tard ou enregistrez la demande dans un fichier."
+    },
+    "warnings": {
+      "invalid": "Ces avertissements ne peuvent pas être enregistrés. Vérifiez les destinataires et les jours.",
+      "test_too_soon": "Un test a été envoyé il y a moins d’une minute. Patientez un instant."
     }
   },
   "health": {

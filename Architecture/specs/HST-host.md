@@ -334,6 +334,9 @@ draining, otherwise the name of the failing `ready` check. Messages before Seril
 - OpenTelemetry: metrics (`Watchpoint.*` meters, ASP.NET Core, runtime, process) exported
   on `/metrics` (Prometheus format, management port); traces exported to OTLP if
   `Telemetry:Otlp:Endpoint` is set.
+- **Not measured: `signalr.server.connection.duration`** (#1006). When a client opens its live connection in the moment the node stops, this measurement fails in ASP.NET Core
+  (10.0.16, the newest patch, and its main branch): the stop then logs a fatal error although it goes on, all other listeners of the stop included. Nothing here reads it;
+  the number of open connections (`signalr.server.active_connections`) is measured.
 
 ## 7. Process supervisor
 

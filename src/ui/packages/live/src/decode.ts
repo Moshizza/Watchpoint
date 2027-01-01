@@ -18,7 +18,7 @@ export function decodeJsonItem<T>(raw: Raw): T {
 }
 
 /** `DateTimeOffset` arrives as `[instant, offsetMinutes]`; a plain timestamp as a `Date`. */
-function isoOf(value: unknown): string | null {
+export function isoOf(value: unknown): string | null {
   const instant = Array.isArray(value) ? (value[0] as unknown) : value;
   return instant instanceof Date ? instant.toISOString() : null;
 }

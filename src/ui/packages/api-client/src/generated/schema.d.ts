@@ -3901,6 +3901,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/licensing/warnings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who is warned about the licence, and what became of it */
+        get: operations["Licensing_Warnings"];
+        /** Change who is warned about the licence */
+        put: operations["Licensing_SaveWarnings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/licensing/warnings/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send a test to everybody who is warned, once a minute at most */
+        post: operations["Licensing_TestWarnings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/licensing/forecast": {
         parameters: {
             query?: never;
@@ -7886,7 +7921,7 @@ export interface components {
             details: null | Record<string, never>;
         };
         /** @enum {unknown} */
-        LicenceIssueKind: "quotaExceeded" | "temporaryOveruse" | "supportExpired" | "termExpired" | "onlineValidationOverdue" | "footprintMismatch" | "nodeNotLicensed" | "missing" | "tampered" | "clockRollback" | "featureMissing" | "trialEnding" | "unverifiable" | "clockAhead" | "recordsLost" | "licenceOutdated" | "stateUnknown" | "countsDiffer" | "licenceCopied";
+        LicenceIssueKind: "quotaExceeded" | "temporaryOveruse" | "supportExpired" | "termExpired" | "onlineValidationOverdue" | "footprintMismatch" | "nodeNotLicensed" | "missing" | "tampered" | "clockRollback" | "featureMissing" | "trialEnding" | "unverifiable" | "clockAhead" | "recordsLost" | "licenceOutdated" | "stateUnknown" | "countsDiffer" | "licenceCopied" | "termEnding";
         /** @enum {unknown} */
         LicenceModelKind: "perpetual" | "subscription" | "trial" | "demo" | "nfr" | "developer";
         LicenceRequestBody: {
@@ -7949,6 +7984,21 @@ export interface components {
             /** Format: date-time */
             validUntil: null | string;
             nodeMatches: components["schemas"]["NodeFootprintMatch"][];
+        };
+        LicenceWarningsDto: {
+            settings: components["schemas"]["LicenceWarningSettings"];
+            names: string[];
+            channels: components["schemas"]["WarningChannel"][];
+            people: components["schemas"]["WarnedDto"][];
+        };
+        LicenceWarningSettings: {
+            recipients: components["schemas"]["WarningRecipient"][];
+            email: boolean;
+            sms: boolean;
+            webhooks: string[];
+            daysBefore: number[];
+            dailyInGrace: boolean;
+            tell: components["schemas"]["WarningSubjects"];
         };
         LifecyclePolicy: {
             /** @default true */
@@ -10512,9 +10562,52 @@ export interface components {
             /** Format: date-time */
             to: string;
         };
+        WarnedDto: {
+            recipient: null | components["schemas"]["WarningRecipient"];
+            name: string;
+            problem: null | string;
+            channels: components["schemas"]["WarningReachDto"][];
+        };
+        WarningChannel: {
+            kind: components["schemas"]["WarningChannelKind"];
+            instance: string;
+            /** @default true */
+            room: boolean;
+        };
+        /** @enum {unknown} */
+        WarningChannelKind: "email" | "sms" | "webhook";
         WarningDto: {
             code: string;
             args: Record<string, never>;
+        };
+        WarningReachDto: {
+            channel: components["schemas"]["WarningChannelKind"];
+            problem: null | string;
+            warning: null | components["schemas"]["WarningStateDto"];
+            test: null | components["schemas"]["WarningStateDto"];
+        };
+        WarningRecipient: {
+            kind: components["schemas"]["WarningRecipientKind"];
+            /** Format: uuid */
+            id: string;
+        };
+        /** @enum {unknown} */
+        WarningRecipientKind: "user" | "group" | "contact";
+        WarningStateDto: {
+            status: components["schemas"]["WarningStatus"];
+            /** Format: date-time */
+            at: string;
+            /** Format: date-time */
+            nextAttemptAt: null | string;
+            error: null | string;
+        };
+        /** @enum {unknown} */
+        WarningStatus: "waiting" | "sent" | "failed" | "notSent";
+        WarningSubjects: {
+            term: boolean;
+            checkIn: boolean;
+            grace: boolean;
+            restriction: boolean;
         };
         WebAddressesDto: {
             items: string[];
@@ -28197,6 +28290,221 @@ export interface operations {
             path: {
                 id: string;
             };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    Licensing_Warnings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LicenceWarningsDto"];
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    Licensing_SaveWarnings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LicenceWarningSettings"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LicenceWarningsDto"];
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    Licensing_TestWarnings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;

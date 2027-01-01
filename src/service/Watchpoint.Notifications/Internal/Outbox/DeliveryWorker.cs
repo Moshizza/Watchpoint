@@ -27,13 +27,17 @@ internal sealed class DeliveryWorker(
     Microsoft.Extensions.Options.IOptions<NotificationsOptions> options,
     TimeProvider time,
     ILogger<DeliveryWorker> logger,
-    ModemDesk modems)
+    ModemDesk modems,
+    INotificationStillDue? stillDue = null)
 {
     /// <summary>How long a message that is being sent when the node stops may still take (spec NOT §7).</summary>
     public static readonly TimeSpan SendAfterStop = TimeSpan.FromSeconds(5);
 
     /// <summary>How long the note of what became of it may take after that.</summary>
     public static readonly TimeSpan NoteAfterStop = TimeSpan.FromSeconds(2);
+
+    /// <summary>From when on a warning that waits is asked about.</summary>
+    public static readonly TimeSpan AskAfter = TimeSpan.FromMinutes(15);
 
     /// <summary>Claims and delivers one batch of an instance. A stop begins no other message; the one that is being sent is finished and noted.</summary>
     /// <returns>The number of messages processed.</returns>
@@ -48,6 +52,12 @@ internal sealed class DeliveryWorker(
         // First the messages that waited: they are older, and what room there is belongs to them.
         var queued = await summaries.RunOnceAsync(instance, ct).ConfigureAwait(false);
         var batch = await outbox.ClaimAsync(instance, time.GetUtcNow(), options.Value.BatchSize, options.Value.ClaimLease, ct).ConfigureAwait(false);
+        if (queued + batch.Count == 0)
+        {
+            // Messages about the licence only when there is nothing else to do, and one at a time: an alarm never waits behind several of them.
+            batch = await outbox.ClaimAsync(instance, time.GetUtcNow(), 1, options.Value.ClaimLease, ct, licence: true).ConfigureAwait(false);
+        }
+
         foreach (var message in batch)
         {
             if (await outbox.RenewAsync(message.Id, message.ClaimedUntil, time.GetUtcNow(), options.Value.ClaimLease, ct).ConfigureAwait(false) is { } claim)
@@ -56,6 +66,13 @@ internal sealed class DeliveryWorker(
                 if (turn == Turn.Nobody)
                 {
                     await FinishAsync(instance, message, Away(message), ct).ConfigureAwait(false);
+                    continue;
+                }
+
+                if (await OutdatedAsync(message, ct).ConfigureAwait(false))
+                {
+                    await outbox.CompleteAsync(message.Id, message.ClaimedUntil, MessageStatus.Suppressed, message.Attempts, null, message.ProviderMessageId, NotificationErrors.NoLongerDue,
+                        time.GetUtcNow(), ct).ConfigureAwait(false);
                     continue;
                 }
 
@@ -77,6 +94,11 @@ internal sealed class DeliveryWorker(
 
         return queued + batch.Count;
     }
+
+    /// <summary>Whether a warning about the licence waited so long that its reason is gone. A new one is not asked about: this node may not know yet what another one saw.</summary>
+    private async Task<bool> OutdatedAsync(MessageRecord message, CancellationToken ct) =>
+        stillDue is not null && message.Kind == NotificationKind.LicenceWarning.Value && time.GetUtcNow() - message.CreatedAt > AskAfter
+        && !await stillDue.IsAsync(message.RequestId, ct).ConfigureAwait(false);
 
     /// <summary>
     /// The node with the modem is away. A critical message, or one to somebody on duty, does not wait for it: another channel of the person, else the next call.
@@ -125,7 +147,8 @@ internal sealed class DeliveryWorker(
         // Somebody on duty whose message finds no room in a quota, or no modem, is told over another channel at once, as for Critical.
         var priority = message.OnDuty && result.Error is NotificationErrors.QuotaExceeded or NotificationErrors.ModemNotReady ? NotificationPriority.Critical : (NotificationPriority)message.Priority;
         var fallbackChannels = message.FallbackChannels is { } f ? NotificationsJson.Deserialize<List<ChannelKind>>(f) ?? [] : [];
-        var decision = policy.Decide(result.Outcome, attempts, priority, fallbackChannels.Count > 0, now);
+        var decision = policy.Decide(result.Outcome, attempts, priority, fallbackChannels.Count > 0, now,
+            message.Kind != NotificationKind.LicenceTest.Value && new NotificationKind(message.Kind).IsLicence ? message.CreatedAt + RetryPolicy.LicencePatience : null);
         var recorded = await outbox.CompleteAsync(message.Id, message.ClaimedUntil, decision.Status, attempts, decision.NextAttemptAt,
             result.ProviderMessageId ?? message.ProviderMessageId, result.Error, now, ct, isSummary).ConfigureAwait(false);
         var label = ((ChannelKind)message.Channel).ToString().ToLowerInvariant();

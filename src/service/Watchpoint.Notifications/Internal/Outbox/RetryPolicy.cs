@@ -12,12 +12,18 @@ internal sealed record RetryDecision(MessageStatus Status, DateTimeOffset? NextA
 /// <summary>
 /// The retry policy (spec NOT §7): transient failures are retried after 10 s, 30 s, 2 min, 10 min, 30 min, then dead-lettered; permanent
 /// failures fail at once; a Critical message that failed <c>CriticalFallbackAfter</c> times (or permanently) falls back to the next channel.
+/// A message with more patience is tried on every hour until its time is over, also after a permanent failure: the site has time to repair what is wrong.
 /// </summary>
 /// <param name="delays">The retry delays.</param>
 /// <param name="criticalFallbackAfter">The failures before a Critical message falls back.</param>
 internal sealed class RetryPolicy(IReadOnlyList<TimeSpan> delays, int criticalFallbackAfter)
 {
-    public RetryDecision Decide(DeliveryOutcome outcome, int attempts, NotificationPriority priority, bool hasFallback, DateTimeOffset now)
+    /// <summary>How long a message about the licence is tried (spec NOT §7).</summary>
+    public static readonly TimeSpan LicencePatience = TimeSpan.FromDays(1);
+
+    private static readonly TimeSpan _hour = TimeSpan.FromHours(1);
+
+    public RetryDecision Decide(DeliveryOutcome outcome, int attempts, NotificationPriority priority, bool hasFallback, DateTimeOffset now, DateTimeOffset? hourlyUntil = null)
     {
         if (outcome == DeliveryOutcome.Sent)
         {
@@ -25,6 +31,11 @@ internal sealed class RetryPolicy(IReadOnlyList<TimeSpan> delays, int criticalFa
         }
 
         var critical = priority == NotificationPriority.Critical && hasFallback;
+        if ((outcome == DeliveryOutcome.Permanent || attempts > delays.Count) && now + _hour <= hourlyUntil)
+        {
+            return new RetryDecision(MessageStatus.Queued, now + _hour, critical && attempts == criticalFallbackAfter);
+        }
+
         if (outcome == DeliveryOutcome.Permanent)
         {
             return new RetryDecision(MessageStatus.Failed, null, critical);

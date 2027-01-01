@@ -160,6 +160,23 @@
       ],
       "sms": "{{#licence.ending}}The licence ends on {{licence.until | date}}{{/licence.ending}}{{#licence.trialEnding}}The trial ends on {{licence.until | date}}{{/licence.trialEnding}}{{#licence.grace}}Problem with the licence{{/licence.grace}}{{#licence.restricted}}The site is restricted: licence{{/licence.restricted}}{{#licence.copied}}The licence is used twice{{/licence.copied}}"
     },
+    "licence.warning": {
+      "subject": "{{#licence.ending}}{{site.name}}: the licence ends on {{licence.until | date}}{{/licence.ending}}{{#licence.trialEnding}}{{site.name}}: the trial ends on {{licence.until | date}}{{/licence.trialEnding}}{{#licence.grace}}{{site.name}}: problem with the licence{{/licence.grace}}{{#licence.restricted}}{{site.name}}: restricted because of the licence{{/licence.restricted}}",
+      "lines": [
+        "{{#licence.ending}}The Watchpoint licence of {{site.name}} ends on {{licence.until | date}}.{{/licence.ending}}{{#licence.trialEnding}}The Watchpoint trial of {{site.name}} ends on {{licence.until | date}}.{{/licence.trialEnding}}{{#licence.grace}}There is a problem with the Watchpoint licence of {{site.name}}.{{/licence.grace}}{{#licence.restricted}}{{site.name}} is restricted because of its Watchpoint licence.{{/licence.restricted}}{{#licence.id}} Licence: {{licence.id}}.{{/licence.id}}",
+        "{{#licence.problem.termExpired}}The term of the licence is over. {{/licence.problem.termExpired}}{{#licence.problem.onlineValidationOverdue}}The licence could not be confirmed with the portal for too long. {{/licence.problem.onlineValidationOverdue}}{{#licence.ending}}If it is not renewed by then, a time of grace begins. When that is over, changes to the configuration and new connections are refused; monitoring and alarms go on.{{/licence.ending}}{{#licence.trialEnding}}If there is no licence by then, a time of grace begins. When that is over, changes to the configuration and new connections are refused; monitoring and alarms go on.{{/licence.trialEnding}}{{#licence.grace}}If nothing changes, the site is restricted on {{licence.until | date}}: changes to the configuration and new connections are then refused; monitoring and alarms go on.{{/licence.grace}}{{#licence.restricted}}Changes to the configuration and new connections are refused until the licence is in order; monitoring and alarms go on.{{/licence.restricted}}",
+        "You get this message because this site named you for warnings about its licence."
+      ],
+      "sms": "{{#licence.ending}}{{site.name}}: the Watchpoint licence{{#licence.id}} {{licence.id}}{{/licence.id}} ends on {{licence.until | date}}. Without a renewal the site is restricted after a time of grace.{{/licence.ending}}{{#licence.trialEnding}}{{site.name}}: the Watchpoint trial ends on {{licence.until | date}}. Without a licence the site is restricted after a time of grace.{{/licence.trialEnding}}{{#licence.grace}}{{site.name}}: problem with the Watchpoint licence{{#licence.id}} {{licence.id}}{{/licence.id}}. If nothing changes, the site is restricted on {{licence.until | date}}.{{/licence.grace}}{{#licence.restricted}}{{site.name}} is restricted because of the Watchpoint licence{{#licence.id}} {{licence.id}}{{/licence.id}}. Monitoring and alarms go on.{{/licence.restricted}}"
+    },
+    "licence.test": {
+      "subject": "{{site.name}}: test of the licence warnings",
+      "lines": [
+        "This is a test. {{site.name}} named you for warnings about its Watchpoint licence, and this is how they reach you.",
+        "There is nothing to do."
+      ],
+      "sms": "{{site.name}}: test of the warnings about the Watchpoint licence. There is nothing to do."
+    },
     "config.publish_failed": {
       "subject": "Not published: {{draft.name}}",
       "lines": [
@@ -203,7 +220,9 @@
       "alarm.resolved": "{{alarm.priorityLabel}} alarm: the cause is gone.",
       "alarm.closed": "{{alarm.priorityLabel}} alarm closed.",
       "alarm.reminder": "{{alarm.priorityLabel}} alarm still open.",
-      "alarm.summary": "{{summary.count}} alarms: {{summary.priorities}}."
+      "alarm.summary": "{{summary.count}} alarms: {{summary.priorities}}.",
+      "licence.warning": "{{#licence.ending}}The Watchpoint licence ends on {{licence.until | date}}.{{/licence.ending}}{{#licence.trialEnding}}The Watchpoint trial ends on {{licence.until | date}}.{{/licence.trialEnding}}{{#licence.grace}}Problem with the Watchpoint licence: restriction on {{licence.until | date}}.{{/licence.grace}}{{#licence.restricted}}The Watchpoint licence restricts the site.{{/licence.restricted}}",
+      "licence.test": "Test of the warnings about the Watchpoint licence."
     }
   }
 }

@@ -10,7 +10,8 @@ public sealed record SystemStateDto(
     [property: Key(2)] string Version,
     [property: Key(3)] bool Maintenance,
     [property: Key(4)] string? LicenceBanner,
-    [property: Key(5)] string? ClusterAlert = null);
+    [property: Key(5)] string? ClusterAlert = null,
+    [property: Key(6)] DateTimeOffset? LicenceUntil = null);
 
 /// <summary>Item of the <c>jobs</c> topic (spec API §8.5): the status of one job.</summary>
 /// <param name="Id">The job id.</param>

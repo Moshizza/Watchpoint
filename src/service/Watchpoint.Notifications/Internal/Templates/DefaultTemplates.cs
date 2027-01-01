@@ -86,6 +86,11 @@ internal sealed class DefaultTemplates
     public string Short(NotificationKind kind, string culture)
     {
         var s = (_phrases.GetValueOrDefault(culture) ?? _phrases.GetValueOrDefault(Language(culture)) ?? _phrases["en"]).Short;
+        if (kind.ForOutsiders && s.Kinds.TryGetValue(kind.Value, out var all))
+        {
+            return all;
+        }
+
         return (s.Kinds.GetValueOrDefault(kind.Value) ?? s.Other) + " " + s.Open + "{{#link.web}}: {{link.web}}{{/link.web}}";
     }
 
@@ -110,12 +115,12 @@ internal sealed class DefaultTemplates
             "teams" => "{\"type\":\"message\",\"attachments\":[{\"contentType\":\"application/vnd.microsoft.card.adaptive\",\"content\":{"
                 + "\"$schema\":\"http://adaptivecards.io/schemas/adaptive-card.json\",\"type\":\"AdaptiveCard\",\"version\":\"1.4\",\"body\":["
                 + "{\"type\":\"TextBlock\",\"size\":\"Medium\",\"weight\":\"Bolder\",\"wrap\":true,\"text\":\"" + title + "\"},"
-                + "{\"type\":\"TextBlock\",\"wrap\":true,\"text\":\"" + text + "\"}],"
-                + "\"actions\":[{\"type\":\"Action.OpenUrl\",\"title\":\"" + open + "\",\"url\":\"{{link.web}}\"}]}}]}",
+                + "{\"type\":\"TextBlock\",\"wrap\":true,\"text\":\"" + text + "\"}]"
+                + (kind.ForOutsiders ? string.Empty : ",\"actions\":[{\"type\":\"Action.OpenUrl\",\"title\":\"" + open + "\",\"url\":\"{{link.web}}\"}]") + "}}]}",
             "slack" => "{\"text\":\"" + title + "\",\"blocks\":["
                 + "{\"type\":\"header\",\"text\":{\"type\":\"plain_text\",\"text\":\"" + title + "\"}},"
-                + "{\"type\":\"section\",\"text\":{\"type\":\"mrkdwn\",\"text\":\"" + text + "\"}},"
-                + "{\"type\":\"actions\",\"elements\":[{\"type\":\"button\",\"text\":{\"type\":\"plain_text\",\"text\":\"" + open + "\"},\"url\":\"{{link.web}}\"}]}]}",
+                + "{\"type\":\"section\",\"text\":{\"type\":\"mrkdwn\",\"text\":\"" + text + "\"}}"
+                + (kind.ForOutsiders ? string.Empty : ",{\"type\":\"actions\",\"elements\":[{\"type\":\"button\",\"text\":{\"type\":\"plain_text\",\"text\":\"" + open + "\"},\"url\":\"{{link.web}}\"}]}") + "]}",
             _ => null,
         };
     }
@@ -138,8 +143,12 @@ internal sealed class DefaultTemplates
             html.Append("<ol title=\"").Append(WebUtility.HtmlEncode(p.Procedure)).Append("\">{{#alarm.procedure}}<li>{{title}}</li>{{/alarm.procedure}}</ol>\n");
         }
 
-        html.Append("{{#link.web}}<p><a href=\"{{link.web}}\">").Append(WebUtility.HtmlEncode(p.OpenLink)).Append("</a></p>{{/link.web}}\n")
-            .Append("<hr><p style=\"color:#666;font-size:small;\">").Append(p.Footer).Append("</p>\n</body>\n</html>\n");
+        if (!kind.ForOutsiders)
+        {
+            html.Append("{{#link.web}}<p><a href=\"{{link.web}}\">").Append(WebUtility.HtmlEncode(p.OpenLink)).Append("</a></p>{{/link.web}}\n");
+        }
+
+        html.Append("<hr><p style=\"color:#666;font-size:small;\">").Append(p.Footer).Append("</p>\n</body>\n</html>\n");
         return html.ToString();
     }
 
@@ -149,7 +158,7 @@ internal sealed class DefaultTemplates
             ? ",\"alarm\":{\"id\":\"{{alarm.id}}\",\"priority\":\"{{alarm.priority}}\",\"priorityBand\":\"{{alarm.priorityBand}}\",\"source\":\"{{source.name}}\",\"location\":\"{{source.locationPath}}\",\"raisedAt\":\"{{alarm.raisedAt}}\"}"
             : string.Empty;
         return "{\"kind\":\"" + kind + "\",\"site\":\"{{site.name}}\",\"subject\":\"" + _json.Encode(k.Subject) + "\",\"text\":\""
-            + _json.Encode(string.Join("\n", k.Lines)) + "\",\"link\":\"{{link.web}}\"" + alarm + "}";
+            + _json.Encode(string.Join("\n", k.Lines)) + "\",\"link\":\"" + (new NotificationKind(kind).ForOutsiders ? string.Empty : "{{link.web}}") + "\"" + alarm + "}";
     }
 }
 

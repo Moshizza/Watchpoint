@@ -81,6 +81,48 @@ export interface UnitsForecast {
   limit: number | null;
 }
 
+export type WarningChannel = 'email' | 'sms' | 'webhook';
+
+/** Who is warned of what, when and how (LIC §10). */
+export interface WarningSettings {
+  recipients: { kind: 'user' | 'group' | 'contact'; id: string }[];
+  email: boolean;
+  sms: boolean;
+  webhooks: string[];
+  daysBefore: number[];
+  dailyInGrace: boolean;
+  tell: { term: boolean; checkIn: boolean; grace: boolean; restriction: boolean };
+}
+
+export interface WarningState {
+  status: 'waiting' | 'sent' | 'failed' | 'notSent';
+  at: string;
+  nextAttemptAt: string | null;
+  error: string | null;
+}
+
+export interface WarningReach {
+  channel: WarningChannel;
+  problem: string | null;
+  warning: WarningState | null;
+  test: WarningState | null;
+}
+
+export interface Warnings {
+  settings: WarningSettings;
+  /** The names of `settings.recipients`, in their order. */
+  names: string[];
+  channels: { kind: WarningChannel; instance: string; room: boolean }[];
+  /** Everybody who is warned, groups opened; a webhook endpoint has no recipient. */
+  people: {
+    recipient: { kind: string; id: string } | null;
+    name: string;
+    problem: string | null;
+    channels: WarningReach[];
+  }[];
+  etag: string | null;
+}
+
 /** The largest licence file the panel reads; the server's own limit is the one that counts. */
 export const maxLicenceBytes = 256 * 1024;
 
@@ -90,6 +132,10 @@ export function useLicenceApi() {
     const send = async <T>(method: string, path: string, body?: unknown): Promise<T> =>
       (await api.send<T>(method, path, body === undefined ? undefined : { body })).body;
     const base = '/api/v1/licensing';
+    const withEtag = (answer: { body: Omit<Warnings, 'etag'>; headers: Headers }): Warnings => ({
+      ...answer.body,
+      etag: answer.headers.get('ETag'),
+    });
     return {
       status: () => send<LicenceStatus>('GET', `${base}/status`),
       requests: () => send<{ items: RequestSummary[]; online: boolean; chip: ChipState }>('GET', `${base}/requests`),
@@ -101,6 +147,15 @@ export function useLicenceApi() {
       close: (id: string) => send<undefined>('POST', `${base}/requests/${id}/close`),
       importLicence: (licence: string, stepUpToken: string) =>
         send<unknown>('POST', `${base}/licence`, { licence, stepUpToken }),
+      warnings: async () => withEtag(await api.send<Omit<Warnings, 'etag'>>('GET', `${base}/warnings`)),
+      saveWarnings: async (body: WarningSettings, etag: string | null) =>
+        withEtag(
+          await api.send<Omit<Warnings, 'etag'>>('PUT', `${base}/warnings`, {
+            body,
+            ...(etag === null ? {} : { headers: { 'If-Match': etag } }),
+          }),
+        ),
+      testWarnings: () => send<undefined>('POST', `${base}/warnings/test`),
       forecast: (draft: string) => send<UnitsForecast>('GET', `${base}/forecast?draft=${encodeURIComponent(draft)}`),
     };
   }, [api]);

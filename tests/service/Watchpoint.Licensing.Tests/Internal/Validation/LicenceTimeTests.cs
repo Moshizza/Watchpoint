@@ -242,12 +242,13 @@ public sealed class LicenceTimeTests
         await node.WrongClockAsync(700 * _day);
         (await RunAsync(site, node, 31 * _day)).State.ShouldBe(LicenceState.Restricted);
 
-        // The one of before has ended by the time of the licence; the next one is for sixty days from now.
+        // The one of before has ended by the time of the licence; the next one ends on the same day, by the right time in 29 days.
         (await node.ImportAsync(site.Licence)).IsSuccess.ShouldBeFalse();
         await node.RenewAsync();
 
         var status = await RunAsync(site, node, 2 * _day);
-        (status.State, status.Issues.Count).ShouldBe((LicenceState.Licensed, 0));
+        status.State.ShouldBe(LicenceState.Licensed);
+        status.Issues.ShouldHaveSingleItem().Kind.ShouldBe(TermEnding, "27 days are left: announced, and nothing else is said");
         status.EvaluatedAt.ShouldBe(site.Time.GetUtcNow(), TimeSpan.FromMinutes(5));
     }
 

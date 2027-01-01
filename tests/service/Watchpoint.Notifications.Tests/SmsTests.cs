@@ -400,7 +400,15 @@ public sealed class SmsTests : IDisposable
         foreach (var kind in _h.Schemas.Kinds.Select(k => new NotificationKind(k)).Where(k => k != NotificationKind.ContactVerification))
         {
             var text = Render(kind, kind == NotificationKind.AlarmSummary ? """{"summary":{"count":7,"bands":[{"band":"critical","count":7}],"alarms":[{"title":"Door forced"}],"location":"HQ"}}""" : model);
-            text.ShouldEndWith("Watchpoint: https://wp.example.com/");
+            if (kind.ForOutsiders)
+            {
+                text.ShouldNotContain("wp.example.com"); // They may have no account.
+            }
+            else
+            {
+                text.ShouldEndWith("Watchpoint: https://wp.example.com/");
+            }
+
             foreach (var secret in new[] { "Door", "HQ", "Ada", "Main site", "{{" })
             {
                 text.ShouldNotContain(secret);

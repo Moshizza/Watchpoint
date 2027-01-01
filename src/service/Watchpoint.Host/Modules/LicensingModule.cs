@@ -23,6 +23,8 @@ public sealed class LicensingModule : IWatchpointModule
             options.PortalKeyPin = context.Configuration["Licensing:PortalKeyPin"] ?? string.Empty;
         });
         services.AddSingleton<Watchpoint.Licensing.Contracts.ILicenceNotices, LicenceNotices>();
+        services.AddSingleton<Watchpoint.Licensing.Contracts.ILicenceWarningPort, LicenceWarningPort>();
+        services.AddSingleton<Watchpoint.Notifications.Contracts.INotificationStillDue, LicenceWarningsStillDue>();
         services.AddSystemEvents(LicenceClockEvents.Definition);
         services.AddSingleton<Watchpoint.Licensing.Contracts.ILicenceClockEvents>(sp => new LicenceClockEvents(sp.GetRequiredService<ISystemEventPublisher>(), context.Node.Node.Name));
         services.AddStartupTask<LicensingStartupTask>();

@@ -1012,6 +1012,9 @@
     "licence": {
       "trial": "Licence d’essai.",
       "trialEnding": "L’essai se termine bientôt. Importez une licence.",
+      "trialEndingOn": "L’essai se termine le {date}. Importez une licence.",
+      "termEnding": "La licence se termine bientôt. Demandez son renouvellement.",
+      "termEndingOn": "La licence se termine le {date}. Importez la licence renouvelée avant cette date. La supervision continue dans tous les cas.",
       "grace": "La licence demande votre attention. Le site continue de fonctionner.",
       "restricted": "Le site est restreint : la supervision continue, la nouvelle configuration est refusée.",
       "unlicensed": "Le site n’a pas de licence : la supervision continue, la nouvelle configuration est refusée."
@@ -4307,6 +4310,7 @@
         "clockAhead": "L’horloge de ce serveur a avancé",
         "featureMissing": "Une fonctionnalité utilisée n’est pas sous licence",
         "trialEnding": "L’essai se termine bientôt",
+        "termEnding": "La licence se termine bientôt : importez la licence renouvelée avant sa fin",
         "unverifiable": "Cette version ne peut pas vérifier la licence"
       },
       "models": {
@@ -4397,6 +4401,67 @@
         "essential": "Essential",
         "professional": "Professional",
         "enterprise": "Enterprise"
+      },
+      "warnings": {
+        "title": "Avertissements",
+        "hint": "Les personnes indiquées ici sont prévenues quand la licence de ce site demande quelque chose. Qui peut gérer la licence est toujours prévenu, même sans figurer ici, et ne reçoit chaque message qu’une fois.",
+        "who": "Qui est prévenu",
+        "nobody": "Personne d’autre n’est encore prévenu.",
+        "how": "Comment",
+        "ready": "Configuré",
+        "notReady": "Non configuré : rien n’est encore envoyé par ce canal.",
+        "noRoom": "Son quota d’envoi est trop petit pour les messages sur la licence : aucun n’est envoyé par ce canal.",
+        "channels": {
+          "email": "E-mail",
+          "sms": "SMS",
+          "webhook": "Webhook"
+        },
+        "webhook": "Webhook : {name}",
+        "channelsPage": "Configurer le serveur de messagerie, les SMS et les webhooks",
+        "channelsElsewhere": "Le serveur de messagerie, les SMS et les webhooks se configurent sous Configuration → Notifications, par une personne qui en a le droit.",
+        "when": "Quand",
+        "days": "Jours avant la fin",
+        "daysHint": "Au moins un nombre de 1 à {max}, par exemple 30, 14, 7, 1.",
+        "daysWrong": "Saisissez 1 à 10 nombres entiers de 1 à {max}.",
+        "daily": "Chaque jour pendant un délai de grâce",
+        "dailyHint": "Sinon le premier et le dernier jour.",
+        "what": "Quoi",
+        "subjects": {
+          "term": "Fin de l’abonnement, de l’essai ou de la démonstration",
+          "checkIn": "Contrôle en ligne de la licence en retard",
+          "grace": "Début et fin d’un délai de grâce",
+          "restriction": "Le site est restreint"
+        },
+        "save": "Enregistrer",
+        "discard": "Annuler les modifications",
+        "test": "Envoyer un test",
+        "name": "Nom",
+        "channel": "Canal",
+        "lastWarning": "Dernier avertissement",
+        "lastTest": "Dernier test",
+        "never": "Aucun",
+        "problems": {
+          "noChannel": "Ce canal n’est pas configuré.",
+          "noRoom": "Le quota d’envoi de ce canal ne laisse pas de place aux messages sur la licence.",
+          "noAddress": "Pas d’adresse",
+          "notVerified": "L’adresse n’est pas vérifiée : la personne le fait dans son profil.",
+          "unknown": "Ce destinataire n’existe plus.",
+          "disabled": "Cet utilisateur est désactivé.",
+          "empty": "Personne n’est dans ce groupe.",
+          "noChannelChosen": "Aucun canal n’est choisi."
+        },
+        "statuses": {
+          "waiting": "En attente",
+          "sent": "Remis",
+          "failed": "Non distribué",
+          "notSent": "Non envoyé"
+        },
+        "waits": {
+          "licence_room": "Il attend de la place dans le quota d’envoi, réservé aux alarmes.",
+          "quota": "Le quota d’envoi est épuisé.",
+          "quiet_hours": "Heures calmes"
+        },
+        "next": "Prochaine tentative : {time}"
       }
     },
     "notifications": {
@@ -5443,6 +5508,7 @@
       "historyArchiveNotHere": "Ce nœud n’a pas d’archivage, mais un autre nœud en a un ou en avait un la semaine dernière. Ce nœud ne supprime pas l’ancien historique entre-temps. Réglez l’archivage de la même façon sur tous les nœuds.",
       "licenceTampered": "La licence ou ses enregistrements ont été modifiés hors du produit. Importez une licence nouvellement délivrée avant le {until}.",
       "licenceTrialEnding": "La période d'essai se termine le {until}. Importez une licence avant cette date : le site sera restreint à partir de ce jour.",
+      "licenceTermEnding": "La licence se termine le {until}. Importez la licence renouvelée avant cette date : 30 jours plus tard, le site sera restreint.",
       "licenceUnknown": "La licence ne peut pas être évaluée, en général parce que la base de données ne répond pas. Corrigez cela avant le {until} : ensuite, la licence restreint le produit.",
       "licenceCountsDiffer": "Ce serveur compte {here} unités d’appareils, et la base de données en contient {stored}. Le plus grand nombre compte pour la licence. Redémarrez le service et contactez l’assistance si cela persiste.",
       "licenceUnverifiable": "Cette version ne peut pas vérifier la licence enregistrée (clé ou format inconnus). Mettez le produit à jour ou importez une licence actuelle avant le {until}.",
