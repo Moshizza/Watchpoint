@@ -201,6 +201,7 @@ internal sealed class Places : IRegistryReader
         fr is null ? LocalizedName.Of(name) : new LocalizedName(name, new Dictionary<string, string> { ["fr"] = fr }), LocationKind.Floor, "p", 1, null, null, null, 0, 1);
 }
 
+/// <summary>The blocks of a report are read side by side, so what was asked is written down under a lock.</summary>
 internal sealed class FakeAlarms : IAlarmHistoryReader
 {
     public List<(ICurrentUser Reader, AlarmStatsQuery Query)> Stats { get; } = [];
@@ -217,7 +218,11 @@ internal sealed class FakeAlarms : IAlarmHistoryReader
 
     public Task<Result<Page<AlarmHistoryRow>>> QueryAsync(ICurrentUser reader, AlarmHistoryQuery query, PageRequest page, CancellationToken ct)
     {
-        Lists.Add((reader, query, page));
+        lock (Lists)
+        {
+            Lists.Add((reader, query, page));
+        }
+
         var from = page.Cursor is null ? 0 : int.Parse(page.Cursor, System.Globalization.CultureInfo.InvariantCulture);
         var next = from + page.Limit;
         return Task.FromResult<Result<Page<AlarmHistoryRow>>>(new Page<AlarmHistoryRow>([.. Alarms.Skip(from).Take(page.Limit)],
@@ -226,7 +231,11 @@ internal sealed class FakeAlarms : IAlarmHistoryReader
 
     public Task<Result<IReadOnlyList<HistoryAlarmStatsRow>>> StatsAsync(ICurrentUser reader, AlarmStatsQuery query, CancellationToken ct)
     {
-        Stats.Add((reader, query));
+        lock (Stats)
+        {
+            Stats.Add((reader, query));
+        }
+
         return Task.FromResult(Result.Success(StatsRows(query)));
     }
 }
@@ -250,7 +259,11 @@ internal sealed class FakeEvents : IEventReader, IEventTypeLister
 
     public Task<Result<Page<JournalEvent>>> QueryAsync(ICurrentUser reader, EventQuery query, PageRequest page, CancellationToken ct)
     {
-        Lists.Add((reader, query));
+        lock (Lists)
+        {
+            Lists.Add((reader, query));
+        }
+
         if (query.To - query.From > TimeSpan.FromDays(EventJournalLimits.MaxQueryDays))
         {
             return Task.FromResult<Result<Page<JournalEvent>>>(EventErrors.RangeTooLarge(EventJournalLimits.MaxQueryDays));
@@ -269,7 +282,11 @@ internal sealed class FakeEvents : IEventReader, IEventTypeLister
     public Task<Result<IReadOnlyList<HistoryEventStatsRow>>> StatsAsync(ICurrentUser reader, EventQuery query, string? period, string timeZone, IReadOnlyList<HistoryEventGroup> groupBy, int limit,
         CancellationToken ct)
     {
-        Stats.Add((reader, query, period, timeZone, groupBy));
+        lock (Stats)
+        {
+            Stats.Add((reader, query, period, timeZone, groupBy));
+        }
+
         return Task.FromResult(Result.Success(Rows));
     }
 }

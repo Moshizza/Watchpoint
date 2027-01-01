@@ -35,7 +35,11 @@ internal sealed class FakeCommands : ICommandHistoryReader
 
     public Task<Result<Page<CommandHistoryRow>>> QueryAsync(ICurrentUser reader, CommandHistoryQuery query, bool mine, PageRequest page, CancellationToken ct)
     {
-        Asked.Add((reader, mine));
+        lock (Asked)
+        {
+            Asked.Add((reader, mine));
+        }
+
         Issuers = query.Issuers;
         return Task.FromResult<Result<Page<CommandHistoryRow>>>(new Page<CommandHistoryRow>([.. Rows.Where(r => r.RequestedAt >= query.From && r.RequestedAt < query.To
             && (query.Issuers is null || query.Issuers.Any(u => u.Value == r.IssuerUser))).Take(page.Limit)], null));
@@ -120,7 +124,11 @@ internal sealed class FakeSeries : IHistoryQueries
 
     public Task<Result<IReadOnlyList<SeriesPoint>>> QuerySeriesAsync(SeriesQuery query, CancellationToken ct)
     {
-        Asked.Add(query);
+        lock (Asked)
+        {
+            Asked.Add(query);
+        }
+
         return Task.FromResult<Result<IReadOnlyList<SeriesPoint>>>(Hours.Where(h => h.Device == query.Device && h.Point.Time >= query.From && h.Point.Time < query.To).Select(h => h.Point).ToList());
     }
 
