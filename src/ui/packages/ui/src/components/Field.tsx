@@ -45,7 +45,7 @@ export function Field({ label, children, hint, error, required = false, id, clas
         </label>
         {children}
         {/* Always there, so that a new error is read out. */}
-        <div aria-live="polite">
+        <div aria-live="polite" className="empty:-mt-1.5">
           {hasError && (
             <p id={errorId} className="flex items-start gap-1.5 font-semibold">
               <CircleX className="mt-0.5 size-4 shrink-0" aria-hidden="true" />

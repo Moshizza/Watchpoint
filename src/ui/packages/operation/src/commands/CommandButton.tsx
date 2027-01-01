@@ -1,6 +1,6 @@
 import type { ApiError } from '@watchpoint/api-client';
 import { Button, cn, Message } from '@watchpoint/ui';
-import { ShieldAlert, TriangleAlert } from 'lucide-react';
+import { ShieldAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useCommandPrompt } from './CommandPrompt.tsx';
 import { CommandStatus } from './CommandStatus.tsx';
@@ -73,6 +73,7 @@ export function CommandButton({ deviceId, deviceName, available, className, pres
   return (
     <div className={cn('flex flex-col gap-1', className)} data-testid={`command-${available.command}`}>
       <Button
+        className="self-start"
         data-testid="command-button"
         data-risk={available.effectiveRisk}
         disabled={send.isPending || (tracking && !ended)}
@@ -80,14 +81,8 @@ export function CommandButton({ deviceId, deviceName, available, className, pres
           setError(null);
           prompt.start();
         }}
-        // The colours of states say what is, not what a button does: a command with a risk has a sign.
-        icon={
-          available.effectiveRisk === 'critical' ? (
-            <ShieldAlert aria-hidden="true" />
-          ) : available.effectiveRisk === 'sensitive' ? (
-            <TriangleAlert aria-hidden="true" />
-          ) : undefined
-        }
+        // The colours of states say what is, not what a button does: what is critical has a sign.
+        icon={available.effectiveRisk === 'critical' ? <ShieldAlert aria-hidden="true" /> : undefined}
       >
         {commandName(available.command)}
       </Button>

@@ -101,7 +101,7 @@ export function NoteForm({ device }: NoteFormProps) {
   return (
     <form
       data-testid="event-note-form"
-      className="flex flex-col gap-3 rounded border border-wp-border bg-wp-surface p-3"
+      className="flex w-full max-w-xl flex-col gap-3 rounded-lg border border-wp-border bg-wp-surface p-4"
       onSubmit={(e) => {
         e.preventDefault();
         save();

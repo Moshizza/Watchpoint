@@ -28,9 +28,9 @@ export function DeviceAlarms({ deviceId }: { deviceId: string }) {
           {live.ready ? t('alarms.empty') : t('alarms.loading')}
         </p>
       ) : (
-        <div role="grid" aria-label={t('alarms.list')} className="flex flex-col">
+        <div role="grid" aria-label={t('alarms.list')} className="@container flex flex-col gap-1">
           {alarms.map((alarm, index) => (
-            <div key={alarm.id} style={{ height: 36 }}>
+            <div key={alarm.id} className="h-14">
               <AlarmRow
                 alarm={alarm}
                 index={index}

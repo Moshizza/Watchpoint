@@ -120,7 +120,7 @@ function BulkCommandButton(props: {
   const prompt = useCommandPrompt(props.available, props.target, props.onSubmit, props.fixed);
   return (
     <div className="flex flex-col gap-1">
-      <Button data-testid="bulk-command-button" disabled={props.disabled} onClick={prompt.start}>
+      <Button className="self-start" data-testid="bulk-command-button" disabled={props.disabled} onClick={prompt.start}>
         {commandName(props.available.command)}
       </Button>
       {prompt.element}

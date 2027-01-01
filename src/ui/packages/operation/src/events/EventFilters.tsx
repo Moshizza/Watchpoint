@@ -36,6 +36,7 @@ export function EventFilters({ value, onChange, live, canFilterPersons, fixedEnt
   const textField = (name: 'text' | 'person' | 'operator') => (
     <Field key={name} label={t(`eventJournal.filters.${name}`)}>
       <TextInput
+        size="sm"
         data-testid={`event-filter-${name}`}
         disabled={disabled(name)}
         value={value[name] ?? ''}
@@ -47,6 +48,7 @@ export function EventFilters({ value, onChange, live, canFilterPersons, fixedEnt
   const listField = (name: 'kind' | 'location' | 'server' | 'entity' | 'tag') => (
     <Field key={name} label={t(`eventJournal.filters.${name === 'entity' ? 'device' : name}`)}>
       <TextInput
+        size="sm"
         data-testid={`event-filter-${name}`}
         disabled={disabled(name)}
         value={drafts[name] ?? (value[name] ?? []).join(', ')}
@@ -62,6 +64,7 @@ export function EventFilters({ value, onChange, live, canFilterPersons, fixedEnt
       {textField('text')}
       <Field label={t('eventJournal.filters.category')}>
         <Select
+          size="sm"
           data-testid="event-filter-category"
           value={value.category?.[0] ?? ''}
           onChange={(e) => set({ category: e.target.value === '' ? undefined : [e.target.value] })}
@@ -77,6 +80,7 @@ export function EventFilters({ value, onChange, live, canFilterPersons, fixedEnt
       {listField('kind')}
       <Field label={t('eventJournal.filters.minSeverity')}>
         <Select
+          size="sm"
           data-testid="event-filter-minSeverity"
           value={value.minSeverity ?? ''}
           onChange={(e) => set({ minSeverity: (e.target.value || undefined) as Filters['minSeverity'] })}

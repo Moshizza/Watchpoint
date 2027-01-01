@@ -259,6 +259,7 @@ export function AlarmDetails(props: { id: string; raisedAt?: string | undefined;
     return (
       <Button
         key={key}
+        size="sm"
         variant={key === 'acknowledge' ? 'primary' : 'secondary'}
         data-testid={`details-${key}`}
         disabled={!allowed}

@@ -2,6 +2,7 @@ import { useCulture, useT } from '@watchpoint/i18n';
 import { displayName, localize, worstState } from '@watchpoint/model';
 import { NavButton, Segmented, StateDot } from '@watchpoint/ui';
 import { useAggregates } from '@watchpoint/live';
+import { CircleX } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useOperation } from '../app/context.tsx';
 import type { JournalLink } from '../app/extensions.ts';
@@ -138,7 +139,8 @@ function ServersTree(props: { selectedId: string | undefined; onSelect(path: str
             hasChildren: true,
           }));
           const note = read?.error ? (
-            <span role="alert" className="text-xs text-wp-state-alarm">
+            <span role="alert" className="flex items-center gap-1 text-xs font-semibold">
+              <CircleX className="size-3.5 shrink-0" aria-hidden="true" />
               {errorText(read.error).title}
             </span>
           ) : read?.outdated ? (

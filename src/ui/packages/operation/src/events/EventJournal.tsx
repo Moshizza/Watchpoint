@@ -77,7 +77,7 @@ export function EventJournal({
 
   return (
     <section aria-label={t('eventJournal.title')} data-testid="event-journal" className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-start gap-2">
         <Segmented
           label={t('eventJournal.title')}
           value={mode}
@@ -94,16 +94,16 @@ export function EventJournal({
               {live.paused ? t('eventJournal.resume') : t('eventJournal.pause')}
             </Button>
             {live.paused && live.newCount > 0 ? (
-              <span role="status" data-testid="event-new-count" className="text-xs font-medium">
+              <span role="status" data-testid="event-new-count" className="pt-3 text-sm font-semibold">
                 {t('eventJournal.newEvents', { count: live.newCount })}
               </span>
             ) : null}
           </>
         ) : (
-          <div className="flex flex-wrap items-center gap-2" data-testid="event-range">
-            <span className="text-sm">{t('eventJournal.from')}</span>
+          <div className="flex flex-wrap items-start gap-2" data-testid="event-range">
+            <span className="pt-3 text-sm">{t('eventJournal.from')}</span>
             <DateTimeInput value={range.from} onChange={(from) => setRange({ ...range, from })} />
-            <span className="text-sm">{t('eventJournal.to')}</span>
+            <span className="pt-3 text-sm">{t('eventJournal.to')}</span>
             <DateTimeInput value={range.to} onChange={(to) => setRange({ ...range, to })} />
             <Button variant="primary" data-testid="event-apply" onClick={apply}>
               {t('eventJournal.apply')}
