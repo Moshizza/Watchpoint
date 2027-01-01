@@ -67,7 +67,7 @@ identity may not see looks to the script as if it did not exist.
 - A script does not start itself. Scripts that start each other, also through an alarm rule, stop after ten runs in a row, and the log of the service says so. Two cases are not noticed: when the way
   goes through a device (a command changes the door, and the door starts the script), and when a timer waits longer than a minute. Take care there that it ends.
 - At most 1,000 calls wait for a script. What comes on top is dropped; the log says how many, and the other scripts and the alarms go on as usual.
-- Calls begin in the order of what happened, but four of them run side by side. When one must be finished before the next begins, set `concurrent` to 1.
+- Calls begin in the order of what happened, but up to eight of them run side by side. When one must be finished before the next begins, set `concurrent` to 1.
 - A name in a filter that fits no device, and a filter with a mistake, do not stop the script from being published: the log of the service says that the handler does not start.
 
 **Commands** of a script:
