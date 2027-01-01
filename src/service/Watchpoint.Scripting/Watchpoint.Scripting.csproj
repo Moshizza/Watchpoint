@@ -17,6 +17,7 @@
   <ItemGroup>
     <PackageReference Include="Grpc.AspNetCore" />
     <PackageReference Include="JsonSchema.Net" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
   </ItemGroup>
 
   <ItemGroup>
@@ -34,6 +35,9 @@
   <ItemGroup>
     <ProjectReference Include="../Watchpoint.Kernel/Watchpoint.Kernel.csproj" />
     <ProjectReference Include="../Watchpoint.Api/Watchpoint.Api.csproj" />
+    <ProjectReference Include="../Watchpoint.Configuration/Watchpoint.Configuration.csproj" />
+    <ProjectReference Include="../Watchpoint.Rights/Watchpoint.Rights.csproj" />
+    <ProjectReference Include="../Watchpoint.Storage/Watchpoint.Storage.csproj" />
     <ProjectReference Include="../Watchpoint.History/Watchpoint.History.csproj" />
     <ProjectReference Include="../Watchpoint.Identity/Watchpoint.Identity.csproj" />
     <ProjectReference Include="../Watchpoint.Model/Watchpoint.Model.csproj" />

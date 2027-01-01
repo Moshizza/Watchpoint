@@ -74,6 +74,9 @@ internal sealed class AutomationAlarmHandler(AlarmRuntime runtime, IAlarmAuthori
     /// <inheritdoc />
     public string Name => OperationName;
 
+    /// <inheritdoc />
+    public bool AtOnce => true;
+
     /// <summary>The partition an alarm belongs to.</summary>
     /// <param name="alarm">The alarm.</param>
     /// <returns>The partition.</returns>

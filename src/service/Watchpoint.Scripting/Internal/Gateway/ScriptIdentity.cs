@@ -10,7 +10,7 @@ internal sealed class ScriptIdentity(UserId user, IUserDirectory users, IPermiss
 {
     private readonly User? _user = users.Get(user).TryGetValue(out var found, out _) ? found : null;
 
-    public bool IsAuthenticated => _user is { Kind: UserKind.Script, Enabled: true } now && !(now.ValidFrom > time.GetUtcNow()) && !(now.ValidUntil <= time.GetUtcNow());
+    public bool IsAuthenticated => _user is { } now && IsUsable(now, time.GetUtcNow());
 
     public UserId UserId => user;
 
@@ -27,6 +27,9 @@ internal sealed class ScriptIdentity(UserId user, IUserDirectory users, IPermiss
 
     public ValueTask<IVisibleScope> GetVisibleScopeAsync(PermissionCode permission, CancellationToken ct) =>
         IsAuthenticated ? evaluator.GetVisibleScopeAsync(this, permission, ct) : ValueTask.FromResult<IVisibleScope>(Nothing.Instance);
+
+    /// <summary>Whether a script can act as a user now.</summary>
+    public static bool IsUsable(User user, DateTimeOffset now) => user is { Kind: UserKind.Script, Enabled: true } && !(user.ValidFrom > now) && !(user.ValidUntil <= now);
 
     private sealed class Nothing : IVisibleScope
     {

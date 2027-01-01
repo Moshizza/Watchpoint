@@ -18,7 +18,8 @@ internal sealed class UnloggedTransitions
     /// <param name="record">The record.</param>
     /// <param name="before">The alarm before it; <see langword="null"/> when it raised the alarm.</param>
     /// <param name="after">The alarm after it.</param>
-    public void Add(LogEnvelope record, Alarm? before, Alarm after)
+    /// <param name="asked">Whether somebody asked for it, such as an acknowledgement.</param>
+    public void Add(LogEnvelope record, Alarm? before, Alarm after, bool asked = false)
     {
         if (!_records.TryAdd(record.Id, after.Id))
         {
@@ -30,7 +31,32 @@ internal sealed class UnloggedTransitions
             _alarms[after.Id] = entry = new Entry { Logged = before };
         }
 
-        entry.Waiting.Enqueue((record.Id, after));
+        entry.Waiting.Enqueue((record.Id, after, asked));
+    }
+
+    /// <summary>
+    /// The alarm before the first thing somebody asked for that is not in the log: when the node stops now, nobody may find it acknowledged, closed or commented
+    /// later. What the alarm itself did stays, the raising most of all.
+    /// </summary>
+    /// <param name="id">The alarm.</param>
+    /// <returns>The alarm; <see langword="null"/>: nothing of that kind waits.</returns>
+    public Alarm? BeforeAsked(AlarmId id)
+    {
+        if (_alarms.TryGetValue(id, out var entry))
+        {
+            var before = entry.Logged;
+            foreach (var (_, after, asked) in entry.Waiting)
+            {
+                if (asked)
+                {
+                    return before;
+                }
+
+                before = after;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>A record is in the log.</summary>
@@ -78,7 +104,7 @@ internal sealed class UnloggedTransitions
             return false;
         }
 
-        foreach (var (record, _) in entry.Waiting)
+        foreach (var (record, _, _) in entry.Waiting)
         {
             _records.Remove(record);
         }
@@ -95,6 +121,6 @@ internal sealed class UnloggedTransitions
     {
         public Alarm? Logged { get; set; }
 
-        public Queue<(Guid Record, Alarm After)> Waiting { get; } = new();
+        public Queue<(Guid Record, Alarm After, bool Asked)> Waiting { get; } = new();
     }
 }

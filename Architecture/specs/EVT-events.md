@@ -170,6 +170,7 @@ Record kind for system events: `sysevent` with body `{ kind, payload, severity?,
 | `notifications.quotaReached` | NOT (T5.05) | warning |
 | `notifications.modemFault` | NOT (T5.05) | warning |
 | `rights.changed` | RGT | info |
+| `scripts.suspended`, `scripts.notDeployed` | SCR | fault |
 | `health.warning`, `health.error`, `health.recovered` | HLT (M9) | warning / fault / info |
 | `licence.clockChanged` | LIC (#964) | warning |
 | `licence.*` | LIC (M7) | various |

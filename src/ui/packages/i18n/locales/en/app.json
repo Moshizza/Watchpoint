@@ -541,6 +541,16 @@
         "licence": {
           "label": "Manage the licence",
           "description": "See the licence panel, request a licence and import one."
+        },
+        "scripts": {
+          "view": {
+            "label": "View scripts",
+            "description": "See scripts and their code in the configuration."
+          },
+          "edit": {
+            "label": "Edit scripts",
+            "description": "Create and change scripts. Who publishes a script lets its script user act and must have all its rights."
+          }
         }
       },
       "reports": {
@@ -871,6 +881,14 @@
     "licence": {
       "clockChanged": {
         "title": "The clock of a server was changed"
+      }
+    },
+    "scripts": {
+      "notDeployed": {
+        "title": "A published script does not run"
+      },
+      "suspended": {
+        "title": "A script was suspended after repeated failures"
       }
     }
   },

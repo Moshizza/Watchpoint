@@ -92,6 +92,12 @@ internal sealed class FakeOperations(AlarmActionHandler handler, FakePartitions 
     /// <summary>The partitions whose owner does it and is gone before it answers.</summary>
     public Func<int, bool> LosesAnswer { get; set; } = _ => false;
 
+    /// <summary>The kinds of records the log refuses for good.</summary>
+    public Func<string, bool> LogRefuses { get; set; } = _ => false;
+
+    /// <summary>Hears of each record that is in the log.</summary>
+    public Action<LogEnvelope>? Kept { get; set; }
+
     public async Task<PartitionOperationResult> InvokeAsync(int partition, string name, Guid id, ReadOnlyMemory<byte> request, CancellationToken ct)
     {
         name.ShouldBeOneOf(handler.Name, raises?.Name ?? handler.Name);
@@ -99,8 +105,20 @@ internal sealed class FakeOperations(AlarmActionHandler handler, FakePartitions 
 
         // As the next owner, which reads the log.
         var recorded = _asked.Add(id) ? null : partitions.Records.Select(r => r.Id).ToHashSet();
+        var before = partitions.Records.Count;
         var answer = await partitions.RunAsync(partition, emitter => name == raises?.Name
             ? raises.Run(emitter, new PartitionOperation(id, request, recorded)) : handler.Run(emitter, new PartitionOperation(id, request, recorded)), ct);
+
+        // As the worker: it appends what was emitted, and then says what was refused.
+        var refused = partitions.Records.Skip(before).Where(r => LogRefuses(r.Kind)).ToList();
+        partitions.Records.RemoveAll(refused.Contains);
+        partitions.Records.Skip(before).ToList().ForEach(r => Kept?.Invoke(r));
+        if (refused.Count > 0)
+        {
+            answer.Refused?.Invoke();
+            throw new PipelineException(PipelineErrors.OperationNotConfirmed());
+        }
+
         return LosesAnswer(partition)
             ? throw new PipelineException(PipelineErrors.OperationNotConfirmed())
             : new PartitionOperationResult(answer.Body, !Elsewhere(partition));
@@ -215,7 +233,8 @@ public abstract class AlarmRig : IDisposable
         codec.Register();
         _runtime = new AlarmRuntime(_rules, codec, registry, notifications: _hook, procedures: _procedures);
         _rights = new AlarmActionRights(_granted);
-        _service = new AlarmService(_runtime, new FakeOperations(new AlarmActionHandler(_runtime, _rights, new FixedTime(_t0)), _partitions), _rights, new FixedTime(_t0));
+        var log = new FakeOperations(new AlarmActionHandler(_runtime, _rights, new FixedTime(_t0)), _partitions) { Kept = record => _runtime.Written(record.P, record) };
+        _service = new AlarmService(_runtime, log, _rights, new FixedTime(_t0));
         _query = new AlarmQuery(_runtime, _h.Facts, _bands);
     }
 

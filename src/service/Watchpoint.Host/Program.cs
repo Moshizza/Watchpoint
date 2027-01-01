@@ -300,13 +300,7 @@ public static class Program
 
         // OpenTelemetry setup (spec HST §6.3)
         var otel = builder.Services.AddOpenTelemetry();
-        otel.WithMetrics(metrics =>
-        {
-            metrics.AddMeter("Watchpoint.*");
-            OpenTelemetry.Metrics.AspNetCoreInstrumentationMeterProviderBuilderExtensions.AddAspNetCoreInstrumentation(metrics);
-            OtelRuntime::OpenTelemetry.Metrics.MeterProviderBuilderExtensions.AddRuntimeInstrumentation(metrics);
-            OpenTelemetry.Metrics.PrometheusExporterMeterProviderBuilderExtensions.AddPrometheusExporter(metrics);
-        });
+        otel.WithMetrics(ConfigureMetrics);
 
         if (!string.IsNullOrEmpty(settings.Telemetry.Otlp.Endpoint) &&
             Uri.TryCreate(settings.Telemetry.Otlp.Endpoint, UriKind.Absolute, out var otlpUri))
@@ -560,6 +554,19 @@ public static class Program
             // If request reached here (not handled by branched prometheus pipeline because port mismatch), return 404
             return Microsoft.AspNetCore.Http.Results.NotFound();
         });
+    }
+
+    /// <summary>What the node measures (spec HST §6.3).</summary>
+    /// <param name="metrics">The metrics of the host.</param>
+    internal static void ConfigureMetrics(OpenTelemetry.Metrics.MeterProviderBuilder metrics)
+    {
+        metrics.AddMeter("Watchpoint.*");
+        OpenTelemetry.Metrics.AspNetCoreInstrumentationMeterProviderBuilderExtensions.AddAspNetCoreInstrumentation(metrics);
+        OtelRuntime::OpenTelemetry.Metrics.MeterProviderBuilderExtensions.AddRuntimeInstrumentation(metrics);
+        OpenTelemetry.Metrics.PrometheusExporterMeterProviderBuilderExtensions.AddPrometheusExporter(metrics);
+
+        // Not measured: ASP.NET Core (10.0.16) throws here for a live connection that opens while the node stops, and the stop logs a fatal error (#1006).
+        OpenTelemetry.Metrics.MeterProviderBuilderExtensions.AddView(metrics, "signalr.server.connection.duration", OpenTelemetry.Metrics.MetricStreamConfiguration.Drop);
     }
 
     /// <summary>

@@ -628,24 +628,9 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
     /// <summary>One step at the node that runs the partition; when it may be sent, that is in the log.</summary>
     private async Task<bool> AskAsync(Command command, Guid id, DispatchStep step, CancellationToken ct)
     {
-        var record = DispatchOperationHandler.SentRecord(id, command.Id);
-        var written = _s.Waiters.Register(record);
-        try
-        {
-            var result = await _s.Operations.InvokeAsync(Partitioning.Of(command.Target), DispatchOperationHandler.OperationName, id,
-                JsonSerializer.SerializeToUtf8Bytes(step, CommandRecordCodec.Info<DispatchStep>()), ct).ConfigureAwait(false);
-            var go = JsonSerializer.Deserialize(result.Body.Span, CommandRecordCodec.Info<DispatchAnswer>())!.Go;
-            if (go && !_s.Ownership.IsClustered)
-            {
-                await written.WaitAsync(ct).ConfigureAwait(false); // on a single node the answer comes before the record is stored
-            }
-
-            return go;
-        }
-        finally
-        {
-            _s.Waiters.Forget(record);
-        }
+        var result = await _s.Operations.InvokeAsync(Partitioning.Of(command.Target), DispatchOperationHandler.OperationName, id,
+            JsonSerializer.SerializeToUtf8Bytes(step, CommandRecordCodec.Info<DispatchStep>()), ct).ConfigureAwait(false);
+        return JsonSerializer.Deserialize(result.Body.Span, CommandRecordCodec.Info<DispatchAnswer>())!.Go;
     }
 
     /// <summary>

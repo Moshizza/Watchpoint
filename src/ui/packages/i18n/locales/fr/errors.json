@@ -900,8 +900,21 @@
       "too_many_results": "Il y a plus de {max} résultats ; restreignez la demande.",
       "unknown_method": "Le script a appelé une méthode d'API qui n'existe pas."
     },
+    "document": {
+      "file_name": "« {name} » ne peut pas être le nom d'un fichier. Utilisez des lettres, des chiffres, _ et -, des dossiers avec /, et .js à la fin.",
+      "typescript": "Les fichiers d'un script sont en JavaScript (.js). TypeScript ne peut pas encore être utilisé.",
+      "entry_missing": "Le fichier « {name} », par lequel le script commence, n'existe pas.",
+      "too_large": "Le script est trop grand : au plus {files} fichiers et {kilobytes} Ko au total."
+    },
     "host": {
       "unavailable": "L'hôte de scripts n'est pas disponible pour le moment."
+    },
+    "identity": {
+      "unusable": "{reason, select, not_script {Le script ne peut agir que comme utilisateur de script, pas comme une personne.} reserved {Cet utilisateur appartient à Watchpoint. Choisissez un utilisateur de script à vous.} disabled {L'utilisateur du script est désactivé ou n'est pas valide actuellement.} other {L'utilisateur du script n'existe pas.}}",
+      "not_delegable": "Vous ne pouvez pas faire agir {identity} : cet utilisateur a des droits que vous n'avez pas."
+    },
+    "key": {
+      "duplicate": "Un autre script a déjà la clé {key}."
     },
     "licence": {
       "missing": "Les scripts ne font pas partie de la licence de ce site."

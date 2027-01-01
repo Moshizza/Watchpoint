@@ -900,8 +900,21 @@
       "too_many_results": "There are more than {max} results; ask for less.",
       "unknown_method": "The script called an API method that does not exist."
     },
+    "document": {
+      "file_name": "\"{name}\" cannot be the name of a file. Use letters, digits, _ and -, folders with /, and .js at the end.",
+      "typescript": "Files of a script are JavaScript (.js). TypeScript cannot be used yet.",
+      "entry_missing": "The file \"{name}\", with which the script begins, is not there.",
+      "too_large": "The script is too large: at most {files} files and {kilobytes} KB together."
+    },
     "host": {
       "unavailable": "The script host is not available right now."
+    },
+    "identity": {
+      "unusable": "{reason, select, not_script {The script can only act as a script user, not as a person.} reserved {This user belongs to Watchpoint itself. Choose a script user of your own.} disabled {The script user of the script is disabled or not valid now.} other {The script user of the script does not exist.}}",
+      "not_delegable": "You cannot let {identity} act: this user has rights that you do not have."
+    },
+    "key": {
+      "duplicate": "Another script already has the key {key}."
     },
     "licence": {
       "missing": "Scripting is not included in the licence of this site."
