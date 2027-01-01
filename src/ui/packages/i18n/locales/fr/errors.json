@@ -1323,7 +1323,8 @@
     },
     "camera": {
       "offline": "La caméra ne répond pas.",
-      "no_provider": "Cet équipement n'a pas de vidéo."
+      "no_provider": "Cet équipement n'a pas de vidéo.",
+      "signin_refused": "La caméra refuse l'utilisateur ou le mot de passe. Nouvel essai dans {minutes} min, ou tout de suite si vous les changez dans la connexion."
     },
     "source": {
       "failed": "Le système vidéo n'a pas fourni la vidéo."

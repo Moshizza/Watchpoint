@@ -118,7 +118,34 @@ public sealed class LicensingPostgresTests(PostgresContainerFixture postgres)
             }
         });
 
-        since[LicenceIssueKind.Missing].ShouldBe(raised.Since);
+        since[LicenceIssueKind.Missing].Since.ShouldBe(raised.Since);
+    }
+
+    [Fact]
+    public async Task LIC_I_010_A_finding_whose_time_has_ended_is_read_back_so_also_one_of_an_older_version()
+    {
+        await using var database = await postgres.CreateDatabaseAsync(nameof(LicensingPostgresTests), Ct);
+        await using var services = await ServicesAsync(database);
+        var factory = services.GetRequiredService<IDbContextFactory<LicensingDbContext>>();
+        var since = TimeProvider.System.GetUtcNow();
+        since = since.AddTicks(-(since.Ticks % TimeSpan.TicksPerMicrosecond));
+        await using (var db = await factory.CreateDbContextAsync(Ct))
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"INSERT INTO wp_licensing.licence_findings (id, kind, node, since) VALUES ({Guid.CreateVersion7()}, 'TermExpired', '', {since})", Ct);
+        }
+
+        // What an evaluation raises when it knows the start: the time of its kind.
+        var term = new LicenceIssue(LicenceIssueKind.TermExpired, since, since.AddDays(30), new Dictionary<string, object?>());
+        var overuse = new LicenceIssue(LicenceIssueKind.TemporaryOveruse, since, since.AddDays(20), new Dictionary<string, object?>());
+        (await Findings.ReconcileAsync(factory, "node-a", [term, overuse], since, Ct)).Values.ShouldAllBe(f => !f.Ended);
+        var longer = overuse with { GraceUntil = since.AddDays(30) };
+        var ended = await Findings.ReconcileAsync(factory, "node-a", [term, longer], since.AddDays(25), Ct);
+        ended[LicenceIssueKind.TermExpired].ShouldBe((since, since.AddDays(30), false));
+        ended[LicenceIssueKind.TemporaryOveruse].ShouldBe((since, since.AddDays(20), true));
+
+        var earlier = await Findings.ReconcileAsync(factory, "node-b", [term, overuse], since.AddDays(1), Ct);
+        earlier[LicenceIssueKind.TemporaryOveruse].Ended.ShouldBeTrue();
     }
 
     [Fact]

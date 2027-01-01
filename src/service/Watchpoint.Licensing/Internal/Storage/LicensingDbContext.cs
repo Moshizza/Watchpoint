@@ -41,6 +41,7 @@ internal class LicensingDbContext(DbContextOptions options, StorageContextInfo i
             b.Property(e => e.LicenceId).HasColumnName("licence_id").IsRequired();
             b.Property(e => e.Version).HasColumnName("version");
             b.Property(e => e.Document).HasColumnName("document").IsRequired();
+            b.Property(e => e.IssuedAt).HasColumnName("issued_at");
             b.Property(e => e.ImportedAt).HasColumnName("imported_at");
             b.Property(e => e.ImportedBy).HasColumnName("imported_by");
             b.Property(e => e.Current).HasColumnName("current");
@@ -88,6 +89,8 @@ internal class LicensingDbContext(DbContextOptions options, StorageContextInfo i
             b.Property(e => e.Kind).HasColumnName("kind").IsRequired();
             b.Property(e => e.Node).HasColumnName("node").IsRequired();
             b.Property(e => e.Since).HasColumnName("since");
+            b.Property(e => e.GraceUntil).HasColumnName("grace_until");
+            b.Property(e => e.EndedAt).HasColumnName("ended_at");
             b.Property(e => e.ClearedAt).HasColumnName("cleared_at");
             b.HasIndex(e => new { e.Kind, e.Node }).HasFilter("cleared_at IS NULL").IsUnique();
         });
@@ -175,6 +178,9 @@ internal sealed class LicenceRecord
 
     public string Document { get; set; } = "{}";
 
+    /// <summary>When the company issued it; none for a row of an older version.</summary>
+    public DateTimeOffset? IssuedAt { get; set; }
+
     public DateTimeOffset ImportedAt { get; set; }
 
     public Guid? ImportedBy { get; set; }
@@ -234,6 +240,12 @@ internal sealed class LicenceFindingRecord
     public string Node { get; set; } = string.Empty;
 
     public DateTimeOffset Since { get; set; }
+
+    /// <summary>Until when its time of grace lasts, fixed when it was opened; none for a kind without one and for a row of an older version.</summary>
+    public DateTimeOffset? GraceUntil { get; set; }
+
+    /// <summary>When its time of grace was first seen to have ended; from then on the finding restricts (spec LIC §10).</summary>
+    public DateTimeOffset? EndedAt { get; set; }
 
     public DateTimeOffset? ClearedAt { get; set; }
 }

@@ -75,7 +75,14 @@ public enum LicenceIssueKind
 /// <param name="Since">When the issue first appeared.</param>
 /// <param name="GraceUntil">When the grace period ends, or <see langword="null"/> when the kind has no grace.</param>
 /// <param name="Details">Extra details for the banner/UI (e.g. node id, matched count, quota numbers).</param>
-public sealed record LicenceIssue(LicenceIssueKind Kind, DateTimeOffset Since, DateTimeOffset? GraceUntil, IReadOnlyDictionary<string, object?> Details);
+public sealed record LicenceIssue(LicenceIssueKind Kind, DateTimeOffset Since, DateTimeOffset? GraceUntil, IReadOnlyDictionary<string, object?> Details)
+{
+    /// <summary>
+    /// Gets whether the grace period has ended. It stays so until the cause is repaired or a newly issued licence is imported, whatever the
+    /// clock says (spec LIC §10).
+    /// </summary>
+    public bool Ended { get; init; }
+}
 
 /// <summary>Summary of the currently active licence, for display and status (spec LIC §10, §11).</summary>
 /// <param name="LicenceId">The licence id.</param>

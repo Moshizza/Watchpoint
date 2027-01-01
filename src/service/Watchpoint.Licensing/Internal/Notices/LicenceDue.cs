@@ -38,7 +38,7 @@ internal static class LicenceDue
         {
             // One id per kind and date, whatever the exact start: an issue that comes and goes begins anew each time, and nodes see it
             // seconds apart. The restriction has an id of its own: another node's reminder of that day must not take its place.
-            if (issue.Kind == LicenceIssueKind.Missing || issue.GraceUntil <= now)
+            if (issue.Kind == LicenceIssueKind.Missing || issue.Ended || issue.GraceUntil <= now)
             {
                 // Only what restricts the site says so: a last known state may be older than the repair.
                 if (status.State is LicenceState.Restricted or LicenceState.Unlicensed)

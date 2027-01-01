@@ -235,6 +235,7 @@ const Watchpoint.Integration.Abstractions.Features.Video.VideoExportStatus.MaxCh
 const Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.NoRecording = "video.recording.none" -> string!
 const Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.Offline = "video.camera.offline" -> string!
 const Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.PresetNotFound = "video.preset.not_found" -> string!
+const Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.SignInRefused = "video.camera.signin_refused" -> string!
 const Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.SourceFailed = "video.source.failed" -> string!
 const Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.Unsupported = "video.capability.unsupported" -> string!
 override Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.AreaZoom.<Clone>$() -> Watchpoint.Integration.Abstractions.Features.Video.PtzOperation.AreaZoom!
@@ -352,6 +353,7 @@ static Watchpoint.Integration.Abstractions.Features.Video.VideoExportStatus.oper
 static Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.NoRecordingError() -> Watchpoint.Kernel.Results.Error!
 static Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.OfflineError() -> Watchpoint.Kernel.Results.Error!
 static Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.PresetNotFoundError(string! preset) -> Watchpoint.Kernel.Results.Error!
+static Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.SignInRefusedError(System.TimeSpan nextTry) -> Watchpoint.Kernel.Results.Error!
 static Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.SourceFailedError() -> Watchpoint.Kernel.Results.Error!
 static Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.UnsupportedError(string! feature) -> Watchpoint.Kernel.Results.Error!
 static Watchpoint.Integration.Abstractions.Features.Video.VideoRange.operator !=(Watchpoint.Integration.Abstractions.Features.Video.VideoRange? left, Watchpoint.Integration.Abstractions.Features.Video.VideoRange? right) -> bool
@@ -367,3 +369,5 @@ const Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.Pic
 const Watchpoint.Integration.Abstractions.Features.Video.VideoSnapshot.MaxBytes = 5242880 -> int
 static Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.PictureTooLargeError() -> Watchpoint.Kernel.Results.Error!
 Watchpoint.Integration.Abstractions.Context.IDeviceMap.Disabled.get -> System.Collections.Generic.IReadOnlySet<Watchpoint.Integration.Abstractions.Model.DeviceKey>!
+Watchpoint.Integration.Abstractions.Context.HttpClientOptions.FollowRedirects.get -> bool
+Watchpoint.Integration.Abstractions.Context.HttpClientOptions.FollowRedirects.init -> void

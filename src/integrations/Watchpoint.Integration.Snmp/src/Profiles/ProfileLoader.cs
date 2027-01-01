@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 using Watchpoint.Integration.Snmp.Mib;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
-using static Watchpoint.Integration.Snmp.JsonFields;
+using static Watchpoint.Integration.Sdk.Settings.JsonFields;
 
 namespace Watchpoint.Integration.Snmp.Profiles;
 
