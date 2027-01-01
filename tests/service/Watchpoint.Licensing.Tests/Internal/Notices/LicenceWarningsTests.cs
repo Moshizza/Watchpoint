@@ -7,6 +7,7 @@ using Watchpoint.Kernel.Testing;
 using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Format;
 using Watchpoint.Licensing.Internal.Notices;
+using Watchpoint.Licensing.Internal.Validation;
 using Watchpoint.Licensing.Tests.Internal.Activation;
 using Xunit;
 
@@ -241,7 +242,29 @@ public sealed class LicenceWarningsTests : IDisposable
             await node.RunOnceAsync(Ct);
             _gate.Status = Term(365);
             (await node.IsStillDueAsync(_port.Sent[^1].Id, Ct)).ShouldBe(stays, kind.ToString());
+
+            // Something else is wrong now: that does not keep the old warning.
+            _gate.Status = Status(LicenceState.Grace, issues: Issue(LicenceIssueKind.OnlineValidationOverdue, 0, 5));
+            (await node.IsStillDueAsync(_port.Sent[^1].Id, Ct)).ShouldBe(stays, kind.ToString());
         }
+    }
+
+    [Fact]
+    public async Task LIC_U_253_The_days_come_from_the_time_of_the_licence()
+    {
+        _gate.Status = Term(40);
+        await SaveAsync(_default with { Recipients = [_port.Person("Office")] });
+        using var records = new LicenceRecords(_database, new LicensingOptions(), null!, null!, _time, NullLogger<LicenceRecords>.Instance);
+        records.Clock.Start(null, null);
+        var node = new LicenceWarnings(_database, _store, _gate, _audit, _time, NullLogger<LicenceWarnings>.Instance, _port, records);
+        await node.RunOnceAsync(Ct);
+        _port.Sent.ShouldBeEmpty();
+
+        // Thirty-five days have passed, as another node proves; the clock of this one stands still.
+        records.Clock.Learn(_start.AddDays(35));
+        await node.RunOnceAsync(Ct);
+        _port.Sent.ShouldHaveSingleItem().Kind.ShouldBe(LicenceNoticeKind.Ending);
+        (await node.IsStillDueAsync(_port.Sent[0].Id, Ct)).ShouldBeTrue();
     }
 
     [Fact]
