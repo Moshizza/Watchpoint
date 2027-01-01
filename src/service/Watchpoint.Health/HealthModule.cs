@@ -52,6 +52,7 @@ public static class HealthModule
         services.AddSingleton<IHealthCollector>(sp => new NodeResourcesCollector(Self(sp), sp.GetService<INodeResourceSource>(), sp.GetService<INodeLoadSource>()));
         services.AddSingleton<IHealthCollector>(sp => new ClockCollector(Self(sp), sp.GetService<IClockOffsetSource>()));
         services.AddSingleton<IHealthCollector>(sp => new SystemClockCollector(Self(sp), sp.GetService<ISystemClockSource>()));
+        services.AddSingleton<IHealthCollector>(sp => new LicenceCountCollector(Self(sp), sp.GetService<ILicenceCountSource>()));
         services.AddSingleton<IHealthCollector>(sp => new DatabaseCollector(sp.GetService<IDatabaseHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new HistoryJobsCollector(sp.GetService<IHistoryJobsHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new HistoryPassCollector(Self(sp), sp.GetService<IHistoryJobsHealthSource>()));

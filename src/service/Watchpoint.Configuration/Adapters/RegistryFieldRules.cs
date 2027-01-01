@@ -58,6 +58,11 @@ internal sealed class RegistryFieldRules(IRegistryReader registry)
             yield return new Problem(ProblemSeverity.Warning, RegistryErrors.SiteTimeZoneMoves, Args.Of(("from", live), ("to", zone)), null, "/timeZone", []);
         }
 
+        if (document["appearance"] is JsonObject && Skins.Check(RegistryDocuments.AppearanceOf(document, null), registry.Site.Appearance, "/appearance") is { } skin)
+        {
+            yield return Problem(skin);
+        }
+
         foreach (var problem in Coordinates(document))
         {
             yield return problem;

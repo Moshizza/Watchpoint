@@ -64,6 +64,7 @@ public static class LicensingModule
         services.TryAddSingleton<IRemoteHostsSource, NotYetAvailableRemoteHostsSource>();
         services.TryAddSingleton<IFeatureUsageSource, NotYetAvailableFeatureUsageSource>();
         services.TryAddSingleton<UsageCalculator>();
+        services.TryAddSingleton<SecondCount>();
         services.TryAddSingleton(sp => ActivatorUtilities.CreateInstance<LicenceValidator>(sp, sp.GetRequiredService<LicensingOptions>()));
         services.TryAddSingleton<Watchpoint.Cluster.Contracts.INodeStanding>(sp => new NodeStanding(sp.GetRequiredService<LicenceValidator>()));
         services.TryAddSingleton<ILicenceGate>(sp => new LicenceGate(sp.GetRequiredService<LicenceValidator>(), sp.GetRequiredService<TimeProvider>()));
@@ -93,7 +94,7 @@ public static class LicensingModule
         services.AddSingleton<IHistoryWindow>(sp => new HistoryWindowGuard(sp.GetRequiredService<LicenceGuard>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ISessionAdmission>(sp => new SeatGuard(sp.GetRequiredService<LicenceGuard>(), sp.GetRequiredService<ISessionRegistry>));
         services.AddSingleton<ILicenceProjection>(sp => new PublishGuard(sp.GetRequiredService<LicenceGuard>(), sp.GetRequiredService<UsageCalculator>(),
-            sp.GetRequiredService<IDeviceLicenceClassResolver>(), () => sp.GetService<IVersionService>()));
+            sp.GetRequiredService<IDeviceLicenceClassResolver>(), () => sp.GetService<IVersionService>(), sp.GetRequiredService<SecondCount>()));
         services.Replace(ServiceDescriptor.Singleton<IConnectionAdmission>(sp => new ConnectionGuard(
             sp.GetRequiredService<LicenceGuard>(), () => FeaturesInUse(sp))));
         services.AddHostedService<LicenceBanner>();

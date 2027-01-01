@@ -36,7 +36,8 @@ internal sealed class ArchiveFolder(string root, IArchiveFormat format)
             return null;
         }
 
-        return Guid.TryParse(await File.ReadAllTextAsync(path, ct).ConfigureAwait(false), out var id) ? id : throw new ArchiveException("marker_unreadable");
+        using var marker = new StreamReader(OpenRead(path));
+        return Guid.TryParse(await marker.ReadToEndAsync(ct).ConfigureAwait(false), out var id) ? id : throw new ArchiveException("marker_unreadable");
     }
 
     /// <summary>Gives the folder an identity.</summary>
@@ -206,7 +207,7 @@ internal sealed class ArchiveFolder(string root, IArchiveFormat format)
         ["watchpoint.schema"] = "1",
     };
 
-    private static FileStream OpenRead(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, useAsync: true);
+    private static FileStream OpenRead(string path) => FinalName.OpenRead(path, BufferSize, FileOptions.Asynchronous);
 
     private static void TryDelete(string path)
     {

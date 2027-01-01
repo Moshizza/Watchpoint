@@ -80,7 +80,11 @@ export function themeOf(theme: ThemeName, skin: SkinName = standardSkin): ThemeV
 
 /** The skin of the page, or of a part of it that has its own. */
 export function skinOf(element: Element): SkinName {
-  const name = element.closest<HTMLElement>('[data-skin]')?.dataset['skin'];
+  return knownSkin(element.closest<HTMLElement>('[data-skin]')?.dataset['skin']);
+}
+
+/** The skin of that name; the standard one for none and for a name this version does not know. */
+export function knownSkin(name: string | null | undefined): SkinName {
   return skinNames.find((skin) => skin === name) ?? standardSkin;
 }
 
@@ -99,4 +103,12 @@ export function applyTheme(
   element.style.colorScheme = known === 'light' ? 'light' : 'dark';
   element.setAttribute('data-theme', known);
   element.setAttribute('data-skin', skin);
+}
+
+/** Shows the page in a skin; the theme stays as it is. */
+export function applySkin(skin: SkinName): void {
+  const page = document.documentElement;
+  if (skinOf(page) !== skin) {
+    applyTheme((page.dataset['theme'] ?? 'dark') as ThemeName, page, skin);
+  }
 }

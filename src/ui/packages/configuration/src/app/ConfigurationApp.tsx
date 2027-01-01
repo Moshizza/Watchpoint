@@ -29,6 +29,7 @@ import { rosterObjectType } from '../notifications/rosters.ts';
 import { DeviceEditor } from '../registry/DeviceEditor.tsx';
 import { DevicesPage } from '../registry/DevicesGrid.tsx';
 import { LocationEditor, LocationsPage } from '../registry/LocationsEditor.tsx';
+import { AppearancePage } from '../registry/AppearancePage.tsx';
 import { SiteEditor } from '../registry/SiteEditor.tsx';
 import { registryObjectTypes } from '../registry/registryTypes.ts';
 import { CustomFieldEditor, CustomFieldsPage } from '../registry/CustomFieldsEditor.tsx';
@@ -122,6 +123,7 @@ const builtSections: RouteObject[] = [
   { path: 'config/directories/:id', element: <DirectoryEditor /> },
   { path: 'config/rights-copy', element: <RightsCopyPage /> },
   { path: 'config/health', element: <HealthPage /> },
+  { path: 'config/appearance', element: <AppearancePage /> },
   { path: 'config/licence', element: <LicencePage /> },
   { path: 'config/bi-access', element: <BiAccessPage /> },
 ];
@@ -144,6 +146,7 @@ const built = new Set([
   'groups',
   'rightsCopy',
   'health',
+  'appearance',
   'licence',
   'biAccess',
 ]);

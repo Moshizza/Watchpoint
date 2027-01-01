@@ -136,7 +136,7 @@ internal sealed class BootstrapSecretStore(SecretsOptions options, MasterKeyAcce
             return items;
         }
 
-        using var json = JsonDocument.Parse(File.ReadAllBytes(FilePath));
+        using var json = JsonDocument.Parse(SecureFiles.ReadAll(FilePath));
         var root = json.RootElement;
         var fileKeyId = root.TryGetProperty("keyId", out var k) ? k.GetString() ?? string.Empty : string.Empty;
         foreach (var item in root.GetProperty("items").EnumerateObject())
@@ -183,7 +183,7 @@ internal sealed class BootstrapSecretStore(SecretsOptions options, MasterKeyAcce
         }
 
         AfterTempWrite?.Invoke();
-        File.Move(temp, FilePath, overwrite: true);
+        FileReplacement.Replace(temp, FilePath);
         FinalName.FlushFolder(options.SecretsDirectory);
     }
 

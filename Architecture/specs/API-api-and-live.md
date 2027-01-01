@@ -221,7 +221,7 @@ cancelled`, progress (0–100 + message key), result (JSON or file id), the erro
 
 | Method and path | Auth | Response |
 |---|---|---|
-| `GET /api/v1/system/info` | anonymous | `{ product: "Watchpoint", version, apiVersion: "1.0", liveProtocol: 1, siteName, nodeId, nodeName, environment, features: [...], supportedCultures: ["en","fr","ar"], time: "…" }` (features = enabled modules; `webSsoOnly: true` when the web client has no password sign-in, WEB §7) |
+| `GET /api/v1/system/info` | anonymous | `{ product: "Watchpoint", version, apiVersion: "1.0", liveProtocol: 1, siteName, nodeId, nodeName, environment, features: [...], supportedCultures: ["en","fr","ar"], time: "…" }` (features = enabled modules; `webSsoOnly: true` when the web client has no password sign-in, WEB §7); `appearance: { skin }` is the look of the site (REG §4), absent when it is the standard one |
 | `GET /api/v1/system/ca` | anonymous | SEC §7 CA certificate PEM + SHA-256 fingerprint |
 | `GET /api/v1/system/nodes` | authenticated | Node list (M1: one) for client failover (CLU later) |
 | `GET /api/v1/jobs/{id}`, `DELETE /api/v1/jobs/{id}` | owner or administrator | §5.6 |

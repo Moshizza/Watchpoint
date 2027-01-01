@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Shouldly;
 using Watchpoint.Secrets.Internal;
+using Watchpoint.Storage.Contracts;
 using Xunit;
 
 namespace Watchpoint.Secrets.Tests;
@@ -193,6 +194,27 @@ public sealed class CertificateTests : IDisposable
         issued.Thumbprint.ShouldNotBe(first.Thumbprint);
         issued.HasPrivateKey.ShouldBeTrue();
         _harness.CreateCertificates().GetServerCertificate().Thumbprint.ShouldBe(issued.Thumbprint, "once");
+    }
+
+    [Fact]
+    public void SEC_U_036_The_certificates_are_read_and_renewed_while_another_process_has_their_files()
+    {
+        var first = _harness.CreateCertificates();
+        var server = first.GetServerCertificate();
+        _harness.Clock.Advance(server.NotAfter.ToUniversalTime() - _harness.Clock.GetUtcNow().UtcDateTime - TimeSpan.FromDays(1));
+
+        using (FinalName.OpenRead(first.NodePath))
+        {
+            first.CheckRenewal();
+        }
+
+        var renewed = first.GetServerCertificate();
+        renewed.Thumbprint.ShouldNotBe(server.Thumbprint);
+        using var ca = MasterKeyAndBootstrapTests.HeldAsByAMove(first.CaPath);
+        using var node = MasterKeyAndBootstrapTests.HeldAsByAMove(first.NodePath);
+        var second = _harness.CreateCertificates();
+        second.GetServerCertificate().Thumbprint.ShouldBe(renewed.Thumbprint);
+        second.GetCaCertificate().Thumbprint.ShouldBe(first.GetCaCertificate().Thumbprint);
     }
 
     [Fact]

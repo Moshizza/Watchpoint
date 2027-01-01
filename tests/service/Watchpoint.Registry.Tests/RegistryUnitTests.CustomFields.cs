@@ -213,6 +213,34 @@ public sealed partial class RegistryUnitTests
     }
 
     [Fact]
+    public async Task REG_U_127_The_skin_of_the_site_is_checked_when_it_is_chosen_only()
+    {
+        RegistryChange.UpdateSite Skin(string? name) => new(_snapshot.Site with { Appearance = name is null ? null : new SiteAppearance(name) });
+        async Task<SiteAppearance?> StoredAsync()
+        {
+            await using var db = new RegistryDbContext(_options, _info);
+            return (await RegistrySnapshotLoader.LoadAsync(db, _snapshot.Site.Id, NullLogger.Instance, TestContext.Current.CancellationToken)).Site.Appearance;
+        }
+
+        Skins.Names.ShouldBe(["stone", "ocean", "beacon", "dawn"]);
+        (await ErrorsAsync(ApplyAsync(Skin("neon")))).ShouldBe(["/changes/0/site/appearance/skin common.value.not_allowed"]);
+        (await ApplyAsync(Skin("ocean"))).IsSuccess.ShouldBeTrue();
+        _reader.Site.Appearance.ShouldBe(new SiteAppearance("ocean"));
+        (await StoredAsync()).ShouldBe(new SiteAppearance("ocean"));
+
+        // A name of another version that is stored already: nothing is refused because of it, and nothing that cannot be read stops a start.
+        Skins.Check(new("neon"), new("neon"), "").ShouldBeNull();
+        RegistryAppearance.Read("""{"skin":"neon"}""").ShouldBe(new SiteAppearance("neon"));
+        foreach (var broken in new[] { null, "{}", "[]", "1", "no json", """{"skin":1}""" })
+        {
+            RegistryAppearance.Read(broken).ShouldBeNull();
+        }
+
+        (await ApplyAsync(Skin(null))).IsSuccess.ShouldBeTrue();
+        (await StoredAsync()).ShouldBeNull();
+    }
+
+    [Fact]
     public async Task REG_U_079_Geometry_merge_and_bounds()
     {
         var (_, devices) = await SeedQueryDevicesAsync(("d", "ac.door", [], null));

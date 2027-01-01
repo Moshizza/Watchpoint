@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { applyTheme, skinLabel, skinNames, skinOf, themeNames, themeOf, type ThemeVariables } from './index.ts';
+import {
+  applySkin,
+  applyTheme,
+  knownSkin,
+  skinLabel,
+  skinNames,
+  skinOf,
+  themeNames,
+  themeOf,
+  type ThemeVariables,
+} from './index.ts';
 
 type Rgba = [number, number, number, number];
 
@@ -147,5 +157,16 @@ describe('UI tokens test', () => {
     applyTheme('sepia' as 'dark', page);
     expect(page.dataset).toMatchObject({ skin: 'dawn', theme: 'dark' });
     expect(skinOf(page)).toBe('dawn');
+  });
+
+  it('UIC-U-095 another skin for the page keeps its theme; an unknown name is the standard skin', () => {
+    const page = document.documentElement;
+    applyTheme('high-contrast', page, 'dawn');
+    applySkin('beacon');
+    expect(page.dataset).toMatchObject({ skin: 'beacon', theme: 'high-contrast' });
+    expect(page.style.getPropertyValue('--wp-radius-card')).toBe(
+      themeOf('high-contrast', 'beacon')['--wp-radius-card'],
+    );
+    expect([knownSkin('ocean'), knownSkin('neon'), knownSkin(null)]).toEqual(['ocean', 'dawn', 'dawn']);
   });
 });

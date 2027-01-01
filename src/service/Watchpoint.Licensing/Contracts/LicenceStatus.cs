@@ -80,6 +80,12 @@ public enum LicenceIssueKind
 
     /// <summary>The licence cannot be evaluated, for example because the database does not answer.</summary>
     StateUnknown,
+
+    /// <summary>The devices of the database and those a node has in memory do not come to the same use.</summary>
+    CountsDiffer,
+
+    /// <summary>The same licence is used by another machine or installation.</summary>
+    LicenceCopied,
 }
 
 /// <summary>One active issue of the current <see cref="LicenceStatus"/> (spec LIC §10).</summary>
