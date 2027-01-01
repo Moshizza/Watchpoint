@@ -5,6 +5,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Npgsql;
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.IntegrationTests.Alarms;
@@ -119,6 +121,83 @@ public sealed class NotificationsHostIntegrationTests(NotificationsNodeFixture n
 
         var messages = JsonNode.Parse(await admin.GetStringAsync($"api/v1/notifications/messages?alarmId={alarm!.Id}", Ct))!["items"]!.AsArray();
         messages.Single()!["status"]!.GetValue<string>().ShouldBe("sent");
+    }
+
+    [Fact]
+    public async Task NOT_I_017_A_document_has_one_spelling_on_every_way_out_also_when_it_was_stored_in_the_old_one()
+    {
+        using var admin = node.Client(await node.SignInAsync("desktop", Ct));
+        async Task<(JsonNode Body, string Tag)> Send(HttpMethod method, string path, string? json = null, string? tag = null)
+        {
+            using var request = new HttpRequestMessage(method, "api/v1/" + path) { Content = json is null ? null : new StringContent(json, Encoding.UTF8, "application/json") };
+            if (tag is not null)
+            {
+                request.Headers.TryAddWithoutValidation("If-Match", tag);
+            }
+
+            using var response = await admin.SendAsync(request, Ct);
+            var body = await response.Content.ReadAsStringAsync(Ct);
+            response.IsSuccessStatusCode.ShouldBeTrue($"{method} {path}: {body}");
+            return (body.Length == 0 ? new JsonObject() : JsonNode.Parse(body)!, response.Headers.ETag?.Tag ?? string.Empty);
+        }
+
+        async Task Sql(string sql, Guid id)
+        {
+            await using var connection = new NpgsqlConnection(node.ConnectionString);
+            await connection.OpenAsync(Ct);
+            await using var command = new NpgsqlCommand(sql, connection);
+            command.Parameters.AddWithValue("id", id);
+            (await command.ExecuteNonQueryAsync(Ct)).ShouldBeGreaterThan(0);
+        }
+
+        // Read on its own, a document names also what is not given.
+        static string Given(JsonNode document) => Regex.Replace(document.ToJsonString(), "\"[a-zA-Z]+\":null,?", string.Empty).Replace(",}", "}", StringComparison.Ordinal);
+
+        static string[] Days(JsonNode document) => [.. document["entries"]![0]!["ranges"]![0]!["days"]!.AsArray().Select(d => d!.GetValue<string>())];
+
+        var contact = (await Send(HttpMethod.Post, "notification-contacts", """{"name":"Night guard","email":"nights@site.test","preferredChannels":["email"]}""")).Body["id"]!.GetValue<Guid>();
+        var people = $$"""[{"contact":"{{contact}}"}]""";
+        var id = (await Send(HttpMethod.Post, "rosters", $$"""
+            {"name":"Nights","entries":[{"order":1,"ranges":[{"days":["monday","friday"],"start":"20:00:00","end":"08:00:00"}],"recipients":{{people}}}],"fallback":{{people}}}
+            """)).Body["id"]!.GetValue<Guid>();
+        var live = (await Send(HttpMethod.Get, "rosters/" + id)).Body;
+        Days(live).ShouldBe(["monday", "friday"]);
+
+        // Through a draft that does not touch them: the same documents.
+        var (created, tag) = await Send(HttpMethod.Post, "drafts", """{"name":"Nights"}""");
+        var draft = "drafts/" + created["id"]!.GetValue<Guid>();
+        var inDraft = $"{draft}/objects/notifications.roster/{id}";
+        var content = (await Send(HttpMethod.Get, inDraft)).Body["document"]!["content"]!;
+        Given(content["entries"]!).ShouldBe(Given(live["entries"]!));
+        (await Send(HttpMethod.Get, $"{draft}/objects/notifications.contact/{contact}")).Body["document"]!["content"]!["preferredChannels"]![0]!.GetValue<string>().ShouldBe("email");
+        var channel = (await Send(HttpMethod.Get, "notification-channels")).Body["items"]!.AsArray().First(c => c!["document"]!["instanceId"]!.GetValue<string>() == "email-default")!["id"]!.GetValue<Guid>();
+        (await Send(HttpMethod.Get, $"{draft}/objects/notifications.channel/{channel}")).Body["document"]!["content"]!["email"]!["security"]!.GetValue<string>().ShouldBe("none");
+
+        // What a client writes in the old spelling comes back in the one spelling, at once and later.
+        content["name"] = "Nights of the week";
+        string Entry(string days) => $$"""
+            {"ref":{"type":"notifications.roster","id":"{{id}}"},"operation":"update","baseVersion":1,"content":{{content.ToJsonString().Replace("monday", days, StringComparison.Ordinal)}}}
+            """;
+        (var set, tag) = await Send(HttpMethod.Put, draft + "/entries", Entry("Monday"), tag);
+        set.ToJsonString().ShouldNotContain("Monday", Case.Sensitive);
+
+        // An open draft, a version and a live document from before.
+        await Sql("UPDATE wp_config.draft_entries SET content = replace(replace(content::text, 'monday', 'Monday'), 'friday', 'Friday')::jsonb WHERE object_id = @id", id);
+        Days((await Send(HttpMethod.Get, inDraft)).Body["document"]!["content"]!).ShouldBe(["monday", "friday"]);
+        var changes = (await Send(HttpMethod.Get, draft + "/diff")).Body["items"]!.AsArray().Single()!.ToJsonString();
+        changes.ShouldContain("/name");
+        changes.ShouldNotContain("days");
+
+        var version = (await Send(HttpMethod.Post, draft + "/publish", """{"comment":"a name"}""", tag)).Body["version"]!.GetValue<long>();
+        live = (await Send(HttpMethod.Get, "rosters/" + id)).Body;
+        (live["name"]!.GetValue<string>(), string.Join(',', Days(live))).ShouldBe(("Nights of the week", "monday,friday"));
+        await Sql("UPDATE wp_config.version_entries SET after = replace(after::text, 'monday', 'Monday')::jsonb, before = replace(before::text, 'monday', 'Monday')::jsonb WHERE object_id = @id", id);
+        Days((await Send(HttpMethod.Get, $"config/versions/{version}/objects/notifications.roster/{id}")).Body).ShouldBe(["monday", "friday"]);
+        (await Send(HttpMethod.Get, $"config/versions/{version}")).Body.ToJsonString().ShouldNotContain("Monday", Case.Sensitive);
+
+        // The other tests count what they made themselves.
+        await Send(HttpMethod.Delete, "rosters/" + id);
+        await Send(HttpMethod.Delete, "notification-contacts/" + contact);
     }
 
     [Fact]

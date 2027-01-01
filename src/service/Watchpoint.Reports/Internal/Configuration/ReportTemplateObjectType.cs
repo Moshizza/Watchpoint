@@ -88,6 +88,9 @@ internal sealed class ReportTemplateObjectType(TemplateStore store, TemplateVali
         Read(content) is { Blocks: { } blocks } ? 
             [.. Bindings(blocks).SelectMany(b => Named(b, ParameterKind.Scope, "registry.location").Concat(Named(b, ParameterKind.Devices, "registry.device"))).Distinct()] : [];
 
+    public JsonElement Respell(JsonElement content) =>
+        DocumentSpelling.Take(content, c => JsonSerializer.SerializeToElement(c.Deserialize(ReportJson.Template)!, ReportJson.Template));
+
     internal static ReportTemplate? Read(JsonElement? content)
     {
         try

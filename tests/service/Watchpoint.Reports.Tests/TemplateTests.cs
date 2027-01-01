@@ -145,7 +145,7 @@ public sealed class TemplateTests
         var template = R.Template(new GroupBlock("g", R.Data(), "source", [Table(), new ChartBlock("c", R.Data(), ChartKind.StackedBar, "period", ["raised"], "band")]));
         var json = JsonSerializer.Serialize(template, ReportJson.Template);
         json.ShouldContain("\"type\":\"group\"");
-        json.ShouldContain("\"kind\":\"stackedBar\"");
+        json.ShouldContain("\"kind\":\"stackedBar\"", Case.Sensitive);
         var again = JsonSerializer.Deserialize(json, ReportJson.Template)!;
         JsonSerializer.Serialize(again, ReportJson.Template).ShouldBe(json);
         JsonSerializer.Deserialize("""{"key":"a","blocks":[{"id":"p","type":"pageBreak"}]}""", ReportJson.Template)!.Blocks[0].ShouldBeOfType<PageBreakBlock>();

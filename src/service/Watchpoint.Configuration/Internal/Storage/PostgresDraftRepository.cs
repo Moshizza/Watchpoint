@@ -11,7 +11,7 @@ namespace Watchpoint.Configuration.Internal.Storage;
 /// Drafts in <c>wp_config</c> (spec CFG §11): a draft row with its entries, problems and vault references. A change
 /// replaces the draft only if its version is still the expected one (compare and swap, one transaction).
 /// </summary>
-internal sealed class PostgresDraftRepository(IDbContextFactory<ConfigDbContext> factory, DraftFiles? files = null) : IDraftRepository
+internal sealed class PostgresDraftRepository(IDbContextFactory<ConfigDbContext> factory, IConfigObjectTypeRegistry types, DraftFiles? files = null) : IDraftRepository
 {
     public async Task AddAsync(Draft draft, bool hidden, CancellationToken ct)
     {
@@ -136,7 +136,7 @@ internal sealed class PostgresDraftRepository(IDbContextFactory<ConfigDbContext>
     private Task WriteFilesAsync(ConfigDbContext db, IDbContextTransaction transaction, Draft draft, CancellationToken ct) =>
         files?.WriteAsync(draft, db.Database.GetDbConnection(), transaction.GetDbTransaction(), ct) ?? Task.CompletedTask;
 
-    private static async Task<Draft> LoadAsync(ConfigDbContext db, DraftRow row, CancellationToken ct)
+    private async Task<Draft> LoadAsync(ConfigDbContext db, DraftRow row, CancellationToken ct)
     {
         var entries = await db.DraftEntries.AsNoTracking().Where(e => e.DraftId == row.Id).OrderBy(e => e.Position).ToListAsync(ct).ConfigureAwait(false);
         var problems = await db.DraftProblems.AsNoTracking().Where(p => p.DraftId == row.Id).OrderBy(p => p.Position).ToListAsync(ct).ConfigureAwait(false);
@@ -147,7 +147,7 @@ internal sealed class PostgresDraftRepository(IDbContextFactory<ConfigDbContext>
             [.. row.Collaborators.Select(UserId.From)],
             Enum.Parse<DraftStatus>(row.Status),
             [.. entries.Select(e => new DraftEntry(e.Id, new ConfigObjectRef(e.Type, e.ObjectId), Enum.Parse<EntryOperation>(e.Operation), e.BaseVersion,
-                ConfigJson.Document(e.Content), e.UpdatedAt)
+                types.Respell(e.Type, ConfigJson.Document(e.Content)), e.UpdatedAt)
             { UpdatedBy = e.UpdatedBy is { } by ? UserId.From(by) : null })],
             [.. problems.Select(p => new Problem(Enum.Parse<ProblemSeverity>(p.Severity), p.Code, ConfigJson.Args(p.Args),
                 p.ObjectType is { } type && p.ObjectId is { } objectId ? new ConfigObjectRef(type, objectId) : null, p.Path, ConfigJson.ReadProblemFixes(p.Fixes)))],

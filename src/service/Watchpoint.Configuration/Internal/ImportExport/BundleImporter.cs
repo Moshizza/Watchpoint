@@ -81,7 +81,7 @@ internal sealed class BundleImporter(DraftService drafts, IConfigObjectTypeRegis
                 }
             }
 
-            var document = NodeJson.ToElement(content);
+            var document = types.Find(obj.Type)!.Respell(NodeJson.ToElement(content));
 
             // What a document only points at is mapped like a reference, but its absence blocks nothing: the module says what is missing.
             foreach (var reference in types.Find(obj.Type)!.GetSoftReferences(document).Distinct())

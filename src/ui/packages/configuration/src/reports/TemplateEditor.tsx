@@ -100,13 +100,12 @@ function TemplateForm(props: { parts: EditorParts; isNew: boolean; copy: string 
         <TextField
           label={t('config.reports.key')}
           mono
+          messages={parts.messagesAt('/key')}
           value={member<string>(parts, 'key') ?? ''}
           onChange={(key) => {
             setDocumentMember(parts, 'key', key);
           }}
-        >
-          <FieldProblems messages={parts.messagesAt('/key')} />
-        </TextField>
+        />
         <OptionalName
           label={t('config.reports.description')}
           value={member(parts, 'description')}
@@ -124,7 +123,7 @@ function TemplateForm(props: { parts: EditorParts; isNew: boolean; copy: string 
           />
         </EditorSection>
         <EditorSection title={t('config.reports.content')}>
-          <p className="text-xs text-wp-text-muted">
+          <p className="text-sm text-wp-text-muted">
             {t('config.reports.placeholders')}{' '}
             <code dir="ltr">
               {[
@@ -218,7 +217,7 @@ function TemplatePreview(props: {
       className="flex min-w-0 flex-col gap-2 xl:sticky xl:top-0 xl:h-[calc(100vh-9rem)] xl:overflow-auto"
       data-testid="template-preview"
     >
-      <h3 id={headingId} className="text-sm font-semibold">
+      <h3 id={headingId} className="text-base font-semibold">
         {t('reportPages.preview.show')}
       </h3>
       {canRun.ready && !canRun.allowed ? (
@@ -226,7 +225,7 @@ function TemplatePreview(props: {
       ) : (
         <>
           <ParameterForm template={template} value={chosen} dates onChange={props.onSample} />
-          <p role="status" className="min-h-5 text-xs text-wp-text-muted">
+          <p role="status" className="min-h-5 text-sm text-wp-text-muted">
             {!ready ? t('config.reports.emptyPreview') : making ? t('config.reports.making') : ''}
           </p>
           {error === null || making ? null : (

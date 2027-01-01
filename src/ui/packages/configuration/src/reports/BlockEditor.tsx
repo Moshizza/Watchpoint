@@ -1,11 +1,10 @@
 import { useT } from '@watchpoint/i18n';
 import { ParameterField } from '@watchpoint/operation';
-import { LocalizedNameInput } from '@watchpoint/ui';
+import { Button, Field, LocalizedNameInput, TextInput } from '@watchpoint/ui';
+import { Plus } from 'lucide-react';
 import { createContext, useContext, useId, useState } from 'react';
 import type { EditorParts } from '../forms/ObjectEditor.tsx';
-import { fieldClass } from '../registry/fields.tsx';
 import { useNameText } from '../registry/queries.ts';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { Check, Choice, LongText, OptionalName, OwnProblems } from './fields.tsx';
 import { useNumberProperties, useSourceText } from './queries.ts';
 import {
@@ -77,7 +76,7 @@ function PropertyChoice(props: {
           props.onChange(next === '' ? undefined : next);
         }}
       />
-      {properties.length === 0 ? <p className="text-xs text-wp-text-muted">{t('config.reports.noProperty')}</p> : null}
+      {properties.length === 0 ? <p className="text-sm text-wp-text-muted">{t('config.reports.noProperty')}</p> : null}
     </div>
   );
 }
@@ -163,7 +162,7 @@ function DataEditor(props: { data: DataBinding; path: string; onChange: (data: D
         }}
       />
       {source?.sensitive === true ? (
-        <p className="text-xs text-wp-text-muted">{t('config.reports.sensitive')}</p>
+        <p className="text-sm text-wp-text-muted">{t('config.reports.sensitive')}</p>
       ) : null}
       {source?.arguments.map((argument) => {
         const value = data.arguments[argument.name];
@@ -185,7 +184,7 @@ function DataEditor(props: { data: DataBinding; path: string; onChange: (data: D
         );
       })}
       {data.arguments['users'] === undefined && data.arguments['userGroups'] === undefined ? null : (
-        <p className="text-xs text-wp-text-muted">{t('config.reports.people')}</p>
+        <p className="text-sm text-wp-text-muted">{t('config.reports.people')}</p>
       )}
       <OwnProblems parts={parts} path={props.path} />
     </div>
@@ -218,7 +217,7 @@ function ColumnChecks(props: {
   const gone = props.value.filter((name) => !props.options.some((o) => o.value === name));
   return (
     <fieldset className="flex flex-wrap gap-3">
-      <legend className="text-xs">{props.label}</legend>
+      <legend className="mb-1 font-semibold">{props.label}</legend>
       {[...props.options, ...gone.map((name) => ({ value: name, text: name }))].map((option) => (
         <Check
           key={option.value}
@@ -265,9 +264,10 @@ function KpiEditor({ block, path, onChange }: PartProps<'kpi'>) {
           />
         )}
       </Sortable>
-      <button
-        type="button"
-        className={`${buttonClass} self-start`}
+      <Button
+        size="sm"
+        className="self-start"
+        icon={<Plus aria-hidden="true" />}
         disabled={block.items.length >= 12}
         onClick={() => {
           // The next figure is mostly of the same data.
@@ -283,7 +283,7 @@ function KpiEditor({ block, path, onChange }: PartProps<'kpi'>) {
         }}
       >
         {t('config.reports.addFigure')}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -345,7 +345,6 @@ function KpiFields(props: {
 
 function TableEditor({ block, path, onChange }: PartProps<'table'>) {
   const t = useT('app');
-  const id = useId();
   const { parts } = useScope();
   const columns = useColumns(block.data);
   const options = columns.options();
@@ -423,21 +422,18 @@ function TableEditor({ block, path, onChange }: PartProps<'table'>) {
           onChange({ ...block, totals: totals.length === 0 ? null : totals });
         }}
       />
-      <div className="flex flex-col gap-1 text-sm">
-        <label htmlFor={`${id}-rows`} className="text-xs">
-          {t('config.reports.maxRows')}
-        </label>
-        <input
-          id={`${id}-rows`}
+      <Field label={t('config.reports.maxRows')}>
+        <TextInput
           type="number"
           min={1}
-          className={`${fieldClass} w-28`}
+          size="sm"
+          className="w-28!"
           value={block.maxRows ?? ''}
           onChange={(event) => {
             onChange({ ...block, maxRows: event.target.value === '' ? null : event.target.valueAsNumber });
           }}
         />
-      </div>
+      </Field>
     </div>
   );
 }
@@ -524,7 +520,7 @@ function GroupEditor({ block, path, depth, onChange }: PartProps<'group'> & { de
           onChange({ ...block, by });
         }}
       />
-      <p className="text-xs text-wp-text-muted">{t('config.reports.groupHelp', { placeholder: '{{group}}' })}</p>
+      <p className="text-sm text-wp-text-muted">{t('config.reports.groupHelp', { placeholder: '{{group}}' })}</p>
       <BlocksEditor
         blocks={block.blocks}
         path={`${path}/blocks`}

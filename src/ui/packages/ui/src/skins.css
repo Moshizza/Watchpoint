@@ -97,7 +97,6 @@
   }
   .wp-select {
     align-items: center;
-    min-block-size: 0;
   }
   .wp-select::picker-icon {
     display: none;
@@ -121,6 +120,18 @@
     background: var(--wp-primary);
     color: var(--wp-primary-fg);
   }
+}
+
+/*
+ * The code editor keeps its words for screen readers far left of the page. In Arabic that makes the page as wide as that, and under an open
+ * dialog the browser then draws nothing at all: they stay at the edge, as a single dot.
+ */
+.monaco-aria-container {
+  left: 0 !important;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 /* The variables stand on the element itself, so only `!important` is stronger. */

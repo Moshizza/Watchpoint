@@ -1,9 +1,8 @@
 import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
 import { useErrorText } from '@watchpoint/operation';
-import { ConfirmDialog } from '@watchpoint/ui';
+import { Button, ConfirmDialog, Field, TextArea } from '@watchpoint/ui';
 import { useState } from 'react';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { usePermission } from '../shared/usePermission.ts';
 import type { useSoftLock } from './useSoftLock.ts';
 
@@ -28,24 +27,23 @@ export function LockBanner(props: { lock: ReturnType<typeof useSoftLock>; onErro
             })}
           </span>
           {breakLocks.allowed ? (
-            <button
-              type="button"
-              className={buttonClass}
+            <Button
+              size="sm"
               onClick={() => {
                 setTakingOver(true);
               }}
             >
               {t('config.locks.takeOver')}
-            </button>
+            </Button>
           ) : null}
         </div>
       ) : null}
       {lock.state.kind === 'elsewhere' ? (
         <div role="status" data-testid="lock-elsewhere" className="flex items-center gap-2 text-sm">
           <span>{t('config.locks.elsewhere')}</span>
-          <button type="button" className={buttonClass} onClick={lock.goOn}>
+          <Button size="sm" onClick={lock.goOn}>
             {t('config.locks.goOn')}
-          </button>
+          </Button>
         </div>
       ) : null}
       {lock.state.kind === 'failed' ? (
@@ -62,16 +60,14 @@ export function LockBanner(props: { lock: ReturnType<typeof useSoftLock>; onErro
         confirmLabel={t('config.locks.takeOver')}
         confirmDisabled={reason.trim() === ''}
       >
-        <label className="flex flex-col gap-1 text-sm">
-          {t('config.locks.reason')}
-          <textarea
+        <Field label={t('config.locks.reason')}>
+          <TextArea
             value={reason}
             onChange={(event) => {
               setReason(event.target.value);
             }}
-            className="rounded border border-wp-border bg-wp-surface px-2 py-1"
           />
-        </label>
+        </Field>
       </ConfirmDialog>
     </>
   );

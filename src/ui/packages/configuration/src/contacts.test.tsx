@@ -98,7 +98,7 @@ describe('external contacts', () => {
     await user.click(save());
     await screen.findByTestId('config-error');
     const at = (label: string) =>
-      document.getElementById(`${screen.getByLabelText(label, { selector: 'input:not([type=checkbox])' }).id}-problems`)
+      document.getElementById(`${screen.getByLabelText(label, { selector: 'input:not([type=checkbox])' }).id}-error`)
         ?.textContent;
     expect(at('Phone')).toBe('This address is invalid.');
     expect(at('E-mail')).toBe('A contact needs an e-mail address or a phone number.');

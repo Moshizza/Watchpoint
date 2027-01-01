@@ -1,9 +1,9 @@
 import { useT } from '@watchpoint/i18n';
-import { SchemaForm } from '@watchpoint/ui';
+import { Button, Checkbox, Field, IconButton, Message, SchemaForm, Select, Slider, TextInput } from '@watchpoint/ui';
+import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import { useId, useState } from 'react';
+import { Field as PointerField, ProblemField } from '../registry/fields.tsx';
 import { FieldProblems, type EditorParts } from '../forms/ObjectEditor.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
-import { fieldClass } from '../registry/fields.tsx';
 import { useNameText } from '../registry/queries.ts';
 import { actionForms } from './actionForms.ts';
 import {
@@ -20,7 +20,7 @@ import {
   type UserGroupRecord,
 } from './alarmApi.ts';
 import { NotifyForm } from './NotifyForm.tsx';
-import { AlarmField, DurationField, isoSeconds } from './alarmFields.tsx';
+import { DurationField, isoSeconds } from './alarmFields.tsx';
 import { WorkstationsPick } from '../shared/WorkstationsPick.tsx';
 
 /** One member of the edited document. */
@@ -70,47 +70,45 @@ export function PriorityField(props: {
   const value = props.value ?? 300;
   const listId = useId();
   return (
-    <div className="flex flex-col gap-1 text-sm" data-testid="priority-field">
-      <label htmlFor={props.id} className="font-medium">
-        {props.label}
-      </label>
-      <div className="flex items-center gap-2">
-        <input
-          id={props.id}
-          type="range"
-          min={1}
-          max={1000}
-          list={listId}
-          disabled={props.disabled}
-          value={value}
-          aria-valuetext={t('config.alarms.general.priorityValue', {
-            value,
-            band: bandText(bandOf(value, props.bands)),
-          })}
-          onChange={(event) => {
-            props.onChange(Number(event.target.value));
-          }}
-        />
-        <input
-          type="number"
-          min={1}
-          max={1000}
-          aria-label={t('config.alarms.general.priorityNumber')}
-          className={`${fieldClass} w-20`}
-          disabled={props.disabled}
-          value={value}
-          onChange={(event) => {
-            props.onChange(Number(event.target.value));
-          }}
-        />
-        <span data-testid="priority-band">{bandText(bandOf(value, props.bands))}</span>
-      </div>
-      <datalist id={listId}>
-        {props.bands.map((band) => (
-          <option key={band.name} value={band.min} label={bandText(band)} />
-        ))}
-      </datalist>
-      <FieldProblems messages={props.messages} />
+    <div data-testid="priority-field">
+      <ProblemField label={props.label} id={props.id} messages={props.messages}>
+        <div className="flex items-center gap-2">
+          <Slider
+            min={1}
+            max={1000}
+            list={listId}
+            disabled={props.disabled}
+            value={value}
+            aria-valuetext={t('config.alarms.general.priorityValue', {
+              value,
+              band: bandText(bandOf(value, props.bands)),
+            })}
+            onChange={(event) => {
+              props.onChange(Number(event.target.value));
+            }}
+          />
+          <TextInput
+            id={`${props.id}-number`}
+            type="number"
+            min={1}
+            max={1000}
+            aria-label={t('config.alarms.general.priorityNumber')}
+            size="sm"
+            className="w-20!"
+            disabled={props.disabled}
+            value={value}
+            onChange={(event) => {
+              props.onChange(Number(event.target.value));
+            }}
+          />
+          <span data-testid="priority-band">{bandText(bandOf(value, props.bands))}</span>
+        </div>
+        <datalist id={listId}>
+          {props.bands.map((band) => (
+            <option key={band.name} value={band.min} label={bandText(band)} />
+          ))}
+        </datalist>
+      </ProblemField>
     </div>
   );
 }
@@ -132,17 +130,16 @@ export function LifecycleSection(props: { parts: EditorParts }) {
     setDocumentMember(parts, 'lifecycle', { ...lifecycle, ...next });
   };
   const flag = (key: keyof LifecyclePolicy) => (
-    <label key={key} className="flex items-center gap-2 text-sm">
-      <input
-        type="checkbox"
-        disabled={parts.readOnly}
-        checked={lifecycle[key] === true}
-        onChange={(event) => {
-          setLifecycle({ [key]: event.target.checked });
-        }}
-      />
+    <Checkbox
+      key={key}
+      disabled={parts.readOnly}
+      checked={lifecycle[key] === true}
+      onChange={(event) => {
+        setLifecycle({ [key]: event.target.checked });
+      }}
+    >
       {t(`config.alarms.lifecycle.${key}`)}
-    </label>
+    </Checkbox>
   );
   return (
     <div className="flex flex-col gap-3" data-testid="lifecycle">
@@ -186,10 +183,10 @@ export function LifecycleSection(props: { parts: EditorParts }) {
       {flag('reportRequired')}
       {flag('autoCloseWhenResolvedAndAcknowledged')}
       {flag('allowCloseWhileActive')}
-      <label className="flex items-center gap-2 text-sm">
-        {t('config.alarms.lifecycle.repeat')}
-        <select
-          className={fieldClass}
+      <Field label={t('config.alarms.lifecycle.repeat')} className="max-w-xs">
+        <Select
+          size="sm"
+          className="w-auto!"
           disabled={parts.readOnly}
           value={lifecycle.repeat}
           onChange={(event) => {
@@ -198,8 +195,8 @@ export function LifecycleSection(props: { parts: EditorParts }) {
         >
           <option value="counter">{t('config.alarms.lifecycle.repeats.counter')}</option>
           <option value="newAlarm">{t('config.alarms.lifecycle.repeats.newAlarm')}</option>
-        </select>
-      </label>
+        </Select>
+      </Field>
     </div>
   );
 }
@@ -216,24 +213,23 @@ export function GroupsPick(props: {
   const legendId = useId();
   return (
     <fieldset className="flex flex-col gap-1 text-sm" aria-labelledby={legendId} data-testid={props.testId}>
-      <legend id={legendId} className="font-medium">
+      <legend id={legendId} className="mb-1 font-semibold">
         {props.legend}
       </legend>
       <div className="flex flex-wrap gap-2">
         {props.groups.map((group) => (
-          <label key={group.id} className="flex items-center gap-1">
-            <input
-              type="checkbox"
-              disabled={props.disabled}
-              checked={props.value.includes(group.id)}
-              onChange={(event) => {
-                props.onChange(
-                  event.target.checked ? [...props.value, group.id] : props.value.filter((id) => id !== group.id),
-                );
-              }}
-            />
+          <Checkbox
+            key={group.id}
+            disabled={props.disabled}
+            checked={props.value.includes(group.id)}
+            onChange={(event) => {
+              props.onChange(
+                event.target.checked ? [...props.value, group.id] : props.value.filter((id) => id !== group.id),
+              );
+            }}
+          >
             {group.name}
-          </label>
+          </Checkbox>
         ))}
       </div>
     </fieldset>
@@ -278,25 +274,29 @@ export function EscalationEditor(props: { parts: EditorParts; groups: readonly U
   return (
     <div className="flex flex-col gap-2" data-testid="escalation">
       {outOfOrder.length === 0 ? null : (
-        <div role="alert" className="flex items-center gap-2 text-sm" data-testid="escalation-order">
+        <Message
+          tone="error"
+          testId="escalation-order"
+          actions={
+            <Button
+              size="sm"
+              disabled={parts.readOnly}
+              onClick={() => {
+                set([...steps].sort((a, b) => (isoSeconds(a.after) ?? 0) - (isoSeconds(b.after) ?? 0)));
+              }}
+            >
+              {t('config.alarms.escalation.sort')}
+            </Button>
+          }
+        >
           {t('config.alarms.escalation.outOfOrder')}
-          <button
-            type="button"
-            className={buttonClass}
-            disabled={parts.readOnly}
-            onClick={() => {
-              set([...steps].sort((a, b) => (isoSeconds(a.after) ?? 0) - (isoSeconds(b.after) ?? 0)));
-            }}
-          >
-            {t('config.alarms.escalation.sort')}
-          </button>
-        </div>
+        </Message>
       )}
       <ol className="flex flex-col gap-2">
         {steps.map((step, index) => (
           <li
             key={index}
-            className="flex flex-col gap-2 rounded border border-wp-border p-2"
+            className="flex flex-col gap-2 rounded border border-wp-border bg-wp-surface-raised p-3"
             data-testid={`escalation-step-${index}`}
             data-out-of-order={outOfOrder.includes(index) ? 'true' : undefined}
           >
@@ -311,10 +311,9 @@ export function EscalationEditor(props: { parts: EditorParts; groups: readonly U
                   setStep(index, { ...step, after: after ?? 'PT0S' });
                 }}
               />
-              <label className="flex flex-col gap-1 text-sm">
-                {t('config.alarms.escalation.when')}
-                <select
-                  className={fieldClass}
+              <Field label={t('config.alarms.escalation.when')}>
+                <Select
+                  size="sm"
                   disabled={parts.readOnly}
                   value={step.when}
                   onChange={(event) => {
@@ -326,15 +325,15 @@ export function EscalationEditor(props: { parts: EditorParts; groups: readonly U
                       {t(`config.alarms.escalation.whens.${when}`)}
                     </option>
                   ))}
-                </select>
-              </label>
-              <label className="flex flex-col gap-1 text-sm">
-                {t('config.alarms.escalation.raisePriorityTo')}
-                <input
+                </Select>
+              </Field>
+              <Field label={t('config.alarms.escalation.raisePriorityTo')}>
+                <TextInput
                   type="number"
                   min={1}
                   max={1000}
-                  className={`${fieldClass} w-24`}
+                  size="sm"
+                  className="w-24!"
                   disabled={parts.readOnly}
                   value={step.raisePriorityTo ?? ''}
                   onChange={(event) => {
@@ -344,14 +343,14 @@ export function EscalationEditor(props: { parts: EditorParts; groups: readonly U
                     });
                   }}
                 />
-              </label>
+              </Field>
               {step.when === 'repeatedCount' ? (
-                <label className="flex flex-col gap-1 text-sm">
-                  {t('config.alarms.escalation.repeatCount')}
-                  <input
+                <Field label={t('config.alarms.escalation.repeatCount')}>
+                  <TextInput
                     type="number"
                     min={2}
-                    className={`${fieldClass} w-24`}
+                    size="sm"
+                    className="w-24!"
                     disabled={parts.readOnly}
                     value={step.repeatCountThreshold ?? ''}
                     onChange={(event) => {
@@ -361,19 +360,17 @@ export function EscalationEditor(props: { parts: EditorParts; groups: readonly U
                       });
                     }}
                   />
-                </label>
+                </Field>
               ) : null}
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  disabled={parts.readOnly}
-                  checked={step.louderSound}
-                  onChange={(event) => {
-                    setStep(index, { ...step, louderSound: event.target.checked });
-                  }}
-                />
+              <Checkbox
+                disabled={parts.readOnly}
+                checked={step.louderSound}
+                onChange={(event) => {
+                  setStep(index, { ...step, louderSound: event.target.checked });
+                }}
+              >
                 {t('config.alarms.escalation.louderSound')}
-              </label>
+              </Checkbox>
             </div>
             <GroupsPick
               legend={t('config.alarms.escalation.notifyGroups')}
@@ -386,44 +383,48 @@ export function EscalationEditor(props: { parts: EditorParts; groups: readonly U
             />
             <FieldProblems messages={parts.messagesAt(`/escalation/${index}`)} />
             <div className="flex gap-2">
-              <button
-                type="button"
-                className={buttonClass}
+              <IconButton
+                variant="quiet"
+                label={t('config.alarms.list.moveUp')}
+                size="sm"
                 disabled={parts.readOnly || index === 0}
                 onClick={() => {
                   set(moved(steps, index, index - 1));
                 }}
               >
-                {t('config.alarms.list.moveUp')}
-              </button>
-              <button
-                type="button"
-                className={buttonClass}
+                <ArrowUp aria-hidden="true" />
+              </IconButton>
+              <IconButton
+                variant="quiet"
+                label={t('config.alarms.list.moveDown')}
+                size="sm"
                 disabled={parts.readOnly || index === steps.length - 1}
                 onClick={() => {
                   set(moved(steps, index, index + 1));
                 }}
               >
-                {t('config.alarms.list.moveDown')}
-              </button>
-              <button
-                type="button"
-                className={buttonClass}
+                <ArrowDown aria-hidden="true" />
+              </IconButton>
+              <IconButton
+                variant="quiet"
+                label={t('config.alarms.list.remove')}
+                size="sm"
                 disabled={parts.readOnly}
                 onClick={() => {
                   set(steps.filter((_, at) => at !== index));
                 }}
               >
-                {t('config.alarms.list.remove')}
-              </button>
+                <Trash2 aria-hidden="true" />
+              </IconButton>
             </div>
           </li>
         ))}
       </ol>
       <FieldProblems messages={parts.messagesAt('/escalation')} />
-      <button
-        type="button"
-        className={`${buttonClass} self-start`}
+      <Button
+        size="sm"
+        className="self-start"
+        icon={<Plus aria-hidden="true" />}
         disabled={parts.readOnly}
         onClick={() => {
           const last = isoSeconds(steps[steps.length - 1]?.after) ?? 0;
@@ -440,7 +441,7 @@ export function EscalationEditor(props: { parts: EditorParts; groups: readonly U
         }}
       >
         {t('config.alarms.escalation.add')}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -464,12 +465,15 @@ function ActionItem(props: {
     ? (action.parameters['workstations'] as string[])
     : [];
   return (
-    <li className="flex flex-col gap-2 rounded border border-wp-border p-2" data-testid={`action-${props.index}`}>
+    <li
+      className="flex flex-col gap-2 rounded border border-wp-border bg-wp-surface-raised p-3"
+      data-testid={`action-${props.index}`}
+    >
       <div className="flex flex-wrap items-center gap-3">
-        <label className="flex items-center gap-2 text-sm">
-          {t('config.alarms.actions.on')}
-          <select
-            className={fieldClass}
+        <Field label={t('config.alarms.actions.on')} className="max-w-xs">
+          <Select
+            size="sm"
+            className="w-auto!"
             disabled={props.disabled}
             value={action.on}
             onChange={(event) => {
@@ -481,12 +485,12 @@ function ActionItem(props: {
                 {t(`config.alarms.actions.ons.${on}`)}
               </option>
             ))}
-          </select>
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          {t('config.alarms.actions.kind')}
-          <select
-            className={fieldClass}
+          </Select>
+        </Field>
+        <Field label={t('config.alarms.actions.kind')} className="max-w-xs">
+          <Select
+            size="sm"
+            className="w-auto!"
             disabled={props.disabled}
             value={action.kind}
             onChange={(event) => {
@@ -500,11 +504,17 @@ function ActionItem(props: {
                 {t(`config.alarms.actions.kinds.${kind}`)}
               </option>
             ))}
-          </select>
-        </label>
-        <button type="button" className={buttonClass} disabled={props.disabled} onClick={props.onRemove}>
-          {t('config.alarms.list.remove')}
-        </button>
+          </Select>
+        </Field>
+        <IconButton
+          variant="quiet"
+          label={t('config.alarms.list.remove')}
+          size="sm"
+          disabled={props.disabled}
+          onClick={props.onRemove}
+        >
+          <Trash2 aria-hidden="true" />
+        </IconButton>
       </div>
       {action.kind === 'notify' ? (
         <fieldset disabled={props.disabled} data-testid={`action-${props.index}-form`}>
@@ -536,7 +546,7 @@ function ActionItem(props: {
               props.onChange({ ...action, parameters: { ...action.parameters, workstations: ids } });
             }}
           />
-          <p className="text-xs text-wp-text-muted">{t('config.alarms.actions.popupHelp')}</p>
+          <p className="text-sm text-wp-text-muted">{t('config.alarms.actions.popupHelp')}</p>
         </>
       ) : (
         <fieldset disabled={props.disabled} data-testid={`action-${props.index}-form`}>
@@ -583,16 +593,17 @@ export function ActionsEditor(props: { parts: EditorParts; groups: readonly User
           />
         ))}
       </ul>
-      <button
-        type="button"
-        className={`${buttonClass} self-start`}
+      <Button
+        size="sm"
+        className="self-start"
+        icon={<Plus aria-hidden="true" />}
         disabled={parts.readOnly}
         onClick={() => {
           set([...actions, { on: 'raised', kind: 'popup', parameters: { userGroups: [] } }]);
         }}
       >
         {t('config.alarms.actions.add')}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -615,7 +626,7 @@ export function AudienceEditor(props: { parts: EditorParts; groups: readonly Use
           setDocumentMember(props.parts, 'audience', { ...audience, userGroups });
         }}
       />
-      <p className="text-xs text-wp-text-muted">{t('config.alarms.audience.everyone')}</p>
+      <p className="text-sm text-wp-text-muted">{t('config.alarms.audience.everyone')}</p>
     </div>
   );
 }
@@ -630,11 +641,11 @@ export function ProcedurePicker(props: {
   const text = useNameText();
   const key = (props.pointer ?? '/procedure').slice(1);
   return (
-    <AlarmField label={t('config.alarms.procedure')} pointer={props.pointer ?? '/procedure'} parts={props.parts}>
+    <PointerField label={t('config.alarms.procedure')} pointer={props.pointer ?? '/procedure'} parts={props.parts}>
       {(id) => (
-        <select
+        <Select
           id={id}
-          className={fieldClass}
+          size="sm"
           disabled={props.parts.readOnly}
           value={member<string>(props.parts, key) ?? ''}
           onChange={(event) => {
@@ -647,8 +658,8 @@ export function ProcedurePicker(props: {
               {text(procedure.name)}
             </option>
           ))}
-        </select>
+        </Select>
       )}
-    </AlarmField>
+    </PointerField>
   );
 }
