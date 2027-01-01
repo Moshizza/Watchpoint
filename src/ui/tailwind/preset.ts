@@ -14,6 +14,11 @@ export const colorTokens = {
   frame: 'var(--wp-frame)',
   'frame-border': 'var(--wp-frame-border)',
   menu: 'var(--wp-menu)',
+  // The areas of the screen a site may colour (`areas` in skins.json); without a colour of its own each is a `frame`.
+  side: 'var(--wp-side)',
+  bar: 'var(--wp-bar)',
+  list: 'var(--wp-list)',
+  panel: 'var(--wp-panel)',
   text: 'var(--wp-text)',
   'text-muted': 'var(--wp-text-muted)',
   'text-inverse': 'var(--wp-text-inverse)',

@@ -167,10 +167,10 @@ internal sealed class DryRun(SiteTypes site, TriggerDevice device, SiteZone zone
     /// <param name="trigger">The values of <c>trigger</c>.</param>
     /// <param name="answers">What the tester says of steps.</param>
     /// <param name="reached">Of each step that shows something on screens, how many it is for now.</param>
-    /// <param name="tester">The name of the tester: they answer the questions.</param>
+    /// <param name="tester">The tester: they answer the questions, and see the values.</param>
     /// <param name="ct">Cancellation.</param>
     /// <returns>What happened.</returns>
-    public Trial Run(CompiledAutomation compiled, IReadOnlyDictionary<string, WpValue> trigger, IReadOnlyDictionary<string, TrialAnswer> answers, IReadOnlyDictionary<string, int> reached, string tester,
+    public Trial Run(CompiledAutomation compiled, IReadOnlyDictionary<string, WpValue> trigger, IReadOnlyDictionary<string, TrialAnswer> answers, IReadOnlyDictionary<string, int> reached, (UserId Id, string Name) tester,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(compiled);
@@ -203,6 +203,7 @@ internal sealed class DryRun(SiteTypes site, TriggerDevice device, SiteZone zone
         private readonly IReadOnlyDictionary<string, TrialAnswer> _answers;
         private readonly IReadOnlyDictionary<string, int> _reached;
         private readonly string _tester;
+        private readonly IReadOnlyList<UserId> _readers;
         private readonly DateTimeOffset _began;
         private readonly SortedDictionary<int, TrialStep> _steps = [];
         private readonly Dictionary<int, (DateTimeOffset At, string Strand, Step Step, StepResult Result)> _due = [];
@@ -211,9 +212,10 @@ internal sealed class DryRun(SiteTypes site, TriggerDevice device, SiteZone zone
         private DateTimeOffset _now;
 
         public Pass(DryRun owner, CompiledAutomation compiled, IReadOnlyDictionary<string, WpValue> trigger, IReadOnlyDictionary<string, TrialAnswer> answers,
-            IReadOnlyDictionary<string, int> reached, string tester)
+            IReadOnlyDictionary<string, int> reached, (UserId Id, string Name) tester)
         {
-            (_owner, _compiled, _answers, _reached, _tester) = (owner, compiled, answers, reached, tester);
+            (_owner, _compiled, _answers, _reached, _tester) = (owner, compiled, answers, reached, tester.Name);
+            _readers = [compiled.Automation.Identity, tester.Id];
             _began = _now = owner._time.GetUtcNow();
             _run = new RunState(AutomationRunId.New(), compiled.Automation.Id, 0, [], _began, trigger,
                 compiled.Automation.Variables.ToDictionary(v => v.Name, v => v.Initial, StringComparer.Ordinal), new Dictionary<string, WpValue>(), RunState.At(compiled.Graph.Start), RequestedAt: _began);
@@ -252,7 +254,7 @@ internal sealed class DryRun(SiteTypes site, TriggerDevice device, SiteZone zone
         {
             var objects = RunLogic.Objects(_run);
             objects["trigger"] = new Asked(objects["trigger"], name => _assumed.Add(new TrialAssumption(TrialSubject.TriggerValue, name)));
-            if (_owner._device.Of(_run.Trigger, _now) is { } device)
+            if (_owner._device.Of(_run.Trigger, _now, _readers) is { } device)
             {
                 objects["device"] = device;
             }

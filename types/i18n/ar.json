@@ -11,11 +11,13 @@
       "events": {
         "granted": {
           "name": "تم السماح بالدخول",
-          "title": "تم السماح بالدخول لـ {holderName}"
+          "title": "تم السماح بالدخول لـ {holderName}",
+          "titlePlain": "تم السماح بالدخول"
         },
         "denied": {
           "name": "تم رفض الدخول",
-          "title": "تم رفض الدخول ({reason})"
+          "title": "تم رفض الدخول ({reason})",
+          "titlePlain": "تم رفض الدخول"
         },
         "duress": {
           "name": "إكراه",
@@ -62,7 +64,8 @@
       "events": {
         "armed": {
           "name": "تم التسليح",
-          "title": "تم تسليح المنطقة ({mode})"
+          "title": "تم تسليح المنطقة ({mode})",
+          "titlePlain": "تم تسليح المنطقة"
         },
         "disarmed": {
           "name": "تم إلغاء التسليح",
@@ -162,7 +165,8 @@
       "events": {
         "modeChanged": {
           "name": "تغير الوضع",
-          "title": "تغير وضع الباب إلى {to}"
+          "title": "تغير وضع الباب إلى {to}",
+          "titlePlain": "تغير وضع الباب"
         }
       }
     },
@@ -188,7 +192,8 @@
         },
         "heldOpen": {
           "name": "الباب مفتوح لفترة طويلة",
-          "title": "الباب مفتوح منذ {openFor}"
+          "title": "الباب مفتوح منذ {openFor}",
+          "titlePlain": "الباب مفتوح منذ فترة طويلة"
         },
         "closedAgain": {
           "name": "أغلق الباب مجددا",
@@ -242,11 +247,13 @@
         },
         "faultRaised": {
           "name": "ظهور عطل",
-          "title": "عطل: {fault}"
+          "title": "عطل: {fault}",
+          "titlePlain": "عطل"
         },
         "faultCleared": {
           "name": "زوال عطل",
-          "title": "زال العطل: {fault}"
+          "title": "زال العطل: {fault}",
+          "titlePlain": "زال العطل"
         }
       }
     },
@@ -285,7 +292,8 @@
       "events": {
         "thresholdCrossed": {
           "name": "تجاوز العتبة",
-          "title": "تم تجاوز العتبة ({threshold}): {value}"
+          "title": "تم تجاوز العتبة ({threshold}): {value}",
+          "titlePlain": "تم تجاوز العتبة"
         }
       }
     },

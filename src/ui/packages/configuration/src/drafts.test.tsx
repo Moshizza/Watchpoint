@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { problem } from '@watchpoint/operation/testing';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   draftOf,
   editPermissions,
@@ -23,9 +23,13 @@ describe('the draft bar', () => {
     await renderConfig({ initialEntries: ['/config/locations/l1'], draft: draftOf() });
     await screen.findByTestId('draft-bar');
     const footer = screen.getByTestId('config-footer');
-    // What sticks is a child of what scrolls: inside a box of its own it would go with that box.
-    expect(footer.parentElement?.className).toContain('overflow-y-auto');
-    expect(footer.className.split(' ')).toEqual(expect.arrayContaining(['sticky', 'bottom-0']));
+    // What scrolls is the page alone. The bar stands under it in a column as high as the area, and gives none of its height away.
+    const page = screen.getByTestId('page');
+    expect(page.contains(await screen.findByTestId('object-editor'))).toBe(true);
+    expect(page.className.split(' ')).toEqual(expect.arrayContaining(['flex-1', 'overflow-y-auto']));
+    expect(page.nextElementSibling).toBe(footer);
+    expect(footer.className.split(' ')).toContain('shrink-0');
+    expect(footer.parentElement?.className.split(' ')).toContain('h-full');
   });
 });
 
@@ -83,6 +87,17 @@ describe('drafts', () => {
     expect(untouched.querySelector('s')).toBeNull();
   });
 
+  it('UIF-U-247 the draft bar has the sign of errors and warnings only when there are some', async () => {
+    await renderConfig({
+      initialEntries: ['/config'],
+      draft: draftOf({ entries: [entry('l1')], problems: [problemOf('l1', '/name')] }),
+    });
+    const shown = within(await bar());
+    expect(shown.getByTestId('draft-errors').querySelector('svg')).not.toBeNull();
+    expect(shown.getByTestId('draft-warnings').textContent).toBe('0 warnings');
+    expect(shown.getByTestId('draft-warnings').querySelector('svg')).toBeNull();
+  });
+
   it('UIF-U-011 draft bar counts follow the drafts live topic', async () => {
     const draft = draftOf({ entries: [entry('l1')], problems: [problemOf('l1', '/name')] });
     const h = await renderConfig({ initialEntries: ['/config'], draft });
@@ -104,6 +119,79 @@ describe('drafts', () => {
       h.live.emitDelta('drafts', { ...summaryOf(draft), version: 10, status: 'published' }, 3);
     });
     await waitFor(() => expect(screen.queryByTestId('draft-bar')).toBeNull());
+  });
+
+  it('UIF-U-238 whoever publishes sees the name and the look of the site at once', async () => {
+    const draft = draftOf();
+    const info = vi.fn(() => ({ siteName: 'HQ' }));
+    const h = await renderConfig({
+      initialEntries: ['/config'],
+      draft,
+      routes: { 'GET /api/v1/system/info': info },
+    });
+    await bar();
+    await waitFor(() => expect(h.live.subscriptions.get('drafts')?.filter).toEqual({ ids: ['d1'] }));
+    await waitFor(() => expect(info).toHaveBeenCalled());
+    const before = info.mock.calls.length;
+    act(() => {
+      h.live.emitDelta('drafts', { ...summaryOf(draft), version: 9 }, 2);
+    });
+    expect(info).toHaveBeenCalledTimes(before);
+    act(() => {
+      h.live.emitDelta('drafts', { ...summaryOf(draft), version: 10, status: 'published' }, 3);
+    });
+    await waitFor(() => expect(info).toHaveBeenCalledTimes(before + 1));
+  });
+
+  it('UIF-U-238 also when the answer to the publish comes before the live message', async () => {
+    const user = userEvent.setup();
+    const info = vi.fn(() => ({ siteName: 'HQ' }));
+    await renderConfig({
+      initialEntries: ['/config'],
+      draft: draftOf({ entries: [entry('l1')] }),
+      routes: {
+        'GET /api/v1/system/info': info,
+        'POST /api/v1/drafts/{id}/publish': () => ({ status: 'published', version: 7 }),
+      },
+    });
+    await user.click(within(await bar()).getByRole('button', { name: 'Publish…' }));
+    const dialog = await screen.findByTestId('publish-dialog');
+    const publish = within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Publish' });
+    await waitFor(() => expect(publish.disabled).toBe(false));
+    const before = info.mock.calls.length;
+    await user.click(publish);
+    await screen.findByTestId('publish-result');
+    await waitFor(() => expect(info).toHaveBeenCalledTimes(before + 1));
+  });
+
+  it('UIF-U-241 the comparison of a draft names the look of the site as its page does', async () => {
+    const user = userEvent.setup();
+    const look = (id: string, before: unknown, after: unknown) => ({
+      entryId: id,
+      ref: { type: 'registry.site', id },
+      operation: 'update',
+      baseVersion: 1,
+      liveVersion: 1,
+      changedMeanwhile: false,
+      changes: [{ path: '/appearance/skin', before, after }],
+    });
+    await renderConfig({
+      initialEntries: ['/config'],
+      draft: draftOf({ entries: [entry('s1')] }),
+      routes: {
+        'GET /api/v1/drafts/{id}/diff': () => ({
+          items: [look('s1', null, 'ocean'), look('s2', 'beacon', 'of-another-version')],
+        }),
+      },
+    });
+    await user.click(within(await bar()).getByRole('button', { name: 'Diff' }));
+    const tables = await within(await screen.findByTestId('diff-view')).findAllByTestId('field-diff');
+    const cells = tables.flatMap((table) =>
+      within(table)
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    );
+    expect(cells).toEqual(['Dawn', 'Ocean', 'Beacon', '"of-another-version"']);
   });
 
   it('UIF-U-012 diff view groups by type, shows field diffs and reverts an entry', async () => {
@@ -148,14 +236,14 @@ describe('drafts', () => {
     await user.click(within(await bar()).getByRole('button', { name: 'Diff' }));
     const view = await screen.findByTestId('diff-view');
     const groups = await within(view).findAllByTestId('diff-group');
-    expect(groups.map((group) => group.getAttribute('aria-label'))).toEqual(['Locations', 'Tag']);
+    expect(groups.map((group) => within(group).getByRole('heading').textContent)).toEqual(['Locations', 'Tag']);
     const first = within(groups[0] as HTMLElement);
-    expect(first.getByRole('img', { name: 'Update' })).toBeTruthy();
+    expect(first.getByText('Update')).toBeTruthy();
     const diff = first.getByTestId('field-diff');
     expect(within(diff).getByText('Name')).toBeTruthy();
     expect(within(diff).getByText('"Lobby"')).toBeTruthy();
     expect(within(diff).getByText('"Main lobby"')).toBeTruthy();
-    expect(within(groups[1] as HTMLElement).getByRole('img', { name: 'Create' })).toBeTruthy();
+    expect(within(groups[1] as HTMLElement).getByText('Create')).toBeTruthy();
 
     await user.click(first.getByRole('button', { name: 'Revert' }));
     await waitFor(() => expect(reverted).toEqual([{ ifMatch: '"4"' }]));

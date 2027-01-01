@@ -1,8 +1,12 @@
+import skins from '@watchpoint/ui/skins.json' with { type: 'json' };
 import { BrowserWindow, dialog, type BrowserWindowConstructorOptions, type Input } from 'electron';
 import type { LocalPage, ShellWindow } from '../Shell.ts';
 import { guardWebContents, localOrigin, secureWebPreferences, type ExternalLinks } from '../security/Hardening.ts';
 import type { MainTexts } from '../texts.ts';
 import { CrashRecovery } from './CrashRecovery.ts';
+
+/** What a window shows until its page is there: the ground of the standard skin, dark (UIC §9.1). */
+const backgroundColor = skins.skins[skins.standard as keyof typeof skins.skins].dark.colours.bg;
 
 /** Kiosk mode's window rules (spec DSK §12, `KioskGuard`). */
 export interface KioskWindowRules {
@@ -52,7 +56,7 @@ export class WindowManager implements ShellWindow {
       minHeight: 600,
       show: false,
       title: 'Watchpoint',
-      backgroundColor: '#0b0f14',
+      backgroundColor,
       ...this.options.kiosk?.windowOptions(),
       webPreferences: secureWebPreferences({ preload: this.options.preload, devTools: this.options.devTools }),
     });
@@ -110,7 +114,7 @@ export class WindowManager implements ShellWindow {
       minHeight: 320,
       show: false,
       title: 'Watchpoint',
-      backgroundColor: '#0b0f14',
+      backgroundColor,
       ...this.options.kiosk?.windowOptions(),
       webPreferences: secureWebPreferences({ preload: this.options.preload, devTools: this.options.devTools }),
     });
@@ -163,7 +167,7 @@ export class WindowManager implements ShellWindow {
       alwaysOnTop: this.options.kiosk !== undefined,
       show: false,
       title: 'Watchpoint',
-      backgroundColor: '#0b0f14',
+      backgroundColor,
       ...(parent === undefined ? {} : { parent, modal: true }),
       webPreferences: secureWebPreferences({ preload: this.options.preload, devTools: this.options.devTools }),
     });

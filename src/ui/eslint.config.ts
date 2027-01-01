@@ -5,7 +5,6 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import wp from 'eslint-plugin-watchpoint';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
-import rawControls from './raw-controls.json' with { type: 'json' };
 
 // ESLint configuration of the UI workspace (spec UIC §3, §3.1).
 export default defineConfig(
@@ -93,11 +92,6 @@ export default defineConfig(
     ignores: ['packages/ui/src/**', '**/*.test.tsx', '**/test-support/**', 'packages/testing/**'],
     rules: { 'wp/shared-parts': 'error' },
   },
-  // Files that still have controls of their own, with how many: the list only shrinks and goes with issue #937.
-  ...Object.entries(rawControls).map(([file, allowed]) => ({
-    files: [file],
-    rules: { 'wp/shared-parts': ['error', allowed] as ['error', number] },
-  })),
   {
     // The REST client is the only place allowed to call fetch().
     files: ['packages/api-client/**'],

@@ -26,7 +26,7 @@ export function DraftLabel(props: { objectRef: ObjectRef; children: ReactNode })
         role="img"
         aria-label={t(`config.drafts.mark.${mark}`)}
         data-testid="draft-dot"
-        className="inline-block size-2 rounded-full bg-wp-state-warning-fg"
+        className="inline-block size-2 rounded-full bg-wp-accent"
       />
       {props.children}
     </span>

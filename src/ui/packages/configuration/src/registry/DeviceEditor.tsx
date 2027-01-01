@@ -1,11 +1,11 @@
 import { useT } from '@watchpoint/i18n';
+import { Button, Card, Message, Tab, TabList, TabPanel, Tabs } from '@watchpoint/ui';
 import { useMemo, useState } from 'react';
 import { useParams } from 'react-router';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { ObjectEditor } from '../forms/ObjectEditor.tsx';
 import { useObjectSave } from '../forms/useDraftObject.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { useDevicePermission } from '../shared/usePermission.ts';
 import { AttributesForm, CustomFieldsForm, GeometryForm, type PendingTexts } from './DeviceValues.tsx';
 import { CheckField, LocationField, NameField, TagsField } from './fields.tsx';
@@ -31,7 +31,7 @@ function NativeInfo(props: { device: DeviceRecord }) {
   ];
   return (
     <section aria-label={t('config.registry.device.native')} data-testid="native-info">
-      <h2 className="mb-1 font-medium">{t('config.registry.device.native')}</h2>
+      <h2 className="mb-1 font-semibold">{t('config.registry.device.native')}</h2>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 text-sm">
         {rows.map(([label, value]) => (
           <div key={label} className="contents">
@@ -60,35 +60,42 @@ function OrphanedBanner(props: { device: DeviceRecord; readOnly: boolean }) {
     return null;
   }
   return (
-    <div role="status" data-testid="orphaned-banner" className="flex flex-wrap items-center gap-2 text-sm">
-      <span>{deleted ? t('config.registry.device.orphanedDeleted') : t('config.registry.device.orphaned')}</span>
-      {!deleted ? (
-        <>
-          <button
-            type="button"
-            className={buttonClass}
-            disabled={draft === undefined || props.readOnly}
-            onClick={() => {
-              setError(undefined);
-              void save(undefined, 'delete', props.device.version).catch(setError);
-            }}
-          >
-            {t('config.registry.device.orphanedDelete')}
-          </button>
-          <button
-            type="button"
-            className={buttonClass}
-            onClick={() => {
-              setKept(true);
-            }}
-          >
-            {t('config.registry.device.orphanedKeep')}
-          </button>
-          {draft === undefined ? <span className="text-wp-text-muted">{t('config.editor.needsDraft')}</span> : null}
-        </>
-      ) : null}
+    <>
+      <Message
+        tone="warning"
+        testId="orphaned-banner"
+        title={deleted ? t('config.registry.device.orphanedDeleted') : t('config.registry.device.orphaned')}
+        {...(deleted
+          ? {}
+          : {
+              actions: (
+                <>
+                  <Button
+                    size="sm"
+                    disabled={draft === undefined || props.readOnly}
+                    onClick={() => {
+                      setError(undefined);
+                      void save(undefined, 'delete', props.device.version).catch(setError);
+                    }}
+                  >
+                    {t('config.registry.device.orphanedDelete')}
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setKept(true);
+                    }}
+                  >
+                    {t('config.registry.device.orphanedKeep')}
+                  </Button>
+                </>
+              ),
+            })}
+      >
+        {!deleted && draft === undefined ? <span>{t('config.editor.needsDraft')}</span> : null}
+      </Message>
       {error === undefined ? null : <PageError error={error} />}
-    </div>
+    </>
   );
 }
 
@@ -114,56 +121,54 @@ export function DeviceEditor() {
   const [pendingFields, setPendingFields] = useState<PendingTexts>({});
   const [pendingGeometry, setPendingGeometry] = useState<PendingTexts>({});
   return (
-    <ObjectEditor
-      objectType={deviceObjectType}
-      id={id}
-      title={record?.displayName ?? t('config.registry.types.device')}
-      readOnly={readOnly}
-      onRevert={() => {
-        setPending({});
-        setPendingFields({});
-        setPendingGeometry({});
+    <Tabs
+      value={tab}
+      onValueChange={(value) => {
+        setTab(value as typeof tab);
       }}
-      notice={record?.orphaned === true ? <OrphanedBanner device={record} readOnly={readOnly} /> : null}
-      invalid={[pending, pendingFields, pendingGeometry].some((texts) => Object.keys(texts).length > 0)}
-      actions={
-        <div role="tablist" aria-label={t('config.registry.device.tabs')} className="flex gap-2">
-          {(['details', 'links'] as const).map((value) => (
-            <button
-              key={value}
-              type="button"
-              role="tab"
-              aria-selected={tab === value}
-              className={buttonClass}
-              onClick={() => {
-                setTab(value);
-              }}
-            >
-              {t(`config.registry.device.tab.${value}`)}
-            </button>
-          ))}
-        </div>
-      }
     >
-      {(parts) => (
-        <>
-          {readOnly ? (
-            <p role="status" data-testid="read-only-scope" className="text-sm">
-              {t('config.registry.readOnlyScope')}
-            </p>
-          ) : null}
-          {tab === 'details' ? (
-            <div role="tabpanel" className="flex flex-col gap-3">
-              <NameField parts={parts} label={t('config.registry.columns.name')} optional />
-              <LocationField parts={parts} pointer="/locationId" label={t('config.registry.columns.location')} />
-              <TagsField parts={parts} label={t('config.registry.columns.tags')} />
-              <CheckField parts={parts} name="enabled" label={t('config.registry.columns.enabled')} fallback />
-              <CheckField
-                parts={parts}
-                name="maintenance"
-                label={t('config.registry.columns.maintenance')}
-                fallback={false}
-              />
+      <ObjectEditor
+        objectType={deviceObjectType}
+        id={id}
+        title={record?.displayName ?? t('config.registry.types.device')}
+        readOnly={readOnly}
+        onRevert={() => {
+          setPending({});
+          setPendingFields({});
+          setPendingGeometry({});
+        }}
+        notice={record?.orphaned === true ? <OrphanedBanner device={record} readOnly={readOnly} /> : null}
+        invalid={[pending, pendingFields, pendingGeometry].some((texts) => Object.keys(texts).length > 0)}
+        tabs={
+          <TabList label={t('config.registry.device.tabs')}>
+            {(['details', 'links'] as const).map((value) => (
+              <Tab key={value} value={value}>
+                {t(`config.registry.device.tab.${value}`)}
+              </Tab>
+            ))}
+          </TabList>
+        }
+      >
+        {(parts) => (
+          <>
+            {readOnly ? (
+              <p role="status" data-testid="read-only-scope" className="text-sm">
+                {t('config.registry.readOnlyScope')}
+              </p>
+            ) : null}
+            <TabPanel value="details" className="flex flex-col gap-3 pt-0!">
+              <Card>
+                <NameField parts={parts} label={t('config.registry.columns.name')} optional />
+                <LocationField parts={parts} pointer="/locationId" label={t('config.registry.columns.location')} />
+                <TagsField parts={parts} label={t('config.registry.columns.tags')} />
+                <CheckField parts={parts} name="enabled" label={t('config.registry.columns.enabled')} fallback />
+                <CheckField
+                  parts={parts}
+                  name="maintenance"
+                  label={t('config.registry.columns.maintenance')}
+                  fallback={false}
+                />
+              </Card>
               {record === undefined ? null : (
                 <>
                   <AttributesForm parts={parts} fields={fields} pending={pending} onPending={setPending} />
@@ -183,14 +188,15 @@ export function DeviceEditor() {
                   <NativeInfo device={record} />
                 </>
               )}
-            </div>
-          ) : (
-            <div role="tabpanel">
-              <LinksEditor deviceId={id} readOnly={readOnly} />
-            </div>
-          )}
-        </>
-      )}
-    </ObjectEditor>
+            </TabPanel>
+            <TabPanel value="links" className="pt-0!">
+              <Card>
+                <LinksEditor deviceId={id} readOnly={readOnly} />
+              </Card>
+            </TabPanel>
+          </>
+        )}
+      </ObjectEditor>
+    </Tabs>
   );
 }

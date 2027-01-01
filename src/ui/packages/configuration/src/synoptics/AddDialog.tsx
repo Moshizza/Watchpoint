@@ -1,6 +1,6 @@
 import { useT } from '@watchpoint/i18n';
+import { Button, Dialog } from '@watchpoint/ui';
 import { useId, type ReactNode } from 'react';
-import { buttonClass, Dialog, primaryButtonClass } from '../shared/Dialog.tsx';
 import type { NewElement } from './drawing.ts';
 
 /** What every dialog for a new element gets: the element as drawn, to be given what it still needs. */
@@ -37,12 +37,10 @@ export function AddDialog(props: {
       testId="add-dialog"
       footer={
         <>
-          <button type="button" className={buttonClass} onClick={props.onClose}>
-            {t('form.cancel')}
-          </button>
-          <button type="submit" form={form} className={primaryButtonClass} disabled={!ready}>
+          <Button onClick={props.onClose}>{t('form.cancel')}</Button>
+          <Button type="submit" form={form} variant="primary" disabled={!ready}>
             {props.confirm ?? t('config.synoptics.draw.add')}
-          </button>
+          </Button>
         </>
       }
     >

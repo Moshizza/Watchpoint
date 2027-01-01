@@ -45,8 +45,10 @@ describe('UI M1 components unit tests', () => {
 
     const rootLTR = screen.getByTestId('app-shell');
     expect(rootLTR.getAttribute('dir')).toBe('ltr');
-    const nav = screen.getByTestId('app-shell-navigator');
-    expect(nav.className).toContain('border-e');
+    // The panels stand in the order of the text: navigator, content, context.
+    const panels = [...rootLTR.querySelectorAll('aside, main')].map((e) => e.getAttribute('data-testid'));
+    expect(panels).toEqual(['app-shell-navigator', 'app-shell-main', 'app-shell-context-panel']);
+    expect(rootLTR.innerHTML).not.toMatch(/flex-row-reverse/);
 
     // Switch to Arabic / RTL
     await initI18n({ culture: 'ar' });
@@ -552,6 +554,11 @@ describe('UI M1 components unit tests', () => {
     const frInput = screen.getByTestId('localized-trans-input-fr');
     fireEvent.change(frInput, { target: { value: 'Porte d entrée' } });
     expect(val.translations?.['fr']).toBe('Porte d entrée');
+  });
+
+  it('UIC-U-121 DateTimeInput has a name without a Field around it', () => {
+    render(<DateTimeInput value="2026-03-29T02:30:00.000Z" label="Valid until" onChange={() => undefined} />);
+    expect(screen.getByLabelText('Valid until').getAttribute('type')).toBe('datetime-local');
   });
 
   it('UIC-U-057 DateTimeInput time zone aware around DST', () => {

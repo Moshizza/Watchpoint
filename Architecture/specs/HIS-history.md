@@ -416,7 +416,7 @@ EVT §7.1). History stores events, health events, system events and operator not
   buckets (`history.query.too_many_points`). It answers `{ series: [{ device, property, points: [{ time, min, avg, max, count, carried }],
   error }] }` in the order asked. A bucket in which the value was not known has no point: it is a gap, never 0. An item gets `points: null` and
   `history.series.not_found`, the same for every cause, when the device is unknown or outside the caller's `operate.history.view`, the
-  type has no such property, it is not an integer or decimal, its history is not kept (mode `none`), or it may hold personal data.
+  type has no such property, it is not an integer or decimal, its history is not kept (mode `none`), or it is itself personal (MOD §4.6).
   The range limits below and the licence's history window hold for the request as a whole, and more than 10 items are read for at most
   2 days (`history.query.range_too_large` with `maxDays`). At most 4 series are read at a time, and `History:QueryTimeout` is the time
   limit of the whole request (`history.query.timeout`).
@@ -578,13 +578,14 @@ hour, so a day is purged once all of it (UTC) is past the limit: personal data l
 |---|---|---|
 | `events` | `personal`; the personal fields of the kind in `payload` and `title_args` (rows written for an unknown device) | `person_refs`; `holderRef` and `credentialRef` in `payload` and `title_args` |
 | `alarm_timeline` | in `body.detail`, the title arguments (`titleArg.<field>`) named like any personal field, and those of the two references | – |
-| `property_changes` | in an object value, the fields that the events of the same capability declare personal | `holderRef` and `credentialRef` in an object value |
+| `property_changes` | in an object value, the fields that are personal (MOD §4.6) | `holderRef` and `credentialRef` in an object value |
 
 - **Which fields**: those that the types of the catalogue declare (`personalData` of an event, MOD) and those once split off into
   `personal` (system events). `personal_fields` keeps them for good: a removed package leaves its rows behind.
 - **At the writing**, an object property such as `accessEvents.lastAccess` is stored without the fields its capability's events declare
-  personal: a property row has no part that only readers with the right see. The event keeps the name, the live state is whole. An event of a
-  device or type this node does not know is split by what any type declares for its kind.
+  personal: a property row has no part that only readers with the right see. The event keeps the name. Which members are personal says
+  MOD §4.6, also for a device or a type this node does not know. The live state is whole; it has the same limit and clears itself (STA §6.7).
+- **The limit for the live state**: every node reads it with each pass, also when another one purges, and gives it to its state (`IPersonalDataLimit`).
 - **Pseudonym**: `pseudonym:` + 16 hex digits of `HMAC-SHA256(key, reference)`. The key is random, one per calendar month (UTC) of the rows, in
   the vault (SEC, owner `history`, `history.pseudonyms.<yyyy-MM>`). It is destroyed once the whole month is purged: nobody can then find a
   person by computing the pseudonyms of all known references. Rows of one person can be grouped within a month, not over months. A row that
@@ -615,7 +616,7 @@ all are jobs (API §5.6), because each reads all history: compressed rows have n
 | `POST /api/v1/privacy/search { personRef }` | Rows by table, first and last time, the other references in the same events (the cards of a holder), the 20 newest events without personal data, `alarmTitlesByName`, `eventLogUntil` |
 | `POST /api/v1/privacy/export { personRef }` | Rows by table, `eventLogUntil`; the rows with their personal data in a JSON file (`events`, `alarmTitles`, `propertyChanges`) |
 | `GET /api/v1/privacy/export/{jobId}/file` | – (the file, for the user who asked, for one hour; then it is deleted) |
-| `POST /api/v1/privacy/erase { personRef, reason, stepUpToken }` | Days and rows changed by table, `eventLogUntil`, `backupsUntil` |
+| `POST /api/v1/privacy/erase { personRef, reason, stepUpToken }` | Days and rows changed by table, `liveValues`, `eventLogUntil`, `backupsUntil` |
 | `POST /api/v1/privacy/purge/preview` | The dry run of the purge |
 
 - **Results hold no name**: an administrator can read the result of any job. Names are in the export file only.
@@ -631,7 +632,11 @@ all are jobs (API §5.6), because each reads all history: compressed rows have n
   person and nothing personal that is not in them. A namesake has the same title and loses it as well: the search counts these titles apart
   (`alarmTitlesByName`), the export leaves them out. The titles are erased before the events, from which the names are known. A name whose events are purged
   already is found no more; the purge does the titles of the same day.
-- **Only what is recorded**: the person stays in the access system and in the live state; a later event brings the name back. Erase there first. The other
+- **Only what is recorded**: the person stays in the access system; a later event brings the name back. Erase there first.
+- **Search and export read the history only**, not the live state: its values come from the same reports as the history.
+- **The live state first**: an erase clears it on every partition (STA §6.7) before it starts with the history; `liveValues` counts the properties. When a
+  partition does not take it, the request fails before the history is touched, and is asked again. While the nodes of a cluster have different versions it is
+  refused (`events.erase.mixed_versions`, 409), before the step-up proof is used. The other
   limits are those of the purge above.
 - **Audit**: `privacy.subjectSearched`, `subjectExported`, `subjectErased` with the reference, the rows by table and the outcome, also when nothing is found
   or the request fails; `subjectEraseRequested` before an erase begins. Nothing is handed out without its record. The record keeps the reference (an id,

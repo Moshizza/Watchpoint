@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
 import { useOperation, useTabs } from '@watchpoint/operation';
+import { Badge, Tab, TabList, TabPanel, Tabs } from '@watchpoint/ui';
 import { useParams, useSearchParams } from 'react-router';
 import { ConfigPage } from '../shared/ConfigPage.tsx';
 import { configPermissions } from '../shared/routes.ts';
@@ -76,47 +77,45 @@ export function UserEditor() {
       error={user.error ?? undefined}
       toolbar={
         user.data !== undefined && isTemplate(user.data) ? (
-          <span className="rounded bg-wp-accent/15 px-2 py-0.5 text-xs" data-testid="template-chip">
-            {t('config.users.template')}
+          <span data-testid="template-chip">
+            <Badge>{t('config.users.template')}</Badge>
           </span>
         ) : user.data !== undefined && isScript(user.data) ? (
-          <span className="rounded bg-wp-accent/15 px-2 py-0.5 text-xs" data-testid="script-chip">
-            {t('config.users.script.chip')}
+          <span data-testid="script-chip">
+            <Badge>{t('config.users.script.chip')}</Badge>
           </span>
         ) : null
       }
     >
-      <div role="tablist" aria-label={t('config.users.editor.tabs')} className="flex gap-1 border-b border-wp-border">
-        {tabs.map((name) => (
-          <button
-            key={name}
-            type="button"
-            role="tab"
-            aria-selected={tab === name}
-            className={tab === name ? 'border-b-2 border-wp-accent px-3 py-1 font-medium' : 'px-3 py-1'}
-            onClick={() => {
-              navigate(`/config/users/${encodeURIComponent(id)}?tab=${name}`, { replace: true });
-            }}
-          >
-            {t(`config.users.editor.tab.${name}`)}
-          </button>
-        ))}
-      </div>
-      <div role="tabpanel" aria-label={t(`config.users.editor.tab.${tab}`)} className="flex flex-col gap-3">
-        {user.data === undefined ? null : tab === 'identity' ? (
-          <IdentityTab key={user.data.version} user={user.data} />
-        ) : tab === 'security' ? (
-          <SecurityTab key={user.data.version} user={user.data} />
-        ) : tab === 'groups' ? (
-          <GroupsTab userId={id} />
-        ) : tab === 'rights' ? (
-          <RightsTab userId={id} />
-        ) : tab === 'sessions' ? (
-          <SessionsTable user={id} />
-        ) : (
-          <AuditTab user={user.data} />
-        )}
-      </div>
+      <Tabs
+        value={tab}
+        onValueChange={(name) => {
+          navigate(`/config/users/${encodeURIComponent(id)}?tab=${name}`, { replace: true });
+        }}
+      >
+        <TabList label={t('config.users.editor.tabs')}>
+          {tabs.map((name) => (
+            <Tab key={name} value={name}>
+              {t(`config.users.editor.tab.${name}`)}
+            </Tab>
+          ))}
+        </TabList>
+        <TabPanel value={tab} className="flex flex-col gap-3">
+          {user.data === undefined ? null : tab === 'identity' ? (
+            <IdentityTab key={user.data.version} user={user.data} />
+          ) : tab === 'security' ? (
+            <SecurityTab key={user.data.version} user={user.data} />
+          ) : tab === 'groups' ? (
+            <GroupsTab userId={id} />
+          ) : tab === 'rights' ? (
+            <RightsTab userId={id} />
+          ) : tab === 'sessions' ? (
+            <SessionsTable user={id} />
+          ) : (
+            <AuditTab user={user.data} />
+          )}
+        </TabPanel>
+      </Tabs>
     </ConfigPage>
   );
 }

@@ -284,7 +284,8 @@
           },
           "certificateExpiring": {
             "name": "Certificat bientôt expiré",
-            "title": "Le certificat de {device} expire dans {days} jours"
+            "title": "Le certificat de {device} expire dans {days} jours",
+            "titlePlain": "Le certificat de {device} expire bientôt"
           }
         }
       }

@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json.Serialization;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Text;
@@ -26,6 +27,21 @@ public sealed record Site(
 
     /// <summary>Gets where the site is, without an altitude; <see langword="null"/> when nobody has said it.</summary>
     public GeoPoint? Coordinates { get; init; }
+
+    /// <summary>Gets how the product looks here, for everybody; <see langword="null"/> is the standard look.</summary>
+    public SiteAppearance? Appearance { get; init; }
+}
+
+/// <summary>How the product looks at a site (spec REG §4).</summary>
+/// <param name="Skin">The name of the skin, one of <see cref="Skins.Names"/> when it was chosen.</param>
+public sealed record SiteAppearance(string Skin)
+{
+    /// <summary>
+    /// Gets the colours of the site on top of the skin: <c>dark</c> and <c>light</c>, each with <c>#rrggbb</c> by a name of
+    /// <see cref="SiteColours.Names"/>; <see langword="null"/> when there are none.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? Colours { get; init; }
 }
 
 /// <summary>

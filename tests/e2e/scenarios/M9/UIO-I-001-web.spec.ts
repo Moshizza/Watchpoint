@@ -68,7 +68,7 @@ test('UIO-I-001 the tabs of a browser lock together, stay locked when they are l
   // Step 3: the password in one tab opens all; no session was added.
   const sessions = async () => (await admin.get<{ items: unknown[] }>('/api/v1/sessions')).items.length;
   const before = await sessions();
-  await third.getByLabel('Password').fill(adminPassword);
+  await third.getByLabel('Password', { exact: true }).fill(adminPassword);
   await third.getByRole('button', { name: 'Unlock' }).click();
   for (const tab of [first, second, third]) {
     await expect(lock(tab)).toHaveCount(0);

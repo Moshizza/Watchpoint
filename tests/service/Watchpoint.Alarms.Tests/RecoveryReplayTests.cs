@@ -33,6 +33,7 @@ public sealed class RecoveryReplayTests : AlarmRig
     {
         private readonly RecoveryReplayTests _test;
         private readonly AlarmSubscriber _subscriber;
+        private readonly DeviceFieldTests.World _world = new() { Type = WithAccess() };
         private readonly AlarmSnapshot _alarms;
         private readonly AlarmEvaluationSnapshot _evaluation;
 
@@ -42,7 +43,7 @@ public sealed class RecoveryReplayTests : AlarmRig
             var registry = test._runtime.Registry;
             Runtime = new AlarmRuntime(test._rules, new AlarmRecordCodec(registry), registry, procedures: test._procedures, time: Time);
             var evaluators = new AlarmEvaluators(test._h.NewEvaluator);
-            _subscriber = new AlarmSubscriber(evaluators, registry, new RuntimeSink(Runtime));
+            _subscriber = new AlarmSubscriber(evaluators, registry, new RuntimeSink(Runtime), _world, new PersonalData(_world));
             _alarms = new AlarmSnapshot(Runtime, evaluators);
             Runtime.Transitioned += t => Announced.Add(t.Kind);
             Runtime.Recovered += () => Refreshed++;
@@ -124,6 +125,20 @@ public sealed class RecoveryReplayTests : AlarmRig
                 }
             }
         }
+    }
+
+    [Fact]
+    public void ALM_U_287_The_clearing_of_personal_data_evaluates_no_rule()
+    {
+        Rule(WhileForced);
+        var node = new Node(this);
+        var forced = Position("forced", 2);
+
+        node.Input(Record(RecordKinds.PropertyCleared, 1, new PropertyClearedBody(_position.ToString(), _t0, WpValue.Enum("forced"))));
+        node.Open.ShouldBeEmpty();
+
+        node.Input(forced);
+        node.Open.ShouldHaveSingleItem();
     }
 
     [Fact]
@@ -401,6 +416,37 @@ public sealed class RecoveryReplayTests : AlarmRig
         Directory.EnumerateFiles(Path.Combine(root.FullName, "src", "service"), "*.cs", SearchOption.AllDirectories)
             .Where(f => File.ReadLines(f).Any(l => System.Text.RegularExpressions.Regex.IsMatch(l, @"\bTransitioned\s*\+=")))
             .Select(f => Path.GetFileName(f)).ShouldBe(["AlarmPopups.cs", "AlarmsTopic.cs"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public void ALM_U_284_The_text_of_an_alarm_never_has_personal_data_of_its_event()
+    {
+        // The condition decides with the name; the title, which e-mails and messages carry too, does without.
+        Use(Harness.Rule(new RuleTrigger.OnEvent(["accessEvents.granted"], "event.payload.holderName == 'Ann Example'", new EndMode.Immediate()), "access") with
+        {
+            Display = new AlarmDisplay(TitleKey: "alarms.access", TitleArgs: ["holderName", "direction"]),
+        });
+        var node = new Node(this);
+
+        node.Input(Record(RecordKinds.Event, 1, new EventRecordBody("accessEvents.granted",
+            new Dictionary<string, WpValue> { ["holderName"] = WpValue.String("Ann Example"), ["direction"] = WpValue.String("in") }, Severity.Warning)));
+
+        var title = node.Open.ShouldHaveSingleItem().Title;
+        title.Args["direction"].ShouldBe("in");
+        title.Args["holderName"].ShouldBeNull();
+        _log.ShouldAllBe(r => r.Envelope.Kind == RecordKinds.Event || !r.Envelope.Body.GetRawText().Contains("Ann Example", StringComparison.Ordinal));
+    }
+
+    private static DeviceTypeDefinition WithAccess()
+    {
+        var granted = EventPath.FromTrusted("accessEvents.granted");
+        return Types.DoorType() with
+        {
+            Events = new Dictionary<EventPath, EventDefinition>
+            {
+                [granted] = new(granted, Severity.Normal, new Watchpoint.Model.Documents.ParameterSchema(System.Text.Json.JsonDocument.Parse("{}").RootElement), ["holderName"]),
+            },
+        };
     }
 
     /// <summary>The records of the alarms reach the log, but not the node that made them any more.</summary>

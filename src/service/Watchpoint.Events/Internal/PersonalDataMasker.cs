@@ -1,23 +1,24 @@
+using Watchpoint.Api.Contracts;
 using Watchpoint.Events.Contracts;
+using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Values;
+using Watchpoint.Model.Contracts;
 
 namespace Watchpoint.Events.Internal;
 
 /// <summary>Replaces personal data fields by a mask unless the caller may see them (spec EVT §7.1).</summary>
 internal static class PersonalDataMasker
 {
-    /// <summary>The text that replaces a masked value.</summary>
-    public const string MaskText = "•••";
-
     /// <summary>Masks the personal fields of an event.</summary>
     /// <param name="e">The event.</param>
-    /// <param name="canViewPersonalData">Whether the caller holds <c>operate.personalData.view</c> for the event's scope.</param>
+    /// <param name="personalDataOf">The devices whose personal data the caller may see; an event without a device needs the right for the whole site.</param>
     /// <returns>The event itself when nothing is masked, otherwise a copy with <see cref="JournalEvent.Masked"/> set.</returns>
-    public static JournalEvent Apply(JournalEvent e, bool canViewPersonalData)
+    public static JournalEvent Apply(JournalEvent e, IVisibleScope? personalDataOf)
     {
         ArgumentNullException.ThrowIfNull(e);
-        if (canViewPersonalData || e.PersonalDataFields.Count == 0)
+        if (e.PersonalDataFields.Count == 0 || personalDataOf is { IsEverything: true }
+            || (e.Source is { IsServer: false } source && personalDataOf?.Devices?.Contains(DeviceId.From(source.EntityId)) == true))
         {
             return e;
         }
@@ -27,7 +28,7 @@ internal static class PersonalDataMasker
         {
             if (payload.ContainsKey(field))
             {
-                payload[field] = WpValue.String(MaskText);
+                payload[field] = WpValue.String(PersonalData.MaskText);
             }
         }
 
@@ -35,7 +36,7 @@ internal static class PersonalDataMasker
         var title = e.Title;
         if (e.PersonalDataFields.Any(title.Args.ContainsKey))
         {
-            title = Message.Of(title.Key, [.. title.Args.Select(a => (a.Key, e.PersonalDataFields.Contains(a.Key, StringComparer.Ordinal) ? MaskText : a.Value))]);
+            title = Message.Of(title.Key, [.. title.Args.Select(a => (a.Key, e.PersonalDataFields.Contains(a.Key, StringComparer.Ordinal) ? PersonalData.MaskText : a.Value))]);
         }
 
         return e with { Payload = payload, Title = title, Masked = true };

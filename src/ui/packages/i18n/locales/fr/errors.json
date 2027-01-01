@@ -53,7 +53,8 @@
     },
     "site": {
       "not_initialised": "Le site n'est pas encore configuré.",
-      "time_zone_moves": "Le fuseau horaire passe de {from} à {to}. Dès la publication, les heures affichées à l’écran, les automatisations à heure fixe, les calendriers et les plannings d’astreinte sans fuseau propre, les règles d’alarme et les nouveaux rapports le suivent. Les planifications de rapports existantes gardent le leur."
+      "time_zone_moves": "Le fuseau horaire passe de {from} à {to}. Dès la publication, les heures affichées à l’écran, les automatisations à heure fixe, les calendriers et les plannings d’astreinte sans fuseau propre, les règles d’alarme et les nouveaux rapports le suivent. Les planifications de rapports existantes gardent le leur.",
+      "colour_unreadable": "Le contraste est de {ratio}:1 ; il faut au moins {needed}:1 pour le texte ou les symboles. Choisissez une couleur plus claire ou plus foncée."
     },
     "tag": {
       "duplicate_key": "Une étiquette avec la clé {key} existe déjà.",
@@ -714,6 +715,9 @@
     "export": {
       "too_many_rows": "L'export contient trop de lignes : {max} maximum."
     },
+    "erase": {
+      "mixed_versions": "Une personne ne peut être effacée que si tous les serveurs ont la même version. Mettez d'abord tous les serveurs à jour : {nodes}."
+    },
     "live": {
       "resume_expired": "Le flux d'événements ne peut pas reprendre : le journal commence à la séquence {firstAvailable}."
     }
@@ -995,6 +999,7 @@
       "unknown_key": "Cette licence a été signée avec une clé qui n'est pas approuvée ({keyId}).",
       "format_unsupported": "Le format de ce fichier de licence n'est pas pris en charge ({format}).",
       "footprint_mismatch": "Le matériel de ce nœud ne correspond suffisamment à aucun nœud de la licence.",
+      "chip_key_mismatch": "Cette licence désigne la clé d’une puce de sécurité que ce serveur n’a pas, ou qui ne répond pas. Demandez une nouvelle licence sur ce serveur.",
       "installation_mismatch": "L'identifiant de cette installation ne correspond pas à la licence.",
       "expired": "La licence a expiré.",
       "too_large": "Le fichier de licence est trop volumineux.",

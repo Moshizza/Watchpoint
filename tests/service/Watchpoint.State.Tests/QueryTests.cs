@@ -64,6 +64,35 @@ public sealed class QueryTests
         page.Items[0].EntityId.ShouldBe(forced.Id.Value);
     }
 
+    [Theory]
+    [InlineData("forced")]
+    [InlineData("true")]
+    [InlineData("7")]
+    public void STA_U_107_A_condition_on_a_personal_property_finds_only_devices_the_reader_may_see_it_of(string asked)
+    {
+        var fixture = new StateFixture();
+        var door = TestTypes.Door();
+        var personal = door.Events[TestTypes.ForcedEvent] with { PersonalDataFields = [TestTypes.Position.Member.Value] };
+        fixture.Types.Add(door with { Events = new Dictionary<EventPath, EventDefinition> { [TestTypes.ForcedEvent] = personal } });
+        var mine = TestEntities.Door();
+        var other = TestEntities.Door();
+        foreach (var device in new[] { mine, other })
+        {
+            fixture.Registry.CreateDevice(device);
+            fixture.Apply(fixture.Records.Property(device.Id, null, TestTypes.Position, asked switch { "true" => WpValue.Bool(true), "7" => WpValue.Int(7), _ => WpValue.Enum(asked) }));
+        }
+
+        List<Guid> Found(params Guid[] seen)
+        {
+            var where = StateEndpoints.Condition($"{TestTypes.Position}:{asked}", id => seen.Contains(id) ? null : new PersonalData(fixture.Types));
+            return [.. fixture.Store.Query(new StateQuery(new DeviceQuery(), Where: where), new PageRequest()).Value.Items.Select(i => i.EntityId)];
+        }
+
+        Found(mine.Id.Value, other.Id.Value).Count.ShouldBe(2);
+        Found(mine.Id.Value).ShouldBe([mine.Id.Value]);
+        Found().ShouldBeEmpty();
+    }
+
     [Fact]
     public void STA_U_030_Query_invalid_condition()
     {

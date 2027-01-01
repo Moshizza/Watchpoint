@@ -36,7 +36,7 @@ internal sealed class IdentityCheck(SiteTypes site, IUserDirectory users, IRight
     public static readonly PermissionCode Run = PermissionCode.FromTrusted(AutomationPermissions.Run);
 
     private static readonly PermissionCode _view = PermissionCode.FromTrusted("operate.devices.view");
-    private static readonly PermissionCode _personalData = PermissionCode.FromTrusted("operate.personalData.view");
+    private static readonly PermissionCode _personalData = PermissionCode.FromTrusted(Watchpoint.Model.Contracts.PersonalData.Permission);
     private static readonly PermissionCode _viewAlarms = PermissionCode.FromTrusted("alarms.view");
     private static readonly PermissionCode _acknowledge = PermissionCode.FromTrusted("alarms.acknowledge");
     private static readonly PermissionCode _comment = PermissionCode.FromTrusted("alarms.comment");

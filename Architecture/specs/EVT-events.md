@@ -73,7 +73,8 @@ public sealed record EventSource(Guid EntityId, EntityKind Kind, string DisplayN
 Title rules: device events use the capability event title key
 `capabilities.<cap>.events.<evt>.title` with payload fields and `device` (display name) as
 arguments; system events use their registered key; operator notes use `events.operator.note`
-with `text`.
+with `text`. When a field that the title names has no value, the title is the text `<key>Plain` (`titlePlain`, SCM §3.2);
+where there is none (an older package), the name of the event type, and without a name the value is "…". The record keeps the key of the title, so nothing stored changes.
 
 ## 5. Health events (derived)
 
@@ -105,7 +106,9 @@ of the server; then both ends are told. A connector reports the devices of a ser
 
 What was before is remembered per partition (PIP §7.3) and taken from the state (`IPartitionStates`, STA §5) when a partition is
 recovered: at a start, and when a node gains it. The last events of a device (`LastEvents`) say what was told. So a restart or a change of the node is no transition of its own:
-nothing goes offline a second time, and what comes online afterwards says since when it was offline. An event whose node stopped between the `health` record and
+nothing goes offline a second time, and what comes online afterwards says since when it was offline. Whether the server of a device is away is taken from the
+state too (`ServerUnavailable`), before the first record and the first tick: a server that returns right after the restart brings its devices back without an event (#996).
+Not kept is that a device went with a server that is already back: when the node stops between the return of a server and that of its `unknown` devices, each still gets `health.cameOnline`. An event whose node stopped between the `health` record and
 the event is told by the next owner: `cameOnline` at once, `wentOffline` after the minute, both with the time of the health. Not repeated are `faultRaised` and `faultCleared`, lost in
 that way or hidden by a server when the partition moved: the state keeps the last event of each kind, not one for each fault.
 
@@ -208,8 +211,12 @@ public sealed record OperatorNoteRequest(UserId Author, string Text /* 1–2,000
 
 `PersonalDataMasker` replaces fields listed in `PersonalDataFields` with
 `{ "k":"str","v":"•••" }` in the payload and in the title arguments of the same name, and adds `"masked": true`, unless the caller holds
-`operate.personalData.view` (scope-aware). Masking happens in the API layer (journal DTO, live
-topic, exports). Person reference filters (`PersonRef`) require the permission too.
+`operate.personalData.view` **for the device of the event**; an event without a device (also one of a server) needs the right for the whole site.
+Masking happens in the API layer (journal DTO, live topic, exports, and through `IEventReader` the reports); the right is asked once per page or live
+event, as the set of devices it covers. Which fields are personal when the type is not known: MOD §4.6.
+
+A filter on a person (`PersonRef`) requires the permission, and finds and counts only events of devices it covers. The search for a text looks at
+`payload` and `title_args`, which have no personal fields (HIS §5).
 
 ## 8. Live topic `events`
 
@@ -249,7 +256,7 @@ topic, exports). Person reference filters (`PersonRef`) require the permission t
 ## 10. Errors, observability
 
 Errors: `events.query.range_too_large`, `events.not_found`, `events.note.too_long`,
-`events.export.too_many_rows` (limit 1,000,000 rows), `events.live.resume_expired` (the
+`events.export.too_many_rows` (limit 1,000,000 rows), `events.erase.mixed_versions` (409, arg `nodes`, HIS §12), `events.live.resume_expired` (the
 requested resume point is older than the log retention).
 
 | EventId | Level | Message |
@@ -315,8 +322,8 @@ Where the implementation refines this spec (`docs-mismatch`):
 
 - `EventCategory` is the history enum (`Watchpoint.History.Contracts`); `JournalEvent.Source` is `EventSource` with `TypeId` (string) instead of `TypeRef`
   and an extra `LocationPath` (ancestors, for subtree matching). `JournalEvent.Masked` is set by the masker.
-- `EventQuery.Scope` is the API `IVisibleScope` (device set); `CanViewSystemEvents` and `CanViewPersonalData` carry the caller's permissions, so
-  `IEventJournal.QueryAsync` keeps its spec signature. `PersonRef` without personal data permission returns `common.forbidden`.
+- `EventQuery.Scope` is the API `IVisibleScope` (device set); `CanViewSystemEvents` and `PersonalDataOf` (a device set too) carry the caller's permissions, so
+  `IEventJournal.QueryAsync` keeps its spec signature. `PersonRef` without personal data permission returns `common.forbidden`; with the permission for some devices it finds only theirs (§7.1).
 - `IEventJournal.GetAsync(id, scope)` takes the caller's scope; history has no lookup by id, so the journal searches a ±10 minute window around the
   time carried by the UUID v7 envelope id.
 - `HealthEventDeriver.Process` is the pure part of `OnRecords` (the partition context is internal to PIP); derived record ids are deterministic
@@ -333,7 +340,7 @@ Where the implementation refines this spec (`docs-mismatch`):
 - Export: `POST /api/v1/events/export` starts the job; the finished job result names the file, served by
   `GET /api/v1/events/export/{jobId}/file` to the same user for 1 hour; then the file is deleted. CSV is UTF-8 with BOM and neutralises formula prefixes. The *Title* column is the title
   in the exporting user's language (English when it lacks a text): device events from the type translations, system events from
-  the UI's `app` bundle, which the module embeds; a placeholder without a title argument takes the (masked) payload value.
+  the UI's `app` bundle, which the module embeds; a placeholder without a title argument takes the (masked) payload value, and without a value the rule of §4 holds.
   *Title key* holds the translation key.
 
 ## 12. Tasks

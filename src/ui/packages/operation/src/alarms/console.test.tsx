@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { expectNoUntranslatedText } from '@watchpoint/testing';
 import { describe, expect, it } from 'vitest';
 import { device, loc } from '../test-support/fixtures.ts';
@@ -37,6 +38,7 @@ async function openConsole(routes: Record<string, Handler> = {}, options: { cult
 }
 
 /** Interpolated values are wrapped in bidi isolates (U+2068/U+2069). */
+const openFilters = () => fireEvent.click(screen.getByTestId('alarm-filter-open'));
 const plain = (text: string | null | undefined) => (text ?? '').replace(/[\u2068\u2069]/g, '');
 const rows = () => screen.queryAllByTestId('alarm-row').map((r) => r.dataset['alarm']);
 const counter = (key: string) =>
@@ -61,6 +63,7 @@ describe('alarm console', () => {
 
   it('HLT-U-085 the category filter shows translated names, no raw key', async () => {
     await openConsole();
+    openFilters();
     const options = within(screen.getByTestId('alarm-filter-category')).getAllByRole('option');
     expect(options.map((option) => option.textContent)).toEqual([
       'Any category',
@@ -116,6 +119,7 @@ describe('alarm console', () => {
 
   it('UIO-U-034 filters update the subscription', async () => {
     const h = await openConsole();
+    openFilters();
     fireEvent.change(screen.getByTestId('alarm-filter-minPriority'), { target: { value: '100' } });
     fireEvent.change(screen.getByTestId('alarm-filter-maxPriority'), { target: { value: '299' } });
     fireEvent.change(screen.getByTestId('alarm-filter-state'), { target: { value: 'active' } });
@@ -135,6 +139,7 @@ describe('alarm console', () => {
     );
     act(() => h.live.emitSnapshot('alarms', [alarm({ id: 'f1' })], 1));
     await waitFor(() => expect(rows()).toEqual(['f1']));
+    openFilters();
     fireEvent.click(screen.getByTestId('alarm-filter-reset'));
     // Back to the shared unfiltered subscription.
     await waitFor(() => expect(h.live.subscriptions.get('alarms')?.filter).toEqual({}));
@@ -143,6 +148,7 @@ describe('alarm console', () => {
 
   it('UIO-U-035 saved filter presets', async () => {
     const h = await openConsole();
+    openFilters();
     fireEvent.change(screen.getByTestId('alarm-filter-minPriority'), { target: { value: '1' } });
     fireEvent.change(screen.getByTestId('alarm-filter-maxPriority'), { target: { value: '99' } });
     fireEvent.change(screen.getByTestId('alarm-preset-name'), { target: { value: 'Critical only' } });
@@ -157,6 +163,62 @@ describe('alarm console', () => {
       expect(h.live.subscriptions.get('alarms')?.filter).toEqual({ minPriority: 1, maxPriority: 99 }),
     );
     expect((screen.getByTestId('alarm-filter-maxPriority') as HTMLInputElement).value).toBe('99');
+  });
+
+  it('UIO-U-182 an alarm that waits has the ground of its priority and its button, an accepted one neither', async () => {
+    const h = await openConsole();
+    const a = alarm({ id: 'a', band: 'critical', priority: 50 });
+    snapshot(h, [a, alarm({ id: 'b', band: 'high', priority: 150 })]);
+    await waitFor(() => expect(rows()).toEqual(['a', 'b']));
+    expect(screen.getByText('2 alarms are waiting')).toBeTruthy();
+    const row = (id: string) =>
+      screen.getAllByTestId('alarm-row').find((element) => element.dataset['alarm'] === id) as HTMLElement;
+    expect(row('a').className).toContain('bg-wp-prio-critical-bg');
+    expect(row('b').className).toContain('bg-wp-prio-high-bg');
+    expect(within(row('a')).getByTestId('alarm-ack')).toBeTruthy();
+
+    act(() => h.live.emitDelta('alarms', { ...a, state: 'acknowledged' }, 2));
+    await waitFor(() => expect(row('a').dataset['state']).toBe('acknowledged'));
+    expect(row('a').className).not.toContain('bg-wp-prio');
+    expect(within(row('a')).queryByTestId('alarm-ack')).toBeNull();
+    expect(screen.getByText('1 alarm is waiting')).toBeTruthy();
+  });
+
+  it('UIO-U-183 the filter button says how many filters are set', async () => {
+    await openConsole();
+    expect(screen.getByTestId('alarm-filter-open').textContent).toBe('Filter');
+    openFilters();
+    fireEvent.change(screen.getByTestId('alarm-filter-state'), { target: { value: 'active' } });
+    fireEvent.click(screen.getByTestId('alarm-filter-mine'));
+    fireEvent.click(screen.getByTestId('alarm-filter-apply'));
+    await waitFor(() => expect(screen.getByTestId('alarm-filter-open').textContent).toBe('Filter2'));
+  });
+
+  it('UIO-U-184 the head counts every alarm that waits and says how many the filters hide', async () => {
+    const h = await openConsole();
+    snapshot(h, [
+      alarm({ id: 'a' }),
+      alarm({ id: 'b' }),
+      alarm({ id: 'c' }),
+      alarm({ id: 'd', state: 'acknowledged' }),
+    ]);
+    expect(await screen.findByText('3 alarms are waiting')).toBeTruthy();
+
+    // The counters above the list hide as well.
+    fireEvent.click(screen.getByTestId('alarm-counter-mine'));
+    expect(screen.getByText('3 alarms are waiting, 3 of them hidden by the filter')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('alarm-counter-mine'));
+    expect(screen.getByText('3 alarms are waiting')).toBeTruthy();
+
+    openFilters();
+    fireEvent.change(screen.getByTestId('alarm-filter-state'), { target: { value: 'active' } });
+    fireEvent.click(screen.getByTestId('alarm-filter-apply'));
+    await waitFor(() => expect(h.live.subscriptions.get('alarms')?.filter).toEqual({ states: ['active'] }));
+    // Until the filtered list is there, nobody knows what it hides.
+    expect(screen.getByText('3 alarms are waiting')).toBeTruthy();
+    snapshot(h, [alarm({ id: 'b' })]);
+    await waitFor(() => expect(rows()).toEqual(['b']));
+    expect(screen.getByText('3 alarms are waiting, 2 of them hidden by the filter')).toBeTruthy();
   });
 
   it('UIO-U-036 acknowledge row action calls API and reflects server state', async () => {
@@ -334,5 +396,70 @@ describe('alarm console', () => {
     const note = within(screen.getByTestId('alarm-console')).getByTestId('stale-note');
     expect(note.nextElementSibling).toBe(screen.getByTestId('alarm-list'));
     expect(note.parentElement).toBe(screen.getByTestId('alarm-console'));
+  });
+
+  it('UIO-U-185 Enter on a button of a row is for the button, `A` works from there, and the focus stays in the row', async () => {
+    const h = await openConsole();
+    const user = userEvent.setup();
+    snapshot(h, [alarm({ id: 'a', priority: 10 }), alarm({ id: 'b', priority: 20 })]);
+    await waitFor(() => expect(rows()).toEqual(['a', 'b']));
+    const acknowledged = () =>
+      h.server.requests
+        .filter((r) => r.url.pathname.endsWith('/acknowledge'))
+        .map((r) => r.url.pathname.split('/').at(-2));
+
+    (screen.getAllByTestId('alarm-ack')[1] as HTMLElement).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(acknowledged()).toEqual(['b']));
+    expect(screen.queryByTestId('alarm-details')).toBeNull();
+    expect(document.activeElement).toBe(screen.getAllByTestId('alarm-row')[1]);
+
+    (screen.getAllByTestId('alarm-open')[1] as HTMLElement).focus();
+    await user.keyboard('a');
+    await waitFor(() => expect(acknowledged()).toEqual(['b', 'a']));
+  });
+
+  it('UIO-U-192 a key that is held down acknowledges one alarm only', async () => {
+    const h = await openConsole();
+    snapshot(h, [alarm({ id: 'a', priority: 10 }), alarm({ id: 'b', priority: 20 }), alarm({ id: 'c', priority: 30 })]);
+    await waitFor(() => expect(rows()).toEqual(['a', 'b', 'c']));
+    const acknowledged = () =>
+      h.server.requests
+        .filter((r) => r.url.pathname.endsWith('/acknowledge'))
+        .map((r) => r.url.pathname.split('/').at(-2));
+    const list = screen.getByTestId('alarm-list');
+    fireEvent.keyDown(list, { key: 'a' });
+    await waitFor(() => expect(acknowledged()).toEqual(['a']));
+    // The first one is acknowledged now, so the next most urgent is another one.
+    snapshot(h, [
+      alarm({ id: 'a', priority: 10, state: 'acknowledged', acknowledgedAt: '2026-07-22T10:00:00Z' }),
+      alarm({ id: 'b', priority: 20 }),
+      alarm({ id: 'c', priority: 30 }),
+    ]);
+    await waitFor(() => expect(screen.getAllByTestId('alarm-ack')).toHaveLength(2));
+    fireEvent.keyDown(list, { key: 'a', repeat: true });
+    fireEvent.keyDown(list, { key: 'a', repeat: true });
+    fireEvent.keyUp(list, { key: 'a' });
+    fireEvent.keyDown(list, { key: 'a' });
+    await waitFor(() => expect(acknowledged()).toEqual(['a', 'b']));
+  });
+
+  it('UIO-U-193 Enter that is held down presses a button once, also the one that has the focus by then', async () => {
+    const h = await openConsole();
+    const user = userEvent.setup();
+    snapshot(h, [alarm({ id: 'a', priority: 10 }), alarm({ id: 'b', priority: 20 })]);
+    await waitFor(() => expect(rows()).toEqual(['a', 'b']));
+    (screen.getAllByTestId('alarm-ack')[0] as HTMLElement).focus();
+    await user.keyboard('{Enter>3/}');
+    await waitFor(() =>
+      expect(h.server.requests.filter((r) => r.url.pathname.endsWith('/acknowledge'))).toHaveLength(1),
+    );
+    // The focus goes to the row after that, where Enter opens the details.
+    expect(screen.queryByTestId('alarm-details')).toBeNull();
+
+    // Twice would have closed it again.
+    screen.getByTestId('alarm-filter-open').focus();
+    await user.keyboard('{Enter>2/}');
+    expect(screen.queryByTestId('alarm-filter-category')).not.toBeNull();
   });
 });

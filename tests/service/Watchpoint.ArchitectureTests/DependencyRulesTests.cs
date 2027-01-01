@@ -60,6 +60,13 @@ public sealed class DependencyRulesTests
     }
 
     [Fact]
+    public void TST_I_008_ARCH_16_Every_reader_of_property_values_says_what_it_does_with_personal_data()
+    {
+        StateReadersRule.Violations(RepositoryPaths.Root).ShouldBeEmpty();
+        StateReadersRule.Stale(RepositoryPaths.Root).ShouldBeEmpty("the list names only what reads values");
+    }
+
+    [Fact]
     public void TST_I_008_ARCH_14_Live_subscriptions_keep_their_updates_in_order()
     {
         LiveOrderRule.Violations(Solution).ShouldBeEmpty();

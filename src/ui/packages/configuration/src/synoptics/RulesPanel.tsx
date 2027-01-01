@@ -1,9 +1,9 @@
 import { useT } from '@watchpoint/i18n';
 import { str } from '@watchpoint/operation/synoptics';
+import { Button, IconButton } from '@watchpoint/ui';
 import { ArrowUp, Pencil, Trash2, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
 import type { PlanElement } from './document.ts';
 import type { Command } from './history.ts';
 import { setField, type Field } from './properties.ts';
@@ -41,16 +41,9 @@ export function RulesPanel(props: {
   };
   const off = readOnly || !bound.ready || kinds.length === 0;
   const button = (label: string, Icon: LucideIcon, disabled: boolean, onClick: () => void) => (
-    <button
-      type="button"
-      className="rounded p-1 hover:bg-wp-surface-raised disabled:opacity-40"
-      aria-label={label}
-      title={label}
-      disabled={disabled}
-      onClick={onClick}
-    >
-      <Icon aria-hidden className="size-4" />
-    </button>
+    <IconButton size="sm" variant="quiet" label={label} disabled={disabled} onClick={onClick}>
+      <Icon aria-hidden />
+    </IconButton>
   );
   /** A rule in short: its condition, and what it does. */
   const inShort = (rule: Readonly<Record<string, unknown>>) => {
@@ -64,7 +57,7 @@ export function RulesPanel(props: {
   };
   return (
     <fieldset className="flex flex-col gap-1 text-sm" data-testid="rules">
-      <legend className="mb-1 font-medium">{t('config.synoptics.rules.title', { count: rules.length })}</legend>
+      <legend className="mb-1 font-semibold">{t('config.synoptics.rules.title', { count: rules.length })}</legend>
       {bound.error === undefined ? null : <PageError error={bound.error} />}
       <ol>
         {rules.map((rule, index) => {
@@ -89,38 +82,35 @@ export function RulesPanel(props: {
       </ol>
       <div className="flex flex-wrap gap-1">
         {hasRules(element) ? (
-          <button
-            type="button"
-            className={buttonClass}
+          <Button
+            size="sm"
             disabled={off || rules.length >= mostRules}
             onClick={() => {
               setOpen({ kind: 'rule', index: undefined });
             }}
           >
             {t('config.synoptics.rules.add')}
-          </button>
+          </Button>
         ) : null}
-        <button
-          type="button"
-          className={buttonClass}
+        <Button
+          size="sm"
           disabled={off}
           onClick={() => {
             setOpen({ kind: 'visible' });
           }}
         >
           {t('config.synoptics.rules.visibleWhen')}
-        </button>
+        </Button>
         {shown === undefined ? null : (
-          <button
-            type="button"
-            className={buttonClass}
+          <Button
+            size="sm"
             disabled={readOnly}
             onClick={() => {
               set(visibleWhen, undefined);
             }}
           >
             {t('config.synoptics.rules.always')}
-          </button>
+          </Button>
         )}
       </div>
       {open === undefined ? null : (

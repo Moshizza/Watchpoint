@@ -1,6 +1,6 @@
 import { useT } from '@watchpoint/i18n';
-import { AppShell, ConnectionBanner } from '@watchpoint/ui';
-import { Circle, X } from 'lucide-react';
+import { AppShell, cn, ConnectionBanner, IconButton } from '@watchpoint/ui';
+import { Wifi, WifiOff, X } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
 import { useOperation } from '../app/context.tsx';
@@ -24,28 +24,53 @@ import { ClusterBanner, LicenceBanner, useSystemCodes } from './LicenceBanner.ts
 import { useLiveStatus } from './useLiveStatus.ts';
 import { PopupArea } from './PopupArea.tsx';
 import { PopupsProvider } from './popups.tsx';
+import { ReaderTimeZone } from './ReaderTimeZone.tsx';
+
+/** Whose site it is, and the search. */
+function Brand() {
+  const t = useT('app');
+  const site = useSiteInfo();
+  return (
+    <>
+      <span className="min-w-0 truncate px-1 text-base font-bold max-md:hidden">
+        {site.data?.siteName ?? t('shell.product')}
+      </span>
+      <GlobalSearch />
+    </>
+  );
+}
+
+/** Whether what is on the screen is current: quiet while it is, in the colour of an alarm when not. */
+function LiveStatus() {
+  const t = useT('app');
+  const { status } = useLiveStatus();
+  const text = t(`shell.live.${status}`);
+  const connected = status === 'connected';
+  const Icon = connected ? Wifi : WifiOff;
+  return (
+    <span
+      role="img"
+      aria-label={text}
+      data-status={status}
+      title={text}
+      className={cn(
+        'flex shrink-0 items-center gap-2 px-1 text-sm',
+        connected ? 'text-wp-text-muted' : 'font-semibold text-wp-state-fault-fg',
+      )}
+    >
+      <Icon className="size-4" aria-hidden="true" />
+      <span className={connected ? 'max-2xl:hidden' : undefined}>{text}</span>
+    </span>
+  );
+}
 
 function Header({ licence }: { licence: string | undefined }) {
-  const t = useT('app');
   const { extensions } = useOperation();
-  const site = useSiteInfo();
-  const { status } = useLiveStatus();
   return (
-    <div className="flex w-full items-center gap-2 lg:gap-4">
-      <span className="min-w-0 truncate font-semibold max-md:hidden">{site.data?.siteName ?? t('shell.product')}</span>
-      <div className="flex min-w-0 flex-1 justify-center">
-        <GlobalSearch />
-      </div>
+    <div className="flex w-full flex-wrap items-center justify-end gap-2">
+      <LiveStatus />
       <LicenceBanner code={licence} placement="top" />
-      <span
-        role="img"
-        aria-label={t(`shell.live.${status}`)}
-        data-status={status}
-        title={t(`shell.live.${status}`)}
-        className="shrink-0"
-      >
-        <Circle size={12} className={status === 'connected' ? 'fill-wp-state-normal-fg' : 'fill-wp-state-alarm-fg'} />
-      </span>
+      <span className="flex-1" />
       {extensions.map((extension) =>
         extension.topBar === undefined ? null : <Fragment key={extension.id}>{extension.topBar}</Fragment>,
       )}
@@ -76,16 +101,16 @@ function SmallScreenNotice() {
       className="flex items-center gap-2 bg-wp-surface-raised px-4 py-1 text-xs text-wp-text md:hidden"
     >
       <span className="flex-1">{t('shell.smallScreen')}</span>
-      <button
-        type="button"
-        aria-label={t('shell.closeNotice')}
-        className="rounded p-1 focus:outline-none focus:ring-2 focus:ring-wp-accent"
+      <IconButton
+        label={t('shell.closeNotice')}
+        variant="quiet"
+        size="sm"
         onClick={() => {
           setClosed(true);
         }}
       >
-        <X size={14} aria-hidden="true" />
-      </button>
+        <X aria-hidden="true" />
+      </IconButton>
     </div>
   );
 }
@@ -111,7 +136,7 @@ function ContextPanel() {
   return (
     <div aria-label={t('shell.context')} className="flex-1">
       {deviceId === undefined ? (
-        <p className="p-3 text-sm text-wp-text-muted">{t('shell.noSelection')}</p>
+        <p className="p-4 text-sm text-wp-text-muted">{t('shell.noSelection')}</p>
       ) : (
         <DeviceSummaryCard id={deviceId} />
       )}
@@ -131,7 +156,7 @@ function ExternalNavigation() {
 function PanelFrame() {
   const { cluster } = useSystemCodes();
   return (
-    <div className="flex h-screen flex-col bg-wp-surface text-wp-text" data-testid="panel-frame">
+    <div className="flex h-screen flex-col text-wp-text [background:var(--wp-ground)]" data-testid="panel-frame">
       <ClusterBanner code={cluster} />
       <ExtensionBanners />
       <Banner />
@@ -160,9 +185,11 @@ function SideFrame() {
   const { licence, cluster } = useSystemCodes();
   return (
     <AppShell
+      brand={<Brand />}
       header={<Header licence={licence} />}
       navigator={navigator ?? <Navigator />}
-      contextPanel={<ContextPanel />}
+      // Only operation selects a device: on another side the panel would stay empty, and its pages need the room.
+      {...(shown === undefined ? { contextPanel: <ContextPanel /> } : {})}
       banner={
         <>
           <ClusterBanner code={cluster} />
@@ -173,20 +200,19 @@ function SideFrame() {
       }
       {...(bottom === undefined ? {} : { bottomPanel: bottom })}
     >
-      {panels.length === 1 ? (
-        <>
-          <Banner />
-          <TabBar />
-          <TabView />
-        </>
-      ) : (
-        <div className="flex h-full flex-col">
-          <Banner />
-          <TabBar />
+      {/* The page has the room between the tabs and the footer: one that fills its height is never cut, and both stay in sight. */}
+      <div className="flex h-full flex-col">
+        <Banner />
+        <TabBar />
+        {panels.length === 1 ? (
+          <div data-testid="page" className="-mx-3 min-h-40 flex-1 overflow-y-auto px-3">
+            <TabView />
+          </div>
+        ) : (
           <Panels />
-        </div>
-      )}
-      {shown?.footer}
+        )}
+        {shown?.footer}
+      </div>
     </AppShell>
   );
 }
@@ -238,6 +264,7 @@ export function ShellLayout() {
             <MyCommandsProvider>
               <PopupsProvider>
                 <ExtensionProviders>
+                  <ReaderTimeZone />
                   <ExternalNavigation />
                   <Frame />
                   <PopupArea />

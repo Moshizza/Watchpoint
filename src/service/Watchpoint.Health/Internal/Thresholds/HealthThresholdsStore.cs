@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Health.Contracts;
 using Watchpoint.Health.Internal.History;
+using Watchpoint.Kernel.Json;
 using Watchpoint.Kernel.Results;
 
 namespace Watchpoint.Health.Internal.Thresholds;
@@ -18,7 +19,7 @@ internal sealed record VersionedThresholds(HealthThresholds Document, long Versi
 /// </summary>
 internal sealed class HealthThresholdsStore(IDbContextFactory<HealthDbContext> factory, IAuditSink audit, TimeProvider time)
 {
-    private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
+    private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web) { Converters = { new CamelCaseEnumConverter<ThresholdDirection>() } };
 
     private readonly Lock _applying = new();
     private VersionedThresholds _latest = new(HealthThresholds.Empty, 0);

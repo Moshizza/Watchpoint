@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Data.Common;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -110,6 +111,7 @@ public static class RegistryDocuments
                     DefaultTimezone = Text(c!, "timeZone") ?? registry.Site.DefaultTimezone,
                     Address = Text(c!, "address"),
                     Coordinates = CoordinatesOf(c!, registry.Site.Coordinates),
+                    Appearance = AppearanceOf(c!, registry.Site.Appearance),
                 }, expected),
                 ("registry.location", EntryOperation.Create or EntryOperation.Update) => new RegistryChange.UpsertLocation(
                     LocationOf(registry, id, c!, published), entry.Operation == EntryOperation.Create ? null : expected),
@@ -159,6 +161,29 @@ public static class RegistryDocuments
             Coordinates = CoordinatesOf(c, existing?.Coordinates),
         };
     }
+
+    /// <summary>
+    /// The appearance of a site document: without the member the one there is, <c>{}</c> is the standard look. Without <c>colours</c> the
+    /// colours there are stay: who does not know them, a client or a document of the version before, does not delete them unseen.
+    /// </summary>
+    internal static SiteAppearance? AppearanceOf(JsonObject c, SiteAppearance? live)
+    {
+        if (c["appearance"] is not JsonObject { Count: > 0 } given)
+        {
+            return c["appearance"] is JsonObject ? null : live;
+        }
+
+        var colours = given["colours"] is not JsonObject chosen
+            ? live?.Colours
+            : chosen.Where(t => t.Value is JsonObject { Count: > 0 })
+                .ToDictionary(t => t.Key, t => (IReadOnlyDictionary<string, string>)ColoursOf((JsonObject)t.Value!), StringComparer.Ordinal) is { Count: > 0 } some ? some : null;
+        var skin = given["skin"] is JsonValue s && s.TryGetValue(out string? name) ? name : null;
+        // Colours are chosen for what is behind them: with the first one the standard skin is a choice too.
+        return skin is null && colours is null ? null : new SiteAppearance(skin ?? Skins.Standard) { Colours = colours };
+    }
+
+    private static Dictionary<string, string> ColoursOf(JsonObject colours) =>
+        colours.Where(c => c.Value is JsonValue v && v.TryGetValue(out string? _)).ToDictionary(c => c.Key, c => c.Value!.GetValue<string>(), StringComparer.Ordinal);
 
     /// <summary>The coordinates of a document; without the member those there are, half of them is refused.</summary>
     private static GeoPoint? CoordinatesOf(JsonObject c, GeoPoint? live)
@@ -365,7 +390,15 @@ public static class RegistryDocuments
 
     private static JsonObject Site(Site s)
     {
-        var o = new JsonObject { ["name"] = NameJson(s.Name), ["timeZone"] = s.DefaultTimezone, ["coordinates"] = CoordinatesJson(s.Coordinates) };
+        var o = new JsonObject { ["name"] = NameJson(s.Name), ["timeZone"] = s.DefaultTimezone, ["coordinates"] = CoordinatesJson(s.Coordinates), ["appearance"] = new JsonObject() };
+        if (s.Appearance is { } appearance)
+        {
+            o["appearance"]!["skin"] = appearance.Skin;
+            // Always there, so that an older version of the site that is brought back takes them away again.
+            o["appearance"]!["colours"] = new JsonObject((appearance.Colours ?? FrozenDictionary<string, IReadOnlyDictionary<string, string>>.Empty).Select(t =>
+                KeyValuePair.Create<string, JsonNode?>(t.Key, new JsonObject(t.Value.Select(c => KeyValuePair.Create<string, JsonNode?>(c.Key, c.Value))))));
+        }
+
         if (s.Address is { } address)
         {
             o["address"] = address;

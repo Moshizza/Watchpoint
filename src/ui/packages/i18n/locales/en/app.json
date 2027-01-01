@@ -75,8 +75,12 @@
   "error": {
     "generic": "An unexpected error occurred",
     "traceId": "Trace ID",
-    "copyTraceId": "Copy trace ID",
-    "copied": "Copied to clipboard"
+    "copyTraceId": "Copy trace ID"
+  },
+  "copy": {
+    "copy": "Copy",
+    "copied": "Copied",
+    "byHand": "The browser does not allow copying here. The text is selected: copy it with the keyboard."
   },
   "audit": {
     "action": {
@@ -948,6 +952,7 @@
     "ar": "العربية"
   },
   "shell": {
+    "site": "Site",
     "cluster": {
       "drainedAlone": "This node is drained, and no other node does the work: nothing is supervised now. Let this node work again (undrain it), or bring another node back.",
       "eventLogFull": "The disk of this node is full: the event log records nothing now. Free disk space; the node then goes on by itself.",
@@ -996,6 +1001,7 @@
   },
   "userMenu": {
     "label": "User menu",
+    "labelOf": "User menu: {name}",
     "language": "Language",
     "theme": "Theme",
     "themes": {
@@ -1035,6 +1041,8 @@
     "primaryValue": "Value",
     "lastChange": "Last change",
     "filters": {
+      "open": "Filter",
+      "search": "Search this list",
       "text": "Text",
       "category": "Category",
       "type": "Type",
@@ -1220,6 +1228,8 @@
       "loadMore": "Load more",
       "limited": "The site is restricted: only alarms since {date} are shown. Older ones are kept."
     },
+    "waiting": "{count, plural, =0 {No alarm is waiting} one {1 alarm is waiting} other {# alarms are waiting}}",
+    "waitingHidden": "{count, plural, one {1 alarm is waiting} other {# alarms are waiting}}, {hidden, plural, other {# of them hidden by the filter}}",
     "console": "Alarm console",
     "tab": "Alarms",
     "loading": "Loading alarms…",
@@ -1247,6 +1257,7 @@
       "closed": "Closed"
     },
     "columns": {
+      "select": "Select",
       "priority": "Priority",
       "time": "Time",
       "source": "Source",
@@ -1267,6 +1278,7 @@
     "select": "Select {title}",
     "selected": "{count} selected",
     "filters": {
+      "open": "Filter",
       "label": "Alarm filters",
       "minPriority": "Priority from",
       "maxPriority": "Priority to",
@@ -1519,6 +1531,7 @@
       "licence": "Licence",
       "notifications": "Notifications",
       "synoptics": "Plans",
+      "appearance": "Appearance",
       "biAccess": "Access for BI tools"
     },
     "groups": {
@@ -2556,8 +2569,6 @@
       "codeValidity": "Valid for (minutes)",
       "codeOnce": "Enter this code on the workstation. It is shown only once.",
       "codeExpires": "Expires {at}",
-      "copy": "Copy",
-      "copied": "Copied",
       "revoke": "Revoke",
       "revokeNamed": "Revoke {name}",
       "revokeTitle": "Revoke {name}?",
@@ -4231,6 +4242,16 @@
       "match": "{matched} of 5 hardware parts match",
       "features": "Features",
       "noFeatures": "No optional feature is in use.",
+      "rehost": "Ask for a new licence",
+      "chip": {
+        "matches": "The security chip has the licensed key",
+        "differs": "This entry names a key that the security chip of this server does not have",
+        "present": "This server has a security chip. The request names its key: the licence then belongs to this server, and a new disk or network card needs no new licence.",
+        "missing": "This server has no security chip, or it is switched off. The licence goes by the hardware parts.",
+        "virtual": "This is a virtual machine or a container. The licence goes by the hardware parts.",
+        "unusable": "The security chip of this server cannot be used at the moment. A licence asked for now goes by the hardware parts.",
+        "notSupported": "This version does not use the security chip on this system. The licence goes by the hardware parts."
+      },
       "states": {
         "trial": "Trial",
         "licensed": "Licensed",
@@ -4246,12 +4267,16 @@
         "termExpired": "The licence term has ended",
         "onlineValidationOverdue": "No check-in with the portal for some time",
         "footprintMismatch": "This node’s hardware no longer matches",
+        "chipKey": "The security chip of this server no longer has the licensed key: the chip was cleared or switched off, or the mainboard was changed. Ask for a new licence for this server.",
+        "chipUnusable": "The security chip of this server does not answer, or Watchpoint may not use it. Restart the server; if that does not help, ask for a new licence for it.",
         "nodeNotLicensed": "A node is not licensed",
         "missing": "There is no licence",
         "tampered": "Licence data was altered: import a newly issued licence",
         "recordsLost": "The licence records of this site are missing: import a newly issued licence",
         "licenceOutdated": "The database holds another licence than the last one of this site: import the last one again",
         "stateUnknown": "The licence cannot be evaluated: check the database",
+        "countsDiffer": "Two counts of the licensed devices do not agree: restart the service, and contact support if it stays",
+        "licenceCopied": "This licence is used by another machine or installation as well",
         "clockRollback": "The clock of this server is behind",
         "clockAhead": "The clock of this server went forward",
         "featureMissing": "A feature in use is not licensed",
@@ -4341,6 +4366,7 @@
         }
       },
       "graceOver": "grace period over",
+      "counts": "{first} counted by this server, {second} in the database",
       "editions": {
         "essential": "Essential",
         "professional": "Professional",
@@ -5127,6 +5153,47 @@
         "nobody": "Nobody chosen"
       }
     },
+    "appearance": {
+      "skin": "Look",
+      "open": "How the program looks",
+      "forAll": "Everybody sees the chosen look once the draft is published, on every screen of the site. Dark, light or high contrast stays the choice of each person.",
+      "previewIn": "Show the example in",
+      "sample": {
+        "place": "Building A",
+        "door": "Main entrance",
+        "camera": "Camera, car park",
+        "server": "Server room",
+        "alarm": "Door forced open"
+      },
+      "colours": {
+        "label": "Own colours",
+        "title": "Own colours: {theme}",
+        "hint": "A colour chosen here takes the place of the skin's, for everybody. Signs and words of states and priorities stay as they are.",
+        "highContrast": "High contrast has its own colours, the same for every look. Colours are chosen for dark and for light.",
+        "refused": "These colours cannot be saved: text or signs could not be read",
+        "unused": "These colours are not shown, because text or signs could not be read. The colours of the look stand in their place",
+        "contrast": "{theme}, {name}: contrast {ratio, number} : 1, at least {needed, number} : 1 is needed.",
+        "use": "Use {colour}",
+        "useFor": "{theme}, {name}: use {colour}",
+        "alike": "Some people see these colours nearly alike",
+        "pair": "{a} and {b}",
+        "back": "Back to the colour of the look: {name}",
+        "backAll": "Back to all colours of the look: {theme}",
+        "priority": "Priority: {band}",
+        "groups": {
+          "areas": "Areas of the screen",
+          "states": "States",
+          "priorities": "Priorities"
+        },
+        "areas": {
+          "ground": "Background",
+          "side": "Side with the navigator",
+          "bar": "Top bar",
+          "list": "Alarm list",
+          "panel": "Selection details"
+        }
+      }
+    },
     "biAccess": {
       "intro": "Tools such as Power BI or Grafana can read prepared views of the database (schema wp_bi). They cannot change anything and see no other table.",
       "scope": "Whoever has the password sees the devices, locations, alarms, events and commands of the whole site, whatever rights the person has here. Personal data, names of users and texts that people typed are not included.",
@@ -5148,8 +5215,6 @@
       "disableText": "Nobody can sign in with this user name any more, and open connections are ended.",
       "passwordTitle": "Password for BI tools",
       "passwordOnce": "Copy the password now. It is shown only this once and Watchpoint does not keep it.",
-      "copy": "Copy",
-      "copied": "Copied",
       "notReady": "The views are not made yet. This takes a few seconds after the first start. If it lasts, look at the log of the node.",
       "unsafe": "The database has a user {role} that can do more than read the views, or owns something. Watchpoint does not give it the views. An administrator of the database has to remove it or take these rights away.",
       "notAllowed": "The database user of Watchpoint may not make or change users, as is usual for a managed database. An administrator of the database has to run these commands with psql. The user gets the views from Watchpoint by itself, within 10 minutes.",
@@ -5159,7 +5224,6 @@
       "names": "Names of devices and locations are shown as they are. If one contains the name of a person, whoever has the password reads it.",
       "everybody": "Switching it on also takes some rights away from all users of this database that have them only because everybody has: to make temporary tables, tables in the schema public, large objects and, with TimescaleDB, background jobs. Watchpoint keeps working. If other programs use the same database, ask its administrator first.",
       "lost": "If a password was made but you did not see it, make a new one.",
-      "copyByHand": "The browser does not allow copying here. The password is selected: copy it with the keyboard.",
       "open": "Everybody who can sign in to this database, so also {role}, can still make something in it, such as large objects or background jobs. No data can be read that way. Watchpoint may not take this away; an administrator of the database can.",
       "commandsClose": "To take these rights away from everybody"
     }
@@ -5208,6 +5272,7 @@
       "certificate": "Certificate {name} ({subject})",
       "clock": "Clock of {node}",
       "systemClock": "System clock of {node}",
+      "licenceCount": "Licensed devices of {node}",
       "clusterVersions": "Versions of the nodes",
       "clusterCopies": "Copies of the event log",
       "clusterStop": "Stopping {node}",
@@ -5353,6 +5418,7 @@
       "licenceTampered": "The licence or its records were changed outside the product. Import a newly issued licence before {until}.",
       "licenceTrialEnding": "The trial ends on {until}. Import a licence before then: the site is restricted from that day.",
       "licenceUnknown": "The licence cannot be evaluated, usually because the database does not answer. Put that right before {until}: after that the licence restricts the product.",
+      "licenceCountsDiffer": "This server counts {here} device units, and the database has {stored}. The larger number counts for the licence. Restart the service, and contact support if it stays.",
       "licenceUnverifiable": "This version cannot verify the stored licence (unknown key or format). Update the product or import a current licence before {until}.",
       "notificationsUnreached": "{count, plural, one {# message about an alarm} other {# messages about alarms}} reached nobody in the last 24 hours, the latest at {latest}. The timeline of the alarm says why.",
       "notificationsLate": "Messages about alarms are late: alarms since {since} wait to be sent.",

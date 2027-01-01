@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Watchpoint.Integration.Abstractions.Features.Video;
@@ -6,6 +5,7 @@ using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Loading.Video;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Text;
 
 namespace Watchpoint.Integrations.Internal.Ptz;
 
@@ -44,7 +44,7 @@ internal sealed record PtzAnswer(string? Error, ErrorKind? Kind, Dictionary<stri
     public static byte[] Write(PtzState state) => Write(new PtzAnswer(null, null, null, state));
 
     public static byte[] Write(Error error) => Write(new PtzAnswer(error.Code.Value, error.Kind,
-        error.Args.ToDictionary(a => a.Key, a => Convert.ToString(a.Value, CultureInfo.InvariantCulture) ?? string.Empty, StringComparer.Ordinal), null));
+        error.Args.ToDictionary(a => a.Key, a => ArgumentText.Of(a.Value) ?? string.Empty, StringComparer.Ordinal), null));
 
     public static Result<PtzState> Read(ReadOnlySpan<byte> json)
     {

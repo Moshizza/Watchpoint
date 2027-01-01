@@ -107,7 +107,7 @@ public sealed class OperationTests : AlarmRig
         (await _alarms.AcknowledgeAsync(alarm.Id, _op, Ct)).IsSuccess.ShouldBeTrue();
 
         var refused = (await _alarms.AcknowledgeAsync(alarm.Id, _op, Ct)).Error;
-        (refused.Kind, refused.Args["by"], refused.Args["at"]).ShouldBe((ErrorKind.Conflict, _op.User.ToString(), _t0.ToString("O")));
+        (refused.Kind, refused.Args["by"], refused.Args["at"]).ShouldBe((ErrorKind.Conflict, _op.User.ToString(), "2026-01-01T12:00:00.000Z"));
         var invalid = (await _alarms.CommentAsync(alarm.Id, _op, " ", null, Ct)).Error;
         (invalid.Kind, invalid.FieldErrors.Single().Path).ShouldBe((ErrorKind.Validation, "/text"));
 

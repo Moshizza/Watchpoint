@@ -30,12 +30,16 @@ describe('shell', () => {
       const h = await renderOperation({ signedIn: true, culture, routes: locations });
       const shell = await screen.findByTestId('app-shell');
       expect(shell.getAttribute('dir')).toBe(culture === 'ar' ? 'rtl' : 'ltr');
-      const nav = screen.getByTestId('app-shell-navigator');
-      const context = screen.getByTestId('app-shell-context-panel');
-      // Logical borders: the navigator sits on the start side, the context panel on the end side.
-      expect(nav.className).toContain('border-e');
-      expect(context.className).toContain('border-s');
-      expect(shell.firstElementChild?.tagName).toBe('HEADER');
+      // They stand in a row in the order of the text: the navigator on the start side, the context panel on the end side,
+      // the bar over the content.
+      const areas = [...shell.querySelectorAll('aside, header, main')].map((e) => e.getAttribute('data-testid'));
+      expect(areas.filter((area) => area?.startsWith('app-shell'))).toEqual([
+        'app-shell-navigator',
+        'app-shell-header',
+        'app-shell-main',
+        'app-shell-context-panel',
+      ]);
+      expect(shell.innerHTML).not.toContain('flex-row-reverse');
       h.unmount();
     }
   });
@@ -178,6 +182,24 @@ describe('shell', () => {
     expect(screen.getByTestId('stale').textContent).toBe('fresh');
   });
 
+  it('UIO-U-187 the user menu is named with its user; a lost connection has the colours of a fault, not of an alarm', async () => {
+    const h = await renderOperation({ signedIn: true, routes: locations });
+    const menu = await screen.findByTestId('user-menu');
+    const shown = menu.textContent ?? '';
+    expect(shown).not.toBe('');
+    expect(menu.getAttribute('aria-label')?.replace(/[\u2068\u2069]/g, '')).toBe(`User menu: ${shown}`);
+
+    act(() => {
+      h.liveStatus.set('disconnected');
+    });
+    const banner = await screen.findByTestId('connection-banner');
+    const status = document.querySelector('[role=img][data-status=disconnected]');
+    for (const element of [banner, status]) {
+      expect(element?.className).toContain('text-wp-state-fault-fg');
+      expect(element?.className).not.toContain('state-alarm');
+    }
+  });
+
   it('UIO-U-012 preferences are stored per user through the platform storage', async () => {
     const user = userEvent.setup();
     const h = await renderOperation({ signedIn: true, routes: locations, storage: { 'wp.user-1.theme': '"light"' } });
@@ -188,7 +210,7 @@ describe('shell', () => {
     await waitFor(() => {
       expect(h.storage.data.get('wp.user-1.lastRoute')).toBe('"/explore"');
     });
-    await user.click(screen.getByRole('button', { name: 'User menu' }));
+    await user.click(screen.getByRole('button', { name: /^User menu/ }));
     await user.selectOptions(screen.getByLabelText('Theme'), 'high-contrast');
     expect(h.storage.data.get('wp.user-1.theme')).toBe('"high-contrast"');
     expect(document.documentElement.getAttribute('data-theme')).toBe('high-contrast');

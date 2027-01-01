@@ -104,7 +104,7 @@ describe('users grid', () => {
     // Drift badge: status, tooltip, re-apply for a drifted user only.
     const badge = await screen.findByTestId('drift-u2');
     expect(badge.getAttribute('data-status')).toBe('TemplateChanged');
-    expect(plain(within(badge).getByText('Template changed').getAttribute('title'))).toBe(
+    expect(plain(within(badge).getByText('Template changed').closest('[title]')?.getAttribute('title'))).toBe(
       plain(within(badge).getByText(/From template/).textContent),
     );
     expect(plain(within(badge).getByText(/From template/).textContent)).toBe(

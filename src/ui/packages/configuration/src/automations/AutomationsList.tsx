@@ -1,14 +1,14 @@
 import { useT } from '@watchpoint/i18n';
 import { TabLink, useTabs } from '@watchpoint/operation';
+import { Button, buttonStyle, Select, Table, TextInput } from '@watchpoint/ui';
+import { Plus, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import type { LocalizedName } from '../shared/configApi.ts';
 import { DraftLabel } from '../drafts/DraftMark.tsx';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { useObjectSave } from '../forms/useDraftObject.ts';
-import { fieldClass } from '../registry/fields.tsx';
 import { useLocationPaths, useNameText } from '../registry/queries.ts';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { storedName } from '../shared/storedName.ts';
 import { usePermission } from '../shared/usePermission.ts';
 import { automationType, copyAutomation, triggerKinds } from './automationTypes.ts';
@@ -89,19 +89,19 @@ export function AutomationsPage() {
       toolbar={
         canEdit ? (
           <>
-            <TabLink to="/config/automations/templates" className={buttonClass}>
+            <TabLink to="/config/automations/templates" className={buttonStyle()}>
               {t('config.automations.templates.open')}
             </TabLink>
-            <button
-              type="button"
-              className={buttonClass}
+            <Button
+              variant="primary"
+              icon={<Plus aria-hidden="true" />}
               disabled={draft === undefined}
               onClick={() => {
                 navigate(`/config/automations/${crypto.randomUUID()}?new=1`);
               }}
             >
               {t('config.automations.list.new')}
-            </button>
+            </Button>
           </>
         ) : null
       }
@@ -110,18 +110,20 @@ export function AutomationsPage() {
         <p className="text-sm text-wp-text-muted">{t('config.editor.needsDraft')}</p>
       ) : null}
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <input
+        <TextInput
           aria-label={t('config.automations.list.search')}
           placeholder={t('config.automations.list.search')}
-          className={fieldClass}
+          size="sm"
+          className="w-auto!"
           value={filters.text}
           onChange={(event) => {
             setFilters({ ...filters, text: event.target.value });
           }}
         />
-        <select
+        <Select
           aria-label={t('config.automations.list.state')}
-          className={fieldClass}
+          size="sm"
+          className="w-auto!"
           value={filters.enabled}
           onChange={(event) => {
             setFilters({ ...filters, enabled: event.target.value as Filters['enabled'] });
@@ -130,10 +132,11 @@ export function AutomationsPage() {
           <option value="all">{t('config.automations.list.all')}</option>
           <option value="on">{t('config.automations.list.on')}</option>
           <option value="off">{t('config.automations.list.off')}</option>
-        </select>
-        <select
+        </Select>
+        <Select
           aria-label={t('config.automations.trigger.kind')}
-          className={fieldClass}
+          size="sm"
+          className="w-auto!"
           value={filters.kind}
           onChange={(event) => {
             setFilters({ ...filters, kind: event.target.value });
@@ -145,11 +148,11 @@ export function AutomationsPage() {
               {t(`config.automations.trigger.kinds.${kind}`)}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
       {failure === undefined ? null : <PageError error={failure} />}
       {shown.length === 0 ? <p className="text-sm text-wp-text-muted">{t('config.automations.list.empty')}</p> : null}
-      <table className="text-sm" data-testid="automations-table">
+      <Table data-testid="automations-table">
         <thead>
           <tr>
             <th scope="col">{t('config.alarms.general.name')}</th>
@@ -168,14 +171,18 @@ export function AutomationsPage() {
             return (
               <tr key={automation.id} data-testid={`automation-${automation.id}`}>
                 <td>
-                  <TabLink to={`/config/automations/${automation.id}`}>
+                  <TabLink
+                    to={`/config/automations/${automation.id}`}
+                    className="inline-flex min-h-8 items-center underline"
+                  >
                     <DraftLabel objectRef={{ type: automationType, id: automation.id }}>
                       {nameOf(automation)}
                     </DraftLabel>
                   </TabLink>
                   {automation.canRun ? null : (
-                    <p className="text-xs text-wp-state-warning" data-testid="cannot-run">
-                      {t('config.automations.list.cannotRun')}
+                    <p className="flex items-start gap-1.5" data-testid="cannot-run">
+                      <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                      <span>{t('config.automations.list.cannotRun')}</span>
                     </p>
                   )}
                 </td>
@@ -188,22 +195,21 @@ export function AutomationsPage() {
                 <td>{place === '' ? t('config.automations.general.site') : (paths.get(place) ?? place)}</td>
                 <td>
                   {canEdit ? (
-                    <button
-                      type="button"
-                      className={buttonClass}
+                    <Button
+                      size="sm"
                       aria-label={t('config.automations.list.duplicate', { name: nameOf(automation) })}
                       disabled={draft === undefined}
                       onClick={() => void duplicate(automation)}
                     >
                       {t('config.alarms.list.duplicate')}
-                    </button>
+                    </Button>
                   ) : null}
                 </td>
               </tr>
             );
           })}
         </tbody>
-      </table>
+      </Table>
     </ConfigPage>
   );
 }

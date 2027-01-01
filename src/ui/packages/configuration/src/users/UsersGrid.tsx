@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
 import { TabLink } from '@watchpoint/operation';
-import { DateTimeInput } from '@watchpoint/ui';
-import { useId, useMemo, useState } from 'react';
+import { Badge, Button, Checkbox, DateTimeInput, Dialog, Field, Select, Table, TextInput } from '@watchpoint/ui';
+import { TriangleAlert } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass, Dialog, primaryButtonClass } from '../shared/Dialog.tsx';
 import { configPermissions } from '../shared/routes.ts';
 import { usePermission } from '../shared/usePermission.ts';
 import { BeyondGiverSection } from './BeyondGiver.tsx';
@@ -23,8 +23,6 @@ import {
 } from './usersApi.ts';
 
 import { usersEdit } from './GroupsEditor.tsx';
-const fieldClass = 'rounded border border-wp-border bg-wp-surface px-2 py-1 text-sm';
-
 /** Drift statuses (RGT §9 `DriftStatus`), in the filter's order. */
 export const driftStatuses = [
   'NotFromTemplate',
@@ -60,13 +58,12 @@ export function DriftBadge(props: { drift: DriftRecord | undefined; templateName
   });
   return (
     <span className="flex items-center gap-1" data-testid={`drift-${drift.user}`} data-status={drift.status}>
-      <span
-        title={tooltip}
-        className={`rounded px-1.5 py-0.5 text-xs ${
-          inSync ? 'text-wp-text-muted' : 'bg-wp-state-warning-bg text-wp-state-warning-fg'
-        }`}
-      >
-        {t(`config.users.drift.status.${drift.status}`)}
+      <span title={tooltip}>
+        {inSync ? (
+          <span className="text-wp-text-muted">{t(`config.users.drift.status.${drift.status}`)}</span>
+        ) : (
+          <Badge icon={<TriangleAlert aria-hidden="true" />}>{t(`config.users.drift.status.${drift.status}`)}</Badge>
+        )}
       </span>
       <span className="sr-only">{tooltip}</span>
       {!inSync && props.canReapply && drift.lastOperation !== null ? (
@@ -128,7 +125,6 @@ function BulkDialog(props: { selection: readonly UserRecord[]; onClose(done: boo
   const [group, setGroup] = useState('');
   const [action, setAction] = useState<GroupBulkAction>('disable');
   const [validUntil, setValidUntil] = useState(() => new Date(Date.now() + 30 * 24 * 3_600_000));
-  const ids = { group: useId(), action: useId() };
   const actions = (bySelection ? selectionActions : groupActions).filter(
     (name: GroupBulkAction) => administrator || name !== 'resetMfa',
   );
@@ -156,47 +152,41 @@ function BulkDialog(props: { selection: readonly UserRecord[]; onClose(done: boo
       footer={
         failed === undefined ? (
           <>
-            <button
-              type="button"
-              className={buttonClass}
+            <Button
               onClick={() => {
                 props.onClose(false);
               }}
             >
               {t('dialog.cancel')}
-            </button>
-            <button
-              type="button"
-              className={primaryButtonClass}
+            </Button>
+            <Button
+              variant="primary"
               disabled={run.isPending || (bySelection ? selection.length === 0 : group === '')}
               onClick={() => {
                 run.mutate();
               }}
             >
               {t('config.users.bulk.confirm')}
-            </button>
+            </Button>
           </>
         ) : (
-          <button
-            type="button"
-            className={primaryButtonClass}
+          <Button
+            variant="primary"
             onClick={() => {
               props.onClose(true);
             }}
           >
             {t('dialog.close')}
-          </button>
+          </Button>
         )
       }
     >
       {failed === undefined ? (
         <div className="flex flex-col gap-2 text-sm">
           {bySelection ? null : (
-            <div className="flex flex-col gap-1">
-              <label htmlFor={ids.group}>{t('config.users.bulk.group')}</label>
-              <select
-                id={ids.group}
-                className={fieldClass}
+            <Field label={t('config.users.bulk.group')}>
+              <Select
+                size="sm"
                 value={group}
                 onChange={(event) => {
                   setGroup(event.target.value);
@@ -208,14 +198,12 @@ function BulkDialog(props: { selection: readonly UserRecord[]; onClose(done: boo
                     {g.name}
                   </option>
                 ))}
-              </select>
-            </div>
+              </Select>
+            </Field>
           )}
-          <div className="flex flex-col gap-1">
-            <label htmlFor={ids.action}>{t('config.users.bulk.action')}</label>
-            <select
-              id={ids.action}
-              className={fieldClass}
+          <Field label={t('config.users.bulk.action')}>
+            <Select
+              size="sm"
               value={action}
               onChange={(event) => {
                 setAction(event.target.value as GroupBulkAction);
@@ -226,12 +214,17 @@ function BulkDialog(props: { selection: readonly UserRecord[]; onClose(done: boo
                   {t(`config.users.bulk.actions.${name}`)}
                 </option>
               ))}
-            </select>
-          </div>
+            </Select>
+          </Field>
           {action === 'extendValidity' ? (
             <fieldset className="flex flex-col gap-1">
-              <legend>{t('config.users.bulk.validUntil')}</legend>
-              <DateTimeInput value={validUntil} timeZone={timeZone} onChange={setValidUntil} />
+              <legend className="font-semibold">{t('config.users.bulk.validUntil')}</legend>
+              <DateTimeInput
+                label={t('config.users.bulk.validUntil')}
+                value={validUntil}
+                timeZone={timeZone}
+                onChange={setValidUntil}
+              />
             </fieldset>
           ) : null}
           {skipped > 0 ? (
@@ -290,7 +283,6 @@ export function UsersPage() {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [bulk, setBulk] = useState<'selection' | 'group' | undefined>(undefined);
   const [creating, setCreating] = useState(false);
-  const filterIds = { text: useId(), group: useId(), kind: useId(), drift: useId() };
   const [now] = useState(() => new Date());
   const shown = all.filter((user) => {
     const needle = text.trim().toLowerCase();
@@ -347,38 +339,35 @@ export function UsersPage() {
         edit ? (
           <div className="flex items-center gap-2">
             {editRights ? (
-              <button
-                type="button"
-                className={buttonClass}
+              <Button
+                size="sm"
                 onClick={() => {
                   setCreating(true);
                 }}
               >
                 {t('config.users.script.new')}
-              </button>
+              </Button>
             ) : null}
             <span className="text-sm" data-testid="users-selection">
               {t('config.users.grid.selected', { count: selection.length })}
             </span>
-            <button
-              type="button"
-              className={buttonClass}
+            <Button
+              size="sm"
               disabled={selection.length === 0}
               onClick={() => {
                 setBulk('selection');
               }}
             >
               {t('config.users.bulk.onSelection')}
-            </button>
-            <button
-              type="button"
-              className={buttonClass}
+            </Button>
+            <Button
+              size="sm"
               onClick={() => {
                 setBulk('group');
               }}
             >
               {t('config.users.bulk.onGroup')}
-            </button>
+            </Button>
           </div>
         ) : null
       }
@@ -391,23 +380,19 @@ export function UsersPage() {
         />
       ) : null}
       <div className="flex flex-wrap items-end gap-3 text-sm" data-testid="users-filters">
-        <div className="flex flex-col gap-1">
-          <label htmlFor={filterIds.text}>{t('config.users.grid.search')}</label>
-          <input
-            id={filterIds.text}
+        <Field label={t('config.users.grid.search')}>
+          <TextInput
             type="search"
-            className={fieldClass}
+            size="sm"
             value={text}
             onChange={(event) => {
               setText(event.target.value);
             }}
           />
-        </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor={filterIds.group}>{t('config.users.grid.group')}</label>
-          <select
-            id={filterIds.group}
-            className={fieldClass}
+        </Field>
+        <Field label={t('config.users.grid.group')}>
+          <Select
+            size="sm"
             value={group}
             onChange={(event) => {
               setGroup(event.target.value);
@@ -419,13 +404,11 @@ export function UsersPage() {
                 {g.name}
               </option>
             ))}
-          </select>
-        </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor={filterIds.kind}>{t('config.users.grid.kind')}</label>
-          <select
-            id={filterIds.kind}
-            className={fieldClass}
+          </Select>
+        </Field>
+        <Field label={t('config.users.grid.kind')}>
+          <Select
+            size="sm"
             value={kind}
             onChange={(event) => {
               setKind(event.target.value);
@@ -435,13 +418,11 @@ export function UsersPage() {
             <option value="person">{t('config.users.kind.person')}</option>
             <option value="template">{t('config.users.kind.template')}</option>
             <option value="script">{t('config.users.kind.script')}</option>
-          </select>
-        </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor={filterIds.drift}>{t('config.users.grid.drift')}</label>
-          <select
-            id={filterIds.drift}
-            className={fieldClass}
+          </Select>
+        </Field>
+        <Field label={t('config.users.grid.drift')}>
+          <Select
+            size="sm"
             value={driftStatus}
             onChange={(event) => {
               setDriftStatus(event.target.value);
@@ -453,17 +434,16 @@ export function UsersPage() {
                 {t(`config.users.drift.status.${status}`)}
               </option>
             ))}
-          </select>
-        </div>
+          </Select>
+        </Field>
       </div>
       {rights ? <BeyondGiverSection /> : null}
-      <table className="w-full text-sm" data-testid="users-grid">
+      <Table data-testid="users-grid">
         <thead>
-          <tr className="text-start">
+          <tr>
             {edit ? (
               <th scope="col">
-                <input
-                  type="checkbox"
+                <Checkbox
                   aria-label={t('config.users.grid.selectAll')}
                   checked={allShownSelected}
                   onChange={(event) => {
@@ -476,7 +456,7 @@ export function UsersPage() {
               </th>
             ) : null}
             {['name', 'login', 'kind', 'groups', 'enabled', 'validity', 'lastSignIn', 'mfa', 'drift'].map((column) => (
-              <th key={column} scope="col" className="text-start">
+              <th key={column} scope="col">
                 {t(`config.users.grid.columns.${column}`)}
               </th>
             ))}
@@ -489,8 +469,7 @@ export function UsersPage() {
               <tr key={user.id} data-testid={`user-${user.id}`}>
                 {edit ? (
                   <td>
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       aria-label={t('config.users.grid.select', { name: user.displayName })}
                       checked={selected.has(user.id)}
                       onChange={(event) => {
@@ -529,7 +508,7 @@ export function UsersPage() {
             );
           })}
         </tbody>
-      </table>
+      </Table>
       {users.data !== undefined && shown.length === 0 ? (
         <p className="text-wp-text-muted">{t('config.users.grid.none')}</p>
       ) : null}

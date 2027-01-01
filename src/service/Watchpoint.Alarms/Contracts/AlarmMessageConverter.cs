@@ -26,7 +26,7 @@ public sealed class AlarmMessageConverter : JsonConverter<Message>
         writer.WriteStartObject("args");
         foreach (var (name, argument) in value.Args)
         {
-            writer.WriteString(name, Convert.ToString(argument, System.Globalization.CultureInfo.InvariantCulture));
+            writer.WriteString(name, ArgumentText.Of(argument));
         }
 
         writer.WriteEndObject();

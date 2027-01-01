@@ -16,7 +16,6 @@ using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
-using Watchpoint.Model.Documents;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Ids;
@@ -51,7 +50,9 @@ public sealed class HealthDerivationTests
     {
         var sources = new FakeSources();
         sources.Devices[T.Door] = new ResolvedSource(T.Source(), T.DoorType);
-        var projector = new RecordProjector(_registry, sources, new FakeCatalog());
+        var catalog = new FakeCatalog();
+        catalog.Types[T.DoorType] = T.Type("doorPosition.forced");
+        var projector = new RecordProjector(_registry, sources, new PersonalData(catalog));
         var body = new EventRecordBody("doorPosition.forced", new Dictionary<string, WpValue> { ["zone"] = WpValue.String("A") }, Severity.Warning);
         var envelope = new LogEnvelope(
             Guid.CreateVersion7(), RecordKinds.Event, T.Now, null, Partitioning.Of(T.Door), T.Door, null, RecordOrigin.System, RecordCorrelation.None,
@@ -379,6 +380,35 @@ public sealed class HealthDerivationTests
         T.Derived(_registry, emitted[0]).Body.Payload["downtime"].AsDuration().ShouldBe(TimeSpan.FromMinutes(10));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EVT_U_066_A_server_that_returns_right_after_a_recovery_brings_its_devices_back_without_a_word(bool tick)
+    {
+        // All are unknown in the state that was read back; the server of the last one was there.
+        var (hidden, told, itself) = (T.Door, DeviceId.New(), DeviceId.New());
+        _states.Add(hidden.Value, Connectivity.Unknown, [], T.Now, ("health.cameOnline", T.Now.AddMinutes(-9)));
+        _states.Add(told.Value, Connectivity.Unknown, [], T.Now, ("health.cameOnline", T.Now.AddMinutes(-9)), ("health.wentOffline", T.Now.AddMinutes(-5)));
+        _states.Add(itself.Value, Connectivity.Unknown, [], T.Now, ("health.cameOnline", T.Now.AddMinutes(-9)));
+        _states.ServerAway.UnionWith([hidden.Value, told.Value]);
+        _servers.Unavailable.UnionWith([hidden, told]);
+        var deriver = Deriver();
+        foreach (var partition in new[] { hidden, told, itself }.Select(Partitioning.Of).Distinct())
+        {
+            deriver.OnRecoveryCompleted(partition, 10);
+            if (tick)
+            {
+                deriver.Tick(partition, T.Now.AddMinutes(1), _ => throw new InvalidOperationException("Nothing to tell."));
+            }
+        }
+
+        _servers.Unavailable.Clear();
+        var emitted = Run(deriver, [.. new[] { hidden, told, itself }.Select(d => T.Health(_registry, d, null, Connectivity.Online, minute: 2))]);
+
+        emitted.Select(e => (e.Dev, T.Derived(_registry, e).Path)).ShouldBe([(told, "health.cameOnline"), (itself, "health.cameOnline")]);
+        T.Derived(_registry, emitted[0]).Body.Payload["downtime"].AsDuration().ShouldBe(TimeSpan.FromMinutes(7));
+    }
+
     private static List<LogEnvelope> Tick(HealthEventDeriver deriver, int minute)
     {
         List<LogEnvelope> emitted = [];
@@ -507,17 +537,7 @@ public sealed class SystemEventTests
     {
         InitialCatalogue.Register(_catalogue);
         var catalog = new FakeCatalog();
-        var noFields = T.Schema("""{"type":"object","properties":{}}""");
-        var path = EventPath.FromTrusted("credential.rejected");
-        catalog.Types[T.DoorType] = new DeviceTypeDefinition
-        {
-            Ref = T.DoorType, Role = TypeRole.Device, Category = Category.Generic, Source = "standard", Lineage = [T.DoorType],
-            Capabilities = new Dictionary<CapabilityId, CapabilityUseDefinition>(), Properties = new Dictionary<PropertyPath, PropertyDefinition>(),
-            Commands = new Dictionary<CommandPath, CommandDefinition>(),
-            Events = new Dictionary<EventPath, EventDefinition> { [path] = new(path, Severity.Warning, noFields, []) },
-            Attributes = noFields, AllowedChildTypes = [], LicenceClass = LicenceClass.Full, Display = new TypeDisplay("door", "ac.door", "health.connectivity"),
-            StateOverrides = [], DefaultAlarmRules = [], DefaultLinks = [],
-        };
+        catalog.Types[T.DoorType] = T.Type("credential.rejected");
 
         var list = new EventTypeLister(catalog, _catalogue).List();
 
@@ -537,7 +557,7 @@ public sealed class JournalTests
     private EventJournal Journal() => new(_history, new OperatorNotes(_log, _registry, _clock));
 
     private static EventQuery Query(DateTimeOffset? from = null, DateTimeOffset? to = null) =>
-        new(from ?? T.Now.AddDays(-1), to ?? T.Now.AddDays(1)) { CanViewSystemEvents = true, CanViewPersonalData = true };
+        new(from ?? T.Now.AddDays(-1), to ?? T.Now.AddDays(1)) { CanViewSystemEvents = true, PersonalDataOf = new FakeScope(true) };
 
     [Fact]
     public async Task EVT_U_009_Operator_note_goes_to_the_device_partition_or_to_WP_SYS()
@@ -626,11 +646,11 @@ public sealed class JournalTests
         var e = JournalProjector.Project(T.Row("credential.rejected", payload: """{"reason":{"k":"str","v":"expired"}}""", personal: """{"name":{"k":"str","v":"Ana"}}"""));
 
         e.PersonalDataFields.ShouldBe(["name"]);
-        var masked = PersonalDataMasker.Apply(e, canViewPersonalData: false);
+        var masked = PersonalDataMasker.Apply(e, personalDataOf: null);
         masked.Masked.ShouldBeTrue();
         masked.Payload["name"].AsString().ShouldBe("•••");
         masked.Payload["reason"].AsString().ShouldBe("expired");
-        var visible = PersonalDataMasker.Apply(e, canViewPersonalData: true);
+        var visible = PersonalDataMasker.Apply(e, personalDataOf: new FakeScope(true));
         visible.Masked.ShouldBeFalse();
         visible.Payload["name"].AsString().ShouldBe("Ana");
     }
@@ -641,17 +661,17 @@ public sealed class JournalTests
         var row = JournalProjector.Project(T.Row("credential.rejected", personal: """{"name":{"k":"str","v":"Ana"}}"""));
         var e = row with { Title = Message.Of("events.x.title", ("name", "Ana"), ("device", "Main door")) };
 
-        var masked = PersonalDataMasker.Apply(e, canViewPersonalData: false);
+        var masked = PersonalDataMasker.Apply(e, personalDataOf: null);
 
         masked.Title.Args["name"].ShouldBe("•••");
         masked.Title.Args["device"].ShouldBe("Main door");
-        PersonalDataMasker.Apply(e, canViewPersonalData: true).Title.Args["name"].ShouldBe("Ana");
+        PersonalDataMasker.Apply(e, personalDataOf: new FakeScope(true)).Title.Args["name"].ShouldBe("Ana");
     }
 
     [Fact]
     public async Task EVT_U_015_Person_filter_requires_personal_data_permission()
     {
-        var denied = await Journal().QueryAsync(Query() with { PersonRef = "holder-1", CanViewPersonalData = false }, new PageRequest(), CancellationToken.None);
+        var denied = await Journal().QueryAsync(Query() with { PersonRef = "holder-1", PersonalDataOf = null }, new PageRequest(), CancellationToken.None);
         var allowed = await Journal().QueryAsync(Query() with { PersonRef = "holder-1" }, new PageRequest(), CancellationToken.None);
 
         denied.Error.Kind.ShouldBe(Watchpoint.Kernel.Results.ErrorKind.Forbidden);
@@ -739,7 +759,7 @@ public sealed class JournalTests
         using var subscription = topic.Subscribe(new EventFilter());
         var stream = new FollowedStream();
         using var feeder = new SystemStreamFeeder(
-            stream, registry, new RecordProjector(registry, new FakeSources(), new FakeCatalog()), topic, _clock, NullLogger<SystemStreamFeeder>.Instance);
+            stream, registry, new RecordProjector(registry, new FakeSources(), new PersonalData(new FakeCatalog())), topic, _clock, NullLogger<SystemStreamFeeder>.Instance);
         await feeder.StartAsync(TestContext.Current.CancellationToken);
 
         // It starts at the end of the stream.
@@ -836,7 +856,7 @@ public sealed class ExportTests
     public async Task EVT_U_024_Csv_export_masks_personal_data_and_neutralises_formulas()
     {
         _history.Events.Add(T.Row("credential.rejected", payload: """{"reason":{"k":"str","v":"=1+1"}}""", personal: """{"name":{"k":"str","v":"Ana"}}"""));
-        var query = new EventQuery(T.Now.AddDays(-1), T.Now.AddDays(1)) { CanViewSystemEvents = true, CanViewPersonalData = false };
+        var query = new EventQuery(T.Now.AddDays(-1), T.Now.AddDays(1)) { CanViewSystemEvents = true, PersonalDataOf = null };
         using var stream = new MemoryStream();
 
         var rows = await Exporter().ExportAsync(query, ExportFormat.Csv, stream, "en", CancellationToken.None);
@@ -858,7 +878,7 @@ public sealed class ExportTests
         _history.Events.Add(T.Row("identity.signInFailed") with { TitleKey = "events.identity.signInFailed.title" });
         // `reason` is not in the title arguments (as for a personal field): it comes from the payload, masked or not.
         _history.Events.Add(T.Row("accessEvents.denied", personal: """{"reason":{"k":"str","v":"Ana"}}""") with { TitleKey = "capabilities.accessEvents.events.denied.title" });
-        var query = new EventQuery(T.Now.AddDays(-1), T.Now.AddDays(1)) { CanViewSystemEvents = true, CanViewPersonalData = false };
+        var query = new EventQuery(T.Now.AddDays(-1), T.Now.AddDays(1)) { CanViewSystemEvents = true, PersonalDataOf = null };
         using var stream = new MemoryStream();
 
         (await Exporter().ExportAsync(query, ExportFormat.Csv, stream, language, CancellationToken.None)).IsSuccess.ShouldBeTrue();
@@ -870,11 +890,29 @@ public sealed class ExportTests
         text.ShouldNotContain("Ana");
     }
 
+    [Theory]
+    [InlineData("en", "doorMode.modeChanged", "{}", "Door mode changed")]
+    [InlineData("fr", "doorMode.modeChanged", "{}", "Mode de la porte changé")]
+    [InlineData("en", "doorMode.modeChanged", """{"to":{"k":"str","v":"locked"}}""", "Door mode changed to locked")]
+    [InlineData("en", "video.motion", "{}", "Motion")]
+    public async Task EVT_U_063_An_exported_title_without_a_value_for_a_field_uses_the_text_that_does_without_it(
+        string language, string kind, string payload, string title)
+    {
+        var key = $"capabilities.{kind.Replace(".", ".events.", StringComparison.Ordinal)}.title";
+        _history.Events.Add(T.Row(kind, payload: payload) with { TitleKey = key });
+        var query = new EventQuery(T.Now.AddDays(-1), T.Now.AddDays(1)) { CanViewSystemEvents = true, PersonalDataOf = new FakeScope(true) };
+        using var stream = new MemoryStream();
+
+        (await Exporter().ExportAsync(query, ExportFormat.Csv, stream, language, CancellationToken.None)).IsSuccess.ShouldBeTrue();
+
+        Encoding.UTF8.GetString(stream.ToArray()).ShouldContain($",{title},{key},");
+    }
+
     [Fact]
     public async Task EVT_U_025_Xlsx_export_can_be_read_back()
     {
         _history.Events.Add(T.Row());
-        var query = new EventQuery(T.Now.AddDays(-1), T.Now.AddDays(1)) { CanViewSystemEvents = true, CanViewPersonalData = true };
+        var query = new EventQuery(T.Now.AddDays(-1), T.Now.AddDays(1)) { CanViewSystemEvents = true, PersonalDataOf = new FakeScope(true) };
         using var stream = new MemoryStream();
 
         (await Exporter().ExportAsync(query, ExportFormat.Xlsx, stream, "en", CancellationToken.None)).Value.ShouldBe(1);

@@ -51,6 +51,25 @@ public sealed class IssuingTests(PortalDatabase database)
     }
 
     [Fact]
+    public async Task LPT_U_134_The_licence_names_the_key_of_the_chip_that_the_request_names()
+    {
+        await using var signer = await SignerHarness.StartAsync();
+        await using var portal = await StartAsync(signer);
+        using var team = await portal.SignedInAsync(null, Roles.StaffLicensing);
+        var (site, _) = await SiteAsync(portal, await portal.AddOrganisationAsync(OrganisationKind.Customer));
+        var key = NodeFootprint.ChipKeyOf([1, 2, 3]);
+        var request = site.Request(null, RequestKind.Rehost);
+        var node = request.Nodes[0];
+        request = request with { Nodes = [node with { ChipKey = key }, node with { NodeId = "node-2" }] };
+        (await site.SendAsync(request)).Status.ShouldBe(HttpStatusCode.OK);
+
+        await ApproveAsync(team, request.RequestId);
+
+        var licence = (await site.AnswerAsync(request.RequestId)).GetProperty("licence").GetString()!;
+        signer.Product.Read(licence).Value.Payload.Nodes.Select(n => (n.NodeId, n.ChipKey)).ShouldBe([("node-1", key), ("node-2", null)]);
+    }
+
+    [Fact]
     public async Task LPT_U_038_The_next_licence_of_an_installation_keeps_the_number_and_has_the_next_version()
     {
         await using var signer = await SignerHarness.StartAsync();

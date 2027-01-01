@@ -1,13 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
+import { Field, Select, Table } from '@watchpoint/ui';
 import { useState } from 'react';
 import { PageError } from '../shared/ConfigPage.tsx';
 import { useAllUsers, usePermissionText } from './queries.ts';
 import { useScopeText } from './RightsEditor.tsx';
 import { useRightsCopyApi, type UserComparison } from './rightsCopyApi.ts';
 import type { GrantRecord } from './usersApi.ts';
-
-const fieldClass = 'rounded border border-wp-border bg-wp-surface px-2 py-1 text-sm';
 
 /** Kinds in display order; identical permissions come last, collapsed (UIF §10). */
 export const comparisonKinds = ['OnlyInA', 'OnlyInB', 'Different', 'Identical'] as const;
@@ -28,7 +27,7 @@ function Grants(props: { grants: GrantRecord[] }) {
 function Rows(props: { rows: Row[] }) {
   const text = usePermissionText();
   return (
-    <table className="w-full text-sm">
+    <Table>
       <tbody>
         {props.rows.map((row) => (
           <tr key={`${row.family}-${row.permission}`} data-testid={`compare-${row.permission}`}>
@@ -45,7 +44,7 @@ function Rows(props: { rows: Row[] }) {
           </tr>
         ))}
       </tbody>
-    </table>
+    </Table>
   );
 }
 
@@ -65,10 +64,9 @@ export function CompareUsers() {
     family.permissions.map((permission) => ({ ...permission, family: family.family })),
   );
   const picker = (label: string, value: string, onChange: (value: string) => void) => (
-    <label className="flex flex-1 flex-col gap-1 text-sm">
-      {label}
-      <select
-        className={fieldClass}
+    <Field label={label} className="flex-1">
+      <Select
+        size="sm"
         value={value}
         onChange={(event) => {
           onChange(event.target.value);
@@ -80,8 +78,8 @@ export function CompareUsers() {
             {user.displayName}
           </option>
         ))}
-      </select>
-    </label>
+      </Select>
+    </Field>
   );
   return (
     <div className="flex flex-col gap-3" data-testid="compare-users">
@@ -101,10 +99,10 @@ export function CompareUsers() {
               <details
                 key={kind}
                 open={kind !== 'Identical'}
-                className="rounded border border-wp-border"
+                className="rounded border border-wp-border bg-wp-surface"
                 data-testid={`compare-group-${kind}`}
               >
-                <summary className="cursor-pointer px-2 py-1 font-medium">
+                <summary className="cursor-pointer px-3 py-2 font-semibold">
                   {t(`config.users.compare.kinds.${kind}`, { count: group.length })}
                 </summary>
                 <Rows rows={group} />

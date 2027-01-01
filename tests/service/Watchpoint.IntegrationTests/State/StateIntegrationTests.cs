@@ -125,6 +125,59 @@ public sealed class StateIntegrationTests(PostgresContainerFixture postgres, Nat
     }
 
     [Fact]
+    public async Task STA_I_011_Personal_data_past_the_limit_or_erased_leaves_the_state_the_snapshot_and_a_restarted_node()
+    {
+        var (db, scope) = await PrepareAsync(nameof(STA_I_011_Personal_data_past_the_limit_or_erased_leaves_the_state_the_snapshot_and_a_restarted_node));
+        var limit = new SiteLimit();
+        void Configure(IServiceCollection services) => services.AddSingleton<IPersonalDataLimit>(limit);
+        var at = TimeProvider.System.GetUtcNow();
+        var old = at - TimeSpan.FromDays(40);
+        Node first;
+        await using (first = await StartLifeAsync(db, scope, seed: (n, c) => SeedAsync(n, c, servers: 1, doorsPerServer: 3, "ac.reader"), configure: Configure))
+        {
+            await AccessAsync(first, 0, "h-old", old);
+            await AccessAsync(first, 1, "h-1", at);
+            await AccessAsync(first, 2, "h-2", at);
+            await WaitAppliedAsync(first);
+            (await first.Services.GetRequiredService<Snapshotter>().SnapshotAsync(onWorkers: true, Ct)).ShouldBeTrue();
+            (await CountAsync(db, Named)).ShouldBe(3);
+
+            limit.Limit = TimeSpan.FromDays(30);
+            await Eventually.UntilAsync(() => !Shows(first, 0, "h-old"), TestTimeouts.Container, "the next tick clears what is past the limit", ct: Ct);
+            (await first.Services.GetRequiredService<IStatePrivacy>().EraseSubjectAsync("h-1", Ct)).ShouldBe(1);
+            await WaitAppliedAsync(first);
+            await first.StopGracefullyAsync();
+        }
+
+        (await CountAsync(db, Named)).ShouldBe(1, "the stored state has only who is left");
+        await using var second = await StartLifeAsync(db, scope, devices: first.Devices, servers: first.Servers, configure: Configure);
+        Shows(second, 0, "Ann").ShouldBeFalse();
+        Shows(second, 1, "Ann").ShouldBeFalse();
+        Shows(second, 1, "granted").ShouldBeTrue();
+        Shows(second, 2, "h-2").ShouldBeTrue();
+
+        (await AccessAsync(second, 1, "h-1", at)).Unchanged.ShouldBe(1);
+        (await AccessAsync(second, 0, "h-old", old)).Unchanged.ShouldBe(1);
+    }
+
+    private const string Named = "SELECT count(*) FROM wp_state.items WHERE payload::text LIKE '%Ann Example%'";
+
+    private static readonly PropertyPath _lastAccess = PropertyPath.FromTrusted("accessEvents.lastAccess");
+
+    private static bool Shows(Node node, int device, string text) =>
+        node.Reader.Get(node.Devices[device].Id.Value).Value.Properties[_lastAccess].Value?.ToString().Contains(text, StringComparison.Ordinal) == true;
+
+    private static async Task<IngestResult> AccessAsync(Node node, int device, string person, DateTimeOffset source)
+    {
+        var value = WpValue.Object(System.Text.Json.JsonSerializer.SerializeToElement(
+            new { result = "granted", holderName = "Ann Example", holderRef = person }));
+        var result = await node.Services.GetRequiredService<IObservationIngest>().IngestAsync(
+            [IngestNode.Property(node.Devices[device].Id, node.Servers[0].ConnectionId, "open") with { Property = _lastAccess, Value = value, SourceTime = source }], Ct);
+        result.Rejected.ShouldBeEmpty();
+        return result;
+    }
+
+    [Fact]
     public async Task STA_I_005_Recovery_time_target()
     {
         // Scaled down ×10 for CI (spec STA §13): 2,500 devices, 100,000 records after the snapshot, target 6 s.
@@ -300,7 +353,8 @@ public sealed class StateIntegrationTests(PostgresContainerFixture postgres, Nat
         var events = await EventsAsync(second);
         events.Where(e => e.Server == server).Select(e => e.Path).ShouldBe(["health.cameOnline", "health.wentOffline", "health.cameOnline"]);
         events.Where(e => e.Device == told).Select(e => e.Path).ShouldBe(["health.cameOnline", "health.wentOffline", "health.cameOnline"], "it was told before its server went");
-        events.Count(e => e.Device is not null && e.Device != told).ShouldBe(199, "only that they came online at the start");
+        first.Devices.Index().Skip(1).Select(d => (Went: d.Index < 100 ? "offline" : "unknown", d.Item.Id, Events: string.Join(", ", events.Where(e => e.Device == d.Item.Id).Select(e => e.Path))))
+            .Where(d => d.Events != "health.cameOnline").ShouldBeEmpty("only that they came online at the start");
         second.Services.GetRequiredService<IServerAvailability>().IsServerUnavailable(Guid.CreateVersion7()).ShouldBeNull("a device that was deleted");
 
         async Task ReportAsync(Node node, Connectivity connectivity, bool server, IEnumerable<Device> devices)
@@ -446,7 +500,7 @@ public sealed class StateIntegrationTests(PostgresContainerFixture postgres, Nat
     }
 
     /// <summary>Site, root location, <paramref name="servers"/> servers (one connection each) with <paramref name="doorsPerServer"/> doors.</summary>
-    private static async Task<(List<Server>, List<Device>)> SeedAsync(ServiceProvider node, ConnectionId[] connections, int servers, int doorsPerServer)
+    private static async Task<(List<Server>, List<Device>)> SeedAsync(ServiceProvider node, ConnectionId[] connections, int servers, int doorsPerServer, string type = "ac.door")
     {
         var writer = node.GetRequiredService<IRegistryWriter>();
         var rootId = LocationId.New();
@@ -464,7 +518,7 @@ public sealed class StateIntegrationTests(PostgresContainerFixture postgres, Nat
             await ApplyAsync(writer, [new RegistryChange.UpsertServer(server)]);
             serverList.Add(server);
             var doors = Enumerable.Range(0, doorsPerServer).Select(i => new Device(
-                DeviceId.New(), new TypeRef(TypeId.FromTrusted("ac.door"), version), server.Id, null, $"door-{s}-{i}", null, $"Door {s}.{i}", rootId, [],
+                DeviceId.New(), new TypeRef(TypeId.FromTrusted(type), version), server.Id, null, $"door-{s}-{i}", null, $"Door {s}.{i}", rootId, [],
                 new Dictionary<string, WpValue>(), new Dictionary<CustomFieldId, WpValue>(), new HashSet<CapabilityId>(), null, true, false, false,
                 DateTimeOffset.UtcNow, 0)).ToList();
             await ApplyAsync(writer, [.. doors.Select(d => new RegistryChange.UpsertDevice(d))]);
@@ -511,7 +565,7 @@ public sealed class StateIntegrationTests(PostgresContainerFixture postgres, Nat
     /// <summary>The states of every seeded entity as §7.1 JSON, without the times derived at recovery.</summary>
     private static List<string> Normalised(Node node) =>
         [.. node.Servers.Select(s => s.Id.Value).Concat(node.Devices.Select(d => d.Id.Value))
-            .Select(id => Canonical(System.Text.Json.Nodes.JsonNode.Parse(DeviceStateJson.ToJson(node.Reader.Get(id).Value with { UpdatedAt = default })))!.ToJsonString())];
+            .Select(id => Canonical(System.Text.Json.Nodes.JsonNode.Parse(DeviceStateJson.ToJson(node.Reader.Get(id).Value with { UpdatedAt = default }, null)))!.ToJsonString())];
 
     /// <summary>The JSON with the members of every object sorted, so that the order of a dictionary does not matter.</summary>
     private static System.Text.Json.Nodes.JsonNode? Canonical(System.Text.Json.Nodes.JsonNode? node) => node switch
@@ -521,6 +575,11 @@ public sealed class StateIntegrationTests(PostgresContainerFixture postgres, Nat
         System.Text.Json.Nodes.JsonArray a => new System.Text.Json.Nodes.JsonArray([.. a.Select(Canonical)]),
         _ => node?.DeepClone(),
     };
+
+    private sealed class SiteLimit : IPersonalDataLimit
+    {
+        public TimeSpan? Limit { get; set; }
+    }
 
     private sealed class Node(ServiceProvider services, Watchpoint.Testing.Logging.LogCollector logs) : IAsyncDisposable
     {

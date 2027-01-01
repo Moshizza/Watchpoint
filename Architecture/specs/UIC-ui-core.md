@@ -218,6 +218,8 @@ Keys: lowercase dotted (`app.devices.list.title`); ICU MessageFormat via `i18nex
 ```ts
 export function initI18n(options: { culture: string; fetchTypesBundle: (culture: string) => Promise<object> }): Promise<i18n>;
 export function useT(ns?: string): (key: string, args?: Record<string, unknown>) => string;
+export function textArguments(key: string, ns?: string): readonly string[];   // the arguments that the text of a key names
+export function setReaderTimeZone(timeZone: string | undefined, own?: string): void;   // undefined → the zone of the browser
 export function useCulture(): { culture: string; dir: "ltr" | "rtl"; setCulture(c: string): Promise<void> };
 export function translateError(e: ApiError | NetworkError, t: TFunction): { title: string; fields: Record<string, string> };
 export function formatDateTime(d: Date | string, opts: { culture: string; timeZone: string; style?: "short" | "medium" | "long" }): string;
@@ -232,6 +234,11 @@ export function formatDuration(iso: string, culture: string): string;   // "PT1H
 - Missing key → in development shows `⟦key⟧` and logs once; in production falls back to `en`.
 - Bidi: `bidiIsolate(text)` wraps interpolated user content in Unicode FSI/PDI; the ICU formatter is
   configured to isolate all arguments by default. An argument that only chooses the wording (`{reason, select, …}`) arrives as it is.
+- A time among the arguments (ISO 8601 with its offset, K §5.4) is shown in the language of the reader and in the zone of
+  `setReaderTimeZone`, by `useT` and by `translateError`; no screen formats the times of an error itself. Only a text that is
+  such a time as a whole counts. The shell sets the zone in which the side on screen shows its other times: the site's on the
+  operation side (UIO §7), the person's on a side with `timesOf: 'person'` (configuration). Without the shell it is the browser's.
+  When that zone is not the reader's own (the profile's, else the browser's), its short name stands beside the time: `6:30 PM (EDT)`.
 - **Pseudo-locales** (development and tests): `en-XA` (accented, +40 % length), `ar-XB` (RTL
   mirrored pseudo).
 
@@ -251,11 +258,23 @@ without a reload.
 - `applyTheme(theme, element?, skin?)` sets the variables, `data-theme` and `data-skin`; without a skin the element keeps the one it has.
   `themeOf(theme, skin)` gives the variables, for a drawing that needs other ones than its page (SYN §7: a white sheet takes the light theme
   of the same skin).
+- The site names its skin in its configuration (`registry.site`, CFG §5); the clients read it from `GET /system/info` (`appearance`, API §6),
+  also before the sign-in. No message says that it changed: `SiteLook` (`operation`) reads it every 60 s and when the window gets the focus
+  (the browser of whoever publishes reads it at once, UIF §5.1), but not on a reconnect, when every client comes back at the same moment
+  (UIO §6.1). `applySkin(skin)` changes the page without a reload; an unknown name gives the standard. Each client keeps the last name
+  (`wp.skin` in the platform's storage) and starts with it, so that the page does not change its look at every start.
+- **Colours of the site** (#937, `colours.ts`): 19 names, for dark and for light, chosen for the site on top of its skin (REG §4): the areas `ground`,
+  `side`, `bar`, `list`, `panel`, and one colour per state and priority. Text, accent, buttons and borders stay those of the skin, signs and words
+  too. From one colour come its variants: `-fill` is the colour with black or white on it, `-bg` a tint, `-fg` the colour moved towards the text
+  until it reads everywhere. `themeOf` and `applyTheme` take them; high contrast ignores them. `poorColours` says what could not be read,
+  `nearestColour` what can be used instead, `alikeColours` which states look nearly alike, also to people who see no red, green or blue.
+  A colour that cannot be used under the skin is never shown: the one of the skin stands in (`usableColours`). Each client keeps them with the
+  name of the skin (`wp.colours`).
 - An app imports `@watchpoint/ui/skins.css`: the fonts, digits of one width, and opaque areas for `prefers-reduced-transparency`.
 
 | Token group | Variables |
 |---|---|
-| Surfaces | `--wp-bg`, `--wp-surface`, `--wp-surface-raised`, `--wp-selected`; `--wp-ground` (behind everything, may be a gradient); `--wp-frame` and `--wp-menu` (may be see-through), `--wp-frame-border`, `--wp-blur` (menus and popups only, never over or beside live video) |
+| Surfaces | `--wp-bg`, `--wp-surface`, `--wp-surface-raised`, `--wp-selected`; `--wp-ground` (behind everything, may be a gradient); `--wp-frame` and `--wp-menu` (may be see-through), `--wp-frame-border`; `--wp-side`, `--wp-bar`, `--wp-list`, `--wp-panel`, the areas of the screen, a frame unless the site has a colour for them; `--wp-side-over`, `--wp-panel-over`, the same two on a narrow window, where they lie over the page: the surface in place of a frame; `--wp-blur` (menus and popups only, never over or beside live video) |
 | Lines | `--wp-border` (decoration), `--wp-control` (border of a control) |
 | Text | `--wp-text`, `--wp-text-muted`, `--wp-text-inverse` |
 | Accent | `--wp-accent`, `--wp-accent-fg`: links, focus rings and outlines; `--wp-primary`, `--wp-primary-fg`: the main button |
@@ -275,18 +294,19 @@ drawn at 108 %, which fits its height.
 
 | Component | Behaviour highlights |
 |---|---|
-| `AppShell` | Top bar, navigator (start side), main area, context panel (end side), dockable bottom panel slot; the main content and the bottom panel (2/5 of the height) scroll separately, so a long list never pushes the panel out of view; mirrors in RTL |
+| `AppShell` | Start side over the whole height (brand and navigator), top bar, main area, context panel (end side), dockable bottom panel slot; the main content and the bottom panel (2/5 of the height) scroll separately, so a long list never pushes the panel out of view; mirrors in RTL |
 | `DataGrid<T>` | TanStack Table 9 (callers type columns as `DataGridColumn<T>` from `ui`) + Virtual; server-side paging via cursors (`useInfiniteQuery`), column visibility, sorting (by the server: `onSortingChange`; of a completely loaded list in the user's language: `sortRows`; without either no header is sortable; a sortable header holds a button and `aria-sort`), resizing, keyboard navigation, selection, sticky header; 100,000 rows smooth |
 | `VirtualTree<T>` | Lazy children, virtualised, keyboard (arrows, Home/End, type-ahead), expand state, badges slot, RTL arrows |
 | `StateBadge`, `StateDot` | Overall state with colour **and** icon and text (accessibility); each state has a form of its own, the same as on a plan, so it is known without colour; written as the skin says (coloured text, tint, full colour); `normal` is quiet in every skin |
 | `PriorityBadge` | Four rising bars and the word; a fault has a cross, so it is not taken for "high", which has the same colour |
-| `Button`, `IconButton`, `Field`, `TextInput`, `PasswordInput`, `TextArea`, `Select`, `FileInput`, `ColorInput`, `Slider`, `Checkbox`, `Radio`, `RadioGroup`, `Switch`, `Segmented`, `Tabs`, `Table`, `Card`, `Badge`, `Message`, `Empty`, `Loading`, `Dialog`, `Menu`, `Popover`, `Tooltip` | The controls of every page; which one when: `packages/ui/README.md`. Choices, lists and files are the browser's own controls, drawn in the colours of the skin; tabs and popups are Radix. An error is orange, never red: red belongs to alarms |
+| `Button`, `IconButton`, `Field`, `TextInput`, `PasswordInput`, `TextArea`, `Select`, `ListBox`, `FileInput`, `ColorInput`, `Slider`, `Checkbox`, `Radio`, `PictureRadio`, `RadioGroup`, `Switch`, `Segmented`, `Tabs`, `Table`, `Card`, `Badge`, `Message`, `Empty`, `Loading`, `Dialog`, `Menu`, `Popover`, `Tooltip` | The controls of every page; which one when: `packages/ui/README.md`. Choices, lists and files are the browser's own controls, drawn in the colours of the skin; tabs and popups are Radix. An error is orange, never red: red belongs to alarms |
 | `DeviceIcon` | Type icon (Lucide or `wp-*` custom SVG set) |
 | `PropertyValue` | Formats a property with unit, enum label, quality marker (stale = grey + clock icon + tooltip with last seen) |
 | `SchemaForm` | Renders a parameter schema (SCM §4.4): field types, `x-wp-ui` groups/advanced/visibleWhen, validation messages from field errors, secret fields (write-only "•••• (set)" + replace); `renderWidget` lets the caller draw a field's input (UIF §7.2) |
 | `EntityPicker` | Searchable picker for devices/servers/locations/users with filters from `entityRef` |
 | `DurationInput`, `DateTimeInput` (time-zone aware), `LocalizedNameInput` (default + translations) |
 | `ErrorView`, `ProblemToast` | Render `ApiError` with `translateError`; trace id copy button |
+| `CopyText` | A text with a button that copies it; where the browser has no clipboard (a page without HTTPS) or refuses, it selects the text and says so. `copyText` where the text is not shown |
 | `ConnectionBanner` | Live status: red banner when disconnected with "last update at …" |
 | `ConfirmDialog` | Used by commands (M2) and destructive actions; these have a warning sign, not a red button |
 | `Toaster` | `sonner` |
@@ -296,8 +316,7 @@ All components: keyboard accessible, `aria-*` labels from translations, visible 
 `prefers-reduced-motion` respected.
 
 Pages have no controls of their own: the lint rule `wp/shared-parts` (§3.1) refuses `<button>`, `<input>`, `<select>`, `<textarea>`, `<table>`
-and `<dialog>` outside `@watchpoint/ui`. `src/ui/raw-controls.json` holds the files that still have some and how many; a file with fewer than
-it says is refused too, so the list only shrinks (#937).
+and `<dialog>` outside `@watchpoint/ui`, without exception.
 
 ### 9.3 Showcase
 

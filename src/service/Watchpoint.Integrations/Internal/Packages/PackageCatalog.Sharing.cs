@@ -412,7 +412,7 @@ internal sealed partial class PackageCatalog
                 file = temp;
             }
 
-            var content = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var content = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
             await using (content.ConfigureAwait(false))
             {
                 var row = await _store.ShareAsync(id.Value, version.ToString(), entry.ManifestSha256!, content, entry.Info.State != PackageState.Disabled, revive, ct)
@@ -492,7 +492,8 @@ internal sealed partial class PackageCatalog
         var fingerprint = Fingerprint.Of(file, isFolder: false);
         if (!_hashes.TryGetValue(file, out var known) || known.Of != fingerprint)
         {
-            var stream = File.OpenRead(file);
+            // Shared with the step that gives a file its name, but not with a writer: a person may still be copying this one.
+            var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
             await using (stream.ConfigureAwait(false))
             {
                 known = (fingerprint, Convert.ToHexStringLower(await System.Security.Cryptography.SHA256.HashDataAsync(stream, ct).ConfigureAwait(false)));

@@ -1,5 +1,6 @@
 import 'vitest-canvas-mock';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { ProblemToast } from '@watchpoint/ui';
 import Konva from 'konva';
 import { describe, expect, it, vi } from 'vitest';
 import { alarmsExtension } from '../alarms/extension.tsx';
@@ -707,6 +708,20 @@ describe('keyboard and search', () => {
     fireEvent.contextMenu(within(door()).getByRole('button'));
     const menu = screen.getByRole('menu', { name: 'Actions of the element' });
     fireEvent.keyDown(menu, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    app.unmount();
+  });
+
+  it('SYN-U-385 says when the link of a device could not be copied, also where the browser has no clipboard', async () => {
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });
+    const said = vi.spyOn(ProblemToast, 'error');
+    const app = await open('/synoptics/p1');
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    await screen.findByRole('navigation', { name: 'On this plan' });
+    fireEvent.contextMenu(within(door()).getByRole('button'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Copy link' }));
+    await waitFor(() => expect(said).toHaveBeenCalledWith('The link could not be copied.'));
     expect(screen.queryByRole('menu')).toBeNull();
     app.unmount();
   });

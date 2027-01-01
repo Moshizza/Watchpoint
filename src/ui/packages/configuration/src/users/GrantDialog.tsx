@@ -1,11 +1,11 @@
 import { useT } from '@watchpoint/i18n';
-import { useId, useMemo, useState } from 'react';
+import { Badge, Button, Checkbox, Dialog, Field, ListBox, Radio, TextInput } from '@watchpoint/ui';
+import { TriangleAlert } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { useLocationPaths, useNameText, useServerRecords, useTagRecords } from '../registry/queries.ts';
-import { buttonClass, Dialog, primaryButtonClass } from '../shared/Dialog.tsx';
+import { Caution } from '../shared/Refusal.tsx';
 import { usePermissionText } from './queries.ts';
 import type { GrantConstraints, GrantRecord, GrantScope, PermissionRecord } from './usersApi.ts';
-
-const fieldClass = 'rounded border border-wp-border bg-wp-surface px-2 py-1 text-sm';
 
 /** Scope fields the permission's scope kind allows (RGT §6): `None`/`System` grant everything only. */
 export function scopeFieldsFor(scopeKind: string): (keyof GrantScope)[] {
@@ -73,7 +73,6 @@ export function normalizeGrant(grant: GrantRecord, permission: PermissionRecord 
 function PermissionTree(props: { permissions: PermissionRecord[]; value: string; onChange(code: string): void }) {
   const t = useT('app');
   const text = usePermissionText();
-  const idPrefix = useId();
   const families = useMemo(() => {
     const byFamily = new Map<string, PermissionRecord[]>();
     for (const permission of props.permissions) {
@@ -85,43 +84,37 @@ function PermissionTree(props: { permissions: PermissionRecord[]; value: string;
     <div
       role="tree"
       aria-label={t('config.users.grant.permission')}
-      className="max-h-64 overflow-auto rounded border border-wp-border p-1"
+      className="max-h-64 overflow-auto rounded border border-wp-border p-2"
     >
       {families.map(([family, permissions]) => (
         <div key={family} role="treeitem" aria-expanded="true" aria-selected="false" aria-label={text.family(family)}>
-          <div className="px-1 text-xs font-semibold uppercase text-wp-text-muted">{text.family(family)}</div>
+          <div className="text-sm font-semibold text-wp-text-muted">{text.family(family)}</div>
           <div role="group">
             {permissions.map((permission) => (
               <div
                 key={permission.code}
                 role="treeitem"
                 aria-selected={props.value === permission.code}
-                className="flex items-start gap-2 px-2 py-1 text-sm"
+                className="px-2"
               >
-                <input
-                  id={`${idPrefix}-${permission.code}`}
-                  type="radio"
+                <Radio
                   name="grant-permission"
                   value={permission.code}
                   checked={props.value === permission.code}
+                  hint={text.description(permission)}
                   onChange={() => {
                     props.onChange(permission.code);
                   }}
-                />
-                <label htmlFor={`${idPrefix}-${permission.code}`} className="flex flex-col">
-                  <span>
+                >
+                  <span className="flex flex-wrap items-center gap-2">
                     {text.label(permission)}
                     {permission.sensitive ? (
-                      <span
-                        className="ms-2 text-xs text-wp-state-alarm-fg"
-                        data-testid={`sensitive-${permission.code}`}
-                      >
-                        {t('config.users.grant.sensitive')}
+                      <span data-testid={`sensitive-${permission.code}`}>
+                        <Badge icon={<TriangleAlert aria-hidden="true" />}>{t('config.users.grant.sensitive')}</Badge>
                       </span>
                     ) : null}
                   </span>
-                  <span className="text-xs text-wp-text-muted">{text.description(permission)}</span>
-                </label>
+                </Radio>
               </div>
             ))}
           </div>
@@ -138,11 +131,9 @@ function MultiSelect(props: {
   onChange(value: string[]): void;
 }) {
   return (
-    <label className="flex flex-col gap-1 text-sm">
-      {props.label}
-      <select
-        multiple
-        className={fieldClass}
+    <Field label={props.label}>
+      <ListBox
+        rows={5}
         value={props.value}
         onChange={(event) => {
           props.onChange([...event.target.selectedOptions].map((option) => option.value));
@@ -153,25 +144,24 @@ function MultiSelect(props: {
             {option.label}
           </option>
         ))}
-      </select>
-    </label>
+      </ListBox>
+    </Field>
   );
 }
 
 function ListInput(props: { label: string; value: string[] | null | undefined; onChange(value: string[]): void }) {
   const [text, setText] = useState((props.value ?? []).join(', '));
   return (
-    <label className="flex flex-col gap-1 text-sm">
-      {props.label}
-      <input
-        className={fieldClass}
+    <Field label={props.label}>
+      <TextInput
+        size="sm"
         value={text}
         onChange={(event) => {
           setText(event.target.value);
           props.onChange(list(event.target.value));
         }}
       />
-    </label>
+    </Field>
   );
 }
 
@@ -195,17 +185,15 @@ export function ScopeFields(props: { scopeKind: string; value: GrantScope; onCha
   }
   return (
     <fieldset className="flex flex-col gap-2" data-testid="scope-fields">
-      <legend className="text-sm font-medium">{t('config.users.grant.scope')}</legend>
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={props.value.everything}
-          onChange={(event) => {
-            props.onChange({ ...props.value, everything: event.target.checked });
-          }}
-        />
+      <legend className="text-sm font-semibold">{t('config.users.grant.scope')}</legend>
+      <Checkbox
+        checked={props.value.everything}
+        onChange={(event) => {
+          props.onChange({ ...props.value, everything: event.target.checked });
+        }}
+      >
         {t('config.users.grant.everything')}
-      </label>
+      </Checkbox>
       {props.value.everything
         ? null
         : fields.map((field) => {
@@ -284,55 +272,52 @@ function ConstraintFields(props: {
     props.onChange({ ...props.value, [field]: value });
   };
   const number = (field: keyof GrantConstraints) => (
-    <label key={field} className="flex items-center justify-between gap-2 text-sm">
-      {t(`config.users.grant.constraints.${field}`)}
-      <input
+    <Field key={field} label={t(`config.users.grant.constraints.${field}`)}>
+      <TextInput
         type="number"
-        className={fieldClass}
+        size="sm"
         value={typeof props.value[field] === 'number' ? String(props.value[field]) : ''}
         onChange={(event) => {
           set(field, event.target.value === '' ? null : Number(event.target.value));
         }}
       />
-    </label>
+    </Field>
   );
   return (
     <fieldset className="flex flex-col gap-2" data-testid="constraint-fields">
-      <legend className="text-sm font-medium">{t('config.users.grant.constraintsTitle')}</legend>
+      <legend className="text-sm font-semibold">{t('config.users.grant.constraintsTitle')}</legend>
       {fields.map((field) => {
         if (field === 'requireReason' || field === 'requireFourEyes' || field === 'requireStepUp') {
           return (
-            <label key={field} className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={props.value[field] === true}
-                onChange={(event) => {
-                  set(field, event.target.checked);
-                }}
-              />
+            <Checkbox
+              key={field}
+              checked={props.value[field] === true}
+              onChange={(event) => {
+                set(field, event.target.checked);
+              }}
+            >
               {t(`config.users.grant.constraints.${field}`)}
-            </label>
+            </Checkbox>
           );
         }
         if (field === 'clientKinds') {
           const current = props.value.clientKinds ?? [];
           return (
-            <fieldset key={field} className="flex flex-wrap items-center gap-2 text-sm">
-              <legend>{t('config.users.grant.constraints.clientKinds')}</legend>
+            <fieldset key={field} className="flex flex-wrap items-center gap-x-4 text-sm">
+              <legend className="font-semibold">{t('config.users.grant.constraints.clientKinds')}</legend>
               {clientKinds.map((kind) => (
-                <label key={kind} className="flex items-center gap-1">
-                  <input
-                    type="checkbox"
-                    checked={current.includes(kind)}
-                    onChange={(event) => {
-                      set(
-                        'clientKinds',
-                        event.target.checked ? [...current, kind] : current.filter((other) => other !== kind),
-                      );
-                    }}
-                  />
+                <Checkbox
+                  key={kind}
+                  checked={current.includes(kind)}
+                  onChange={(event) => {
+                    set(
+                      'clientKinds',
+                      event.target.checked ? [...current, kind] : current.filter((other) => other !== kind),
+                    );
+                  }}
+                >
                   {t(`config.users.clientKinds.${kind}`)}
-                </label>
+                </Checkbox>
               ))}
             </fieldset>
           );
@@ -376,12 +361,10 @@ export function GrantDialog(props: {
       wide
       footer={
         <>
-          <button type="button" className={buttonClass} onClick={props.onClose}>
-            {t('dialog.cancel')}
-          </button>
-          <button type="button" className={primaryButtonClass} disabled={permission === undefined} onClick={save}>
+          <Button onClick={props.onClose}>{t('dialog.cancel')}</Button>
+          <Button variant="primary" disabled={permission === undefined} onClick={save}>
             {t('config.users.grant.apply')}
-          </button>
+          </Button>
         </>
       }
     >
@@ -395,9 +378,9 @@ export function GrantDialog(props: {
         />
       ) : null}
       {permission?.sensitive === true ? (
-        <p role="alert" className="text-sm text-wp-state-alarm-fg" data-testid="sensitive-warning">
-          {t('config.users.grant.sensitiveWarning')}
-        </p>
+        <div role="alert" data-testid="sensitive-warning">
+          <Caution>{t('config.users.grant.sensitiveWarning')}</Caution>
+        </div>
       ) : null}
       {permission === undefined ? null : (
         <>
@@ -408,17 +391,16 @@ export function GrantDialog(props: {
               setGrant({ ...grant, scope });
             }}
           />
-          <label className="flex flex-col gap-1 text-sm">
-            {t('config.users.grant.schedule')}
-            <input
-              className={fieldClass}
+          <Field label={t('config.users.grant.schedule')}>
+            <TextInput
+              size="sm"
               value={grant.schedule ?? ''}
               placeholder={t('config.users.grant.always')}
               onChange={(event) => {
                 setGrant({ ...grant, schedule: event.target.value });
               }}
             />
-          </label>
+          </Field>
           <ConstraintFields
             allowed={permission.constraints}
             value={grant.constraints ?? {}}

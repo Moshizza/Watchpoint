@@ -98,8 +98,13 @@ internal abstract class NotificationObjectType(string type, NotificationConfigSt
 
     public IReadOnlyList<ConfigObjectRef> GetReferences(JsonElement content) => [];
 
+    public JsonElement Respell(JsonElement content) => DocumentSpelling.Take(content, Write);
+
     /// <summary>Writes a published entry in the publish transaction.</summary>
     public abstract Task WriteAsync(NotificationsDbContext db, DraftEntry entry, CancellationToken ct);
+
+    /// <summary>Reads a document and writes it again.</summary>
+    protected abstract JsonElement Write(JsonElement content);
 
     protected abstract Task<IReadOnlyList<ConfigDocument>> DocumentsAsync(CancellationToken ct);
 
@@ -141,6 +146,8 @@ internal sealed class ChannelObjectType(NotificationConfigStore store, ChannelVa
         row.Document = NotificationsJson.Serialize(document);
         row.RowVersion++;
     }
+
+    protected override JsonElement Write(JsonElement content) => NotificationsJson.ToElement(NotificationsJson.Deserialize<ChannelDocument>(content)!);
 
     protected override async Task<IReadOnlyList<ConfigDocument>> DocumentsAsync(CancellationToken ct) =>
         [.. (await Store.GetAsync(ct).ConfigureAwait(false)).Channels.Values.Select(c =>
@@ -216,6 +223,8 @@ internal sealed class TemplateObjectType(NotificationConfigStore store, ITemplat
         row.RowVersion++;
     }
 
+    protected override JsonElement Write(JsonElement content) => NotificationsJson.ToElement(NotificationsJson.Deserialize<TemplateDocument>(content)!);
+
     protected override async Task<IReadOnlyList<ConfigDocument>> DocumentsAsync(CancellationToken ct) =>
         [.. (await Store.GetAsync(ct).ConfigureAwait(false)).Templates.Values.Select(t =>
             new ConfigDocument(new ConfigObjectRef(TemplateType, t.Id), t.Template.Version, NotificationsJson.ToElement(TemplateDocument.Of(t.Template))))];
@@ -263,6 +272,8 @@ internal sealed class ContactObjectType(NotificationConfigStore store, RosterSer
         row.RowVersion++;
     }
 
+    protected override JsonElement Write(JsonElement content) => NotificationsJson.ToElement(NotificationsJson.Deserialize<ContactDocument>(content)!);
+
     protected override async Task<IReadOnlyList<ConfigDocument>> DocumentsAsync(CancellationToken ct) =>
         [.. (await Store.GetAsync(ct).ConfigureAwait(false)).Contacts.Values.Select(c => new ConfigDocument(new ConfigObjectRef(ContactType, c.Id.Value), c.Version,
             NotificationsJson.ToElement(new ContactDocument(c.Name, c.Email, c.Phone, c.Language, c.TimeZone, c.PreferredChannels, c.Notes))))];
@@ -303,6 +314,8 @@ internal sealed class RosterObjectType(NotificationConfigStore store, RosterServ
         row.Document = NotificationsJson.Serialize(NotificationsJson.Deserialize<RosterDocument>(entry.Content!.Value)!);
         row.RowVersion++;
     }
+
+    protected override JsonElement Write(JsonElement content) => NotificationsJson.ToElement(NotificationsJson.Deserialize<RosterDocument>(content)!);
 
     protected override async Task<IReadOnlyList<ConfigDocument>> DocumentsAsync(CancellationToken ct) =>
         [.. (await Store.GetAsync(ct).ConfigureAwait(false)).Rosters.Values.Select(r =>

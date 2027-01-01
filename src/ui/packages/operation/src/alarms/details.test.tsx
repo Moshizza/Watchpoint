@@ -363,7 +363,7 @@ describe('alarm details', () => {
     fireEvent.click(again);
     expect(posts(second.h, '/api/v1/automations')).toEqual([]);
     const dialog = await screen.findByTestId('confirm-dialog');
-    fireEvent.change(within(dialog).getByLabelText(/password/i), { target: { value: 'secret' } });
+    fireEvent.change(within(dialog).getByTestId('step-up-secret'), { target: { value: 'secret' } });
     fireEvent.click(within(dialog).getByTestId('dialog-confirm'));
     await waitFor(() =>
       expect((posts(second.h, '/api/v1/automations')[0]?.body as Record<string, unknown>)['stepUpToken']).toBe('proof'),
@@ -718,7 +718,7 @@ describe('alarm details', () => {
     const dialog = await screen.findByTestId('confirm-dialog');
     expect((within(dialog).getByTestId('dialog-confirm') as HTMLButtonElement).disabled).toBe(true);
     await within(dialog).findByRole('option', { name: 'Omar' });
-    fireEvent.click(within(dialog).getByTestId('transfer-kind-group'));
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'Group' }));
     await within(dialog).findByRole('option', { name: 'Night shift' });
     fireEvent.change(within(dialog).getByTestId('transfer-target'), { target: { value: 'g-1' } });
     fireEvent.change(within(dialog).getByTestId('transfer-message'), { target: { value: 'Please check' } });

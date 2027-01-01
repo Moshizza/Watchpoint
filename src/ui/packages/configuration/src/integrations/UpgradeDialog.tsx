@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
+import { Button, Checkbox, Dialog, Field, PasswordInput, Select } from '@watchpoint/ui';
 import { useState } from 'react';
 import { useNameText } from '../registry/queries.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass, Dialog, primaryButtonClass } from '../shared/Dialog.tsx';
+import { Caution } from '../shared/Refusal.tsx';
 import type { ConnectionRecord } from './integrationsApi.ts';
 import { compareVersions } from './packageState.ts';
 import { integrationKeys, useIntegrationsApi, usePackages, useSettingsSchema } from './queries.ts';
@@ -181,21 +182,18 @@ export function UpgradeDialog(props: {
       onClose={props.onClose}
       footer={
         <>
-          <button type="button" className={buttonClass} onClick={props.onClose}>
-            {t('dialog.cancel')}
-          </button>
-          <button type="button" className={primaryButtonClass} disabled={blocked} onClick={() => void start()}>
+          <Button onClick={props.onClose}>{t('dialog.cancel')}</Button>
+          <Button variant="primary" disabled={blocked} onClick={() => void start()}>
             {approval.data === true
               ? t('config.integrations.upgrades.request')
               : t('config.integrations.upgrades.start')}
-          </button>
+          </Button>
         </>
       }
     >
-      <label className="flex flex-col gap-1 text-sm">
-        {t('config.integrations.upgrades.version')}
-        <select
-          className="rounded border border-wp-border bg-wp-surface px-2 py-1"
+      <Field label={t('config.integrations.upgrades.version')}>
+        <Select
+          size="sm"
           value={version ?? ''}
           onChange={(event) => {
             setPicked(event.target.value);
@@ -206,15 +204,13 @@ export function UpgradeDialog(props: {
               {v}
             </option>
           ))}
-        </select>
-      </label>
+        </Select>
+      </Field>
       {needed.map((secret) => (
-        <label key={secret.id} className="flex flex-col gap-1 text-sm">
-          {texts.secretLabel(first?.packageId ?? '', first?.serverType ?? '', secret.id)}
-          <input
-            type="password"
+        <Field key={secret.id} label={texts.secretLabel(first?.packageId ?? '', first?.serverType ?? '', secret.id)}>
+          <PasswordInput
             autoComplete="new-password"
-            className="rounded border border-wp-border bg-wp-surface px-2 py-1"
+            size="sm"
             value={secrets[secret.id] ?? ''}
             onChange={(event) => {
               setSecrets({ ...secrets, [secret.id]: event.target.value });
@@ -226,13 +222,12 @@ export function UpgradeDialog(props: {
               }
             }}
           />
-        </label>
+        </Field>
       ))}
       {single ? null : (
-        <label className="flex flex-col gap-1 text-sm">
-          {t('config.integrations.upgrades.first')}
-          <select
-            className="rounded border border-wp-border bg-wp-surface px-2 py-1"
+        <Field label={t('config.integrations.upgrades.first')}>
+          <Select
+            size="sm"
             value={tried ?? ''}
             onChange={(event) => {
               setCanary(event.target.value);
@@ -243,13 +238,13 @@ export function UpgradeDialog(props: {
                 {nameText(c.name)}
               </option>
             ))}
-          </select>
-        </label>
+          </Select>
+        </Field>
       )}
       {!single && candidates.length === 0 ? (
-        <p role="alert" className="text-sm">
-          {t('config.integrations.upgrades.noneConnected')}
-        </p>
+        <div role="alert">
+          <Caution>{t('config.integrations.upgrades.noneConnected')}</Caution>
+        </div>
       ) : null}
       {checks.error === null ? null : <PageError error={checks.error} />}
       {approval.error === null ? null : <PageError error={approval.error} />}
@@ -270,16 +265,16 @@ export function UpgradeDialog(props: {
       )}
       {approval.data === true ? <p className="text-sm">{t('config.integrations.upgrades.needsApproval')}</p> : null}
       {batchRuns ? (
-        <label className="flex items-start gap-2 text-sm" data-testid="batch-warning">
-          <input
-            type="checkbox"
+        <div data-testid="batch-warning">
+          <Checkbox
             checked={anyway}
             onChange={(event) => {
               setAnyway(event.target.checked);
             }}
-          />
-          {t('config.integrations.upgrades.batchRuns')}
-        </label>
+          >
+            {t('config.integrations.upgrades.batchRuns')}
+          </Checkbox>
+        </div>
       ) : null}
       {error === undefined ? null : <PageError error={error} />}
     </Dialog>

@@ -1,0 +1,163 @@
+[
+  {
+    "skin": "dawn",
+    "theme": "dark",
+    "own": {},
+    "poor": [],
+    "usable": []
+  },
+  {
+    "skin": "dawn",
+    "theme": "dark",
+    "own": {
+      "state-normal": "#4488ff"
+    },
+    "poor": [],
+    "usable": ["state-normal"]
+  },
+  {
+    "skin": "dawn",
+    "theme": "dark",
+    "own": {
+      "state-alarm": "#802020"
+    },
+    "poor": [
+      {
+        "name": "state-alarm",
+        "ratio": 1.13,
+        "needed": 3
+      }
+    ],
+    "usable": []
+  },
+  {
+    "skin": "dawn",
+    "theme": "light",
+    "own": {
+      "state-alarm": "#FF9999",
+      "state-fault": "#a03000"
+    },
+    "poor": [
+      {
+        "name": "state-alarm",
+        "ratio": 1.31,
+        "needed": 3
+      }
+    ],
+    "usable": ["state-fault"]
+  },
+  {
+    "skin": "stone",
+    "theme": "dark",
+    "own": {
+      "ground": "#001a33",
+      "side": "#101c2c"
+    },
+    "poor": [],
+    "usable": ["ground", "side"]
+  },
+  {
+    "skin": "stone",
+    "theme": "light",
+    "own": {
+      "ground": "#001a33"
+    },
+    "poor": [
+      {
+        "name": "ground",
+        "ratio": 1.03,
+        "needed": 4.5
+      }
+    ],
+    "usable": []
+  },
+  {
+    "skin": "ocean",
+    "theme": "dark",
+    "own": {
+      "side": "#606060",
+      "prio-critical": "#ff4040"
+    },
+    "poor": [
+      {
+        "name": "side",
+        "ratio": 3.04,
+        "needed": 4.5
+      }
+    ],
+    "usable": ["prio-critical"]
+  },
+  {
+    "skin": "ocean",
+    "theme": "light",
+    "own": {
+      "bar": "#ffe9c9",
+      "list": "#e8f0ff",
+      "panel": "#eefaf0",
+      "state-maintenance": "#00606e"
+    },
+    "poor": [],
+    "usable": ["bar", "list", "panel", "state-maintenance"]
+  },
+  {
+    "skin": "beacon",
+    "theme": "dark",
+    "own": {
+      "panel": "#1c1c22",
+      "prio-info": "#9ab8ff",
+      "state-offline": "#33363b"
+    },
+    "poor": [
+      {
+        "name": "state-offline",
+        "ratio": 1.02,
+        "needed": 3
+      }
+    ],
+    "usable": ["panel", "prio-info"]
+  },
+  {
+    "skin": "beacon",
+    "theme": "light",
+    "own": {
+      "list": "#808080",
+      "prio-low": "#2f6fb0"
+    },
+    "poor": [
+      {
+        "name": "list",
+        "ratio": 1.86,
+        "needed": 4.5
+      }
+    ],
+    "usable": ["prio-low"]
+  },
+  {
+    "skin": "dawn",
+    "theme": "dark",
+    "own": {
+      "ground": "#05080c",
+      "state-unknown": "#5d6a7a"
+    },
+    "poor": [
+      {
+        "name": "state-unknown",
+        "ratio": 2,
+        "needed": 3
+      }
+    ],
+    "usable": ["ground"]
+  },
+  {
+    "skin": "dawn",
+    "theme": "light",
+    "own": {
+      "sky": "#ffffff",
+      "ground": "red",
+      "side": "#fff",
+      "state-normal": "#0a6b32"
+    },
+    "poor": [],
+    "usable": ["state-normal"]
+  }
+]

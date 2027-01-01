@@ -1,14 +1,15 @@
 import { useT } from '@watchpoint/i18n';
 import { useTabs } from '@watchpoint/operation';
+import { Checkbox, Select, TextArea, TextInput } from '@watchpoint/ui';
+import { ProblemField } from '../registry/fields.tsx';
 import { useParams } from 'react-router';
 import { ObjectEditor, type EditorParts } from '../forms/ObjectEditor.tsx';
-import { fieldClass } from '../registry/fields.tsx';
 import { fieldIdOf } from '../shared/problems.ts';
 import { configPermissions } from '../shared/routes.ts';
 import { usePermission } from '../shared/usePermission.ts';
 import { languages } from '../users/UserTabs.tsx';
 import { contactObjectType } from './contacts.ts';
-import { Field, ZoneSelect } from './Field.tsx';
+import { ZoneSelect } from './ZoneSelect.tsx';
 
 const channels = ['email', 'sms'] as const;
 
@@ -31,86 +32,72 @@ function ContactForm(props: { parts: EditorParts }) {
   return (
     <div className="flex max-w-md flex-col gap-3">
       {(['name', 'email', 'phone'] as const).map((key) => (
-        <Field
+        <ProblemField
           key={key}
           {...field(key)}
           {...(key === 'phone' ? { hint: t('config.notifications.contacts.phoneHint') } : {})}
         >
-          {(aria) => (
-            <input
-              {...aria}
-              type={key === 'name' ? 'text' : key === 'email' ? 'email' : 'tel'}
-              {...(key === 'name' ? {} : { dir: 'ltr' })}
-              className={fieldClass}
-              value={textAt(key)}
-              onChange={(event) => {
-                set(key, event.target.value);
-              }}
-            />
-          )}
-        </Field>
-      ))}
-      <Field {...field('language')} hint={t('config.notifications.contacts.languageHint')}>
-        {(aria) => (
-          <select
-            {...aria}
-            className={fieldClass}
-            value={textAt('language')}
+          <TextInput
+            type={key === 'name' ? 'text' : key === 'email' ? 'email' : 'tel'}
+            {...(key === 'name' ? {} : { dir: 'ltr' })}
+            size="sm"
+            value={textAt(key)}
             onChange={(event) => {
-              set('language', event.target.value);
+              set(key, event.target.value);
+            }}
+          />
+        </ProblemField>
+      ))}
+      <ProblemField {...field('language')} hint={t('config.notifications.contacts.languageHint')}>
+        <Select
+          size="sm"
+          value={textAt('language')}
+          onChange={(event) => {
+            set('language', event.target.value);
+          }}
+        >
+          {textAt('language') === '' ? <option value="">{t('config.notifications.contacts.usual')}</option> : null}
+          {languages.map((language) => (
+            <option key={language} value={language}>
+              {t(`config.users.languages.${language}`)}
+            </option>
+          ))}
+        </Select>
+      </ProblemField>
+      <ProblemField {...field('timeZone')}>
+        <ZoneSelect
+          value={textAt('timeZone')}
+          onChange={(zone) => {
+            set('timeZone', zone);
+          }}
+        />
+      </ProblemField>
+      <fieldset className="flex flex-wrap gap-3 text-sm">
+        <legend className="mb-1 font-semibold">{t('config.notifications.contacts.preferredChannels')}</legend>
+        {channels.map((channel) => (
+          <Checkbox
+            key={channel}
+            checked={preferred.includes(channel)}
+            onChange={(event) => {
+              set(
+                'preferredChannels',
+                event.target.checked ? [...preferred, channel] : preferred.filter((c) => c !== channel),
+              );
             }}
           >
-            {textAt('language') === '' ? <option value="">{t('config.notifications.contacts.usual')}</option> : null}
-            {languages.map((language) => (
-              <option key={language} value={language}>
-                {t(`config.users.languages.${language}`)}
-              </option>
-            ))}
-          </select>
-        )}
-      </Field>
-      <Field {...field('timeZone')}>
-        {(aria) => (
-          <ZoneSelect
-            {...aria}
-            value={textAt('timeZone')}
-            onChange={(zone) => {
-              set('timeZone', zone);
-            }}
-          />
-        )}
-      </Field>
-      <fieldset className="flex flex-wrap gap-3 text-sm">
-        <legend className="font-medium">{t('config.notifications.contacts.preferredChannels')}</legend>
-        {channels.map((channel) => (
-          <label key={channel} className="flex items-center gap-1">
-            <input
-              type="checkbox"
-              checked={preferred.includes(channel)}
-              onChange={(event) => {
-                set(
-                  'preferredChannels',
-                  event.target.checked ? [...preferred, channel] : preferred.filter((c) => c !== channel),
-                );
-              }}
-            />
             {t(`config.notifications.kinds.${channel}`)}
-          </label>
+          </Checkbox>
         ))}
       </fieldset>
-      <Field {...field('notes')}>
-        {(aria) => (
-          <textarea
-            {...aria}
-            rows={3}
-            className={fieldClass}
-            value={textAt('notes')}
-            onChange={(event) => {
-              set('notes', event.target.value);
-            }}
-          />
-        )}
-      </Field>
+      <ProblemField {...field('notes')}>
+        <TextArea
+          rows={3}
+          value={textAt('notes')}
+          onChange={(event) => {
+            set('notes', event.target.value);
+          }}
+        />
+      </ProblemField>
     </div>
   );
 }

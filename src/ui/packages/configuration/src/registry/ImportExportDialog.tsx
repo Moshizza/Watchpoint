@@ -1,9 +1,9 @@
 import { useCulture, useT } from '@watchpoint/i18n';
+import { Button, Checkbox, Dialog, Field, FileInput, Radio, Table } from '@watchpoint/ui';
 import { useEffect, useRef, useState } from 'react';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { PageError } from '../shared/ConfigPage.tsx';
 import type { ObjectRef } from '../shared/configApi.ts';
-import { buttonClass, Dialog, primaryButtonClass } from '../shared/Dialog.tsx';
 import { useCodeText } from '../shared/problems.ts';
 import { useRegistryApi } from './queries.ts';
 import type { BundleImport, BundleSource, TableFormat, TableImport } from './registryApi.ts';
@@ -238,17 +238,16 @@ export function ImportExportDialog(props: { type: string; selection: readonly Ob
     <Dialog title={t('config.registry.importExport.title')} onClose={props.onClose} testId="import-export" wide>
       <div role="radiogroup" aria-label={t('config.registry.importExport.mode')} className="flex gap-3 text-sm">
         {(['export', 'import', 'bundle'] as const).map((value) => (
-          <label key={value} className="flex items-center gap-1">
-            <input
-              type="radio"
-              name="import-export-mode"
-              checked={mode === value}
-              onChange={() => {
-                setMode(value);
-              }}
-            />
+          <Radio
+            key={value}
+            name="import-export-mode"
+            checked={mode === value}
+            onChange={() => {
+              setMode(value);
+            }}
+          >
             {t(`config.registry.importExport.modes.${value}`)}
-          </label>
+          </Radio>
         ))}
       </div>
       {error === undefined ? null : <PageError error={error} />}
@@ -256,48 +255,44 @@ export function ImportExportDialog(props: { type: string; selection: readonly Ob
         <div className="flex flex-col gap-2">
           <div role="radiogroup" aria-label={t('config.registry.importExport.format')} className="flex gap-3 text-sm">
             {(['csv', 'xlsx'] as const).map((value) => (
-              <label key={value} className="flex items-center gap-1">
-                <input
-                  type="radio"
-                  name="export-format"
-                  checked={format === value}
-                  onChange={() => {
-                    setFormat(value);
-                  }}
-                />
+              <Radio
+                key={value}
+                name="export-format"
+                checked={format === value}
+                onChange={() => {
+                  setFormat(value);
+                }}
+              >
                 {t(`config.registry.importExport.formats.${value}`)}
-              </label>
+              </Radio>
             ))}
           </div>
           <fieldset className="flex flex-col gap-1 text-sm" disabled={format === 'xlsx'}>
-            <legend>{t('config.registry.importExport.columns')}</legend>
+            <legend className="mb-1 font-semibold">{t('config.registry.importExport.columns')}</legend>
             {columns.map((field) => (
-              <label key={field} className="flex items-center gap-1">
-                <input
-                  type="checkbox"
-                  checked={chosen.includes(field)}
-                  onChange={(event) => {
-                    setChosen(event.target.checked ? [...chosen, field] : chosen.filter((c) => c !== field));
-                  }}
-                />
+              <Checkbox
+                key={field}
+                checked={chosen.includes(field)}
+                onChange={(event) => {
+                  setChosen(event.target.checked ? [...chosen, field] : chosen.filter((c) => c !== field));
+                }}
+              >
                 {t(columnKey(field))}
-              </label>
+              </Checkbox>
             ))}
             {format === 'xlsx' ? (
               <p className="text-wp-text-muted">{t('config.registry.importExport.allColumns')}</p>
             ) : null}
           </fieldset>
-          <button type="button" className={primaryButtonClass} disabled={busy} onClick={() => void exportTable()}>
+          <Button variant="primary" className="self-start" disabled={busy} onClick={() => void exportTable()}>
             {t('config.registry.importExport.export')}
-          </button>
+          </Button>
         </div>
       ) : null}
       {mode === 'import' ? (
         <div className="flex flex-col gap-2">
-          <label className="flex items-center gap-2 text-sm">
-            {t('config.registry.importExport.file')}
-            <input
-              type="file"
+          <Field label={t('config.registry.importExport.file')}>
+            <FileInput
               accept=".csv,.xlsx"
               onChange={(event) => {
                 const picked = event.target.files?.[0];
@@ -307,7 +302,7 @@ export function ImportExportDialog(props: { type: string; selection: readonly Ob
                 }
               }}
             />
-          </label>
+          </Field>
           {preview === undefined ? null : (
             <>
               <p data-testid="import-summary" className="text-sm">
@@ -318,7 +313,7 @@ export function ImportExportDialog(props: { type: string; selection: readonly Ob
                   problems: preview.check.problems.length,
                 })}
               </p>
-              <table className="text-sm" data-testid="import-preview">
+              <Table data-testid="import-preview">
                 <thead>
                   <tr>
                     <th scope="col">{t('config.registry.importExport.row')}</th>
@@ -342,43 +337,38 @@ export function ImportExportDialog(props: { type: string; selection: readonly Ob
                     </tr>
                   ))}
                 </tbody>
-              </table>
-              <button
-                type="button"
-                className={primaryButtonClass}
+              </Table>
+              <Button
+                variant="primary"
+                className="self-start"
                 disabled={busy || blocking}
                 onClick={() => void applyTable()}
               >
                 {t('config.registry.importExport.apply')}
-              </button>
+              </Button>
             </>
           )}
         </div>
       ) : null}
       {mode === 'bundle' ? (
         <div className="flex flex-col gap-2">
-          <label className="flex items-center gap-1 text-sm">
-            <input
-              type="checkbox"
-              checked={dependencies}
-              onChange={(event) => {
-                setDependencies(event.target.checked);
-              }}
-            />
+          <Checkbox
+            checked={dependencies}
+            onChange={(event) => {
+              setDependencies(event.target.checked);
+            }}
+          >
             {t('config.registry.importExport.dependencies')}
-          </label>
-          <button
-            type="button"
-            className={buttonClass}
+          </Checkbox>
+          <Button
+            className="self-start"
             disabled={busy || props.selection.length === 0}
             onClick={() => void exportBundle()}
           >
             {t('config.registry.importExport.exportBundle', { count: props.selection.length })}
-          </button>
-          <label className="flex items-center gap-2 text-sm">
-            {t('config.registry.importExport.bundleFile')}
-            <input
-              type="file"
+          </Button>
+          <Field label={t('config.registry.importExport.bundleFile')}>
+            <FileInput
               accept=".json,.zip,application/json,application/zip"
               disabled={busy}
               onChange={(event) => {
@@ -388,7 +378,7 @@ export function ImportExportDialog(props: { type: string; selection: readonly Ob
                 }
               }}
             />
-          </label>
+          </Field>
           {sent === undefined ? null : (
             <p role="status" className="text-sm">
               {t('config.registry.importExport.sending', { part: sent })}
@@ -414,9 +404,9 @@ export function ImportExportDialog(props: { type: string; selection: readonly Ob
                   <li key={index}>{codeText(problem.code, problem.args)}</li>
                 ))}
               </ul>
-              <button type="button" className={primaryButtonClass} disabled={busy} onClick={() => void applyBundle()}>
+              <Button variant="primary" className="self-start" disabled={busy} onClick={() => void applyBundle()}>
                 {t('config.registry.importExport.apply')}
-              </button>
+              </Button>
             </>
           )}
         </div>

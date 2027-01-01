@@ -67,7 +67,8 @@ src/service/
 │   ├── WallClockAnalyzer.cs              WP0003
 │   ├── BlockingWaitAnalyzer.cs           WP0004
 │   ├── SleepInTestsAnalyzer.cs           WP0005
-│   └── SyncDatabaseAccessAnalyzer.cs     WP0006
+│   ├── SyncDatabaseAccessAnalyzer.cs     WP0006
+│   └── TimeAsTextAnalyzer.cs             WP0007
 └── Watchpoint.Analyzers.CodeFixes/       code fixes (separate assembly: they need Workspaces, which the command-line compiler does not load — RS1038)
     └── WallClockCodeFixProvider.cs       WP0003 fix
 ```
@@ -299,6 +300,7 @@ every `src/service/Watchpoint.*` and `src/integrations/Watchpoint.*` project by 
 | ARCH-13 | A module other than SCH with a property or positional record parameter `…Calendar`, `…CalendarKey` or `…CalendarId` of type `string` or `CalendarId` has a class that implements `ICalendarReferenceProvider` (SCH §7.1): otherwise the calendar can be deleted while it is used (T3.02f) |
 | ARCH-14 | A subscription of a live topic derives from `LiveSubscription<T>` (API §8.4) instead of implementing `ILiveSubscription`; exceptions, listed in the rule with their reason: `devices`, `aggregates`, `events` (T1.25e) |
 | ARCH-15 | A migration only adds (STO §6.3): its `Up` removes, renames or alters no table or column, by name or in SQL, and adds no required column without a default. Migrations that may are listed in the rule with their reason (T9.03) |
+| ARCH-16 | Every class outside the state store and the pipeline that uses `IStateReader`, `IPartitionStates`, `IStateChangeFeed` or `PropertyRecordBody` is listed in the rule with what it does about personal data (MOD §4.6); an entry that reads nothing any more fails too (#983) |
 
 The module list is discovered by assembly name pattern so new modules are covered
 automatically.
@@ -313,6 +315,7 @@ automatically.
 | WP0004 | Error | `.Result`, `.Wait()`, `.GetAwaiter().GetResult()` on tasks are forbidden | All except `Main` methods |
 | WP0005 | Error | `Thread.Sleep` and `Task.Delay` without a `TimeProvider` argument are forbidden in tests | Test projects |
 | WP0006 | Error | Synchronous database access: EF Core, ADO.NET and Npgsql methods that have an `…Async` counterpart, and queries (`IQueryable`) run by a LINQ operator or a `foreach`. SQLite files are exempt; an exception needs `#pragma warning disable WP0006` with its reason (T1.10c) | `src/` |
+| WP0007 | Error | A time made into text among the arguments of an error or a message (`ToString`, an interpolation, `UtcDateTimeOffsetConverter.Format`): the argument is the `DateTimeOffset` (K §5.4). A text made in a variable first, or passed through a method that takes a text, is not seen | Product projects |
 
 Each analyzer ships with a code-fix where obvious: WP0003 → use the `TimeProvider` in scope (field,
 property, parameter or local), else `TimeProvider.System`. A test that checks `default(Result)` on
@@ -399,7 +402,7 @@ Not applicable (test-only), except `SecretLeakDetector` (§4.4).
 | TST-I-005 | I | NATS container has JetStream | Create stream with scope prefix → succeeds |
 | TST-I-006 | I | NATS scopes isolate subjects | Publish on scope A not received by consumer of scope B |
 | TST-I-007 | I | Missing Docker locally → skip; with `WATCHPOINT_REQUIRE_CONTAINERS=1` → fail | Simulated by fixture option |
-| TST-I-008 | I | ARCH-1…ARCH-8 pass on the solution (ARCH-9…ARCH-11 from T0.17, ARCH-12 from T0.21, ARCH-13 from T3.02f, ARCH-14 from T1.25e, ARCH-15 from T9.03) | Architecture tests green |
+| TST-I-008 | I | ARCH-1…ARCH-8 pass on the solution (ARCH-9…ARCH-11 from T0.17, ARCH-12 from T0.21, ARCH-13 from T3.02f, ARCH-14 from T1.25e, ARCH-15 from T9.03, ARCH-16 from #983) | Architecture tests green |
 | TST-I-009 | I | ARCH-3 detects a violation | A test-only fixture assembly referencing another module's `Internal` type → rule fails |
 | TST-I-010 | I | Parallel test classes do not interfere | 8 classes in parallel each create/drop DB and NATS scope → all pass |
 | TST-I-011 | I | The output of a test host keeps its first and last lines | 262 lines → the first 60, "2 lines left out", the last 200 (a slow start shows when it began, not only how it ended) |

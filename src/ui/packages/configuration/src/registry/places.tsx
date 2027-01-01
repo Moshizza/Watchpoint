@@ -1,7 +1,8 @@
 import { useT } from '@watchpoint/i18n';
+import { Select, TextArea } from '@watchpoint/ui';
 import { useMemo } from 'react';
 import type { EditorParts } from '../forms/ObjectEditor.tsx';
-import { Field, fieldClass, setMember } from './fields.tsx';
+import { Field, setMember } from './fields.tsx';
 import { useNameText, useSiteRecord } from './queries.ts';
 import type { Coordinates, LocationRecord } from './registryApi.ts';
 
@@ -20,9 +21,9 @@ export function PlaceFields(props: { parts: EditorParts; noZone?: string }) {
     <>
       <Field label={t('config.registry.locations.timeZone')} pointer="/timeZone" parts={parts}>
         {(fieldId) => (
-          <select
+          <Select
             id={fieldId}
-            className={fieldClass}
+            size="sm"
             value={zone}
             onChange={(event) => {
               setMember(parts, 'timeZone', event.target.value);
@@ -34,14 +35,13 @@ export function PlaceFields(props: { parts: EditorParts; noZone?: string }) {
                 {id}
               </option>
             ))}
-          </select>
+          </Select>
         )}
       </Field>
       <Field label={t('config.registry.locations.address')} pointer="/address" parts={parts}>
         {(fieldId) => (
-          <textarea
+          <TextArea
             id={fieldId}
-            className={fieldClass}
             rows={2}
             value={(parts.value['address'] as string | undefined) ?? ''}
             onChange={(event) => {

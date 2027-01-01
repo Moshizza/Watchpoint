@@ -5669,6 +5669,14 @@ export interface components {
             value: null | string;
             falseAlarm: null | boolean;
         };
+        AppearanceDto: {
+            skin: string;
+            colours?: null | {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
+        };
         AppliedEntryDto: {
             ref: components["schemas"]["RefDto"];
             operation: components["schemas"]["EntryOperation"];
@@ -5999,6 +6007,8 @@ export interface components {
             success: boolean;
             detail: null | string;
         };
+        /** @enum {unknown} */
+        ChipState: "present" | "missing" | "virtual" | "unusable" | "notSupported";
         /**
          * @description Client software kind (spec IDN §4, §6.1).
          * @enum {unknown}
@@ -7874,7 +7884,7 @@ export interface components {
             details: null | Record<string, never>;
         };
         /** @enum {unknown} */
-        LicenceIssueKind: "quotaExceeded" | "temporaryOveruse" | "supportExpired" | "termExpired" | "onlineValidationOverdue" | "footprintMismatch" | "nodeNotLicensed" | "missing" | "tampered" | "clockRollback" | "featureMissing" | "trialEnding" | "unverifiable" | "clockAhead" | "recordsLost" | "licenceOutdated" | "stateUnknown";
+        LicenceIssueKind: "quotaExceeded" | "temporaryOveruse" | "supportExpired" | "termExpired" | "onlineValidationOverdue" | "footprintMismatch" | "nodeNotLicensed" | "missing" | "tampered" | "clockRollback" | "featureMissing" | "trialEnding" | "unverifiable" | "clockAhead" | "recordsLost" | "licenceOutdated" | "stateUnknown" | "countsDiffer" | "licenceCopied";
         /** @enum {unknown} */
         LicenceModelKind: "perpetual" | "subscription" | "trial" | "demo" | "nfr" | "developer";
         LicenceRequestBody: {
@@ -7896,6 +7906,7 @@ export interface components {
         LicenceRequestListDto: {
             items: components["schemas"]["LicenceRequestSummaryDto"][];
             online: boolean;
+            chip: components["schemas"]["ChipState"];
         };
         LicenceRequestSummaryDto: {
             /** Format: uuid */
@@ -8142,6 +8153,7 @@ export interface components {
             nodeId: string;
             /** Format: int32 */
             matchedCount: number;
+            chipKey: null | boolean;
         };
         NodeHealth: {
             /** Format: uuid */
@@ -9644,6 +9656,15 @@ export interface components {
             version: number;
             address?: null | string;
             coordinates?: null | components["schemas"]["GeoPoint"];
+            appearance?: null | components["schemas"]["SiteAppearance"];
+        };
+        SiteAppearance: {
+            skin: string;
+            colours?: null | {
+                [key: string]: {
+                    [key: string]: string;
+                };
+            };
         };
         /**
          * Format: uuid
@@ -9858,6 +9879,7 @@ export interface components {
             /** Format: int32 */
             desktopSignInPort?: null | number;
             webSsoOnly?: null | boolean;
+            appearance?: null | components["schemas"]["AppearanceDto"];
         };
         TableImportDto: {
             /** Format: int32 */

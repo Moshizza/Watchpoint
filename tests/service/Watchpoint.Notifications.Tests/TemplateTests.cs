@@ -95,7 +95,7 @@ public sealed class TemplateTests : IDisposable
         (string Kind, string[] Models)[] all =
         [
             ("licence.answered", [.. answers.Select(a => Licence(a))]),
-            ("licence.due", [Licence("ending"), Licence("trialEnding"), .. problems.SelectMany(p => new[] { Licence("grace", p), Licence("restricted", p) })]),
+            ("licence.due", [Licence("ending"), Licence("trialEnding"), Licence("copied"), .. problems.SelectMany(p => new[] { Licence("grace", p), Licence("restricted", p) })]),
         ];
         foreach (var culture in new[] { "en", "fr", "ar" })
         {

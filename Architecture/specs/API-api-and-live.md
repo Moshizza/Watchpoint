@@ -221,7 +221,7 @@ cancelled`, progress (0–100 + message key), result (JSON or file id), the erro
 
 | Method and path | Auth | Response |
 |---|---|---|
-| `GET /api/v1/system/info` | anonymous | `{ product: "Watchpoint", version, apiVersion: "1.0", liveProtocol: 1, siteName, nodeId, nodeName, environment, features: [...], supportedCultures: ["en","fr","ar"], time: "…" }` (features = enabled modules; `webSsoOnly: true` when the web client has no password sign-in, WEB §7) |
+| `GET /api/v1/system/info` | anonymous | `{ product: "Watchpoint", version, apiVersion: "1.0", liveProtocol: 1, siteName, nodeId, nodeName, environment, features: [...], supportedCultures: ["en","fr","ar"], time: "…" }` (features = enabled modules; `webSsoOnly: true` when the web client has no password sign-in, WEB §7); `appearance: { skin, colours? }` is the look of the site, with its own colours as they are published (REG §4), absent when it is the standard one |
 | `GET /api/v1/system/ca` | anonymous | SEC §7 CA certificate PEM + SHA-256 fingerprint |
 | `GET /api/v1/system/nodes` | authenticated | Node list (M1: one) for client failover (CLU later) |
 | `GET /api/v1/jobs/{id}`, `DELETE /api/v1/jobs/{id}` | owner or administrator | §5.6 |
@@ -376,7 +376,7 @@ generated formatters) — schemas listed per topic (§8.5) and exported as TypeS
 
 | Topic | Filter | Snapshot items | Delta items | Limits |
 |---|---|---|---|---|
-| `devices` | `{ "ids": [...] }` (≤ 2,000) **or** `{ "query": <REG DeviceQuery JSON> }` (result ≤ 5,000 devices; above → `api.live.too_many_devices`) | `DeviceStateDto` (STA §7.1 shape, plus `displayName`) | `DeviceStateDeltaDto { id, seq, changed: { path: PropertyStateDto }, health?, overall?, serverUnavailable? }`; `serverUnavailable` comes with every change of the health, the availability or the overall state, also when the overall state stays the same (unknown, disabled, maintenance) | 20 `devices` subscriptions per connection |
+| `devices` | `{ "ids": [...] }` (≤ 2,000) **or** `{ "query": <REG DeviceQuery JSON> }` (result ≤ 5,000 devices; above → `api.live.too_many_devices`) | `DeviceStateDto` (STA §7.1 shape, plus `displayName`) | `DeviceStateDeltaDto { id, seq, changed: { path: PropertyStateDto }, health?, overall?, serverUnavailable?, updatedAt? }`; `updatedAt` is when the state last changed (STA §7.1), missing from a node of an older version; `serverUnavailable` comes with every change of the health, the availability or the overall state, also when the overall state stays the same (unknown, disabled, maintenance) | 20 `devices` subscriptions per connection |
 | `aggregates` | `{ "scopes": [{ kind, id }] }` (≤ 500) | `AggregateDto { scope, total, byState }` | same (only changed scopes, all of one change in one delta) | counts within the user's rights (STA §6.4); while a scope is only partly visible, deltas at most once a second; after a change of rights the snapshot is counted anew at once; a count that fails sends nothing and is made again with the next change or after a second (API-U-086) |
 | `connections` | `{}` or `{ "ids": [...] }` | `ConnectionStatusDto` | same | config permission |
 | `system` | `{}` | node info, maintenance status, licence banner state, alert (`drainedAlone`, CLU §10; `eventLogFull`, `eventLogNotWriting`, HST §7.5) | changes | always available |

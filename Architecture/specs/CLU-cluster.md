@@ -249,7 +249,7 @@ stream or bucket has as many as there are servers with a part of the event log (
 ### 4.5 The new node (T9.01b)
 
 `wpctl cluster join <https://address[:port]>` (`src/service/Watchpoint.Ctl`, DEP §10) on a node that was installed and configured for its machine, and never
-started. It does not talk to the service, which must not run.
+started. It does not talk to the service, which must not run: the command takes the lock of the data folder (HST §4) before the token is used, and the host cannot start until it ends.
 
 1. **A site of its own** (`Site:Id`, `secrets`, `certs` or an event log in its folders) is refused before the token is read: it would be lost.
 2. **A master key provider** that can hold no key here (`environment` without its variable) is told next. **The token** comes from `--token-file`, a prompt that shows nothing, or the input; a word too many on the command line is refused and not repeated.

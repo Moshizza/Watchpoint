@@ -8,7 +8,7 @@ using Watchpoint.Pipeline.Contracts;
 namespace Watchpoint.Events.Internal.Live;
 
 /// <summary>Projects log records straight to journal events for the live topic (spec EVT §8).</summary>
-internal sealed class RecordProjector(ILogRecordTypeRegistry registry, IEventSourceResolver sources, ITypeCatalog catalog)
+internal sealed class RecordProjector(ILogRecordTypeRegistry registry, IEventSourceResolver sources, PersonalData personalData)
 {
     /// <summary>Whether a record kind is part of the journal.</summary>
     /// <param name="kind">The record kind.</param>
@@ -44,7 +44,7 @@ internal sealed class RecordProjector(ILogRecordTypeRegistry registry, IEventSou
                     severity = body.Severity;
                     var dot = body.Path.IndexOf('.', StringComparison.Ordinal);
                     titleKey = dot > 0 ? $"capabilities.{body.Path[..dot]}.events.{body.Path[(dot + 1)..]}.title" : $"events.{body.Path}.title";
-                    personal = PersonalFieldsOf(resolved, body.Path);
+                    personal = [.. personalData.OfEvent(resolved?.Type, body.Path, payload.Keys)];
                     break;
                 }
 
@@ -103,17 +103,5 @@ internal sealed class RecordProjector(ILogRecordTypeRegistry registry, IEventSou
         }
 
         return new JournalEvent(e.Id, seq, kind, category, severity, e.Src, e.Ts, resolved?.Source, e.Origin, payload, Message.Of(titleKey, [.. args]), e.Corr, personal);
-    }
-
-    private IReadOnlyList<string> PersonalFieldsOf(ResolvedSource? source, string path)
-    {
-        if (source is null || !EventPath.Parse(path).TryGetValue(out var eventPath, out _)
-            || !catalog.Get(source.Type).TryGetValue(out var type, out _)
-            || !type.Events.TryGetValue(eventPath, out var definition))
-        {
-            return [];
-        }
-
-        return definition.PersonalDataFields;
     }
 }

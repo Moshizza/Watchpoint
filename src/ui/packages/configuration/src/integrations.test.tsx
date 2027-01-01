@@ -694,6 +694,22 @@ describe('connection wizard', () => {
     expect(await screen.findByTestId('discovery-review')).toBeTruthy();
   });
 
+  it('UIF-U-243 a discovery the node refuses is one message, read out once', async () => {
+    const h = await openWizard({
+      routes: {
+        'POST /api/v1/connections/{id}/discover': () =>
+          problem(409, 'irt.connection.not_found', { args: { connection: 'c2' } }),
+      },
+    });
+    await toDiscovery(userEvent.setup(), h);
+    const again = await button('Try again');
+    const alerts = screen.getAllByRole('alert');
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]?.contains(again)).toBe(true);
+    expect(alerts[0]?.textContent).toContain('Discovery failed.');
+    expect(plain(alerts[0]?.textContent)).toContain('Connection c2 was not found.');
+  });
+
   it('UIF-U-040 discovery review selection (all/none/subtree)', async () => {
     const user = userEvent.setup();
     const { review } = await toReview(user);

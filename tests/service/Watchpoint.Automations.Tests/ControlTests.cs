@@ -279,7 +279,8 @@ public sealed class ControlTests : IDisposable
         _s.Log.DropAll(LogStream.Aut);
         await using var next = await EngineNode.CreateAsync(_s);
         next.TakeLease();
-        await _s.UntilAsync(() => _s.Ended().Count == 1 && _s.Skipped().Count == 1 && next.Store.Find(wanted)?.Sent is not null, "the next node does all of it");
+        await _s.UntilAsync(() => _s.Ended().Count == 1 && _s.Skipped().Count == 1 && next.Store.Find(wanted)?.Sent is not null && next.Store.Open().Count < 2,
+            "the next node does all of it");
         _s.Ended().ShouldBe([$"Cancelled {AutomationErrors.RunCancelled}"]);
         _s.Bodies<StartSkippedBody>(AutomationRecords.StartSkipped).Single().ShouldSatisfyAllConditions(b => b.Run.ShouldBe(unwanted), b => b.Reason.ShouldBe(AutomationErrors.RunCancelled));
         next.Store.Open().ShouldHaveSingleItem().Id.ShouldBe(wanted);

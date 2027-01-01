@@ -39,6 +39,15 @@ public sealed class LicenceClockTests
         Sample(Issue(LicenceIssueKind.ClockAhead, ("clockUtc", later), ("expectedUtc", _now), ("countsFromUtc", later.AddDays(1)))).ShouldBe(new(later, _now));
     }
 
+    [Fact]
+    public void LIC_U_221_Health_reads_both_counts_from_the_state_of_the_licence()
+    {
+        static Watchpoint.Health.Contracts.LicenceCountSample? Count(params LicenceIssue[] issues) => new Watchpoint.Host.Modules.HealthModule.LicenceCountSource(new Gate(issues)).Sample();
+        Count().ShouldBeNull();
+        Count(Issue(LicenceIssueKind.CountsDiffer)).ShouldBeNull();
+        Count(Issue(LicenceIssueKind.LicenceCopied, ("seenBy", "node")), Issue(LicenceIssueKind.CountsDiffer, ("first", 9.5m), ("second", 10m))).ShouldBe(new(9.5m, 10m));
+    }
+
     private static Watchpoint.Health.Contracts.SystemClockSample? Sample(params LicenceIssue[] issues) => new Watchpoint.Host.Modules.HealthModule.SystemClockSource(new Gate(issues)).Sample();
 
     private static LicenceIssue Issue(LicenceIssueKind kind, params (string Key, object? Value)[] details) => new(kind, _now, null, details.ToDictionary(d => d.Key, d => d.Value));

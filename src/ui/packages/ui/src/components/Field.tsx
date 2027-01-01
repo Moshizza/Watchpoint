@@ -45,7 +45,7 @@ export function Field({ label, children, hint, error, required = false, id, clas
         </label>
         {children}
         {/* Always there, so that a new error is read out. */}
-        <div aria-live="polite">
+        <div aria-live="polite" className="empty:-mt-1.5">
           {hasError && (
             <p id={errorId} className="flex items-start gap-1.5 font-semibold">
               <CircleX className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
@@ -164,7 +164,13 @@ export function Select({ size = 'md', className, children, ...rest }: SelectProp
       <select
         {...rest}
         {...field}
-        className={cn(bare, height[size], 'wp-select cursor-pointer appearance-none truncate pe-9!')}
+        // Of one without words (nothing chosen yet) the padding alone would be left.
+        className={cn(
+          bare,
+          height[size],
+          size === 'md' ? 'min-h-10' : 'min-h-7.5',
+          'wp-select cursor-pointer appearance-none truncate pe-9!',
+        )}
       >
         {children}
       </select>
@@ -172,6 +178,29 @@ export function Select({ size = 'md', className, children, ...rest }: SelectProp
         className="pointer-events-none absolute end-3 size-4 shrink-0 text-wp-text-muted"
         aria-hidden="true"
       />
+    </span>
+  );
+}
+
+/** Some of a list that stays open, with `<option>` as its children; the keys are the browser's own. */
+export function ListBox({ rows, className, children, ...rest }: Omit<SelectProps, 'size'> & { rows: number }) {
+  const field = useField(rest);
+  return (
+    <span className={cn(box, 'overflow-hidden', className)}>
+      <select
+        multiple
+        size={rows}
+        {...rest}
+        {...field}
+        className={cn(
+          bare,
+          'p-1 [&>option]:rounded-sm [&>option]:p-1',
+          // The browser keeps its grey as the colour of a chosen row, but not as a picture over it.
+          '[&>option:checked]:bg-[image:linear-gradient(var(--wp-selected),var(--wp-selected))]',
+        )}
+      >
+        {children}
+      </select>
     </span>
   );
 }

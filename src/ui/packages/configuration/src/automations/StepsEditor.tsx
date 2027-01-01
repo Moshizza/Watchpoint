@@ -1,9 +1,8 @@
 import { useT } from '@watchpoint/i18n';
+import { BareButton, Button, Dialog, IconButton, Message, Select } from '@watchpoint/ui';
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { FieldProblems } from '../forms/ObjectEditor.tsx';
-import { fieldClass } from '../registry/fields.tsx';
-import { buttonClass, Dialog, primaryButtonClass } from '../shared/Dialog.tsx';
 import type { EditableStep } from './automationTypes.ts';
 import {
   allSteps,
@@ -103,11 +102,10 @@ export function StepsEditor(props: FlowProps) {
     const panel = `${controlId(at)}-form`;
     return (
       <li key={step.id} className="flex flex-col gap-2" data-testid={`step-${step.id}`}>
-        <div className="flex flex-col gap-2 rounded border border-wp-border p-2">
+        <div className="flex flex-col gap-2 rounded border border-wp-border bg-wp-surface-raised p-3">
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            <button
-              type="button"
-              className="flex min-w-0 flex-1 items-center gap-2 text-start"
+            <BareButton
+              className="flex min-h-8 min-w-0 flex-1 items-center gap-2 text-start"
               aria-expanded={isOpen}
               aria-controls={panel}
               onClick={() => {
@@ -119,49 +117,49 @@ export function StepsEditor(props: FlowProps) {
               ) : (
                 <ChevronRight aria-hidden="true" className="size-4 shrink-0 rtl:rotate-180" />
               )}
-              <span className="font-medium">{typeText(step.type)}</span>
+              <span className="font-semibold">{typeText(step.type)}</span>
               <TestMark mark={props.marks?.get(step.id)} />
               <bdi className="truncate text-wp-text-muted">{summary(step)}</bdi>
-              <code dir="ltr" className="ms-auto text-xs text-wp-text-muted">
+              <code dir="ltr" className="ms-auto text-sm text-wp-text-muted">
                 {step.id}
               </code>
-            </button>
+            </BareButton>
             {isListed ? (
               <>
-                <button
-                  type="button"
-                  className={buttonClass}
-                  aria-label={t('config.automations.steps.moveUp', { step: name })}
+                <IconButton
+                  size="sm"
+                  variant="quiet"
+                  label={t('config.automations.steps.moveUp', { step: name })}
                   disabled={moveStep(flow, step.id, -1) === undefined}
                   onClick={() => {
                     apply(moveStep(flow, step.id, -1));
                   }}
                 >
-                  <ArrowUp aria-hidden="true" className="size-4" />
-                </button>
-                <button
-                  type="button"
-                  className={buttonClass}
-                  aria-label={t('config.automations.steps.moveDown', { step: name })}
+                  <ArrowUp aria-hidden="true" />
+                </IconButton>
+                <IconButton
+                  size="sm"
+                  variant="quiet"
+                  label={t('config.automations.steps.moveDown', { step: name })}
                   disabled={moveStep(flow, step.id, 1) === undefined}
                   onClick={() => {
                     apply(moveStep(flow, step.id, 1));
                   }}
                 >
-                  <ArrowDown aria-hidden="true" className="size-4" />
-                </button>
+                  <ArrowDown aria-hidden="true" />
+                </IconButton>
               </>
             ) : null}
-            <button
-              type="button"
-              className={buttonClass}
-              aria-label={t('config.automations.steps.remove', { step: name })}
+            <IconButton
+              size="sm"
+              variant="quiet"
+              label={t('config.automations.steps.remove', { step: name })}
               onClick={() => {
                 remove(step.id);
               }}
             >
-              <Trash2 aria-hidden="true" className="size-4" />
-            </button>
+              <Trash2 aria-hidden="true" />
+            </IconButton>
           </div>
           <FieldProblems messages={messages} />
           {isOpen ? (
@@ -183,7 +181,7 @@ export function StepsEditor(props: FlowProps) {
                   className="flex flex-col gap-2"
                   aria-label={`${name} ${held.name ?? ''}`.trim()}
                 >
-                  <h4 className="text-sm font-medium">
+                  <h4 className="text-sm font-semibold">
                     {(held.name ?? '') === '' ? t('config.automations.steps.body') : <bdi>{held.name}</bdi>}
                   </h4>
                   <StepsEditor
@@ -246,9 +244,10 @@ export function StepsEditor(props: FlowProps) {
     return (
       <label className="flex flex-wrap items-center gap-2 text-sm text-wp-text-muted">
         {t('config.automations.steps.then')}
-        <select
+        <Select
           aria-label={t('config.automations.steps.exit', { way: label })}
-          className={fieldClass}
+          size="sm"
+          className="w-auto!"
           value={value}
           onChange={(event) => {
             const chosen = exits.find((candidate) => candidate.value === event.target.value);
@@ -262,7 +261,7 @@ export function StepsEditor(props: FlowProps) {
               {candidate.text}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
     );
   };
@@ -302,11 +301,7 @@ export function StepsEditor(props: FlowProps) {
       ) : (
         blockList(list, {}, undefined, t('config.automations.sections.steps'))
       )}
-      {refused ? (
-        <p role="alert" className="text-sm text-wp-state-alarm">
-          {t('config.automations.steps.refused')}
-        </p>
-      ) : null}
+      {refused ? <Message tone="error">{t('config.automations.steps.refused')}</Message> : null}
       {removing === undefined ? null : (
         <Dialog
           title={t('config.automations.steps.removeTitle', { step: nameOf(removing) })}
@@ -314,15 +309,14 @@ export function StepsEditor(props: FlowProps) {
             setRemoving(undefined);
           }}
           footer={
-            <button
-              type="button"
-              className={primaryButtonClass}
+            <Button
+              variant="primary"
               onClick={() => {
                 remove(removing);
               }}
             >
               {t('config.automations.steps.removeAll')}
-            </button>
+            </Button>
           }
         >
           <p className="text-sm">{t('config.automations.steps.removeText', { count: gone.length })}</p>
@@ -347,7 +341,7 @@ function WayBox(props: { step: StepNode; branch: string; children: React.ReactNo
       data-testid={`way-${step.id}-${branch}`}
       aria-label={title}
     >
-      <h4 className="text-sm font-medium">
+      <h4 className="text-sm font-semibold">
         <bdi>{title}</bdi>
       </h4>
       {props.children}

@@ -201,7 +201,7 @@ test('X-UIC-API-C-005 MessagePack items of every M1 topic match the TypeScript d
     expect(recording.errors, `${topic} subscription errors`).toEqual([]);
   }
 
-  // devices: DeviceStateItem (13 fields) and DeviceStateDeltaItem (6), through the client's decoders.
+  // devices: DeviceStateItem (13 fields) and DeviceStateDeltaItem (7), through the client's decoders.
   const property = (value: unknown) =>
     Array.isArray(value) &&
     value.length === 6 &&
@@ -241,6 +241,7 @@ test('X-UIC-API-C-005 MessagePack items of every M1 topic match the TypeScript d
     orNull(health),
     orNull(isText),
     orNull((v) => typeof v === 'boolean'),
+    isInstant,
   ]);
   const states = (
     (await admin.api.request('POST', '/api/v1/states/batch', { body: { ids } })) as {

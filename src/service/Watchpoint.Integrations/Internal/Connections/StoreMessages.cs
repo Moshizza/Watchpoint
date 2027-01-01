@@ -1,9 +1,9 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Watchpoint.Integrations.Loading.Video;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Text;
 
 namespace Watchpoint.Integrations.Internal.Connections;
 
@@ -26,7 +26,7 @@ internal sealed record StoreAnswer(Guid? File, string? Error, ErrorKind? Kind, D
     public static byte[] Write(Result<FileId> stored) => JsonSerializer.SerializeToUtf8Bytes(
         stored.TryGetValue(out var file, out var error)
             ? new StoreAnswer(file.Value, null, null, null)
-            : new StoreAnswer(null, error.Code.Value, error.Kind, error.Args.ToDictionary(a => a.Key, a => Convert.ToString(a.Value, CultureInfo.InvariantCulture) ?? string.Empty, StringComparer.Ordinal)),
+            : new StoreAnswer(null, error.Code.Value, error.Kind, error.Args.ToDictionary(a => a.Key, a => ArgumentText.Of(a.Value) ?? string.Empty, StringComparer.Ordinal)),
         StoreJson.Default.StoreAnswer);
 
     public static Result<FileId> Read(ReadOnlySpan<byte> json)

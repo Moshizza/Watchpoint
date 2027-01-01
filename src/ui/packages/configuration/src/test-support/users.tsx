@@ -87,6 +87,8 @@ export const groupsData: GroupRecord[] = [
 ];
 
 export interface UsersOptions extends ConfigOptions {
+  /** The catalogue of permissions, if not the usual one. */
+  permissionsData?: PermissionRecord[];
   users?: UserRecord[];
   grants?: Record<string, GrantRecord[]>;
   groups?: GroupRecord[];
@@ -182,7 +184,7 @@ export async function renderUsers(options: UsersOptions = {}) {
       grants[params['id'] ?? ''] = sent;
       return { grants: sent, version: version + 1 };
     },
-    'GET /api/v1/permissions': () => ({ items: permissionsData }),
+    'GET /api/v1/permissions': () => ({ items: options.permissionsData ?? permissionsData }),
     'GET /api/v1/user-groups': () => page(groups),
     'GET /api/v1/user-groups/{id}': ({ params }) =>
       groups.find((g) => g.id === params['id']) ?? problem(404, 'rights.group.not_found', { id: params['id'] }),

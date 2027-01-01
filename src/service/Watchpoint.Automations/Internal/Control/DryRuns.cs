@@ -104,7 +104,7 @@ internal sealed class DryRuns(AutomationCatalog catalog, FlowCompiler compiler, 
         assumed.AddRange(compiled.Expressions.Values.SelectMany(e => e.ReferencedCalendars).Distinct().Where(c => !calendars.Exists(c, [])).Order(StringComparer.Ordinal)
             .Select(c => new TrialAssumption(TrialSubject.Calendar, c)));
         var reached = compiled.Automation.Steps.OfType<Step.ShowOnScreens>().ToDictionary(s => s.Id, s => signedIn.Reached(s.To), StringComparer.Ordinal);
-        var trial = run.Run(compiled, values, request.Answers, reached, names.NameOf(tester) ?? tester.Value.ToString("D"), ct);
+        var trial = run.Run(compiled, values, request.Answers, reached, (tester, names.NameOf(tester) ?? tester.Value.ToString("D")), ct);
         return new TrialResult(problems, trial with { Assumed = [.. assumed, .. trial.Assumed] });
     }
 

@@ -1,3 +1,4 @@
+import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { RouteObject } from 'react-router';
 
@@ -59,6 +60,8 @@ export interface OperationExtension {
  * Switching sides keeps both sides' tabs; the extension's own top bar item offers the switch to the users allowed.
  */
 export interface ShellSideExtension {
+  /** Whose time zone the side shows its times in, also those in a message: the site's, or the person's. Default `site`. */
+  timesOf?: 'site' | 'person';
   /** Side id, e.g. `configuration`. */
   id: string;
   /** Paths of the side start with it, e.g. `/config`. */
@@ -77,6 +80,8 @@ export interface JournalLink {
   id: string;
   /** Translation key of the entry (namespace `app`). */
   labelKey: string;
+  /** A sign before the word. */
+  icon?: LucideIcon;
   /** Route the entry opens. */
   path: string;
   /** Whether the entry is shown to a caller holding these permission codes. */

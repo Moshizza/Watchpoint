@@ -542,15 +542,21 @@ public sealed class RecoveryTests
     }
 
     private static List<string> Normalised(StateFixture fixture, IEnumerable<Guid> ids) =>
-        [.. ids.Select(id => DeviceStateJson.ToJson(fixture.Store.Get(id).Value with { UpdatedAt = default }))];
+        [.. ids.Select(id => DeviceStateJson.ToJson(fixture.Store.Get(id).Value with { UpdatedAt = default }, null))];
 
-    private sealed class RecordingSink : ILastValueSink
+    internal sealed class RecordingSink : ILastValueSink
     {
         public List<(Guid Target, PropertyPath Path, WpValue Value, Quality Quality)> Properties { get; } = [];
 
         public List<(Guid Target, HealthRecordBody Health)> Health { get; } = [];
 
-        public void SetProperty(Guid target, PropertyPath path, WpValue value, Quality quality) => Properties.Add((target, path, value, quality));
+        public Dictionary<(Guid Target, PropertyPath Path), DateTimeOffset?> Cleared { get; } = [];
+
+        public void SetProperty(Guid target, PropertyPath path, WpValue value, Quality quality, DateTimeOffset? clearedUpTo = null)
+        {
+            Properties.Add((target, path, value, quality));
+            Cleared[(target, path)] = clearedUpTo;
+        }
 
         public void SetHealth(Guid target, HealthRecordBody health) => Health.Add((target, health));
     }

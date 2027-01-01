@@ -9,7 +9,7 @@ namespace Watchpoint.Events.Contracts;
 /// <summary>
 /// The journal as one person may see it (spec EVT §7): scope of <c>operate.events.view</c>, system events, personal data. The endpoints and
 /// the reports read through it, so that the rule is written once. What a query asks for in <c>Scope</c>, <c>CanViewSystemEvents</c> or
-/// <c>CanViewPersonalData</c> is replaced.
+/// <c>PersonalDataOf</c> is replaced.
 /// </summary>
 public interface IEventReader
 {

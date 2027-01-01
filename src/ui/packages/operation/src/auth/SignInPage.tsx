@@ -1,7 +1,8 @@
+import { Button, Field, Message, PasswordInput, Select, TextInput } from '@watchpoint/ui';
+import { LonePage } from './LonePage.tsx';
 import { ApiError, type SignInResult } from '@watchpoint/api-client';
 import { useApiQuery } from '@watchpoint/api-client/react';
 import { useCulture, useT } from '@watchpoint/i18n';
-import { Eye, EyeOff } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useOperation } from '../app/context.tsx';
@@ -11,7 +12,6 @@ import { idleStoreOf } from './idle.ts';
 import { type ActiveMaintenance, MaintenanceMessage } from './MaintenanceMessage.tsx';
 import { NetworkMessage, mayGoOn } from './NetworkMessage.tsx';
 import { SignInStep, type PendingSignIn } from './SignInStep.tsx';
-import { buttonClass, inputClass } from './styles.ts';
 
 const cultures = ['en', 'fr', 'ar'] as const;
 interface LocationState {
@@ -48,7 +48,6 @@ export function SignInPage(props: { returned?: boolean }) {
   const site = useSiteInfo();
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
-  const [reveal, setReveal] = useState(false);
   const { returned = false } = props;
   const [search] = useSearchParams();
   const exchangeCode = returned ? search.get('exchangeCode') : null;
@@ -160,19 +159,72 @@ export function SignInPage(props: { returned?: boolean }) {
 
   const text = error === undefined ? undefined : errorText(error);
   return (
-    <main className="flex min-h-screen items-center justify-center bg-wp-bg p-4 text-wp-text">
-      <div className="w-full max-w-sm space-y-4 rounded-lg border border-wp-border bg-wp-surface p-6">
-        <header className="space-y-1">
-          <p data-testid="site-name" className="text-sm text-wp-text-muted">
-            {site.data?.siteName ?? platform.serverProfile().siteName ?? ''}
-          </p>
-          <h1 className="text-xl font-semibold">{t('signIn.title')}</h1>
-        </header>
+    <LonePage>
+      <header className="flex flex-col gap-1">
+        <p data-testid="site-name" className="text-sm text-wp-text-muted">
+          {site.data?.siteName ?? platform.serverProfile().siteName ?? ''}
+        </p>
+        <h1 className="text-2xl font-bold">{t('signIn.title')}</h1>
+      </header>
 
-        <label className="block space-y-1 text-sm">
-          <span>{t('signIn.language')}</span>
-          <select
-            className={inputClass}
+      {state.reason !== undefined && closings.includes(state.reason) && (
+        <Message tone="warning">{t(`signIn.${state.reason}`)}</Message>
+      )}
+
+      {over && <Message tone="warning">{t('signIn.secondFactor.over')}</Message>}
+
+      {step ? (
+        <SignInStep step={step} onDone={done} onOver={stepOver} onCancel={restart} />
+      ) : (
+        <>
+          {ssoOnly || !asked ? null : (
+            <form
+              className="flex flex-col gap-4"
+              onSubmit={(event) => {
+                void submit(event);
+              }}
+            >
+              <Field label={t('signIn.login')}>
+                <TextInput
+                  value={login}
+                  autoComplete="username"
+                  required
+                  onChange={(event) => {
+                    setLogin(event.target.value);
+                  }}
+                />
+              </Field>
+              <Field label={t('signIn.password')}>
+                <PasswordInput
+                  value={password}
+                  autoComplete="current-password"
+                  required
+                  onChange={(event) => {
+                    setPassword(event.target.value);
+                  }}
+                />
+              </Field>
+              <Button type="submit" variant="primary" disabled={busy}>
+                {t('signIn.submit')}
+              </Button>
+            </form>
+          )}
+          {text && <Message tone="error">{text.title}</Message>}
+          {(external === undefined ? [] : (providers.data ?? [])).map((provider) => (
+            <Button
+              key={provider.id}
+              disabled={busy}
+              onClick={() => external?.start(provider.id, of === undefined ? from : undefined)}
+            >
+              {t('signIn.external', { name: provider.name })}
+            </Button>
+          ))}
+          {ssoOnly && providers.data?.length === 0 ? <p role="status">{t('signIn.noProvider')}</p> : null}
+        </>
+      )}
+      <div className="border-t border-wp-border pt-4">
+        <Field label={t('signIn.language')}>
+          <Select
             value={cultures.includes(culture as (typeof cultures)[number]) ? culture : 'en'}
             onChange={(event) => {
               changeLanguage(event.target.value);
@@ -183,99 +235,9 @@ export function SignInPage(props: { returned?: boolean }) {
                 {t(`language.${c}`)}
               </option>
             ))}
-          </select>
-        </label>
-
-        {state.reason !== undefined && closings.includes(state.reason) && (
-          <p role="status" className="rounded-md bg-wp-state-warning-bg p-2 text-sm text-wp-state-warning-fg">
-            {t(`signIn.${state.reason}`)}
-          </p>
-        )}
-
-        {over && (
-          <p role="status" className="rounded-md bg-wp-state-warning-bg p-2 text-sm text-wp-state-warning-fg">
-            {t('signIn.secondFactor.over')}
-          </p>
-        )}
-
-        {step ? (
-          <SignInStep step={step} onDone={done} onOver={stepOver} onCancel={restart} />
-        ) : (
-          <>
-            {ssoOnly || !asked ? null : (
-              <form
-                className="space-y-3"
-                onSubmit={(event) => {
-                  void submit(event);
-                }}
-              >
-                <label className="block space-y-1 text-sm">
-                  <span>{t('signIn.login')}</span>
-                  <input
-                    className={inputClass}
-                    value={login}
-                    autoComplete="username"
-                    required
-                    onChange={(event) => {
-                      setLogin(event.target.value);
-                    }}
-                  />
-                </label>
-                <div className="space-y-1 text-sm">
-                  <label htmlFor="signin-password">{t('signIn.password')}</label>
-                  <div className="flex gap-2">
-                    <input
-                      id="signin-password"
-                      className={inputClass}
-                      type={reveal ? 'text' : 'password'}
-                      value={password}
-                      autoComplete="current-password"
-                      required
-                      onChange={(event) => {
-                        setPassword(event.target.value);
-                      }}
-                    />
-                    <button
-                      type="button"
-                      aria-label={t(reveal ? 'signIn.hidePassword' : 'signIn.showPassword')}
-                      className="rounded-md border border-wp-border px-2"
-                      onClick={() => {
-                        setReveal(!reveal);
-                      }}
-                    >
-                      {reveal ? (
-                        <EyeOff className="h-4 w-4" aria-hidden="true" />
-                      ) : (
-                        <Eye className="h-4 w-4" aria-hidden="true" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-                <button type="submit" className={buttonClass} disabled={busy}>
-                  {t('signIn.submit')}
-                </button>
-              </form>
-            )}
-            {text && (
-              <p role="alert" className="text-sm text-wp-state-alarm-fg">
-                {text.title}
-              </p>
-            )}
-            {(external === undefined ? [] : (providers.data ?? [])).map((provider) => (
-              <button
-                key={provider.id}
-                type="button"
-                className={buttonClass}
-                disabled={busy}
-                onClick={() => external?.start(provider.id, of === undefined ? from : undefined)}
-              >
-                {t('signIn.external', { name: provider.name })}
-              </button>
-            ))}
-            {ssoOnly && providers.data?.length === 0 ? <p role="status">{t('signIn.noProvider')}</p> : null}
-          </>
-        )}
+          </Select>
+        </Field>
       </div>
-    </main>
+    </LonePage>
   );
 }

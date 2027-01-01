@@ -10,6 +10,12 @@ namespace Watchpoint.Pipeline.Contracts;
 /// <param name="Prev">The previous value, if any.</param>
 public sealed record PropertyRecordBody(string Path, WpValue Value, Quality Quality, WpValue? Prev);
 
+/// <summary>Body of a <see cref="RecordKinds.PropertyCleared"/> record (spec PIP §5.3, STA §6.7).</summary>
+/// <param name="Path">The property path, <c>capability.member</c>.</param>
+/// <param name="UpTo">A value with a source time not later than this, or with none, comes in without its personal members from now on.</param>
+/// <param name="Value">The value the property has now: the same one without its personal members.</param>
+public sealed record PropertyClearedBody(string Path, DateTimeOffset UpTo, WpValue Value);
+
 /// <summary>Body of a <see cref="RecordKinds.Event"/> record (spec PIP §5.3).</summary>
 /// <param name="Path">The event path, <c>capability.member</c>.</param>
 /// <param name="Payload">The event fields.</param>

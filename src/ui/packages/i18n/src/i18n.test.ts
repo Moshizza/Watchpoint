@@ -7,6 +7,7 @@ import {
   formatNumber,
   changeCulture,
   initI18n,
+  setReaderTimeZone,
   translateError,
 } from './index.ts';
 
@@ -137,6 +138,52 @@ describe('i18n tests', () => {
     const res = translateError(apiError, inst.t.bind(inst));
     expect(res.title).toContain('Device \u2068dev-101\u2069 was not found.');
     expect(res.fields['/settings/port']).toContain('Value must be between');
+  });
+
+  it('UIC-U-116 a time among the arguments is shown in the language and the time zone of the reader', async () => {
+    const at = '2026-07-01T22:30:00.000Z';
+    const error = (args: Record<string, unknown>) => ({
+      status: 403,
+      code: 'video.playback.lookback_exceeded',
+      messageKey: 'errors.video.playback.lookback_exceeded',
+      args,
+    });
+    const shown = async (culture: string, zone: string) => {
+      const inst = await initI18n({ culture });
+      setReaderTimeZone(zone);
+      return translateError(error({ earliest: at }), inst.t.bind(inst)).title;
+    };
+    try {
+      expect(await shown('en', 'Europe/Berlin')).toMatch(/7\/2\/26, 12:30\sAM/);
+      expect(await shown('fr', 'America/New_York')).toContain('01/07/2026 18:30');
+      expect(await shown('ar', 'UTC')).toMatch(/10:30/);
+      // As another node may write it, and a text that is no time.
+      const inst = await initI18n({ culture: 'en' });
+      setReaderTimeZone('UTC');
+      const title = (earliest: string) => translateError(error({ earliest }), inst.t.bind(inst)).title;
+      expect(title('2026-07-02T00:30:00.0000000+02:00')).toBe(title(at));
+      // Names and serial numbers that look like one.
+      for (const text of [
+        '2026-07-01',
+        '20260701T223000Z',
+        '2026-07-01 22:30:00Z',
+        '2026-07-01T22:30:00',
+        '2026-07-01T22:30Z',
+        'SN-2026-07-01T22:30:00Z',
+        '2026-07-01T22:30:00Z (copy)',
+        '2026-07-01T22:30:00Z\n',
+        '2026-99-99T99:99:99Z',
+      ]) {
+        expect(title(text)).toContain(`\u2068${text}\u2069`);
+      }
+    } finally {
+      setReaderTimeZone(undefined);
+    }
+  });
+
+  it('UIC-U-117 no text formats a time itself: between nodes a time is a text', () => {
+    const texts = JSON.stringify([errorsEn, appEn, commonEn, errorsFr, appFr, commonFr, errorsAr, appAr, commonAr]);
+    expect(texts.match(/\{\s*\w+\s*,\s*(date|time)\b[^}]*\}/g) ?? []).toEqual([]);
   });
 
   it('UIC-U-036 arguments bidi-isolated by default', () => {

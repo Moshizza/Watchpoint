@@ -15,6 +15,9 @@ public static class LicensingErrors
     /// <summary>No licensed node matched the local node's footprint closely enough (args: <c>node</c>, <c>matched</c>).</summary>
     public const string FootprintMismatch = "licensing.licence.footprint_mismatch";
 
+    /// <summary>The local node has the licensed parts, but not the key in its security chip that the licence names (args: <c>node</c>).</summary>
+    public const string ChipKeyMismatch = "licensing.licence.chip_key_mismatch";
+
     /// <summary>An online-validated licence's <c>site.installationId</c> does not match this installation.</summary>
     public const string InstallationMismatch = "licensing.licence.installation_mismatch";
 

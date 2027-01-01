@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Testing;
+using Watchpoint.Model.Contracts;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.State.Contracts;
 using Watchpoint.State.Internal;
@@ -30,6 +31,7 @@ internal sealed class StateFixture
         Evaluator = new FakeStateSummaryEvaluator();
         RecordTypes = new TestRecordTypeRegistry();
         RecordTypes.Register<PropertyRecordBody>(RecordKinds.Property, 1, null!);
+        RecordTypes.Register<PropertyClearedBody>(RecordKinds.PropertyCleared, 1, null!);
         RecordTypes.Register<EventRecordBody>(RecordKinds.Event, 1, null!);
         RecordTypes.Register<HealthRecordBody>(RecordKinds.Health, 1, null!);
         Records = previous?.Records ?? new RecordBuilders(RecordTypes, Time);
@@ -39,6 +41,8 @@ internal sealed class StateFixture
         Fanout = new ChangeFanout(Ring, NullLogger<ChangeFanout>.Instance);
         Retention = previous?.Retention ?? new RetainedLog();
         Store = new StateStore(Types, Evaluator, Registry, RecordTypes, Aggregates, Ring, Fanout);
+        Limit = previous?.Limit ?? new SiteLimit();
+        Personal = new PersonalStates(Store, new PersonalData(Types), RecordTypes, Limit);
         Work = new SynchronousPartitionWork();
         Cascade = new ServerAvailabilityCascade(Registry, Work, Store, Time);
         Snapshotter = new Snapshotter(Store, Work, Persistence, participants ?? [], new StateOptions(), Time, NullLogger<Snapshotter>.Instance, ownership, aside);
@@ -46,6 +50,23 @@ internal sealed class StateFixture
         Subscriber = new StateSubscriber(Store, Cascade, Recovery);
         Tracker = new MembershipTracker(Registry, Store, Work, Time);
         Tracker.Subscribe();
+    }
+
+    /// <summary>The limit of the site for personal data; none unless a test sets it.</summary>
+    public SiteLimit Limit { get; }
+
+    public PersonalStates Personal { get; }
+
+    /// <summary>Appends what the worker of the partition would append, and applies it.</summary>
+    public IReadOnlyList<LogRecord> Append(IReadOnlyList<LogEnvelope> emitted)
+    {
+        IReadOnlyList<LogRecord> records = [.. emitted.Select(Records.Append)];
+        if (records.Count > 0)
+        {
+            Apply(records);
+        }
+
+        return records;
     }
 
     /// <summary>What the retention left of the streams.</summary>
@@ -172,6 +193,12 @@ internal sealed class StateFixture
     public void Tick(int partition) => Store.Tick(partition, Time.GetUtcNow());
 
     public void Touch(TouchInfo touch, int partition) => Store.ApplyTouch(partition, Time.GetUtcNow(), touch);
+}
+
+/// <summary>The limit for personal data, as a test sets it.</summary>
+internal sealed class SiteLimit : IPersonalDataLimit
+{
+    public TimeSpan? Limit { get; set; }
 }
 
 /// <summary>The first records the event log still has; only what a recovery asks about the retention.</summary>

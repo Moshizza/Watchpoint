@@ -1,11 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
-import { ConfirmDialog, DateTimeInput } from '@watchpoint/ui';
-import { Wrench } from 'lucide-react';
-import { useId, useState } from 'react';
+import {
+  Button,
+  Checkbox,
+  ConfirmDialog,
+  DateTimeInput,
+  Dialog,
+  Field,
+  ListBox,
+  Radio,
+  Select,
+  TextArea,
+} from '@watchpoint/ui';
+import { CircleX, Wrench } from 'lucide-react';
+import { type ReactNode, useId, useState } from 'react';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass, Dialog, primaryButtonClass } from '../shared/Dialog.tsx';
 import { configPermissions } from '../shared/routes.ts';
 import { usePermission } from '../shared/usePermission.ts';
 import { useLocationPaths, useLocationRecords } from '../registry/queries.ts';
@@ -21,7 +31,6 @@ import {
 } from './systemApi.ts';
 
 export const maintenanceKey = ['system', 'maintenance'] as const;
-const fieldClass = 'rounded border border-wp-border bg-wp-surface px-2 py-1 text-sm';
 const hour = 3_600_000;
 
 /** Shortest reason the server accepts (MNT `maintenance.reason_required`). */
@@ -68,16 +77,15 @@ function QuickEnds(props: { from: Date; onPick(end: Date): void }) {
   return (
     <div className="flex gap-2" data-testid="quick-ends">
       {choices.map(([key, end]) => (
-        <button
+        <Button
           key={key}
-          type="button"
-          className={buttonClass}
+          size="sm"
           onClick={() => {
             props.onPick(end());
           }}
         >
           {t(`config.maintenance.quick.${key}`)}
-        </button>
+        </Button>
       ))}
     </div>
   );
@@ -163,17 +171,26 @@ function ImpactStep(props: { impact: MaintenanceImpact; confirmed: boolean; onCo
           ))}
         </ul>
       </section>
-      <label className="flex items-center gap-2 font-medium">
-        <input
-          type="checkbox"
-          checked={props.confirmed}
-          onChange={(event) => {
-            props.onConfirm(event.target.checked);
-          }}
-        />
+      <Checkbox
+        className="font-semibold"
+        checked={props.confirmed}
+        onChange={(event) => {
+          props.onConfirm(event.target.checked);
+        }}
+      >
         {t('config.maintenance.impact.confirm', { count: impact.usersLockedOut.length })}
-      </label>
+      </Checkbox>
     </div>
+  );
+}
+
+/** What is wrong with what was given: read out at once. */
+function Wrong(props: { testId?: string; children: ReactNode }) {
+  return (
+    <span role="alert" data-testid={props.testId} className="flex items-start gap-1.5 font-semibold">
+      <CircleX className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+      <span>{props.children}</span>
+    </span>
   );
 }
 
@@ -189,7 +206,7 @@ export function MaintenanceDialog(props: { onClose(): void }) {
   const locations = useLocationRecords().data ?? [];
   const paths = useLocationPaths();
   const groups = useGroupRecords().data ?? [];
-  const ids = { reason: useId(), locations: useId(), notifications: useId(), group: useId(), end: useId() };
+  const endId = useId();
   const [form, setForm] = useState<MaintenanceForm>(() => ({
     wholeSite: true,
     locations: [],
@@ -234,11 +251,7 @@ export function MaintenanceDialog(props: { onClose(): void }) {
   };
   const impactData = impact.data;
   const problem = (key: string) =>
-    shown[key] === undefined ? null : (
-      <span role="alert" className="text-wp-state-alarm-fg" data-testid={`problem-${key}`}>
-        {t(shown[key])}
-      </span>
-    );
+    shown[key] === undefined ? null : <Wrong testId={`problem-${key}`}>{t(shown[key])}</Wrong>;
   return (
     <Dialog
       title={t('config.maintenance.title')}
@@ -248,34 +261,29 @@ export function MaintenanceDialog(props: { onClose(): void }) {
       footer={
         impactData === undefined ? (
           <>
-            <button type="button" className={buttonClass} onClick={props.onClose}>
-              {t('dialog.cancel')}
-            </button>
-            <button type="button" className={primaryButtonClass} disabled={impact.isPending} onClick={next}>
+            <Button onClick={props.onClose}>{t('dialog.cancel')}</Button>
+            <Button variant="primary" disabled={impact.isPending} onClick={next}>
               {t('config.maintenance.next')}
-            </button>
+            </Button>
           </>
         ) : (
           <>
-            <button
-              type="button"
-              className={buttonClass}
+            <Button
               onClick={() => {
                 impact.reset();
               }}
             >
               {t('config.maintenance.back')}
-            </button>
-            <button
-              type="button"
-              className={primaryButtonClass}
+            </Button>
+            <Button
+              variant="primary"
               disabled={!confirmed || start.isPending}
               onClick={() => {
                 start.mutate(impactData.confirmationToken);
               }}
             >
               {t('config.maintenance.start')}
-            </button>
+            </Button>
           </>
         )
       }
@@ -283,36 +291,29 @@ export function MaintenanceDialog(props: { onClose(): void }) {
       {impactData === undefined ? (
         <div className="flex flex-col gap-3 text-sm" data-testid="maintenance-form">
           <fieldset className="flex flex-col gap-1">
-            <legend className="font-medium">{t('config.maintenance.scope')}</legend>
-            <label className="flex items-center gap-2">
-              <input
-                type="radio"
-                name="maintenance-scope"
-                checked={form.wholeSite}
-                onChange={() => {
-                  set({ wholeSite: true });
-                }}
-              />
+            <legend className="font-semibold">{t('config.maintenance.scope')}</legend>
+            <Radio
+              name="maintenance-scope"
+              checked={form.wholeSite}
+              onChange={() => {
+                set({ wholeSite: true });
+              }}
+            >
               {t('config.maintenance.wholeSite')}
-            </label>
-            <label className="flex items-center gap-2">
-              <input
-                type="radio"
-                name="maintenance-scope"
-                checked={!form.wholeSite}
-                onChange={() => {
-                  set({ wholeSite: false });
-                }}
-              />
+            </Radio>
+            <Radio
+              name="maintenance-scope"
+              checked={!form.wholeSite}
+              onChange={() => {
+                set({ wholeSite: false });
+              }}
+            >
               {t('config.maintenance.someLocations')}
-            </label>
+            </Radio>
             {form.wholeSite ? null : (
-              <>
-                <label htmlFor={ids.locations}>{t('config.maintenance.locations')}</label>
-                <select
-                  id={ids.locations}
-                  multiple
-                  className={fieldClass}
+              <Field label={t('config.maintenance.locations')}>
+                <ListBox
+                  rows={6}
                   value={form.locations}
                   onChange={(event) => {
                     set({ locations: Array.from(event.target.selectedOptions, (option) => option.value) });
@@ -323,27 +324,27 @@ export function MaintenanceDialog(props: { onClose(): void }) {
                       {paths.get(location.id) ?? location.id}
                     </option>
                   ))}
-                </select>
-              </>
+                </ListBox>
+              </Field>
             )}
             {problem('scope')}
           </fieldset>
           <div className="flex flex-col gap-1">
-            <label htmlFor={ids.reason}>{t('config.maintenance.reason')}</label>
-            <textarea
-              id={ids.reason}
-              className={fieldClass}
-              value={form.reason}
-              aria-invalid={shown['reason'] !== undefined}
-              onChange={(event) => {
-                set({ reason: event.target.value });
-              }}
-            />
+            <Field label={t('config.maintenance.reason')}>
+              <TextArea
+                value={form.reason}
+                aria-invalid={shown['reason'] !== undefined}
+                onChange={(event) => {
+                  set({ reason: event.target.value });
+                }}
+              />
+            </Field>
             {problem('reason')}
           </div>
-          <fieldset className="flex flex-col gap-1" aria-describedby={ids.end}>
-            <legend className="font-medium">{t('config.maintenance.expectedEnd')}</legend>
+          <fieldset className="flex flex-col gap-1" aria-describedby={endId}>
+            <legend className="font-semibold">{t('config.maintenance.expectedEnd')}</legend>
             <DateTimeInput
+              label={t('config.maintenance.expectedEnd')}
               value={form.expectedEnd}
               timeZone={timeZone}
               onChange={(end) => {
@@ -356,26 +357,22 @@ export function MaintenanceDialog(props: { onClose(): void }) {
                 set({ expectedEnd: end });
               }}
             />
-            <span id={ids.end} className="text-wp-text-muted">
+            <span id={endId} className="text-wp-text-muted">
               {t('config.maintenance.endBounds')}
             </span>
             {problem('expectedEnd')}
           </fieldset>
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={form.autoEnd}
-              onChange={(event) => {
-                set({ autoEnd: event.target.checked });
-              }}
-            />
+          <Checkbox
+            checked={form.autoEnd}
+            onChange={(event) => {
+              set({ autoEnd: event.target.checked });
+            }}
+          >
             {t('config.maintenance.autoEnd')}
-          </label>
-          <div className="flex flex-col gap-1">
-            <label htmlFor={ids.notifications}>{t('config.maintenance.notifications')}</label>
-            <select
-              id={ids.notifications}
-              className={fieldClass}
+          </Checkbox>
+          <Field label={t('config.maintenance.notifications')}>
+            <Select
+              size="sm"
               value={form.notifications}
               onChange={(event) => {
                 set({ notifications: event.target.value as MaintenanceNotifications });
@@ -386,23 +383,19 @@ export function MaintenanceDialog(props: { onClose(): void }) {
                   {t(`config.maintenance.notification.${mode}`)}
                 </option>
               ))}
-            </select>
-          </div>
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={form.pauseNonSafetyAutomations}
-              onChange={(event) => {
-                set({ pauseNonSafetyAutomations: event.target.checked });
-              }}
-            />
+            </Select>
+          </Field>
+          <Checkbox
+            checked={form.pauseNonSafetyAutomations}
+            onChange={(event) => {
+              set({ pauseNonSafetyAutomations: event.target.checked });
+            }}
+          >
             {t('config.maintenance.pauseAutomations')}
-          </label>
-          <div className="flex flex-col gap-1">
-            <label htmlFor={ids.group}>{t('config.maintenance.notifyGroup')}</label>
-            <select
-              id={ids.group}
-              className={fieldClass}
+          </Checkbox>
+          <Field label={t('config.maintenance.notifyGroup')}>
+            <Select
+              size="sm"
               value={form.notifyGroup}
               onChange={(event) => {
                 set({ notifyGroup: event.target.value });
@@ -414,8 +407,8 @@ export function MaintenanceDialog(props: { onClose(): void }) {
                   {group.name}
                 </option>
               ))}
-            </select>
-          </div>
+            </Select>
+          </Field>
           {impact.error === null ? null : <PageError error={impact.error} />}
         </div>
       ) : (
@@ -438,17 +431,18 @@ export function MaintenanceButton() {
   }
   return (
     <>
-      <button
-        type="button"
-        className="flex items-center gap-1 rounded border border-wp-border px-2 py-0.5 text-sm"
+      <Button
+        variant="quiet"
+        size="sm"
+        className="text-wp-text"
         data-testid="maintenance-button"
+        icon={<Wrench aria-hidden="true" />}
         onClick={() => {
           setOpen(true);
         }}
       >
-        <Wrench className="h-4 w-4" aria-hidden="true" />
         {t('config.maintenance.open')}
-      </button>
+      </Button>
       {open ? (
         <MaintenanceDialog
           onClose={() => {
@@ -483,31 +477,24 @@ function ExtendDialog(props: { period: MaintenancePeriod; onClose(): void }) {
       testId="maintenance-extend"
       footer={
         <>
-          <button type="button" className={buttonClass} onClick={props.onClose}>
-            {t('dialog.cancel')}
-          </button>
-          <button
-            type="button"
-            className={primaryButtonClass}
+          <Button onClick={props.onClose}>{t('dialog.cancel')}</Button>
+          <Button
+            variant="primary"
             disabled={problem !== undefined || extend.isPending}
             onClick={() => {
               extend.mutate();
             }}
           >
             {t('config.maintenance.extend')}
-          </button>
+          </Button>
         </>
       }
     >
       <fieldset className="flex flex-col gap-1 text-sm">
-        <legend className="font-medium">{t('config.maintenance.expectedEnd')}</legend>
-        <DateTimeInput value={end} timeZone={timeZone} onChange={setEnd} />
+        <legend className="font-semibold">{t('config.maintenance.expectedEnd')}</legend>
+        <DateTimeInput label={t('config.maintenance.expectedEnd')} value={end} timeZone={timeZone} onChange={setEnd} />
         <QuickEnds from={current} onPick={setEnd} />
-        {problem === undefined ? null : (
-          <span role="alert" className="text-wp-state-alarm-fg">
-            {t(problem)}
-          </span>
-        )}
+        {problem === undefined ? null : <Wrong>{t(problem)}</Wrong>}
       </fieldset>
       {extend.error === null ? null : <PageError error={extend.error} />}
     </Dialog>
@@ -546,11 +533,11 @@ export function MaintenanceBanner() {
     <div
       role="status"
       data-testid="maintenance-banner"
-      className="flex flex-col gap-1 border-t border-wp-border bg-wp-state-warning-bg p-2 text-sm text-wp-state-warning-fg"
+      className="flex flex-col gap-1 rounded-lg border border-wp-state-maintenance bg-wp-state-maintenance-bg px-3 py-2 text-sm"
     >
       {periods.map((period) => (
         <div key={period.id} className="flex flex-wrap items-center gap-2" data-testid={`maintenance-${period.id}`}>
-          <Wrench className="h-4 w-4" aria-hidden="true" />
+          <Wrench className="size-4 text-wp-state-maintenance-fg" aria-hidden="true" />
           <span className="flex-1">
             {t('config.maintenance.banner', {
               scope: period.wholeSite
@@ -560,24 +547,22 @@ export function MaintenanceBanner() {
               reason: period.reason,
             })}
           </span>
-          <button
-            type="button"
-            className={buttonClass}
+          <Button
+            size="sm"
             onClick={() => {
               setExtending(period);
             }}
           >
             {t('config.maintenance.extend')}
-          </button>
-          <button
-            type="button"
-            className={buttonClass}
+          </Button>
+          <Button
+            size="sm"
             onClick={() => {
               setEnding(period);
             }}
           >
             {t('config.maintenance.end')}
-          </button>
+          </Button>
         </div>
       ))}
       {end.error === null ? null : <PageError error={end.error} />}

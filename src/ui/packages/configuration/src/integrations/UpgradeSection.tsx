@@ -1,9 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
+import { Button, Card } from '@watchpoint/ui';
 import { useState } from 'react';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { usePermission } from '../shared/usePermission.ts';
 import type { ConnectionRecord, UpgradePhase } from './integrationsApi.ts';
 import { Fact } from './parts.tsx';
@@ -44,8 +44,7 @@ export function UpgradeSection(props: { connection: ConnectionRecord }) {
   }
   const time = (at: string) => formatDateTime(at, { culture, timeZone, style: 'medium' });
   return (
-    <section aria-label={t('config.integrations.upgrades.section')} className="flex flex-col gap-2 text-sm">
-      <h2 className="text-base font-medium">{t('config.integrations.upgrades.section')}</h2>
+    <Card title={t('config.integrations.upgrades.section')}>
       {upgrade.error === null ? null : <PageError error={upgrade.error} />}
       {latest === undefined ? null : (
         <dl className="flex flex-wrap gap-4" data-testid="upgrade-state">
@@ -72,9 +71,8 @@ export function UpgradeSection(props: { connection: ConnectionRecord }) {
       )}
       <div className="flex gap-2">
         {allowed && running ? (
-          <button
-            type="button"
-            className={buttonClass}
+          <Button
+            size="sm"
             onClick={() => {
               setError(undefined);
               api
@@ -84,18 +82,17 @@ export function UpgradeSection(props: { connection: ConnectionRecord }) {
             }}
           >
             {t('config.integrations.upgrades.cancel')}
-          </button>
+          </Button>
         ) : null}
         {allowed && !running && connection.updateAvailable != null ? (
-          <button
-            type="button"
-            className={buttonClass}
+          <Button
+            size="sm"
             onClick={() => {
               setOpen(true);
             }}
           >
             {t('config.integrations.upgrades.upgradeTo', { version: connection.updateAvailable })}
-          </button>
+          </Button>
         ) : null}
       </div>
       {error === undefined ? null : <PageError error={error} />}
@@ -108,6 +105,6 @@ export function UpgradeSection(props: { connection: ConnectionRecord }) {
           }}
         />
       ) : null}
-    </section>
+    </Card>
   );
 }

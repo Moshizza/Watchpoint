@@ -201,7 +201,8 @@ Notes on the checks (T2.01):
   a key (a rejected request can be retried with the same key). `ClientCommandId` longer than 64 characters →
   `common.validation.failed` (`/clientCommandId`).
 - Step 4: MOD drops members the schema does not declare, so only declared parameters reach the command and its
-  records (CMD-U-027: no definition declares personal data; event payloads are the only place MOD marks it). Field
+  records (CMD-U-027: no definition declares personal data). The value a verification observes is recorded without what is personal in it (MOD §4.6),
+  on every way to it: everybody who sees the command reads the record. Field
   paths are prefixed `/arguments`. JSON numbers are culture-invariant; MOD argument schemas carry no units.
 - Step 7 also limits a given reason to 500 characters (`common.validation.failed`, `/reason` `common.value.too_long`),
   for requests and for `RejectAsync`, where a reason is required.

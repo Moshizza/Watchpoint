@@ -1,3 +1,4 @@
+import { Button } from '@watchpoint/ui';
 import { useMemo, useState } from 'react';
 import { useParams } from 'react-router';
 import { usePermissions } from '../permissions/permissions.ts';
@@ -13,7 +14,7 @@ import {
   type ReportTemplate,
 } from './model.ts';
 import { ParameterForm } from './ParameterForm.tsx';
-import { button, Loaded, primary, Problem, ReportsFrame, RunResult } from './parts.tsx';
+import { Loaded, Problem, ReportsFrame, RunResult } from './parts.tsx';
 import { reportPermissions } from './permissions.ts';
 import { useReportText } from './text.ts';
 
@@ -30,10 +31,10 @@ export function TemplatesPage() {
           ) : (
             <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
               {items.map((template) => (
-                <li key={template.key} className="rounded border border-wp-border p-3">
+                <li key={template.key} className="rounded-lg border border-wp-border bg-wp-surface p-4 shadow">
                   <TabLink
                     to={`/reports/templates/${encodeURIComponent(template.key)}`}
-                    className="font-medium underline"
+                    className="font-semibold underline"
                   >
                     {name(template.name)}
                   </TabLink>
@@ -91,22 +92,16 @@ function ReportForm({ template }: { template: ReportTemplate }) {
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          className={button}
-          disabled={missing.length > 0 || preview.isPending}
-          onClick={() => preview.mutate({ body: request })}
-        >
+        <Button disabled={missing.length > 0 || preview.isPending} onClick={() => preview.mutate({ body: request })}>
           {t('reportPages.preview.show')}
-        </button>
-        <button
-          type="button"
-          className={primary}
+        </Button>
+        <Button
+          variant="primary"
           disabled={missing.length > 0 || formats.length === 0 || making}
           onClick={() => start.mutate({ body: { ...request, formats } })}
         >
           {t('reportPages.make')}
-        </button>
+        </Button>
         {permissions.has(reportPermissions.schedule) ? (
           <TabLink to={`/reports/schedules/new/${encodeURIComponent(template.key)}`} className="text-sm underline">
             {t('reportPages.schedules.add')}

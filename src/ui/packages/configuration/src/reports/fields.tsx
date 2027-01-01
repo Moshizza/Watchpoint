@@ -1,8 +1,8 @@
 import { useT } from '@watchpoint/i18n';
-import { LocalizedNameInput } from '@watchpoint/ui';
-import { useId, useState, type ReactNode } from 'react';
+import { Checkbox, Field, LocalizedNameInput, Select, TextArea, TextInput } from '@watchpoint/ui';
+import { useId, useState } from 'react';
 import { FieldProblems, type EditorParts } from '../forms/ObjectEditor.tsx';
-import { fieldClass } from '../registry/fields.tsx';
+import { ProblemField } from '../registry/fields.tsx';
 import type { LocalizedName } from '../shared/configApi.ts';
 
 /** The problems at `path` or under it, without those that the parts named in `shownBelow` show themselves. */
@@ -24,16 +24,11 @@ export function Choice(props: {
   /** The text of the empty choice; without it there is none. */
   empty?: string;
 }) {
-  const id = useId();
   const gone = props.value !== '' && !props.options.some((o) => o.value === props.value);
   return (
-    <div className="flex flex-col gap-1 text-sm">
-      <label htmlFor={id} className="text-xs">
-        {props.label}
-      </label>
-      <select
-        id={id}
-        className={fieldClass}
+    <Field label={props.label}>
+      <Select
+        size="sm"
         value={props.value}
         onChange={(event) => {
           props.onChange(event.target.value);
@@ -46,8 +41,8 @@ export function Choice(props: {
             {option.text}
           </option>
         ))}
-      </select>
-    </div>
+      </Select>
+    </Field>
   );
 }
 
@@ -56,40 +51,33 @@ export function TextField(props: {
   value: string;
   onChange: (value: string) => void;
   mono?: boolean;
-  children?: ReactNode;
+  messages?: readonly string[];
 }) {
-  const id = useId();
   return (
-    <div className="flex flex-col gap-1 text-sm">
-      <label htmlFor={id} className="text-xs">
-        {props.label}
-      </label>
-      <input
-        id={id}
-        className={`${fieldClass} ${props.mono === true ? 'font-mono' : ''}`}
+    <ProblemField label={props.label} messages={props.messages}>
+      <TextInput
+        size="sm"
+        {...(props.mono === true ? { className: 'font-mono' } : {})}
         {...(props.mono === true ? { dir: 'ltr' } : {})}
         value={props.value}
         onChange={(event) => {
           props.onChange(event.target.value);
         }}
       />
-      {props.children}
-    </div>
+    </ProblemField>
   );
 }
 
 export function Check(props: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
   return (
-    <label className="flex items-center gap-2 text-sm">
-      <input
-        type="checkbox"
-        checked={props.checked}
-        onChange={(event) => {
-          props.onChange(event.target.checked);
-        }}
-      />
+    <Checkbox
+      checked={props.checked}
+      onChange={(event) => {
+        props.onChange(event.target.checked);
+      }}
+    >
       {props.label}
-    </label>
+    </Checkbox>
   );
 }
 
@@ -132,12 +120,13 @@ export function LongText(props: { label: string; value: LocalizedName; onChange:
   return (
     <div className="flex flex-col gap-1 text-sm">
       <div className="flex items-end justify-between gap-2">
-        <label htmlFor={id} className="text-xs">
+        <label htmlFor={id} className="font-semibold">
           {props.label}
         </label>
-        <select
+        <Select
           aria-label={t('config.reports.language')}
-          className={fieldClass}
+          size="sm"
+          className="w-auto!"
           value={language}
           onChange={(event) => {
             setLanguage(event.target.value as (typeof languages)[number]);
@@ -148,12 +137,11 @@ export function LongText(props: { label: string; value: LocalizedName; onChange:
               {l === '' ? t('form.defaultLanguage') : l}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
-      <textarea
+      <TextArea
         id={id}
         rows={4}
-        className={fieldClass}
         dir={language === 'ar' ? 'rtl' : language === 'fr' ? 'ltr' : 'auto'}
         value={text}
         onChange={(event) => {

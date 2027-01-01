@@ -1,7 +1,8 @@
 import { useCulture, useT } from '@watchpoint/i18n';
 import { displayName, localize, worstState } from '@watchpoint/model';
-import { StateDot } from '@watchpoint/ui';
+import { NavButton, Segmented, StateDot } from '@watchpoint/ui';
 import { useAggregates } from '@watchpoint/live';
+import { CircleX } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useOperation } from '../app/context.tsx';
 import type { JournalLink } from '../app/extensions.ts';
@@ -138,7 +139,8 @@ function ServersTree(props: { selectedId: string | undefined; onSelect(path: str
             hasChildren: true,
           }));
           const note = read?.error ? (
-            <span role="alert" className="text-xs text-wp-state-alarm">
+            <span role="alert" className="flex items-center gap-1 text-xs font-semibold">
+              <CircleX className="size-3.5 shrink-0" aria-hidden="true" />
               {errorText(read.error).title}
             </span>
           ) : read?.outdated ? (
@@ -201,15 +203,13 @@ function FavouritesList(props: { onSelect(path: string): void }) {
       <ul aria-label={t('navigator.favourites')} className="min-h-0 flex-1 overflow-y-auto text-sm">
         {entries.map((favourite) => (
           <li key={favourite.id} {...dragsDevice(favourite.id)}>
-            <button
-              type="button"
-              className="w-full truncate rounded px-2 py-1 text-start hover:bg-wp-surface-raised"
+            <NavButton
               onClick={() => {
                 props.onSelect(`/devices/${favourite.id}`);
               }}
             >
-              {favourite.name}
-            </button>
+              <span className="truncate">{favourite.name}</span>
+            </NavButton>
           </li>
         ))}
       </ul>
@@ -231,20 +231,21 @@ function Links(props: {
     return null;
   }
   return (
-    <div role="group" aria-label={props.title} className="mt-2 border-t border-wp-border pt-2 text-sm">
-      {props.title === undefined ? null : <p className="px-2 text-xs text-wp-text-muted">{props.title}</p>}
+    <div role="group" aria-label={props.title} className="mt-2 border-t border-wp-border pt-2">
+      {props.title === undefined ? null : (
+        <p className="px-3 py-1 text-xs font-semibold text-wp-text-muted">{props.title}</p>
+      )}
       {links.map((link) => (
-        <button
+        <NavButton
           key={link.id}
-          type="button"
-          aria-current={props.currentPath === link.path ? 'page' : undefined}
-          className="block w-full rounded px-2 py-1 text-start hover:bg-wp-surface-raised aria-[current=page]:bg-wp-surface-raised"
+          current={props.currentPath === link.path}
           onClick={() => {
             props.onSelect(link.path);
           }}
         >
+          {link.icon && <link.icon aria-hidden="true" className="text-wp-text-muted" />}
           {t(link.labelKey)}
-        </button>
+        </NavButton>
       ))}
     </div>
   );
@@ -263,23 +264,18 @@ export function Navigator() {
   const screens = extensions.flatMap((extension) => extension.screens ?? []);
 
   return (
-    <nav aria-label={t('shell.navigator')} className="flex min-h-0 flex-1 flex-col p-2">
-      <div role="group" aria-label={t('navigator.tabs')} className="mb-2 flex gap-1">
-        {tabs.map((name) => (
-          <button
-            key={name}
-            type="button"
-            aria-pressed={tab === name}
-            className={`rounded px-2 py-1 text-sm ${tab === name ? 'bg-wp-surface-raised font-medium' : ''}`}
-            onClick={() => {
-              setTab(name);
-              prefs.write('navigatorTab', name);
-            }}
-          >
-            {t(`navigator.${name}`)}
-          </button>
-        ))}
-      </div>
+    <nav aria-label={t('shell.navigator')} className="flex min-h-0 flex-1 flex-col p-3">
+      <Segmented
+        label={t('navigator.tabs')}
+        size="sm"
+        className="mb-3"
+        value={tab}
+        onChange={(name) => {
+          setTab(name);
+          prefs.write('navigatorTab', name);
+        }}
+        options={tabs.map((name) => ({ value: name, label: t(`navigator.${name}`) }))}
+      />
       <div className="flex min-h-0 flex-1 flex-col">
         {tab === 'locations' && (
           <LocationsTree selectedId={match?.[1] === 'locations' ? selectedId : undefined} onSelect={navigate} />

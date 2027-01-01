@@ -80,6 +80,12 @@ public enum LicenceIssueKind
 
     /// <summary>The licence cannot be evaluated, for example because the database does not answer.</summary>
     StateUnknown,
+
+    /// <summary>The devices of the database and those a node has in memory do not come to the same use.</summary>
+    CountsDiffer,
+
+    /// <summary>The same licence is used by another machine or installation.</summary>
+    LicenceCopied,
 }
 
 /// <summary>One active issue of the current <see cref="LicenceStatus"/> (spec LIC §10).</summary>
@@ -114,7 +120,8 @@ public sealed record LicenceSummary(
 /// <summary>One node's footprint match result, for the nodes table of the UI panel (spec LIC §11).</summary>
 /// <param name="NodeId">The node id.</param>
 /// <param name="MatchedCount">The number of matched components (0-5).</param>
-public sealed record NodeFootprintMatch(string NodeId, int MatchedCount);
+/// <param name="ChipKey">Whether this node has the key in its chip that the licence names, or <see langword="null"/> when it names none (spec LIC §5.4).</param>
+public sealed record NodeFootprintMatch(string NodeId, int MatchedCount, bool? ChipKey);
 
 /// <summary>The node's full licensing status (spec LIC §10), cached by <see cref="ILicenceGate"/>.</summary>
 /// <param name="State">The overall state.</param>

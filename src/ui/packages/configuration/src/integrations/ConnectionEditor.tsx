@@ -1,11 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError, type FieldError } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
+import { Button, Card, Select } from '@watchpoint/ui';
 import { useState } from 'react';
 import { FieldProblems, ObjectEditor, type EditorParts } from '../forms/ObjectEditor.tsx';
-import { CheckField, Field, fieldClass, LocationField, NameField, setMember } from '../registry/fields.tsx';
+import { CheckField, Field, LocationField, NameField, setMember } from '../registry/fields.tsx';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { primaryButtonClass } from '../shared/Dialog.tsx';
 import { usePermission } from '../shared/usePermission.ts';
 import { ConnectionTest } from './ConnectionTest.tsx';
 import { connectionObjectType } from './connectionType.ts';
@@ -76,8 +76,7 @@ function SettingsFields(props: {
     }
   }
   return (
-    <section aria-label={props.title} className="flex flex-col gap-3">
-      <h2 className="font-medium">{props.title}</h2>
+    <Card title={props.title}>
       <SettingsForm
         connector={connection}
         schema={schema}
@@ -108,7 +107,7 @@ function SettingsFields(props: {
               }
         }
       />
-    </section>
+    </Card>
   );
 }
 
@@ -124,9 +123,9 @@ function HostModeField(props: { parts: EditorParts; package: PackageRecord | und
   return (
     <Field label={t('config.integrations.placement.hostMode')} pointer="/hostMode" parts={props.parts}>
       {(id) => (
-        <select
+        <Select
           id={id}
-          className={fieldClass}
+          size="sm"
           value={(props.parts.value['hostMode'] as string | undefined) ?? props.stored}
           onChange={(event) => {
             setMember(props.parts, 'hostMode', event.target.value);
@@ -137,7 +136,7 @@ function HostModeField(props: { parts: EditorParts; package: PackageRecord | und
               {t(`config.integrations.hostModes.${mode}`)}
             </option>
           ))}
-        </select>
+        </Select>
       )}
     </Field>
   );
@@ -207,14 +206,9 @@ function SecretsPart(props: {
         {t('config.integrations.settings.secretsNote')}
       </p>
       <div className="flex items-center gap-2">
-        <button
-          type="button"
-          className={primaryButtonClass}
-          disabled={busy || Object.keys(sent).length === 0}
-          onClick={() => void save()}
-        >
+        <Button variant="primary" disabled={busy || Object.keys(sent).length === 0} onClick={() => void save()}>
           {t('config.integrations.settings.saveSecrets')}
-        </button>
+        </Button>
         {saved ? (
           <span role="status" className="text-sm">
             {t('config.integrations.settings.secretsSaved')}
@@ -257,32 +251,34 @@ export function ConnectionEditor(props: { connection: ConnectionRecord }) {
         invalid={invalid}
       >
         {(parts) => (
-          <>
-            <NameField parts={parts} label={t('config.integrations.placement.name')} />
-            <LocationField parts={parts} pointer="/locationId" label={t('config.integrations.placement.location')} />
-            <CheckField
-              parts={parts}
-              name="autoImport"
-              label={t('config.integrations.placement.autoImport')}
-              fallback={false}
-            />
-            <Field
-              label={t('config.integrations.placement.describeInterval')}
-              pointer="/describeInterval"
-              parts={parts}
-            >
-              {(id) => (
-                <DurationField
-                  key={parts.value['describeInterval'] === undefined ? 'loading' : 'loaded'}
-                  id={id}
-                  value={parts.value['describeInterval'] as string | undefined}
-                  onChange={(value) => {
-                    setMember(parts, 'describeInterval', value);
-                  }}
-                />
-              )}
-            </Field>
-            <HostModeField parts={parts} package={record} stored={connection.hostMode} />
+          <div className="flex flex-col gap-3">
+            <Card>
+              <NameField parts={parts} label={t('config.integrations.placement.name')} />
+              <LocationField parts={parts} pointer="/locationId" label={t('config.integrations.placement.location')} />
+              <CheckField
+                parts={parts}
+                name="autoImport"
+                label={t('config.integrations.placement.autoImport')}
+                fallback={false}
+              />
+              <Field
+                label={t('config.integrations.placement.describeInterval')}
+                pointer="/describeInterval"
+                parts={parts}
+              >
+                {(id) => (
+                  <DurationField
+                    key={parts.value['describeInterval'] === undefined ? 'loading' : 'loaded'}
+                    id={id}
+                    value={parts.value['describeInterval'] as string | undefined}
+                    onChange={(value) => {
+                      setMember(parts, 'describeInterval', value);
+                    }}
+                  />
+                )}
+              </Field>
+              <HostModeField parts={parts} package={record} stored={connection.hostMode} />
+            </Card>
             {schema.data === undefined || parts.value['serverType'] === undefined ? null : (
               <SettingsPart
                 parts={parts}
@@ -292,7 +288,7 @@ export function ConnectionEditor(props: { connection: ConnectionRecord }) {
                 onInvalid={setInvalid}
               />
             )}
-          </>
+          </div>
         )}
       </ObjectEditor>
       {schema.error === null ? null : <PageError error={schema.error} />}

@@ -1,7 +1,6 @@
 using Watchpoint.Api.Contracts;
 using Shouldly;
 using Watchpoint.History.Contracts;
-using Watchpoint.History.Internal.Privacy;
 using Watchpoint.History.Internal.Queries;
 using Watchpoint.History.Tests.Fakes;
 using Watchpoint.Kernel.Ids;
@@ -29,7 +28,7 @@ public sealed class HistorySeriesTests
 
         var lines = (await world.Read((HistoryHarness.Door.Value, Kept), (hidden, Kept), (Guid.NewGuid(), Kept),
             (HistoryHarness.Door.Value, "analog.missing"), (HistoryHarness.Door.Value, "analog.off"),
-            (HistoryHarness.Door.Value, "credential.last"), (HistoryHarness.Door.Value, "Not A Path"))).ShouldBeSuccess();
+            (HistoryHarness.Door.Value, "credential.name"), (HistoryHarness.Door.Value, "Not A Path"))).ShouldBeSuccess();
 
         lines.Select(l => l.Points is not null).ShouldBe([true, false, false, false, false, false, false]);
         world.History.Asked.Select(q => q.Device.Value).ShouldBe([HistoryHarness.Door.Value]);
@@ -208,11 +207,11 @@ public sealed class HistorySeriesTests
     {
         private readonly HistoryHarness _h = new(null,
             (Kept, new HistoryPolicy("onChange")), ("analog.off", new HistoryPolicy("none")),
-            ("credential.last", new HistoryPolicy("onChange")));
+            ("credential.name", new HistoryPolicy("onChange")));
 
         public World()
         {
-            Reader = new HistorySeriesReader(History, History, new SeriesRegistry(), _h.Catalog, _h.Policies, new PersonalFields(_h.Catalog), _h.Settings, _h.Time);
+            Reader = new HistorySeriesReader(History, History, new SeriesRegistry(), _h.Catalog, _h.Policies, new PersonalData(_h.Catalog), _h.Settings, _h.Time);
             User = new SeriesUser(HistoryHarness.Door);
         }
 

@@ -9,7 +9,7 @@ namespace Watchpoint.Configuration.Internal.Validation;
 
 /// <summary>
 /// Validates a document against the JSON Schema subset configuration object types use: <c>type</c>, <c>properties</c>,
-/// <c>required</c>, <c>additionalProperties: false</c>, <c>items</c>, <c>enum</c>, <c>minimum</c>, <c>maximum</c>, <c>minLength</c>,
+/// <c>required</c>, <c>additionalProperties</c> (<c>false</c> or a schema), <c>items</c>, <c>enum</c>, <c>minimum</c>, <c>maximum</c>, <c>minLength</c>,
 /// <c>maxLength</c>, <c>pattern</c>, <c>format: uuid</c>, <c>default</c>. Pure and deterministic: the problems are data (code, arguments,
 /// JSON pointer), never message text, and come in document order.
 /// </summary>
@@ -106,6 +106,10 @@ internal static class DocumentSchemaValidator
                     subject,
                     childPath,
                     [new FixSuggestion(ConfigurationErrors.FixRemoveField, Args.Of(("field", property.Name)), JsonPatch.One("remove", childPath))]));
+            }
+            else if (additional.ValueKind == JsonValueKind.Object)
+            {
+                Check(additional, property.Value, childPath, subject, problems);
             }
         }
     }

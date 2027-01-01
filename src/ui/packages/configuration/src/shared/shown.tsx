@@ -1,5 +1,7 @@
-import { useT } from '@watchpoint/i18n';
+import { useCulture, useT } from '@watchpoint/i18n';
+import { areaNames, priorityColours, skinLabel, skinNames, standardSkin, stateColours } from '@watchpoint/ui';
 import type { ReactNode } from 'react';
+import { useColourName } from '../registry/OwnColours.tsx';
 import type { ObjectNames } from './configApi.ts';
 import { pointerSegments } from './problems.ts';
 
@@ -25,6 +27,8 @@ const members: Readonly<Record<string, string>> = {
   range: 'config.registry.device.range',
   timeZone: 'config.registry.locations.timeZone',
   address: 'config.registry.locations.address',
+  appearance: 'config.sections.appearance',
+  skin: 'config.appearance.skin',
   familyId: 'config.registry.tags.family',
   color: 'config.registry.tags.colour',
   target: 'config.registry.customFields.target',
@@ -75,6 +79,12 @@ const members: Readonly<Record<string, string>> = {
 const membersOf: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   'registry.location': { parentId: 'config.registry.locations.parent' },
   'registry.customField': { valueType: 'config.registry.links.kind', options: 'config.registry.customFields.options' },
+  'registry.site': {
+    colours: 'config.appearance.colours.label',
+    dark: 'userMenu.themes.dark',
+    light: 'userMenu.themes.light',
+    ...Object.fromEntries(areaNames.map((area) => [area, `config.appearance.colours.areas.${area}`])),
+  },
   'integrations.connection': { locationId: 'config.integrations.placement.location' },
 };
 
@@ -84,13 +94,15 @@ export interface Shown {
   name(id: string): string | undefined;
   /** The label of a field, e.g. `Name › fr`; the pointer itself when its editor has none. */
   field(path: string, type?: string): string;
-  /** A value: names for the ids of objects, else JSON. */
-  value(value: unknown): ReactNode;
+  /** The value of a field: the names of objects for their ids, and of the look as its page writes it; else JSON. */
+  value(value: unknown, path: string): ReactNode;
 }
 
 /** Shows fields and values of configuration documents with the names the server sent along (CFG §7.5). */
 export function useShown(names: ObjectNames = {}): Shown {
   const t = useT('app');
+  const colourName = useColourName();
+  const { culture } = useCulture();
   const name = (id: string) => {
     const found = Object.hasOwn(names, id) ? names[id] : undefined;
     return found === undefined
@@ -110,7 +122,11 @@ export function useShown(names: ObjectNames = {}): Shown {
           : Object.hasOwn(members, segment)
             ? members[segment]
             : undefined;
-        return key === undefined ? undefined : t(key);
+        return key !== undefined
+          ? t(key)
+          : [...stateColours, ...priorityColours].includes(segment)
+            ? colourName(segment)
+            : undefined;
       };
       const [first, ...rest] = pointerSegments(path);
       const start = first === undefined ? undefined : label(first);
@@ -130,7 +146,12 @@ export function useShown(names: ObjectNames = {}): Shown {
           ),
       ].join(' › ');
     },
-    value(value) {
+    value(value, path) {
+      // Without a name it is the standard look; a name this version does not know stays as it is written.
+      const skin = path === '/appearance/skin' ? skinNames.find((one) => one === (value ?? standardSkin)) : undefined;
+      if (skin !== undefined) {
+        return skinLabel(skin, culture);
+      }
       if (isObject(value)) {
         return <bdi>{name(value)}</bdi>;
       }

@@ -1,3 +1,4 @@
+import type { OwnColours } from '@watchpoint/ui';
 import {
   useInfiniteQuery,
   useQueries,
@@ -21,11 +22,13 @@ export interface SiteInfo {
   supportedCultures: string[];
   /** Only when true: the web client has no password sign-in here (spec WEB §7). */
   webSsoOnly?: boolean | null;
+  /** The look the site has chosen; without it the standard one. */
+  appearance?: { skin: string; colours?: OwnColours | null } | null;
 }
 
 /** `GET /system/info` (anonymous): the site name and supported cultures. */
-export function useSiteInfo() {
-  return useApiQuery<SiteInfo>('/api/v1/system/info');
+export function useSiteInfo(options: { refetchInterval?: number } = {}) {
+  return useApiQuery<SiteInfo>('/api/v1/system/info', undefined, options);
 }
 
 export interface Page<T> {

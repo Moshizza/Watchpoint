@@ -1,4 +1,4 @@
-import { DateTimeInput } from '@watchpoint/ui';
+import { Button, DateTimeInput, Message, Segmented, Table } from '@watchpoint/ui';
 import { useMemo, useState } from 'react';
 import { useOperationText } from '../commands/text.ts';
 import { useErrorText } from '../shared/errors.ts';
@@ -77,53 +77,37 @@ export function EventJournal({
 
   return (
     <section aria-label={t('eventJournal.title')} data-testid="event-journal" className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <div role="radiogroup" aria-label={t('eventJournal.title')} className="flex gap-1">
-          {(['live', 'history'] as const).map((m) => (
-            <button
-              key={m}
-              type="button"
-              role="radio"
-              aria-checked={mode === m}
-              data-testid={`event-mode-${m}`}
-              onClick={() => switchTo(m)}
-              className="px-2 py-1 text-sm rounded border border-wp-border cursor-pointer aria-checked:bg-wp-surface-raised"
-            >
-              {t(`eventJournal.${m}`)}
-            </button>
-          ))}
-        </div>
+      <div className="flex flex-wrap items-start gap-2">
+        <Segmented
+          label={t('eventJournal.title')}
+          value={mode}
+          onChange={switchTo}
+          options={(['live', 'history'] as const).map((m) => ({ value: m, label: t(`eventJournal.${m}`) }))}
+        />
         {mode === 'live' ? (
           <>
-            <button
-              type="button"
+            <Button
               data-testid="event-pause"
               aria-pressed={live.paused}
               onClick={live.paused ? live.resume : live.pause}
-              className="px-2 py-1 text-sm rounded border border-wp-border cursor-pointer"
             >
               {live.paused ? t('eventJournal.resume') : t('eventJournal.pause')}
-            </button>
+            </Button>
             {live.paused && live.newCount > 0 ? (
-              <span role="status" data-testid="event-new-count" className="text-xs font-medium">
+              <span role="status" data-testid="event-new-count" className="pt-3 text-sm font-semibold">
                 {t('eventJournal.newEvents', { count: live.newCount })}
               </span>
             ) : null}
           </>
         ) : (
-          <div className="flex flex-wrap items-end gap-2" data-testid="event-range">
-            <span className="text-xs">{t('eventJournal.from')}</span>
+          <div className="flex flex-wrap items-start gap-2" data-testid="event-range">
+            <span className="pt-3 text-sm">{t('eventJournal.from')}</span>
             <DateTimeInput value={range.from} onChange={(from) => setRange({ ...range, from })} />
-            <span className="text-xs">{t('eventJournal.to')}</span>
+            <span className="pt-3 text-sm">{t('eventJournal.to')}</span>
             <DateTimeInput value={range.to} onChange={(to) => setRange({ ...range, to })} />
-            <button
-              type="button"
-              data-testid="event-apply"
-              onClick={apply}
-              className="px-2 py-1 text-sm rounded bg-wp-state-normal text-white cursor-pointer"
-            >
+            <Button variant="primary" data-testid="event-apply" onClick={apply}>
               {t('eventJournal.apply')}
-            </button>
+            </Button>
           </div>
         )}
         {canExport && mode === 'history' ? <ExportButton query={exportQuery} /> : null}
@@ -139,19 +123,13 @@ export function EventJournal({
       />
 
       {(mode === 'live' ? liveStale : history.outdated) ? <StaleNote /> : null}
-      {history.error && mode === 'history' ? (
-        <p role="alert" className="text-sm text-wp-state-alarm">
-          {errorText(history.error).title}
-        </p>
-      ) : null}
+      {history.error && mode === 'history' ? <Message tone="error">{errorText(history.error).title}</Message> : null}
 
-      <table className="text-sm w-full">
+      <Table dense>
         <thead>
           <tr>
             {columns.map((c) => (
-              <th key={c} className="text-start font-medium">
-                {t(`eventJournal.columns.${c}`)}
-              </th>
+              <th key={c}>{t(`eventJournal.columns.${c}`)}</th>
             ))}
           </tr>
         </thead>
@@ -160,20 +138,19 @@ export function EventJournal({
             <EventRow key={event.id} event={event} />
           ))}
         </tbody>
-      </table>
+      </Table>
       {rows.length === 0 && (mode === 'live' || history.data !== undefined) ? (
         <p className="text-sm text-wp-text-muted">{t('eventJournal.empty')}</p>
       ) : null}
       {mode === 'history' && history.hasNextPage ? (
-        <button
-          type="button"
+        <Button
           data-testid="event-load-more"
           disabled={history.isFetchingNextPage}
           onClick={() => void history.fetchNextPage()}
-          className="self-center px-3 py-1 text-sm rounded border border-wp-border cursor-pointer"
+          className="self-center"
         >
           {t('eventJournal.loadMore')}
-        </button>
+        </Button>
       ) : null}
     </section>
   );

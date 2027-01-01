@@ -1,13 +1,13 @@
 import { ApiError } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
 import { TabLink } from '@watchpoint/operation';
-import { SchemaForm, type JSONSchemaProperty } from '@watchpoint/ui';
+import { Button, buttonStyle, Card, type JSONSchemaProperty, Message, SchemaForm } from '@watchpoint/ui';
+import { CircleX } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { FieldDiff } from '../drafts/DiffView.tsx';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { stepUpRequired, type DiffChange, type Problem } from '../shared/configApi.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass, primaryButtonClass } from '../shared/Dialog.tsx';
 import type { ConfigObjectType, ObjectSchema } from '../shared/objectTypes.ts';
 import { fieldIdOf, useCodeText } from '../shared/problems.ts';
 import { LockBanner } from './LockBanner.tsx';
@@ -24,15 +24,18 @@ export function FieldProblems(props: { messages: readonly string[]; id?: string 
     return null;
   }
   return (
-    <ul
+    <div
       data-testid="field-problems"
       {...(props.id === undefined ? {} : { id: props.id })}
-      className="text-xs text-wp-state-alarm-fg"
+      className="flex items-start gap-1.5 text-sm font-semibold"
     >
-      {props.messages.map((message, index) => (
-        <li key={index}>{message}</li>
-      ))}
-    </ul>
+      <CircleX className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+      <ul>
+        {props.messages.map((message, index) => (
+          <li key={index}>{message}</li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -93,10 +96,15 @@ export function ObjectEditor(props: {
   readOnly?: boolean;
   /** Extra toolbar actions (e.g. the orphaned device's keep/delete, UIF-U-056). */
   actions?: ReactNode;
+  /** The list of its tabs, under the title: usable too when nothing may be changed. */
+  tabs?: ReactNode;
   /** Stands above the form, also when the object is deleted in the draft and has none. */
   notice?: ReactNode;
-  /** A custom part holds input it cannot turn into the document yet (e.g. a typed value that does not parse). */
-  invalid?: boolean;
+  /**
+   * A custom part holds input it cannot turn into the document yet (e.g. a typed value that does not parse), or says itself what of the
+   * document cannot be saved.
+   */
+  invalid?: boolean | ((value: Doc) => boolean);
   /** The form goes back to the saved document: custom parts drop the input they hold. */
   onRevert?(): void;
   children?: (parts: EditorParts) => ReactNode;
@@ -194,6 +202,7 @@ export function ObjectEditor(props: {
   const loading = props.isNew !== true && (data === undefined || !inForm);
   const isFree = lock.state.kind === 'mine' || lock.state.kind === 'none';
   const readOnly = loading || !isFree || props.readOnly === true;
+  const invalid = typeof props.invalid === 'function' ? props.invalid(value) : props.invalid === true;
   const canSave = draft !== undefined || objectType.quickEdit !== undefined;
 
   const store = async (operation: 'create' | 'update' | 'delete') => {
@@ -322,18 +331,15 @@ export function ObjectEditor(props: {
         <div role="toolbar" aria-label={t('config.editor.toolbar')} className="flex flex-1 justify-end gap-2">
           {deletion === undefined ? (
             <>
-              <button
-                type="button"
-                className={primaryButtonClass}
-                disabled={!dirty || readOnly || !canSave || saving || status === 'conflict' || props.invalid === true}
+              <Button
+                variant="primary"
+                disabled={!dirty || readOnly || !canSave || saving || status === 'conflict' || invalid}
                 onClick={() => void store(operation)}
               >
                 {t('form.save')}
-              </button>
-              <button
-                type="button"
-                className={buttonClass}
-                disabled={!dirty && props.invalid !== true}
+              </Button>
+              <Button
+                disabled={!dirty && !invalid}
                 onClick={() => {
                   if (status === 'conflict') {
                     void reload(false);
@@ -344,52 +350,60 @@ export function ObjectEditor(props: {
                 }}
               >
                 {t('config.editor.revert')}
-              </button>
+              </Button>
               {props.actions}
               {draft !== undefined && operation === 'update' && objectType.permanent !== true ? (
-                <button type="button" className={buttonClass} disabled={readOnly} onClick={() => void store('delete')}>
+                <Button disabled={readOnly} onClick={() => void store('delete')}>
                   {t('config.editor.delete')}
-                </button>
+                </Button>
               ) : null}
             </>
           ) : (
-            <button
-              type="button"
-              className={buttonClass}
-              disabled={props.readOnly === true || saving}
-              onClick={() => void keep(deletion.entryId)}
-            >
+            <Button disabled={props.readOnly === true || saving} onClick={() => void keep(deletion.entryId)}>
               {t('config.editor.keep')}
-            </button>
+            </Button>
           )}
           <TabLink
             to={`/config/versions?type=${encodeURIComponent(ref.type)}&objectId=${encodeURIComponent(ref.id)}`}
-            className={buttonClass}
+            className={buttonStyle()}
           >
             {t('config.editor.history')}
           </TabLink>
         </div>
       </header>
+      {props.tabs}
       <LockBanner lock={lock} onError={setError} />
       {status === 'conflict' ? (
-        <div role="alert" data-testid="conflict-prompt" className="flex flex-wrap items-center gap-2 text-sm">
-          <span>{t('config.editor.conflict')}</span>
-          <button type="button" className={buttonClass} onClick={() => void reload(true)}>
-            {t('config.editor.merge')}
-          </button>
-          <button type="button" className={buttonClass} onClick={() => void reload(false)}>
-            {t('config.editor.reload')}
-          </button>
+        <Message
+          tone="error"
+          testId="conflict-prompt"
+          title={t('config.editor.conflict')}
+          actions={
+            <>
+              <Button size="sm" onClick={() => void reload(true)}>
+                {t('config.editor.merge')}
+              </Button>
+              <Button size="sm" onClick={() => void reload(false)}>
+                {t('config.editor.reload')}
+              </Button>
+            </>
+          }
+        >
           {theirs.length === 0 ? null : <FieldDiff changes={theirs} type={objectType.type} />}
-        </div>
+        </Message>
       ) : null}
       {status === 'confirm' && draft === undefined && dirty ? (
-        <div role="alert" data-testid="confirm-prompt" className="flex flex-wrap items-center gap-2 text-sm">
-          <span>{t('config.editor.confirmNeeded')}</span>
-          <button type="button" className={buttonClass} disabled={saving} onClick={() => void storeInNewDraft()}>
-            {t('config.editor.saveInNewDraft')}
-          </button>
-        </div>
+        <Message
+          tone="error"
+          testId="confirm-prompt"
+          actions={
+            <Button size="sm" disabled={saving} onClick={() => void storeInNewDraft()}>
+              {t('config.editor.saveInNewDraft')}
+            </Button>
+          }
+        >
+          {t('config.editor.confirmNeeded')}
+        </Message>
       ) : null}
       {deletion !== undefined ? (
         <p role="status" className="text-sm">
@@ -412,21 +426,18 @@ export function ObjectEditor(props: {
       {deletion !== undefined ? null : (
         <fieldset disabled={readOnly} className="flex flex-col gap-3">
           {sections.map((group) => (
-            <section
-              key={group.id}
-              data-testid={`editor-group-${group.id === '' ? 'main' : group.id}`}
-              aria-label={group.title === '' ? props.title : group.title}
-            >
-              {group.title === '' ? null : <h2 className="mb-1 font-medium">{group.title}</h2>}
-              <SchemaForm
-                schema={subSchema(group.id)}
-                values={value}
-                onChange={(next) => {
-                  setValue({ ...value, ...next });
-                }}
-                fieldErrors={fieldErrors}
-              />
-            </section>
+            <div key={group.id} data-testid={`editor-group-${group.id === '' ? 'main' : group.id}`}>
+              <Card {...(group.title === '' ? {} : { title: group.title })}>
+                <SchemaForm
+                  schema={subSchema(group.id)}
+                  values={value}
+                  onChange={(next) => {
+                    setValue({ ...value, ...next });
+                  }}
+                  fieldErrors={fieldErrors}
+                />
+              </Card>
+            </div>
           ))}
           {props.children?.(parts)}
         </fieldset>

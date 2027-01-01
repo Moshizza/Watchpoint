@@ -272,6 +272,52 @@ public sealed class ConfigurationIntegrationTests(PostgresContainerFixture postg
     }
 
     [Fact]
+    public async Task CFG_I_041_The_look_of_the_site_publishes_stays_and_rolls_back()
+    {
+        await using var node = await StartAsync("i041");
+        await SeedAsync(node);
+        var site = node.Registry.Site.Id.Value;
+        string Look() => RegistryDocuments.Load(node.Registry, "registry.site", site)!.Content.GetProperty("appearance").GetRawText();
+        async Task<Draft> EditAsync(string content) =>
+            await SetAsync(node, await NewDraftAsync(node), "registry.site", site, EntryOperation.Update, content, node.Registry.Site.Version);
+
+        Look().ShouldBe("{}");
+        (await PublishAsync(node, await EditAsync("""{"name":{"default":"HQ"},"appearance":{"skin":"ocean"}}"""))).Version.ShouldBe(1);
+        Look().ShouldBe("""{"skin":"ocean","colours":{}}""");
+        (await node.ScalarAsync<string>("SELECT appearance->>'skin' FROM wp_registry.sites", Ct)).ShouldBe("ocean");
+
+        // A document that does not know it leaves it; an empty one is the standard look.
+        (await PublishAsync(node, await EditAsync("""{"name":{"default":"HQ 2"}}"""))).Version.ShouldBe(2);
+        Look().ShouldBe("""{"skin":"ocean","colours":{}}""");
+        (await PublishAsync(node, await EditAsync("""{"name":{"default":"HQ 2"},"appearance":{}}"""))).Version.ShouldBe(3);
+        Look().ShouldBe("{}");
+
+        var rollbackId = (await Versions(node).CreateRollbackDraftAsync(3, _bob, restore: false, Ct)).Value;
+        (await PublishAsync(node, (await Drafts(node).GetAsync(rollbackId, _bob, Ct)).Value, _bob)).Version.ShouldBe(4);
+        Look().ShouldBe("""{"skin":"ocean","colours":{}}""");
+
+        // Its own colours lie on top; what nobody could read is not published, and with the last one gone the skin is as it was.
+        const string Own = """{"skin":"ocean","colours":{"dark":{"state-normal":"#4488ff"}}}""";
+        (await PublishAsync(node, await EditAsync($$"""{"name":{"default":"HQ 2"},"appearance":{{Own}}}"""))).Version.ShouldBe(5);
+        Look().ShouldBe(Own);
+        (await EditAsync("""{"name":{"default":"HQ 2"},"appearance":{"skin":"ocean","colours":{"dark":{"state-alarm":"#802020","side":"red","bar":7}}}}""")).Problems
+            .Where(p => p.Severity == ProblemSeverity.Error).Select(p => $"{p.Path} {p.Code}").ShouldBe(
+            [
+                "/appearance/colours/dark/side common.value.invalid_format",
+                "/appearance/colours/dark/bar common.value.invalid_format",
+                "/appearance/colours/dark/state-alarm registry.site.colour_unreadable",
+            ], ignoreOrder: true);
+
+        // A client that does not know the colours leaves them, also with another skin; a version from before them takes them away.
+        (await PublishAsync(node, await EditAsync("""{"name":{"default":"HQ 3"},"appearance":{"skin":"dawn"}}"""))).Version.ShouldBe(6);
+        Look().ShouldBe("""{"skin":"dawn","colours":{"dark":{"state-normal":"#4488ff"}}}""");
+        (await node.ScalarAsync<string>("SELECT appearance::text || colours::text FROM wp_registry.sites", Ct)).ShouldBe("""{"skin": "dawn"}{"dark": {"state-normal": "#4488ff"}}""");
+        var before = (await Versions(node).CreateRollbackDraftAsync(4, _bob, restore: true, Ct)).Value;
+        (await PublishAsync(node, (await Drafts(node).GetAsync(before, _bob, Ct)).Value, _bob)).Version.ShouldBe(7);
+        Look().ShouldBe("""{"skin":"ocean","colours":{}}""");
+    }
+
+    [Fact]
     public async Task CFG_I_001_Publish_across_registry_and_integration_types_in_one_transaction()
     {
         await using var node = await StartAsync("i001irt");

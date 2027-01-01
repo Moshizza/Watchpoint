@@ -13,7 +13,7 @@ import {
   type OnDuty,
   type RosterRecord,
 } from './notifications/rosters.ts';
-import { renderConfig } from './test-support/fixtures.tsx';
+import { draftOf, renderConfig, type ConfigOptions } from './test-support/fixtures.tsx';
 
 const plain = (text: string | null | undefined) => (text ?? '').replace(/[\u2068\u2069]/g, '');
 const both = ['config.notifications.view', 'config.notifications.edit'];
@@ -38,6 +38,7 @@ async function open(
     duty?: OnDuty;
     refuse?: () => Response;
     routes?: HarnessOptions['routes'];
+    draft?: ConfigOptions['draft'];
   } = {},
 ) {
   const saves: { version: string | null; body: Record<string, unknown> }[] = [];
@@ -47,6 +48,7 @@ async function open(
     registry: true,
     permissions: options.permissions ?? both,
     initialEntries: [path],
+    ...(options.draft === undefined ? {} : { draft: options.draft }),
     routes: {
       'GET /api/v1/notification-channels': () => ({ items: [] }),
       'GET /api/v1/notification-contacts': () => ({ items: [{ id: 'c1', name: 'Security firm' }] }),
@@ -157,6 +159,54 @@ describe('on-call rosters', () => {
           },
         },
       ]);
+    });
+  });
+
+  it('UIF-U-242 with a draft open the days of the shifts are shown, and ticking one keeps the others', async () => {
+    const draft = draftOf();
+    const { version, name, timeZone, entries, fallback } = guards;
+    const content = { name, timeZone, entries, fallback };
+    let written: unknown;
+    const { user } = await open('/config/notifications/rosters/r1', {
+      draft,
+      routes: {
+        'GET /api/v1/drafts/{id}/objects/{type}/{objectId}': () => ({
+          source: 'live',
+          document: { content, version },
+          liveVersion: version,
+        }),
+        'PUT /api/v1/drafts/{id}/entries': ({ body }) => {
+          const { ref, operation, content } = body as {
+            ref: { type: string; id: string };
+            operation: 'update';
+            content: object;
+          };
+          written = content;
+          const entry = {
+            entryId: 'e1',
+            ref,
+            operation,
+            baseVersion: version,
+            updatedAt: '2026-12-17T10:00:00Z',
+            content,
+          };
+          return { draft: draftOf({ version: 5, entries: [entry] }), entry, problems: [] };
+        },
+      },
+    });
+    const entry = await screen.findByTestId('entry-0');
+    const ticked = () =>
+      within(entry)
+        .getAllByRole<HTMLInputElement>('checkbox')
+        .filter((box) => box.checked)
+        .map((box) => box.closest('label')?.textContent);
+    await waitFor(() => {
+      expect(ticked()).toEqual(['Fri', 'Sat']);
+    });
+    await user.click(within(entry).getByRole('checkbox', { name: 'Sun' }));
+    await user.click(save());
+    await waitFor(() => {
+      expect(written).toMatchObject({ entries: [{ ranges: [{ ...night, days: ['friday', 'saturday', 'sunday'] }] }] });
     });
   });
 

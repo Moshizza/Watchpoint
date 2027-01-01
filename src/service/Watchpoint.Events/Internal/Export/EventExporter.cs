@@ -55,7 +55,7 @@ internal sealed class EventExporter(IEventJournal journal, ITypeResources? types
                     return EventErrors.TooManyRows(EventJournalLimits.MaxExportRows);
                 }
 
-                rows.Add(Row(PersonalDataMasker.Apply(e, query.CanViewPersonalData), titles));
+                rows.Add(Row(PersonalDataMasker.Apply(e, query.PersonalDataOf), titles));
             }
 
             cursor = items.NextCursor;

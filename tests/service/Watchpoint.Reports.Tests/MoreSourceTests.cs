@@ -162,7 +162,7 @@ public sealed class MoreSourceTests
         _events.Journal.Add(E.Event("accessEvents.denied", _noon, payload: [("reason", "expired"), ("holderName", "•••")]));
         _events.Journal.Add(E.Event("accessEvents.denied", _noon.AddMinutes(-1), payload: [("reason", "<b>")]));
         (await ReadAsync("access.denials")).Select(r => (r["reason"], r["holder"])).ShouldBe([("reports.denials.expired", "•••"), ("reports.denials.other", null)]);
-        _events.Lists.ShouldAllBe(l => !l.Query.CanViewPersonalData && l.Query.Scope == null);
+        _events.Lists.ShouldAllBe(l => l.Query.PersonalDataOf == null && l.Query.Scope == null);
     }
 
     [Fact]

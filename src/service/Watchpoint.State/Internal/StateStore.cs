@@ -278,11 +278,13 @@ internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
             ? _evaluator.Evaluate(typeDef, new PropertyMapView(properties), newFlags, info.Attributes, current.Summary)
             : current.Summary;
 
-        var newState = current with { Type = info.Type, Properties = properties, Summary = summary, UpdatedAt = now };
-        store.Set(info.Id, newState);
+        var stateChanged = current.Summary.State != summary.State;
+
+        // Another name, place or tag is an edit, not a change of the device.
+        var updated = stateChanged || current.Type != info.Type ? now : current.UpdatedAt;
+        store.Set(info.Id, current with { Type = info.Type, Properties = properties, Summary = summary, UpdatedAt = updated });
         var oldScopes = oldMeta?.Scopes ?? [];
         var membershipChanged = !ScopesEqual(oldScopes, newScopes);
-        var stateChanged = current.Summary.State != summary.State;
         var meta = new EntityMeta(newScopes, newFlags, info.Attributes);
         if (membershipChanged)
         {
@@ -346,7 +348,7 @@ internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
 
         if (touch.Property is not { } path)
         {
-            store.Set(target, current with { Health = current.Health with { LastContact = touch.ReceivedTime }, UpdatedAt = now });
+            store.Set(target, current with { Health = current.Health with { LastContact = touch.ReceivedTime } });
             return;
         }
 
@@ -368,7 +370,7 @@ internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
             summary = Recompute(store, target, current, properties) ?? current.Summary;
         }
 
-        store.Set(target, current with { Properties = properties, Summary = summary, UpdatedAt = now });
+        store.Set(target, current with { Properties = properties, Summary = summary, UpdatedAt = qualityChanged ? now : current.UpdatedAt });
         if (restored)
         {
             store.StaleChanges?.Add((target, path));
@@ -571,7 +573,7 @@ internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
 
         // A time alone is not announced, like a touch.
         var summary = changed.Count > 0 ? Recompute(store, entity.Id, current, properties!) ?? current.Summary : current.Summary;
-        store.Set(entity.Id, current with { Properties = properties ?? current.Properties, Health = health, Summary = summary, UpdatedAt = now });
+        store.Set(entity.Id, current with { Properties = properties ?? current.Properties, Health = health, Summary = summary, UpdatedAt = changed.Count > 0 ? now : current.UpdatedAt });
         if (changed.Count == 0)
         {
             return;
@@ -841,7 +843,7 @@ internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
                 if (property.Value is { } value && property.Sequence > 0)
                 {
                     var quality = property.Quality == Quality.Stale && store.TryPeekPreStaleQuality(state.EntityId, path, out var stored) ? stored : property.Quality;
-                    sink.SetProperty(state.EntityId, path, value, quality);
+                    sink.SetProperty(state.EntityId, path, value, quality, property.ClearedUpTo);
                 }
             }
 
@@ -904,10 +906,29 @@ internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
                 {
                     var body = record.BodyAs<PropertyRecordBody>(_recordTypes);
                     var path = PropertyPath.FromTrusted(body.Path);
-                    var property = new PropertyState(path, body.Value, body.Quality, envelope.Src, envelope.Ts, envelope.Ts, record.Sequence, envelope.Corr.Command);
+                    var property = new PropertyState(path, body.Value, body.Quality, envelope.Src, envelope.Ts, envelope.Ts, record.Sequence, envelope.Corr.Command)
+                    {
+                        ClearedUpTo = properties.TryGetValue(path, out var before) ? before.ClearedUpTo : null,
+                    };
                     properties = Clone(properties, path, property);
                     store.TryTakePreStaleQuality(target, path, out _);
                     RescheduleStale(store, target, current.Type, path, envelope.Ts);
+                    changedProperty = path;
+                    break;
+                }
+
+            case RecordKinds.PropertyCleared:
+                {
+                    var body = record.BodyAs<PropertyClearedBody>(_recordTypes);
+                    var path = PropertyPath.FromTrusted(body.Path);
+                    if (!properties.TryGetValue(path, out var property) || property.Value is null)
+                    {
+                        return null; // The type has it no more.
+                    }
+
+                    // Never back: the limit may clear more of a value after an erase, up to an earlier time.
+                    var upTo = property.ClearedUpTo is { } before && before > body.UpTo ? before : body.UpTo;
+                    properties = Clone(properties, path, property with { Value = body.Value, Sequence = record.Sequence, ClearedUpTo = upTo });
                     changedProperty = path;
                     break;
                 }
@@ -944,7 +965,10 @@ internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
         }
 
         var summary = Recompute(store, target, current, properties) ?? current.Summary;
-        store.Set(target, current with { Properties = properties, LastEvents = lastEvents, Health = health, Summary = summary, Sequence = record.Sequence, UpdatedAt = now });
+
+        // A clearing is no change of the device: the lists show this time as "last changed".
+        var updated = envelope.Kind == RecordKinds.PropertyCleared ? current.UpdatedAt : now;
+        store.Set(target, current with { Properties = properties, LastEvents = lastEvents, Health = health, Summary = summary, Sequence = record.Sequence, UpdatedAt = updated });
 
         if (summary.State != current.Summary.State)
         {
@@ -1160,7 +1184,7 @@ internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
         (query.States is not { } states || states.Contains(state.Summary.State)) && (query.Where is not { } where || MatchesCondition(state, where));
 
     private static bool MatchesCondition(DeviceState state, PropertyCondition where) =>
-        state.Properties.TryGetValue(where.Path, out var property) && property.Value is { } value && value.Equals(where.EqualsValue);
+        state.Properties.TryGetValue(where.Path, out var property) && property.Value is { } value && value.Equals(where.EqualsValue) && where.Readable?.Invoke(state) != false;
 
     private static bool ScopesEqual(IReadOnlyList<AggregateScope> a, IReadOnlyList<AggregateScope> b) =>
         a.Count == b.Count && a.ToHashSet().SetEquals(b);

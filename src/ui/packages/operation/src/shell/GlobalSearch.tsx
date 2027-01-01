@@ -1,9 +1,9 @@
 import { useCulture, useT } from '@watchpoint/i18n';
 import { displayName } from '@watchpoint/model';
+import { TextInput } from '@watchpoint/ui';
 import { Search } from 'lucide-react';
 import { MoreFound } from '../shared/MoreFound.tsx';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { inputClass } from '../auth/styles.ts';
 import { dragsDevice } from '../shared/dragDevice.ts';
 import { deviceTitle } from '../shared/names.ts';
 import { useDeviceSearch, useLocations } from '../shared/queries.ts';
@@ -101,9 +101,8 @@ export function GlobalSearch() {
 
   const groupLabel = { devices: t('search.devices'), locations: t('search.locations') };
   return (
-    <div className="relative w-96 max-w-full">
-      <Search size={16} className="pointer-events-none absolute start-2 top-2.5 text-wp-text-muted" />
-      <input
+    <div className="relative w-full min-w-0">
+      <TextInput
         ref={input}
         type="search"
         role="combobox"
@@ -111,7 +110,7 @@ export function GlobalSearch() {
         aria-controls="global-search-results"
         aria-label={t('search.label')}
         placeholder={t('search.placeholder')}
-        className={`${inputClass} ps-8`}
+        before={<Search aria-hidden="true" />}
         value={text}
         onChange={(event) => {
           setText(event.target.value);
@@ -138,7 +137,7 @@ export function GlobalSearch() {
       >
         {open && text.trim().length >= 2 && (
           <div
-            className={`${dragged ? 'invisible' : ''} absolute z-10 mt-1 max-h-96 w-full overflow-y-auto rounded-md border border-wp-border bg-wp-surface shadow-lg`}
+            className={`${dragged ? 'invisible' : ''} absolute start-0 z-30 mt-1 max-h-96 w-full min-w-72 overflow-y-auto rounded border border-wp-control bg-wp-surface p-1 shadow-lg`}
           >
             <div id="global-search-results" role="listbox">
               {results.length === 0 && !devices.isFetching && (
@@ -152,13 +151,13 @@ export function GlobalSearch() {
                   role="option"
                   tabIndex={-1}
                   aria-selected={index === active}
-                  className={`cursor-pointer px-3 py-1.5 text-sm ${index === active ? 'bg-wp-surface-raised' : ''}`}
+                  className={`flex min-h-10 cursor-pointer flex-col justify-center rounded px-3 py-1 text-sm ${index === active ? 'bg-wp-selected' : ''}`}
                   {...dragsDevice(result.device)}
                   onClick={() => {
                     choose(result);
                   }}
                 >
-                  <span className="me-2 text-xs uppercase text-wp-text-muted">{groupLabel[result.group]}</span>
+                  <span className="text-xs text-wp-text-muted">{groupLabel[result.group]}</span>
                   {result.label}
                 </div>
               ))}

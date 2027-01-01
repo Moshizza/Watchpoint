@@ -2,11 +2,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
 import { useTabs } from '@watchpoint/operation';
-import { ConfirmDialog } from '@watchpoint/ui';
+import { Button, Checkbox, ConfirmDialog } from '@watchpoint/ui';
 import { useEffect, useRef, useState } from 'react';
 import { registryKeys, useNameText } from '../registry/queries.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { ObjectUsers } from '../shared/ObjectUsers.tsx';
 import type { ConnectionRecord } from './integrationsApi.ts';
 import { integrationKeys, useIntegrationsApi } from './queries.ts';
@@ -71,10 +70,9 @@ export function DeleteConnection(props: { connection: ConnectionRecord; disabled
   const found = preview.isFetching ? undefined : preview.data;
   return (
     <>
-      <button
+      <Button
         ref={button}
-        type="button"
-        className={buttonClass}
+        size="sm"
         disabled={props.disabled}
         onClick={() => {
           setUnderstood(false);
@@ -82,7 +80,7 @@ export function DeleteConnection(props: { connection: ConnectionRecord; disabled
         }}
       >
         {t('config.integrations.delete.action')}
-      </button>
+      </Button>
       <ConfirmDialog
         open={open}
         onOpenChange={setOpen}
@@ -101,7 +99,7 @@ export function DeleteConnection(props: { connection: ConnectionRecord; disabled
             <p role="status">{t('config.integrations.delete.counting')}</p>
           ) : (
             <>
-              <p className="font-medium" data-testid="deletion-devices">
+              <p className="font-semibold" data-testid="deletion-devices">
                 {t('config.integrations.delete.goes', { devices: found.devices })}
               </p>
               {found.uses.count === 0 ? (
@@ -114,16 +112,15 @@ export function DeleteConnection(props: { connection: ConnectionRecord; disabled
               )}
               <p>{t('config.integrations.delete.stays')}</p>
               {found.servers === 0 ? null : (
-                <label className="flex items-center gap-2 font-medium">
-                  <input
-                    type="checkbox"
-                    checked={understood}
-                    onChange={(event) => {
-                      setUnderstood(event.target.checked);
-                    }}
-                  />
+                <Checkbox
+                  className="font-semibold"
+                  checked={understood}
+                  onChange={(event) => {
+                    setUnderstood(event.target.checked);
+                  }}
+                >
                   {t('config.integrations.delete.confirm', { devices: found.devices })}
-                </label>
+                </Checkbox>
               )}
             </>
           )}

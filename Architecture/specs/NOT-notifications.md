@@ -127,6 +127,8 @@ decorator of EVT's `ISystemEventPublisher`: `maintenance.started/reminder/ended`
 `channels`), deduplicated per kind, related entity and subject: the values of the payload fields that the event
 declares as its subject (EVT §6 `SubjectFields`, e.g. item and metric of `health.error`; stored as a hash). Two disks
 in error are two notifications, the same disk twice in the window is one (T5.04c).
+The text has the payload without the personal fields of the kind (EVT §6), and nothing of a kind nobody declared: no right of a recipient is asked
+here, and one can be a contact outside (MOD §4.6). The journal has the whole event for those with the right.
 
 ### 4.1 Subscriptions
 

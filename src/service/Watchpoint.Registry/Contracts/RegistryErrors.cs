@@ -9,6 +9,8 @@ namespace Watchpoint.Registry.Contracts;
 /// </summary>
 public static class RegistryErrors
 {
+    private static readonly ErrorCode _colourUnreadable = ErrorCode.FromTrusted("registry.site.colour_unreadable");
+
     /// <summary><c>registry.site.not_initialised</c>: no site has ever been configured for this installation (R1).</summary>
     public static Error SiteNotInitialised() => Error.Unavailable("registry.site.not_initialised");
 
@@ -42,6 +44,14 @@ public static class RegistryErrors
 
     /// <summary>Warning code of a draft that changes the time zone of the site: what follows it from the publish on, and what does not (args <c>from</c>, <c>to</c>).</summary>
     public const string SiteTimeZoneMoves = "registry.site.time_zone_moves";
+
+    /// <summary><c>registry.site.colour_unreadable</c> for a field: on this colour, or in it, something could not be read.</summary>
+    /// <param name="path">JSON Pointer of the colour.</param>
+    /// <param name="ratio">The contrast it has.</param>
+    /// <param name="needed">The contrast it needs.</param>
+    /// <returns>The field error.</returns>
+    public static FieldError ColourUnreadableAt(string path, double ratio, double needed) =>
+        FieldError.Create(path, _colourUnreadable, ("ratio", Math.Floor(ratio * 10) / 10), ("needed", needed));
 
     /// <summary><c>registry.tag_family.not_found</c>.</summary>
     public static Error TagFamilyNotFound(string id) => Error.NotFound("registry.tag_family.not_found", ("id", id));

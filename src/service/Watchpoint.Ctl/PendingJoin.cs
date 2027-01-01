@@ -181,7 +181,7 @@ internal sealed class PendingJoin(string data, string natsStore, string configPa
     }
 
     /// <summary>Root writes the files, the service account reads them. Windows: the rights say it.</summary>
-    private static void GiveToOwnerOf(string reference, string path)
+    internal static void GiveToOwnerOf(string reference, string path)
     {
         if (OperatingSystem.IsWindows() || !Environment.IsPrivilegedProcess)
         {

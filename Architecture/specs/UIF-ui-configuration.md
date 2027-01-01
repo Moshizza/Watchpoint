@@ -73,6 +73,7 @@ packages/configuration/src/
 | Users and rights | `/config/users`, `/config/groups`, `/config/directories`, `/config/rights-copy` | `config.users.view` / `config.rights.view` |
 | Sessions | `/config/sessions` | `admin.sessions.view` |
 | Workstations | `/config/workstations` | `admin.workstations.view` |
+| Appearance (#937) | `/config/appearance` | `config.registry.view` |
 | Maintenance | dialog from top bar | `config.maintenance` |
 | Audit | `/config/audit` | `admin.audit.view` |
 | Access for BI tools (#943) | `/config/bi-access` | `admin.bi.manage` |
@@ -100,6 +101,7 @@ packages/configuration/src/
   shows a prompt: **reload**, or **reload and keep my changes** (the fields the user changed go back on top of live).
   A quick edit cannot carry a proof (CFG §7.1): refused with `identity.stepup.required`, the editor keeps the change and offers **Save in a new
   draft**, named after the editor's title and made active; its publish asks for the proof (§5.4).
+- When the active draft is published or discarded, by whomever, `GET /system/info` is read again: the name and the look of the site (#937) are in it.
 - Objects changed in the active draft show a **draft dot** in grids and trees; deleted ones are
   struck through.
 
@@ -328,6 +330,13 @@ and saved on their own (`PATCH /connections/{id}`), at once; the form says so be
   site's, or none; T1.26), custom fields (as the device's, T3.12e). Moves and deletes are entries of the active draft (locations have no quick edit).
 - **SiteEditor** (`/config/locations/site`, T1.26), linked from the top of the locations: name, time zone (never empty), address and coordinates of the site, in the
   active draft; it cannot be deleted. What another time zone moves is the draft's warning at the field and in the publish dialog (CFG §4).
+- **Appearance** (`/config/appearance`, #937), linked from SiteEditor too: the skin of the site (UIC §9.1), a member of `registry.site` in the active draft. The
+  page says that the look changes for everybody when the draft is published. Each skin is shown before it is chosen: a list with its name and colours, and one
+  large example (frame, table, states, buttons, an alarm) in the theme asked for, which changes nothing on the page around it. Without the permission to edit it shows the same, read-only.
+  Under the example stand the **colours of the site** for the theme it is shown in (UIC §9.1): areas, states and priorities, each with its sign, its name and a field; one goes back
+  to the skin's with its button, all of the theme with another. The example takes every change at once. What could not be read is named with its contrast and the nearest
+  colour that can be used, in either theme, and the page cannot be saved; what is published already and cannot be used is a warning, as are states or priorities that come so near to
+  each other that some people see them alike. High contrast has no fields, and says why.
 - **TagsEditor**: list with colour, key, family, usage count; merge two tags (bulk entries: every device carrying
   the merged tag gets the other one, then the merged tag's deletion; with more devices than one bulk operation may change,
   5,000, nothing is changed and the dialog says so). Tag documents carry no description (CFG §5).
@@ -383,7 +392,7 @@ server's problems on the fields, even when there are errors) or as quick edits.
     device" panel evaluating with current values (`POST /alarm-rules/test-condition`, ALM API)
     on a device of the scope sample. Code stays left-to-right in RTL locales. The core of Monaco shows no suggestions and
     no hovers: their parts are loaded with it. What is typed faster than the form is drawn stays; only a value from outside
-    replaces the text.
+    replaces the text. A quote that opens a string offers its values; the one that closes it opens no list, which would lie over the problems and take Enter.
   - Lifecycle: start/end delays (≤ 24 h), maximum shelve time (optional), auto-close,
     acknowledgement and report required, close while active, repeat policy (counter / new alarm).
   - Escalation steps (ordered list, delays must increase: out-of-order steps flagged with a
@@ -450,6 +459,7 @@ zone, the channels to use and notes. A contact that a roster names is not delete
   label, scope summary, schedule, constraints chips, source (manual / copied from X / directory
   mapping) with link to the copy operation; add/edit through **GrantDialog**:
   permission tree picker (family → permission, with descriptions and "sensitive" warnings),
+  where the permission of a command has the name its device type gives the command, or its code when no type names it,
   scope builder (same component as alarms, kinds allowed by the permission's scope kind),
   schedule calendar picker, constraints allowed by the definition. Escalation errors from the
   server are shown next to the grant (`rights.escalation.denied` with reason).
@@ -466,8 +476,8 @@ zone, the channels to use and notes. A contact that a roster names is not delete
   4. Scope translation: table of locations/servers/devices/tags referenced by the source's
      grants; for each, "keep" or map to (picker); unmapped references listed.
   5. **Preview**: totals, warnings (sensitive gains, configuration rights gained, constraints
-     relaxed), per-target expandable diff (added green / removed red / changed amber, with icons
-     and text for accessibility), skipped grants with reasons, skipped targets; preview age
+     relaxed), per-target expandable diff (added, removed, changed: each
+     with its own sign and the word, no colour of a state), skipped grants with reasons, skipped targets; preview age
      countdown (15 min).
   6. Apply (reason) → result with copy operation link; **History** tab lists operations with
      undo and re-apply (re-apply opens step 5 with a new preview).
@@ -630,7 +640,7 @@ Component and hook tests with Vitest + Testing Library + MSW + `FakeLiveHub`
 | UIF-U-105 | Targets from users and groups with member counts and exclusions |
 | UIF-U-106 | What/mode explanations |
 | UIF-U-107 | Scope translation table: keep/map, unmapped listed |
-| UIF-U-108 | Preview totals, warnings, per-target diffs (colour + icon + text) |
+| UIF-U-108 | Preview totals, warnings, per-target diffs (sign + word, no colour of a state) |
 | UIF-U-109 | Preview skipped grants and targets with reasons |
 | UIF-U-110 | Preview expiry countdown and re-preview |
 | UIF-U-111 | Apply with reason → operation link; stale preview error handled |

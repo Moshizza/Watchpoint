@@ -1,17 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
-import { ConfirmDialog } from '@watchpoint/ui';
+import { Button, ConfirmDialog, CopyText, Dialog, Field, Table, TextInput } from '@watchpoint/ui';
 import { useState } from 'react';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass, Dialog, primaryButtonClass } from '../shared/Dialog.tsx';
 import { configPermissions } from '../shared/routes.ts';
 import { usePermission } from '../shared/usePermission.ts';
 import { useSystemApi, workstationState, type EnrolmentCode, type WorkstationRecord } from './systemApi.ts';
 
 const workstationsKey = ['system', 'workstations'] as const;
-const fieldClass = 'rounded border border-wp-border bg-wp-surface px-2 py-1 text-sm';
-
 /** Validity of a new enrolment code by default (IDN §12.1). */
 export const defaultCodeMinutes = 60;
 
@@ -24,7 +21,6 @@ function EnrolmentCodeDialog(props: { onClose(): void }) {
   const timeZone = useUserTimeZone();
   const [name, setName] = useState('');
   const [minutes, setMinutes] = useState(String(defaultCodeMinutes));
-  const [copied, setCopied] = useState(false);
   const create = useMutation({
     mutationFn: () => {
       const valid = Number.parseInt(minutes, 10);
@@ -36,12 +32,6 @@ function EnrolmentCodeDialog(props: { onClose(): void }) {
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: workstationsKey }),
   });
   const code: EnrolmentCode | undefined = create.data;
-  const copy = async () => {
-    if (code !== undefined) {
-      await navigator.clipboard.writeText(code.code);
-      setCopied(true);
-    }
-  };
   const validMinutes = Number.parseInt(minutes, 10);
   const invalid = !Number.isFinite(validMinutes) || validMinutes < 1;
   return (
@@ -52,43 +42,38 @@ function EnrolmentCodeDialog(props: { onClose(): void }) {
       footer={
         code === undefined ? (
           <>
-            <button type="button" className={buttonClass} onClick={props.onClose}>
-              {t('dialog.cancel')}
-            </button>
-            <button
-              type="button"
-              className={primaryButtonClass}
+            <Button onClick={props.onClose}>{t('dialog.cancel')}</Button>
+            <Button
+              variant="primary"
               disabled={invalid || create.isPending}
               onClick={() => {
                 create.mutate();
               }}
             >
               {t('config.workstations.create')}
-            </button>
+            </Button>
           </>
         ) : (
-          <button type="button" className={primaryButtonClass} onClick={props.onClose}>
+          <Button variant="primary" onClick={props.onClose}>
             {t('dialog.close')}
-          </button>
+          </Button>
         )
       }
     >
       {code === undefined ? (
         <>
-          <label className="flex flex-col gap-1 text-sm">
-            {t('config.workstations.codeName')}
-            <input
-              className={fieldClass}
+          <Field label={t('config.workstations.codeName')}>
+            <TextInput
+              size="sm"
               value={name}
               onChange={(event) => {
                 setName(event.target.value);
               }}
             />
-          </label>
-          <label className="flex flex-col gap-1 text-sm">
-            {t('config.workstations.codeValidity')}
-            <input
-              className={fieldClass}
+          </Field>
+          <Field label={t('config.workstations.codeValidity')}>
+            <TextInput
+              size="sm"
               type="number"
               min={1}
               value={minutes}
@@ -97,20 +82,13 @@ function EnrolmentCodeDialog(props: { onClose(): void }) {
                 setMinutes(event.target.value);
               }}
             />
-          </label>
+          </Field>
           {create.error === null ? null : <PageError error={create.error} />}
         </>
       ) : (
         <div className="flex flex-col gap-2" data-testid="enrolment-code-shown">
           <p className="text-sm">{t('config.workstations.codeOnce')}</p>
-          <div className="flex items-center gap-2">
-            <output className="font-mono text-xl tracking-wider" data-testid="enrolment-code-value" dir="ltr">
-              {code.code}
-            </output>
-            <button type="button" className={buttonClass} onClick={() => void copy()}>
-              {copied ? t('config.workstations.copied') : t('config.workstations.copy')}
-            </button>
-          </div>
+          <CopyText text={code.code} className="text-xl tracking-wider" testId="enrolment-code-value" />
           <p className="text-sm" data-testid="enrolment-code-expiry">
             {t('config.workstations.codeExpires', {
               at: formatDateTime(code.expiresAt, { culture, timeZone, style: 'short' }),
@@ -151,15 +129,15 @@ export function WorkstationsPage() {
       error={list.error ?? undefined}
       toolbar={
         manage ? (
-          <button
-            type="button"
-            className={primaryButtonClass}
+          <Button
+            variant="primary"
+            size="sm"
             onClick={() => {
               setCreating(true);
             }}
           >
             {t('config.workstations.newCode')}
-          </button>
+          </Button>
         ) : null
       }
     >
@@ -167,9 +145,9 @@ export function WorkstationsPage() {
       {list.data !== undefined && list.data.length === 0 ? (
         <p className="text-wp-text-muted">{t('config.workstations.none')}</p>
       ) : (
-        <table className="w-full text-sm" data-testid="workstations">
+        <Table data-testid="workstations">
           <thead>
-            <tr className="text-start">
+            <tr>
               <th scope="col">{t('config.workstations.name')}</th>
               <th scope="col">{t('config.workstations.os')}</th>
               <th scope="col">{t('config.workstations.shell')}</th>
@@ -214,16 +192,15 @@ export function WorkstationsPage() {
                   {manage ? (
                     <td>
                       {state === 'revoked' ? null : (
-                        <button
-                          type="button"
-                          className={buttonClass}
+                        <Button
+                          size="sm"
                           aria-label={t('config.workstations.revokeNamed', { name: workstation.name })}
                           onClick={() => {
                             setRevoking(workstation);
                           }}
                         >
                           {t('config.workstations.revoke')}
-                        </button>
+                        </Button>
                       )}
                     </td>
                   ) : null}
@@ -231,7 +208,7 @@ export function WorkstationsPage() {
               );
             })}
           </tbody>
-        </table>
+        </Table>
       )}
       {creating ? (
         <EnrolmentCodeDialog

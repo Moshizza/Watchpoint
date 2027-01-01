@@ -24575,6 +24575,29 @@
           }
         }
       },
+      "AppearanceDto": {
+        "required": [
+          "skin"
+        ],
+        "type": "object",
+        "properties": {
+          "skin": {
+            "type": "string"
+          },
+          "colours": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
       "AppliedEntryDto": {
         "required": [
           "ref",
@@ -25862,6 +25885,15 @@
             ]
           }
         }
+      },
+      "ChipState": {
+        "enum": [
+          "present",
+          "missing",
+          "virtual",
+          "unusable",
+          "notSupported"
+        ]
       },
       "ClientKind": {
         "enum": [
@@ -33174,7 +33206,9 @@
           "clockAhead",
           "recordsLost",
           "licenceOutdated",
-          "stateUnknown"
+          "stateUnknown",
+          "countsDiffer",
+          "licenceCopied"
         ]
       },
       "LicenceModelKind": {
@@ -33255,7 +33289,8 @@
       "LicenceRequestListDto": {
         "required": [
           "items",
-          "online"
+          "online",
+          "chip"
         ],
         "type": "object",
         "properties": {
@@ -33267,6 +33302,9 @@
           },
           "online": {
             "type": "boolean"
+          },
+          "chip": {
+            "$ref": "#/components/schemas/ChipState"
           }
         }
       },
@@ -34147,7 +34185,8 @@
       "NodeFootprintMatch": {
         "required": [
           "nodeId",
-          "matchedCount"
+          "matchedCount",
+          "chipKey"
         ],
         "type": "object",
         "properties": {
@@ -34157,6 +34196,12 @@
           "matchedCount": {
             "type": "integer",
             "format": "int32"
+          },
+          "chipKey": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -39988,6 +40033,39 @@
                 "$ref": "#/components/schemas/GeoPoint"
               }
             ]
+          },
+          "appearance": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SiteAppearance"
+              }
+            ]
+          }
+        }
+      },
+      "SiteAppearance": {
+        "required": [
+          "skin"
+        ],
+        "type": "object",
+        "properties": {
+          "skin": {
+            "type": "string"
+          },
+          "colours": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
           }
         }
       },
@@ -40832,6 +40910,16 @@
             "type": [
               "null",
               "boolean"
+            ]
+          },
+          "appearance": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AppearanceDto"
+              }
             ]
           }
         }

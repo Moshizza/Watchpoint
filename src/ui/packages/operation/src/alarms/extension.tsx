@@ -1,3 +1,5 @@
+import { IconButton } from '@watchpoint/ui';
+import { ExternalLink } from 'lucide-react';
 import { useParams } from 'react-router';
 import { useOperation } from '../app/context.tsx';
 import type { OperationExtension } from '../app/extensions.ts';
@@ -16,26 +18,25 @@ export function AlarmWorkspace(props: { undocked?: boolean }) {
   const { t } = useAlarmText();
   const openWindow = props.undocked === true ? undefined : platform.openInNewWindow;
   return (
-    <div className="flex h-full min-h-0 gap-2">
-      <div className="flex min-w-0 flex-1 flex-col">
-        {openWindow === undefined ? null : (
-          <div className="flex justify-end">
-            <button
-              type="button"
-              data-testid="alarm-undock"
-              className="text-sm underline"
-              onClick={() => openWindow('/alarms')}
-            >
-              {t('alarms.actions.undock')}
-            </button>
-          </div>
-        )}
-        <div className="min-h-0 flex-1">
-          <AlarmConsole />
-        </div>
+    <div className="flex h-full min-h-0 gap-3">
+      <div className="min-h-0 min-w-0 flex-1">
+        <AlarmConsole
+          actions={
+            openWindow === undefined ? null : (
+              <IconButton
+                label={t('alarms.actions.undock')}
+                size="sm"
+                data-testid="alarm-undock"
+                onClick={() => openWindow('/alarms')}
+              >
+                <ExternalLink aria-hidden="true" className="rtl:-scale-x-100" />
+              </IconButton>
+            )
+          }
+        />
       </div>
       {openId === undefined ? null : (
-        <aside className="w-[28rem] max-w-[50%] shrink-0 overflow-auto border-s border-wp-border ps-2">
+        <aside className="w-[28rem] max-w-[45%] shrink-0 overflow-auto border-s border-wp-border ps-3">
           <AlarmDetails key={openId} id={openId} raisedAt={openRaisedAt} onClose={close} />
         </aside>
       )}

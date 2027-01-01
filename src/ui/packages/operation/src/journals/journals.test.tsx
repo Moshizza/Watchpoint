@@ -94,7 +94,7 @@ describe('shell integration', () => {
   it('UIO-U-095 device page events and commands tabs filtered by device', async () => {
     const user = userEvent.setup();
     const h = await open('/devices/d1');
-    await screen.findByRole('heading', { name: 'Front door' });
+    await screen.findByRole('heading', { name: 'Front door', level: 1 });
 
     await user.click(screen.getByRole('tab', { name: 'Events' }));
     await waitFor(() => expect(h.live.subscriptions.get('events')?.filter).toEqual({ entity: ['d1'] }));
@@ -103,7 +103,7 @@ describe('shell integration', () => {
     // The device filter is fixed by the tab.
     expect(screen.queryByTestId('event-filter-entity')).toBeNull();
 
-    await user.click(screen.getByTestId('event-mode-history'));
+    await user.click(screen.getByRole('radio', { name: 'History' }));
     await waitFor(() => {
       const query = h.server.requests.find((r) => r.method === 'GET' && r.url.pathname === '/api/v1/events');
       expect(query?.url.searchParams.get('entity')).toBe('d1');
@@ -127,6 +127,6 @@ describe('shell integration', () => {
     await waitFor(() => expect(h.live.subscriptions.get('commands')?.filter).toEqual({ mine: true }));
     // Without commands.viewAll the "all commands" view is not offered.
     await waitFor(() => expect(h.server.requests.some((r) => r.url.pathname === '/api/v1/me/permissions')).toBe(true));
-    expect(screen.queryByTestId('journal-view-all')).toBeNull();
+    expect(screen.queryByRole('radio', { name: 'All commands' })).toBeNull();
   });
 });

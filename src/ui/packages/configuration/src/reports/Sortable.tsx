@@ -1,7 +1,8 @@
 import { useT } from '@watchpoint/i18n';
+import { Button, IconButton } from '@watchpoint/ui';
+import { ArrowDown, ArrowUp, GripVertical, Trash2 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { moved } from '../alarms/RuleSections.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
 
 /**
  * An ordered list whose items are moved by dragging their handle, with Alt+↑/Alt+↓ on it, or with the buttons (UIF §9
@@ -47,7 +48,7 @@ export function Sortable<T>(props: {
             <li
               key={props.keyOf(item, index)}
               data-testid={`${props.testId}-${props.keyOf(item, index)}`}
-              className="flex flex-col gap-2 rounded border border-wp-border p-2"
+              className="flex flex-col gap-2 rounded border border-wp-border bg-wp-surface-raised p-3"
               onDragOver={(event) => {
                 if (dragging !== undefined) {
                   event.preventDefault();
@@ -64,11 +65,12 @@ export function Sortable<T>(props: {
               }}
             >
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
+                <Button
+                  size="sm"
+                  icon={<GripVertical aria-hidden="true" />}
                   draggable={!disabled}
                   disabled={disabled}
-                  className="cursor-grab rounded border border-wp-border px-1 text-xs"
+                  className="cursor-grab! px-2! tabular-nums"
                   aria-label={t('config.reports.handle', { name, position: index + 1 })}
                   onDragStart={(event) => {
                     event.stopPropagation();
@@ -86,42 +88,42 @@ export function Sortable<T>(props: {
                   }}
                 >
                   {index + 1}
-                </button>
+                </Button>
                 {props.head?.(item, index)}
                 <span className="flex-1" />
-                <button
-                  type="button"
-                  className={buttonClass}
+                <IconButton
+                  variant="quiet"
+                  label={t('config.reports.moveUp', { name })}
+                  size="sm"
                   disabled={disabled || index === 0}
-                  aria-label={t('config.reports.moveUp', { name })}
                   onClick={() => {
                     move(index, index - 1);
                   }}
                 >
-                  ↑
-                </button>
-                <button
-                  type="button"
-                  className={buttonClass}
+                  <ArrowUp aria-hidden="true" />
+                </IconButton>
+                <IconButton
+                  variant="quiet"
+                  label={t('config.reports.moveDown', { name })}
+                  size="sm"
                   disabled={disabled || index === items.length - 1}
-                  aria-label={t('config.reports.moveDown', { name })}
                   onClick={() => {
                     move(index, index + 1);
                   }}
                 >
-                  ↓
-                </button>
-                <button
-                  type="button"
-                  className={buttonClass}
+                  <ArrowDown aria-hidden="true" />
+                </IconButton>
+                <IconButton
+                  variant="quiet"
+                  label={t('config.reports.remove', { name })}
+                  size="sm"
                   disabled={disabled}
-                  aria-label={t('config.reports.remove', { name })}
                   onClick={() => {
                     props.onChange(items.filter((_, at) => at !== index));
                   }}
                 >
-                  {t('config.alarms.list.remove')}
-                </button>
+                  <Trash2 aria-hidden="true" />
+                </IconButton>
               </div>
               {props.children?.(item, index)}
             </li>

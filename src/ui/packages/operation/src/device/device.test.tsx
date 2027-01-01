@@ -88,7 +88,8 @@ async function openDevice(extra: Record<string, unknown> = {}, culture: 'en' | '
     initialEntries: ['/devices/d1'],
     routes: { ...routes, ...extra },
   });
-  await screen.findByRole('heading', { name: 'Front door' });
+  // The side panel names the device too, one level below.
+  await screen.findByRole('heading', { name: 'Front door', level: 1 });
   return h;
 }
 const live = async (h: Awaited<ReturnType<typeof openDevice>>, state: object) => {

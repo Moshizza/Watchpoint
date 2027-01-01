@@ -1,7 +1,7 @@
 import { useT } from '@watchpoint/i18n';
 import { str } from '@watchpoint/operation/synoptics';
+import { Field, Message, Select } from '@watchpoint/ui';
 import { useState } from 'react';
-import { fieldClass } from '../registry/fields.tsx';
 import { AddDialog, type AddProps } from './AddDialog.tsx';
 import { DeviceField } from './DeviceField.tsx';
 import type { NewElement } from './drawing.ts';
@@ -40,10 +40,9 @@ export function DataDialog({ element, disabled, changing, onAdd, onClose }: AddP
       onSubmit={submit}
     >
       <DeviceField value={device} onChange={setDevice} />
-      <label className="flex flex-col gap-1">
-        {t('config.synoptics.draw.shownAs')}
-        <select
-          className={fieldClass}
+      <Field label={t('config.synoptics.draw.shownAs')}>
+        <Select
+          size="sm"
           value={as}
           onChange={(event) => {
             setAs(event.target.value as Reading);
@@ -54,12 +53,11 @@ export function DataDialog({ element, disabled, changing, onAdd, onClose }: AddP
               {t(`config.synoptics.types.${one}`)}
             </option>
           ))}
-        </select>
-      </label>
-      <label className="flex flex-col gap-1">
-        {t('config.synoptics.rules.property')}
-        <select
-          className={fieldClass}
+        </Select>
+      </Field>
+      <Field label={t('config.synoptics.rules.property')}>
+        <Select
+          size="sm"
           value={property}
           disabled={device === undefined || !bound.ready}
           onChange={(event) => {
@@ -72,9 +70,9 @@ export function DataDialog({ element, disabled, changing, onAdd, onClose }: AddP
               {name(path)}
             </option>
           ))}
-        </select>
-      </label>
-      {bound.error === undefined ? null : <p role="alert">{t('config.synoptics.draw.typeNotRead')}</p>}
+        </Select>
+      </Field>
+      {bound.error === undefined ? null : <Message tone="error">{t('config.synoptics.draw.typeNotRead')}</Message>}
       {device !== undefined && bound.ready && offered.length === 0 ? (
         <p role="status">{t(`config.synoptics.draw.noProperty.${as === 'sparkline' ? 'trend' : 'number'}`)}</p>
       ) : null}

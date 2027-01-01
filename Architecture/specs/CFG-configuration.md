@@ -71,6 +71,8 @@ public interface IConfigurableObjectType
     Task<ConfigDocument?> LoadAsync(Guid id, CancellationToken ct);
     IAsyncEnumerable<ConfigDocument> ListAsync(ConfigListQuery query, CancellationToken ct);
 
+    JsonElement Respell(JsonElement content) => content;   // the document in the spelling the type writes ("One spelling", #992)
+
     // Validate one entry in the context of the whole draft (other entries visible through `draft`): module rules beyond the schema.
     // Deterministic; problems are data (code, args, path), never message text; CFG adds the object reference.
     ValueTask<IReadOnlyList<Problem>> ValidateAsync(DraftEntry entry, IDraftView draft, CancellationToken ct);
@@ -121,6 +123,15 @@ servers, else `irt.connection.not_empty` with their number, IRT §7.1, #894); si
 updated; locations, tag families, tags, custom fields and links are created, updated and deleted. Location kinds and link
 kinds use the registry's values (camelCase). The other modules' appliers come with T3.02b (IRT), T3.02b2 (SCH, HIS, RGT groups), T3.02e (IDN) and T3.02c
 (ALM).
+
+**One spelling (#992).** A document leaves the service spelled the same on every way out: read on its own, as the object of a draft, in a comparison, in a
+version and in an export. Values of enums are camelCase, as in the whole API (K §9.1). Drafts and versions hold documents as text, also from before a change of
+the spelling or from a client that spells otherwise: CFG gives every document that comes into a draft or an import, and every one it reads back from
+`draft_entries` and `version_entries`, to `Respell` of its type. A type that stores a typed document implements it with `DocumentSpelling.Take`, which reads the
+document and writes it again and takes only the case of the texts: what the type does not know, leaves out or adds stays as it was, and a document it cannot read
+stays whole. Nothing is rewritten in the database. Two types need it: those of NOT and `reports.template`, which stored the names of the code (`Monday`, `A4`).
+REG, IRT, IDN, SCH, HIS and ALM write camelCase from the start; AUT and SYN keep the document as it was published, so it leaves as it came. One exception: the
+categories and the kinds of clients of a grant (`rights.grants`) are the names of the code on every way out and are read by exactly these names; they stay so.
 
 **Modules that bring their documents (T3.02b2).** SCH, HIS and IDN (T3.02e, as an adapter in CFG) implement `IConfigModuleDocuments`: the live documents
 (`LoadAsync`, `ListAsync`) and the module rules (`ValidateAsync`) of the types described in `ModuleObjectTypes`. `RegisterPublishableTypes`
@@ -233,6 +244,12 @@ a `registry.location` document has `name`, `kind`, `parentId`, `timeZone`, `addr
 and `customFields`, like the device's (T3.12e). `registry.site` (`name`, `timeZone`, `address`) and `registry.location` have `coordinates` (`latitude`,
 `longitude`, T1.26), the whole of it as a geometry: `{}` clears, a document without the member leaves them as they are; both or neither, in their bounds, else a
 problem at `/coordinates/<member>`. The tables of locations have a column for each.
+`registry.site` also has `appearance`, `{"skin": "<name>"}` (#937): `{}` is the standard look, a document without the member leaves the look as it is. A name
+that this version does not know is a problem at `/appearance/skin` when the draft brings it; one that is published already, from another version, stops nothing:
+neither another change of the site nor a restore.
+`appearance.colours`, `{"dark": {"state-alarm": "#rrggbb", …}, "light": {…}}`, are the colours of the site on top of the skin (REG §4). `{}` takes them away; a
+look without the member leaves them, so that a client or a document that does not know them deletes nothing unseen. A version of the site that had none says
+`{}`, so a restore takes them away again. What could not be read is a problem at `/appearance/colours/<theme>/<name>`, in the draft and again at the publish.
 
 A draft that gives the site another time zone gets the warning `registry.site.time_zone_moves` (`from`, `to`) at `/timeZone` (T1.26). It says what follows from
 the publish on (times on the screens, automations at fixed times, alarm rules, calendars and rosters without a time zone of their own, new reports) and what does
@@ -310,7 +327,7 @@ public sealed record FixSuggestion(string Code, IReadOnlyDictionary<string, obje
   base version (`config.entry.outdated`, warning, args `baseVersion`, `liveVersion`); then, for the whole draft, the licence hook
   (`config.licence.quota_exceeded`, args `allowed`, `projected`, `unit`; no object).
 - **DocumentSchema** (the JSON Schema subset of `IConfigurableObjectType.Schema`): `type`, `properties`, `required`,
-  `additionalProperties: false`, `items`, `enum`, `minimum`, `maximum`, `minLength`, `maxLength`, `pattern`, `format: uuid`,
+  `additionalProperties` (`false`, or a schema for the values of every other name), `items`, `enum`, `minimum`, `maximum`, `minLength`, `maxLength`, `pattern`, `format: uuid`,
   `default`. Problems: wrong type or format → `common.value.invalid_format` (`expected`); missing → `common.value.required` at the
   pointer of the missing field; out of range → `common.value.out_of_range` (`min`, `max`); length → `common.value.too_short` /
   `too_long`; not in enum or unknown field → `common.value.not_allowed` (`allowed`).

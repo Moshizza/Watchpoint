@@ -33,7 +33,7 @@ public sealed class DeviceFieldTests
 
     public DeviceFieldTests()
     {
-        _h.DeviceSource = new StateDeviceSource(_world, _world, _world);
+        _h.DeviceSource = new StateDeviceSource(_world, _world, _world, new PersonalData(_world));
         _h.UseEvaluator(_h.NewEvaluator());
     }
 
@@ -71,7 +71,7 @@ public sealed class DeviceFieldTests
         Holds("device.name == \"DOOR-1\"").ShouldBeTrue();
         _world.Position("open", Quality.Good, Ids.T0.AddSeconds(5), serverUnavailable: true);
         Holds("device.quality(\"doorPosition.position\") == \"stale\" && device.changedAgo(\"doorPosition.position\") == duration(\"PT0S\")").ShouldBeTrue();
-        new StateDeviceSource(_world, _world, _world).Find(Ids.D2, Ids.T0).ShouldBeNull("neither the registry nor the state knows it");
+        new StateDeviceSource(_world, _world, _world, new PersonalData(_world)).Find(Ids.D2, Ids.T0).ShouldBeNull("neither the registry nor the state knows it");
     }
 
     [Fact]
@@ -173,7 +173,7 @@ public sealed class DeviceFieldTests
     }
 
     /// <summary>One door (<see cref="Ids.D1"/>) in the registry, with a state once it has one.</summary>
-    private sealed class World : IRegistryReader, IStateReader, ITypeCatalog
+    internal sealed class World : IRegistryReader, IStateReader, ITypeCatalog
     {
         private DeviceState? _state;
 
@@ -194,6 +194,8 @@ public sealed class DeviceFieldTests
         public DeviceTypeDefinition Type { get; set => (field, Device) = (value, Device with { Type = value.Ref }); } = Types.DoorType();
 
         public DeviceState? State { set => _state = value is null ? null : value with { EntityId = Ids.D1.Value }; }
+
+        public IReadOnlyList<DeviceLink> Links { get; set; } = [];
 
         public long Revision => 1;
 
@@ -220,7 +222,7 @@ public sealed class DeviceFieldTests
         public DeviceEnrichment GetEnrichment(DeviceId id) => new(id, Device.DisplayName?.Default ?? Device.VendorName, Device.ServerId, Device.LocationId, "", [],
             [.. Device.Tags.Select(t => t == Ids.Vip ? "vip" : "public")], Device.Type, [], Device.Enabled, Device.Maintenance);
 
-        public IReadOnlyList<DeviceLink> GetLinks(DeviceId device, LinkKind? kind = null, LinkDirection direction = LinkDirection.Both) => [];
+        public IReadOnlyList<DeviceLink> GetLinks(DeviceId device, LinkKind? kind = null, LinkDirection direction = LinkDirection.Both) => [.. Links.Where(l => l.From == device || l.To == device)];
 
         public Result<DeviceLink> GetLink(LinkId id) => RegistryErrors.LinkNotFound(id.Value.ToString());
 

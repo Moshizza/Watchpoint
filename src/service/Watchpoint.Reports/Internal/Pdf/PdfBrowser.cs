@@ -232,7 +232,10 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
         // Zero is no limit: the library has 30 s for a new page, for the fonts and for the print, and a slow document needs more.
         browser.DefaultWaitForTimeout = 0;
         step("page");
-        var page = await browser.NewPageAsync().ConfigureAwait(false);
+
+        // The browser starts with an empty page, which the library knows when it is connected. To open one is not the normal way: the library can
+        // miss the event that the new page is there, and then waits for it without an end.
+        var page = (await browser.PagesAsync().ConfigureAwait(false)).FirstOrDefault() ?? await browser.NewPageAsync().ConfigureAwait(false);
         page.DefaultTimeout = 0;
         await page.SetJavaScriptEnabledAsync(false).ConfigureAwait(false);
         await page.SetRequestInterceptionAsync(true).ConfigureAwait(false);

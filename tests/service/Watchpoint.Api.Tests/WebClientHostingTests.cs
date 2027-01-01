@@ -110,6 +110,26 @@ public sealed class WebClientHostingTests : IDisposable
     }
 
     [Fact]
+    public async Task API_U_120_Everybody_may_read_how_the_product_looks_here()
+    {
+        await using var chosen = await ApiHost.StartAsync(_ => { }, services: s => s.AddSingleton<ISiteAppearanceProvider>(new Skin("ocean")));
+        await using var standard = await ApiHost.StartAsync(_ => { }, services: s => s.AddSingleton<ISiteAppearanceProvider>(new Skin(null)));
+
+        JsonDocument.Parse(await chosen.Client.GetStringAsync("/api/v1/system/info", Ct)).RootElement.GetProperty("appearance").GetRawText().ShouldBe("""{"skin":"ocean"}""");
+        JsonDocument.Parse(await standard.Client.GetStringAsync("/api/v1/system/info", Ct)).RootElement.TryGetProperty("appearance", out _).ShouldBeFalse();
+
+        var colours = new Dictionary<string, IReadOnlyDictionary<string, string>> { ["dark"] = new Dictionary<string, string> { ["state-normal"] = "#00ff88" } };
+        await using var own = await ApiHost.StartAsync(_ => { }, services: s => s.AddSingleton<ISiteAppearanceProvider>(new Skin("dawn", colours)));
+        JsonDocument.Parse(await own.Client.GetStringAsync("/api/v1/system/info", Ct)).RootElement.GetProperty("appearance").GetRawText()
+            .ShouldBe("""{"skin":"dawn","colours":{"dark":{"state-normal":"#00ff88"}}}""");
+    }
+
+    private sealed class Skin(string? name, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? colours = null) : ISiteAppearanceProvider
+    {
+        public AppearanceInfo? GetAppearance() => name is null ? null : new(name, colours);
+    }
+
+    [Fact]
     public async Task WEB_U_016_A_person_who_signed_in_elsewhere_is_told_so()
     {
         await using var h = new LiveHarness([]);

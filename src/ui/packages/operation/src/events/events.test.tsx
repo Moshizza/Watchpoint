@@ -90,7 +90,7 @@ describe('event journal', () => {
     const p2 = [event()];
     const server = historyServer({ first: { items: p1, nextCursor: 'c2' }, c2: { items: p2, nextCursor: null } });
     const view = await renderOperation(<EventJournal now={() => now} />, { server });
-    fireEvent.click(screen.getByTestId('event-mode-history'));
+    fireEvent.click(screen.getByRole('radio', { name: 'History' }));
     // No live subscription in history mode.
     await waitFor(() => expect(view.live.subscriptions.get('events')).toBeUndefined());
     await waitFor(() => expect(screen.getAllByTestId('event-row')).toHaveLength(2));
@@ -146,7 +146,7 @@ describe('event journal', () => {
       }),
     );
 
-    fireEvent.click(screen.getByTestId('event-mode-history'));
+    fireEvent.click(screen.getByRole('radio', { name: 'History' }));
     fireEvent.change(screen.getByTestId('event-filter-minSeverity'), { target: { value: 'alarm' } });
     fireEvent.change(screen.getByTestId('event-filter-text'), { target: { value: 'forced' } });
     fireEvent.change(screen.getByTestId('event-filter-operator'), { target: { value: 'u-7' } });
@@ -189,6 +189,29 @@ describe('event journal', () => {
     );
     const titles = screen.getAllByTestId('event-title').map((e) => plain(e.textContent));
     expect(titles.sort()).toEqual(['Opened by Ana', 'Opened by Cardholder #H-7', 'Opened by Cardholder #pseudonym:1']);
+  });
+
+  it('UIO-U-211 a title without a value for a field uses the text that does without it', async () => {
+    const view = await renderOperation(<EventJournal now={() => now} />);
+    const armed = { key: 'capabilities.armable.events.armed.title', args: {} };
+    const motion = { key: 'capabilities.video.events.motion.title', args: {} };
+    act(() =>
+      view.live.emitSnapshot(
+        'events',
+        [
+          event({ title: armed, payload: { mode: { k: 'str', v: 'night' } } }),
+          event({ title: armed }),
+          // A branch of the text that is not taken may name a field too: the text is then not usable without it.
+          event({ title: { ...armed, key: 'capabilities.armable.events.disarmed.title' }, payload: { by: 'Ana' } }),
+          // The texts of an older package: no second title, then not even a name.
+          event({ title: motion }),
+          event({ title: { ...motion, key: 'capabilities.video.events.nameless.title' } }),
+        ],
+        1,
+      ),
+    );
+    const titles = screen.getAllByTestId('event-title').map((e) => plain(e.textContent));
+    expect(titles.sort()).toEqual(['Area armed', 'Area armed (night)', 'Area disarmed', 'Motion', 'Seen by …']);
   });
 
   it('UIO-U-091 source time vs received time display', async () => {
@@ -252,7 +275,7 @@ describe('event journal', () => {
 
     await renderOperation(<EventJournal now={() => now} canExport />, { server });
     expect(screen.queryByTestId('event-export')).toBeNull(); // live mode has no query to export
-    fireEvent.click(screen.getByTestId('event-mode-history'));
+    fireEvent.click(screen.getByRole('radio', { name: 'History' }));
     fireEvent.change(screen.getByTestId('event-filter-kind'), { target: { value: 'openable.*' } });
     fireEvent.click(screen.getByTestId('event-export-xlsx'));
     await waitFor(() => expect(server.calls('POST', '/api/v1/events/export')).toHaveLength(1));
@@ -298,7 +321,7 @@ describe('event journal data that may not be current', () => {
   const openHistory = async () => {
     const server = historyServer({ first: { items: [event(), event()], nextCursor: 'c2' } });
     const view = await renderOperation(<EventJournal now={() => now} />, { server });
-    fireEvent.click(screen.getByTestId('event-mode-history'));
+    fireEvent.click(screen.getByRole('radio', { name: 'History' }));
     await waitFor(() => expect(screen.getAllByTestId('event-row')).toHaveLength(2));
     return { server, refetch: () => act(() => view.queryClient.invalidateQueries()) };
   };

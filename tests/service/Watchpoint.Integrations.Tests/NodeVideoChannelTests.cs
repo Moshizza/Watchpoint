@@ -16,6 +16,7 @@ using Watchpoint.Integrations.Tests.Support;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Testing;
+using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Secrets.Contracts;
@@ -163,7 +164,7 @@ public sealed class NodeVideoChannelTests
         var elsewhere = await site.B.Moves.MoveAsync(site.Id, _camera.Key, new PtzOperation.Home(), bob with { Number = 2 }, Ct);
         elsewhere.Error.Code.Value.ShouldBe(PtzErrors.Locked);
         elsewhere.Error.Args["by"].ShouldBe("Alice");
-        elsewhere.Error.Args["until"].ShouldBe(refused.Error.Args["until"]);
+        elsewhere.Error.Args["until"].ShouldBe(ArgumentText.Of(refused.Error.Args["until"]));
         (await site.B.Moves.GetStateAsync(site.Id, _camera.Key, Ct)).Value.ShouldBe((await site.A.Moves.GetStateAsync(site.Id, _camera.Key, Ct)).Value);
 
         // The camera stops although the node that asked says nothing any more.

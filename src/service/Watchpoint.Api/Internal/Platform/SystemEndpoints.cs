@@ -32,7 +32,8 @@ internal static class SystemEndpoints
     private static IResult Info(SystemInfo info, IServiceProvider services, TimeProvider time) => Results.Json(new SystemInfoDto(
         "Watchpoint", info.Version, ApiVersion, LiveProtocol, services.GetService<ISiteNameProvider>()?.GetSiteName(),
         info.NodeId, info.NodeName, info.Environment, info.Features, SupportedCultures.All, time.GetUtcNow(), info.DesktopSignInPort,
-        services.GetService<WebAccess>()?.Options.SsoOnly is true ? true : null), ApiJson.Options);
+        services.GetService<WebAccess>()?.Options.SsoOnly is true ? true : null,
+        services.GetService<ISiteAppearanceProvider>()?.GetAppearance() is { } look ? new AppearanceDto(look.Skin, look.Colours) : null), ApiJson.Options);
 
     private static IResult Ca(IServiceProvider services)
     {
@@ -71,7 +72,11 @@ internal static class SystemEndpoints
     internal sealed record SystemInfoDto(string Product, string Version, string ApiVersion, int LiveProtocol, string? SiteName, Guid NodeId,
         string NodeName, string Environment, IReadOnlyList<string> Features, IReadOnlyList<string> SupportedCultures, DateTimeOffset Time,
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? DesktopSignInPort = null,
-        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? WebSsoOnly = null);
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? WebSsoOnly = null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] AppearanceDto? Appearance = null);
+
+    internal sealed record AppearanceDto(string Skin,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? Colours = null);
 
     internal sealed record CaDto(string Pem, string FingerprintSha256);
 

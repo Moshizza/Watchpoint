@@ -205,7 +205,8 @@ describe('the dialogs of smart symbols', () => {
     const field = (name: string) => dialog().getByRole<HTMLInputElement>('textbox', { name: said(`Slot for ${name}`) });
     await waitFor(() => expect(field('Reader 2').value).toBe('inside'));
     expect([field('Door 1').value, field('Reader 1').value]).toEqual(['door', 'outside']);
-    const marked = (name: string) => within(field(name).closest('div') as HTMLElement).queryByText(look) !== null;
+    const marked = (name: string) =>
+      within(field(name).closest('[data-testid=candidate]') as HTMLElement).queryByText(look) !== null;
     expect(['Reader 2', 'Door 1', 'Reader 1'].map(marked)).toEqual([true, false, true]);
     app.unmount();
   });

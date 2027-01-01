@@ -1,4 +1,6 @@
 import { useT } from '@watchpoint/i18n';
+import { TabLink } from '@watchpoint/operation';
+import { Card } from '@watchpoint/ui';
 import { useState } from 'react';
 import { ObjectEditor } from '../forms/ObjectEditor.tsx';
 import { ConfigPage } from '../shared/ConfigPage.tsx';
@@ -32,8 +34,11 @@ export function SiteEditor() {
     >
       {(parts) => (
         <div className="flex flex-col gap-3">
-          <NameField parts={parts} label={t('config.registry.columns.name')} />
-          <PlaceFields parts={parts} />
+          <Card>
+            <NameField parts={parts} label={t('config.registry.columns.name')} />
+            <PlaceFields parts={parts} />
+            <TabLink to="/config/appearance">{t('config.appearance.open')}</TabLink>
+          </Card>
           <GeometryForm
             parts={parts}
             member="coordinates"

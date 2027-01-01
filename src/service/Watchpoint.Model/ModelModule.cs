@@ -52,6 +52,7 @@ public static class ModelModule
         services.AddSingleton<TypeCatalog>();
         services.AddSingleton<ITypeCatalog>(sp => sp.GetRequiredService<TypeCatalog>());
         services.AddSingleton<ITypeResources, CurrentTypeResources>();
+        services.AddSingleton<PersonalData>();
 
         return services;
     }

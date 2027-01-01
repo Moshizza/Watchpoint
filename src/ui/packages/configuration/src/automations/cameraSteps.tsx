@@ -116,7 +116,7 @@ export function SnapshotStep(props: SetStepProps) {
           }}
         />
       )}
-      <p className="text-xs text-wp-text-muted">{t('config.automations.steps.pictureHint')}</p>
+      <p className="text-sm text-wp-text-muted">{t('config.automations.steps.pictureHint')}</p>
       <OnFailure {...props} />
     </>
   );
@@ -195,7 +195,7 @@ export function ShowOnScreensStep(props: SetStepProps) {
           set('duration', value);
         }}
       />
-      <p className="text-xs text-wp-text-muted">{t('config.automations.steps.showHint')}</p>
+      <p className="text-sm text-wp-text-muted">{t('config.automations.steps.showHint')}</p>
       <OnFailure {...props} />
     </>
   );

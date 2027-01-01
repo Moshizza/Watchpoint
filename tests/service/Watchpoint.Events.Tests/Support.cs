@@ -107,13 +107,17 @@ internal sealed class FakeStates : Watchpoint.State.Contracts.IPartitionStates
 {
     private readonly List<Watchpoint.State.Contracts.DeviceState> _states = [];
 
+    /// <summary>The devices whose server is away in the state that was read back.</summary>
+    public HashSet<Guid> ServerAway { get; } = [];
+
     /// <summary>The state of a device and what its last events said, in their order.</summary>
     public void Add(Guid entity, Connectivity connectivity, string[] faults, DateTimeOffset since, params (string Path, DateTimeOffset At)[] told) => _states.Add(new(
         entity, Watchpoint.State.Contracts.EntityKind.Device, T.DoorType, new Dictionary<PropertyPath, Watchpoint.State.Contracts.PropertyState>(),
         new(connectivity, faults, null, since, since), null!, false,
         told.Select((t, i) => new Watchpoint.State.Contracts.LastEvent(EventPath.FromTrusted(t.Path), t.At, Severity.Normal, i + 1)).ToDictionary(e => e.Path), 1, since));
 
-    public IEnumerable<Watchpoint.State.Contracts.DeviceState> OfPartition(int partition) => _states.Where(s => Partitioning.Of(s.EntityId) == partition);
+    public IEnumerable<Watchpoint.State.Contracts.DeviceState> OfPartition(int partition) => _states.Where(s => Partitioning.Of(s.EntityId) == partition)
+        .Select(s => s with { ServerUnavailable = ServerAway.Contains(s.EntityId) });
 }
 
 internal sealed class FakeSources : IEventSourceResolver
@@ -169,6 +173,22 @@ internal static class T
         var registry = services.BuildServiceProvider().GetRequiredService<ILogRecordTypeRegistry>();
         Watchpoint.History.Internal.HistoryJson.RegisterKinds(registry);
         return registry;
+    }
+
+    /// <summary>The door type with one event.</summary>
+    public static DeviceTypeDefinition Type(string path, params string[] personal)
+    {
+        var noFields = Schema("""{"type":"object","properties":{}}""");
+        var declared = EventPath.FromTrusted(path);
+        return new DeviceTypeDefinition
+        {
+            Ref = DoorType, Role = TypeRole.Device, Category = Category.Generic, Source = "standard", Lineage = [DoorType],
+            Capabilities = new Dictionary<CapabilityId, CapabilityUseDefinition>(), Properties = new Dictionary<PropertyPath, PropertyDefinition>(),
+            Commands = new Dictionary<CommandPath, CommandDefinition>(),
+            Events = new Dictionary<EventPath, EventDefinition> { [declared] = new(declared, Severity.Warning, noFields, personal) },
+            Attributes = noFields, AllowedChildTypes = [], LicenceClass = LicenceClass.Full, Display = new TypeDisplay("door", "ac.door", "health.connectivity"),
+            StateOverrides = [], DefaultAlarmRules = [], DefaultLinks = [],
+        };
     }
 
     public static ParameterSchema Schema(string json) => new(JsonDocument.Parse(json).RootElement);

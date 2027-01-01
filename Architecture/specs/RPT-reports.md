@@ -167,7 +167,7 @@ A **preview** answers at once (HTML, tables cut at 200 rows). A **run** makes fi
 - Numbers, times and durations have fixed forms per language, so that a report is the same on every server.
 - **Charts** are inline SVG, the same drawing for the same data. Names are rows with bars from the reading side, times run in the reading
   direction, and a right-to-left report is mirrored. A period without data is shown empty. A series keeps its colour when another is
-  missing. More than 8 series or 6 slices are folded into "Other", more than 30 names are left out and counted. Every mark has a title, and
+  missing. The priority bands have the colours of the site for light (REG §4, `DataColumn.Colours`), other series those of the palette. More than 8 series or 6 slices are folded into "Other", more than 30 names are left out and counted. Every mark has a title, and
   the numbers can be opened as a table.
 - All tables together have at most 200,000 values, a group at most 100 repetitions.
 
@@ -187,6 +187,8 @@ never higher than a page. Tables repeat their head.
   also when it worked before.
 - **A browser per document**, with an empty profile that is deleted afterwards and none of the service's environment variables.
 - The service talks to it over a pipe (`--remote-debugging-pipe`) that only the two processes hold, not over a port.
+- The document is made in the empty page that the browser starts with. To open another one is only for a browser without a page: the browser library can
+  miss the event that a new page is there, and then waits for it without an end.
 - Scripts are off. Every request that is not `data:` is refused; names resolve to nothing and the proxy leads nowhere.
 - It is ended after 120 s (`Reports:Pdf:Timeout`) or above 1 GB of its processes' own memory (`MemoryLimitMb`): `reports.render.failed`, reason `time`,
   `memory` or `browser`. The time limit of the run (§5) counts as well. The limits of the browser library (30 s for a new page, for the fonts and

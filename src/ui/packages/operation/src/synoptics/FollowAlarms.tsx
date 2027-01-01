@@ -1,4 +1,5 @@
 import { useT } from '@watchpoint/i18n';
+import { Button, Checkbox } from '@watchpoint/ui';
 import { useEffect, useRef, useState } from 'react';
 
 import { useAlarms } from '../alarms/AlarmsContext.tsx';
@@ -54,31 +55,28 @@ export function FollowAlarms({ onFollow }: { onFollow: (device: string) => void 
   }, [live.ready, live.items, on, onFollow]);
   return (
     <>
-      <label className="flex items-center gap-1 text-sm">
-        <input
-          type="checkbox"
-          checked={on}
-          onChange={(event) => {
-            setOn(event.target.checked);
-            setOffered(undefined);
-            platform.storage.set(key, String(event.target.checked));
-          }}
-        />
+      <Checkbox
+        checked={on}
+        onChange={(event) => {
+          setOn(event.target.checked);
+          setOffered(undefined);
+          platform.storage.set(key, String(event.target.checked));
+        }}
+      >
         {t('synoptics.follow')}
-      </label>
+      </Checkbox>
       {offered === undefined ? null : (
-        <span role="status" className="flex items-center gap-1 text-sm">
+        <span role="status" className="flex items-center gap-2 text-sm">
           {t('synoptics.newCritical')}
-          <button
-            type="button"
-            className="rounded border border-wp-border px-2"
+          <Button
+            size="sm"
             onClick={() => {
               setOffered(undefined);
               onFollow(offered);
             }}
           >
             {t('synoptics.show')}
-          </button>
+          </Button>
         </span>
       )}
     </>

@@ -74,6 +74,7 @@ internal static partial class SiteDocuments
 
     private static bool IsGood(NodeFootprint? node) =>
         node is { Footprint: { V: Footprint.CurrentVersion, Components: { } components } } && IsLine(node.NodeId, 100)
+        && (node.ChipKey is null || NodeFootprint.IsChipKey(node.ChipKey))
         && components.All(c => FootprintComponent.All.Any(kind => kind.WireName() == c.Key) && (c.Value is null || Hash().IsMatch(c.Value)));
 
     private static bool IsGood(RequestUsage usage) =>

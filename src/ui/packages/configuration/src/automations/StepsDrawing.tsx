@@ -19,11 +19,10 @@ import {
   type NodeProps,
 } from '@xyflow/react';
 import { useT } from '@watchpoint/i18n';
+import { Button, Dialog, Message, Select } from '@watchpoint/ui';
 import { TriangleAlert, Unlink } from 'lucide-react';
 import { useId, useMemo, useState, type CSSProperties } from 'react';
 import { FieldProblems } from '../forms/ObjectEditor.tsx';
-import { fieldClass } from '../registry/fields.tsx';
-import { buttonClass, Dialog, primaryButtonClass } from '../shared/Dialog.tsx';
 import type { EditableStep } from './automationTypes.ts';
 import { allSteps, changeOutcomes, edgesOf, freeId, heldFlows, idsIn, stepsOf, type FlowDocument } from './flow.ts';
 import {
@@ -89,7 +88,7 @@ function StepBox({ data, selected }: NodeProps<DrawnStep>) {
       } ${data.mark === null ? 'opacity-60' : ''}`}
     >
       <Handle type="target" position={Position.Top} className={handleClass} />
-      <span className="flex items-center gap-1 text-sm font-medium">
+      <span className="flex items-center gap-1 text-sm font-semibold">
         <TestMark mark={data.mark ?? undefined} />
         <span className="truncate">{data.title}</span>
         {data.loose ? (
@@ -103,7 +102,7 @@ function StepBox({ data, selected }: NodeProps<DrawnStep>) {
           <TriangleAlert
             role="img"
             aria-label={t('config.automations.drawing.problems', { count: data.problems })}
-            className={`size-4 shrink-0 text-wp-state-alarm-fg ${data.loose ? '' : 'ms-auto'}`}
+            className={`size-4 shrink-0 ${data.loose ? '' : 'ms-auto'}`}
           />
         )}
       </span>
@@ -388,12 +387,10 @@ function Drawing(props: DrawingProps) {
     {
       title: t('config.automations.drawing.faulty'),
       listed: nodes.filter((node) => node.data.problems > 0),
-      colour: 'text-wp-state-alarm-fg',
     },
     {
       title: t('config.automations.drawing.looseSteps'),
       listed: nodes.filter((node) => node.data.loose),
-      colour: 'text-wp-text',
     },
   ];
   const held = steps.find((candidate) => candidate.id === removing);
@@ -402,28 +399,28 @@ function Drawing(props: DrawingProps) {
     <div className="flex flex-col gap-3" data-testid="drawing">
       {open.levels.length === 0 ? null : (
         <nav aria-label={t('config.automations.drawing.inside')} className="flex flex-wrap items-center gap-2 text-sm">
-          <button
-            type="button"
-            className="underline"
+          <Button
+            size="sm"
+            variant="quiet"
             onClick={() => {
               goTo([]);
             }}
           >
             {t('config.automations.drawing.outermost')}
-          </button>
+          </Button>
           {open.levels.map((level, at) => (
             <span key={level.step} className="flex items-center gap-2">
               <span aria-hidden="true">/</span>
-              <button
-                type="button"
-                className="underline"
+              <Button
+                size="sm"
+                variant="quiet"
                 aria-current={at === open.levels.length - 1 ? 'location' : undefined}
                 onClick={() => {
                   goTo(open.levels.slice(0, at + 1));
                 }}
               >
                 {nameOf(level.step)}
-              </button>
+              </Button>
             </span>
           ))}
         </nav>
@@ -434,16 +431,15 @@ function Drawing(props: DrawingProps) {
         <span aria-hidden="true" className="text-sm text-wp-text-muted">
           {target}
         </span>
-        <button
-          type="button"
-          className={buttonClass}
+        <Button
+          size="sm"
           disabled={!steps.some((one) => 'position' in one)}
           onClick={() => {
             apply(forgetPlaces(flow));
           }}
         >
           {t('config.automations.drawing.arrange')}
-        </button>
+        </Button>
       </div>
       <div className="h-[32rem] rounded border border-wp-border" dir="ltr" data-testid="drawing-canvas">
         <ReactFlow
@@ -526,20 +522,16 @@ function Drawing(props: DrawingProps) {
           {steps.length > 15 ? <MiniMap pannable zoomable /> : null}
         </ReactFlow>
       </div>
-      {refused ? (
-        <p role="alert" className="text-sm text-wp-state-alarm">
-          {t('config.automations.drawing.refused')}
-        </p>
-      ) : null}
-      {lists.map(({ title, listed, colour }) =>
+      {refused ? <Message tone="error">{t('config.automations.drawing.refused')}</Message> : null}
+      {lists.map(({ title, listed }) =>
         listed.length === 0 ? null : (
           <section key={title} aria-label={title} className="flex flex-wrap items-center gap-2 text-sm">
-            <h4 className="font-medium">{title}</h4>
+            <h4 className="text-sm font-semibold">{title}</h4>
             {listed.map((node) => (
-              <button
+              <Button
+                size="sm"
+                variant="quiet"
                 key={node.id}
-                type="button"
-                className={`${colour} underline`}
                 onClick={() => {
                   select({ step: node.id });
                   void flowApi.setCenter(node.position.x + stepSize.width / 2, node.position.y + stepSize.height / 2, {
@@ -548,43 +540,43 @@ function Drawing(props: DrawingProps) {
                 }}
               >
                 {nameOf(node.id)}
-              </button>
+              </Button>
             ))}
           </section>
         ),
       )}
       {way === undefined ? null : (
-        <button
-          type="button"
-          className={`${buttonClass} self-start`}
+        <Button
+          size="sm"
+          className="self-start"
           onClick={() => {
             apply(connect(flow, way, undefined));
             setSelected(undefined);
           }}
         >
           {t('config.automations.drawing.removeWay')}
-        </button>
+        </Button>
       )}
       {step === undefined ? (
         <p className="text-sm text-wp-text-muted">{t('config.automations.drawing.hint')}</p>
       ) : (
         <section
           aria-label={nameOf(step.id)}
-          className="flex flex-col gap-3 rounded border border-wp-border p-3"
+          className="flex flex-col gap-3 rounded border border-wp-border bg-wp-surface-raised p-4"
           data-testid="drawing-step"
         >
           <header className="flex flex-wrap items-center gap-2">
-            <h4 className="text-sm font-medium">{nameOf(step.id)}</h4>
-            <button
-              type="button"
-              className={`${buttonClass} ms-auto`}
+            <h4 className="text-sm font-semibold">{nameOf(step.id)}</h4>
+            <Button
+              size="sm"
+              className="ms-auto"
               aria-label={t('config.automations.steps.remove', { step: nameOf(step.id) })}
               onClick={() => {
                 remove(step.id);
               }}
             >
               {t('config.automations.drawing.remove')}
-            </button>
+            </Button>
           </header>
           <FieldProblems messages={problemsAt(parts, step, pointerOf(step), true)} />
           <StepForm
@@ -606,10 +598,10 @@ function Drawing(props: DrawingProps) {
             }}
           />
           {heldFlows(step).map((one) => (
-            <button
+            <Button
               key={one.path}
-              type="button"
-              className={`${buttonClass} self-start`}
+              size="sm"
+              className="self-start"
               onClick={() => {
                 goTo([...open.levels, { step: step.id, path: one.path }]);
               }}
@@ -617,7 +609,7 @@ function Drawing(props: DrawingProps) {
               {(one.name ?? '') === ''
                 ? t('config.automations.drawing.open')
                 : t('config.automations.drawing.openNamed', { name: one.name })}
-            </button>
+            </Button>
           ))}
           <Ways
             flow={flow}
@@ -639,15 +631,14 @@ function Drawing(props: DrawingProps) {
             setRemoving(undefined);
           }}
           footer={
-            <button
-              type="button"
-              className={primaryButtonClass}
+            <Button
+              variant="primary"
               onClick={() => {
                 remove(removing);
               }}
             >
               {t('config.automations.steps.removeAll')}
-            </button>
+            </Button>
           }
         >
           <p className="text-sm">{t('config.automations.steps.removeText', { count: idsIn(held).length })}</p>
@@ -684,9 +675,9 @@ function Ways(props: {
                 ? t('config.automations.steps.then')
                 : t('config.automations.steps.exit', { way: title })}
             </label>
-            <select
+            <Select
               id={`${id}-${String(at)}`}
-              className={fieldClass}
+              size="sm"
               value={now ?? ''}
               onChange={(event) => {
                 onChange(outlet, event.target.value === '' ? undefined : event.target.value);
@@ -698,7 +689,7 @@ function Ways(props: {
                   {nameOf(step.id)}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
         );
       })}

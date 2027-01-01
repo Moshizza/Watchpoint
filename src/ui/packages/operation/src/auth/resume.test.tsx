@@ -44,7 +44,7 @@ describe.each(['desktop', 'web'] as const)('UIO-U-152 a start a moment after a l
 
     expect(h.auth.session?.sessionId).toBe('session-1');
     expect(screen.queryByLabelText('Password')).toBeNull();
-    expect(screen.getByRole('button', { name: 'User menu' })).toBeDefined();
+    expect(screen.getByRole('button', { name: /^User menu/ })).toBeDefined();
   });
 
   it('UIO-U-152 the form comes when the moment is over and the node still gives nothing; the token stays', async () => {

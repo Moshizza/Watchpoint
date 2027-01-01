@@ -1,8 +1,6 @@
 import { useT } from '@watchpoint/i18n';
-import { Check, Copy } from 'lucide-react';
-import { useState } from 'react';
 import { cn } from '../utils.ts';
-import { Button } from './Button.tsx';
+import { CopyText } from './CopyText.tsx';
 import { Message } from './Panels.tsx';
 
 export interface ErrorViewProps {
@@ -15,17 +13,7 @@ export interface ErrorViewProps {
 
 export function ErrorView({ title, message, traceId, fieldErrors, className }: ErrorViewProps) {
   const t = useT('app');
-  const [copied, setCopied] = useState(false);
-
   const displayTitle = title ?? t('error.generic');
-
-  const copyTraceId = () => {
-    if (traceId && typeof navigator !== 'undefined' && navigator.clipboard) {
-      void navigator.clipboard.writeText(traceId);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
-  };
 
   const fields = Object.entries(fieldErrors ?? {});
 
@@ -42,17 +30,14 @@ export function ErrorView({ title, message, traceId, fieldErrors, className }: E
         </ul>
       )}
       {traceId && (
-        <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="min-w-0 truncate font-mono">
-            {t('error.traceId')}: {traceId}
-          </span>
-          <Button
+        <div className="mt-1 text-xs">
+          <CopyText
+            text={traceId}
+            label={t('error.copyTraceId')}
+            before={`${t('error.traceId')}: `}
             size="sm"
-            onClick={copyTraceId}
-            icon={copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-          >
-            {copied ? t('error.copied') : t('error.copyTraceId')}
-          </Button>
+            testId="error-trace"
+          />
         </div>
       )}
     </Message>

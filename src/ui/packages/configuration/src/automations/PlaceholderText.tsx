@@ -1,8 +1,8 @@
 import { useT } from '@watchpoint/i18n';
 import { MoreFound } from '@watchpoint/operation';
+import { TextArea, TextInput } from '@watchpoint/ui';
 import { useId, useRef, useState } from 'react';
 import type { EditorParts } from '../forms/ObjectEditor.tsx';
-import { fieldClass } from '../registry/fields.tsx';
 import type { AutomationDocument } from './automationTypes.ts';
 import type { StepNode } from './flow.ts';
 import { PartField, textOf } from './parts.tsx';
@@ -67,13 +67,16 @@ export function PlaceholderText(props: {
       {(aria) => {
         const all = {
           ...aria,
-          className: fieldClass,
           value: text,
           autoComplete: 'off',
           'aria-autocomplete': 'list' as const,
           ...(found.length === 0
             ? {}
-            : { 'aria-controls': listId, 'aria-activedescendant': `${listId}-${String(active)}` }),
+            : {
+                'data-own-escape': true,
+                'aria-controls': listId,
+                'aria-activedescendant': `${listId}-${String(active)}`,
+              }),
           ...(ltr === true ? { dir: 'ltr' as const } : {}),
           onChange: (event: { target: { value: string; selectionStart: number | null } }) => {
             onChange(event.target.value);
@@ -105,14 +108,15 @@ export function PlaceholderText(props: {
         return (
           <div className="relative flex flex-col">
             {lines === undefined ? (
-              <input
+              <TextInput
+                size="sm"
                 {...all}
                 ref={(element) => {
                   control.current = element;
                 }}
               />
             ) : (
-              <textarea
+              <TextArea
                 {...all}
                 rows={lines}
                 ref={(element) => {
@@ -121,7 +125,7 @@ export function PlaceholderText(props: {
               />
             )}
             {found.length === 0 ? null : (
-              <div className="absolute start-0 top-full z-20 max-h-64 overflow-auto rounded border border-wp-border bg-wp-surface text-sm shadow">
+              <div className="absolute start-0 top-full z-20 max-h-64 overflow-auto rounded border border-wp-control bg-wp-menu text-sm shadow-lg">
                 <div id={listId} role="listbox" dir="ltr" aria-label={t('config.automations.placeholderList')}>
                   {found.map((name, index) => (
                     <div
@@ -131,7 +135,7 @@ export function PlaceholderText(props: {
                       // The focus stays in the text: the list is moved through from there.
                       tabIndex={-1}
                       aria-selected={index === active}
-                      className={`cursor-pointer px-2 py-1 font-mono text-xs ${index === active ? 'bg-wp-surface-raised' : ''}`}
+                      className={`cursor-pointer flex min-h-8 items-center px-2.5 font-mono ${index === active ? 'bg-wp-selected' : ''}`}
                       // Before the field loses the focus.
                       onMouseDown={(event) => {
                         event.preventDefault();

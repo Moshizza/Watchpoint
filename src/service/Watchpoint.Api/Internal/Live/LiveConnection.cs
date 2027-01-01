@@ -5,6 +5,7 @@ using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Text;
 
 namespace Watchpoint.Api.Internal.Live;
 
@@ -394,7 +395,7 @@ internal sealed class LiveConnection : IAsyncDisposable
         [.. error.FieldErrors.Select(f => new LiveFieldError(f.Path, f.Code.Value, Text(f.Args)))]);
 
     private static Dictionary<string, string> Text(IReadOnlyDictionary<string, object?> args) =>
-        args.ToDictionary(a => a.Key, a => Convert.ToString(a.Value, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty, StringComparer.Ordinal);
+        args.ToDictionary(a => a.Key, a => ArgumentText.Of(a.Value) ?? string.Empty, StringComparer.Ordinal);
 
     private static bool TryParseFilter(string? text, out JsonElement filter, [NotNullWhen(false)] out Error? error)
     {

@@ -119,6 +119,7 @@ public static class Program
 
         // Bind NodeSettings
         var settings = NodeSettings.Bind(builder.Configuration);
+        using var dataFolder = new DataFolderLock(NodePaths.Resolve(settings.Paths).Data);
 
         // Until Serilog is configured, start-up problems are logged through a console bootstrap logger.
         using (var bootstrapLoggers = new Serilog.Extensions.Logging.SerilogLoggerFactory(
@@ -146,6 +147,12 @@ public static class Program
                 var problems = string.Join("; ", validationResults.Select(r => r.ErrorMessage));
                 HostingLog.LogInvalidNodeSettings(bootstrap, problems);
                 return ExitCodeConfig;
+            }
+
+            // Before the first file is written, and until the process ends (spec HST §4).
+            if (TakeDataFolder(dataFolder, NodePaths.Resolve(settings.Paths), bootstrap) is { } inUseExit)
+            {
+                return inUseExit;
             }
 
             // Half of a joined node would begin a site of its own with the secrets of the cluster (spec CLU §4.5).
@@ -780,6 +787,39 @@ public static class Program
             HostingLog.LogIdsNotSaved(logger, names, watchpointJsonPath, ex.Message, values);
             return false;
         }
+    }
+
+    /// <summary>Takes the data folder for this process (spec HST §4).</summary>
+    /// <param name="dataFolder">The lock; the caller holds it until the process ends.</param>
+    /// <param name="paths">The paths of the node.</param>
+    /// <param name="logger">The logger.</param>
+    /// <returns>The exit code when the node cannot have it: 75 while another service runs on it, 78 when the folder cannot be used.</returns>
+    public static int? TakeDataFolder(DataFolderLock dataFolder, NodePaths paths, Microsoft.Extensions.Logging.ILogger logger)
+    {
+        ArgumentNullException.ThrowIfNull(dataFolder);
+        ArgumentNullException.ThrowIfNull(paths);
+        ArgumentNullException.ThrowIfNull(logger);
+        try
+        {
+            paths.EnsureData();
+            if (!dataFolder.TryTake())
+            {
+                HostingLog.LogDataFolderInUse(logger, paths.Data);
+                return ExitCodeTemporary;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            HostingLog.LogDataFolderUnusable(logger, paths.Data, ex.Message);
+            return ExitCodeConfig;
+        }
+
+        if (!dataFolder.IsProven)
+        {
+            HostingLog.LogDataFolderUnprotected(logger, paths.Data);
+        }
+
+        return null;
     }
 
     /// <summary>

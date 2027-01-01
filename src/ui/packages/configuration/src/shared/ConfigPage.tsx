@@ -1,9 +1,34 @@
 import { ApiError } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
 import { useErrorText, usePermissions } from '@watchpoint/operation';
+import { Message } from '@watchpoint/ui';
 import type { ReactNode } from 'react';
 import { ObjectUsers, usersInTheWay } from './ObjectUsers.tsx';
 import { sectionOf } from './routes.ts';
+
+/** What a failure says besides its title: the users who are in the way, and the number for the support. */
+function ErrorDetails(props: { error: unknown }) {
+  const { traceId } = useErrorText()(props.error);
+  return (
+    <>
+      {usersInTheWay(props.error).map((args, index) => (
+        <ObjectUsers key={index} args={args} />
+      ))}
+      {traceId === undefined ? null : <p className="text-wp-text-muted">{traceId}</p>}
+    </>
+  );
+}
+
+/** The words of a failure, for a message that is there already: no second box, and not read out twice. */
+export function ErrorWords(props: { error: unknown }) {
+  const errorText = useErrorText();
+  return (
+    <>
+      <p>{errorText(props.error).title}</p>
+      <ErrorDetails error={props.error} />
+    </>
+  );
+}
 
 /** A failure shown inside the page, translated through `errors.<code>`: a 403 never crashes the editor (UIF §4). */
 export function PageError(props: { error: unknown }) {
@@ -11,13 +36,9 @@ export function PageError(props: { error: unknown }) {
   const text = errorText(props.error);
   const forbidden = props.error instanceof ApiError && props.error.status === 403;
   return (
-    <div role="alert" data-testid={forbidden ? 'config-forbidden' : 'config-error'} className="text-wp-state-alarm-fg">
-      <p>{text.title}</p>
-      {usersInTheWay(props.error).map((args, index) => (
-        <ObjectUsers key={index} args={args} />
-      ))}
-      {text.traceId === undefined ? null : <p className="text-xs opacity-70">{text.traceId}</p>}
-    </div>
+    <Message tone="error" testId={forbidden ? 'config-forbidden' : 'config-error'} title={text.title}>
+      <ErrorDetails error={props.error} />
+    </Message>
   );
 }
 
@@ -47,13 +68,13 @@ export function ConfigPage(props: {
         <div className="flex flex-1 justify-end gap-2">{props.toolbar}</div>
       </header>
       {denied ? (
-        <p role="alert" data-testid="config-forbidden">
+        <Message tone="error" testId="config-forbidden">
           {t('config.forbidden')}
-        </p>
+        </Message>
       ) : props.accessEnded === true ? (
-        <p role="alert" data-testid="config-access-ended" className="text-wp-state-alarm-fg">
+        <Message tone="error" testId="config-access-ended">
           {t('config.accessEnded')}
-        </p>
+        </Message>
       ) : props.error !== undefined && props.error !== null ? (
         <PageError error={props.error} />
       ) : (

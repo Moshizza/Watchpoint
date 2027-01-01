@@ -1,10 +1,9 @@
 import { useT } from '@watchpoint/i18n';
 import { useOperation } from '@watchpoint/operation';
 import { num, pictureSize } from '@watchpoint/operation/synoptics';
+import { Button, Checkbox, Field, FileInput, Message, Radio, Slider } from '@watchpoint/ui';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { fieldClass } from '../registry/fields.tsx';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { jobResult } from '../shared/jobs.ts';
 import { uploadFile } from '../shared/uploadFile.ts';
 import { AddDialog } from './AddDialog.tsx';
@@ -221,23 +220,21 @@ export function BackgroundDialog(props: {
           }
         }}
       >
-        <label htmlFor={field}>{t('config.synoptics.background.file')}</label>
-        <input
-          id={field}
-          type="file"
-          accept={kinds.join()}
-          className={fieldClass}
-          disabled={work !== undefined}
-          onChange={(event) => {
-            choose(event.target.files?.[0]);
-          }}
-        />
+        <Field label={t('config.synoptics.background.file')}>
+          <FileInput
+            accept={kinds.join()}
+            disabled={work !== undefined}
+            onChange={(event) => {
+              choose(event.target.files?.[0]);
+            }}
+          />
+        </Field>
         {file === undefined ? null : <bdi data-testid="background-file">{file.name}</bdi>}
       </div>
-      {wrong ? <p role="alert">{t('config.synoptics.background.noFile')}</p> : null}
+      {wrong ? <Message tone="error">{t('config.synoptics.background.noFile')}</Message> : null}
       {isPdf ? <PdfPage of={pdf} disabled={work !== undefined} /> : null}
       {error === undefined ? null : error instanceof PdfError ? (
-        <p role="alert">{t(`config.synoptics.background.pdf.${error.problem}`)}</p>
+        <Message tone="error">{t(`config.synoptics.background.pdf.${error.problem}`)}</Message>
       ) : (
         <PageError error={error} />
       )}
@@ -249,22 +246,21 @@ export function BackgroundDialog(props: {
       )}
       {size === undefined ? null : (
         <fieldset className="flex flex-col gap-1">
-          <legend className="mb-1">{t('config.synoptics.background.size')}</legend>
+          <legend className="mb-1 font-semibold">{t('config.synoptics.background.size')}</legend>
           {([true, false] as const).map((of) => (
-            <label key={String(of)} className="flex items-center gap-2">
-              <input
-                type="radio"
-                name={`${field}-size`}
-                checked={asPicture === of}
-                onChange={() => {
-                  setAsPicture(of);
-                }}
-              />
+            <Radio
+              key={String(of)}
+              name={`${field}-size`}
+              checked={asPicture === of}
+              onChange={() => {
+                setAsPicture(of);
+              }}
+            >
               {t(of ? 'config.synoptics.background.asPicture' : 'config.synoptics.background.asPlan', {
                 width: of ? size.width : canvas.width,
                 height: of ? size.height : canvas.height,
               })}
-            </label>
+            </Radio>
           ))}
           {asPicture && elements.length > 0 ? (
             <p role="status">{t('config.synoptics.background.outside', { count: outside })}</p>
@@ -279,20 +275,16 @@ export function BackgroundDialog(props: {
             : t('config.synoptics.background.scaleStays', { scale: String(scale) })}
         </p>
       ) : null}
-      <label className="flex items-center gap-2">
-        <input
-          type="checkbox"
-          checked={light}
-          onChange={(event) => {
-            setLight(event.target.checked);
-          }}
-        />
+      <Checkbox
+        checked={light}
+        onChange={(event) => {
+          setLight(event.target.checked);
+        }}
+      >
         {t('config.synoptics.background.light')}
-      </label>
-      <label className="flex flex-col gap-1">
-        {t('config.synoptics.background.opacity', { percent: opacity / 100 })}
-        <input
-          type="range"
+      </Checkbox>
+      <Field label={t('config.synoptics.background.opacity', { percent: opacity / 100 })}>
+        <Slider
           min={10}
           max={100}
           step={5}
@@ -301,18 +293,18 @@ export function BackgroundDialog(props: {
             setOpacity(Number(event.target.value));
           }}
         />
-      </label>
+      </Field>
       {kept ? (
-        <button
-          type="button"
-          className={`${buttonClass} self-start`}
+        <Button
+          size="sm"
+          className="self-start"
           disabled={props.disabled}
           onClick={() => {
             props.onApply(setBackground(undefined));
           }}
         >
           {t('config.synoptics.background.remove')}
-        </button>
+        </Button>
       ) : null}
     </AddDialog>
   );

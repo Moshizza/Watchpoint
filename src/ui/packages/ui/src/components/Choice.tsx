@@ -114,6 +114,29 @@ export function Radio({ hint, children, className, ...rest }: OptionProps) {
   );
 }
 
+/** One of many pictures; those with the same `name` belong together. */
+export function PictureRadio({ label, children, ...rest }: OptionProps & { label: string }) {
+  return (
+    <span
+      title={label}
+      className={cn(
+        'relative inline-flex size-9 items-center justify-center rounded border border-wp-border bg-wp-surface [&>svg]:size-5',
+        'has-checked:border-2 has-checked:border-wp-accent has-checked:bg-wp-selected has-disabled:opacity-50',
+        'has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-wp-accent',
+      )}
+    >
+      {/* Over the whole picture: what is clicked is the control itself. */}
+      <input
+        type="radio"
+        aria-label={label}
+        {...rest}
+        className="absolute inset-0 cursor-pointer appearance-none rounded outline-none disabled:cursor-not-allowed"
+      />
+      {children}
+    </span>
+  );
+}
+
 /** On or off, at once. */
 export function Switch({ hint, children, className, ...rest }: OptionProps) {
   return (
@@ -198,8 +221,8 @@ export function Segmented<T extends string>(props: ChoiceProps<T> & { size?: 'md
         <label
           key={option.value}
           className={cn(
-            'relative flex cursor-pointer items-center justify-center gap-2 rounded-button px-3.5 font-semibold [&>svg]:size-4',
-            props.size === 'sm' ? 'min-h-6.5' : 'min-h-8.5',
+            'relative flex min-w-0 flex-auto cursor-pointer items-center justify-center gap-2 rounded-button font-semibold [&>svg]:size-4',
+            props.size === 'sm' ? 'min-h-6.5 px-2' : 'min-h-8.5 px-3.5',
             'has-checked:bg-wp-primary has-checked:text-wp-primary-fg has-disabled:cursor-not-allowed has-disabled:opacity-50',
             'has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-wp-accent',
           )}
@@ -215,7 +238,7 @@ export function Segmented<T extends string>(props: ChoiceProps<T> & { size?: 'md
             className="absolute inset-0 cursor-pointer appearance-none rounded-button outline-none"
           />
           {option.icon}
-          <span>{option.label}</span>
+          <span className="truncate">{option.label}</span>
         </label>
       ))}
     </div>

@@ -1,19 +1,19 @@
 import { useT } from '@watchpoint/i18n';
 import { useTabs } from '@watchpoint/operation';
-import { Trash2 } from 'lucide-react';
+import { Button, Checkbox, IconButton, TextInput } from '@watchpoint/ui';
+import { Plus, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router';
 import type { RuleScope } from '../alarms/alarmApi.ts';
-import { AlarmField, DurationField, EditorSection } from '../alarms/alarmFields.tsx';
+import { DurationField, EditorSection } from '../alarms/alarmFields.tsx';
 import { CelEditor } from '../alarms/CelEditor.tsx';
 import { useRuleRecords } from '../alarms/queries.ts';
 import { member, setDocumentMember } from '../alarms/RuleSections.tsx';
 import { MultiPick, ScopeBuilder } from '../alarms/ScopeBuilder.tsx';
 import { KindsField } from '../alarms/TriggerEditor.tsx';
 import { FieldProblems, ObjectEditor, type EditorParts } from '../forms/ObjectEditor.tsx';
-import { CheckField, fieldClass, LocationSelect, NameField } from '../registry/fields.tsx';
+import { CheckField, Field, LocationSelect, NameField } from '../registry/fields.tsx';
 import { useNameText } from '../registry/queries.ts';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { usePermission } from '../shared/usePermission.ts';
 import {
   automationObjectType,
@@ -80,7 +80,7 @@ function NamedRows(props: {
   const { rows, parts, onChange } = props;
   return (
     <fieldset className="flex flex-col gap-2 text-sm">
-      <legend className="font-medium">{props.title}</legend>
+      <legend className="mb-1 font-semibold">{props.title}</legend>
       {rows.map((given, index) => {
         const row = isMembers(given) ? given : {};
         const at = `${props.pointer}/${index}`;
@@ -111,29 +111,30 @@ function NamedRows(props: {
               }}
             />
             {props.children(row, at, change)}
-            <button
-              type="button"
-              className={buttonClass}
-              aria-label={t('config.automations.rows.remove', { name: textOf(row['name']) || String(index + 1) })}
+            <IconButton
+              size="sm"
+              variant="quiet"
+              label={t('config.automations.rows.remove', { name: textOf(row['name']) || String(index + 1) })}
               onClick={() => {
                 onChange(rows.filter((_, place) => place !== index));
               }}
             >
-              <Trash2 aria-hidden="true" className="size-4" />
-            </button>
+              <Trash2 aria-hidden="true" />
+            </IconButton>
           </div>
         );
       })}
-      <button
-        type="button"
-        className={`${buttonClass} self-start`}
+      <Button
+        size="sm"
+        className="self-start"
+        icon={<Plus aria-hidden="true" />}
         disabled={rows.length >= props.max}
         onClick={() => {
           onChange([...rows, props.fresh]);
         }}
       >
         {props.add}
-      </button>
+      </Button>
       <FieldProblems messages={parts.messagesAt(props.pointer)} />
     </fieldset>
   );
@@ -215,7 +216,7 @@ function TriggerForm(props: { parts: EditorParts; document: AutomationDocument }
         }}
       />
       {has(triggerKinds, kind) ? (
-        <p className="text-xs text-wp-text-muted">{t(`config.automations.trigger.hints.${kind}`)}</p>
+        <p className="text-sm text-wp-text-muted">{t(`config.automations.trigger.hints.${kind}`)}</p>
       ) : null}
       {kind === 'event' ? (
         <>
@@ -322,16 +323,15 @@ function TriggerForm(props: { parts: EditorParts; document: AutomationDocument }
           }}
         >
           {(row, _at, changeRow) => (
-            <label className="flex items-center gap-2 pb-1">
-              <input
-                type="checkbox"
-                checked={row['required'] === true}
-                onChange={(event) => {
-                  changeRow({ ...row, required: event.target.checked });
-                }}
-              />
+            <Checkbox
+              className="pb-1"
+              checked={row['required'] === true}
+              onChange={(event) => {
+                changeRow({ ...row, required: event.target.checked });
+              }}
+            >
               {t('config.automations.trigger.required')}
-            </label>
+            </Checkbox>
           )}
         </NamedRows>
       ) : null}
@@ -473,7 +473,7 @@ function RunningForm(props: { parts: EditorParts }) {
       />
       <fieldset className="flex flex-col gap-2">
         <legend className="text-sm font-medium">{t('config.automations.running.limits')}</legend>
-        <p className="text-xs text-wp-text-muted">{t('config.automations.running.limitsHint')}</p>
+        <p className="text-sm text-wp-text-muted">{t('config.automations.running.limitsHint')}</p>
         <div className="flex flex-wrap gap-4">
           <DurationField
             label={t('config.automations.running.maxDuration')}
@@ -556,24 +556,24 @@ function AutomationForm(props: { id: string; parts: EditorParts; isNew: boolean 
   return (
     <div className="flex flex-col gap-4">
       <EditorSection title={t('config.alarms.sections.general')} testId="automation-general">
-        <AlarmField label={t('config.alarms.general.key')} pointer="/key" parts={parts}>
+        <Field label={t('config.alarms.general.key')} pointer="/key" parts={parts}>
           {(id) => (
-            <input
+            <TextInput
               id={id}
               dir="ltr"
-              className={fieldClass}
+              size="sm"
               value={member<string>(parts, 'key') ?? ''}
               onChange={(event) => {
                 setDocumentMember(parts, 'key', event.target.value);
               }}
             />
           )}
-        </AlarmField>
+        </Field>
         <NameField parts={parts} label={t('config.alarms.general.name')} />
         <CheckField parts={parts} name="enabled" label={t('config.automations.general.enabled')} fallback />
         <CheckField parts={parts} name="safety" label={t('config.automations.general.safety')} fallback={false} />
         <FieldProblems messages={[...parts.messagesAt('/enabled'), ...parts.messagesAt('/safety')]} />
-        <AlarmField label={t('config.automations.general.location')} pointer="/location" parts={parts}>
+        <Field label={t('config.automations.general.location')} pointer="/location" parts={parts}>
           {(id) => (
             <LocationSelect
               id={id}
@@ -584,8 +584,8 @@ function AutomationForm(props: { id: string; parts: EditorParts; isNew: boolean 
               }}
             />
           )}
-        </AlarmField>
-        <p className="text-xs text-wp-text-muted">{t('config.automations.general.locationHint')}</p>
+        </Field>
+        <p className="text-sm text-wp-text-muted">{t('config.automations.general.locationHint')}</p>
       </EditorSection>
       <EditorSection title={t('config.automations.sections.identity')} testId="automation-identity">
         <IdentityForm parts={parts} />

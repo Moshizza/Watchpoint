@@ -30,6 +30,8 @@ internal class RegistryDbContext(DbContextOptions options, StorageContextInfo in
             if (Database.ProviderName?.Contains("Npgsql", StringComparison.Ordinal) == true)
             {
                 b.Property(e => e.NameTranslations).HasColumnType("jsonb");
+                b.Property(e => e.Appearance).HasColumnType("jsonb");
+                b.Property(e => e.Colours).HasColumnType("jsonb");
             }
         });
 

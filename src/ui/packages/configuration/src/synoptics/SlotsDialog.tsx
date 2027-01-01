@@ -2,6 +2,7 @@ import { useCulture, useT } from '@watchpoint/i18n';
 import { useTypesText } from '@watchpoint/operation';
 import { pick, type Text } from '@watchpoint/operation/synoptics';
 import { useState } from 'react';
+import { Caution } from '../shared/Refusal.tsx';
 import { DevicePick } from '../alarms/ScopeBuilder.tsx';
 import { PageError } from '../shared/ConfigPage.tsx';
 import { AddDialog } from './AddDialog.tsx';
@@ -29,16 +30,18 @@ function DeviceSlot(props: { slot: Slot; value: string; guessed: boolean; onChan
         }}
       />
       {props.guessed ? (
-        <p role="status" className="text-wp-state-warning-fg">
-          {t('config.synoptics.smart.filledByItself')}
-        </p>
+        <div role="status">
+          <Caution>{t('config.synoptics.smart.filledByItself')}</Caution>
+        </div>
       ) : null}
       {found !== undefined && types.length > 0 && !types.includes(found.type.id) ? (
-        <p role="status" className="text-wp-state-warning-fg">
-          {t('config.synoptics.smart.otherType', {
-            types: types.map((type) => nameOf(`types.${type}.name`, type)).join(', '),
-          })}
-        </p>
+        <div role="status">
+          <Caution>
+            {t('config.synoptics.smart.otherType', {
+              types: types.map((type) => nameOf(`types.${type}.name`, type)).join(', '),
+            })}
+          </Caution>
+        </div>
       ) : null}
     </div>
   );
@@ -114,7 +117,7 @@ export function SlotsDialog(props: {
           />
         ) : (
           <fieldset key={slot.name} className="flex flex-col gap-1" data-slot={slot.name}>
-            <legend className="font-medium">{`${slot.name} *`}</legend>
+            <legend className="mb-1 font-semibold">{`${slot.name} *`}</legend>
             <LanguageFields
               value={typeof answer === 'object' ? answer : {}}
               label={(language) => t(`config.synoptics.draw.textIn.${language}`)}

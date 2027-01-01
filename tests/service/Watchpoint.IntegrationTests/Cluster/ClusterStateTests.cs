@@ -145,6 +145,63 @@ public sealed class ClusterStateTests(PostgresContainerFixture postgres)
     }
 
     /// <summary>
+    /// A runs every partition, B follows them. B asks for the erasure of a person: both show the values without, and after B took over, the same old
+    /// report does not bring the person back.
+    /// </summary>
+    [Fact]
+    public async Task STA_I_010_An_erased_person_is_gone_on_both_nodes_and_stays_gone_when_the_other_one_takes_over()
+    {
+        await using var nats = await NatsTestCluster.StartAsync(3, Ct, partitionable: true);
+        var id = Guid.NewGuid().ToString("N")[..8];
+        var pipeline = new PipelineOptions
+        {
+            SubjectPrefix = "t" + id,
+            StreamPrefix = "T" + id + "_",
+            Replicas = 3,
+            MaxBytes = 64 * Mb,
+            GlobalMaxBytes = 16 * Mb,
+            MinStreamBytes = 8 * Mb,
+            AllowInsecureRemote = true,
+        };
+        var settings = ClusterTestNode.Settings("t" + id + "_");
+        var connection = ConnectionId.New();
+        var directory = new MemoryDirectory();
+        var devices = Enumerable.Range(0, Partitioning.PartitionCount).Select(PipelineNode.DeviceIn).ToList();
+        devices.ForEach(d => directory.AddDoor(connection, d, TestTypes.DoorWithAccess()));
+
+        await using var viewA = new View(devices);
+        await using var a = await ClusterTestNode.StartAsync(nats.ClientUrl(1), settings, pipeline, Ct, provisionStreams: true, viewA.Configure(directory));
+        await viewA.StartAsync(a);
+        await Eventually.UntilAsync(() => a.OwnedPartitions.Count == Partitioning.PartitionCount, TimeSpan.FromSeconds(30), "A owns every partition", ct: Ct);
+        await using var viewB = new View(devices);
+        await using var b = await ClusterTestNode.StartAsync(nats.ClientUrl(0), settings, pipeline, Ct, configure: viewB.Configure(directory));
+        await viewB.StartAsync(b);
+        await Eventually.UntilAsync(() => viewB.Recovery.Recovered, TimeSpan.FromSeconds(30), "B follows every partition", ct: Ct);
+
+        var at = TimeProvider.System.GetUtcNow();
+        async Task<IngestResult> ReportAsync(ClusterTestNode node, string person, DateTimeOffset source) =>
+            await node.Services.GetRequiredService<IObservationIngest>().IngestAsync(
+                [.. devices.Select(d => IngestNode.Property(d, connection, "open") with { Property = TestTypes.LastAccess, Value = TestTypes.Access("Ann Example", person), SourceTime = source })], Ct);
+
+        (await ReportAsync(a, "h-1", at)).Accepted.ShouldBe(devices.Count);
+        await Eventually.UntilAsync(() => viewB.HasAccess(TestTypes.Access("Ann Example", "h-1")), TimeSpan.FromSeconds(10), "B has what A wrote", ct: Ct);
+
+        (await new StatePrivacy(b.Services.GetRequiredService<IPartitionOperations>()).EraseSubjectAsync("h-1", Ct)).ShouldBe(devices.Count);
+
+        await Eventually.UntilAsync(() => viewA.HasAccess(TestTypes.ClearedAccess) && viewB.HasAccess(TestTypes.ClearedAccess), TimeSpan.FromSeconds(10), "both show it without", ct: Ct);
+        (await ReportAsync(a, "h-1", at)).Unchanged.ShouldBe(devices.Count);
+
+        nats.Isolate(1);
+        await Eventually.UntilAsync(() => b.OwnedPartitions.Count == Partitioning.PartitionCount, TimeSpan.FromSeconds(60), "B takes over", ct: Ct);
+        (await ReportAsync(b, "h-1", at).WaitAsync(TimeSpan.FromSeconds(60), Ct)).Unchanged.ShouldBe(devices.Count);
+        viewB.HasAccess(TestTypes.ClearedAccess).ShouldBeTrue();
+
+        // A new access of somebody is shown.
+        (await ReportAsync(b, "h-2", TimeProvider.System.GetUtcNow())).Accepted.ShouldBe(devices.Count);
+        await Eventually.UntilAsync(() => viewB.HasAccess(TestTypes.Access("Ann Example", "h-2")), TimeSpan.FromSeconds(10), "B has its own", ct: Ct);
+    }
+
+    /// <summary>
     /// A runs every partition, B follows them. The log is lost under both: A creates it again, B shows what comes after, each once, A's
     /// snapshots move to the new stream, and B takes over from them.
     /// </summary>
@@ -247,7 +304,9 @@ public sealed class ClusterStateTests(PostgresContainerFixture postgres)
         private readonly List<DeviceId> _devices;
         private readonly FakeRegistryReader _registry = new();
         private readonly FakeTypeCatalog _types = new();
+        private readonly PersonalData _personal;
         private StateStore? _store;
+        private PersonalStates? _states;
         private StateRecovery? _recovery;
         private StateSharing? _sharing;
 
@@ -258,7 +317,8 @@ public sealed class ClusterStateTests(PostgresContainerFixture postgres)
         {
             _persistence = persistence ?? new FakeStateStore();
             _devices = devices;
-            _types.Add(TestTypes.Door(staleAfter));
+            _types.Add(staleAfter is null ? TestTypes.DoorWithAccess() : TestTypes.Door(staleAfter));
+            _personal = new PersonalData(_types);
             devices.ForEach(d => _registry.CreateDevice(TestEntities.Door(d)));
         }
 
@@ -277,9 +337,12 @@ public sealed class ClusterStateTests(PostgresContainerFixture postgres)
         {
             services.AddSingleton<IValueValidator, ValueValidator>();
             services.AddSingleton<IIngestDirectory>(directory);
+            services.AddSingleton(_personal);
             services.AddSingleton<IPartitionSubscriber>(StateOf);
+            services.AddSingleton<ILastValueSource>(sp => Created(sp)._store!);
+            services.AddSingleton<IPartitionOperationHandler>(sp => Created(sp)._states!);
             services.AddSingleton<IPartitionSubscriber>(sp => new LiveEventSubscriber(
-                new RecordProjector(sp.GetRequiredService<ILogRecordTypeRegistry>(), this, _types),
+                new RecordProjector(sp.GetRequiredService<ILogRecordTypeRegistry>(), this, _personal),
                 new EventsTopic(null!, TimeProvider.System),
                 NullLogger<LiveEventSubscriber>.Instance));
         };
@@ -296,6 +359,8 @@ public sealed class ClusterStateTests(PostgresContainerFixture postgres)
         public Task<bool> SnapshotAsync() => _snapshotter!.SnapshotAsync(onWorkers: true, Ct);
 
         public bool Shows(string position, int events) => _devices.All(d => PositionOf(d) == WpValue.Enum(position) && _events.GetValueOrDefault(d) == events);
+
+        public bool HasAccess(WpValue value) => _devices.All(d => value.Equals(_store!.Get(d.Value).Value.Properties[TestTypes.LastAccess].Value));
 
         public bool Has(Quality quality) => _devices.All(d => _store!.Get(d.Value).Value.Properties[TestTypes.Position].Quality == quality);
 
@@ -316,6 +381,12 @@ public sealed class ClusterStateTests(PostgresContainerFixture postgres)
 
         private WpValue? PositionOf(DeviceId device) => _store!.Get(device.Value).Value.Properties[TestTypes.Position].Value;
 
+        private View Created(IServiceProvider services)
+        {
+            _ = services.GetServices<IPartitionSubscriber>().Count();
+            return this;
+        }
+
         private StateSubscriber StateOf(IServiceProvider services)
         {
             var ring = new RecentChangesRing(1_000);
@@ -327,8 +398,9 @@ public sealed class ClusterStateTests(PostgresContainerFixture postgres)
             _sharing = new StateSharing(_store, work, services.GetRequiredService<IWorkOwnership>(), services.GetRequiredService<IPartitionBroadcast>(), TimeProvider.System, NullLogger<StateSharing>.Instance);
             _recovery = new StateRecovery(_store, snapshotter, _persistence, _registry, TimeProvider.System, NullLogger<StateRecovery>.Instance,
                 services.GetRequiredService<IEventLogReader>());
+            _states = new PersonalStates(_store, _personal, services.GetRequiredService<ILogRecordTypeRegistry>());
             return new StateSubscriber(_store, new ServerAvailabilityCascade(_registry, work, _store, TimeProvider.System), _recovery, _sharing,
-                services.GetRequiredService<IEventLogIdentity>());
+                services.GetRequiredService<IEventLogIdentity>(), _states);
         }
     }
 }

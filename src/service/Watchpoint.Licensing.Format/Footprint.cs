@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text.Json.Serialization;
+
 namespace Watchpoint.Licensing.Format;
 
 /// <summary>
@@ -28,4 +31,24 @@ public sealed record Footprint(int V, IReadOnlyDictionary<string, string?> Compo
 /// <summary>A node's id and footprint, as listed in <see cref="LicenceDocument"/>'s <c>payload.nodes</c> (spec LIC §4).</summary>
 /// <param name="NodeId">The node identifier.</param>
 /// <param name="Footprint">The node's footprint at the time the licence was issued or renewed.</param>
-public sealed record NodeFootprint(string NodeId, Footprint Footprint);
+/// <param name="ChipKey">The key in the chip of the node (<see cref="ChipKeyOf"/>), or <see langword="null"/> when it has none (ADR-005).</param>
+public sealed record NodeFootprint(string NodeId, Footprint Footprint,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ChipKey = null)
+{
+    /// <summary>How a key in a chip is named: the SHA-256 of its public part.</summary>
+    /// <param name="subjectPublicKeyInfo">The public key (X.509 <c>SubjectPublicKeyInfo</c>).</param>
+    /// <returns>64 lower-case hexadecimal digits.</returns>
+    public static string ChipKeyOf(ReadOnlySpan<byte> subjectPublicKeyInfo) => Convert.ToHexStringLower(SHA256.HashData(subjectPublicKeyInfo));
+
+    /// <summary>Whether a text is the name of a key as <see cref="ChipKeyOf"/> writes it.</summary>
+    /// <param name="text">The text.</param>
+    /// <returns><see langword="true"/> when it is.</returns>
+    public static bool IsChipKey(string? text) => text is { Length: SHA256.HashSizeInBytes * 2 } && text.All(char.IsAsciiHexDigitLower);
+
+    /// <summary>Whether this entry of a licence names a machine: by the key in its chip when the entry has one, by three of the five parts when not.</summary>
+    /// <param name="footprint">The machine's parts.</param>
+    /// <param name="chipKey">The key in the machine's chip, or <see langword="null"/>.</param>
+    /// <returns><see langword="true"/> when it does.</returns>
+    public bool Names(Footprint footprint, string? chipKey) =>
+        ChipKey is null ? FootprintMatcher.Match(Footprint, footprint).IsMatch : string.Equals(ChipKey, chipKey, StringComparison.Ordinal);
+}

@@ -1,4 +1,4 @@
-import { LocalizedNameInput } from '@watchpoint/ui';
+import { Checkbox, Field as LabelledControl, type FieldProps, LocalizedNameInput, Select } from '@watchpoint/ui';
 import { useId, type ReactNode } from 'react';
 import type { EditorParts } from '../forms/ObjectEditor.tsx';
 import { FieldProblems } from '../forms/ObjectEditor.tsx';
@@ -6,19 +6,38 @@ import type { LocalizedName } from '../shared/configApi.ts';
 import { fieldIdOf } from '../shared/problems.ts';
 import { useLocationPaths, useNameText, useTagRecords } from './queries.ts';
 
-export const fieldClass = 'rounded border border-wp-border bg-wp-surface px-2 py-1 text-sm';
+/** A labelled control; what is wrong with its value stands under it, and the control says it too. */
+export function ProblemField({
+  messages = [],
+  className = 'max-w-2xl',
+  ...field
+}: Omit<FieldProps, 'error'> & { messages?: readonly string[] | undefined }) {
+  return (
+    <LabelledControl
+      {...field}
+      className={className}
+      error={
+        messages.length === 0 ? undefined : (
+          <span data-testid="field-problems">
+            {messages.map((message, index) => (
+              <span key={index} className="block">
+                {message}
+              </span>
+            ))}
+          </span>
+        )
+      }
+    />
+  );
+}
 
-/** A labelled field of a registry editor, with its problems under it (UIF §6). */
+/** A labelled field of an editor, with its problems under it (UIF §6). */
 export function Field(props: { label: string; pointer: string; parts: EditorParts; children(id: string): ReactNode }) {
   const id = fieldIdOf(props.pointer) ?? props.pointer;
   return (
-    <div className="flex flex-col gap-1 text-sm">
-      <label htmlFor={id} className="font-medium">
-        {props.label}
-      </label>
+    <ProblemField label={props.label} id={id} messages={props.parts.messagesAt(props.pointer)}>
       {props.children(id)}
-      <FieldProblems messages={props.parts.messagesAt(props.pointer)} id={`${id}-problems`} />
-    </div>
+    </ProblemField>
   );
 }
 
@@ -61,10 +80,10 @@ export function LocationSelect(props: {
 }) {
   const paths = useLocationPaths();
   return (
-    <select
+    <Select
       id={props.id}
       aria-label={props.label}
-      className={fieldClass}
+      size="sm"
       value={props.value ?? ''}
       onChange={(event) => {
         props.onChange(event.target.value === '' ? undefined : event.target.value);
@@ -79,7 +98,7 @@ export function LocationSelect(props: {
             {path}
           </option>
         ))}
-    </select>
+    </Select>
   );
 }
 
@@ -117,19 +136,18 @@ export function TagsField(props: { parts: EditorParts; label: string }) {
   const value = (props.parts.value['tags'] as string[] | undefined) ?? [];
   return (
     <fieldset className="flex flex-col gap-1 text-sm" aria-labelledby={groupId}>
-      <legend id={groupId} className="font-medium">
+      <legend id={groupId} className="font-semibold">
         {props.label}
       </legend>
       <div className="flex flex-wrap gap-2">
         {tags.map((tag) => (
-          <label key={tag.id} className="flex items-center gap-1">
-            <input
-              type="checkbox"
-              checked={value.includes(tag.id)}
-              onChange={(event) => {
-                set(props.parts, 'tags', event.target.checked ? [...value, tag.id] : value.filter((v) => v !== tag.id));
-              }}
-            />
+          <Checkbox
+            key={tag.id}
+            checked={value.includes(tag.id)}
+            onChange={(event) => {
+              set(props.parts, 'tags', event.target.checked ? [...value, tag.id] : value.filter((v) => v !== tag.id));
+            }}
+          >
             {tag.color === null ? null : (
               <span
                 aria-hidden="true"
@@ -138,7 +156,7 @@ export function TagsField(props: { parts: EditorParts; label: string }) {
               />
             )}
             {text(tag.name)}
-          </label>
+          </Checkbox>
         ))}
       </div>
       <FieldProblems messages={props.parts.messagesAt('/tags')} />
@@ -151,17 +169,15 @@ export function CheckField(props: { parts: EditorParts; name: string; label: str
   const id = fieldIdOf(`/${props.name}`) ?? props.name;
   const value = props.parts.value[props.name];
   return (
-    <label htmlFor={id} className="flex items-center gap-2 text-sm">
-      <input
-        id={id}
-        type="checkbox"
-        checked={typeof value === 'boolean' ? value : props.fallback}
-        onChange={(event) => {
-          set(props.parts, props.name, event.target.checked);
-        }}
-      />
+    <Checkbox
+      id={id}
+      checked={typeof value === 'boolean' ? value : props.fallback}
+      onChange={(event) => {
+        set(props.parts, props.name, event.target.checked);
+      }}
+    >
       {props.label}
-    </label>
+    </Checkbox>
   );
 }
 

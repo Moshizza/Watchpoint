@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { useCulture, useT } from '@watchpoint/i18n';
 import { TabLink, useOperation } from '@watchpoint/operation';
+import { Button, buttonStyle, Segmented } from '@watchpoint/ui';
+import { TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
 import { ConfigPage } from '../shared/ConfigPage.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { configPermissions } from '../shared/routes.ts';
 import { usePermission } from '../shared/usePermission.ts';
 import {
@@ -46,7 +47,7 @@ function Span(props: { span: DutySpan; whole: boolean; time(at: string): string 
   return (
     <li
       data-gap={span.usesFallback}
-      className={`rounded px-1 ${span.usesFallback ? 'bg-wp-state-alarm-bg/30' : 'bg-wp-surface-raised'}`}
+      className={`rounded px-1 ${span.usesFallback ? 'border border-dashed border-wp-control' : 'bg-wp-surface-raised'}`}
     >
       <span className="block text-xs text-wp-text-muted">
         {props.whole
@@ -55,7 +56,10 @@ function Span(props: { span: DutySpan; whole: boolean; time(at: string): string 
       </span>
       <People people={span.onDuty} />
       {span.usesFallback ? (
-        <span className="block font-medium">{t('config.notifications.rosters.onlyFallback')}</span>
+        <span className="flex items-start gap-1 font-semibold">
+          <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+          <span>{t('config.notifications.rosters.onlyFallback')}</span>
+        </span>
       ) : null}
     </li>
   );
@@ -97,17 +101,16 @@ export function RosterPlanPage() {
       title={name === undefined ? t('config.notifications.roster') : t('config.notifications.rosters.planOf', { name })}
       error={plan.error ?? roster.error ?? undefined}
       toolbar={
-        <TabLink to={`${rostersPath}/${id}`} className={buttonClass}>
+        <TabLink to={`${rostersPath}/${id}`} className={buttonStyle()}>
           {t('config.notifications.rosters.open')}
         </TabLink>
       }
     >
       <div className="flex flex-wrap items-center gap-2 text-sm">
         {(['previous', 'today', 'next'] as const).map((step) => (
-          <button
+          <Button
             key={step}
-            type="button"
-            className={buttonClass}
+            size="sm"
             onClick={() => {
               setDay(
                 step === 'today'
@@ -117,29 +120,22 @@ export function RosterPlanPage() {
             }}
           >
             {t(`config.notifications.rosters.${step}`)}
-          </button>
+          </Button>
         ))}
-        <h2 className="flex-1 font-medium" aria-live="polite">
+        <h2 className="flex-1 text-base font-semibold" aria-live="polite">
           {view === 'month'
             ? format(day, { month: 'long', year: 'numeric' })
             : t('config.notifications.rosters.weekFrom', { day: format(from, { dateStyle: 'long' }) })}
         </h2>
-        <fieldset className="flex gap-2">
-          <legend className="sr-only">{t('config.notifications.rosters.view')}</legend>
-          {(['week', 'month'] as const).map((option) => (
-            <label key={option} className="flex items-center gap-1">
-              <input
-                type="radio"
-                name="plan-view"
-                checked={view === option}
-                onChange={() => {
-                  setView(option);
-                }}
-              />
-              {t(`config.notifications.rosters.${option}`)}
-            </label>
-          ))}
-        </fieldset>
+        <Segmented
+          label={t('config.notifications.rosters.view')}
+          value={view}
+          options={(['week', 'month'] as const).map((value) => ({
+            value,
+            label: t(`config.notifications.rosters.${value}`),
+          }))}
+          onChange={setView}
+        />
       </div>
       {plan.data === undefined ? null : (
         <>
@@ -156,16 +152,16 @@ export function RosterPlanPage() {
                 key={date}
                 data-testid={`day-${date}`}
                 {...(date === today ? { 'aria-current': 'date' as const } : {})}
-                className={`flex min-w-0 flex-col gap-1 rounded border p-1 break-words ${date === today ? 'border-wp-text' : 'border-wp-border'} ${view === 'month' && date.slice(0, 7) !== day.slice(0, 7) ? 'opacity-60' : ''}`}
+                className={`flex min-w-0 flex-col gap-1 rounded border p-2 break-words ${date === today ? 'border-2 border-wp-accent' : 'border-wp-border'} ${view === 'month' && date.slice(0, 7) !== day.slice(0, 7) ? '' : 'bg-wp-surface'}`}
               >
                 <span className="flex flex-wrap items-center justify-between gap-1">
-                  <time dateTime={date} aria-label={long(date)} className="font-medium">
+                  <time dateTime={date} aria-label={long(date)} className="font-semibold">
                     {view === 'month' ? format(date, { weekday: 'short', day: 'numeric' }) : long(date)}
                   </time>
                   {canEdit ? (
                     <TabLink
                       to={`${rostersPath}/${id}?swap=${date}`}
-                      className="underline"
+                      className="inline-flex min-h-8 items-center underline"
                       aria-label={t('config.notifications.rosters.swapOn', { day: long(date) })}
                     >
                       {t('config.notifications.rosters.swap')}

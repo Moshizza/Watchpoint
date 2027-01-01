@@ -14,6 +14,7 @@ internal static class TestTypes
     public static readonly TypeRef ServerType = new(TypeId.FromTrusted("ac.server"), new SemVersion(1, 0, 0));
     public static readonly PropertyPath Position = PropertyPath.FromTrusted("doorPosition.position");
     public static readonly PropertyPath Locked = PropertyPath.FromTrusted("doorPosition.locked");
+    public static readonly PropertyPath LastAccess = PropertyPath.FromTrusted("accessEvents.lastAccess");
     public static readonly EventPath ForcedEvent = EventPath.FromTrusted("doorPosition.forced");
 
     /// <summary>
@@ -77,6 +78,33 @@ internal static class TestTypes
         };
         return v1 with { Properties = properties, StateOverrides = [] };
     }
+
+    /// <summary>The door with a property that repeats the personal field of an event, as <c>accessEvents.lastAccess</c> does.</summary>
+    public static DeviceTypeDefinition DoorWithAccess()
+    {
+        static ParameterSchema Members(string names) => new(JsonDocument.Parse($$$"""{"type":"object","properties":{ {{{names}}} }}""").RootElement);
+        var door = Door();
+        var granted = EventPath.FromTrusted("accessEvents.granted");
+        return door with
+        {
+            Properties = new Dictionary<PropertyPath, PropertyDefinition>(door.Properties)
+            {
+                [LastAccess] = new(LastAccess, "object", [], null, null, null, null, null,
+                    Members(""" "result":{"type":"string"},"holderName":{"type":"string"},"holderRef":{"type":"string"} """), false, new HistoryPolicy("all"), null, null, null),
+            },
+            Events = new Dictionary<EventPath, EventDefinition>(door.Events) { [granted] = new(granted, Severity.Normal, Members(""" "holderName":{"type":"string"} """), ["holderName"]) },
+        };
+    }
+
+    /// <summary>An access of a person.</summary>
+    public static WpValue Access(string holder) => WpValue.Object(JsonSerializer.SerializeToElement(new { result = "granted", holderName = holder }));
+
+    /// <summary>An access of a person, with the reference of the access system.</summary>
+    public static WpValue Access(string holder, string reference) =>
+        WpValue.Object(JsonSerializer.SerializeToElement(new { result = "granted", holderName = holder, holderRef = reference }));
+
+    /// <summary>What is left of an access when its personal data is cleared.</summary>
+    public static WpValue ClearedAccess { get; } = WpValue.Object(JsonSerializer.SerializeToElement(new { result = "granted" }));
 
     /// <summary>A minimal server type, with no properties and no state overrides.</summary>
     public static DeviceTypeDefinition Server() =>

@@ -53,7 +53,8 @@
     },
     "site": {
       "not_initialised": "The site is not set up yet.",
-      "time_zone_moves": "The time zone changes from {from} to {to}. From the publish on, the times on the screens, automations at fixed times, alarm rules, calendars and on-call rosters without a time zone of their own and new reports follow it. Report schedules that exist keep theirs."
+      "time_zone_moves": "The time zone changes from {from} to {to}. From the publish on, the times on the screens, automations at fixed times, alarm rules, calendars and on-call rosters without a time zone of their own and new reports follow it. Report schedules that exist keep theirs.",
+      "colour_unreadable": "The contrast is {ratio}:1; text or signs need at least {needed}:1. Choose a lighter or a darker colour."
     },
     "tag": {
       "duplicate_key": "A tag with the key {key} already exists.",
@@ -714,6 +715,9 @@
     "export": {
       "too_many_rows": "The export has too many rows: at most {max}."
     },
+    "erase": {
+      "mixed_versions": "A person can be erased only when all servers have the same version. Upgrade all servers first: {nodes}."
+    },
     "live": {
       "resume_expired": "The event feed cannot resume: the log starts at sequence {firstAvailable}."
     }
@@ -995,6 +999,7 @@
       "unknown_key": "This licence was signed with a key that is not trusted ({keyId}).",
       "format_unsupported": "This licence file's format is not supported ({format}).",
       "footprint_mismatch": "This node's hardware does not match any node in the licence closely enough.",
+      "chip_key_mismatch": "This licence names the key of a security chip that this server does not have, or that does not answer. Ask for a new licence on this server.",
       "installation_mismatch": "This installation's id does not match the licence.",
       "expired": "The licence has expired.",
       "too_large": "The licence file is too large.",

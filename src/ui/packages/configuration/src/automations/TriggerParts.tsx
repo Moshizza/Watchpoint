@@ -1,6 +1,7 @@
 import { useMutation } from '@tanstack/react-query';
 import { useCulture, useT } from '@watchpoint/i18n';
 import { StepUpDialog, useOperation } from '@watchpoint/operation';
+import { Button, Checkbox, CopyText, Select, TextInput } from '@watchpoint/ui';
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import { DurationField } from '../alarms/alarmFields.tsx';
@@ -8,9 +9,7 @@ import { useExpressionText } from '../alarms/queries.ts';
 import { MultiPick } from '../alarms/ScopeBuilder.tsx';
 import { FieldProblems, type EditorParts } from '../forms/ObjectEditor.tsx';
 import { useLocationRecords, useSiteRecord } from '../registry/queries.ts';
-import { fieldClass } from '../registry/fields.tsx';
 import type { Coordinates } from '../registry/registryApi.ts';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { PageError } from '../shared/ConfigPage.tsx';
 import { usePermission } from '../shared/usePermission.ts';
 import type { AutomationDocument } from './automationTypes.ts';
@@ -154,7 +153,7 @@ export function ScheduleForm(props: TriggerPartProps) {
         />
       ) : null}
       {when === 'daily' || when === 'cron' ? (
-        <p className="text-xs text-wp-text-muted">{t('config.automations.schedule.zone')}</p>
+        <p className="text-sm text-wp-text-muted">{t('config.automations.schedule.zone')}</p>
       ) : null}
       {when === 'calendar' ? (
         <>
@@ -201,10 +200,11 @@ function DailyForm(props: { parts: EditorParts; cron: string; onChange(cron: str
     <>
       <PartField label={t('config.automations.schedule.time')} pointer="/trigger/cron" parts={props.parts}>
         {(aria) => (
-          <input
+          <TextInput
             {...aria}
             type="time"
-            className={`${fieldClass} self-start`}
+            size="sm"
+            className="self-start"
             value={daily.time}
             onChange={(event) => {
               // Emptied while it is typed: the time stays until there is another one.
@@ -216,23 +216,22 @@ function DailyForm(props: { parts: EditorParts; cron: string; onChange(cron: str
         )}
       </PartField>
       <fieldset className="flex flex-wrap gap-3 text-sm">
-        <legend className="font-medium">{t('config.automations.schedule.days')}</legend>
+        <legend className="mb-1 font-semibold">{t('config.automations.schedule.days')}</legend>
         {weekdays.map((day) => {
           const checked = daily.days.includes(day);
           return (
-            <label key={day} className="flex items-center gap-1">
-              <input
-                type="checkbox"
-                checked={checked}
-                // Without a day it would never start.
-                disabled={checked && daily.days.length === 1}
-                onChange={() => {
-                  const days = checked ? daily.days.filter((other) => other !== day) : [...daily.days, day];
-                  props.onChange(cronOf({ ...daily, days }));
-                }}
-              />
+            <Checkbox
+              key={day}
+              checked={checked}
+              // Without a day it would never start.
+              disabled={checked && daily.days.length === 1}
+              onChange={() => {
+                const days = checked ? daily.days.filter((other) => other !== day) : [...daily.days, day];
+                props.onChange(cronOf({ ...daily, days }));
+              }}
+            >
               {dayName(day)}
-            </label>
+            </Checkbox>
           );
         })}
       </fieldset>
@@ -275,9 +274,10 @@ function SunForm(props: TriggerPartProps & { here: Coordinates | undefined }) {
             write(isBefore, value);
           }}
         />
-        <select
+        <Select
           aria-label={t('config.automations.schedule.side')}
-          className={fieldClass}
+          size="sm"
+          className="w-auto!"
           value={isBefore ? 'before' : 'after'}
           onChange={(event) => {
             const next = event.target.value === 'before';
@@ -287,7 +287,7 @@ function SunForm(props: TriggerPartProps & { here: Coordinates | undefined }) {
         >
           <option value="before">{t('config.automations.schedule.sides.before')}</option>
           <option value="after">{t('config.automations.schedule.sides.after')}</option>
-        </select>
+        </Select>
       </div>
       <div className="flex flex-wrap items-end gap-4">
         {(['latitude', 'longitude'] as const).map((name) => (
@@ -305,18 +305,17 @@ function SunForm(props: TriggerPartProps & { here: Coordinates | undefined }) {
             }}
           />
         ))}
-        <button
-          type="button"
-          className={buttonClass}
+        <Button
+          size="sm"
           disabled={here === undefined}
           onClick={() => {
             change({ ...trigger, latitude: here?.latitude, longitude: here?.longitude });
           }}
         >
           {t('config.automations.schedule.fromPlace')}
-        </button>
+        </Button>
       </div>
-      <p className="text-xs text-wp-text-muted">
+      <p className="text-sm text-wp-text-muted">
         {t(here === undefined ? 'config.automations.schedule.noPlace' : 'config.automations.schedule.placeHint')}
       </p>
     </>
@@ -358,7 +357,6 @@ export function WebhookSecret() {
   const trigger = published?.document['trigger'];
   const isPublished = isMembers(trigger) && trigger['kind'] === 'webhook';
   const [asking, setAsking] = useState(false);
-  const [copied, setCopied] = useState(false);
   const make = useMutation({
     // Not kept when the page is left: it is shown this once.
     gcTime: 0,
@@ -378,44 +376,28 @@ export function WebhookSecret() {
         {t('config.automations.webhook.address')}{' '}
         <code dir="ltr" className="select-all">{`/api/v1/automations/hooks/${id}`}</code>
       </p>
-      <p className="text-xs text-wp-text-muted">{t('config.automations.webhook.hint')}</p>
+      <p className="text-sm text-wp-text-muted">{t('config.automations.webhook.hint')}</p>
       {records === undefined ? null : !isPublished ? (
-        <p className="text-xs text-wp-text-muted">{t('config.automations.webhook.publishFirst')}</p>
+        <p className="text-sm text-wp-text-muted">{t('config.automations.webhook.publishFirst')}</p>
       ) : mayEdit && mayRun ? (
-        <button
-          type="button"
-          className={`${buttonClass} self-start`}
+        <Button
+          size="sm"
+          className="self-start"
           disabled={make.isPending}
           onClick={() => {
-            setCopied(false);
             setAsking(true);
           }}
         >
           {t('config.automations.webhook.make')}
-        </button>
+        </Button>
       ) : (
-        <p className="text-xs text-wp-text-muted">{t('config.automations.webhook.notAllowed')}</p>
+        <p className="text-sm text-wp-text-muted">{t('config.automations.webhook.notAllowed')}</p>
       )}
       {make.error === null ? null : <PageError error={make.error} />}
       {secret === undefined ? null : (
-        <div role="status" className="flex flex-col gap-1 rounded border border-wp-border p-2">
+        <div role="status" className="flex flex-col gap-1 rounded border border-wp-border bg-wp-surface-raised p-3">
           <p>{t('config.automations.webhook.once')}</p>
-          <div className="flex flex-wrap items-center gap-2">
-            <code dir="ltr" className="select-all break-all">
-              {secret}
-            </code>
-            <button
-              type="button"
-              className={buttonClass}
-              onClick={() => {
-                void navigator.clipboard.writeText(secret).then(() => {
-                  setCopied(true);
-                });
-              }}
-            >
-              {t(copied ? 'config.workstations.copied' : 'config.workstations.copy')}
-            </button>
-          </div>
+          <CopyText text={secret} testId="webhook-secret-value" />
         </div>
       )}
       {asking ? (

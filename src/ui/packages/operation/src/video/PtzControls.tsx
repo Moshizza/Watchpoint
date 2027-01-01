@@ -1,5 +1,6 @@
 import { ApiError } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
+import { BareButton, Button, IconButton, Slider } from '@watchpoint/ui';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, House, Minus, Plus } from 'lucide-react';
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode, type RefObject } from 'react';
 import { useOperation } from '../app/context.tsx';
@@ -8,6 +9,7 @@ import { useLocked } from '../shared/locked.ts';
 import { requestAddress, type CameraCapabilities } from './api.ts';
 import { areaOf, pictureBox, pointIn, type Point } from './picturePoint.ts';
 import { createPtz, type Direction, type Holder, type Ptz, type PtzState } from './ptz.ts';
+import { overPicture } from './overPicture.ts';
 import { usePresets } from './useCameraStream.ts';
 import { watchSeen } from './VideoPlayer.tsx';
 
@@ -16,8 +18,6 @@ type Feature = CameraCapabilities['ptz'][number];
 /** Half of what the camera can; Shift gives all of it. */
 const usualSpeed = 0.5;
 const nothing: Direction = { pan: 0, tilt: 0, zoom: 0 };
-const buttonClass =
-  'pointer-events-auto rounded bg-black/60 p-1.5 text-white hover:bg-black focus:outline-none focus:ring-2 focus:ring-wp-accent disabled:opacity-50';
 
 const keyDirections: Record<string, Partial<Direction>> = {
   ArrowLeft: { pan: -1 },
@@ -63,12 +63,11 @@ function Hold(props: {
     }
   };
   return (
-    <button
-      type="button"
-      aria-label={props.label}
-      title={props.label}
+    <IconButton
+      label={props.label}
+      size="sm"
       disabled={props.disabled}
-      className={`${buttonClass} touch-none`}
+      className={`${overPicture} touch-none`}
       onPointerDown={(event) => {
         if (event.button === 0) {
           event.currentTarget.setPointerCapture(event.pointerId);
@@ -90,7 +89,7 @@ function Hold(props: {
       onBlur={end}
     >
       {props.children}
-    </button>
+    </IconButton>
   );
 }
 
@@ -125,34 +124,33 @@ function Presets(props: { camera: string; disabled: boolean; onPreset(id: string
   const { data, error } = usePresets(props.camera, true);
   return (
     <div className="relative">
-      <button
-        type="button"
-        className={`${buttonClass} text-xs`}
+      <Button
+        size="sm"
+        className={`${overPicture} text-xs`}
         aria-expanded={open}
         onClick={() => {
           setOpen(!open);
         }}
       >
         {t('video.ptz.presets')}
-      </button>
+      </Button>
       {open && (
-        <div className="pointer-events-auto absolute bottom-full end-0 mb-1 max-h-40 w-44 overflow-y-auto rounded bg-black/80 p-1 text-xs text-white">
+        <div className="pointer-events-auto absolute bottom-full end-0 z-10 mb-1 max-h-40 w-44 overflow-y-auto rounded bg-black/80 p-1 text-xs text-white">
           {error !== null && <p>{t('video.ptz.presetsError', { reason: errorText(error).title })}</p>}
           {data?.items.length === 0 && <p>{t('video.ptz.noPresets')}</p>}
           <ul aria-label={t('video.ptz.presets')}>
             {data?.items.map((preset, index) => (
               <li key={preset.id}>
-                <button
-                  type="button"
+                <BareButton
                   disabled={props.disabled}
-                  className="w-full truncate rounded p-1 text-start hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-wp-accent"
+                  className="min-h-8 w-full truncate rounded px-2 text-start -outline-offset-2 hover:bg-white/20"
                   onClick={() => {
                     setOpen(false);
                     props.onPreset(preset.id);
                   }}
                 >
                   {index < 9 ? t('video.ptz.preset', { number: index + 1, name: preset.name }) : preset.name}
-                </button>
+                </BareButton>
               </li>
             ))}
           </ul>
@@ -379,15 +377,14 @@ export function PtzControls(props: {
           {can.includes('continuousMove') && (
             <div className="pointer-events-auto flex items-center gap-1 rounded bg-black/60 px-1">
               <Minus size={14} aria-hidden="true" />
-              <input
-                type="range"
+              <Slider
                 min={-1}
                 max={1}
                 step={0.1}
                 value={zoom}
                 disabled={!ready}
                 aria-label={t('video.ptz.zoom')}
-                className="w-20"
+                className="w-24!"
                 onChange={(event) => {
                   slide(Number(event.target.value));
                 }}
@@ -407,18 +404,17 @@ export function PtzControls(props: {
           )}
           <div className="flex gap-1">
             {can.includes('home') && (
-              <button
-                type="button"
-                className={buttonClass}
-                aria-label={t('video.ptz.home')}
-                title={t('video.ptz.home')}
+              <IconButton
+                label={t('video.ptz.home')}
+                size="sm"
+                className={overPicture}
                 disabled={!ready}
                 onClick={() => {
                   ptz.current?.send({ action: 'home' });
                 }}
               >
-                <House size={16} aria-hidden="true" />
-              </button>
+                <House aria-hidden="true" />
+              </IconButton>
             )}
             {can.includes('presets') && (
               <Presets
@@ -443,15 +439,15 @@ export function PtzControls(props: {
           </p>
         )}
         {state.kind === 'ended' && (
-          <button
-            type="button"
-            className={buttonClass}
+          <Button
+            size="sm"
+            className={overPicture}
             onClick={() => {
               setAttempt(attempt + 1);
             }}
           >
             {t('video.retry')}
-          </button>
+          </Button>
         )}
       </div>
     </div>

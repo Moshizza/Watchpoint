@@ -192,10 +192,10 @@ describe('the panel of the devices', () => {
     const { app } = await open();
     expect(tab('Elements').getAttribute('aria-selected')).toBe('true');
     fireEvent.keyDown(tab('Elements'), { key: 'ArrowRight' });
-    expect(tab('Devices').getAttribute('aria-selected')).toBe('true');
+    await waitFor(() => expect(tab('Devices').getAttribute('aria-selected')).toBe('true'));
     expect(document.activeElement).toBe(tab('Devices'));
     fireEvent.keyDown(tab('Devices'), { key: 'End' });
-    expect(screen.getByRole('group', { name: /^Layers/ })).toBeDefined();
+    expect(await screen.findByRole('group', { name: /^Layers/ })).toBeDefined();
     expect(screen.queryByRole('listbox', { name: /^Elements/ })).toBeNull();
     const kept = Object.fromEntries(app.storage.data.entries());
     app.unmount();

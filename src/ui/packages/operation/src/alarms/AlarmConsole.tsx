@@ -1,11 +1,13 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { Badge, Button, Checkbox, cn, Field, focusRing, Popover, Select, TextInput } from '@watchpoint/ui';
+import { SlidersHorizontal } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { usePreferences } from '../shared/preferences.ts';
 import { StaleNote } from '../shared/StaleNote.tsx';
 import { fallbackRect, observeWithFallback } from '../shared/virtual.ts';
 import { useLiveStale } from '../shell/useLiveStatus.ts';
 import { useAcknowledge } from './actions.ts';
-import { AlarmRow } from './AlarmRow.tsx';
+import { AlarmRow, parts } from './AlarmRow.tsx';
 import { useAlarms } from './AlarmsContext.tsx';
 import { useLiveAlarms } from './hooks.ts';
 import {
@@ -14,6 +16,7 @@ import {
   compareAlarms,
   countAlarms,
   defaultBands,
+  isUnacknowledged,
   matchesQuick,
   nextMostUrgent,
   type AlarmFilters,
@@ -24,7 +27,7 @@ import {
 } from './model.ts';
 import { useAlarmText } from './text.ts';
 
-const rowHeight = 36;
+const rowHeight = 60;
 const sameQuick = (a: QuickFilter | undefined, b: QuickFilter) =>
   a !== undefined && a.kind === b.kind && (a.kind !== 'band' || (b.kind === 'band' && a.band === b.band));
 
@@ -38,16 +41,18 @@ function Counters(props: {
   const button = (key: string, label: string, value: number, filter: QuickFilter | undefined) => {
     const pressed = filter === undefined ? quick === undefined : sameQuick(quick, filter);
     return (
-      <button
+      <Button
         key={key}
-        type="button"
+        size="sm"
+        variant="quiet"
         aria-pressed={pressed}
         data-testid={`alarm-counter-${key}`}
-        className={`rounded border px-2 py-0.5 text-xs ${pressed ? 'border-wp-accent bg-wp-surface-raised' : 'border-wp-border'}`}
+        // Nothing of a kind is nothing to look at.
+        className={value === 0 && !pressed ? 'px-2.5 text-wp-text-muted' : 'px-2.5 text-wp-text'}
         onClick={() => props.onQuick(pressed ? undefined : filter)}
       >
         {label} <span data-testid="alarm-counter-value">{value}</span>
-      </button>
+      </Button>
     );
   };
   return (
@@ -67,7 +72,7 @@ const numberOrUndefined = (value: string) => {
   return Number.isNaN(parsed) ? undefined : parsed;
 };
 
-function Filters(props: { value: AlarmFilters; onApply(filters: AlarmFilters): void }) {
+function Filters(props: { value: AlarmFilters; onApply(filters: AlarmFilters): void; onDone(): void }) {
   const { t, state } = useAlarmText();
   const prefs = usePreferences();
   const [draft, setDraft] = useState(props.value);
@@ -89,124 +94,30 @@ function Filters(props: { value: AlarmFilters; onApply(filters: AlarmFilters): v
     }
     setDraft(next as AlarmFilters);
   };
+  const range = (key: 'minPriority' | 'maxPriority') => (
+    <Field label={t(`alarms.filters.${key}`)}>
+      <TextInput
+        type="number"
+        min={1}
+        max={1000}
+        data-testid={`alarm-filter-${key}`}
+        value={draft[key] ?? ''}
+        onChange={(e) => update({ [key]: numberOrUndefined(e.target.value) })}
+      />
+    </Field>
+  );
   return (
     <form
       aria-label={t('alarms.filters.label')}
-      className="flex flex-wrap items-end gap-2 text-xs"
+      className="flex w-96 max-w-full flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault();
         props.onApply(draft);
+        props.onDone();
       }}
     >
-      <label className="flex flex-col">
-        {t('alarms.filters.minPriority')}
-        <input
-          type="number"
-          min={1}
-          max={1000}
-          className="w-20 rounded border border-wp-border px-1"
-          data-testid="alarm-filter-minPriority"
-          value={draft.minPriority ?? ''}
-          onChange={(e) => update({ minPriority: numberOrUndefined(e.target.value) })}
-        />
-      </label>
-      <label className="flex flex-col">
-        {t('alarms.filters.maxPriority')}
-        <input
-          type="number"
-          min={1}
-          max={1000}
-          className="w-20 rounded border border-wp-border px-1"
-          data-testid="alarm-filter-maxPriority"
-          value={draft.maxPriority ?? ''}
-          onChange={(e) => update({ maxPriority: numberOrUndefined(e.target.value) })}
-        />
-      </label>
-      <label className="flex flex-col">
-        {t('alarms.filters.state')}
-        <select
-          className="rounded border border-wp-border px-1"
-          data-testid="alarm-filter-state"
-          value={draft.states?.[0] ?? ''}
-          onChange={(e) => update({ states: e.target.value === '' ? undefined : [e.target.value as AlarmState] })}
-        >
-          <option value="">{t('alarms.filters.anyState')}</option>
-          {alarmStates
-            .filter((s) => s !== 'closed')
-            .map((s) => (
-              <option key={s} value={s}>
-                {state(s)}
-              </option>
-            ))}
-        </select>
-      </label>
-      <label className="flex flex-col">
-        {t('alarms.filters.location')}
-        <input
-          className="w-40 rounded border border-wp-border px-1"
-          data-testid="alarm-filter-location"
-          value={draft.locationsSubtree?.join(', ') ?? ''}
-          onChange={(e) => {
-            const ids = e.target.value
-              .split(',')
-              .map((v) => v.trim())
-              .filter((v) => v !== '');
-            update({ locationsSubtree: ids.length === 0 ? undefined : ids });
-          }}
-        />
-      </label>
-      <label className="flex flex-col">
-        {t('alarms.filters.category')}
-        <select
-          className="rounded border border-wp-border px-1"
-          data-testid="alarm-filter-category"
-          value={draft.categories?.[0] ?? ''}
-          onChange={(e) => update({ categories: e.target.value === '' ? undefined : [e.target.value] })}
-        >
-          <option value="">{t('alarms.filters.anyCategory')}</option>
-          {['device', 'health', 'system', 'operator'].map((c) => (
-            <option key={c} value={c}>
-              {t(`eventJournal.category.${c}`)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="flex items-center gap-1">
-        <input
-          type="checkbox"
-          data-testid="alarm-filter-mine"
-          checked={draft.mine === true}
-          onChange={(e) => update({ mine: e.target.checked ? true : undefined })}
-        />
-        {t('alarms.filters.mine')}
-      </label>
-      <label className="flex items-center gap-1">
-        <input
-          type="checkbox"
-          data-testid="alarm-filter-unassigned"
-          checked={draft.unassigned === true}
-          onChange={(e) => update({ unassigned: e.target.checked ? true : undefined })}
-        />
-        {t('alarms.filters.unassigned')}
-      </label>
-      <button type="submit" data-testid="alarm-filter-apply" className="rounded border border-wp-border px-2">
-        {t('alarms.filters.apply')}
-      </button>
-      <button
-        type="button"
-        data-testid="alarm-filter-reset"
-        className="rounded border border-wp-border px-2"
-        onClick={() => {
-          setDraft({});
-          props.onApply({});
-        }}
-      >
-        {t('alarms.filters.reset')}
-      </button>
-      <label className="flex flex-col">
-        {t('alarms.presets.label')}
-        <select
-          className="rounded border border-wp-border px-1"
+      <Field label={t('alarms.presets.label')}>
+        <Select
           data-testid="alarm-preset"
           value=""
           onChange={(e) => {
@@ -223,35 +134,120 @@ function Filters(props: { value: AlarmFilters; onApply(filters: AlarmFilters): v
               {p.name}
             </option>
           ))}
-        </select>
-      </label>
-      <input
-        aria-label={t('alarms.presets.name')}
-        placeholder={t('alarms.presets.name')}
-        className="w-28 rounded border border-wp-border px-1"
-        data-testid="alarm-preset-name"
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-      />
-      <button
-        type="button"
-        data-testid="alarm-preset-save"
-        className="rounded border border-wp-border px-2"
-        disabled={name.trim() === ''}
-        onClick={() => {
-          savePresets([...presets.filter((p) => p.name !== name.trim()), { name: name.trim(), filters: draft }]);
-          setName('');
-        }}
-      >
-        {t('alarms.presets.save')}
-      </button>
+        </Select>
+      </Field>
+      <div className="grid grid-cols-2 gap-3">
+        {range('minPriority')}
+        {range('maxPriority')}
+        <Field label={t('alarms.filters.state')}>
+          <Select
+            data-testid="alarm-filter-state"
+            value={draft.states?.[0] ?? ''}
+            onChange={(e) => update({ states: e.target.value === '' ? undefined : [e.target.value as AlarmState] })}
+          >
+            <option value="">{t('alarms.filters.anyState')}</option>
+            {alarmStates
+              .filter((s) => s !== 'closed')
+              .map((s) => (
+                <option key={s} value={s}>
+                  {state(s)}
+                </option>
+              ))}
+          </Select>
+        </Field>
+        <Field label={t('alarms.filters.category')}>
+          <Select
+            data-testid="alarm-filter-category"
+            value={draft.categories?.[0] ?? ''}
+            onChange={(e) => update({ categories: e.target.value === '' ? undefined : [e.target.value] })}
+          >
+            <option value="">{t('alarms.filters.anyCategory')}</option>
+            {['device', 'health', 'system', 'operator'].map((c) => (
+              <option key={c} value={c}>
+                {t(`eventJournal.category.${c}`)}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+      <Field label={t('alarms.filters.location')}>
+        <TextInput
+          data-testid="alarm-filter-location"
+          value={draft.locationsSubtree?.join(', ') ?? ''}
+          onChange={(e) => {
+            const ids = e.target.value
+              .split(',')
+              .map((v) => v.trim())
+              .filter((v) => v !== '');
+            update({ locationsSubtree: ids.length === 0 ? undefined : ids });
+          }}
+        />
+      </Field>
+      <div className="grid grid-cols-2">
+        <Checkbox
+          data-testid="alarm-filter-mine"
+          checked={draft.mine === true}
+          onChange={(e) => update({ mine: e.target.checked ? true : undefined })}
+        >
+          {t('alarms.filters.mine')}
+        </Checkbox>
+        <Checkbox
+          data-testid="alarm-filter-unassigned"
+          checked={draft.unassigned === true}
+          onChange={(e) => update({ unassigned: e.target.checked ? true : undefined })}
+        >
+          {t('alarms.filters.unassigned')}
+        </Checkbox>
+      </div>
+      <div className="flex justify-end gap-2">
+        <Button
+          variant="quiet"
+          data-testid="alarm-filter-reset"
+          onClick={() => {
+            setDraft({});
+            props.onApply({});
+          }}
+        >
+          {t('alarms.filters.reset')}
+        </Button>
+        <Button type="submit" variant="primary" data-testid="alarm-filter-apply">
+          {t('alarms.filters.apply')}
+        </Button>
+      </div>
+      <div className="flex items-center gap-2 border-t border-wp-border pt-4">
+        <TextInput
+          aria-label={t('alarms.presets.name')}
+          placeholder={t('alarms.presets.name')}
+          data-testid="alarm-preset-name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <Button
+          data-testid="alarm-preset-save"
+          disabled={name.trim() === ''}
+          onClick={() => {
+            savePresets([...presets.filter((p) => p.name !== name.trim()), { name: name.trim(), filters: draft }]);
+            setName('');
+          }}
+        >
+          {t('alarms.presets.save')}
+        </Button>
+      </div>
     </form>
   );
 }
 
+const Column = ({ label, hidden }: { label: string; hidden?: boolean }) => (
+  <span role="columnheader" className={hidden === true ? 'sr-only' : 'truncate'}>
+    {label}
+  </span>
+);
+
 export interface AlarmConsoleProps {
   /** Federation: the site of each alarm; the column is hidden with a single site (UIO-U-067). */
   siteOf?: (alarm: AlarmItem) => string | undefined;
+  /** Beside the buttons at its head. */
+  actions?: ReactNode;
 }
 
 /**
@@ -259,7 +255,7 @@ export interface AlarmConsoleProps {
  * the virtualised list in the default order, acknowledge (row, selection, next most urgent with `A`), keyboard
  * navigation (↑/↓, Enter opens the details).
  */
-export function AlarmConsole({ siteOf }: AlarmConsoleProps) {
+export function AlarmConsole({ siteOf, actions }: AlarmConsoleProps) {
   const { t } = useAlarmText();
   const { live: all, me, open } = useAlarms();
   const liveStale = useLiveStale();
@@ -269,6 +265,7 @@ export function AlarmConsole({ siteOf }: AlarmConsoleProps) {
   const own = useLiveAlarms(filtered ? subscription : undefined);
   const source = filtered ? own : all;
   const [quick, setQuick] = useState<QuickFilter>();
+  const [filtering, setFiltering] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [focus, setFocus] = useState(0);
   const { acknowledge, acknowledgeMany } = useAcknowledge();
@@ -276,6 +273,12 @@ export function AlarmConsole({ siteOf }: AlarmConsoleProps) {
   const sorted = useMemo(() => [...source.items.values()].sort(compareAlarms), [source.items]);
   const counts = useMemo(() => countAlarms(sorted, me), [sorted, me]);
   const visible = useMemo(() => sorted.filter((a) => matchesQuick(a, quick, me)), [sorted, quick, me]);
+  // The sentence at the head is about every alarm that waits, not only about those the filters let through.
+  const waiting = useMemo(() => [...all.items.values()].filter(isUnacknowledged), [all.items]);
+  const hidden = useMemo(() => {
+    const shown = new Set(visible.map((alarm) => alarm.id));
+    return source.ready ? waiting.filter((alarm) => !shown.has(alarm.id)).length : 0;
+  }, [waiting, visible, source.ready]);
   const sites = useMemo(() => new Set(siteOf === undefined ? [] : visible.map(siteOf)), [visible, siteOf]);
   const showSite = siteOf !== undefined && sites.size > 1;
 
@@ -318,7 +321,13 @@ export function AlarmConsole({ siteOf }: AlarmConsoleProps) {
   }, [nextId, acknowledge]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.target instanceof HTMLInputElement && event.target.type !== 'checkbox') {
+    const target = event.target as HTMLElement;
+    // What is written in a field belongs to the field, and Enter on a button to the button. A letter means nothing to a button or a
+    // checkbox, so `A` works from there too.
+    if (
+      target.matches('input:not([type=checkbox]), select, textarea') ||
+      (event.key === 'Enter' && target.closest('button, a') !== null)
+    ) {
       return;
     }
     const current = visible[focusIndex];
@@ -349,7 +358,10 @@ export function AlarmConsole({ siteOf }: AlarmConsoleProps) {
       case 'A':
         if (!event.ctrlKey && !event.metaKey && !event.altKey) {
           event.preventDefault();
-          ackNext();
+          // A key that is held down is one decision, not one for each alarm.
+          if (!event.repeat) {
+            ackNext();
+          }
         }
         break;
       default:
@@ -372,41 +384,61 @@ export function AlarmConsole({ siteOf }: AlarmConsoleProps) {
 
   return (
     <section aria-label={t('alarms.console')} data-testid="alarm-console" className="flex h-full flex-col gap-2">
-      {/* In a low panel the counters and filters give way and scroll, so that a row of the list always shows. */}
-      <div className="flex min-h-0 flex-col gap-2 overflow-y-auto">
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
-          <Counters counts={counts} quick={quick} onQuick={setQuick} />
-          <div className="flex gap-1 text-xs">
-            <button
-              type="button"
-              data-testid="alarm-ack-next"
-              className="rounded border border-wp-border px-2 py-0.5 disabled:opacity-50 disabled:cursor-not-allowed"
-              onClick={ackNext}
-              disabled={next === undefined}
-              title={
-                next === undefined && nextMostUrgent(visible) !== undefined
-                  ? t('alarms.refused.acknowledgeAny')
-                  : undefined
-              }
-            >
-              {t('alarms.actions.acknowledgeNext')}
-            </button>
-            <button
-              type="button"
-              data-testid="alarm-ack-selected"
-              className="rounded border border-wp-border px-2 py-0.5 disabled:opacity-50 disabled:cursor-not-allowed"
-              disabled={!selectedAllowed}
-              title={selected.size > 0 && !selectedAllowed ? t('alarms.refused.acknowledgeAny') : undefined}
-              onClick={() => {
-                void acknowledgeMany([...selected]).then(() => setSelected(new Set()));
-              }}
-            >
-              {t('alarms.actions.acknowledgeSelected', { count: selected.size })}
-            </button>
-          </div>
+      {/* In a low panel the counters give way and scroll, so that a row of the list always shows. */}
+      <div className="flex min-h-0 flex-col gap-1 overflow-y-auto p-0.5">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <h2 className="me-auto text-base font-bold">
+            {hidden > 0
+              ? t('alarms.waitingHidden', { count: waiting.length, hidden })
+              : t('alarms.waiting', { count: waiting.length })}
+          </h2>
+          <Button
+            size="sm"
+            data-testid="alarm-ack-next"
+            onClick={ackNext}
+            disabled={next === undefined}
+            title={
+              next === undefined && nextMostUrgent(visible) !== undefined
+                ? t('alarms.refused.acknowledgeAny')
+                : undefined
+            }
+          >
+            {t('alarms.actions.acknowledgeNext')}
+          </Button>
+          <Button
+            size="sm"
+            data-testid="alarm-ack-selected"
+            disabled={!selectedAllowed}
+            title={selected.size > 0 && !selectedAllowed ? t('alarms.refused.acknowledgeAny') : undefined}
+            onClick={() => {
+              void acknowledgeMany([...selected]).then(() => setSelected(new Set()));
+            }}
+          >
+            {t('alarms.actions.acknowledgeSelected', { count: selected.size })}
+          </Button>
+          <Popover
+            label={t('alarms.filters.label')}
+            align="end"
+            open={filtering}
+            onOpenChange={setFiltering}
+            trigger={
+              <Button size="sm" data-testid="alarm-filter-open" icon={<SlidersHorizontal aria-hidden="true" />}>
+                {t('alarms.filters.open')}
+                {filtered && <Badge>{Object.keys(subscription).length}</Badge>}
+              </Button>
+            }
+          >
+            {/* Remounted when the applied filters change (preset, reset), so the draft starts from them. */}
+            <Filters
+              key={JSON.stringify(filters)}
+              value={filters}
+              onApply={setFilters}
+              onDone={() => setFiltering(false)}
+            />
+          </Popover>
+          {actions}
         </div>
-        {/* Remounted when the applied filters change (preset, reset), so the draft starts from them. */}
-        <Filters key={JSON.stringify(filters)} value={filters} onApply={setFilters} />
+        <Counters counts={counts} quick={quick} onQuick={setQuick} />
       </div>
       {/* Not in the part that scrolls: whoever sees the list sees that it is not current. */}
       {liveStale ? <StaleNote /> : null}
@@ -418,43 +450,36 @@ export function AlarmConsole({ siteOf }: AlarmConsoleProps) {
         tabIndex={0}
         onKeyDown={onKeyDown}
         data-testid="alarm-list"
-        className="flex min-h-[4.5rem] flex-1 flex-col overflow-hidden rounded border border-wp-border focus:outline focus:outline-2 focus:outline-wp-accent"
+        className={cn('@container flex min-h-24 flex-1 flex-col overflow-hidden rounded', focusRing)}
       >
         <div
           role="row"
           aria-rowindex={1}
-          className="flex gap-2 border-b border-wp-border px-1 text-xs text-wp-text-muted"
+          className={cn(parts.row, 'h-auto! border-x border-transparent pb-1 text-xs text-wp-text-muted')}
         >
-          <span role="columnheader" className="w-24">
-            {t('alarms.columns.priority')}
-          </span>
-          <span role="columnheader" className="w-40">
-            {t('alarms.columns.time')}
-          </span>
+          <div className={cn(parts.what, 'gap-2')}>
+            <Column label={t('alarms.columns.select')} hidden />
+            <Column label={t('alarms.columns.title')} />
+            <Column label={t('alarms.columns.source')} />
+            <Column label={t('alarms.columns.location')} />
+          </div>
+          <div className={cn(parts.when, 'flex-row gap-2')}>
+            <Column label={t('alarms.columns.priority')} />
+            <Column label={t('alarms.columns.time')} />
+          </div>
           {showSite ? (
             <span role="columnheader" className="w-24" data-testid="alarm-site-header">
               {t('alarms.columns.site')}
             </span>
           ) : null}
-          <span role="columnheader" className="w-40">
-            {t('alarms.columns.source')}
-          </span>
-          <span role="columnheader" className="w-48">
-            {t('alarms.columns.location')}
-          </span>
-          <span role="columnheader" className="flex-1">
-            {t('alarms.columns.title')}
-          </span>
-          <span role="columnheader" className="w-32">
-            {t('alarms.columns.state')}
-          </span>
-          <span role="columnheader" className="w-28">
-            {t('alarms.columns.owner')}
-          </span>
-          <span role="columnheader" className="w-12">
+          <div className={cn(parts.who, 'flex-row gap-2')}>
+            <Column label={t('alarms.columns.state')} />
+            <Column label={t('alarms.columns.owner')} />
+          </div>
+          <span role="columnheader" className={parts.count}>
             {t('alarms.columns.count')}
           </span>
-          <span role="columnheader" className="w-16">
+          <span role="columnheader" className={parts.actions}>
             {t('alarms.columns.actions')}
           </span>
         </div>
@@ -480,6 +505,7 @@ export function AlarmConsole({ siteOf }: AlarmConsoleProps) {
                       insetInlineStart: 0,
                       width: '100%',
                       height: item.size,
+                      paddingBlockEnd: 4,
                       transform: `translateY(${item.start}px)`,
                     }}
                   >

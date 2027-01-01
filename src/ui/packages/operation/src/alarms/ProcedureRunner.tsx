@@ -1,6 +1,7 @@
 import { useApiMutation, useApiQuery } from '@watchpoint/api-client/react';
 import { useCulture } from '@watchpoint/i18n';
 import { localize, type LocalizedName } from '@watchpoint/model';
+import { Badge, Button, buttonStyle, Checkbox, Field, FileInput, Message, TextInput } from '@watchpoint/ui';
 import { useEffect, useEffectEvent, useState } from 'react';
 import { commandRequest, useAvailableCommands, useSendCommand } from '../commands/hooks.ts';
 import { StepUpDialog } from '../commands/StepUpDialog.tsx';
@@ -52,18 +53,16 @@ interface StepProps {
 function Choices({ step, answered, onAnswer }: StepProps) {
   const text = useProcedureText();
   return (
-    <div className="flex flex-wrap gap-1" role="group" aria-label={text(step.label)}>
+    <div className="flex flex-wrap gap-2" role="group" aria-label={text(step.label)}>
       {(step.parameters?.choices ?? []).map((choice) => (
-        <button
+        <Button
           key={choice.value}
-          type="button"
           aria-pressed={answered === choice.value}
           data-testid={`step-choice-${choice.value}`}
-          className={`rounded border px-2 py-0.5 text-sm ${answered === choice.value ? 'border-wp-accent bg-wp-surface-raised' : 'border-wp-border'}`}
           onClick={() => onAnswer(choice.value)}
         >
           {text(choice.label)}
-        </button>
+        </Button>
       ))}
     </div>
   );
@@ -77,35 +76,33 @@ function Checklist({ step, answered, onAnswer }: StepProps) {
   return (
     <div className="flex flex-col gap-1">
       {items.map((item, index) => (
-        <label key={index} className="flex items-center gap-1 text-sm">
-          <input
-            type="checkbox"
-            data-testid={`step-check-${index}`}
-            checked={ticked.has(index)}
-            disabled={answered !== undefined}
-            onChange={(e) => {
-              const next = new Set(ticked);
-              if (e.target.checked) {
-                next.add(index);
-              } else {
-                next.delete(index);
-              }
-              setTicked(next);
-            }}
-          />
+        <Checkbox
+          key={index}
+          data-testid={`step-check-${index}`}
+          checked={ticked.has(index)}
+          disabled={answered !== undefined}
+          onChange={(e) => {
+            const next = new Set(ticked);
+            if (e.target.checked) {
+              next.add(index);
+            } else {
+              next.delete(index);
+            }
+            setTicked(next);
+          }}
+        >
           {text(item)}
-        </label>
+        </Checkbox>
       ))}
       {answered === undefined ? (
-        <button
-          type="button"
+        <Button
           data-testid="step-confirm"
-          className="self-start rounded border border-wp-border px-2 text-sm"
+          className="self-start"
           disabled={ticked.size < items.length}
           onClick={() => onAnswer([...ticked].sort((a, b) => a - b).join(','))}
         >
           {t('alarms.procedure.confirm')}
-        </button>
+        </Button>
       ) : null}
     </div>
   );
@@ -147,10 +144,8 @@ function Photo({ answered, onAnswer, sendPhoto }: StepProps) {
   };
   return (
     <div className="flex flex-col gap-1 text-sm">
-      <label className="flex items-center gap-1">
-        {t('alarms.procedure.photo')}
-        <input
-          type="file"
+      <Field label={t('alarms.procedure.photo')}>
+        <FileInput
           accept={photoTypes.join(',')}
           data-testid="step-photo"
           disabled={sending}
@@ -163,14 +158,14 @@ function Photo({ answered, onAnswer, sendPhoto }: StepProps) {
             e.target.value = '';
           }}
         />
-      </label>
+      </Field>
       <span role="status" data-testid="step-photo-sending" className="text-xs text-wp-text-muted">
         {sending ? t('alarms.procedure.photoSending') : ''}
       </span>
       {refused ? (
-        <span role="alert" data-testid="step-photo-refused" className="text-xs text-wp-state-alarm">
+        <Message tone="error" testId="step-photo-refused">
           {t('alarms.procedure.photoRefused', { max: maxFileBytes / 1024 / 1024 })}
-        </span>
+        </Message>
       ) : null}
     </div>
   );
@@ -189,7 +184,7 @@ function Input(props: StepProps) {
   }
   return (
     <form
-      className="flex gap-1"
+      className="flex gap-2"
       onSubmit={(e) => {
         e.preventDefault();
         if (value.trim() !== '') {
@@ -197,17 +192,16 @@ function Input(props: StepProps) {
         }
       }}
     >
-      <input
+      <TextInput
         type={type === 'number' ? 'number' : 'text'}
         aria-label={t('alarms.procedure.title')}
         data-testid="step-input"
-        className="rounded border border-wp-border px-1 text-sm"
         value={value}
         onChange={(e) => setValue(e.target.value)}
       />
-      <button type="submit" data-testid="step-save" className="rounded border border-wp-border px-2 text-sm">
+      <Button type="submit" data-testid="step-save">
         {t('alarms.procedure.save')}
-      </button>
+      </Button>
     </form>
   );
 }
@@ -220,19 +214,14 @@ function Call({ step, answered, onAnswer }: StepProps) {
       {phone === undefined ? (
         <span>{t('alarms.procedure.contactLocation')}</span>
       ) : (
-        <a href={`tel:${phone}`} data-testid="step-call" className="underline">
+        <a href={`tel:${phone}`} data-testid="step-call" className={buttonStyle()}>
           {t('alarms.procedure.call', { phone })}
         </a>
       )}
       {answered === undefined ? (
-        <button
-          type="button"
-          data-testid="step-done"
-          className="rounded border border-wp-border px-2"
-          onClick={() => onAnswer('called')}
-        >
+        <Button data-testid="step-done" onClick={() => onAnswer('called')}>
           {t('alarms.procedure.done')}
-        </button>
+        </Button>
       ) : null}
     </div>
   );
@@ -272,10 +261,8 @@ function StartAutomation({ step, answered, alarmId, onAnswer }: StepProps) {
   };
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
-      <button
-        type="button"
+      <Button
         data-testid="step-run"
-        className="rounded border border-wp-border px-2"
         disabled={!allowed || answered !== undefined || start.isPending}
         title={allowed ? undefined : t('alarms.procedure.actionRefused')}
         onClick={() => {
@@ -287,16 +274,16 @@ function StartAutomation({ step, answered, alarmId, onAnswer }: StepProps) {
         }}
       >
         {t('alarms.procedure.run')}
-      </button>
+      </Button>
       {(known.data !== undefined || known.error?.status === 403) && !allowed ? (
         <span className="text-wp-text-muted" data-testid="step-run-refused">
           {t('alarms.procedure.actionRefused')}
         </span>
       ) : null}
       {start.error === null ? null : (
-        <span role="alert" className="text-wp-state-alarm" data-testid="step-run-error">
+        <Message tone="error" testId="step-run-error">
           {errorText(start.error)}
-        </span>
+        </Message>
       )}
       <StepUpDialog
         open={proving}
@@ -321,15 +308,14 @@ function Action(props: StepProps) {
   const allowed = available.data?.some((a) => a.command === command?.path) === true;
   if (testMode === true) {
     return (
-      <button
-        type="button"
+      <Button
         data-testid="step-run"
-        className="self-start rounded border border-wp-border px-2 text-sm"
+        className="self-start"
         disabled={answered !== undefined}
         onClick={() => onAnswer('test')}
       >
         {t('alarms.procedure.run')}
-      </button>
+      </Button>
     );
   }
   if (step.parameters?.automation !== undefined) {
@@ -340,10 +326,8 @@ function Action(props: StepProps) {
   }
   return (
     <div className="flex items-center gap-2 text-sm">
-      <button
-        type="button"
+      <Button
         data-testid="step-run"
-        className="rounded border border-wp-border px-2"
         disabled={!allowed || answered !== undefined || send.isPending}
         title={allowed ? undefined : t('alarms.procedure.actionRefused')}
         onClick={() => {
@@ -360,7 +344,7 @@ function Action(props: StepProps) {
         }}
       >
         {t('alarms.procedure.run')}
-      </button>
+      </Button>
       {available.data !== undefined && !allowed ? (
         <span className="text-wp-text-muted" data-testid="step-run-refused">
           {t('alarms.procedure.actionRefused')}
@@ -401,22 +385,16 @@ function Wait({ step, answered, onAnswer }: StepProps) {
   if (over) {
     // The wait is over but its answer was not saved: the user sends it again.
     return (
-      <button
-        type="button"
-        data-testid="step-done"
-        className="self-start rounded border border-wp-border px-2 text-sm"
-        onClick={() => onAnswer('waited')}
-      >
+      <Button data-testid="step-done" className="self-start" onClick={() => onAnswer('waited')}>
         {t('alarms.procedure.done')}
-      </button>
+      </Button>
     );
   }
   if (endsAt === undefined) {
     return (
-      <button
-        type="button"
+      <Button
         data-testid="step-wait-start"
-        className="self-start rounded border border-wp-border px-2 text-sm"
+        className="self-start"
         onClick={() => {
           const start = Date.now();
           setNow(start);
@@ -424,7 +402,7 @@ function Wait({ step, answered, onAnswer }: StepProps) {
         }}
       >
         {t('alarms.procedure.startWait')}
-      </button>
+      </Button>
     );
   }
   return (
@@ -443,14 +421,9 @@ function Step(props: StepProps & { number: number }) {
     case 'instruction':
       body =
         answered === undefined ? (
-          <button
-            type="button"
-            data-testid="step-done"
-            className="self-start rounded border border-wp-border px-2 text-sm"
-            onClick={() => onAnswer('done')}
-          >
+          <Button data-testid="step-done" className="self-start" onClick={() => onAnswer('done')}>
             {t('alarms.procedure.done')}
-          </button>
+          </Button>
         ) : null;
       break;
     case 'checklist':
@@ -474,7 +447,7 @@ function Step(props: StepProps & { number: number }) {
   }
   return (
     <li
-      className="flex flex-col gap-1 rounded border border-wp-border p-2"
+      className="flex flex-col gap-2 rounded border border-wp-border bg-wp-surface p-3"
       data-testid="procedure-step"
       data-step={step.id}
       data-answered={answered === undefined ? 'false' : 'true'}
@@ -483,8 +456,8 @@ function Step(props: StepProps & { number: number }) {
         <span aria-hidden="true">{answered === undefined ? `${props.number}.` : '✓'}</span>
         {text(step.label)}
         {step.mandatory ? (
-          <span className="rounded bg-wp-surface-raised px-1 text-xs" data-testid="step-mandatory">
-            {t('alarms.procedure.mandatory')}
+          <span data-testid="step-mandatory">
+            <Badge>{t('alarms.procedure.mandatory')}</Badge>
           </span>
         ) : null}
       </span>

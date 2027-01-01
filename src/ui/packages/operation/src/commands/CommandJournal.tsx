@@ -1,5 +1,6 @@
 import { formatDuration, useCulture } from '@watchpoint/i18n';
-import { useId, useMemo, useState } from 'react';
+import { Field, Segmented, Select, Table, TextInput } from '@watchpoint/ui';
+import { useMemo, useState } from 'react';
 import { CommandStatus } from './CommandStatus.tsx';
 import { useLiveCommands } from './hooks.ts';
 import { summarizeArguments, type CommandItem, type CommandState } from './model.ts';
@@ -65,8 +66,6 @@ function durationOf(item: CommandItem): string | undefined {
 export function CommandJournal({ canViewAll, deviceName: givenName }: CommandJournalProps) {
   const { t, commandName } = useOperationText();
   const { culture } = useCulture();
-  const textId = useId();
-  const stateId = useId();
   const [view, setView] = useState<'mine' | 'all'>('mine');
   const [text, setText] = useState('');
   const [state, setState] = useState<CommandState | ''>('');
@@ -105,44 +104,21 @@ export function CommandJournal({ canViewAll, deviceName: givenName }: CommandJou
     <section aria-label={t('commands.journal.title')} data-testid="command-journal" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-end gap-3">
         {canViewAll ? (
-          <div role="radiogroup" aria-label={t('commands.journal.title')} className="flex gap-1">
-            {(['mine', 'all'] as const).map((v) => (
-              <button
-                key={v}
-                type="button"
-                role="radio"
-                aria-checked={view === v}
-                data-testid={`journal-view-${v}`}
-                onClick={() => setView(v)}
-                className="px-2 py-1 text-sm rounded border border-wp-border cursor-pointer aria-checked:bg-wp-surface-raised"
-              >
-                {t(`commands.journal.${v}`)}
-              </button>
-            ))}
-          </div>
-        ) : null}
-        <div className="flex flex-col gap-1">
-          <label htmlFor={textId} className="text-xs">
-            {t('commands.journal.filterText')}
-          </label>
-          <input
-            id={textId}
-            data-testid="journal-filter-text"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            className="px-2 py-1 rounded border border-wp-border bg-wp-bg text-sm"
+          <Segmented
+            label={t('commands.journal.title')}
+            value={view}
+            onChange={setView}
+            options={(['mine', 'all'] as const).map((v) => ({ value: v, label: t(`commands.journal.${v}`) }))}
           />
-        </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor={stateId} className="text-xs">
-            {t('commands.journal.filterState')}
-          </label>
-          <select
-            id={stateId}
+        ) : null}
+        <Field label={t('commands.journal.filterText')}>
+          <TextInput data-testid="journal-filter-text" value={text} onChange={(e) => setText(e.target.value)} />
+        </Field>
+        <Field label={t('commands.journal.filterState')}>
+          <Select
             data-testid="journal-filter-state"
             value={state}
             onChange={(e) => setState(e.target.value as CommandState | '')}
-            className="px-2 py-1 rounded border border-wp-border bg-wp-bg text-sm"
           >
             <option value="">{t('commands.journal.anyState')}</option>
             {states.map((s) => (
@@ -150,17 +126,15 @@ export function CommandJournal({ canViewAll, deviceName: givenName }: CommandJou
                 {t(`commands.status.${stateKeys[s]}`)}
               </option>
             ))}
-          </select>
-        </div>
+          </Select>
+        </Field>
       </div>
       {liveStale ? <StaleNote /> : null}
-      <table className="text-sm w-full">
+      <Table dense>
         <thead>
           <tr>
             {columns.map((c) => (
-              <th key={c} className="text-start font-medium">
-                {t(`commands.journal.columns.${c}`)}
-              </th>
+              <th key={c}>{t(`commands.journal.columns.${c}`)}</th>
             ))}
           </tr>
         </thead>
@@ -185,7 +159,7 @@ export function CommandJournal({ canViewAll, deviceName: givenName }: CommandJou
             );
           })}
         </tbody>
-      </table>
+      </Table>
       {rows.length === 0 ? <p className="text-sm text-wp-text-muted">{t('commands.journal.empty')}</p> : null}
     </section>
   );

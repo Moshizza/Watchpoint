@@ -46,6 +46,7 @@ export const registrySchemas: Record<'site' | 'device' | 'location' | 'tag' | 'l
       timeZone: { type: 'string', maxLength: 64, 'x-wp-ui': { custom: true } },
       address: { type: 'string', maxLength: 500, 'x-wp-ui': { custom: true } },
       coordinates: { type: 'object', 'x-wp-ui': { custom: true } },
+      appearance: { type: 'object', 'x-wp-ui': { custom: true } },
     },
   },
   device: {
@@ -159,6 +160,13 @@ export function siteDocument(site: SiteRecord): Record<string, unknown> {
     timeZone: site.defaultTimezone,
     ...(site.address == null ? {} : { address: site.address }),
     coordinates: geometryDocument(site.coordinates),
+    appearance:
+      site.appearance == null
+        ? {}
+        : {
+            skin: site.appearance.skin,
+            colours: site.appearance.colours ?? {},
+          },
   };
 }
 
