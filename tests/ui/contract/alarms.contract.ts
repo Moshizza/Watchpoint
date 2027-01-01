@@ -9,7 +9,7 @@ import {
 } from '../../e2e/harness/index.ts';
 import { launchChromium, openDesktopUi } from './support.ts';
 
-// Integration matrix §3, X-UIO-ALM-C-001: the operation UI's alarm console in a browser, on the real API and live hub
+// Integration matrix §3, X-UIO-ALM-C-001 and -002: the operation UI's alarm console in a browser, on the real API and live hub
 // of a node (no FakeLiveHub): the desktop UI bundle the node serves, with a stand-in for the shell's bridge (DSK §3),
 // shows a simulator alarm and acknowledges it.
 
@@ -63,5 +63,17 @@ test('X-UIO-ALM-C-001 the alarm console shows a simulator alarm and acknowledges
   const acknowledged = (await admin.alarm(alarm!.id)).alarm;
   expect(acknowledged.state).toBe('acknowledged');
   expect(acknowledged.acknowledgedBy).toBe((await admin.user(adminLogin)).id);
+  await page.close();
+});
+
+test('X-UIO-ALM-C-002 a key that is held down is one press for a real browser too', async () => {
+  const page = await openDesktopUi(browser, node.url);
+  const filter = page.getByTestId('alarm-filter-open');
+  await filter.focus();
+  // The second one is a repetition: it would close the filters again.
+  await page.keyboard.down('Enter');
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await expect(page.getByTestId('alarm-filter-category')).toBeVisible();
   await page.close();
 });
