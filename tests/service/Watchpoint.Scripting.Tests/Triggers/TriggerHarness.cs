@@ -150,6 +150,9 @@ internal sealed class FakeLog : ILogConsumerFactory
 
     private event Action? Written;
 
+    /// <summary>How many read it now.</summary>
+    public int Open => Written?.GetInvocationList().Length ?? 0;
+
     public void Write(LogRecord record)
     {
         lock (_gate)

@@ -3,6 +3,7 @@ using Shouldly;
 using Watchpoint.Integrations.Hosting.Contracts;
 using Watchpoint.Scripting.Contracts;
 using Watchpoint.Scripting.HostProtocol;
+using Watchpoint.Scripting.Internal.Host;
 using Xunit;
 
 namespace Watchpoint.Scripting.Tests.NodeSide;
@@ -11,6 +12,24 @@ namespace Watchpoint.Scripting.Tests.NodeSide;
 public sealed class LateAnswerTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task SCR_U_147_Nobody_hears_that_a_version_runs_before_the_node_has_noted_it()
+    {
+        var clock = new AskedTime();
+        var link = new HostLink(1, new WireWriter<NodeMessage>(Channel.CreateUnbounded<byte[]>()), clock);
+        var script = NodeHarness.Script(Guid.NewGuid(), 1, "");
+        var deploy = link.DeployAsync(script, TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        // The clock is asked while the node takes the answer in: whoever waits must still wait then, or a call of it would find no version and be kept for nobody.
+        bool? heard = null;
+        clock.Asked = () => heard ??= Task.WaitAny(new Task[] { deploy }, TimeSpan.FromMilliseconds(200)) == 0;
+        link.TryComplete(new HostMessage { DeployResult = new DeployResult { RequestId = "1", Ok = true } }).ShouldBeTrue();
+
+        heard.ShouldBe(false);
+        (await deploy).Ok.ShouldBeTrue();
+        link.DeployedVersion(script.ScriptId).ShouldBe(1);
+    }
 
     [Fact(DisplayName = "SCR_U_030: when a version that was given up loads after all, the published one is deployed again")]
     public async Task SCR_U_030_published_again()
@@ -146,6 +165,17 @@ public sealed class LateAnswerTests
         {
             _toNode.Writer.TryComplete();
             await _session;
+        }
+    }
+
+    private sealed class AskedTime : TimeProvider
+    {
+        public Action? Asked { get; set; }
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            Asked?.Invoke();
+            return base.GetUtcNow();
         }
     }
 }

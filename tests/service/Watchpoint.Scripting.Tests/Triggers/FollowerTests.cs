@@ -76,7 +76,7 @@ public sealed class FollowerTests : IAsyncLifetime
         // Nobody listens: what happens then starts nothing later.
         await _node.Manager.UndeployAsync(script.ScriptId, Ct);
         await _node.Manager.UndeployAsync(second.ScriptId, Ct);
-        _table.Current.Log.ShouldBeEmpty();
+        await NodeHarness.UntilAsync(() => _log.Open == 0);
         Emit("a.before");
         await _node.DeployAsync(script with { Version = 2 });
         await ReadsAsync(5);

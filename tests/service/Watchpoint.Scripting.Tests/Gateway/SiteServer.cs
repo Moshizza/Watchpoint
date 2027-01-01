@@ -55,8 +55,8 @@ internal sealed class SiteServer : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _stop.CancelAsync();
+        await _serving; // before the listener goes: the loop may be about to accept again
         _listener.Dispose();
-        await _serving;
         _stop.Dispose();
         _certificate.Dispose();
     }

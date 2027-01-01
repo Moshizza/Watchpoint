@@ -49,18 +49,19 @@ internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> w
     private void Answered(Loading loading, DeployResult result)
     {
         var id = loading.Script.ScriptId;
-        if (!loading.Answer(result))
+        void Note()
         {
             if (result.Ok)
             {
-                Stray(id);
+                _strays.TryRemove(id, out _);
+                _deployed[id] = loading.Script.Version;
+                Retire(id, loading.Script.Version);
             }
         }
-        else if (result.Ok)
+
+        if (!loading.Answer(result, Note) && result.Ok)
         {
-            _strays.TryRemove(id, out _);
-            _deployed[id] = loading.Script.Version;
-            Retire(id, loading.Script.Version);
+            Stray(id);
         }
     }
 
@@ -361,8 +362,8 @@ internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> w
 
         public Task<DeployResult> Done => _done.Task;
 
-        /// <summary>Gives the answer of the host; <see langword="false"/> when it comes too late.</summary>
-        public bool Answer(DeployResult result)
+        /// <summary>Gives the answer of the host; <see langword="false"/> when it comes too late. Whoever waits hears it after the node has noted it: a call that follows at once must find the version.</summary>
+        public bool Answer(DeployResult result, Action? note = null)
         {
             lock (_done)
             {
@@ -372,6 +373,7 @@ internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> w
                 }
 
                 _answer = result;
+                note?.Invoke();
                 _done.TrySetResult(result);
                 return true;
             }
