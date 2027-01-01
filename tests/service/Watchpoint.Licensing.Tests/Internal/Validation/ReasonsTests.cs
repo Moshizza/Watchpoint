@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Shouldly;
+using Watchpoint.Kernel.Testing;
 using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Internal.Notices;
 using Watchpoint.Licensing.Internal.Storage;
@@ -251,6 +252,197 @@ public sealed class ReasonsTests
         site.Time.Advance((10 - clock.Days) * _day);
         var left = await node.EvaluateAsync();
         (left.State, left.Issues.ShouldHaveSingleItem().Since, left.Issues[0].GraceUntil).ShouldBe((LicenceState.Grace, begun.Since, begun.GraceUntil));
+    }
+
+    [Theory]
+    [MemberData(nameof(Kinds))]
+    public async Task LIC_U_070_A_restricted_site_stays_restricted_whatever_its_clock_says_until_the_reason_is_repaired(LicenceIssueKind kind)
+    {
+        var reason = Reason.Of(kind);
+        var (site, node) = await LicensedSite.CreateAsync(reason);
+        using var _ = site;
+        await reason.BeginAsync(node);
+        var since = (await node.EvaluateAsync()).Issues.ShouldHaveSingleItem().Since;
+        site.Time.Advance((reason.Days * _day) + _moment);
+        (await node.EvaluateAsync()).State.ShouldBe(LicenceState.Restricted);
+
+        var told = new HashSet<(Guid Id, LicenceNoticeKind Kind)>();
+        foreach (var behind in new[] { TimeSpan.FromHours(23), 20 * _day, 200 * _day, TimeSpan.Zero })
+        {
+            node.Clock.Ahead = -behind;
+            foreach (var restart in new[] { false, true })
+            {
+                if (restart)
+                {
+                    node.Restart();
+                }
+
+                var status = await node.EvaluateAsync();
+                (status.State, node.Guard.Closed).ShouldBe((LicenceState.Restricted, true), $"{behind} behind");
+                status.Issues.Single(i => i.Kind == kind).ShouldSatisfyAllConditions(i => i.Ended.ShouldBeTrue(), i => i.Since.ShouldBe(since));
+                // Told once as the end of its time, and not as a time that is still running.
+                told.UnionWith(LicenceDue.Of(status, node.Clock.GetUtcNow()).Where(n => n.Problem == kind).Select(n => (n.Id, n.Kind)));
+            }
+        }
+
+        told.ShouldHaveSingleItem().Kind.ShouldBe(LicenceNoticeKind.Restricted);
+        await reason.RepairAsync(node);
+        var after = await node.EvaluateAsync();
+        (after.State, after.Issues.Count).ShouldBe((LicenceState.Licensed, 0));
+    }
+
+    [Theory]
+    [InlineData(TemporaryOveruse, true)]
+    [InlineData(TermExpired, false)]
+    [InlineData(OnlineValidationOverdue, false)]
+    [InlineData(NodeNotLicensed, true)]
+    public async Task LIC_U_161_A_newly_issued_licence_ends_the_restriction_and_the_same_one_again_does_not(LicenceIssueKind kind, bool stillThere)
+    {
+        var reason = Reason.Of(kind);
+        var (site, node) = await LicensedSite.CreateAsync(reason);
+        using var _ = site;
+        await reason.BeginAsync(node);
+        await node.EvaluateAsync();
+        site.Time.Advance((reason.Days * _day) + _moment);
+        (await node.EvaluateAsync()).State.ShouldBe(LicenceState.Restricted);
+
+        var importing = kind == NodeNotLicensed ? site.Nodes[1] : node;
+        foreach (var damaged in new[] { false, true })
+        {
+            if (damaged)
+            {
+                // Also when the stored one can no longer be read: it is the same licence.
+                await site.ReplaceInLicenceAsync("watchpoint-licence/1", "");
+            }
+
+            // One whose term is over is refused altogether.
+            (await importing.ImportAsync(site.Licence)).IsSuccess.ShouldBe(kind != TermExpired);
+            (await node.EvaluateAsync()).State.ShouldBe(LicenceState.Restricted);
+        }
+
+        await importing.RenewAsync();
+        var renewed = await node.EvaluateAsync();
+
+        // What is still wrong begins anew, with its whole time.
+        renewed.State.ShouldBe(stillThere ? LicenceState.Grace : LicenceState.Licensed);
+        renewed.Issues.Select(i => (i.Kind, i.Since, i.Ended)).ShouldBe(stillThere ? [(kind, site.Time.GetUtcNow(), false)] : []);
+    }
+
+    [Fact]
+    public async Task LIC_U_166_A_licence_that_was_issued_before_the_reason_began_does_not_end_the_restriction()
+    {
+        var reason = Reason.Of(TemporaryOveruse);
+        var (site, node) = await LicensedSite.CreateAsync(reason);
+        using var _ = site;
+        site.Time.Advance(_day);
+        var kept = site.NextLicence();
+        site.Time.Advance(_day);
+        await reason.BeginAsync(node);
+        await node.EvaluateAsync();
+        site.Time.Advance((reason.Days * _day) + _moment);
+        await node.EvaluateAsync();
+
+        (await node.ImportAsync(kept)).ShouldBeSuccess();
+
+        (await node.EvaluateAsync()).State.ShouldBe(LicenceState.Restricted);
+        await node.RenewAsync();
+        (await node.EvaluateAsync()).State.ShouldBe(LicenceState.Grace);
+    }
+
+    [Fact]
+    public async Task LIC_U_162_A_newly_issued_licence_helps_a_site_whose_clock_is_still_behind()
+    {
+        var (site, node) = await LicensedSite.CreateAsync(Reason.Of(TermExpired));
+        using var _ = site;
+        await Reason.Of(TermExpired).BeginAsync(node);
+        await node.EvaluateAsync();
+        site.Time.Advance((30 * _day) + _moment);
+        (await node.EvaluateAsync()).State.ShouldBe(LicenceState.Restricted);
+
+        node.Clock.Ahead = -400 * _day;
+        await node.RenewAsync();
+
+        var status = await node.EvaluateAsync();
+        status.State.ShouldBe(LicenceState.Grace);
+        status.Issues.ShouldHaveSingleItem().Kind.ShouldBe(ClockRollback);
+    }
+
+    [Theory]
+    [InlineData(TemporaryOveruse)]
+    [InlineData(TermExpired)]
+    [InlineData(OnlineValidationOverdue)]
+    public async Task LIC_U_163_What_was_found_while_the_clock_was_ahead_has_no_longer_time_than_any_other(LicenceIssueKind kind)
+    {
+        var reason = Reason.Of(kind);
+        var (site, node) = await LicensedSite.CreateAsync(reason);
+        using var _ = site;
+        await site.UseAsync(kind == TemporaryOveruse ? LicensedSite.Units + 1 : LicensedSite.Units);
+        node.Clock.Ahead = 400 * _day;
+        (await node.EvaluateAsync()).Issues.Single(i => i.Kind == kind).Since.ShouldBe(site.Time.GetUtcNow() + (400 * _day));
+        if (reason.Online)
+        {
+            await site.CheckInAsync(node.Clock.GetUtcNow());
+        }
+
+        node.Clock.Ahead = TimeSpan.Zero;
+        site.Time.Advance(_day);
+        await node.RenewAsync();
+
+        var status = await node.EvaluateAsync();
+        status.Issues.ShouldAllBe(i => i.Since <= site.Time.GetUtcNow());
+        status.Issues.Select(i => i.Kind).ShouldBe(kind == TemporaryOveruse ? [kind] : []);
+
+        // The days of the check-in are counted from now as well.
+        site.Time.Advance(23 * _day);
+        (await node.EvaluateAsync()).Issues.Any(i => i.Kind == OnlineValidationOverdue).ShouldBe(reason.Online);
+    }
+
+    [Fact]
+    public async Task LIC_U_164_A_site_that_was_off_for_months_has_two_weeks_to_check_in()
+    {
+        var (site, node) = await LicensedSite.CreateAsync(Reason.Of(OnlineValidationOverdue));
+        using var _ = site;
+        site.Time.Advance(120 * _day);
+        node.Restart();
+
+        var status = await node.EvaluateAsync();
+
+        status.State.ShouldBe(LicenceState.Grace);
+        status.Issues.ShouldHaveSingleItem().GraceUntil.ShouldBe(site.Time.GetUtcNow() + (14 * _day));
+        site.Time.Advance((14 * _day) + _moment);
+        (await node.EvaluateAsync()).State.ShouldBe(LicenceState.Restricted);
+
+        // Off again: no more time.
+        site.Time.Advance(120 * _day);
+        node.Restart();
+        (await node.EvaluateAsync()).State.ShouldBe(LicenceState.Restricted);
+        await site.CheckInAsync();
+        (await node.EvaluateAsync()).State.ShouldBe(LicenceState.Licensed);
+    }
+
+    [Theory]
+    [MemberData(nameof(Kinds))]
+    public async Task LIC_U_165_A_site_that_was_restricted_before_the_update_stays_so(LicenceIssueKind kind)
+    {
+        var reason = Reason.Of(kind);
+        var (site, node) = await LicensedSite.CreateAsync(reason);
+        using var _ = site;
+        await reason.BeginAsync(node);
+        await node.EvaluateAsync();
+        site.Time.Advance((reason.Days * _day) + _moment);
+        await node.EvaluateAsync();
+
+        // An older version knows neither when the time ended nor when a licence was issued.
+        await using (var db = site.Database.CreateDbContext())
+        {
+            await db.Findings.ExecuteUpdateAsync(f => f.SetProperty(x => x.EndedAt, (DateTimeOffset?)null).SetProperty(x => x.GraceUntil, (DateTimeOffset?)null), TestContext.Current.CancellationToken);
+            await db.Licences.ExecuteUpdateAsync(l => l.SetProperty(x => x.IssuedAt, (DateTimeOffset?)null), TestContext.Current.CancellationToken);
+        }
+
+        node.Restart();
+        (await node.EvaluateAsync()).State.ShouldBe(LicenceState.Restricted);
+        node.Clock.Ahead = -20 * _day;
+        (await node.EvaluateAsync()).State.ShouldBe(LicenceState.Restricted);
     }
 
     public static MatrixTheoryData<LicenceIssueKind, LicenceIssueKind> WhileUnread { get; } =

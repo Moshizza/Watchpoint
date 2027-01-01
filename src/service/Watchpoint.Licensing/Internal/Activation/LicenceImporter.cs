@@ -85,7 +85,7 @@ internal sealed class LicenceImporter(
         }
 
         var payload = document.Payload;
-        DateTimeOffset? lastIssued = null;
+        bool newlyIssued;
         var reset = false;
         await using (var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false))
         {
@@ -98,13 +98,9 @@ internal sealed class LicenceImporter(
                 return Error.Create(ErrorKind.Conflict, LicensingErrors.Superseded, ("version", highest));
             }
 
-            foreach (var row in accepted)
-            {
-                if (LicenceDocument.Parse(row.Document, keys).TryGetValue(out var earlier, out _))
-                {
-                    lastIssued = lastIssued is { } latest && latest > earlier.Payload.IssuedAt ? latest : earlier.Payload.IssuedAt;
-                }
-            }
+            // Issued after everything accepted so far; a row whose document can no longer be read counts by its columns.
+            newlyIssued = accepted.All(r => (r.LicenceId != payload.LicenceId || r.Version < payload.Version)
+                && !(IssuedAt(r) >= payload.IssuedAt));
 
             foreach (var row in accepted.Where(r => r.Current))
             {
@@ -117,6 +113,7 @@ internal sealed class LicenceImporter(
                 LicenceId = payload.LicenceId,
                 Version = payload.Version,
                 Document = content,
+                IssuedAt = payload.IssuedAt,
                 ImportedAt = time.GetUtcNow(),
                 ImportedBy = source.User?.Value,
                 Current = true,
@@ -139,11 +136,23 @@ internal sealed class LicenceImporter(
 
         AfterStore?.Invoke();
 
-        // A valid licence ends what was found tampered with.
+        // A valid licence ends what was found tampered with, a newly issued one also what restricts the site. A check-in noted while the clock was
+        // ahead counts from now.
         try
         {
+            var now = time.GetUtcNow();
             await using var db = await dbFactory.CreateDbContextAsync(CancellationToken.None).ConfigureAwait(false);
-            await Findings.ClearTamperedAsync(db, time.GetUtcNow(), CancellationToken.None).ConfigureAwait(false);
+            await Findings.ClearTamperedAsync(db, now, CancellationToken.None).ConfigureAwait(false);
+            if (newlyIssued)
+            {
+                await Findings.ClearEndedAsync(db, payload.IssuedAt, now, CancellationToken.None).ConfigureAwait(false);
+                if (payload.IssuedAt <= now && await db.CheckIns.AsTracking().FirstOrDefaultAsync(CancellationToken.None).ConfigureAwait(false) is { } checkIn
+                    && checkIn.LastSuccessAt > now)
+                {
+                    checkIn.LastSuccessAt = now;
+                    await db.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
+                }
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -151,7 +160,7 @@ internal sealed class LicenceImporter(
         }
 
         // A clock that jumped ahead and was corrected: a licence newer than every one accepted, issued by now, proves the time.
-        if ((lastIssued is null || payload.IssuedAt > lastIssued) && payload.IssuedAt <= time.GetUtcNow())
+        if (newlyIssued && payload.IssuedAt <= time.GetUtcNow())
         {
             try
             {
@@ -179,6 +188,9 @@ internal sealed class LicenceImporter(
 
         return new ImportedLicence(payload.LicenceId, payload.Version, reset);
     }
+
+    private DateTimeOffset? IssuedAt(LicenceRecord row) =>
+        row.IssuedAt ?? (LicenceDocument.Parse(row.Document, keys).TryGetValue(out var document, out _) ? document.Payload.IssuedAt : null);
 
     private async Task RecordAsync(string action, AuditOutcome outcome, Source source, JsonObject details, CancellationToken ct)
     {

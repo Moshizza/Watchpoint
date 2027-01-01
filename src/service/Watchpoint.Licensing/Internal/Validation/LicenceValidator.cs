@@ -34,7 +34,7 @@ internal sealed class LicenceValidator : IDisposable
     {
         [LicenceIssueKind.TemporaryOveruse] = TimeSpan.FromDays(30),
         [LicenceIssueKind.TermExpired] = TimeSpan.FromDays(30),
-        [LicenceIssueKind.OnlineValidationOverdue] = TimeSpan.FromDays(30),
+        [LicenceIssueKind.OnlineValidationOverdue] = TimeSpan.FromDays(7),
         [LicenceIssueKind.FootprintMismatch] = TimeSpan.FromDays(14),
         [LicenceIssueKind.NodeNotLicensed] = TimeSpan.FromDays(14),
         [LicenceIssueKind.ClockRollback] = TimeSpan.FromDays(3),
@@ -101,7 +101,7 @@ internal sealed class LicenceValidator : IDisposable
 
         if (lastKnown?.Read() is { } stored)
         {
-            LastKnown = new LicenceStatus(stored.State, [.. stored.Issues.Select(i => new LicenceIssue(i.Kind, i.Since, i.GraceUntil, new Dictionary<string, object?>()))],
+            LastKnown = new LicenceStatus(stored.State, [.. stored.Issues.Select(i => new LicenceIssue(i.Kind, i.Since, i.GraceUntil, new Dictionary<string, object?>()) { Ended = i.Ended })],
                 stored.Licence, Usage.Empty(stored.EvaluatedAt), stored.EvaluatedAt);
             CachedQuotas = stored.Quotas;
             CachedFeatures = new HashSet<string>(stored.Features, StringComparer.Ordinal);
@@ -218,6 +218,10 @@ internal sealed class LicenceValidator : IDisposable
         var previous = open.ToDictionary(f => f.Key, f => f.Value.Since);
         var issues = new List<LicenceIssue>();
 
+        // An end that has passed stays passed: what has to do with a date asks the latest time seen, never a clock that is behind.
+        var clockResult = await _clockGuard.CheckAsync(ct).ConfigureAwait(false);
+        var seen = clockResult.MaxSeenUtc;
+
         var licenceRow = await db.Licences.FirstOrDefaultAsync(l => l.Current, ct).ConfigureAwait(false);
         LicenceDocument? document = null;
         if (licenceRow is not null)
@@ -240,12 +244,12 @@ internal sealed class LicenceValidator : IDisposable
         LicenceSummary? summary = null;
         if (document is not null)
         {
-            summary = ValidateDocument(document, issues, previous, now);
+            summary = ValidateDocument(document, issues, previous, now, seen);
             await CheckNodeAsync(document, issues, previous, now, ct).ConfigureAwait(false);
             if (document.Payload.Type == LicenceType.OnlineValidated)
             {
                 CheckInstallation(db, licenceRow!, document.Payload.Site.InstallationId, issues, previous, now);
-                await CheckOnlineAsync(db, document.Payload, issues, now, ct).ConfigureAwait(false);
+                await CheckOnlineAsync(db, document.Payload, issues, previous, now, seen, ct).ConfigureAwait(false);
             }
 
             var resolvedQuotas = Editions.ResolveQuotas(document.Payload.Edition, document.Payload.Quotas);
@@ -262,9 +266,7 @@ internal sealed class LicenceValidator : IDisposable
             // Not being readable repairs nothing: what was found before goes on, with its own time.
             foreach (var kind in _saidByTheLicence.Where(k => open.ContainsKey(k) && issues.All(i => i.Kind != k)))
             {
-                var begun = previous[kind];
-                var grace = kind == LicenceIssueKind.OnlineValidationOverdue ? _grace[kind] - CheckInNotice : _grace[kind];
-                issues.Add(new LicenceIssue(kind, begun, begun + grace, new Dictionary<string, object?>(StringComparer.Ordinal)));
+                Add(issues, previous, now, kind);
             }
         }
 
@@ -280,14 +282,14 @@ internal sealed class LicenceValidator : IDisposable
                 Add(issues, previous, now, LicenceIssueKind.Tampered, ("source", "trial"));
             }
 
-            if (trial?.StartedAt is { } started && now < started + TrialService.Length)
+            if (trial?.StartedAt is { } started && seen < started + TrialService.Length)
             {
                 inTrial = true;
                 // The trial limits device units (and, at a new connection, integrations): no seat limit (spec LIC §9).
                 CachedQuotas = new UsageQuotas(TrialService.DeviceUnits, DesktopSeats: null, WebSeats: null, MobileUsers: null, Nodes: null, RemoteHosts: null);
                 CachedFeatures = new HashSet<string>(Editions.ResolveFeatures(TrialEdition, []), StringComparer.Ordinal);
                 summary = new LicenceSummary("trial", 0, TrialEdition, LicenceModelKind.Trial, started + TrialService.Length, []);
-                if (started + TrialService.Length - now <= TrialService.EndingNotice)
+                if (started + TrialService.Length - seen <= TrialService.EndingNotice)
                 {
                     Add(issues, previous, now, LicenceIssueKind.TrialEnding, ("validUntil", started + TrialService.Length));
                 }
@@ -304,7 +306,6 @@ internal sealed class LicenceValidator : IDisposable
             ValidateQuotas(document, usage, issues, previous, now);
         }
 
-        var clockResult = await _clockGuard.CheckAsync(ct).ConfigureAwait(false);
         if (clockResult.Tampered)
         {
             Add(issues, previous, now, LicenceIssueKind.Tampered, ("source", "clock_guard"));
@@ -322,20 +323,19 @@ internal sealed class LicenceValidator : IDisposable
             Add(issues, previous, now, LicenceIssueKind.Tampered, ("since", tampering.Since));
         }
 
-        var since = await Findings.ReconcileAsync(_dbFactory, _node, issues, now, ct).ConfigureAwait(false);
+        var found = await Findings.ReconcileAsync(_dbFactory, _node, issues, now, ct).ConfigureAwait(false);
         for (var i = 0; i < issues.Count; i++)
         {
-            // The check-in's days are counted from the last one, not from when the overdue was first seen.
-            if (issues[i].Kind != LicenceIssueKind.OnlineValidationOverdue && since.TryGetValue(issues[i].Kind, out var stored) && stored != issues[i].Since)
+            if (found.TryGetValue(issues[i].Kind, out var stored))
             {
-                issues[i] = issues[i] with { Since = stored, GraceUntil = issues[i].GraceUntil is { } until ? stored + (until - issues[i].Since) : null };
+                issues[i] = issues[i] with { Since = stored.Since, GraceUntil = stored.GraceUntil, Ended = stored.Ended };
             }
         }
 
-        var state = ComputeState(licenceRow, inTrial, issues, now);
+        var state = ComputeState(licenceRow, inTrial, issues);
         var status = new LicenceStatus(state, issues, summary, usage, now);
         await PersistAsync(db, status, ct).ConfigureAwait(false);
-        _store?.Write(new StoredStatus(state, [.. issues.Select(i => new PersistedStatusIssue(i.Kind, i.Since, i.GraceUntil))],
+        _store?.Write(new StoredStatus(state, [.. issues.Select(i => new PersistedStatusIssue(i.Kind, i.Since, i.GraceUntil, i.Ended))],
             summary, CachedQuotas, [.. CachedFeatures], now));
 
         if (document is not null && summary is not null && issues.Count == 0)
@@ -370,7 +370,8 @@ internal sealed class LicenceValidator : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private LicenceSummary ValidateDocument(LicenceDocument document, List<LicenceIssue> issues, IReadOnlyDictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now)
+    private LicenceSummary ValidateDocument(LicenceDocument document, List<LicenceIssue> issues, IReadOnlyDictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now,
+        DateTimeOffset seen)
     {
         var payload = document.Payload;
         var matches = new List<NodeFootprintMatch>();
@@ -402,7 +403,7 @@ internal sealed class LicenceValidator : IDisposable
 
         var validUntil = EndOf(payload.Model);
 
-        if (validUntil is { } end && now > end)
+        if (validUntil is { } end && seen > end)
         {
             Add(issues, previous, now, LicenceIssueKind.TermExpired, ("validUntil", end));
         }
@@ -416,12 +417,16 @@ internal sealed class LicenceValidator : IDisposable
     }
 
     // The row remembers that it was accepted under the id of an older version, so that the nodes without that file agree.
-    /// <summary>How long after the last check-in its absence is announced; thirty days after it the site is restricted.</summary>
+    /// <summary>How long after the last check-in its absence is announced; a week later the site is restricted.</summary>
     public static readonly TimeSpan CheckInNotice = TimeSpan.FromDays(23);
 
+    private static readonly TimeSpan _foundLate = TimeSpan.FromDays(4);
+
+    private static readonly TimeSpan _graceAfterPause = TimeSpan.FromDays(14);
+
     // An online-validated licence is good for 30 days from its last accepted check-in, or from when it was first imported.
-    private static async Task CheckOnlineAsync(LicensingDbContext db, LicencePayload licence, List<LicenceIssue> issues, DateTimeOffset now,
-        CancellationToken ct)
+    private static async Task CheckOnlineAsync(LicensingDbContext db, LicencePayload licence, List<LicenceIssue> issues,
+        Dictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now, DateTimeOffset seen, CancellationToken ct)
     {
         var rows = await db.Licences.Where(l => l.LicenceId == licence.LicenceId && l.Version == licence.Version)
             .Select(l => l.ImportedAt).ToListAsync(ct).ConfigureAwait(false);
@@ -433,11 +438,15 @@ internal sealed class LicenceValidator : IDisposable
             last = success;
         }
 
-        if (now - last >= CheckInNotice)
+        if (seen - last >= CheckInNotice)
         {
+            // Found in its first days, the time runs from day 23. A site that was off for longer has two weeks from now.
+            var open = previous.TryGetValue(LicenceIssueKind.OnlineValidationOverdue, out var begun);
+            var late = !open && (seen - last > CheckInNotice + _foundLate || last + CheckInNotice > now);
+            begun = open ? begun : late ? now : last + CheckInNotice;
             var details = new Dictionary<string, object?>(StringComparer.Ordinal) { ["lastCheckIn"] = checkIn?.LastSuccessAt, ["flag"] = checkIn?.Flag };
-            issues.Add(new LicenceIssue(LicenceIssueKind.OnlineValidationOverdue, last + CheckInNotice,
-                last + _grace[LicenceIssueKind.OnlineValidationOverdue], details));
+            issues.Add(new LicenceIssue(LicenceIssueKind.OnlineValidationOverdue, begun,
+                begun + (late ? _graceAfterPause : _grace[LicenceIssueKind.OnlineValidationOverdue]), details));
         }
     }
 
@@ -538,14 +547,14 @@ internal sealed class LicenceValidator : IDisposable
         issues.Add(new LicenceIssue(kind, since, graceUntil, details.ToDictionary(d => d.Key, d => d.Value)));
     }
 
-    private static LicenceState ComputeState(LicenceRecord? licenceRow, bool inTrial, IReadOnlyList<LicenceIssue> issues, DateTimeOffset now)
+    private static LicenceState ComputeState(LicenceRecord? licenceRow, bool inTrial, IReadOnlyList<LicenceIssue> issues)
     {
         if (licenceRow is null && !inTrial && issues.All(i => i.Kind == LicenceIssueKind.Missing))
         {
             return LicenceState.Unlicensed;
         }
 
-        if ((licenceRow is null && !inTrial) || issues.Any(i => i.GraceUntil is { } g && now > g))
+        if ((licenceRow is null && !inTrial) || issues.Any(i => i.Ended))
         {
             return LicenceState.Restricted;
         }
