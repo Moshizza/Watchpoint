@@ -37,13 +37,20 @@ public static class LicenceFile
             ["partner"] = payload.Partner is { } partner ? new { id = partner.Id, name = partner.Name } : null,
             ["site"] = new { name = payload.Site.Name, installationId = payload.Site.InstallationId },
             ["type"] = Name(payload.Type),
-            ["nodes"] = payload.Nodes.Select(n => new { nodeId = n.NodeId, footprint = new { v = n.Footprint.V, components = n.Footprint.Components } }).ToList(),
+            ["nodes"] = payload.Nodes.Select(Node).ToList(),
             ["model"] = model,
             ["edition"] = payload.Edition,
             ["quotas"] = quotas,
             ["features"] = payload.Features,
             ["constraints"] = new { maxVersion = payload.Constraints.MaxVersion, countries = payload.Constraints.Countries },
         }));
+    }
+
+    // Without the field where the node has no key, so that a licence from before it reads as it was written.
+    private static object Node(NodeFootprint node)
+    {
+        var footprint = new { v = node.Footprint.V, components = node.Footprint.Components };
+        return node.ChipKey is { } key ? new { nodeId = node.NodeId, footprint, chipKey = key } : new { nodeId = node.NodeId, footprint };
     }
 
     /// <summary>Reads a payload strictly: only the text that <see cref="Canonical"/> writes, with no unknown field.</summary>
