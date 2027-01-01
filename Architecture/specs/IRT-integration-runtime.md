@@ -847,7 +847,8 @@ Live stream topic `connections` (API §8): status changes.
   | `rollingBack` | Stops it | One transaction: old version, settings and secrets exactly as they were, `rolledBack` (log 1880); old version starts |
 
 - A node that runs the connection and is still getting the target version waits for it in `requested`, up to 10 minutes,
-  instead of refusing.
+  instead of refusing. It first asks why the version is not here, then whether the upgrade is possible: so one that arrives at any moment of the
+  wait goes on. Every other refusal stays one.
 - **The trial** (facts an operator reads): within `Upgrade:HealthWindow` the connection is `Connected` **and** its inventory
   reconciled, then stays so for `Upgrade:Stability`. Where the old version was `Degraded` at the switch, `Degraded` counts
   as `Connected`. It is rolled back with reason `irt.upgrade.notConnected`, `faulted` (also one the runtime already restarted; it goes before `connectionLost`),

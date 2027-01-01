@@ -106,6 +106,59 @@ public sealed class ClusterConnectionChangesTests : IAsyncLifetime
         await _a.AdvanceUntilAsync(() => _a.Repository.Latest(id) is { Phase: UpgradePhase.Upgraded }, Step, "A upgrades once it has the version");
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    public async Task IRT_U_198_An_upgrade_goes_on_whose_target_arrives_between_two_questions_about_it(int questions)
+    {
+        var id = await KnownToBothAsync();
+        _ownsA.Gain(id, 1);
+        await _a.WaitForAsync(id, ConnectionState.Connected);
+        SemVersion next = new(1, 5, 0);
+        _a.Packages.Others[next] = new OtherVersion(State: PackageState.Invalid, Absence: new PackageAbsence(PackageAbsence.Fetching));
+        _b.Packages.Others[next] = new OtherVersion();
+        var asked = 0;
+        _a.Packages.Answered = version =>
+        {
+            if (version == next && Interlocked.Increment(ref asked) == questions)
+            {
+                _a.Packages.Others[next] = new OtherVersion();
+            }
+        };
+
+        (await _b.Manager.StartUpgradeAsync(id, next, new Dictionary<string, string>(), ConnectionHarness.Ctx, Ct)).IsSuccess.ShouldBeTrue();
+
+        await _a.AdvanceUntilAsync(() => _a.Repository.Latest(id) is { Phase: UpgradePhase.Upgraded or UpgradePhase.Refused }, Step, "the upgrade ends");
+        _a.Repository.Latest(id)!.Phase.ShouldBe(UpgradePhase.Upgraded);
+    }
+
+    [Fact]
+    public async Task IRT_U_199_A_connection_whose_package_arrives_between_two_questions_about_it_does_not_wait_any_more()
+    {
+        var id = await KnownToBothAsync();
+        _b.Packages.State = PackageState.Invalid;
+        _b.Packages.Absence = new PackageAbsence(PackageAbsence.Fetching);
+        _b.Packages.RaiseChanged(PackageState.Active);
+        _ownsB.Gain(id, 1);
+        await FollowedAsync(() => _b.Manager.GetStatus(id).Reason?.Key == "irt.connection.packageFetching", "B waits for the package");
+
+        List<string?> reasons = [];
+        _b.Packages.Answered = _ =>
+        {
+            _b.Packages.State = PackageState.Active;
+            _b.Packages.Absence = null;
+        };
+        await FollowedAsync(() =>
+        {
+            reasons.Add(_b.Manager.GetStatus(id).Reason?.Key);
+            return _b.Manager.GetStatus(id).State == ConnectionState.Connected;
+        }, "it starts by itself");
+
+        reasons.ShouldNotContain("irt.connection.packageUnavailable", "it was there by then");
+    }
+
     [Fact]
     public async Task IRT_U_145_An_upgrade_whose_target_never_arrives_is_refused_after_10_minutes()
     {
