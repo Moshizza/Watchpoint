@@ -12,8 +12,12 @@ using Watchpoint.Configuration.Contracts;
 using Watchpoint.Configuration.Internal.Drafts;
 using Watchpoint.Files.Contracts;
 using Watchpoint.Host.Modules;
+using Watchpoint.Integrations.Contracts;
+using Watchpoint.Integrations.Testing;
+using Watchpoint.IntegrationTests.Integrations;
 using Watchpoint.IntegrationTests.Testing;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Text;
 using Watchpoint.Synoptics.Internal.Reading;
 using Watchpoint.Testing.Async;
 using Xunit;
@@ -130,15 +134,14 @@ public sealed partial class SynopticConfigIntegrationTests
 
     [Fact]
     [Trait("spec", "SYN")]
-    public async Task CFG_I_042_A_building_goes_to_an_empty_site_with_its_devices_plans_and_symbols()
+    public async Task CFG_I_042_A_building_goes_to_a_site_without_it_with_its_plans_and_their_symbols()
     {
         await using var source = await StartAsync("cfg-i042a", [], services => services.AddSingleton<ISights, SeesAll>(), new FilesModule(), new SynopticsModule());
         await using var target = await StartAsync("cfg-i042b", [], services => services.AddSingleton<ISights, SeesAll>(), new FilesModule(), new SynopticsModule());
         using var there = new HttpClient { BaseAddress = source.BaseAddress }.WithToken(TestApi.UserToken(_alice, administrator: true));
         using var here = new HttpClient { BaseAddress = target.BaseAddress }.WithToken(TestApi.UserToken(_alice, administrator: true));
         var (building, hall, annex, symbol) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
-        var connection = ConnectionId.New();
-        await source.StoreConnectionAsync(connection, Ct);
+        var connection = await ConnectedAsync(source);
         var door = (await DoorAsync(source, connection)).Value;
         var image = (await source.Services.GetRequiredService<IFileStore>().PutAsync(
             new NewFile("floor.png", "image/png", "synoptic.plan", _alice, null), new MemoryStream(OnePixel()), Ct)).Value.Id.Value;
@@ -186,10 +189,14 @@ public sealed partial class SynopticConfigIntegrationTests
                 .ShouldBe([building, hall, server, door, plan, symbol], ignoreOrder: true);
         }
 
-        // The site above the building and the connection are not the building's: whoever imports says what they are here.
-        var connected = ConnectionId.New();
-        await target.StoreConnectionAsync(connected, Ct);
-        var mapping = new Dictionary<Guid, Guid> { [source.Root.Value] = target.Root.Value, [connection.Value] = connected.Value };
+        // Servers and devices come from the connector of each site, never from a bundle: whoever imports says which ones of here they are, and what
+        // stands for the site above the building. Here there is nothing else: no building, no plan, no symbol.
+        var connected = await ConnectedAsync(target);
+        var found = await DoorAsync(target, connected);
+        var mapping = new Dictionary<Guid, Guid>
+        {
+            [source.Root.Value] = target.Root.Value, [connection.Value] = connected.Value, [door] = found.Value, [server] = target.Registry.GetDevice(found).Value.ServerId.Value,
+        };
         using var answer = await here.PostAsJsonAsync("/api/v1/config/import", new { file = await UploadAsync(here, zip), mode = "otherSite", mapping }, Ct);
         answer.StatusCode.ShouldBe(HttpStatusCode.OK, await answer.Content.ReadAsStringAsync(Ct));
         var report = await answer.Content.ReadFromJsonAsync<JsonElement>(Ct);
@@ -201,10 +208,19 @@ public sealed partial class SynopticConfigIntegrationTests
         // The plan is there, at the hall of this site, with the door of this site.
         var plans = await here.GetFromJsonAsync<JsonElement>("/api/v1/synoptics", Ct);
         var shown = plans.GetProperty("items").EnumerateArray().ShouldHaveSingleItem();
-        target.Registry.GetLocation(LocationId.From(shown.GetProperty("location").GetGuid())).Value.Name.Default.ShouldBe("Hall");
+        var at = LocationId.From(shown.GetProperty("location").GetGuid());
+        target.Registry.GetLocation(at).Value.Name.Default.ShouldBe("Hall");
+        target.Registry.GetDevice(found).Value.LocationId.ShouldBe(at, "the door is put into the hall as well");
         var document = (await here.GetFromJsonAsync<JsonElement>($"/api/v1/synoptics/{shown.GetProperty("id").GetGuid()}", Ct)).GetProperty("document");
-        target.Registry.GetDevice(DeviceId.From(document.GetProperty("elements")[0].GetProperty("device").GetGuid())).IsSuccess.ShouldBeTrue();
+        document.GetProperty("elements")[0].GetProperty("device").GetGuid().ShouldBe(found.Value);
     }
+
+    /// <summary>A connection that the node knows and nobody has started.</summary>
+    private static async Task<ConnectionId> ConnectedAsync(ConnectionNode node) => (await node.Connections.CreateAsync(
+        new NewConnection(LocalizedName.Of("Simulator"), PackageId.FromTrusted(SimulatorPackage.Id), null, "sim.server",
+            JsonSerializer.SerializeToElement(new { profile = "office", doors = 1, areas = 1, zonesPerArea = 1, seed = 3, commandLatency = "PT0S" }),
+            new Dictionary<string, string>(), node.Root, AutoImport: false, StartNow: false),
+        new Watchpoint.Registry.Contracts.ChangeContext(null, "test"), Ct)).Value;
 
     private static async Task<byte[]> ExportPlansAsync(HttpClient client)
     {

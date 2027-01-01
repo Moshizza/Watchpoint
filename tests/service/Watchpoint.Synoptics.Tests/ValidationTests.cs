@@ -359,6 +359,29 @@ public sealed class ValidationTests : IDisposable
     }
 
     [Fact]
+    public async Task SYN_U_384_Whether_a_device_is_outside_of_the_plan_is_asked_of_the_draft()
+    {
+        var (hall, room) = (TestIds.Location(50).Value, TestIds.Location(51).Value);
+        var plan = Plan(_h.DoorElement(1), _h.DoorElement(2, _h.DoorB, x: 500));
+        plan["location"] = hall.ToString();
+        var place = New("registry.location", hall, """{"name":{"default":"Hall"}}""");
+        var below = New("registry.location", room, $$"""{"name":{"default":"Room"},"parentId":"{{hall}}"}""");
+        DraftEntry Move(DeviceId device, Guid to) => New("registry.device", device.Value, $$"""{"type":"{{FakeTypes.Door}}","locationId":"{{to}}"}""") with { Operation = EntryOperation.Update };
+
+        (await OutsideAsync(place)).ShouldBe(["/elements/0/device", "/elements/1/device"]);
+        (await OutsideAsync(place, below, Move(_h.Door, room), Move(_h.DoorB, hall))).ShouldBeEmpty();
+
+        // Out of the plan's location by the same draft, and two locations that are put into each other.
+        plan["location"] = _h.BuildingB.Value.ToString();
+        (await OutsideAsync(place, below, Move(_h.Door, _h.BuildingB.Value), Move(_h.DoorB, room))).ShouldBe(["/elements/1/device"]);
+        var round = New("registry.location", hall, $$"""{"name":{"default":"Hall"},"parentId":"{{room}}"}""");
+        (await OutsideAsync(round, below, Move(_h.Door, _h.BuildingB.Value), Move(_h.DoorB, room))).ShouldBe(["/elements/1/device"]);
+
+        async Task<IEnumerable<string?>> OutsideAsync(params DraftEntry[] entries) =>
+            (await _h.Type().ValidateAsync(Entry(plan), new NewDraft(entries), TestContext.Current.CancellationToken)).Where(p => p.Code == SynopticErrors.OutsideLocation).Select(p => p.Path);
+    }
+
+    [Fact]
     public async Task SYN_U_383_A_change_of_a_live_device_in_the_draft_tells_an_editor_nothing_about_it()
     {
         _h.Sights.For(Alice).Devices = [_h.Door];
