@@ -132,13 +132,10 @@ export function useLicenceApi() {
     const send = async <T>(method: string, path: string, body?: unknown): Promise<T> =>
       (await api.send<T>(method, path, body === undefined ? undefined : { body })).body;
     const base = '/api/v1/licensing';
-    const warnings = async (method: string, body?: WarningSettings, etag: string | null = null): Promise<Warnings> => {
-      const answer = await api.send<Omit<Warnings, 'etag'>>(method, `${base}/warnings`, {
-        ...(body === undefined ? {} : { body }),
-        ...(etag === null ? {} : { headers: { 'If-Match': etag } }),
-      });
-      return { ...answer.body, etag: answer.headers.get('ETag') };
-    };
+    const withEtag = (answer: { body: Omit<Warnings, 'etag'>; headers: Headers }): Warnings => ({
+      ...answer.body,
+      etag: answer.headers.get('ETag'),
+    });
     return {
       status: () => send<LicenceStatus>('GET', `${base}/status`),
       requests: () => send<{ items: RequestSummary[]; online: boolean; chip: ChipState }>('GET', `${base}/requests`),
@@ -150,8 +147,14 @@ export function useLicenceApi() {
       close: (id: string) => send<undefined>('POST', `${base}/requests/${id}/close`),
       importLicence: (licence: string, stepUpToken: string) =>
         send<unknown>('POST', `${base}/licence`, { licence, stepUpToken }),
-      warnings: () => warnings('GET'),
-      saveWarnings: (body: WarningSettings, etag: string | null) => warnings('PUT', body, etag),
+      warnings: async () => withEtag(await api.send<Omit<Warnings, 'etag'>>('GET', `${base}/warnings`)),
+      saveWarnings: async (body: WarningSettings, etag: string | null) =>
+        withEtag(
+          await api.send<Omit<Warnings, 'etag'>>('PUT', `${base}/warnings`, {
+            body,
+            ...(etag === null ? {} : { headers: { 'If-Match': etag } }),
+          }),
+        ),
       testWarnings: () => send<undefined>('POST', `${base}/warnings/test`),
       forecast: (draft: string) => send<UnitsForecast>('GET', `${base}/forecast?draft=${encodeURIComponent(draft)}`),
     };
