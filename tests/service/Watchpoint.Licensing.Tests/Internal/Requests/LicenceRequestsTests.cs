@@ -2,11 +2,13 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Cluster.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Format;
+using Watchpoint.Licensing.Internal.Footprints;
 using Watchpoint.Licensing.Internal.Requests;
 using Watchpoint.Licensing.Internal.UsageCalculation;
 using Watchpoint.Licensing.Internal.Validation;
@@ -41,8 +43,12 @@ public sealed class LicenceRequestsTests : IDisposable
         new InstallationIdProvider(ImportHarness.Site, Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))),
         new FakeRegistryReader(), new InstallationKey(_node.Database, vault, _audit), _audit, _node.Time, cluster);
 
-    private NodeFootprints Footprints(string node) => new(_node.Database, new FakeFootprintCollector(), _node.Time,
-        new LicensingOptions { NodeId = node });
+    private NodeFootprints Footprints(string node, string? key = null)
+    {
+        var hardware = new FakeFootprintCollector();
+        return new(_node.Database, hardware, _node.Time, new LicensingOptions { NodeId = node },
+            new ChipKeys(new FakeChip { Key = key }, hardware, _node.Time, NullLogger<ChipKeys>.Instance));
+    }
 
     public void Dispose()
     {
@@ -175,6 +181,22 @@ public sealed class LicenceRequestsTests : IDisposable
 
         document.RootElement.GetProperty("nodes").EnumerateArray().Select(n => n.GetProperty("nodeId").GetString())
             .ShouldBe(new[] { first, second }.Order(StringComparer.Ordinal), ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task LIC_U_233_A_request_names_the_key_of_each_node_that_has_one_now()
+    {
+        var cluster = new FakeMembership("node-1", "node-2");
+        var (first, second) = (cluster.Ids[0], cluster.Ids[1]);
+        var requests = Requests(_vault, first, cluster);
+        await Footprints(second, FakeChip.NewKey("before")).RecordAsync(Ct);
+        await Footprints(second, FakeChip.NewKey("after")).RecordAsync(Ct);
+
+        using var document = JsonDocument.Parse((await requests.PrepareAsync(Form(), _user, Ct)).Value.Document);
+
+        var nodes = document.RootElement.GetProperty("nodes").EnumerateArray().ToDictionary(n => n.GetProperty("nodeId").GetString()!);
+        nodes[second].GetProperty("chipKey").GetString().ShouldBe(FakeChip.NewKey("after"));
+        nodes[first].TryGetProperty("chipKey", out _).ShouldBeFalse();
     }
 
     [Fact]

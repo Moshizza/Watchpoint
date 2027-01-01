@@ -260,7 +260,7 @@ public sealed partial class MqttConnector
         return ConnectorMessage.Of(MqttMessages.TestMappingResult,
             ("deviceId", mask.Apply(nativeId)), ("type", mask.Apply(type)), ("name", mask.Apply(name)),
             ("target", mask.Apply(rule.PropertyPath ?? rule.EventPath!)), ("value", mask.Apply(shown)),
-            ("time", time?.ToString("O", CultureInfo.InvariantCulture) ?? "-"));
+            ("time", (object?)time ?? "-"));
     }
 
     private async ValueTask<Result<ConnectorMessage>> PublishDiagnosticAsync(JsonElement args, CancellationToken ct)

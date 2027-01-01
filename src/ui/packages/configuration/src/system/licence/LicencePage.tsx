@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
+import { useState } from 'react';
 import { useDrafts } from '../../drafts/DraftProvider.tsx';
 import { ConfigPage } from '../../shared/ConfigPage.tsx';
 import { configPermissions } from '../../shared/routes.ts';
@@ -15,6 +16,8 @@ export function LicencePage() {
   const api = useLicenceApi();
   const allowed = usePermission(configPermissions.licence).allowed;
   const { draftId, draft } = useDrafts();
+  // Each click on a finding opens a new form.
+  const [rehosts, setRehosts] = useState(0);
   const status = useQuery({
     queryKey: ['system', 'licence', 'status'],
     queryFn: () => api.status(),
@@ -31,13 +34,22 @@ export function LicencePage() {
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto" data-testid="licence-page">
         {status.data === undefined ? null : (
           <>
-            <StatusCard status={status.data} />
+            <StatusCard
+              status={status.data}
+              onRehost={
+                allowed
+                  ? () => {
+                      setRehosts(rehosts + 1);
+                    }
+                  : undefined
+              }
+            />
             <UsageCards status={status.data} forecast={forecast.data} />
           </>
         )}
         {allowed ? (
           <>
-            <Requests />
+            <Requests key={rehosts} kind={rehosts === 0 ? 'activation' : 'rehost'} />
             <ImportLicence />
           </>
         ) : null}

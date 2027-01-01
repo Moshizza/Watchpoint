@@ -7,6 +7,8 @@ export interface LicenceIssue {
   kind: string;
   since: string;
   graceUntil: string | null;
+  /** What the finding is about; only for who sees the details. */
+  details?: { first?: unknown; second?: unknown; reason?: unknown } | null;
 }
 
 /** `GET /licensing/status` (LIC §11); the last three only for a caller with `config.licence`. */
@@ -20,7 +22,8 @@ export interface LicenceStatus {
     edition: string;
     modelKind: string;
     validUntil: string | null;
-    nodeMatches: { nodeId: string; matchedCount: number }[];
+    /** `chipKey`: whether this node has the key the entry names; null when it names none. */
+    nodeMatches: { nodeId: string; matchedCount: number; chipKey: boolean | null }[];
   } | null;
   usage:
     | (Record<UsageName, number> & { features: string[]; unitsByClass: UnitShare[]; unitsByCategory: UnitShare[] })
@@ -40,6 +43,9 @@ export interface UnitShare {
 
 export const usageNames = ['deviceUnits', 'desktopSeats', 'webSeats', 'mobileUsers', 'nodes', 'remoteHosts'] as const;
 export type UsageName = (typeof usageNames)[number];
+
+/** Whether the node has a key in its security chip that a licence can name, and if not, why (LIC §5.4). */
+export type ChipState = 'present' | 'missing' | 'virtual' | 'unusable' | 'notSupported';
 
 export const requestKinds = ['activation', 'modification', 'rehost', 'renewal'] as const;
 export type RequestKind = (typeof requestKinds)[number];
@@ -86,7 +92,7 @@ export function useLicenceApi() {
     const base = '/api/v1/licensing';
     return {
       status: () => send<LicenceStatus>('GET', `${base}/status`),
-      requests: () => send<{ items: RequestSummary[]; online: boolean }>('GET', `${base}/requests`),
+      requests: () => send<{ items: RequestSummary[]; online: boolean; chip: ChipState }>('GET', `${base}/requests`),
       request: (id: string) => send<PreparedRequest>('GET', `${base}/requests/${id}`),
       prepare: (form: RequestForm) => send<PreparedRequest>('POST', `${base}/requests`, form),
       file: (id: string) => api.download('POST', `${base}/requests/${id}/file`),

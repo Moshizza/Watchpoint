@@ -2,6 +2,7 @@ using Shouldly;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Tests.Support;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Model.Documents;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Testing.Async;
@@ -61,8 +62,13 @@ public sealed class UpgradeBatchTests
     private static Task UntilAsync(ConnectionHarness h, Func<bool> condition, string because) =>
         h.AdvanceUntilAsync(condition, TimeSpan.FromMilliseconds(250), because);
 
-    private static Task EndsAsync(ConnectionHarness h, Guid batch, UpgradeBatchStatus status) =>
-        UntilAsync(h, () => h.Repository.Batch(batch) is { FinishedAt: not null } run && run.Status == status, $"the batch ends {status}");
+    /// <summary>Waits for the end, whatever it is: a batch that ends otherwise says how and why at once.</summary>
+    private static async Task EndsAsync(ConnectionHarness h, Guid batch, UpgradeBatchStatus status)
+    {
+        await UntilAsync(h, () => h.Repository.Batch(batch)!.FinishedAt is not null, $"the batch ends {status}");
+        var ended = h.Repository.Batch(batch)!;
+        ended.Status.ShouldBe(status, $"reason {ended.Reason?.Key ?? "none"}, stopped at {ended.StoppedAt}, items {string.Join(", ", ended.Items.Select(i => i.Status))}");
+    }
 
     private static async Task<UpgradeBatch> CreateAsync(ConnectionHarness h, IReadOnlyList<ConnectionId> ids, ConnectionId? canary = null)
     {
@@ -231,6 +237,53 @@ public sealed class UpgradeBatchTests
         VersionOf(h, ids[0]).ShouldBe(_next, "the one under way finishes");
         VersionOf(h, ids[1]).ShouldBe(ConnectionHarness.Version);
         (await h.Manager.CancelBatchAsync(batch.Id, _alice, Ct)).Error.Code.Value.ShouldBe(IntegrationErrors.UpgradeBatchNotOpen);
+    }
+
+    /// <summary>The batch names its next upgrade before that upgrade is recorded; a cancellation stored in between is kept.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IRT_U_200_A_cancellation_between_naming_an_upgrade_and_recording_it_is_kept(bool refused)
+    {
+        await using var h = Harness();
+        var ids = await ConnectionsAsync(h, "A", "B");
+        Offer(h);
+        Result? cancelled = null;
+
+        // Nothing in here waits (the records are in memory), so the starter goes on only after the cancellation is stored.
+        async Task CancelOnceNamedAsync()
+        {
+            if (cancelled is null && await h.Manager.ListBatchesAsync(null, Ct) is [{ Items: [{ Status: UpgradeItemStatus.Running }, ..] } batch])
+            {
+                h.Repository.Latest(ids[0]).ShouldBeNull("the upgrade is not recorded yet");
+                cancelled = await h.Manager.CancelBatchAsync(batch.Id, _alice, Ct);
+                if (refused)
+                {
+                    h.Packages.Others[_next] = new OtherVersion(State: PackageState.Disabled);
+                }
+            }
+        }
+
+        // The check of the upgrade itself asks about the version too: after the batch named it, before its record.
+        var asked = Task.CompletedTask;
+        h.Packages.Answered = version =>
+        {
+            if (version == _next && asked.IsCompletedSuccessfully)
+            {
+                asked = CancelOnceNamedAsync();
+            }
+        };
+
+        var batch = await CreateAsync(h, ids);
+        await UntilAsync(h, () => h.Repository.Batch(batch.Id)!.FinishedAt is not null, "the batch ends");
+
+        await asked;
+        cancelled.ShouldNotBeNull("cancelled in between").IsSuccess.ShouldBeTrue();
+        await EndsAsync(h, batch.Id, refused ? UpgradeBatchStatus.Stopped : UpgradeBatchStatus.Cancelled);
+        h.Repository.Batch(batch.Id)!.CancelRequested.ShouldBeTrue();
+        VersionOf(h, ids[0]).ShouldBe(refused ? ConnectionHarness.Version : _next, "the one under way goes to its end");
+        VersionOf(h, ids[1]).ShouldBe(ConnectionHarness.Version);
+        (await h.Manager.GetUpgradeAsync(ids[1], Ct)).ShouldBeNull("no other one starts");
     }
 
     [Fact]

@@ -11,11 +11,13 @@
       "events": {
         "granted": {
           "name": "Access granted",
-          "title": "Access granted to {holderName}"
+          "title": "Access granted to {holderName}",
+          "titlePlain": "Access granted"
         },
         "denied": {
           "name": "Access denied",
-          "title": "Access denied ({reason})"
+          "title": "Access denied ({reason})",
+          "titlePlain": "Access denied"
         },
         "duress": {
           "name": "Duress",
@@ -62,7 +64,8 @@
       "events": {
         "armed": {
           "name": "Armed",
-          "title": "Area armed ({mode})"
+          "title": "Area armed ({mode})",
+          "titlePlain": "Area armed"
         },
         "disarmed": {
           "name": "Disarmed",
@@ -162,7 +165,8 @@
       "events": {
         "modeChanged": {
           "name": "Mode changed",
-          "title": "Door mode changed to {to}"
+          "title": "Door mode changed to {to}",
+          "titlePlain": "Door mode changed"
         }
       }
     },
@@ -188,7 +192,8 @@
         },
         "heldOpen": {
           "name": "Door held open",
-          "title": "Door held open for {openFor}"
+          "title": "Door held open for {openFor}",
+          "titlePlain": "Door held open"
         },
         "closedAgain": {
           "name": "Door closed again",
@@ -242,11 +247,13 @@
         },
         "faultRaised": {
           "name": "Fault raised",
-          "title": "Fault: {fault}"
+          "title": "Fault: {fault}",
+          "titlePlain": "Fault"
         },
         "faultCleared": {
           "name": "Fault cleared",
-          "title": "Fault cleared: {fault}"
+          "title": "Fault cleared: {fault}",
+          "titlePlain": "Fault cleared"
         }
       }
     },
@@ -285,7 +292,8 @@
       "events": {
         "thresholdCrossed": {
           "name": "Threshold crossed",
-          "title": "Threshold crossed ({threshold}): {value}"
+          "title": "Threshold crossed ({threshold}): {value}",
+          "titlePlain": "Threshold crossed"
         }
       }
     },

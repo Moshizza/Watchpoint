@@ -28,7 +28,7 @@ public sealed class PlaybackTests
         (await PlayAsync(node, _now.AddHours(-2))).IsSuccess.ShouldBeTrue();
         var refused = (await PlayAsync(node, _now.AddHours(-2).AddSeconds(-1))).Error;
         refused.Code.Value.ShouldBe(VideoErrors.LookbackExceeded);
-        refused.Args["earliest"].ShouldBe(_now.AddHours(-2).ToString("o"));
+        refused.Args["earliest"].ShouldBe(_now.AddHours(-2));
 
         var timeline = (await node.Service.GetTimelineAsync(VideoHarness.Camera, _now.AddHours(-9), _now, VideoHarness.Alice, Ct)).Value;
         timeline.Recordings.ShouldBe([new VideoRange(_now.AddHours(-2), _now)]);

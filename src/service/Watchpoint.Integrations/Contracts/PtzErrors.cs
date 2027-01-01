@@ -8,5 +8,5 @@ public static class PtzErrors
     /// <summary>Somebody else has the camera.</summary>
     public const string Locked = "video.ptz.locked";
 
-    internal static Error LockedError(string by, DateTimeOffset until) => Error.Conflict(Locked, ("by", by), ("until", until.ToString("o")));
+    internal static Error LockedError(string by, DateTimeOffset until) => Error.Conflict(Locked, ("by", by), ("until", until));
 }

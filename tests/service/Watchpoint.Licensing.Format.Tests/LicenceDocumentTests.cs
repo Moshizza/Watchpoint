@@ -54,6 +54,41 @@ public class LicenceDocumentTests
     }
 
     [Fact]
+    public void LIC_U_232_The_key_of_a_chip_is_read_and_written_and_a_licence_without_one_stays_as_it_was()
+    {
+        var key = NodeFootprint.ChipKeyOf([1, 2, 3]);
+
+        var with = Payload(key);
+        var without = Payload(null);
+
+        with.Nodes.Single().ChipKey.ShouldBe(key);
+        without.Nodes.Single().ChipKey.ShouldBeNull();
+        LicenceFile.ReadPayload(LicenceFile.Canonical(with))!.Nodes.Single().ChipKey.ShouldBe(key);
+        LicenceFile.Canonical(with).ShouldContain($"\"chipKey\":\"{key}\"");
+        LicenceFile.Canonical(without).ShouldNotContain("chipKey");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("none")]
+    [InlineData("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
+    public void LIC_U_232_A_licence_whose_key_is_no_name_of_a_key_is_refused(string key)
+    {
+        var json = LicenceFixtures.PayloadJson().Replace("\"nodeId\": \"node-1\"", $"\"nodeId\": \"node-1\", \"chipKey\": \"{key}\"", StringComparison.Ordinal);
+
+        var refused = LicenceDocument.Parse(LicenceFixtures.SignedDocument(json), LicenceFixtures.Trusted);
+
+        refused.Error.Args!["reason"].ShouldBe("malformed_payload");
+    }
+
+    private static LicencePayload Payload(string? key)
+    {
+        var json = LicenceFixtures.PayloadJson();
+        json = key is null ? json : json.Replace("\"nodeId\": \"node-1\"", $"\"nodeId\": \"node-1\", \"chipKey\": \"{key}\"", StringComparison.Ordinal);
+        return LicenceDocument.Parse(LicenceFixtures.SignedDocument(json), LicenceFixtures.Trusted).Value.Payload;
+    }
+
+    [Fact]
     public void LIC_U_004_Unsupported_format_major_version_refused()
     {
         var json = LicenceFixtures.SignedDocument(LicenceFixtures.PayloadJson(), formatVersion: 2);
