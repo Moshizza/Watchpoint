@@ -130,6 +130,51 @@ public sealed class RestrictedModeTests(RestrictedNodeFixture node) : IClassFixt
         recent.StatusCode.ShouldBe(HttpStatusCode.OK, await recent.Content.ReadAsStringAsync(Ct));
     }
 
+    [Fact]
+    public async Task LIC_I_014_A_restricted_site_warns_an_outside_contact_once_by_mail()
+    {
+        await using var mailpit = await MailpitContainer.StartAsync(null, Ct);
+        using var admin = node.Client(node.AdminToken);
+        async Task<JsonNode> PostAsync(string path, object? body)
+        {
+            using var answer = await admin.PostAsJsonAsync(path, body, Ct);
+            answer.IsSuccessStatusCode.ShouldBeTrue(await answer.Content.ReadAsStringAsync(Ct));
+            return JsonNode.Parse(await answer.Content.ReadAsStringAsync(Ct) is { Length: > 0 } text ? text : "{}")!;
+        }
+
+        await PostAsync("api/v1/notification-channels", new
+        {
+            document = new
+            {
+                instanceId = "email-default",
+                kind = "email",
+                email = new { host = mailpit.Host, port = mailpit.SmtpPort, from = "wp@example.com", security = "none", allowInsecure = true },
+            },
+        });
+        var contact = (await PostAsync("api/v1/notification-contacts", new { name = "Office", email = "office@example.com" }))["id"]!.GetValue<string>();
+
+        using var before = await admin.GetAsync("api/v1/licensing/warnings", Ct);
+        var settings = JsonNode.Parse(await before.Content.ReadAsStringAsync(Ct))!["settings"]!.DeepClone();
+        settings["recipients"] = new JsonArray(new JsonObject { ["kind"] = "contact", ["id"] = contact });
+        using var put = new HttpRequestMessage(HttpMethod.Put, "api/v1/licensing/warnings") { Content = JsonContent.Create(settings) };
+        put.Headers.TryAddWithoutValidation("If-Match", before.Headers.ETag!.Tag);
+        using var saved = await admin.SendAsync(put, Ct);
+        saved.StatusCode.ShouldBe(HttpStatusCode.OK, await saved.Content.ReadAsStringAsync(Ct));
+
+        async Task<List<JsonNode?>> MailsAsync() => [.. (await mailpit.MessagesAsync(Ct)).Where(m => m!["To"]![0]!["Address"]!.GetValue<string>() == "office@example.com")];
+        await ApiNodeFixture.PollAsync(async () => (await MailsAsync()).Count == 1, TestTimeouts.Container, "the contact is warned of the restriction", Ct);
+        (await MailsAsync())[0]!["Subject"]!.GetValue<string>().ShouldContain("restricted because of the licence");
+
+        await node.RestartHostAsync(Ct);
+        using var again = node.Client(await node.SignInAsync("desktop", Ct));
+        using var test = await again.PostAsync("api/v1/licensing/warnings/test", null, Ct);
+        test.StatusCode.ShouldBe(HttpStatusCode.NoContent, await test.Content.ReadAsStringAsync(Ct));
+        await ApiNodeFixture.PollAsync(async () => (await MailsAsync()).Count == 2, TestTimeouts.Container, "the test arrives", Ct);
+        (await MailsAsync()).Count(m => m!["Subject"]!.GetValue<string>().Contains("restricted", StringComparison.Ordinal)).ShouldBe(1);
+        await ApiNodeFixture.PollAsync(async () => JsonNode.Parse(await again.GetStringAsync("api/v1/licensing/warnings", Ct))!["people"]![0]!["channels"]![0]! is var reach
+            && reach["warning"]!["status"]!.GetValue<string>() == "sent" && reach["test"]?["status"]?.GetValue<string>() == "sent", TestTimeouts.Container, "the page shows both", Ct);
+    }
+
     private static string Events(DateTimeOffset from, DateTimeOffset to) =>
         $"api/v1/events?from={Uri.EscapeDataString(from.ToString("O", CultureInfo.InvariantCulture))}&to={Uri.EscapeDataString(to.ToString("O", CultureInfo.InvariantCulture))}";
 

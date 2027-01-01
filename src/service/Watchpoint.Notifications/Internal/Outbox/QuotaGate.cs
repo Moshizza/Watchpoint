@@ -40,6 +40,12 @@ internal sealed record QuotaLimits(int? PerHour, int? PerDay, int? PerRecipientP
     /// <summary>Gets what the other priorities may use of the day: 20 % of it, and at least 20 messages, are kept for Critical.</summary>
     public int? PerDayForOthers => PerDay is { } day ? Math.Max(0, day - Math.Max(LeastReserve, (int)Math.Ceiling(day * 0.2))) : null;
 
+    /// <summary>What messages about the licence may use of a limit: a tenth of it, at least one.</summary>
+    public static int? ForLicence(int? limit) => limit is { } l ? Math.Max(1, l / 10) : null;
+
+    /// <summary>Up to where a limit may be used with a message about the licence: a quarter stays free.</summary>
+    public static int? WithQuarterFree(int? limit) => limit is { } l ? (int)(l * 3L / 4) : null;
+
     public static QuotaLimits Of(ChannelDocument channel)
     {
         ArgumentNullException.ThrowIfNull(channel);
@@ -71,7 +77,7 @@ internal sealed class QuotaGate(
     public const string EventKind = "notifications.quotaReached";
 
     /// <summary>Why a message waits, in its <c>error</c>.</summary>
-    public const string Flood = "flood", Quota = "quota";
+    public const string Flood = "flood", Quota = "quota", Room = "licence_room";
 
     /// <summary>How long a message that is not summarised waits for room.</summary>
     public static readonly TimeSpan LongestWait = TimeSpan.FromHours(24);
@@ -118,7 +124,10 @@ internal sealed class QuotaGate(
                 }
             }
 
-            if (await TakeQuotaAsync(db, channel, message.Address, critical, now, ct).ConfigureAwait(false) is not { } reached)
+            var full = kind.IsLicence
+                ? await TakeForLicenceAsync(db, channel, message.Address, now, ct).ConfigureAwait(false)
+                : await TakeQuotaAsync(db, channel, message.Address, critical, now, ct).ConfigureAwait(false);
+            if (full is not { } reached)
             {
                 if (await db.Messages.Where(m => m.Id == message.Id && m.Status == (short)MessageStatus.Sending && m.ClaimedUntil == message.ClaimedUntil)
                     .ExecuteUpdateAsync(s => s.SetProperty(m => m.AdmittedAt, now), ct).ConfigureAwait(false) != 1)
@@ -131,6 +140,18 @@ internal sealed class QuotaGate(
             }
 
             limit = reached;
+        }
+
+        if (kind.IsLicence)
+        {
+            // The quota is not used up, and nobody is warned of it: these messages wait so that the others have room.
+            if (now - message.CreatedAt > LongestWait)
+            {
+                return Admission.Refused;
+            }
+
+            await using var later = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            return await WaitAsync(later, message, MessageStatus.Queued, NextHour(now), Room, now, ct).ConfigureAwait(false) ? Admission.Waits : Admission.Lost;
         }
 
         await AnnounceAsync(instance, limit, critical, now, ct).ConfigureAwait(false);
@@ -165,6 +186,35 @@ internal sealed class QuotaGate(
 
         return limits.PerRecipientPerHour is null
             || await TakeAsync(db, Key("recipient", channel.InstanceId, address), hour, critical ? null : limits.PerRecipientPerHour, ct).ConfigureAwait(false) ? null : "recipient";
+    }
+
+    /// <summary>
+    /// Counts one message about the licence (spec NOT §11). A quota can be a limit of the provider or of the costs, so it is never exceeded for one; and the room is for
+    /// the alarms: these messages take a tenth of each limit at most, and only while a quarter of it stays free.
+    /// </summary>
+    /// <returns>As <see cref="TakeQuotaAsync"/>.</returns>
+    private static async Task<string?> TakeForLicenceAsync(NotificationsDbContext db, ChannelDocument channel, string address, DateTimeOffset now, CancellationToken ct)
+    {
+        // Their own counters first, then those of all in the order of TakeQuotaAsync: nobody waits for the other in a circle.
+        var limits = QuotaLimits.Of(channel);
+        var (day, hour) = (Start(now, TimeSpan.FromDays(1)), Start(now, TimeSpan.FromHours(1)));
+        (string Limit, string Scope, DateTimeOffset Start, int? Below)[] counters =
+        [
+            ("day", Key("licenceDay", channel.InstanceId), day, QuotaLimits.ForLicence(limits.PerDay)),
+            ("hour", Key("licenceHour", channel.InstanceId), hour, QuotaLimits.ForLicence(limits.PerHour)),
+            ("day", Key("day", channel.InstanceId), day, limits.PerDayForOthers is { } others ? Math.Min(others, QuotaLimits.WithQuarterFree(limits.PerDay)!.Value) : null),
+            ("hour", Key("hour", channel.InstanceId), hour, QuotaLimits.WithQuarterFree(limits.PerHour)),
+        ];
+        foreach (var counter in counters)
+        {
+            if (!await TakeAsync(db, counter.Scope, counter.Start, counter.Below, ct).ConfigureAwait(false))
+            {
+                return counter.Limit;
+            }
+        }
+
+        return limits.PerRecipientPerHour is null
+            || await TakeAsync(db, Key("recipient", channel.InstanceId, address), hour, QuotaLimits.WithQuarterFree(limits.PerRecipientPerHour), ct).ConfigureAwait(false) ? null : "recipient";
     }
 
     public static DateTimeOffset NextHour(DateTimeOffset now) => Start(now, TimeSpan.FromHours(1)).AddHours(1);

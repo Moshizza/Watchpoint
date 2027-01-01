@@ -101,6 +101,9 @@ internal sealed class RecipientResolver(IUserDirectory users, IUserGroupService?
         return users;
     }
 
+    /// <summary>The name of a user, also of one who receives nothing.</summary>
+    public string? NameOf(UserId id) => users.Get(id).TryGetValue(out var user, out _) ? user.DisplayName : null;
+
     /// <summary>A user as a recipient, or <see langword="null"/> when the user may not receive notifications.</summary>
     public ResolvedRecipient? ForUser(UserId id, NotificationKind kind, Snapshot config, IReadOnlySet<(Guid User, ChannelKind Channel, string Address)> verified,
         DateTimeOffset now, out string? reason)

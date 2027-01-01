@@ -399,6 +399,29 @@ once a day at most. The restriction is told besides the reminder of that day. LI
 `ILicenceNotices`, which the host connects to NOT. After more than 31 days (NOT keeps ids that long) a site that is still restricted
 is told again when a node restarts.
 
+**Warnings to chosen people** (#963). The notices reach who may manage the licence; the site can name others as well: users, groups, external contacts (NOT §5, no
+account needed) and webhook endpoints. Each can be reached by e-mail, by SMS or both, over the channels of NOT. The kind is `licence.warning`:
+
+- **Settings** (`LicenceWarningSettings`, one row with a version): at most 50 recipients and 10 endpoints; e-mail on, SMS off; the days before the end, 1 to 10 numbers from 1 to 90
+  (30, 14, 7 and 1); every day of a grace period, else its first and its last day; and what is told: the end of a term, the overdue check-in, other grace
+  periods, the restriction (all). They are **not in a draft and hold at once**: they must work on a restricted site, where nearly nothing can be published, and for
+  somebody who holds `config.licence` alone, and they change nothing of the supervision. The price is that a rollback of a version does not touch them; the audit trail
+  has before and after (`licence.warningsChanged`, ids and no names).
+- **The present step only**: after days without the service the step that holds now is told, not those that were missed. A trial has no step before its last 29 days.
+  `LicenceCopied` is not told: it refuses nothing.
+- **Once per step, person and channel**, on all nodes and after a restart: the id of the request comes from cause, step and person, and `warnings_told` keeps when somebody was
+  told something about a cause (the same end, the same grace period), in the time of the licence. A step counts as told when that was after it began. So other days
+  do not repeat a warning, and somebody who is added gets the present step.
+- Who holds `config.licence` **is not told the same twice**: when the notice of the same step has a message for that person and channel, it counts as the warning.
+- **Somebody who cannot be reached** (channel not set up, no address, address of a user not verified) gets no message that fails: nothing is stored, and it is looked at every minute
+  while the warning holds. The page says who and why.
+- A warning that waited in the outbox is **dropped when its cause is gone**, as after a renewal (NOT §7).
+- The message has the name of the site, the id of the licence (none for the trial), the date and what happens then, and **nothing else**: of the problems only the end of the term
+  and the overdue check-in are named, no link, no words about servers. Recipients without an account get nothing else from Watchpoint.
+- **A test** (`licence.test`) goes the same way to everybody who can be reached, at most once a minute (`licence.warningsTested` in the audit trail).
+
+LIC knows `ILicenceWarningPort`, which the host connects to NOT: no server and no password is set up here, and there is one way to send.
+
 **Gates** (hooks in other modules; nothing else asks the licence):
 
 - **Publish** (`ILicenceProjection`, CFG §5): asked again inside the publish transaction, so it compares with what is
@@ -441,6 +464,9 @@ banner is a line of the page: it makes no sound and covers no alarm.
   message) → preview of the whole document → "save request file" or "send online" (step-up); import licence
   file (drag-and-drop, step-up); request history with statuses; "stop waiting" (after a confirmation) for one that is never answered. Answers
   are told (§10).
+- *Warnings* (§10): recipients (offered is what the caller may read; the names of those chosen come with the settings), channels and whether each is set up, with the way to the
+  notifications page, days, what is told, *Send a test*; and for each person and channel why nothing can be sent, or the last warning and the last test: waiting, handed
+  over, not delivered, with the reason and the next attempt.
 - Banners in both sides of the desktop client and web client via live `system` topic
   (the code and the date, API §8.5).
 
@@ -457,6 +483,9 @@ banner is a line of the page: it makes no sound and covers no alarm.
 | `GET /api/v1/licensing/requests` | `config.licence` | History |
 | `POST /api/v1/licensing/licence` | `config.licence` | Import `.wplic` |
 | `GET /api/v1/licensing/licences` | `config.licence` | Licence history |
+| `GET /api/v1/licensing/warnings` | `config.licence` | The warnings to chosen people, the channels, and what became of each message |
+| `PUT /api/v1/licensing/warnings` | `config.licence` | Change them (`If-Match`); also on a restricted site |
+| `POST /api/v1/licensing/warnings/test` | `config.licence` | Send a test, at most once a minute |
 
 `config.licence` added to the RGT catalogue (configuration family, None scope).
 
@@ -465,7 +494,8 @@ banner is a line of the page: it makes no sound and covers no alarm.
 Tables `wp_licensing`: `licences` (id, licence_id, version, document jsonb, imported_at,
 imported_by, current bool, accepted_installation_id, issued_at), `requests` (id, kind, document text, sha256, status, created_at, created_by, message, next_poll_at, failures, tell_until), `check_in` (one row: licence_id, last_success_at, next_at, failures, flag),
 `installation_key` (one row: secret_id, public_key), `node_footprints` (node_id, version, components, chip_key, seen_at),
-`record` (one row: count, document = the signed record, §7.7), `status_history` (at, state, issues jsonb; a row when either changes).
+`record` (one row: count, document = the signed record, §7.7), `status_history` (at, state, issues jsonb; a row when either changes),
+`warning_settings` (one row: version, document jsonb, updated_at, updated_by), `warnings_told` (id, cause, target = ids and no address, request_id, told_at; kept for 200 days) (#963).
 Only read since the record: `trial`, `licence_findings`, `clock_guard`; they go with the first version that no older one is updated to.
 
 | Key | Default |
@@ -484,7 +514,8 @@ matched), `licensing.licence.chip_key_mismatch` (args node), `licensing.licence.
 `licensing.feature.missing` (args feature), `licensing.restricted.connection`, `licensing.restricted.history`,
 `licensing.trial.already_used`, `licensing.footprint.container_without_hostid`,
 `licensing.portal.unreachable`, `licensing.request.rejected`, `licensing.request.invalid` (args field),
-`licensing.request.not_found`, `licensing.request.node_unknown` (args nodes), `licensing.request.key_unavailable`, `licensing.request.changed`, `licensing.request.not_open`, `licensing.portal.not_configured`.
+`licensing.request.not_found`, `licensing.request.node_unknown` (args nodes), `licensing.request.key_unavailable`, `licensing.request.changed`, `licensing.request.not_open`, `licensing.portal.not_configured`,
+`licensing.warnings.invalid`, `licensing.warnings.test_too_soon`.
 
 | EventId | Level | Message |
 |---|---|---|
@@ -506,6 +537,7 @@ matched), `licensing.licence.chip_key_mismatch` (args node), `licensing.licence.
 | 3430 | Warning | The limits of the licence do not agree: {First} evaluated, {Second} read from the licence |
 | 3431 | Warning | Another machine writes the licence records as node {Node} |
 | 3432 | Warning | The security chip of this server cannot be used; it is asked again at every evaluation of the licence |
+| 3433 | Warning | A warning about the licence could not be handed over; it is tried again (logged once per warning) |
 
 Metrics: `watchpoint.licensing.units.used` / `.limit` (gauges), `watchpoint.licensing.seats.used`
 (gauge by kind), `watchpoint.licensing.state` (gauge enum).

@@ -58,8 +58,52 @@ const prepared = {
   createdAt: '2026-12-25T09:00:00Z',
 };
 
+const warnings = {
+  settings: {
+    recipients: [{ kind: 'contact', id: 'c1' }],
+    email: true,
+    sms: false,
+    webhooks: [],
+    daysBefore: [30, 14, 7, 1],
+    dailyInGrace: true,
+    tell: { term: true, checkIn: true, grace: true, restriction: true },
+  },
+  names: ['Office'],
+  channels: [{ kind: 'email', instance: 'mail' }],
+  people: [
+    {
+      recipient: { kind: 'contact', id: 'c1' },
+      name: 'Office',
+      problem: null,
+      channels: [
+        {
+          channel: 'email',
+          problem: null,
+          warning: { status: 'sent', at: '2026-12-25T08:00:00Z', nextAttemptAt: null, error: null },
+          test: null,
+        },
+      ],
+    },
+  ],
+};
+type WarningsAnswer = Omit<typeof warnings, 'people'> & { people: unknown[] };
+
+const warningsAnswer =
+  (body: WarningsAnswer, version = 3): Handler =>
+  () =>
+    new Response(JSON.stringify(body), {
+      headers: { 'Content-Type': 'application/json', ETag: `"${String(version)}"` },
+    });
+
 const licenceRoutes = (extra: Record<string, Handler> = {}, online = true): Record<string, Handler> => ({
   'GET /api/v1/licensing/status': () => status,
+  'GET /api/v1/licensing/warnings': warningsAnswer(warnings),
+  'GET /api/v1/notification-contacts': () => ({
+    items: [
+      { id: 'c1', name: 'Office' },
+      { id: 'c2', name: 'Installer' },
+    ],
+  }),
   'GET /api/v1/licensing/requests': () => ({ items: [], online, chip: 'present' }),
   'GET /api/v1/licensing/forecast': () => ({ current: 491, added: 12.4, projected: 503.4, limit: 500 }),
   'POST /api/v1/auth/step-up': () => ({ stepUpToken: 'proof-1', expiresAt: '2026-12-25T20:00:00Z' }),
@@ -377,4 +421,117 @@ describe('licence panel', () => {
       expect([fr.shell.cluster[code], ar.shell.cluster[code]].every((text) => text.length > 20)).toBe(true);
     }
   });
+
+  it('UIF-U-251 people, channels and days are chosen and saved against the version that was read', async () => {
+    const user = userEvent.setup();
+    const sent: unknown[] = [];
+    await open({
+      'PUT /api/v1/licensing/warnings': (call) => {
+        sent.push([call.request.headers.get('If-Match'), call.body]);
+        return warningsAnswer({ ...warnings, settings: call.body as typeof warnings.settings }, 4)(call);
+      },
+    });
+    const part = await screen.findByTestId('licence-warnings');
+    const save = within(part).getByRole('button', { name: 'Save' });
+    expect(save).toBeDisabled();
+
+    await user.type(within(part).getByRole('searchbox', { name: 'Who is warned' }), 'inst');
+    await user.click(await within(part).findByRole('button', { name: /Installer/ }));
+    await user.click(within(part).getByRole('checkbox', { name: 'SMS' }));
+    await user.click(within(part).getByRole('checkbox', { name: 'The site is restricted' }));
+    const days = within(part).getByRole('textbox', { name: 'Days before the end' });
+    await user.clear(days);
+    expect(save).toBeDisabled();
+    await user.type(days, '10, 91');
+    expect(days).toBeInvalid();
+    await user.clear(days);
+    await user.type(days, '3 ،20');
+    await user.click(save);
+
+    await waitFor(() => {
+      expect(sent).toEqual([
+        [
+          '"3"',
+          {
+            ...warnings.settings,
+            recipients: [...warnings.settings.recipients, { kind: 'contact', id: 'c2' }],
+            sms: true,
+            daysBefore: [20, 3],
+            tell: { ...warnings.settings.tell, restriction: false },
+          },
+        ],
+      ]);
+    });
+    await waitFor(() => {
+      expect(within(part).getByRole('button', { name: 'Send a test' })).toBeEnabled();
+    });
+  });
+
+  it('UIF-U-252 a test is sent, and each message says where it is and why', async () => {
+    const user = userEvent.setup();
+    const reach = (part: object) => ({ channel: 'email', problem: null, warning: null, test: null, ...part });
+    const state = (part: object) => ({ status: 'waiting', at: '2026-12-25T08:00:00Z', nextAttemptAt: null, error: null, ...part });
+    const person = (name: string, channels: object[], problem: string | null = null) => ({
+      recipient: { kind: 'user', id: name },
+      name,
+      problem,
+      channels,
+    });
+    let tests = 0;
+    await open({
+      'GET /api/v1/licensing/warnings': warningsAnswer({
+        ...warnings,
+        people: [
+          person('Ada', [
+            reach({ warning: state({ error: 'licence_room', nextAttemptAt: '2026-12-25T09:00:00Z' }) }),
+            reach({ channel: 'sms', problem: 'noChannel' }),
+          ]),
+          person('Bob', [reach({ problem: 'notVerified', test: state({ status: 'failed', error: '550 no mailbox' }) })]),
+          person('Cleo', [reach({ warning: state({ status: 'notSent', error: 'notifications.message.no_longer_due' }) })]),
+          person('', [], 'unknown'),
+        ],
+      }),
+      'POST /api/v1/licensing/warnings/test': () => {
+        tests += 1;
+        return new Response(null, { status: 204 });
+      },
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Send a test' }));
+    await waitFor(() => {
+      expect(tests).toBe(1);
+    });
+    const table = screen.getByTestId('warned-people');
+    const rows = within(table)
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => plain(row.textContent));
+    expect(rows).toHaveLength(5);
+    expect(rows[0]).toMatch(/Ada.*E-mail.*Waiting.*kept for alarms.*Next attempt: .*None yet/);
+    expect(rows[1]).toMatch(/SMS.*not set up/);
+    expect(rows[2]).toMatch(/Bob.*not verified.*Not delivered.*550 no mailbox/);
+    expect(rows[3]).toMatch(/Cleo.*Not sent.*renewed/);
+    expect(rows[4]).toMatch(/does not exist any more/);
+    expectNoUntranslatedText(screen.getByTestId('licence-warnings'));
+  });
+
+  it.each([true, false])(
+    'UIF-U-253 a missing mail server is said, with the way to its page for who may see it: %s',
+    async (may) => {
+      await renderConfig({
+        permissions: ['config.licence', ...(may ? ['config.notifications.view'] : [])],
+        initialEntries: ['/config/licence'],
+        culture: 'ar',
+        routes: licenceRoutes({ 'GET /api/v1/licensing/warnings': warningsAnswer({ ...warnings, channels: [] }) }),
+      });
+
+      const part = await screen.findByTestId('licence-warnings');
+
+      const texts = ar.config.licence.warnings;
+      expect(within(part).getAllByText(texts.notReady)).toHaveLength(2);
+      expect(within(part).queryAllByRole('link', { name: texts.channelsPage })).toHaveLength(may ? 1 : 0);
+      expect(within(part).queryAllByText(texts.channelsElsewhere)).toHaveLength(may ? 0 : 1);
+      expectNoUntranslatedText(part);
+    },
+  );
 });

@@ -138,6 +138,8 @@ export function RecipientsField(props: {
   /** Shown when nobody is chosen. */
   none: string;
   max: number;
+  /** Names that came with the recipients, by `kind:id`, for a caller who may not read the lists. */
+  names?: Readonly<Record<string, string>>;
 }) {
   const t = useT('app');
   const [text, setText] = useState('');
@@ -147,7 +149,7 @@ export function RecipientsField(props: {
     <PickMany
       label={props.label}
       testId={props.testId}
-      chosen={parts.map((p) => ({ id: `${p.kind}:${p.id}`, name: nameOf(p), note: note(p.kind) }))}
+      chosen={parts.map((p) => ({ id: `${p.kind}:${p.id}`, name: props.names?.[`${p.kind}:${p.id}`] || nameOf(p), note: note(p.kind) }))}
       found={found
         .filter((f) => props.kinds.includes(f.kind))
         .map((f) => ({ id: `${f.kind}:${f.id}`, name: f.name, note: note(f.kind) }))}

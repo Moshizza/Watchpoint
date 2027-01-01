@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Internal.Footprints;
 using Watchpoint.Licensing.Internal.Validation;
 
@@ -17,4 +18,5 @@ namespace Watchpoint.Licensing.Internal.Storage;
 [JsonSerializable(typeof(SiteRecord))]
 [JsonSerializable(typeof(NodeRecord))]
 [JsonSerializable(typeof(SignedText))]
+[JsonSerializable(typeof(LicenceWarningSettings))]
 internal sealed partial class LicensingJsonContext : JsonSerializerContext;

@@ -4375,6 +4375,65 @@
         "essential": "Essential",
         "professional": "Professional",
         "enterprise": "Enterprise"
+      },
+      "warnings": {
+        "title": "Warnings",
+        "hint": "The people named here are told when the licence of this site needs something. Whoever may manage the licence is always told, also without being named here, and gets each message only once.",
+        "who": "Who is warned",
+        "nobody": "Nobody else is warned yet.",
+        "how": "How",
+        "ready": "Set up",
+        "notReady": "Not set up: nothing is sent over it yet.",
+        "channels": {
+          "email": "E-mail",
+          "sms": "SMS",
+          "webhook": "Webhook"
+        },
+        "webhook": "Webhook: {name}",
+        "channelsPage": "Set up mail server, SMS and webhooks",
+        "channelsElsewhere": "The mail server, SMS and webhooks are set up under Configuration → Notifications, by somebody with the right to do so.",
+        "when": "When",
+        "days": "Days before the end",
+        "daysHint": "At least one number from 1 to {max}, for example 30, 14, 7, 1.",
+        "daysWrong": "Enter 1 to 10 whole numbers from 1 to {max}.",
+        "daily": "Every day during a grace period",
+        "dailyHint": "Otherwise on its first and its last day.",
+        "what": "What",
+        "subjects": {
+          "term": "End of the subscription, trial or demo",
+          "checkIn": "Online check of the licence is overdue",
+          "grace": "Start and end of a grace period",
+          "restriction": "The site is restricted"
+        },
+        "save": "Save",
+        "discard": "Discard changes",
+        "test": "Send a test",
+        "name": "Name",
+        "channel": "Channel",
+        "lastWarning": "Last warning",
+        "lastTest": "Last test",
+        "never": "None yet",
+        "problems": {
+          "noChannel": "This channel is not set up.",
+          "noAddress": "No address",
+          "notVerified": "The address is not verified: the person does this in their profile.",
+          "unknown": "This recipient does not exist any more.",
+          "disabled": "This user is disabled.",
+          "empty": "Nobody is in this group.",
+          "noChannelChosen": "No channel is chosen."
+        },
+        "statuses": {
+          "waiting": "Waiting",
+          "sent": "Handed over",
+          "failed": "Not delivered",
+          "notSent": "Not sent"
+        },
+        "waits": {
+          "licence_room": "It waits for room in the sending quota, which is kept for alarms.",
+          "quota": "The sending quota is used up.",
+          "quiet_hours": "Quiet hours"
+        },
+        "next": "Next attempt: {time}"
       }
     },
     "notifications": {

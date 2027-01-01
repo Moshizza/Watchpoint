@@ -158,9 +158,9 @@ internal sealed class OutboxStore(IDbContextFactory<NotificationsDbContext> fact
 
     /// <summary>
     /// Claims up to <paramref name="batch"/> due messages of a channel instance, most urgent first: queued messages whose next attempt is due,
-    /// and messages whose claim lease expired (their worker stopped).
+    /// and messages whose claim lease expired (their worker stopped). Messages about the licence are left out unless they are asked for.
     /// </summary>
-    public async Task<IReadOnlyList<MessageRecord>> ClaimAsync(string instance, DateTimeOffset now, int batch, TimeSpan lease, CancellationToken ct)
+    public async Task<IReadOnlyList<MessageRecord>> ClaimAsync(string instance, DateTimeOffset now, int batch, TimeSpan lease, CancellationToken ct, bool licence = false)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var until = Until(now, lease);
@@ -170,7 +170,7 @@ internal sealed class OutboxStore(IDbContextFactory<NotificationsDbContext> fact
                 UPDATE wp_notifications.messages SET status = {(short)MessageStatus.Sending}, claimed_until = {until}, updated_at = {now}
                 WHERE id IN (
                   SELECT id FROM wp_notifications.messages
-                  WHERE channel_instance = {instance}
+                  WHERE channel_instance = {instance} AND (kind LIKE 'licence.%') = {licence}
                     AND ((status = {(short)MessageStatus.Queued} AND next_attempt_at <= {now}) OR (status = {(short)MessageStatus.Sending} AND claimed_until < {now}))
                   ORDER BY priority DESC, next_attempt_at, created_at
                   LIMIT {batch}
@@ -186,7 +186,7 @@ internal sealed class OutboxStore(IDbContextFactory<NotificationsDbContext> fact
         var queued = (short)MessageStatus.Queued;
         var sending = (short)MessageStatus.Sending;
         var candidates = await db.Messages.AsNoTracking()
-            .Where(m => m.ChannelInstance == instance && ((m.Status == queued && m.NextAttemptAt <= now) || (m.Status == sending && m.ClaimedUntil < now)))
+            .Where(m => m.ChannelInstance == instance && m.Kind.StartsWith("licence.") == licence && ((m.Status == queued && m.NextAttemptAt <= now) || (m.Status == sending && m.ClaimedUntil < now)))
             .OrderByDescending(m => m.Priority).ThenBy(m => m.NextAttemptAt).ThenBy(m => m.CreatedAt)
             .Take(batch).ToListAsync(ct).ConfigureAwait(false);
         var claimed = new List<MessageRecord>();
@@ -379,6 +379,19 @@ internal sealed class OutboxStore(IDbContextFactory<NotificationsDbContext> fact
             .ExecuteUpdateAsync(s => s.SetProperty(c => c.Settled, false), ct).ConfigureAwait(false);
         await transaction.CommitAsync(ct).ConfigureAwait(false);
         return true;
+    }
+
+    /// <summary>The messages of some requests.</summary>
+    public async Task<IReadOnlyList<MessageRecord>> OfRequestsAsync(IReadOnlyCollection<Guid> requests, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var messages = new List<MessageRecord>();
+        foreach (var some in requests.Distinct().Chunk(500))
+        {
+            messages.AddRange(await db.Messages.AsNoTracking().Where(m => some.Contains(m.RequestId)).ToListAsync(ct).ConfigureAwait(false));
+        }
+
+        return messages;
     }
 
     /// <summary>Queries messages, newest first (cursor: the number of messages already returned).</summary>

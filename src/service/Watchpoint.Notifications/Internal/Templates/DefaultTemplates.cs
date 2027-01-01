@@ -86,6 +86,11 @@ internal sealed class DefaultTemplates
     public string Short(NotificationKind kind, string culture)
     {
         var s = (_phrases.GetValueOrDefault(culture) ?? _phrases.GetValueOrDefault(Language(culture)) ?? _phrases["en"]).Short;
+        if (kind.ForOutsiders && s.Kinds.TryGetValue(kind.Value, out var all))
+        {
+            return all;
+        }
+
         return (s.Kinds.GetValueOrDefault(kind.Value) ?? s.Other) + " " + s.Open + "{{#link.web}}: {{link.web}}{{/link.web}}";
     }
 
@@ -110,12 +115,12 @@ internal sealed class DefaultTemplates
             "teams" => "{\"type\":\"message\",\"attachments\":[{\"contentType\":\"application/vnd.microsoft.card.adaptive\",\"content\":{"
                 + "\"$schema\":\"http://adaptivecards.io/schemas/adaptive-card.json\",\"type\":\"AdaptiveCard\",\"version\":\"1.4\",\"body\":["
                 + "{\"type\":\"TextBlock\",\"size\":\"Medium\",\"weight\":\"Bolder\",\"wrap\":true,\"text\":\"" + title + "\"},"
-                + "{\"type\":\"TextBlock\",\"wrap\":true,\"text\":\"" + text + "\"}],"
-                + "\"actions\":[{\"type\":\"Action.OpenUrl\",\"title\":\"" + open + "\",\"url\":\"{{link.web}}\"}]}}]}",
+                + "{\"type\":\"TextBlock\",\"wrap\":true,\"text\":\"" + text + "\"}]"
+                + (kind.ForOutsiders ? string.Empty : ",\"actions\":[{\"type\":\"Action.OpenUrl\",\"title\":\"" + open + "\",\"url\":\"{{link.web}}\"}]") + "}}]}",
             "slack" => "{\"text\":\"" + title + "\",\"blocks\":["
                 + "{\"type\":\"header\",\"text\":{\"type\":\"plain_text\",\"text\":\"" + title + "\"}},"
-                + "{\"type\":\"section\",\"text\":{\"type\":\"mrkdwn\",\"text\":\"" + text + "\"}},"
-                + "{\"type\":\"actions\",\"elements\":[{\"type\":\"button\",\"text\":{\"type\":\"plain_text\",\"text\":\"" + open + "\"},\"url\":\"{{link.web}}\"}]}]}",
+                + "{\"type\":\"section\",\"text\":{\"type\":\"mrkdwn\",\"text\":\"" + text + "\"}}"
+                + (kind.ForOutsiders ? string.Empty : ",{\"type\":\"actions\",\"elements\":[{\"type\":\"button\",\"text\":{\"type\":\"plain_text\",\"text\":\"" + open + "\"},\"url\":\"{{link.web}}\"}]}") + "]}",
             _ => null,
         };
     }

@@ -61,7 +61,7 @@ Watchpoint.Notifications/
 
 ```csharp
 public sealed record NotificationRequest(
-    NotificationKind Kind,                         // alarm.raised, alarm.escalated, alarm.acknowledged, alarm.resolved, alarm.closed, alarm.reminder, maintenance.started|reminder|ended, report.ready|failed|stopped, licence.answered|due, config.publish_failed, system.event, custom, contact.verification
+    NotificationKind Kind,                         // alarm.raised, alarm.escalated, alarm.acknowledged, alarm.resolved, alarm.closed, alarm.reminder, maintenance.started|reminder|ended, report.ready|failed|stopped, licence.answered|due|warning|test, config.publish_failed, system.event, custom, contact.verification
     IReadOnlyList<RecipientRef> Recipients,        // may be empty when only subscriptions apply
     IReadOnlyList<ChannelKind>? Channels,          // null = each recipient's preferred channels for this kind
     string? TemplateKey,                           // null = default template for the kind
@@ -171,6 +171,12 @@ delivered, and the user is told: `quietCalendarMissing` is true in `GET /me/noti
 - A contact needs an e-mail address or a phone number (`notifications.contact.invalid`, reason `no_address`). One that rosters name cannot be deleted:
   `notifications.contact.in_use`, whose `reason` has the names of these rosters (T5.05b).
 
+### 5.1 Who can be reached (#963)
+
+`INotificationReach` answers a module that shows its own recipients (LIC §10), by the rules of §4: `PeopleAsync` opens groups and says of each person whether there is an address for
+e-mail and SMS and whether it is verified, or that a recipient does not exist, is disabled, or is a group without members; `NamesAsync` gives the names; `ChannelsAsync` the
+channels that are set up and on; `MessagesAsync` what became of some requests. No address and no text leaves with it.
+
 ## 6. Templates (T5.04)
 
 ### 6.1 Model
@@ -193,6 +199,9 @@ filters `upper`, `truncate:n`, `time`, `date`, `duration`. HTML bodies escape va
 JSON bodies JSON-escape. Unknown placeholders → validation error at template save; missing values
 at render → empty string + warning counter. SMS bodies: GSM-7 vs UCS-2 length computed in the
 editor (preview shows segment count).
+
+**Outside the site** (#963): `licence.warning` and `licence.test` go to people who may have no account. Their schemas have the name of the site and the licence, and `link.*` is empty in
+them: an address of the site is not for somebody who cannot sign in. The shipped texts have no button.
 
 **Personal fields** (T5.05). The schemas mark what names a person or is free text about one (`"personal": true`): `alarm.owner`, `alarm.report`,
 `maintenance.startedBy`, `maintenance.reason`, `recipient.name`, `event.text`. An SMS leaves the site for a provider abroad, so a template for SMS that uses one, or a
@@ -266,6 +275,10 @@ rendered subject/body per culture with real data.
   the new channel, and the old one is closed when its last use ends: a send in progress is never cut off (T5.04b).
 - Critical fallback candidates are the recipient's other channels with a usable address (preferred
   channels first, then e-mail, SMS) not already used by the request.
+- **Messages about the licence never stand before one of an alarm** (#963). A worker takes one of `licence.*` only when nothing else is due for its channel instance, and one at a time:
+  at worst an alarm waits for the one that is being sent. They have time: after the retries above, and after a permanent failure, they are tried every hour until a day
+  is over (not `licence.test`, where somebody waits for the answer). A `licence.warning` older than 15 min is asked about before it is sent (`INotificationStillDue`, the host
+  connects it to LIC): when its reason is gone it is `suppressed` with `notifications.message.no_longer_due`.
 - Dead letters visible in *System → Notifications* with retry/discard (`config.notifications.edit`).
 
 ### 7.1 Channels interface
@@ -441,6 +454,10 @@ together, and a message is counted once, also when it is tried again or its node
 - **It is said:** the system event `notifications.quotaReached { channel, limit: day | hour | recipient, critical }`, once an hour for a channel in the whole site and
   once more when it stops Critical; the timeline (`held` with `quota`, or `failed`); health (`notifications.quotas`, HLT §5). Nothing of this sends by itself, so
   it cannot start a flood.
+- **Messages about the licence** (`licence.*`, #963) count in the quotas, and take at most a tenth of each limit of the instance (at least one message), only while a quarter of it
+  stays free; the last also holds for `perRecipientPerHour`. Else they wait for the next full hour (`error` = `licence_room`) and fail after 24 h. Why not beyond the quota, as
+  Critical can: a quota may be a limit of the provider or of the costs, and what goes over it could stop the alarm messages of that day; a licence has weeks. That they wait is no
+  used-up quota: no event, no health warning.
 
 ## 12. Data, API
 
@@ -491,7 +508,7 @@ Errors: `notifications.channel.not_found`, `notifications.channel.unavailable`,
 `notifications.quota.exceeded`, `notifications.callback.invalid_signature`,
 `notifications.modem.not_ready`, `notifications.request.invalid`, `notifications.address.forbidden`,
 `notifications.channel.invalid` (args reason), `notifications.template.not_found`,
-`notifications.message.not_found`, `notifications.message.not_dead_letter`,
+`notifications.message.not_found`, `notifications.message.not_dead_letter`, `notifications.message.no_longer_due`,
 `notifications.contact.not_found`, `notifications.contact.invalid`, `notifications.contact.in_use`,
 `notifications.roster.not_found`, `notifications.roster.invalid`, `notifications.roster.in_use` (args reason),
 `notifications.subscription.not_found`, `notifications.subscription.invalid`, `notifications.calendar.unknown` (arg `calendar`),
