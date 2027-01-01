@@ -10,6 +10,7 @@ using Watchpoint.Host.Nats;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Logging;
 using Xunit;
 
@@ -186,6 +187,32 @@ public sealed class EventLogWritingWatchTests : IDisposable
         _logs.WithEventId(1183).ShouldHaveSingleItem();
     }
 
+    [Fact]
+    public async Task HST_U_094_The_line_does_not_wait_for_the_journal()
+    {
+        using var watch = Watch(null);
+        _writes.Unrecorded = new UnrecordedObservations(Guid.NewGuid(), 1, _time.GetUtcNow(), _time.GetUtcNow());
+        _journal.Waits = new TaskCompletionSource();
+        await watch.StartAsync(Ct);
+        await UntilAsync(() => _journal.Tried.Count == 1);
+
+        // The log goes away again while it is told.
+        _writes.Refused = [new StreamRefusal("WP_LOG", _time.GetUtcNow())];
+        await UntilAsync(() => _screens.Alerts.Contains("eventLogNotWriting"));
+        _journal.Tried.Count.ShouldBe(1, "one at a time");
+        _journal.Waits.SetResult();
+        await UntilAsync(() => _writes.Unrecorded is null);
+        await watch.StopAsync(Ct);
+
+        Task UntilAsync(Func<bool> condition) => Eventually.UntilAsync(
+            () =>
+            {
+                _time.Advance(TimeSpan.FromSeconds(1));
+                return condition();
+            },
+            ct: Ct);
+    }
+
     private EventLogWritingWatch Watch(EventLogDiskGuard? guard, IClusterMembership? members = null, IPlacementStatus? place = null) =>
         new(new NodeSettings(), _writes, _journal, _screens, _time, LoggerFactory.Create(b => b.AddProvider(_logs)).CreateLogger<EventLogWritingWatch>(), guard, place, members);
 
@@ -204,6 +231,8 @@ public sealed class EventLogWritingWatchTests : IDisposable
     {
         public bool Fails { get; set; }
 
+        public TaskCompletionSource? Waits { get; set; }
+
         public List<(Guid Id, string Kind, IReadOnlyDictionary<string, WpValue> Payload)> Tried { get; } = [];
 
         public ValueTask PublishAsync(string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct) =>
@@ -212,7 +241,7 @@ public sealed class EventLogWritingWatchTests : IDisposable
         public ValueTask PublishAsync(Guid eventId, string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct)
         {
             Tried.Add((eventId, kind, payload));
-            return Fails ? throw new PipelineException(PipelineErrors.LogUnavailable("full")) : ValueTask.CompletedTask;
+            return Fails ? throw new PipelineException(PipelineErrors.LogUnavailable("full")) : Waits is { } waits ? new ValueTask(waits.Task) : ValueTask.CompletedTask;
         }
     }
 
