@@ -59,3 +59,9 @@ Write a plan of about 20 lines first: what is there, how you do it, the files, q
 
 You report only to claude-architect: <in ongoing/<FILE> on the branch coordination | with `send_message` to `@parent`>. Look there after each step and at least every 30 minutes while you wait.
 ```
+
+## Silent chats (the owner's order, 1 January 2027)
+
+Nothing in a task chat is for the owner. Write no text between your steps and none at the end of a turn beyond one word ("waiting"). What the architect needs
+comes by `send_message` only. Command descriptions: none, or two or three words. A picture you open is shown in the chat: measure with scripts, and open one sheet
+with all pages once, at the end of a part, only when a look must be judged. Never send files to the user. The checking itself does not become less.
