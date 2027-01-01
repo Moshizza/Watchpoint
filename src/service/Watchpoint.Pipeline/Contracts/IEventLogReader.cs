@@ -46,6 +46,16 @@ public interface IEventLogReader
     IAsyncEnumerable<LogRecord> ReadGlobalAsync(LogStream stream, long fromSequence, long toSequence, CancellationToken ct) =>
         ReadGlobalAsync(stream, fromSequence, ct).TakeWhile(r => r.Sequence <= toSequence);
 
+    /// <summary>Replays the records of some kinds of a stream, of all partitions, up to an end the caller already has from <see cref="GetRecoverySequenceAsync"/>.</summary>
+    /// <param name="stream">The stream.</param>
+    /// <param name="kinds">The kinds wanted, as in <see cref="ILogConsumerFactory.CreateDurable"/>; empty for all.</param>
+    /// <param name="fromSequence">The first sequence wanted (values below 1 mean the beginning).</param>
+    /// <param name="toSequence">The last sequence wanted, not after the end of the stream.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The records in sequence order.</returns>
+    IAsyncEnumerable<LogRecord> ReadKindsAsync(LogStream stream, IReadOnlyList<string> kinds, long fromSequence, long toSequence, CancellationToken ct) =>
+        throw new NotSupportedException("This reader cannot select kinds.");
+
     /// <summary>
     /// The last sequence of a stream, for a recovery only: nobody serves meanwhile, so in a cluster a quiet stream is not waited for but gets a mark
     /// (spec PIP §5.4). Everything that was acknowledged before the call is up to there. Never for a question that is asked again and again.

@@ -17,6 +17,15 @@ logic, calculations, integrations with external web services, complex correlatio
 | Limits per script | Memory (default 64 MB), CPU time per handler call (default 2 s), total CPU share, max timers, max API calls per second and at once, max outbound HTTP calls per minute |
 | Failure behaviour | An exception, limit breach or infinite loop aborts only that handler call; the script is suspended after repeated failures with a system event (and alarm if configured). The node and other scripts are unaffected |
 | Host crash | The script host process is restarted by the node; scripts resume; events that arrived meanwhile are delivered (with an option to skip stale ones) |
+| Cluster | One node runs the scripts; when it fails, another one takes over by itself |
+
+**What a script loses** when the service restarts, or when another node of the cluster takes over: everything it only
+had in its variables, its timers, and the work it was doing at that moment. It begins again as after publishing, and nothing old is run
+again. What it put in its storage stays. So keep in the storage what the script needs later, and use an
+[alarm rule](events-and-alarms.md) or an [automation](automations.md) for a reaction that must never be missed.
+
+Who publishes a script needs every right of its script user, and confirms it with the password or second factor. Switching
+a script off needs neither.
 
 ## 2. The Watchpoint script API
 

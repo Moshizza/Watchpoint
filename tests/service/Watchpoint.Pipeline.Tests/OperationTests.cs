@@ -235,13 +235,12 @@ public sealed class OperationTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task PIP_U_118_A_single_node_runs_it_on_its_worker_and_sends_and_reads_nothing()
+    public async Task PIP_U_118_A_single_node_runs_it_on_its_worker_and_sends_nothing()
     {
         await using var single = new IngestHarness();
         var handler = new Handler(single);
         await using var operations = Operations(single, new SingleNodeWorkOwnership(), handler);
         await single.StartAsync();
-        single.Log.Broker.StateUnavailable = true;
 
         var result = await operations.InvokeAsync(_p, Handler.Operation, _id, Encoding.UTF8.GetBytes("closed"), Ct);
 
@@ -296,22 +295,140 @@ public sealed class OperationTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task PIP_U_170_A_single_node_says_that_a_record_is_lost_when_the_handler_asks_for_it()
+    public async Task PIP_U_170_A_single_node_says_that_a_record_was_refused()
     {
         await using var single = new IngestHarness();
-        var handler = new Handler(single) { MustBeKept = true };
+        var handler = new Handler(single);
         await using var operations = Operations(single, new SingleNodeWorkOwnership(), handler);
         await single.StartAsync();
 
         single.Log.Broker.PublishFault = (_, _) => Fakes.PublishFault.Rejected;
-        (await Should.ThrowAsync<PipelineException>(AskAsync())).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotConfirmedCode);
+        (await Should.ThrowAsync<PipelineException>(AloneAsync(single, operations, _id))).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotConfirmedCode);
+        handler.TakenBack.ShouldBe(1, "the handler takes back what it changed");
+
+        // The same press again is not done a second time, and another one is done.
+        single.Log.Broker.PublishFault = null;
+        (await Should.ThrowAsync<PipelineException>(AloneAsync(single, operations, _id))).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotConfirmedCode);
+        handler.Runs.ShouldBe(1);
+        (await AloneAsync(single, operations, Guid.NewGuid())).ShouldBe("ran closed");
+        handler.TakenBack.ShouldBe(1);
+        single.Records().Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task PIP_U_172_A_single_node_whose_log_is_away_answers_not_confirmed_and_done_to_the_same_press_when_it_is_back()
+    {
+        await using var single = new IngestHarness();
+        var handler = new Handler(single);
+        await using var operations = Operations(single, new SingleNodeWorkOwnership(), handler);
+        await single.StartAsync();
+
+        single.Log.Broker.PublishFault = (_, _) => Fakes.PublishFault.Lost;
+        (await Should.ThrowAsync<PipelineException>(AloneAsync(single, operations, _id))).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotConfirmedCode);
+
+        // What is asked for meanwhile waits behind it, and is not begun later when nobody waits for it any more.
+        (await Should.ThrowAsync<PipelineException>(AloneAsync(single, operations, Guid.NewGuid()))).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotConfirmedCode);
 
         single.Log.Broker.PublishFault = null;
-        (await AskAsync()).ShouldBe("ran closed", "asked again it is done");
-
-        async Task<string> AskAsync() =>
-            Encoding.UTF8.GetString((await operations.InvokeAsync(_p, Handler.Operation, Guid.NewGuid(), Encoding.UTF8.GetBytes("closed"), Ct)).Body.Span);
+        (await AloneAsync(single, operations, _id)).ShouldBe("ran closed");
+        (handler.Runs, handler.TakenBack, single.Records().Count).ShouldBe((1, 0, 1));
     }
+
+    [Fact]
+    public async Task PIP_U_173_A_single_node_does_not_do_it_twice_after_a_restart()
+    {
+        await using var single = new IngestHarness();
+        await using (var before = Operations(single, new SingleNodeWorkOwnership(), new Handler(single)))
+        {
+            await single.StartAsync();
+            (await AloneAsync(single, before, _id)).ShouldBe("ran closed");
+        }
+
+        await single.Router.StopAsync(Ct);
+        await using var restarted = new IngestHarness(null, null, false, null, single, null, new RecordingSubscriber("sta", 100));
+        await using var after = Operations(restarted, new SingleNodeWorkOwnership(), new Handler(single));
+        await restarted.StartAsync();
+
+        (await AloneAsync(restarted, after, _id)).ShouldBe("found closed");
+        single.Records().Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task PIP_U_174_On_a_single_node_what_may_not_wait_for_the_log_is_done_at_once_also_right_after_a_start()
+    {
+        await using var single = new IngestHarness();
+        var handler = new Handler(single) { AtOnce = true };
+        await using var operations = Operations(single, new SingleNodeWorkOwnership(), handler);
+        await single.StartAsync();
+        single.Log.Broker.StateUnavailable = true;
+        single.Log.Broker.PublishFault = (_, _) => Fakes.PublishFault.Lost;
+
+        // Without a step of the clock.
+        var result = await operations.InvokeAsync(_p, Handler.Operation, _id, Encoding.UTF8.GetBytes("closed"), Ct).WaitAsync(TestTimeouts.Default, Ct);
+        Encoding.UTF8.GetString(result.Body.Span).ShouldBe("ran closed");
+        single.Log.Broker.StateUnavailable = false;
+        single.Log.Broker.PublishFault = null;
+    }
+
+    [Fact]
+    public async Task PIP_U_176_What_may_not_wait_for_the_log_is_late_but_never_lost_behind_a_record_that_waits_for_it()
+    {
+        await using var single = new IngestHarness();
+        var handler = new Handler(single) { AtOnce = true };
+        await using var operations = Operations(single, new SingleNodeWorkOwnership(), handler);
+        await single.StartAsync();
+        single.Log.Broker.PublishFault = (_, _) => Fakes.PublishFault.Lost;
+        (await AloneAsync(single, operations, _id)).ShouldBe("ran closed");
+
+        // The worker holds the record of the first one. Whoever asks for the second waits with it, and asks again with the same id.
+        var next = Guid.NewGuid();
+        var second = operations.InvokeAsync(_p, Handler.Operation, next, Encoding.UTF8.GetBytes("closed"), Ct);
+        var away = single.Time.GetUtcNow();
+        await single.PumpAsync(PassedAsync(), TimeSpan.FromMilliseconds(100));
+        (second.IsCompleted, handler.Runs).ShouldBe((false, 1), "nobody is told that it failed");
+        var again = operations.InvokeAsync(_p, Handler.Operation, next, Encoding.UTF8.GetBytes("closed"), Ct);
+
+        single.Log.Broker.PublishFault = null;
+        foreach (var asked in new[] { second, again })
+        {
+            Encoding.UTF8.GetString((await single.PumpAsync(asked, TimeSpan.FromMilliseconds(100))).Body.Span).ShouldBe("ran closed");
+        }
+
+        await Eventually.UntilAsync(() => single.Records().Count == 2, ct: Ct);
+        handler.Runs.ShouldBe(2);
+
+        async Task<bool> PassedAsync()
+        {
+            await Task.Delay(TimeSpan.FromSeconds(90), single.Time, Ct);
+            return single.Time.GetUtcNow() - away >= TimeSpan.FromSeconds(90);
+        }
+    }
+
+    [Fact]
+    public async Task PIP_U_175_A_single_node_reads_the_log_once_for_all_partitions_and_only_what_operations_write()
+    {
+        await using var single = new IngestHarness();
+        await using var operations = Operations(single, new SingleNodeWorkOwnership(), new Handler(single) { Silent = true });
+        await single.Log.Writer.AppendAsync([single.Log.Envelope(1, single.Door)], Ct);
+        await single.StartAsync();
+        var before = single.Log.Broker.Reads.Count;
+
+        for (var partition = 0; partition < 3; partition++)
+        {
+            await single.PumpAsync(operations.InvokeAsync(partition, Handler.Operation, Guid.NewGuid(), Encoding.UTF8.GetBytes("closed"), Ct), TimeSpan.FromMilliseconds(100));
+        }
+
+        single.Log.Broker.Reads.Skip(before).Where(filter => filter.Contains(".log.", StringComparison.Ordinal)).ShouldHaveSingleItem().ShouldEndWith($"wp.log.*.{RecordKinds.Health}");
+
+        // One whose operations nobody repeats after a restart reads nothing.
+        await using var unread = Operations(single, new SingleNodeWorkOwnership(), new Handler(single) { RepeatedKinds = [], Silent = true });
+        before = single.Log.Broker.Reads.Count;
+        await single.PumpAsync(unread.InvokeAsync(_p, Handler.Operation, Guid.NewGuid(), Encoding.UTF8.GetBytes("closed"), Ct), TimeSpan.FromMilliseconds(100));
+        single.Log.Broker.Reads.Count.ShouldBe(before);
+    }
+
+    private async Task<string> AloneAsync(IngestHarness single, PartitionOperations operations, Guid id) => Encoding.UTF8.GetString((await single.PumpAsync(
+        operations.InvokeAsync(_p, Handler.Operation, id, Encoding.UTF8.GetBytes("closed"), Ct), TimeSpan.FromMilliseconds(100))).Body.Span);
 
     private Guid RecordId() => PartitionOperation.RecordId(_id, _a.Door.Value, 0);
 
@@ -361,14 +478,20 @@ public sealed class OperationTests : IAsyncDisposable
 
         public string Name => Operation;
 
+        public IReadOnlyList<string> RepeatedKinds { get; init; } = [RecordKinds.Health];
+
+        public bool AtOnce { get; init; }
+
+        public bool Silent { get; init; }
+
         public int Runs => Volatile.Read(ref _runs);
 
         public Exception? Failure { get; set; }
 
         public Task<bool>? Written { get; set; }
 
-        /// <summary>A lost record must not be answered as done, on a single node either.</summary>
-        public bool MustBeKept { get; set; }
+        /// <summary>How often it was told that a record was refused.</summary>
+        public int TakenBack { get; private set; }
 
         /// <summary>It does not know enough yet.</summary>
         public bool NotYet { get; set; }
@@ -388,12 +511,12 @@ public sealed class OperationTests : IAsyncDisposable
 
             var id = PartitionOperation.RecordId(operation.Id, node.Door.Value, 0);
             var found = operation.IsRecorded(id);
-            if (!found)
+            if (!found && !Silent)
             {
                 context.Emit(node.Log.Envelope(1, node.Door) with { Id = id });
             }
 
-            return new PartitionOperationAnswer(Encoding.UTF8.GetBytes((found ? "found " : "ran ") + Encoding.UTF8.GetString(operation.Request.Span)), Written, MustBeKept);
+            return new PartitionOperationAnswer(Encoding.UTF8.GetBytes((found ? "found " : "ran ") + Encoding.UTF8.GetString(operation.Request.Span)), Written, () => TakenBack++);
         }
     }
 

@@ -23,6 +23,9 @@ internal static partial class ScriptingLog
     [LoggerMessage(3011, LogLevel.Warning, "Script {Key} v{Version} not deployed: {Error}")]
     public static partial void DeployFailed(ILogger logger, string key, long version, string error);
 
+    [LoggerMessage(3012, LogLevel.Warning, "The published scripts could not be read; what runs goes on, and it is tried again")]
+    public static partial void NotRead(ILogger logger, Exception exception);
+
     [LoggerMessage(3020, LogLevel.Warning, "Script {Key} invocation {Handler} failed: {Error}")]
     public static partial void InvocationFailed(ILogger logger, string key, string handler, string error);
 

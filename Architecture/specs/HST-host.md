@@ -262,6 +262,7 @@ and the pipeline still there. The host only gives the order, the modules know wh
 | `Automations` | Pictures and bookmarks that were asked for | 5 s + 2 s for the note | AUT §7.9 |
 | `TimeTriggers` | The callbacks of the time triggers that run | 5 s, then their token is cancelled | SCH §5 |
 | `Deliveries` | The message each channel instance is sending | 5 s + 2 s for the note | NOT §7 |
+| `Scripts` | Nothing: the script host ends (SCR §6) | at once | SCR §6 |
 
 The other half is for the pipeline (10 s, and 10 s for side effects), the snapshot, the cluster and the event log server. That gives the least value of 20 s.
 With nothing under way none of this waits.

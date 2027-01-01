@@ -1035,21 +1035,32 @@ Used by the state (STA §8.5). A single node opens no connection for it.
 
 What a person asks for is decided by the owner of the partition, whichever node the person is signed in on.
 `IPartitionOperations.InvokeAsync(partition, name, id, request)` runs it on the worker of the partition: here, or with a NATS request to the owner on
-`<prefix>.ops.<pp>`. A module registers an `IPartitionOperationHandler` per name. A single node calls its worker, answers when it ran, and knows the same
-id again from its memory; it neither sends nor reads the log for it. Known limit: it forgets them at a restart, so an operation repeated after one runs
-again. A handler that must not answer "done" for a record that was lost says so (`MustBeKept`, used by the erase of a person, STA §6.7): then a single node too
-waits until the records are in its log, for at most 5 s, and answers `pipeline.operation.not_confirmed` otherwise.
+`<prefix>.ops.<pp>`. A module registers an `IPartitionOperationHandler` per name. A single node is the owner of every partition: all of this holds there too
+(#997), only that nothing is sent and, when its worker does not run, `not_taken` is the answer.
 
 - **Rights are checked where the person is signed in**, and who did it travels with the request. The owner checks the state; a handler may ask for the rights
   again, as the actions on alarms do (ALM §7.3). It takes requests from the nodes of the cluster, over their authenticated NATS connection (§13).
-- **The answer comes when the records are in the log.** For records in another stream the handler gives a `Written` task.
+- **The answer comes when the records are in the log.** For records in another stream the handler gives a `Written` task. The caller is never told "done" for a
+  record that is not kept, on one server as in a cluster.
+- **The log does not answer.** The worker holds the records and writes them when it can, so the caller gets `not_confirmed` after 5 s. What is asked for meanwhile waits
+  behind them and is not begun later. The same id after the log is back gets the answer of the first time.
+- **The log refuses a record for good** (§7.3: it is too large or invalid). It never will be there. The handler is told so on the worker (`Refused`) and takes back what it
+  changed; the caller gets `not_confirmed`, also for the same id again, and a new operation begins from what the log says.
 - **No late operation.** The caller waits 5 s (attempts of 2 s, 100 ms apart). The owner does not start one that was asked for more than 3 s ago: 5 s
   less 2 s that the clocks of the nodes may differ.
+- **What may not wait for the log** (`AtOnce`, #997). On a single node such an operation runs without the reading below and its answer comes when it ran; the record follows.
+  For an alarm that an automation raises (ALM §9.1). It runs at once as long as the worker of the partition does not already hold records for a log that is away; otherwise as
+  soon as the log is back. It is never too late and its caller waits, without the 5 s: an alarm that is late is better than none. The same id still runs once.
+- **Cost** (#997). One server, log on the same machine, median before → after: an action on an alarm 1.7 → 1.9 ms (400 actions); a command 5.3 → 5.0 ms (200), which
+  waited for its record before too. The first operation after a start waits for the reading: 0.04 s with 20,000 records in the last 11 min, 1.0 s with the 3.3 million of a busy
+  site (5,000 a second); an alarm raised meanwhile was shown after 8 ms. A longer reading is not waited for: after 5 s the answer is `not_taken`, nothing was changed, and the
+  reading goes on for the next one. With three servers nothing changed.
 - **Two outcomes without an answer.** `pipeline.operation.not_taken`: no node has begun it. `pipeline.operation.not_confirmed`: it may
   have been done, or its handler failed (1682); asked again **with the same id** it is not done twice.
 - **The same id again** within 10 min joins the running operation or gets its answer at the same owner. At another owner the log decides: the ids of its
   records come from the id of the operation (`PartitionOperation.RecordId`), and an owner that has run the partition for less than 10 min reads the
-  last 11 min of it once before the first operation. Where they begin is a search by time (`FindSequenceAsync`); that it
+  last 11 min of it once before the first operation. A single node began all partitions together: it reads once for all of them, and only the kinds its operations
+  write (`RepeatedKinds`: `alarm.*`, `command.*`), outside the workers, so no alarm waits for it. Where they begin is a search by time (`FindSequenceAsync`); that it
   finds nothing counts only when that is proven (§5.4), otherwise it is asked again. `IsRecorded` tells the
   handler that it is done. A worker never runs the same operation twice, also
   when its record was refused: what the handler changed in memory is still there.

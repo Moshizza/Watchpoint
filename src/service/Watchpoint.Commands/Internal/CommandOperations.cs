@@ -94,6 +94,8 @@ internal sealed class CommandOperationHandler(CommandProcessor processor, Comman
 
     public string Name => OperationName;
 
+    public IReadOnlyList<string> RepeatedKinds => ["command.*"];
+
     public PartitionOperationAnswer? Run(PartitionContext context, PartitionOperation operation) => Run(new PartitionEmitter(context), operation);
 
     /// <summary>The last record an operation writes for a command when it is done.</summary>
@@ -137,7 +139,7 @@ internal sealed class CommandOperationHandler(CommandProcessor processor, Comman
 
         // Only an accepted command holds its client key, and only one does: the requests of the same content all come here.
         if (command.ClientCommandId is { } key
-            && directory.Reserve(command.Issuer.Identity, key, command.Id, command.RequestedAt, command.ClientContent) is { } holder)
+            && directory.Reserve(command.Issuer.Identity, key, command.Id, command.RequestedAt, command.ClientContent, emitter.Partition) is { } holder)
         {
             return new CommandOperationResult(State: StateOf(emitter, holder.Id), Holder: holder.Id, HolderContent: holder.Content, Known: directory.Find(holder.Id, emitter.Now));
         }

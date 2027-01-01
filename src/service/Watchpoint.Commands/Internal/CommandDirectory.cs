@@ -17,7 +17,7 @@ internal sealed class CommandDirectory(CommandsOptions options)
     private readonly ConcurrentDictionary<CommandId, Command> _active = new();
     private readonly ConcurrentDictionary<CommandId, (Command Command, DateTimeOffset Until)> _recent = new();
     private readonly ConcurrentDictionary<CommandId, (Command Command, DateTimeOffset Until)> _accepted = new();
-    private readonly ConcurrentDictionary<(UserId Identity, string Key), (CommandId Id, DateTimeOffset At, string? Content)> _keys = new();
+    private readonly ConcurrentDictionary<(UserId Identity, string Key), (CommandId Id, DateTimeOffset At, string? Content, int? Asked)> _keys = new();
     private long _lastPruneTicks = long.MinValue;
 
     /// <summary>Whether the keys below are all there are (spec CMD §8.2).</summary>
@@ -121,23 +121,34 @@ internal sealed class CommandDirectory(CommandsOptions options)
         }
     }
 
-    /// <summary>The command that holds a key now, and the hash of what was requested (<see langword="null"/>: not recorded).</summary>
+    /// <summary>
+    /// The command that holds a key now, and the hash of what was requested (<see langword="null"/>: not recorded). Only one whose record is in the log:
+    /// until then nobody may be told that the command was accepted.
+    /// </summary>
     public (CommandId Id, string? Content)? FindKey(UserId identity, string key, DateTimeOffset now) =>
-        _keys.TryGetValue((identity, key), out var entry) && entry.At + options.IdempotencyWindow > now ? (entry.Id, entry.Content) : null;
+        _keys.TryGetValue((identity, key), out var entry) && entry.Asked is null && entry.At + options.IdempotencyWindow > now ? (entry.Id, entry.Content) : null;
 
     /// <summary>Reserves a key for <paramref name="id"/>; returns the command that holds it already, if any.</summary>
-    public (CommandId Id, string? Content)? Reserve(UserId identity, string key, CommandId id, DateTimeOffset at, string? content)
+    /// <param name="identity">Who asked.</param>
+    /// <param name="key">The key.</param>
+    /// <param name="id">The command.</param>
+    /// <param name="at">When it was asked for.</param>
+    /// <param name="content">The hash of what was asked for.</param>
+    /// <param name="asked">The partition whose worker is about to write the record; <see langword="null"/>: the record is in the log. What the same worker asked
+    /// for before and is not in the log never will be: the log refused it, or the partition was away since.</param>
+    public (CommandId Id, string? Content)? Reserve(UserId identity, string key, CommandId id, DateTimeOffset at, string? content, int? asked = null)
     {
         while (true)
         {
             if (_keys.TryGetValue((identity, key), out var entry))
             {
-                if (entry.At + options.IdempotencyWindow > at)
+                var given = entry.Asked is null || (asked is not null && (entry.Id == id || entry.Asked != asked));
+                if (entry.At + options.IdempotencyWindow > at && given)
                 {
                     return entry.Id == id ? null : (entry.Id, entry.Content);
                 }
 
-                if (_keys.TryUpdate((identity, key), (id, at, content), entry))
+                if (_keys.TryUpdate((identity, key), (id, at, content, asked), entry))
                 {
                     return null;
                 }
@@ -145,7 +156,7 @@ internal sealed class CommandDirectory(CommandsOptions options)
                 continue;
             }
 
-            if (_keys.TryAdd((identity, key), (id, at, content)))
+            if (_keys.TryAdd((identity, key), (id, at, content, asked)))
             {
                 return null;
             }

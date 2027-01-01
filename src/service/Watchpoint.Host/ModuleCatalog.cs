@@ -36,6 +36,7 @@ public static class ModuleCatalog
         new VideoModule(),
         new MaintenanceModule(),
         new AutomationsModule(),
+        new ScriptingModule(),
         new LicensingModule(),
         new NotificationsModule(),
         new ReportsModule(),
