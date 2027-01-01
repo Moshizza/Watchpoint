@@ -251,6 +251,11 @@ without a reload.
 - `applyTheme(theme, element?, skin?)` sets the variables, `data-theme` and `data-skin`; without a skin the element keeps the one it has.
   `themeOf(theme, skin)` gives the variables, for a drawing that needs other ones than its page (SYN §7: a white sheet takes the light theme
   of the same skin).
+- The site names its skin in its configuration (`registry.site`, CFG §5); the clients read it from `GET /system/info` (`appearance`, API §6),
+  also before the sign-in. No message says that it changed: `SiteLook` (`operation`) reads it every 60 s and when the window gets the focus
+  (the browser of whoever publishes reads it at once, UIF §5.1), but not on a reconnect, when every client comes back at the same moment
+  (UIO §6.1). `applySkin(skin)` changes the page without a reload; an unknown name gives the standard. Each client keeps the last name
+  (`wp.skin` in the platform's storage) and starts with it, so that the page does not change its look at every start.
 - An app imports `@watchpoint/ui/skins.css`: the fonts, digits of one width, and opaque areas for `prefers-reduced-transparency`.
 
 | Token group | Variables |

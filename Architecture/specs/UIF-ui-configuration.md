@@ -73,6 +73,7 @@ packages/configuration/src/
 | Users and rights | `/config/users`, `/config/groups`, `/config/directories`, `/config/rights-copy` | `config.users.view` / `config.rights.view` |
 | Sessions | `/config/sessions` | `admin.sessions.view` |
 | Workstations | `/config/workstations` | `admin.workstations.view` |
+| Appearance (#937) | `/config/appearance` | `config.registry.view` |
 | Maintenance | dialog from top bar | `config.maintenance` |
 | Audit | `/config/audit` | `admin.audit.view` |
 | Drafts and history | `/config/drafts`, `/config/versions` | any `config.*.edit`; Drafts also `config.approve` |
@@ -99,6 +100,7 @@ packages/configuration/src/
   shows a prompt: **reload**, or **reload and keep my changes** (the fields the user changed go back on top of live).
   A quick edit cannot carry a proof (CFG §7.1): refused with `identity.stepup.required`, the editor keeps the change and offers **Save in a new
   draft**, named after the editor's title and made active; its publish asks for the proof (§5.4).
+- When the active draft is published or discarded, by whomever, `GET /system/info` is read again: the name and the look of the site (#937) are in it.
 - Objects changed in the active draft show a **draft dot** in grids and trees; deleted ones are
   struck through.
 
@@ -327,6 +329,9 @@ and saved on their own (`PATCH /connections/{id}`), at once; the form says so be
   site's, or none; T1.26), custom fields (as the device's, T3.12e). Moves and deletes are entries of the active draft (locations have no quick edit).
 - **SiteEditor** (`/config/locations/site`, T1.26), linked from the top of the locations: name, time zone (never empty), address and coordinates of the site, in the
   active draft; it cannot be deleted. What another time zone moves is the draft's warning at the field and in the publish dialog (CFG §4).
+- **Appearance** (`/config/appearance`, #937), linked from SiteEditor too: the skin of the site (UIC §9.1), a member of `registry.site` in the active draft. The
+  page says that the look changes for everybody when the draft is published. Each skin is shown before it is chosen: a list with its name and colours, and one
+  large example (frame, table, states, buttons, an alarm) in the theme asked for, which changes nothing on the page around it. Without the permission to edit it shows the same, read-only.
 - **TagsEditor**: list with colour, key, family, usage count; merge two tags (bulk entries: every device carrying
   the merged tag gets the other one, then the merged tag's deletion; with more devices than one bulk operation may change,
   5,000, nothing is changed and the dialog says so). Tag documents carry no description (CFG §5).

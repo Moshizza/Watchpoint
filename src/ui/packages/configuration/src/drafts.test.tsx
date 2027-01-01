@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { problem } from '@watchpoint/operation/testing';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   draftOf,
   editPermissions,
@@ -104,6 +104,28 @@ describe('drafts', () => {
       h.live.emitDelta('drafts', { ...summaryOf(draft), version: 10, status: 'published' }, 3);
     });
     await waitFor(() => expect(screen.queryByTestId('draft-bar')).toBeNull());
+  });
+
+  it('UIF-U-238 whoever publishes sees the name and the look of the site at once', async () => {
+    const draft = draftOf();
+    const info = vi.fn(() => ({ siteName: 'HQ' }));
+    const h = await renderConfig({
+      initialEntries: ['/config'],
+      draft,
+      routes: { 'GET /api/v1/system/info': info },
+    });
+    await bar();
+    await waitFor(() => expect(h.live.subscriptions.get('drafts')?.filter).toEqual({ ids: ['d1'] }));
+    await waitFor(() => expect(info).toHaveBeenCalled());
+    const before = info.mock.calls.length;
+    act(() => {
+      h.live.emitDelta('drafts', { ...summaryOf(draft), version: 9 }, 2);
+    });
+    expect(info).toHaveBeenCalledTimes(before);
+    act(() => {
+      h.live.emitDelta('drafts', { ...summaryOf(draft), version: 10, status: 'published' }, 3);
+    });
+    await waitFor(() => expect(info).toHaveBeenCalledTimes(before + 1));
   });
 
   it('UIF-U-012 diff view groups by type, shows field diffs and reverts an entry', async () => {
