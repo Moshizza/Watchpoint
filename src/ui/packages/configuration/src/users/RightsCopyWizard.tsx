@@ -452,7 +452,6 @@ export function RightsCopyWizard(props: {
         ))}
       </ol>
       <Card className="max-w-3xl">
-        {' '}
         <h2 className="text-base font-semibold" data-testid="wizard-step">
           {t(`config.users.copy.step.${step}`)}
         </h2>

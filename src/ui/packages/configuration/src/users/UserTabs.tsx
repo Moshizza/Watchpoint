@@ -163,7 +163,6 @@ export function IdentityTab(props: { user: UserRecord }) {
       }}
     >
       <Card>
-        {' '}
         <p data-testid="auth-source">
           {t('config.users.identity.source', {
             source: t(`config.users.authSource.${user.authSource ?? 'local'}`),
@@ -278,7 +277,7 @@ export function IdentityTab(props: { user: UserRecord }) {
             </Button>
           </div>
         ) : null}
-      </Card>{' '}
+      </Card>
     </form>
   );
 }
@@ -489,7 +488,6 @@ export function SecurityTab(props: { user: UserRecord }) {
         </Card>
       </div>
       <Card>
-        {' '}
         <fieldset className="flex flex-col gap-1" disabled={!edit} data-testid="client-kinds">
           <legend className="font-semibold">{t('config.users.security.clients')}</legend>
           <span className="text-wp-text-muted">{t('config.users.security.clientsHint')}</span>
@@ -541,7 +539,6 @@ export function SecurityTab(props: { user: UserRecord }) {
         </Field>
       </Card>
       <Card>
-        {' '}
         <fieldset className="flex flex-col gap-2" disabled={!edit} data-testid="session-policy">
           <legend className="font-semibold">{t('config.users.security.sessionPolicy')}</legend>
           <Field label={t('config.users.security.maxSessions')} hint={t('config.users.security.maxSessionsHint')}>
@@ -593,7 +590,7 @@ export function SecurityTab(props: { user: UserRecord }) {
             />
           </Field>
         </fieldset>
-      </Card>{' '}
+      </Card>
       {save.error === null ? null : <PageError error={save.error} />}
       {edit ? (
         <div className="flex gap-2">

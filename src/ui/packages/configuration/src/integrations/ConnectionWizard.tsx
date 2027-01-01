@@ -19,7 +19,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { LocationSelect, ProblemField } from '../registry/fields.tsx';
 import { registryKeys, useNameText } from '../registry/queries.ts';
 import type { LocalizedName } from '../shared/configApi.ts';
-import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
+import { ConfigPage, ErrorWords, PageError } from '../shared/ConfigPage.tsx';
 import { usePermission } from '../shared/usePermission.ts';
 import { ConnectionTest } from './ConnectionTest.tsx';
 import { DiscoveryReview, type ImportSummary } from './DiscoveryReview.tsx';
@@ -257,7 +257,7 @@ function DiscoveryStep(props: { connection: ConnectionRecord; onDone(found: Disc
           {error === undefined ? (
             <p>{job?.error == null ? null : texts.message({ key: job.error.code, args: job.error.args ?? {} })}</p>
           ) : (
-            <PageError error={error} />
+            <ErrorWords error={error} />
           )}
         </Message>
       ) : (

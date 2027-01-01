@@ -6,6 +6,30 @@ import type { ReactNode } from 'react';
 import { ObjectUsers, usersInTheWay } from './ObjectUsers.tsx';
 import { sectionOf } from './routes.ts';
 
+/** What a failure says besides its title: the users who are in the way, and the number for the support. */
+function ErrorDetails(props: { error: unknown }) {
+  const { traceId } = useErrorText()(props.error);
+  return (
+    <>
+      {usersInTheWay(props.error).map((args, index) => (
+        <ObjectUsers key={index} args={args} />
+      ))}
+      {traceId === undefined ? null : <p className="text-wp-text-muted">{traceId}</p>}
+    </>
+  );
+}
+
+/** The words of a failure, for a message that is there already: no second box, and not read out twice. */
+export function ErrorWords(props: { error: unknown }) {
+  const errorText = useErrorText();
+  return (
+    <>
+      <p>{errorText(props.error).title}</p>
+      <ErrorDetails error={props.error} />
+    </>
+  );
+}
+
 /** A failure shown inside the page, translated through `errors.<code>`: a 403 never crashes the editor (UIF §4). */
 export function PageError(props: { error: unknown }) {
   const errorText = useErrorText();
@@ -13,10 +37,7 @@ export function PageError(props: { error: unknown }) {
   const forbidden = props.error instanceof ApiError && props.error.status === 403;
   return (
     <Message tone="error" testId={forbidden ? 'config-forbidden' : 'config-error'} title={text.title}>
-      {usersInTheWay(props.error).map((args, index) => (
-        <ObjectUsers key={index} args={args} />
-      ))}
-      {text.traceId === undefined ? null : <p className="text-wp-text-muted">{text.traceId}</p>}
+      <ErrorDetails error={props.error} />
     </Message>
   );
 }
