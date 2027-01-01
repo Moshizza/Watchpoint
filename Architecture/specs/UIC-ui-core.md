@@ -218,6 +218,8 @@ Keys: lowercase dotted (`app.devices.list.title`); ICU MessageFormat via `i18nex
 ```ts
 export function initI18n(options: { culture: string; fetchTypesBundle: (culture: string) => Promise<object> }): Promise<i18n>;
 export function useT(ns?: string): (key: string, args?: Record<string, unknown>) => string;
+export function textArguments(key: string, ns?: string): readonly string[];   // the arguments that the text of a key names
+export function setReaderTimeZone(timeZone: string | undefined): void;         // undefined → the zone of the browser
 export function useCulture(): { culture: string; dir: "ltr" | "rtl"; setCulture(c: string): Promise<void> };
 export function translateError(e: ApiError | NetworkError, t: TFunction): { title: string; fields: Record<string, string> };
 export function formatDateTime(d: Date | string, opts: { culture: string; timeZone: string; style?: "short" | "medium" | "long" }): string;
@@ -232,6 +234,8 @@ export function formatDuration(iso: string, culture: string): string;   // "PT1H
 - Missing key → in development shows `⟦key⟧` and logs once; in production falls back to `en`.
 - Bidi: `bidiIsolate(text)` wraps interpolated user content in Unicode FSI/PDI; the ICU formatter is
   configured to isolate all arguments by default. An argument that only chooses the wording (`{reason, select, …}`) arrives as it is.
+- A time among the arguments (ISO 8601 with its offset, K §5.4) is shown in the language of the reader and in the zone of
+  `setReaderTimeZone`, by `useT` and by `translateError`; no screen formats the times of an error itself.
 - **Pseudo-locales** (development and tests): `en-XA` (accented, +40 % length), `ar-XB` (RTL
   mirrored pseudo).
 

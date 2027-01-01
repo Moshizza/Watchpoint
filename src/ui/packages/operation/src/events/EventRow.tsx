@@ -1,4 +1,4 @@
-import { useCulture } from '@watchpoint/i18n';
+import { textArguments, useCulture } from '@watchpoint/i18n';
 import { StateBadge, type OverallState } from '@watchpoint/ui';
 import { translateOr, useOperationText } from '../commands/text.ts';
 import { titleArgs, unwrap, type EventSeverity, type JournalEventDto } from './model.ts';
@@ -46,13 +46,22 @@ function useTitleArgs() {
   };
 }
 
-/** The event's title, translated with its payload arguments (UIO-U-090); device texts first, then the app's. */
+/**
+ * The event's title, translated with its payload arguments (UIO-U-090); device texts first, then the app's. An event may lack
+ * a field that its title names: the `titlePlain` beside it does without (SCM §3.2), and without that text the value is "…".
+ */
 export function useEventTitle() {
   const { t } = useOperationText();
   const argsOf = useTitleArgs();
   return (event: JournalEventDto) => {
     const args = argsOf(event);
-    return translateOr(t, `types:${event.title.key}`, translateOr(t, event.title.key, event.kind, args), args);
+    const titled = (key: string, fallback: string) => {
+      const lacking = textArguments(key).filter((name) => (args[name] ?? '') === '');
+      const filled = { ...args, ...Object.fromEntries(lacking.map((name) => [name, '…'])) };
+      const title = translateOr(t, key, fallback, filled);
+      return lacking.length === 0 ? title : translateOr(t, `${key}Plain`, title, filled);
+    };
+    return titled(`types:${event.title.key}`, titled(event.title.key, event.kind));
   };
 }
 

@@ -191,6 +191,27 @@ describe('event journal', () => {
     expect(titles.sort()).toEqual(['Opened by Ana', 'Opened by Cardholder #H-7', 'Opened by Cardholder #pseudonym:1']);
   });
 
+  it('UIO-U-191 a title without a value for a field uses the text that does without it', async () => {
+    const view = await renderOperation(<EventJournal now={() => now} />);
+    const armed = { key: 'capabilities.armable.events.armed.title', args: {} };
+    const motion = { key: 'capabilities.video.events.motion.title', args: {} };
+    act(() =>
+      view.live.emitSnapshot(
+        'events',
+        [
+          event({ title: armed, payload: { mode: { k: 'str', v: 'night' } } }),
+          event({ title: armed }),
+          // A branch of the text that is not taken may name a field too: the text is then not usable without it.
+          event({ title: { ...armed, key: 'capabilities.armable.events.disarmed.title' }, payload: { by: 'Ana' } }),
+          event({ title: motion }),
+        ],
+        1,
+      ),
+    );
+    const titles = screen.getAllByTestId('event-title').map((e) => plain(e.textContent));
+    expect(titles.sort()).toEqual(['Area armed', 'Area armed (night)', 'Area disarmed', 'Motion detected (…)']);
+  });
+
   it('UIO-U-091 source time vs received time display', async () => {
     const view = await renderOperation(<EventJournal now={() => now} />, { culture: 'en' });
     const e = event({ sourceTime: '2026-12-09T10:59:58Z', receivedTime: '2026-12-09T11:00:03Z' });

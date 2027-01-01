@@ -870,6 +870,24 @@ public sealed class ExportTests
         text.ShouldNotContain("Ana");
     }
 
+    [Theory]
+    [InlineData("en", "doorMode.modeChanged", "{}", "Door mode changed")]
+    [InlineData("fr", "doorMode.modeChanged", "{}", "Mode de la porte changé")]
+    [InlineData("en", "doorMode.modeChanged", """{"to":{"k":"str","v":"locked"}}""", "Door mode changed to locked")]
+    [InlineData("en", "video.motion", "{}", "Motion detected (…)")]
+    public async Task EVT_U_063_An_exported_title_without_a_value_for_a_field_uses_the_text_that_does_without_it(
+        string language, string kind, string payload, string title)
+    {
+        var key = $"capabilities.{kind.Replace(".", ".events.", StringComparison.Ordinal)}.title";
+        _history.Events.Add(T.Row(kind, payload: payload) with { TitleKey = key });
+        var query = new EventQuery(T.Now.AddDays(-1), T.Now.AddDays(1)) { CanViewSystemEvents = true, CanViewPersonalData = true };
+        using var stream = new MemoryStream();
+
+        (await Exporter().ExportAsync(query, ExportFormat.Csv, stream, language, CancellationToken.None)).IsSuccess.ShouldBeTrue();
+
+        Encoding.UTF8.GetString(stream.ToArray()).ShouldContain($",{title},{key},");
+    }
+
     [Fact]
     public async Task EVT_U_025_Xlsx_export_can_be_read_back()
     {

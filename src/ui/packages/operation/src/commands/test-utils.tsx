@@ -96,7 +96,17 @@ export const typesBundle = {
       },
       events: { forced: { title: 'Door forced by {by}' }, opened: { title: 'Opened by {holderName}' } },
     },
-    armable: { commands: { disarm: { name: 'Disarm', confirm: 'Disarm this area?' } } },
+    armable: {
+      commands: { disarm: { name: 'Disarm', confirm: 'Disarm this area?' } },
+      events: {
+        armed: { title: 'Area armed ({mode})', titlePlain: 'Area armed' },
+        disarmed: {
+          title: '{by, select, other {Area disarmed by {by}, {mode}}}',
+          titlePlain: 'Area disarmed',
+        },
+      },
+    },
+    video: { events: { motion: { title: 'Motion detected ({source})' } } },
   },
 };
 

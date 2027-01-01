@@ -19,6 +19,9 @@ public static class ProblemCodes
     public const string CommandEffectPropertyUnknown = "scm.command.effect_property_unknown";
     public const string PropertyWritableWithoutSetter = "scm.property.writable_without_setter";
     public const string TranslationMissing = "scm.i18n.key_missing";
+
+    /// <summary>The title of an event names a field that an event may lack, and there is no <c>titlePlain</c> without it.</summary>
+    public const string TitleFieldOptional = "scm.i18n.title_field_optional";
     public const string SymbolMissing = "scm.symbol.missing";
     public const string SymbolUnsafe = "scm.symbol.unsafe";
     public const string ManifestFileHashMismatch = "scm.manifest.file_hash_mismatch";

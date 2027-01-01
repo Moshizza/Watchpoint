@@ -73,7 +73,8 @@ public sealed record EventSource(Guid EntityId, EntityKind Kind, string DisplayN
 Title rules: device events use the capability event title key
 `capabilities.<cap>.events.<evt>.title` with payload fields and `device` (display name) as
 arguments; system events use their registered key; operator notes use `events.operator.note`
-with `text`.
+with `text`. When a field that the title names has no value, the title is the text `<key>Plain` (`titlePlain`, SCM §3.2);
+where there is none, the value is "…". The record keeps the key of the title, so nothing stored changes.
 
 ## 5. Health events (derived)
 
@@ -333,7 +334,7 @@ Where the implementation refines this spec (`docs-mismatch`):
 - Export: `POST /api/v1/events/export` starts the job; the finished job result names the file, served by
   `GET /api/v1/events/export/{jobId}/file` to the same user for 1 hour; then the file is deleted. CSV is UTF-8 with BOM and neutralises formula prefixes. The *Title* column is the title
   in the exporting user's language (English when it lacks a text): device events from the type translations, system events from
-  the UI's `app` bundle, which the module embeds; a placeholder without a title argument takes the (masked) payload value.
+  the UI's `app` bundle, which the module embeds; a placeholder without a title argument takes the (masked) payload value, and without a value the rule of §4 holds.
   *Title key* holds the translation key.
 
 ## 12. Tasks
