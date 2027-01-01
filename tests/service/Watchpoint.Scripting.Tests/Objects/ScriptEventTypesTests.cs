@@ -55,6 +55,7 @@ public sealed class ScriptEventTypesTests : IDisposable
         var (a, b) = (Guid.NewGuid(), Guid.NewGuid());
         _store.Put(a, "doors", Document("doors", "full", "empty"));
         _store.Put(b, "lifts", Document("lifts", "stuck") with { enabled = false });
+        _store.Put(Guid.NewGuid(), "broken", new { key = "broken", eventTypes = new { full = new { severity = "loud" } } });
         await _types.LoadAsync(Ct);
         _catalogue.Kinds.ShouldBe(["script.doors.empty", "script.doors.full", "script.lifts.stuck"]);
 

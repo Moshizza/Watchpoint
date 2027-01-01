@@ -42,8 +42,7 @@ internal sealed partial class ScriptEventTypes(IScriptStore store, IScriptEventC
             Dictionary<Guid, IReadOnlyList<SystemEventDefinition>> live = [];
             foreach (var row in await store.ListAsync(ct).ConfigureAwait(false))
             {
-                using var document = JsonDocument.Parse(row.Document);
-                live[row.Id] = Read(document.RootElement);
+                live[row.Id] = Stored(row.Document);
             }
 
             Set(live);
@@ -141,6 +140,20 @@ internal sealed partial class ScriptEventTypes(IScriptStore store, IScriptEventC
     {
         var key = ScriptReader.KeyOf(content) ?? throw new DataException("The script has no key.");
         return [.. Members(content, Member).Select(t => Definition(KindOf(key, t.Name), t.Value))];
+    }
+
+    /// <summary>The events of a stored document. One that cannot be read has none: it does not keep the node from its start, and the runner tells of it (3012).</summary>
+    private static IReadOnlyList<SystemEventDefinition> Stored(string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            return Read(document.RootElement);
+        }
+        catch (Exception ex) when (ex is JsonException or DataException or ArgumentException or InvalidOperationException or KeyNotFoundException)
+        {
+            return [];
+        }
     }
 
     private static SystemEventDefinition Definition(string kind, JsonElement type)
