@@ -194,7 +194,7 @@ describe('symbols and icons', () => {
     expect((await dialog().findByRole('img', { name: 'What this symbol looks like' })).getAttribute('src')).toBe(
       'blob:seen',
     );
-    expect(screen.getByRole('dialog').querySelector('svg')).toBeNull();
+    expect(screen.getByRole('dialog').querySelector('svg:not([aria-hidden])')).toBeNull();
     fireEvent.change(known, { target: { value: 'f-3' } });
     expect(await dialog().findByText('The symbol could not be shown.')).toBeDefined();
     expect(urls.revokeObjectURL).toHaveBeenCalledWith('blob:seen');

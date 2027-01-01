@@ -8,7 +8,17 @@ export function Tooltip({ text, children }: { text: ReactNode; children: ReactEl
   return (
     <RadixTooltip.Provider delayDuration={500}>
       <RadixTooltip.Root>
-        <RadixTooltip.Trigger asChild>{children}</RadixTooltip.Trigger>
+        <RadixTooltip.Trigger
+          asChild
+          onFocus={(event) => {
+            // A closed dialog gives the focus back: after the mouse, that is no wish to read this.
+            if (!event.currentTarget.matches(':focus-visible')) {
+              event.preventDefault();
+            }
+          }}
+        >
+          {children}
+        </RadixTooltip.Trigger>
         <RadixTooltip.Portal>
           <RadixTooltip.Content
             dir={dir}

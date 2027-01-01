@@ -1,11 +1,12 @@
-import { useState, type InputHTMLAttributes } from 'react';
+import { TextInput, type TextInputProps } from '@watchpoint/ui';
+import { useState } from 'react';
 
 /**
  * An input whose text is its own while somebody types: an empty or unfinished value is not stored, but stays to be
  * finished. Without the focus it shows what is stored.
  */
 export function HeldInput<T>(
-  props: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'onBlur'> & {
+  props: Omit<TextInputProps, 'value' | 'onChange' | 'onBlur'> & {
     value: string;
     /** The value of a text; undefined for one that cannot be stored. */
     parse(text: string): T | undefined;
@@ -15,7 +16,8 @@ export function HeldInput<T>(
   const { value, parse, onValue, ...input } = props;
   const [text, setText] = useState<string | undefined>(undefined);
   return (
-    <input
+    <TextInput
+      size="sm"
       {...input}
       value={text ?? value}
       onChange={(event) => {

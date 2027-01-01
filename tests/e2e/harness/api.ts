@@ -105,6 +105,12 @@ export interface ConnectionSummary {
 
 export type ClientKind = 'desktop' | 'web' | 'mobile';
 
+/** As the API has it: a scenario sends it back with a change. */
+export type AlarmRule = { id: string; key: string; version: number; display: Record<string, unknown> } & Record<
+  string,
+  unknown
+>;
+
 /**
  * API-level checks through the generated TypeScript client (UIC §4), signed in as a desktop client so the
  * configuration endpoints are available (API §ConfigurationEndpoint).
@@ -293,6 +299,21 @@ export class ApiDriver {
       }
       if (Date.now() >= deadline) {
         throw new Error(`device ${nativeId} not found within ${timeoutMs / 1000} s`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
+
+  /** A standard alarm rule by its key, waiting for it: the connection reports `connected` before they are there. */
+  async alarmRule(key: string, timeoutMs = 30_000): Promise<AlarmRule> {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const found = (await this.get<AlarmRule[]>('/api/v1/alarm-rules')).find((rule) => rule.key === key);
+      if (found) {
+        return found;
+      }
+      if (Date.now() >= deadline) {
+        throw new Error(`alarm rule ${key} not found within ${timeoutMs / 1000} s`);
       }
       await new Promise((resolve) => setTimeout(resolve, 250));
     }

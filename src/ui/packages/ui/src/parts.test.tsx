@@ -126,6 +126,25 @@ describe('shared parts', () => {
     await waitFor(() => expect(document.activeElement?.textContent).toBe('Places'));
   });
 
+  it('UIC-U-119 a dialog with only its cross has the focus itself, and Escape stays with a part that uses it', async () => {
+    const closed = vi.fn();
+    const user = userEvent.setup();
+    const { rerender } = render(<Dialog title={words.newPlace} onClose={closed} />);
+    expect(document.activeElement).toBe(screen.getByRole('dialog'));
+    rerender(
+      <Dialog title={words.newPlace} onClose={closed}>
+        <TextInput aria-label={words.places} data-own-escape />
+        <TextInput aria-label={words.create} />
+      </Dialog>,
+    );
+    await user.click(screen.getByLabelText(words.places));
+    await user.keyboard('{Escape}');
+    expect(closed).not.toHaveBeenCalled();
+    await user.click(screen.getByLabelText(words.create));
+    await user.keyboard('{Escape}');
+    expect(closed).toHaveBeenCalledTimes(1);
+  });
+
   it.each(['there', 'disabled', 'gone'] as const)(
     'UIC-U-094 a dialog opened from a popover gives the focus back: the button is %s',
     async (fate) => {

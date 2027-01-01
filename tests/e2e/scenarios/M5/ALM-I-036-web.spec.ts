@@ -40,11 +40,7 @@ test('ALM-I-036 a card that is closed or opened in one tab goes in the other', a
         steps: doors.map((device) => ({ at: 'PT1S', device, set: { 'doorPosition.position': 'heldOpen' } })),
       }),
     });
-  const rules =
-    await admin.get<({ id: string; key: string; display: Record<string, unknown> } & Record<string, unknown>)[]>(
-      '/api/v1/alarm-rules',
-    );
-  const { id, version: _version, ...content } = rules.find((rule) => rule.key === 'std.ac.door.heldOpen')!;
+  const { id, version: _version, ...content } = await admin.alarmRule('std.ac.door.heldOpen');
   await admin.publish('It comes up', [
     {
       ref: { type: 'alarms.rule', id },

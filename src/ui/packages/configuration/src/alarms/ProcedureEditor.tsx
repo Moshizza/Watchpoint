@@ -1,6 +1,7 @@
 import { useT } from '@watchpoint/i18n';
 import { ProcedureRunner, TabLink, useTabs, type Procedure, type ProcedureAnswers } from '@watchpoint/operation';
-import { LocalizedNameInput } from '@watchpoint/ui';
+import { Button, Checkbox, Field, IconButton, LocalizedNameInput, Select, Table, TextInput } from '@watchpoint/ui';
+import { ArrowDown, ArrowUp, GripVertical, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useId, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { useParams } from 'react-router';
 import { DraftLabel } from '../drafts/DraftMark.tsx';
@@ -8,9 +9,8 @@ import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { FieldProblems, ObjectEditor, type EditorParts } from '../forms/ObjectEditor.tsx';
 import { ConfigPage } from '../shared/ConfigPage.tsx';
 import type { LocalizedName } from '../shared/configApi.ts';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { usePermission } from '../shared/usePermission.ts';
-import { fieldClass, NameField } from '../registry/fields.tsx';
+import { NameField } from '../registry/fields.tsx';
 import { useNameText } from '../registry/queries.ts';
 import { procedureStepKinds, type ProcedureStepDocument, type ProcedureStepKind } from './alarmApi.ts';
 import { DurationField, EditorSection } from './alarmFields.tsx';
@@ -65,9 +65,10 @@ function ChoicesEditor(props: {
     <div className="flex flex-col gap-1" data-testid="step-choices">
       {props.choices.map((choice, index) => (
         <div key={index} className="flex flex-wrap items-center gap-2">
-          <input
+          <TextInput
             aria-label={t('config.alarms.procedures.choiceValue', { index: index + 1 })}
-            className={`${fieldClass} w-28`}
+            size="sm"
+            className="w-28!"
             disabled={props.disabled}
             value={choice.value}
             onChange={(event) => {
@@ -83,28 +84,30 @@ function ChoicesEditor(props: {
               );
             }}
           />
-          <button
-            type="button"
-            className={buttonClass}
+          <IconButton
+            variant="quiet"
+            label={t('config.alarms.list.remove')}
+            size="sm"
             disabled={props.disabled || props.choices.length <= 1}
             onClick={() => {
               props.onChange(props.choices.filter((_, at) => at !== index));
             }}
           >
-            {t('config.alarms.list.remove')}
-          </button>
+            <Trash2 aria-hidden="true" />
+          </IconButton>
         </div>
       ))}
-      <button
-        type="button"
-        className={`${buttonClass} self-start`}
+      <Button
+        size="sm"
+        className="self-start"
+        icon={<Plus aria-hidden="true" />}
         disabled={props.disabled}
         onClick={() => {
           props.onChange([...props.choices, { value: `choice-${props.choices.length + 1}`, label: emptyName() }]);
         }}
       >
         {t('config.alarms.procedures.addChoice')}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -137,9 +140,10 @@ function StepParameters(props: {
                   );
                 }}
               />
-              <button
-                type="button"
-                className={buttonClass}
+              <IconButton
+                variant="quiet"
+                label={t('config.alarms.list.remove')}
+                size="sm"
                 disabled={props.disabled || items.length <= 1}
                 onClick={() => {
                   set(
@@ -148,20 +152,21 @@ function StepParameters(props: {
                   );
                 }}
               >
-                {t('config.alarms.list.remove')}
-              </button>
+                <Trash2 aria-hidden="true" />
+              </IconButton>
             </div>
           ))}
-          <button
-            type="button"
-            className={`${buttonClass} self-start`}
+          <Button
+            size="sm"
+            className="self-start"
+            icon={<Plus aria-hidden="true" />}
             disabled={props.disabled || items.length >= 50}
             onClick={() => {
               set('items', [...items, emptyName()]);
             }}
           >
             {t('config.alarms.procedures.addItem')}
-          </button>
+          </Button>
         </div>
       );
     }
@@ -179,10 +184,10 @@ function StepParameters(props: {
       const type = (parameters['type'] as string | undefined) ?? 'text';
       return (
         <div className="flex flex-col gap-1">
-          <label className="flex items-center gap-2">
-            {t('config.alarms.procedures.inputType')}
-            <select
-              className={fieldClass}
+          <Field label={t('config.alarms.procedures.inputType')} className="max-w-xs">
+            <Select
+              size="sm"
+              className="w-auto!"
               disabled={props.disabled}
               value={type}
               onChange={(event) => {
@@ -198,8 +203,8 @@ function StepParameters(props: {
                   {t(`config.alarms.procedures.inputTypes.${value}`)}
                 </option>
               ))}
-            </select>
-          </label>
+            </Select>
+          </Field>
           {type === 'choice' ? (
             <ChoicesEditor
               choices={(parameters['choices'] as { value: string; label: LocalizedName }[] | undefined) ?? []}
@@ -216,9 +221,10 @@ function StepParameters(props: {
       const source = (parameters['contactSource'] as string | undefined) ?? 'location';
       return (
         <div className="flex flex-wrap items-center gap-2">
-          <select
+          <Select
             aria-label={t('config.alarms.procedures.contactSource')}
-            className={fieldClass}
+            size="sm"
+            className="w-auto!"
             disabled={props.disabled}
             value={source}
             onChange={(event) => {
@@ -227,11 +233,12 @@ function StepParameters(props: {
           >
             <option value="location">{t('config.alarms.procedures.contactLocation')}</option>
             <option value="fixed">{t('config.alarms.procedures.contactFixed')}</option>
-          </select>
+          </Select>
           {source === 'fixed' ? (
-            <input
+            <TextInput
               aria-label={t('config.alarms.procedures.phone')}
-              className={fieldClass}
+              size="sm"
+              className="w-auto!"
               disabled={props.disabled}
               value={(parameters['phone'] as string | undefined) ?? ''}
               onChange={(event) => {
@@ -276,9 +283,10 @@ function ActionParameters(props: {
   const known = automations.data ?? [];
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <select
+      <Select
         aria-label={t('config.alarms.procedures.actionKind')}
-        className={fieldClass}
+        size="sm"
+        className="w-auto!"
         disabled={props.disabled}
         value={automation === undefined ? 'command' : 'automation'}
         onChange={(event) => {
@@ -289,11 +297,12 @@ function ActionParameters(props: {
       >
         <option value="command">{t('config.alarms.procedures.actionCommand')}</option>
         <option value="automation">{t('config.alarms.procedures.actionAutomation')}</option>
-      </select>
+      </Select>
       {automation === undefined ? (
-        <input
+        <TextInput
           aria-label={t('config.alarms.procedures.command')}
-          className={fieldClass}
+          size="sm"
+          className="w-auto!"
           disabled={props.disabled}
           value={command.path ?? ''}
           onChange={(event) => {
@@ -301,9 +310,10 @@ function ActionParameters(props: {
           }}
         />
       ) : (
-        <select
+        <Select
           aria-label={t('config.alarms.procedures.automation')}
-          className={fieldClass}
+          size="sm"
+          className="w-auto!"
           disabled={props.disabled}
           value={automation}
           onChange={(event) => {
@@ -317,7 +327,7 @@ function ActionParameters(props: {
               {text(a.name)}
             </option>
           ))}
-        </select>
+        </Select>
       )}
     </div>
   );
@@ -339,12 +349,13 @@ function BranchesEditor(props: {
   };
   return (
     <div className="flex flex-col gap-1" data-testid={`branches-${props.step.id}`}>
-      <span className="text-xs text-wp-text-muted">{t('config.alarms.procedures.branchesHelp')}</span>
+      <span className="text-sm text-wp-text-muted">{t('config.alarms.procedures.branchesHelp')}</span>
       {branches.map((branch, index) => (
         <div key={index} className="flex flex-wrap items-center gap-2">
-          <select
+          <Select
             aria-label={t('config.alarms.procedures.branchAnswer', { index: index + 1 })}
-            className={fieldClass}
+            size="sm"
+            className="w-auto!"
             disabled={props.disabled}
             value={branch.answer}
             onChange={(event) => {
@@ -356,10 +367,11 @@ function BranchesEditor(props: {
                 {choice}
               </option>
             ))}
-          </select>
-          <select
+          </Select>
+          <Select
             aria-label={t('config.alarms.procedures.branchTarget', { index: index + 1 })}
-            className={fieldClass}
+            size="sm"
+            className="w-auto!"
             disabled={props.disabled}
             value={branch.gotoStepId}
             onChange={(event) => {
@@ -371,29 +383,31 @@ function BranchesEditor(props: {
                 {props.labelOf(step)}
               </option>
             ))}
-          </select>
-          <button
-            type="button"
-            className={buttonClass}
+          </Select>
+          <IconButton
+            variant="quiet"
+            label={t('config.alarms.list.remove')}
+            size="sm"
             disabled={props.disabled}
             onClick={() => {
               set(branches.filter((_, at) => at !== index));
             }}
           >
-            {t('config.alarms.list.remove')}
-          </button>
+            <Trash2 aria-hidden="true" />
+          </IconButton>
         </div>
       ))}
-      <button
-        type="button"
-        className={`${buttonClass} self-start`}
+      <Button
+        size="sm"
+        className="self-start"
+        icon={<Plus aria-hidden="true" />}
         disabled={props.disabled || choices.length === 0 || props.later.length === 0}
         onClick={() => {
           set([...branches, { answer: choices[0] ?? '', gotoStepId: props.later[props.later.length - 1]?.id ?? '' }]);
         }}
       >
         {t('config.alarms.procedures.addBranch')}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -460,18 +474,19 @@ function StepsEditor(props: { parts: EditorParts }) {
           <li
             key={step.id}
             data-testid={`step-${step.id}`}
-            className="flex flex-col gap-2 rounded border border-wp-border p-2"
+            className="flex flex-col gap-2 rounded border border-wp-border bg-wp-surface-raised p-3"
             onDragOver={(event) => {
               event.preventDefault();
             }}
             onDrop={onDrop(index)}
           >
             <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
+              <Button
+                size="sm"
+                icon={<GripVertical aria-hidden="true" />}
                 draggable={!disabled}
                 disabled={disabled}
-                className="cursor-grab rounded border border-wp-border px-1 text-xs"
+                className="cursor-grab! px-2! tabular-nums"
                 aria-label={t('config.alarms.procedures.handle', { step: labelOf(step), position: index + 1 })}
                 data-testid={`handle-${step.id}`}
                 onDragStart={(event) => {
@@ -484,10 +499,11 @@ function StepsEditor(props: { parts: EditorParts }) {
                 onKeyDown={onHandleKey(index)}
               >
                 {index + 1}
-              </button>
-              <select
+              </Button>
+              <Select
                 aria-label={t('config.alarms.procedures.kind', { position: index + 1 })}
-                className={fieldClass}
+                size="sm"
+                className="w-auto!"
                 disabled={disabled}
                 value={step.kind}
                 onChange={(event) => {
@@ -500,48 +516,49 @@ function StepsEditor(props: { parts: EditorParts }) {
                     {t(`config.alarms.procedures.kinds.${kind}`)}
                   </option>
                 ))}
-              </select>
-              <label className="flex items-center gap-1 text-sm">
-                <input
-                  type="checkbox"
-                  disabled={disabled}
-                  checked={step.mandatory}
-                  onChange={(event) => {
-                    setStep(index, { ...step, mandatory: event.target.checked });
-                  }}
-                />
+              </Select>
+              <Checkbox
+                disabled={disabled}
+                checked={step.mandatory}
+                onChange={(event) => {
+                  setStep(index, { ...step, mandatory: event.target.checked });
+                }}
+              >
                 {t('config.alarms.procedures.mandatory')}
-              </label>
-              <button
-                type="button"
-                className={buttonClass}
+              </Checkbox>
+              <IconButton
+                variant="quiet"
+                label={t('config.alarms.list.moveUp')}
+                size="sm"
                 disabled={disabled || index === 0}
                 onClick={() => {
                   move(index, index - 1);
                 }}
               >
-                {t('config.alarms.list.moveUp')}
-              </button>
-              <button
-                type="button"
-                className={buttonClass}
+                <ArrowUp aria-hidden="true" />
+              </IconButton>
+              <IconButton
+                variant="quiet"
+                label={t('config.alarms.list.moveDown')}
+                size="sm"
                 disabled={disabled || index === steps.length - 1}
                 onClick={() => {
                   move(index, index + 1);
                 }}
               >
-                {t('config.alarms.list.moveDown')}
-              </button>
-              <button
-                type="button"
-                className={buttonClass}
+                <ArrowDown aria-hidden="true" />
+              </IconButton>
+              <IconButton
+                variant="quiet"
+                label={t('config.alarms.list.remove')}
+                size="sm"
                 disabled={disabled || steps.length <= 1}
                 onClick={() => {
                   set(steps.filter((_, at) => at !== index));
                 }}
               >
-                {t('config.alarms.list.remove')}
-              </button>
+                <Trash2 aria-hidden="true" />
+              </IconButton>
             </div>
             <div className="flex flex-col gap-1 text-sm">
               <LocalizedNameInput
@@ -575,16 +592,17 @@ function StepsEditor(props: { parts: EditorParts }) {
         ))}
       </ol>
       <FieldProblems messages={parts.messagesAt('/steps')} />
-      <button
-        type="button"
-        className={`${buttonClass} self-start`}
+      <Button
+        size="sm"
+        className="self-start"
+        icon={<Plus aria-hidden="true" />}
         disabled={disabled || steps.length >= 100}
         onClick={() => {
           set([...steps, { id: nextStepId(steps), kind: 'instruction', label: emptyName(), mandatory: true }]);
         }}
       >
         {t('config.alarms.procedures.addStep')}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -610,15 +628,15 @@ function ProcedurePreview(props: { parts: EditorParts; id: string }) {
           setAnswers({ ...answers, [stepId]: { value } });
         }}
       />
-      <button
-        type="button"
-        className={`${buttonClass} self-start`}
+      <Button
+        size="sm"
+        className="self-start"
         onClick={() => {
           setAnswers({});
         }}
       >
         {t('config.alarms.procedures.resetPreview')}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -668,7 +686,7 @@ function ProcedureForm(props: { parts: EditorParts; id: string; isNew: boolean }
         </EditorSection>
       </div>
       <aside aria-labelledby={headingId} className="flex flex-col gap-2">
-        <h3 id={headingId} className="text-sm font-semibold">
+        <h3 id={headingId} className="text-base font-semibold">
           {t('config.alarms.procedures.preview')}
         </h3>
         <ProcedurePreview parts={parts} id={props.id} />
@@ -692,20 +710,20 @@ export function ProceduresPage() {
       error={procedures.error}
       toolbar={
         canEdit ? (
-          <button
-            type="button"
-            className={buttonClass}
+          <Button
+            variant="primary"
+            icon={<Plus aria-hidden="true" />}
             disabled={draft === undefined}
             onClick={() => {
               navigate(`/config/procedures/${crypto.randomUUID()}?new=1`);
             }}
           >
             {t('config.alarms.procedures.new')}
-          </button>
+          </Button>
         ) : null
       }
     >
-      <table className="text-sm" data-testid="procedures-table">
+      <Table data-testid="procedures-table">
         <thead>
           <tr>
             <th scope="col">{t('config.alarms.general.name')}</th>
@@ -716,7 +734,10 @@ export function ProceduresPage() {
           {(procedures.data ?? []).map((procedure) => (
             <tr key={procedure.id} data-testid={`procedure-${procedure.id}`}>
               <td>
-                <TabLink to={`/config/procedures/${procedure.id}`}>
+                <TabLink
+                  to={`/config/procedures/${procedure.id}`}
+                  className="inline-flex min-h-8 items-center underline"
+                >
                   <DraftLabel objectRef={{ type: procedureObjectType.type, id: procedure.id }}>
                     {text(procedure.name)}
                   </DraftLabel>
@@ -726,7 +747,7 @@ export function ProceduresPage() {
             </tr>
           ))}
         </tbody>
-      </table>
+      </Table>
     </ConfigPage>
   );
 }

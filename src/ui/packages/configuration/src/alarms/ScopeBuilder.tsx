@@ -1,11 +1,11 @@
 import { MoreFound } from '@watchpoint/operation';
-import { X } from 'lucide-react';
+import { Plus, X } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
+import { Button, Checkbox, IconButton, TextInput } from '@watchpoint/ui';
 import { useId, useState } from 'react';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { usePermission } from '../shared/usePermission.ts';
-import { fieldClass, LocationSelect } from '../registry/fields.tsx';
+import { LocationSelect } from '../registry/fields.tsx';
 import { useLocationPaths, useNameText, useRegistryApi, useTagRecords } from '../registry/queries.ts';
 import type { RuleScope } from './alarmApi.ts';
 import { useScopePreview, useTypeSummaries } from './queries.ts';
@@ -50,26 +50,23 @@ export function MultiPick(props: {
   const legendId = useId();
   return (
     <fieldset className="flex flex-col gap-1" aria-labelledby={legendId} data-testid={props.testId}>
-      <legend id={legendId} className="font-medium">
+      <legend id={legendId} className="mb-1 font-semibold">
         {props.legend}
       </legend>
       <div className="flex flex-wrap gap-2">
         {props.options.map((option) => (
-          <label key={option.id} className="flex items-center gap-1">
-            <input
-              type="checkbox"
-              disabled={props.disabled}
-              checked={props.value.includes(option.id)}
-              onChange={(event) => {
-                props.onChange(
-                  event.target.checked
-                    ? [...props.value, option.id]
-                    : props.value.filter((value) => value !== option.id),
-                );
-              }}
-            />
+          <Checkbox
+            key={option.id}
+            disabled={props.disabled}
+            checked={props.value.includes(option.id)}
+            onChange={(event) => {
+              props.onChange(
+                event.target.checked ? [...props.value, option.id] : props.value.filter((value) => value !== option.id),
+              );
+            }}
+          >
             {option.label}
-          </label>
+          </Checkbox>
         ))}
       </div>
     </fieldset>
@@ -113,30 +110,30 @@ export function DevicePick(props: {
   const nameOf = (id: string) => chosen.data?.find((device) => device?.id === id)?.displayName ?? id;
   return (
     <div className="flex flex-col gap-1" data-testid="scope-devices">
-      <label htmlFor={searchId} className="font-medium">
+      <label htmlFor={searchId} className="font-semibold">
         {props.label ?? t('config.alarms.scope.devices')}
       </label>
       <ul className="flex flex-wrap gap-2">
         {props.value.map((id) => (
-          <li key={id} className="flex items-center gap-1 rounded border border-wp-border px-1">
+          <li key={id} className="flex items-center gap-1 rounded border border-wp-border bg-wp-surface-raised ps-3">
             {nameOf(id)}
-            <button
-              type="button"
-              className="text-xs"
+            <IconButton
+              size="sm"
+              variant="quiet"
+              label={t('config.alarms.scope.removeDevice', { name: nameOf(id) })}
               disabled={props.disabled}
-              aria-label={t('config.alarms.scope.removeDevice', { name: nameOf(id) })}
               onClick={() => {
                 props.onChange(props.value.filter((value) => value !== id));
               }}
             >
-              <X aria-hidden="true" className="size-3" />
-            </button>
+              <X aria-hidden="true" />
+            </IconButton>
           </li>
         ))}
       </ul>
-      <input
+      <TextInput
         id={searchId}
-        className={fieldClass}
+        size="sm"
         disabled={props.disabled}
         placeholder={t('config.alarms.scope.searchDevices')}
         value={text}
@@ -155,16 +152,17 @@ export function DevicePick(props: {
           .filter((device) => !props.value.includes(device.id))
           .map((device) => (
             <li key={device.id}>
-              <button
-                type="button"
-                className="text-start underline"
+              <Button
+                size="sm"
+                variant="quiet"
+                icon={<Plus aria-hidden="true" />}
                 onClick={() => {
                   props.onChange([...props.value, device.id]);
                   setText('');
                 }}
               >
                 {device.displayName}
-              </button>
+              </Button>
             </li>
           ))}
       </ul>
@@ -184,22 +182,22 @@ export function LocationsPick(props: {
   const [adding, setAdding] = useState<string | undefined>(undefined);
   return (
     <div className="flex flex-col gap-1" data-testid="scope-locations">
-      <span className="font-medium">{t('config.alarms.scope.locations')}</span>
+      <span className="font-semibold">{t('config.alarms.scope.locations')}</span>
       <ul className="flex flex-wrap gap-2">
         {props.value.map((id) => (
-          <li key={id} className="flex items-center gap-1 rounded border border-wp-border px-1">
+          <li key={id} className="flex items-center gap-1 rounded border border-wp-border bg-wp-surface-raised ps-3">
             {paths.get(id) ?? id}
-            <button
-              type="button"
-              className="text-xs"
+            <IconButton
+              size="sm"
+              variant="quiet"
+              label={t('config.alarms.scope.removeLocation', { name: paths.get(id) ?? id })}
               disabled={props.disabled}
-              aria-label={t('config.alarms.scope.removeLocation', { name: paths.get(id) ?? id })}
               onClick={() => {
                 props.onChange(props.value.filter((value) => value !== id));
               }}
             >
-              <X aria-hidden="true" className="size-3" />
-            </button>
+              <X aria-hidden="true" />
+            </IconButton>
           </li>
         ))}
       </ul>
@@ -211,9 +209,8 @@ export function LocationsPick(props: {
           exclude={(id) => props.value.includes(id)}
           onChange={setAdding}
         />
-        <button
-          type="button"
-          className={buttonClass}
+        <Button
+          size="sm"
           disabled={adding === undefined || props.disabled}
           onClick={() => {
             if (adding !== undefined) {
@@ -223,7 +220,7 @@ export function LocationsPick(props: {
           }}
         >
           {t('config.alarms.scope.add')}
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -235,7 +232,10 @@ export function ScopeCounter(props: { scope: RuleScope }) {
   const preview = useScopePreview(props.scope);
   const sample = preview.data?.sample ?? [];
   return (
-    <div className="flex flex-col gap-1 rounded border border-wp-border p-2" data-testid="scope-counter">
+    <div
+      className="flex flex-col gap-1 rounded border border-wp-border bg-wp-surface-raised p-3"
+      data-testid="scope-counter"
+    >
       <p role="status" aria-live="polite" data-testid="scope-count">
         {preview.data === undefined
           ? t('config.alarms.scope.counting')
@@ -288,17 +288,15 @@ export function ScopeBuilder(props: {
       data-testid="scope-builder"
     >
       {props.devicesOnly === true ? null : (
-        <label className="flex items-center gap-2">
-          <input
-            type="checkbox"
-            disabled={props.readOnly}
-            checked={system}
-            onChange={(event) => {
-              props.onChange({ ...scope, system: event.target.checked });
-            }}
-          />
+        <Checkbox
+          disabled={props.readOnly}
+          checked={system}
+          onChange={(event) => {
+            props.onChange({ ...scope, system: event.target.checked });
+          }}
+        >
           {t('config.alarms.scope.systemEvents')}
-        </label>
+        </Checkbox>
       )}
       <DevicePick value={scope.devices ?? []} onChange={set('devices')} disabled={props.readOnly} />
       <MultiPick

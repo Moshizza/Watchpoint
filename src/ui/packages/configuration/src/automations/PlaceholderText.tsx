@@ -73,7 +73,11 @@ export function PlaceholderText(props: {
           'aria-autocomplete': 'list' as const,
           ...(found.length === 0
             ? {}
-            : { 'aria-controls': listId, 'aria-activedescendant': `${listId}-${String(active)}` }),
+            : {
+                'data-own-escape': true,
+                'aria-controls': listId,
+                'aria-activedescendant': `${listId}-${String(active)}`,
+              }),
           ...(ltr === true ? { dir: 'ltr' as const } : {}),
           onChange: (event: { target: { value: string; selectionStart: number | null } }) => {
             onChange(event.target.value);

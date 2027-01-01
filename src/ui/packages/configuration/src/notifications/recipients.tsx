@@ -1,6 +1,7 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
 import { PickMany, useOperation } from '@watchpoint/operation';
+import { Field, Select } from '@watchpoint/ui';
 import { useState } from 'react';
 import { useUserGroups } from '../alarms/queries.ts';
 import { useUsersApi } from '../users/usersApi.ts';
@@ -199,9 +200,10 @@ export function RosterSteps(props: { recipients: readonly unknown[]; onChange(re
         const name = nameOf(part);
         return (
           <div key={part.id} className="flex flex-wrap items-center gap-2 text-sm" data-testid={`step-${part.id}`}>
-            <select
+            <Select
               aria-label={t('config.alarms.actions.rosterCall', { name })}
-              className="rounded border border-wp-border bg-wp-surface px-2 py-1 text-sm"
+              size="sm"
+              className="w-auto!"
               value={minutes === undefined ? 'all' : 'step'}
               onChange={(event) => {
                 set(index, event.target.value === 'all' ? undefined : stepOf(5));
@@ -209,23 +211,22 @@ export function RosterSteps(props: { recipients: readonly unknown[]; onChange(re
             >
               <option value="all">{t('config.alarms.actions.rosterAll', { name })}</option>
               <option value="step">{t('config.alarms.actions.rosterStep', { name })}</option>
-            </select>
+            </Select>
             {minutes === undefined ? null : (
-              <label className="flex items-center gap-1">
-                {t('config.alarms.actions.rosterMinutes')}
+              <Field label={t('config.alarms.actions.rosterMinutes')} className="max-w-xs">
                 <HeldInput
                   type="number"
                   min={1}
                   max={240}
                   step={1}
-                  className="w-20 rounded border border-wp-border bg-wp-surface px-2 py-1 text-sm"
+                  className="w-20!"
                   value={String(minutes)}
                   parse={wholeNumber(1, 240)}
                   onValue={(next) => {
                     set(index, stepOf(next));
                   }}
                 />
-              </label>
+              </Field>
             )}
           </div>
         );

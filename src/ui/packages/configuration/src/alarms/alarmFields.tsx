@@ -1,8 +1,8 @@
 import { useT } from '@watchpoint/i18n';
+import { ProblemField } from '../registry/fields.tsx';
+import { Card, Select, TextInput } from '@watchpoint/ui';
 import { useId, useState, type ReactNode } from 'react';
-import { FieldProblems, type EditorParts } from '../forms/ObjectEditor.tsx';
 import { fieldIdOf } from '../shared/problems.ts';
-import { fieldClass } from '../registry/fields.tsx';
 
 export const durationUnits = ['seconds', 'minutes', 'hours'] as const;
 export type DurationUnit = (typeof durationUnits)[number];
@@ -91,19 +91,16 @@ export function DurationField(props: {
     ...(props.messages ?? []),
   ];
   return (
-    <div className="flex flex-col gap-1 text-sm">
-      <label htmlFor={id} className="font-medium">
-        {props.label}
-      </label>
+    <ProblemField label={props.label} id={id} messages={messages}>
       <div className="flex items-center gap-2">
-        <input
+        <TextInput
           id={id}
           type="number"
           min={0}
           step={1}
-          className={`${fieldClass} w-24`}
+          size="sm"
+          className="w-24!"
           disabled={props.disabled}
-          aria-invalid={messages.length > 0}
           value={amountText}
           onChange={(event) => {
             setText(event.target.value);
@@ -113,9 +110,11 @@ export function DurationField(props: {
             setText(undefined);
           }}
         />
-        <select
+        <Select
+          id={`${id}-unit`}
           aria-label={t('config.alarms.duration.unit', { field: props.label })}
-          className={fieldClass}
+          size="sm"
+          className="w-auto!"
           disabled={props.disabled}
           value={unit}
           onChange={(event) => {
@@ -129,45 +128,17 @@ export function DurationField(props: {
               {t(`config.alarms.duration.units.${candidate}`)}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
-      <FieldProblems messages={messages} id={`${id}-problems`} />
-    </div>
-  );
-}
-
-/** A labelled control of an alarm editor with the problems of its JSON pointer under it. */
-export function AlarmField(props: {
-  label: string;
-  pointer: string;
-  parts: EditorParts;
-  children(id: string): ReactNode;
-}) {
-  const id = fieldIdOf(props.pointer) ?? props.pointer;
-  return (
-    <div className="flex flex-col gap-1 text-sm">
-      <label htmlFor={id} className="font-medium">
-        {props.label}
-      </label>
-      {props.children(id)}
-      <FieldProblems messages={props.parts.messagesAt(props.pointer)} id={`${id}-problems`} />
-    </div>
+    </ProblemField>
   );
 }
 
 /** A section of an alarm editor with a heading. */
 export function EditorSection(props: { title: string; children: ReactNode; testId?: string }) {
-  const headingId = useId();
   return (
-    <section
-      aria-labelledby={headingId}
-      className="flex flex-col gap-3 rounded border border-wp-border p-3"
-      data-testid={props.testId}
-    >
-      <h3 id={headingId} className="text-sm font-semibold">
-        {props.title}
-      </h3>
-      {props.children}
-    </section>
+    <div data-testid={props.testId}>
+      <Card title={props.title}>{props.children}</Card>
+    </div>
   );
 }

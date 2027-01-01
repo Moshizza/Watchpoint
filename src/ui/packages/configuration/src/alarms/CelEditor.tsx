@@ -1,10 +1,10 @@
 import type { ExpressionEnvironment } from '@watchpoint/expressions';
 import { useT } from '@watchpoint/i18n';
+import { Button, Select } from '@watchpoint/ui';
+import { CircleX, TriangleAlert } from 'lucide-react';
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { PageError } from '../shared/ConfigPage.tsx';
-import { buttonClass } from '../shared/Dialog.tsx';
 import { useCodeText } from '../shared/problems.ts';
-import { fieldClass } from '../registry/fields.tsx';
 import type { ConditionTest } from './alarmApi.ts';
 import {
   attachCelModel,
@@ -107,9 +107,10 @@ function DeviceTest(props: { expression: string; devices: readonly { id: string;
     <div className="flex flex-col gap-1 rounded border border-wp-border p-2 text-sm" data-testid="cel-test">
       <div className="flex flex-wrap items-center gap-2">
         <label htmlFor={selectId}>{t('config.alarms.cel.testDevice')}</label>
-        <select
+        <Select
           id={selectId}
-          className={fieldClass}
+          size="sm"
+          className="w-auto!"
           value={device}
           onChange={(event) => {
             setDevice(event.target.value);
@@ -121,15 +122,14 @@ function DeviceTest(props: { expression: string; devices: readonly { id: string;
               {candidate.name}
             </option>
           ))}
-        </select>
-        <button
-          type="button"
-          className={buttonClass}
+        </Select>
+        <Button
+          size="sm"
           disabled={device === '' || props.expression.trim() === '' || running}
           onClick={() => void run()}
         >
           {t('config.alarms.cel.test')}
-        </button>
+        </Button>
       </div>
       {error === undefined ? null : <PageError error={error} />}
       {result === undefined ? null : (
@@ -139,8 +139,9 @@ function DeviceTest(props: { expression: string; devices: readonly { id: string;
           )}
           <ul>
             {result.diagnostics.map((diagnostic, index) => (
-              <li key={index} className="text-wp-state-alarm">
-                {codeText(diagnostic.code, diagnostic.args)}
+              <li key={index} className="flex items-start gap-1.5 font-semibold">
+                <CircleX className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                <span>{codeText(diagnostic.code, diagnostic.args)}</span>
               </li>
             ))}
           </ul>
@@ -243,20 +244,6 @@ export function CelEditor(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load]);
 
-  // Escape closes the editor's own suggestions: a dialog around it would close with everything that was written.
-  useEffect(() => {
-    const element = container.current;
-    const keep = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-      }
-    };
-    element?.addEventListener('keydown', keep);
-    return () => {
-      element?.removeEventListener('keydown', keep);
-    };
-  }, []);
-
   useEffect(() => {
     if (!ready) {
       return undefined;
@@ -309,7 +296,7 @@ export function CelEditor(props: {
 
   return (
     <div className="flex flex-col gap-1 text-sm" data-testid={props.testId ?? 'cel-editor'}>
-      <span id={labelId} className="font-medium">
+      <span id={labelId} className="font-semibold">
         {props.label}
       </span>
       {failed === undefined ? null : <PageError error={failed} />}
@@ -319,23 +306,32 @@ export function CelEditor(props: {
         dir="ltr"
         aria-labelledby={labelId}
         className="min-h-16 rounded border border-wp-border"
+        // Escape closes the suggestions of the editor: a dialog around it would close with everything that was written.
+        data-own-escape
         data-testid="cel-monaco"
       />
       <ul aria-live="polite" data-testid="cel-problems">
         {diagnostics.map((diagnostic, index) => (
-          <li key={index} className={diagnostic.severity === 'error' ? 'text-wp-state-alarm' : 'text-wp-state-warning'}>
-            {codeText(diagnostic.code, diagnostic.args)}
-            {props.readOnly === true
-              ? null
-              : celFixes(props.value, diagnostic).map((fix) => (
-                  <span key={fix.suggestion}>
-                    {' '}
-                    {t('config.alarms.cel.didYouMean', { suggestion: fix.suggestion })}{' '}
-                    <button type="button" className={buttonClass} onClick={() => props.onChange(fix.source)}>
-                      {t('config.alarms.cel.use', { suggestion: fix.suggestion })}
-                    </button>
-                  </span>
-                ))}
+          <li key={index} className="flex items-start gap-1.5 font-semibold">
+            {diagnostic.severity === 'error' ? (
+              <CircleX className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            ) : (
+              <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            )}
+            <span>
+              {codeText(diagnostic.code, diagnostic.args)}
+              {props.readOnly === true
+                ? null
+                : celFixes(props.value, diagnostic).map((fix) => (
+                    <span key={fix.suggestion}>
+                      {' '}
+                      {t('config.alarms.cel.didYouMean', { suggestion: fix.suggestion })}{' '}
+                      <Button size="sm" onClick={() => props.onChange(fix.source)}>
+                        {t('config.alarms.cel.use', { suggestion: fix.suggestion })}
+                      </Button>
+                    </span>
+                  ))}
+            </span>
           </li>
         ))}
       </ul>
