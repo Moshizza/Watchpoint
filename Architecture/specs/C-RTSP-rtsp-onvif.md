@@ -48,6 +48,7 @@ Watchpoint.Integration.Cameras/
     ├── Onvif/OnvifClient.cs (SOAP 1.2, pictures), SafeXml.cs, WsSecurity.cs, CameraAddress.cs, DeviceService.cs, MediaService.cs, PtzService.cs, EventsService.cs (PullPoint)
     ├── Discovery/WsDiscoveryProbe.cs (UDP multicast 239.255.255.250:3702)
     ├── Rtsp/RtspProbe.cs (OPTIONS/DESCRIBE with digest auth, SDP codec parsing)
+    ├── CameraSettings.cs (§4)
     ├── Cameras/CameraSession.cs (per camera: capabilities, profiles cache, time offset, event subscription)
     └── CamerasLog.cs, CamerasDiagnostics.cs
 ```
@@ -60,19 +61,31 @@ Watchpoint.Integration.Cameras/
 | `cameras[].id` | string `^[A-Za-z0-9._-]{1,64}$` | required | native id |
 | `cameras[].name` | string | id | |
 | `cameras[].mode` | `onvif`, `rtsp` | `onvif` | |
-| `cameras[].address` | host/IP (onvif) | required for onvif | device service `http(s)://<address>[:port]/onvif/device_service` unless `deviceServiceUrl` given |
-| `cameras[].deviceServiceUrl` | URL | null | |
-| `cameras[].https` | boolean | false | TLS options as ISecureHttp |
-| `cameras[].credentials` | credential set id | `default` | secrets `user:<id>`, `password:<id>` (secret patterns, SCM manifest) |
-| `cameras[].mainUrl` / `subUrl` | RTSP URL | required main for rtsp mode | onvif mode: derived from profiles (override allowed) |
-| `cameras[].profileMain` / `profileSub` | ONVIF profile token | auto (highest/lowest resolution H.264/H.265) | |
-| `cameras[].events` | boolean | true | onvif PullPoint |
+| `cameras[].address`, `port`, `https` | host name or IP address, port, boolean | –, 80 or 443, false | device service `http(s)://<address>:<port>/onvif/device_service`; required for `onvif` unless `deviceServiceUrl` is given |
+| `cameras[].deviceServiceUrl` | URL | null | for a device service in another place |
+| `cameras[].pinSha256` | string | null | public key the certificate must have (64 hexadecimal digits or base64) |
+| `cameras[].credentials` | credential set id | `default` | must be one of `credentialSets` |
+| `cameras[].allowBasic` | boolean | false | §5.6 |
+| `cameras[].mainUrl` / `subUrl` | `rtsp` or `rtsps` URL | main required for `rtsp` | `onvif`: instead of what the camera reports |
+| `cameras[].profileMain` / `profileSub` | ONVIF profile token | chosen (§5.2) | |
 | `cameras[].ptz` | `auto`, `off` | `auto` | |
-| `cameras[].geometry` | `{ azimuth, fov, range }` | null | passed as attributes for REG geometry suggestions |
-| `credentialSets` | array | `[{ id: "default" }]` | |
-| `healthInterval` | duration | PT60S | GetSystemDateAndTime (onvif) or RTSP OPTIONS (rtsp) |
-| `discovery.enabled` | boolean | true | WS-Discovery in the wizard and diagnostics |
-| `discovery.interfaces` | list of interface names/CIDRs | all | |
+| `credentialSets` | array (≤ 200) | `[{ id: "default" }]` | secrets `user:<id>` and `password:<id>` (secret patterns, SCM manifest); both may be missing for a camera without users |
+| `allowInsecureHttp` | boolean | false | needed for every device service with `http` (IRT §8) |
+| `customCaPem` | PEM certificate | null | authority for the cameras with `https` and without a pin; null: those of the system |
+| `healthInterval` | duration, PT10S to PT1H | PT1M | between two rounds of a camera |
+| `requestTimeout` | duration, PT1S to PT30S | PT5S | for one request with its answer |
+| `maxConcurrency` | 2 to 128 | 64 | requests at the same time (IRT §8) |
+
+A URL holds no user, no password, no fragment and none of `{ } \`. Where a camera looks is set in the registry (geometry of the device), not here.
+
+| Error code | When |
+|---|---|
+| `cameras.settings.credentials_unknown` | `credentials` names no credential set |
+| `cameras.settings.http_not_allowed` | `http` without `allowInsecureHttp`; argument `camera` |
+| `cameras.settings.address_invalid` | `address` is no host name and no IP address |
+| `cameras.settings.url_invalid` | no complete URL with an allowed scheme; the value is not repeated |
+| `cameras.settings.url_credentials` | a user or a password in a URL; the value is not repeated |
+| `cameras.settings.pin_invalid`, `cameras.settings.ca_invalid` | no SHA-256, no certificate |
 
 ## 5. Behaviour
 
