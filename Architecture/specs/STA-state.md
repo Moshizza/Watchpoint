@@ -260,7 +260,8 @@ personal members and the references to a person (`holderRef`, `credentialRef`): 
 - **The record** `property.cleared` `{ path, upTo, value }` (PIP §5.3) is written by the owner of the partition. It has the value as it is from now on, so
   every node gets the same, whatever its catalogue knows, and it names nobody. It is no `property` record: nothing happened at the device, so triggers,
   alarm rules and the history do not see a change. Quality and times of the property stay. The change feed tells open screens.
-- **`ClearedUpTo`** of the property stays with it, also behind newer values, in snapshots and at a change of the owner. It is a time and no personal data, and
+- **`ClearedUpTo`** of the property stays with it, also behind newer values, in snapshots and at a change of the owner. It only moves forward: a later clearing
+  up to an earlier time (an erase, then the limit for a member declared personal since) leaves it. It is a time and no personal data, and
   no API shows it. The change detection gets it at recovery (PIP §7.2): a value with a source time not later, or without one, comes in without its person.
 - **The limit**: the owner looks through a partition at its first tick, then every hour, and at once when the limit changed. What counts is the source time; of a
   value without one, the time of receipt. `upTo` is the time of the look minus the limit. Until this node has read the limit (`IPersonalDataLimit`, from
@@ -271,7 +272,8 @@ personal members and the references to a person (`holderRef`, `credentialRef`): 
   it, because nobody can tell a repeated old report from a new one. The events of the device show the name to those with the right. No
   connector of ours sends such a property.
 - **An erase** (`IStatePrivacy`, HIS §12) is an operation on every partition (PIP §8.3). It clears the properties whose value has the reference of the person;
-  `upTo` is now, or the source time of the value when that clock runs ahead. Repeating it is harmless. A value that has only a name, and no reference, is not found.
+  `upTo` is now, or the source time of the value when that clock runs ahead. When it ran far ahead, the property shows no person until that time has passed:
+  nobody can tell earlier whether a report is new. Repeating it is harmless. A value that has only a name, and no reference, is not found.
 - **Complete or not done**: an erase ends well only when every partition confirmed it. When one has no owner at that moment, or does not confirm, the request
   fails (`pipeline.operation.not_taken`, `.not_confirmed`) although others are cleared already; asked again, it does what is left.
 - **Two versions side by side**: a node of an older version skips the record, so it would keep the name. Therefore an erase is refused before it starts while the

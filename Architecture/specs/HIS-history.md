@@ -630,6 +630,7 @@ all are jobs (API §5.6), because each reads all history: compressed rows have n
   (`alarmTitlesByName`), the export leaves them out. The titles are erased before the events, from which the names are known. A name whose events are purged
   already is found no more; the purge does the titles of the same day.
 - **Only what is recorded**: the person stays in the access system; a later event brings the name back. Erase there first.
+- **Search and export read the history only**, not the live state: its values come from the same reports as the history.
 - **The live state first**: an erase clears it on every partition (STA §6.7) before it starts with the history; `liveValues` counts the properties. When a
   partition does not take it, the request fails before the history is touched, and is asked again. While the nodes of a cluster have different versions it is
   refused (`events.erase.mixed_versions`, 409), before the step-up proof is used. The other

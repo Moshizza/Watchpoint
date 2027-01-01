@@ -924,7 +924,9 @@ internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
                         return null; // The type has it no more.
                     }
 
-                    properties = Clone(properties, path, property with { Value = body.Value, Sequence = record.Sequence, ClearedUpTo = body.UpTo });
+                    // Never back: the limit may clear more of a value after an erase, up to an earlier time.
+                    var upTo = property.ClearedUpTo is { } before && before > body.UpTo ? before : body.UpTo;
+                    properties = Clone(properties, path, property with { Value = body.Value, Sequence = record.Sequence, ClearedUpTo = upTo });
                     changedProperty = path;
                     break;
                 }

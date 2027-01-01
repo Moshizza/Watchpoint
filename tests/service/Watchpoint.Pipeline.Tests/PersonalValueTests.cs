@@ -93,6 +93,28 @@ public sealed class PersonalValueTests
         cache.ClearedUpTo(h.Door.Value, IngestHarness.LastAccess).ShouldBeNull();
     }
 
+    [Fact]
+    public async Task PIP_U_171_A_later_clearing_up_to_an_earlier_time_lets_no_old_report_back_in()
+    {
+        await using var h = new IngestHarness(null);
+        await h.StartAsync();
+        var at = h.Time.GetUtcNow();
+        (await h.IngestAsync(Access(h, "h-1", at))).Accepted.ShouldBe(1);
+        await ClearAsync(h, at);
+        await ClearAsync(h, at - TimeSpan.FromDays(90));
+
+        (await h.IngestAsync(Access(h, "h-1", at - TimeSpan.FromDays(1)))).Counts().ShouldBe((0, 1, 0, 0));
+
+        // The same in a replay.
+        var cache = new LastValueCache();
+        foreach (var record in h.Records())
+        {
+            cache.Apply(record, h.Log.Registry);
+        }
+
+        cache.ClearedUpTo(h.Door.Value, IngestHarness.LastAccess).ShouldBe(at);
+    }
+
     private static PropertyRecordBody Last(IngestHarness h) => h.PropertyBody(h.Records().Last(r => r.Envelope.Kind == RecordKinds.Property));
 
     private static WpValue Value(string person, string result) =>

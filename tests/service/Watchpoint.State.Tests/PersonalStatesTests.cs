@@ -149,6 +149,27 @@ public sealed class PersonalStatesTests
     }
 
     [Fact]
+    public async Task STA_U_116_A_later_clearing_up_to_an_earlier_time_takes_nothing_back()
+    {
+        // The person is erased; later more of the same value counts as personal, and the limit clears it up to a time long before the erase.
+        Report("h-1", source: Now);
+        _f.Append(_f.Personal.OfPerson(Partition, Now, "h-1")).ShouldHaveSingleItem();
+        var erased = State().ClearedUpTo.ShouldNotBeNull();
+        (await _f.Snapshotter.SnapshotAsync(onWorkers: true, CancellationToken.None)).ShouldBeTrue();
+
+        _f.Append([new LogEnvelope(
+            Guid.CreateVersion7(), RecordKinds.PropertyCleared, Now, null, Partition, _door.Id, null, RecordOrigin.System, RecordCorrelation.None,
+            _f.RecordTypes.SerializeBody(RecordKinds.PropertyCleared, new PropertyClearedBody(TestTypes.LastAccess.Value, Now - _limit, TestTypes.ClearedAccess)))]);
+        State().ClearedUpTo.ShouldBe(erased);
+
+        // The record is read again after a restart.
+        var next = _f.Restart();
+        var sink = new RecoveryTests.RecordingSink();
+        await next.RecoverAsync(sink);
+        ShouldBeCleared(next, sink, erased);
+    }
+
+    [Fact]
     public async Task STA_U_115_An_erase_that_one_partition_does_not_take_is_not_done_and_can_be_repeated()
     {
         var operations = new Operations { NotTaken = 7 };

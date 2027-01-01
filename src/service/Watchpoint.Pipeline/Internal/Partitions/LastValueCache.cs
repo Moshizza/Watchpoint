@@ -35,11 +35,11 @@ internal sealed class LastValueCache : ILastValueSink
     /// <summary>Up to when the personal data of a property was cleared (spec STA §6.7), or <see langword="null"/>.</summary>
     public DateTimeOffset? ClearedUpTo(Guid target, PropertyPath property) => _cleared.TryGetValue((target, property), out var upTo) ? upTo : null;
 
-    /// <summary>Sets a value; what was cleared before stays cleared.</summary>
+    /// <summary>Sets a value; what was cleared before stays cleared, also when a later clearing goes less far (an erase, then the limit).</summary>
     public void SetProperty(Guid target, PropertyPath path, WpValue value, Quality quality, DateTimeOffset? clearedUpTo = null)
     {
         _properties[(target, path)] = (value, quality);
-        if (clearedUpTo is { } upTo)
+        if (clearedUpTo is { } upTo && !(ClearedUpTo(target, path) > upTo))
         {
             _cleared[(target, path)] = upTo;
         }
