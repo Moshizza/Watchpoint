@@ -1,5 +1,5 @@
 import { ApiError, NetworkError } from '@watchpoint/api-client';
-import { useCulture, useT } from '@watchpoint/i18n';
+import { useT } from '@watchpoint/i18n';
 import { useCallback } from 'react';
 
 export interface ErrorText {
@@ -15,19 +15,11 @@ export interface ErrorText {
 /** Translates API and network errors with `errors.<code>` and their arguments (spec UIC §8). */
 export function useErrorText(): (error: unknown) => ErrorText {
   const t = useT('errors');
-  const { culture } = useCulture();
   return useCallback(
     (error) => {
       const translate = (code: string, args: Readonly<Record<string, unknown>>): string => {
-        // A time among the arguments is worded as a date of the reader's language.
-        const from =
-          code === 'licensing.restricted.history' && typeof args['from'] === 'string'
-            ? new Intl.DateTimeFormat(culture, { dateStyle: 'medium', timeStyle: 'short' }).format(
-                new Date(args['from']),
-              )
-            : args['from'];
         // Without an argument its text would show as it is written, with braces: a refusal of a whole document has no `reason`.
-        const text = t(code, { reason: '', ...args, ...(from === undefined ? {} : { from }) });
+        const text = t(code, { reason: '', ...args });
         return text.startsWith('⟦') ? code : text;
       };
       if (error instanceof ApiError) {
@@ -56,6 +48,6 @@ export function useErrorText(): (error: unknown) => ErrorText {
         args: {},
       };
     },
-    [t, culture],
+    [t],
   );
 }

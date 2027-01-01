@@ -60,6 +60,8 @@ export interface OperationExtension {
  * Switching sides keeps both sides' tabs; the extension's own top bar item offers the switch to the users allowed.
  */
 export interface ShellSideExtension {
+  /** Whose time zone the side shows its times in, also those in a message: the site's, or the person's. Default `site`. */
+  timesOf?: 'site' | 'person';
   /** Side id, e.g. `configuration`. */
   id: string;
   /** Paths of the side start with it, e.g. `/config`. */

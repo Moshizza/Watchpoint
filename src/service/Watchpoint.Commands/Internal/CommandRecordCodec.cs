@@ -1,9 +1,9 @@
-using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Kernel.Json;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Text;
 using Watchpoint.Pipeline.Contracts;
 
 namespace Watchpoint.Commands.Internal;
@@ -111,12 +111,5 @@ internal sealed class CommandRecordCodec
     public static CommandFailure ToFailure(CommandRecordError error) =>
         new(Integration.Abstractions.Model.FailureCategory.RefusedBySystem, "errors." + error.Code, error.Args, VendorCode: null);
 
-    public static string? Text(object? value) => value switch
-    {
-        null => null,
-        DateTimeOffset t => t.ToString("O", CultureInfo.InvariantCulture),
-        IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
-        IReadOnlyList<string> list => string.Join(", ", list),
-        _ => value.ToString(),
-    };
+    public static string? Text(object? value) => ArgumentText.Of(value);
 }

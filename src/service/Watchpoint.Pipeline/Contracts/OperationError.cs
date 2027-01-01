@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Text;
 
 namespace Watchpoint.Pipeline.Contracts;
 
@@ -40,7 +41,7 @@ public sealed record OperationError(
         null => JsonElement.Parse("null"),
         bool value => JsonElement.Parse(value ? "true" : "false"),
         int or long or double or decimal => JsonElement.Parse(string.Create(CultureInfo.InvariantCulture, $"{a.Value}")),
-        DateTimeOffset value => JsonElement.Parse(Quote(value.ToString("O", CultureInfo.InvariantCulture))),
+        DateTimeOffset value => JsonElement.Parse(Quote(ArgumentText.Of(value)!)),
         IReadOnlyList<string> values => JsonElement.Parse("[" + string.Join(',', values.Select(Quote)) + "]"),
         var value => JsonElement.Parse(Quote(string.Create(CultureInfo.InvariantCulture, $"{value}"))),
     });
