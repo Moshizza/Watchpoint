@@ -1527,6 +1527,7 @@
       "licence": "Licence",
       "notifications": "Notifications",
       "synoptics": "Plans",
+      "appearance": "Appearance",
       "biAccess": "Access for BI tools"
     },
     "groups": {
@@ -4260,6 +4261,8 @@
         "recordsLost": "The licence records of this site are missing: import a newly issued licence",
         "licenceOutdated": "The database holds another licence than the last one of this site: import the last one again",
         "stateUnknown": "The licence cannot be evaluated: check the database",
+        "countsDiffer": "Two counts of the licensed devices do not agree: restart the service, and contact support if it stays",
+        "licenceCopied": "This licence is used by another machine or installation as well",
         "clockRollback": "The clock of this server is behind",
         "clockAhead": "The clock of this server went forward",
         "featureMissing": "A feature in use is not licensed",
@@ -4349,6 +4352,7 @@
         }
       },
       "graceOver": "grace period over",
+      "counts": "{first} counted by this server, {second} in the database",
       "editions": {
         "essential": "Essential",
         "professional": "Professional",
@@ -5135,6 +5139,19 @@
         "nobody": "Nobody chosen"
       }
     },
+    "appearance": {
+      "skin": "Look",
+      "open": "How the program looks",
+      "forAll": "Everybody sees the chosen look once the draft is published, on every screen of the site. Dark, light or high contrast stays the choice of each person.",
+      "previewIn": "Show the example in",
+      "sample": {
+        "place": "Building A",
+        "door": "Main entrance",
+        "camera": "Camera, car park",
+        "server": "Server room",
+        "alarm": "Door forced open"
+      }
+    },
     "biAccess": {
       "intro": "Tools such as Power BI or Grafana can read prepared views of the database (schema wp_bi). They cannot change anything and see no other table.",
       "scope": "Whoever has the password sees the devices, locations, alarms, events and commands of the whole site, whatever rights the person has here. Personal data, names of users and texts that people typed are not included.",
@@ -5216,6 +5233,7 @@
       "certificate": "Certificate {name} ({subject})",
       "clock": "Clock of {node}",
       "systemClock": "System clock of {node}",
+      "licenceCount": "Licensed devices of {node}",
       "clusterVersions": "Versions of the nodes",
       "clusterCopies": "Copies of the event log",
       "clusterStop": "Stopping {node}",
@@ -5361,6 +5379,7 @@
       "licenceTampered": "The licence or its records were changed outside the product. Import a newly issued licence before {until}.",
       "licenceTrialEnding": "The trial ends on {until}. Import a licence before then: the site is restricted from that day.",
       "licenceUnknown": "The licence cannot be evaluated, usually because the database does not answer. Put that right before {until}: after that the licence restricts the product.",
+      "licenceCountsDiffer": "This server counts {here} device units, and the database has {stored}. The larger number counts for the licence. Restart the service, and contact support if it stays.",
       "licenceUnverifiable": "This version cannot verify the stored licence (unknown key or format). Update the product or import a current licence before {until}.",
       "notificationsUnreached": "{count, plural, one {# message about an alarm} other {# messages about alarms}} reached nobody in the last 24 hours, the latest at {latest}. The timeline of the alarm says why.",
       "notificationsLate": "Messages about alarms are late: alarms since {since} wait to be sent.",

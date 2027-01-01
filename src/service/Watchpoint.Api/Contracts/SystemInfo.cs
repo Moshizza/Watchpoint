@@ -21,3 +21,11 @@ public interface ISiteNameProvider
     /// <returns>The name.</returns>
     string? GetSiteName();
 }
+
+/// <summary>Supplies how the product looks at the site (registered by the host; absent → the standard look).</summary>
+public interface ISiteAppearanceProvider
+{
+    /// <summary>The name of the skin of the site, or <see langword="null"/> for the standard look.</summary>
+    /// <returns>The name.</returns>
+    string? GetSkin();
+}

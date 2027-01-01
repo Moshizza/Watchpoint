@@ -7,6 +7,7 @@ import { OperationContext, type OperationServices } from './context.tsx';
 import { createLiveStatusFeed } from '../shared/liveStatus.ts';
 import { RefetchOnReconnect, RefetchOnRightsChange } from './RefetchOnReconnect.tsx';
 import { createOperationRoutes } from './routes.tsx';
+import { SiteLook } from './SiteLook.tsx';
 
 export interface OperationAppProps extends Omit<OperationServices, 'extensions' | 'liveStatus'> {
   liveStatus?: OperationServices['liveStatus'];
@@ -77,6 +78,8 @@ export function OperationApp(props: OperationAppProps) {
         <ApiClientProvider client={api}>
           <LiveClientProvider client={live}>
             <DeviceStateProvider manager={manager}>
+              {/* A query stays with the client it began with: for another person it begins again. */}
+              <SiteLook key={person ?? ''} />
               <RefetchOnReconnect />
               <RefetchOnRightsChange />
               <RouterProvider router={router} />

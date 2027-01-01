@@ -1,10 +1,13 @@
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Secrets.Contracts;
 using Watchpoint.Secrets.Internal;
+using Watchpoint.Storage.Contracts;
 using Xunit;
 
 namespace Watchpoint.Secrets.Tests;
@@ -46,19 +49,17 @@ public sealed class MasterKeyAndBootstrapTests : IDisposable
         }).ToList();
         if (OperatingSystem.IsWindows())
         {
-            // Windows replaces no file that somebody has open: it refuses, and the file stays what it was.
-            foreach (var stream in opened)
+            // Windows replaces no file that somebody has open and shares with nobody: it refuses, and the file stays what it was.
+            foreach (var path in opened.Select(o => o.Name))
             {
-                Should.Throw<UnauthorizedAccessException>(() => SiteCertificateService.WriteCertificate(stream.Name, "new"));
-                using (var reader = new StreamReader(stream))
+                using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
                 {
-                    (await reader.ReadToEndAsync(TestContext.Current.CancellationToken)).ShouldBe("half");
+                    var refused = Should.Throw<Exception>(() => SiteCertificateService.WriteCertificate(path, "new"));
+                    (refused is IOException or UnauthorizedAccessException).ShouldBeTrue(refused.ToString());
                 }
 
-                File.ReadAllText(stream.Name).ShouldBe("half");
+                File.ReadAllText(path).ShouldBe("half");
             }
-
-            opened.Clear();
         }
 
         JoinedNodeSecrets.Write(second.Options, bytes, certificates, NullLoggerFactory.Instance).IsSuccess.ShouldBeTrue();
@@ -316,6 +317,74 @@ public sealed class MasterKeyAndBootstrapTests : IDisposable
             ids.Distinct().ShouldHaveSingleItem();
         }
     }
+
+    [Theory]
+    [InlineData(FileMasterKeyProvider.ProviderName)]
+    [InlineData(DpapiMasterKeyProvider.ProviderName)]
+    public void SEC_U_032_A_key_is_read_while_another_start_still_gives_it_its_name(string name)
+    {
+        var (provider, path) = Provider(name);
+        using var created = provider.LoadOrCreate();
+        using var naming = HeldAsByAMove(path);
+
+        using var read = provider.LoadOrCreate();
+
+        read.KeyId.ShouldBe(created.KeyId);
+    }
+
+    [Fact]
+    public void SEC_U_033_The_bootstrap_secrets_are_read_while_another_process_still_gives_their_file_its_name()
+    {
+        _harness.Bootstrap.Write("nats.token", "value"u8).IsSuccess.ShouldBeTrue();
+        using var naming = HeldAsByAMove(_harness.Bootstrap.FilePath);
+
+        using var value = _harness.Bootstrap.Read("nats.token").Value;
+
+        value.Use(v => Encoding.UTF8.GetString(v)).ShouldBe("value");
+    }
+
+    [Fact]
+    public void SEC_U_035_A_bootstrap_secret_is_written_while_another_process_reads_their_file()
+    {
+        _harness.Bootstrap.Write("nats.token", "before"u8).IsSuccess.ShouldBeTrue();
+        using var reader = FinalName.OpenRead(_harness.Bootstrap.FilePath);
+
+        _harness.Bootstrap.Write("nats.token", "after"u8).IsSuccess.ShouldBeTrue();
+
+        using var value = _harness.Bootstrap.Read("nats.token").Value;
+        value.Use(v => Encoding.UTF8.GetString(v)).ShouldBe("after");
+        using var text = new StreamReader(reader);
+        JsonDocument.Parse(text.ReadToEnd()).Dispose(); // the reader still has all of the file it opened
+    }
+
+    [Theory]
+    [InlineData(FileMasterKeyProvider.ProviderName)]
+    [InlineData(DpapiMasterKeyProvider.ProviderName)]
+    public void SEC_U_034_Who_reads_the_key_stops_no_other_start(string name)
+    {
+        var (second, path) = Provider(name);
+        string? winner = null;
+        FileStream? reader = null;
+        var (first, _) = Provider(name, () =>
+        {
+            using var key = second.LoadOrCreate();
+            winner = key.KeyId;
+            reader = FinalName.OpenRead(path);
+        });
+
+        // Its own key is written and comes too late, and meanwhile the other one is read.
+        using var got = first.LoadOrCreate();
+
+        using (reader.ShouldNotBeNull())
+        {
+            got.KeyId.ShouldBe(winner);
+            Directory.GetFiles(_harness.Options.SecretsDirectory).ShouldBe([path], "what it wrote is removed");
+        }
+    }
+
+    /// <summary>Windows renames a file through a handle that may delete it, and refuses each other reader that does not share that.</summary>
+    internal static FileStream HeldAsByAMove(string path) =>
+        new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 1, FileOptions.DeleteOnClose);
 
     [Theory]
     [InlineData(FileMasterKeyProvider.ProviderName)]

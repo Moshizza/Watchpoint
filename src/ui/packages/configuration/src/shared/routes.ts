@@ -111,6 +111,7 @@ export const configSections: readonly ConfigSection[] = [
   },
   { id: 'audit', group: 'audit', path: '/config/audit', visible: holds(configPermissions.auditView) },
   { id: 'health', group: 'system', path: '/config/health', visible: holds(configPermissions.healthView) },
+  { id: 'appearance', group: 'system', path: '/config/appearance', visible: holds(configPermissions.registryView) },
   { id: 'licence', group: 'system', path: '/config/licence', visible: holds(configPermissions.licence) },
   { id: 'biAccess', group: 'system', path: '/config/bi-access', visible: holds(configPermissions.biManage) },
   {

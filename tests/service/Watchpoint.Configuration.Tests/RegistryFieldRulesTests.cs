@@ -149,6 +149,14 @@ public sealed class RegistryFieldRulesTests
         (await CheckAsync(Entry("registry.site", 1, """{"name":{"default":"X"}}"""))).ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData("""{"skin":"ocean"}""", new string[0])]
+    [InlineData("{}", new string[0])]
+    [InlineData("""{"skin":"neon"}""", new[] { "/appearance/skin common.value.not_allowed" })]
+    [InlineData("""{"skin":7}""", new string[0])] // the schema refuses it
+    public async Task CFG_U_181_The_skin_of_the_site_is_one_the_product_has(string appearance, string[] problems) =>
+        (await CheckAsync(Entry("registry.site", 1, $$"""{"name":{"default":"X"},"appearance":{{appearance}}}"""))).ShouldBe(problems);
+
     private sealed class View(IReadOnlyCollection<DraftEntry> entries) : IDraftView
     {
         public IReadOnlyCollection<DraftEntry> Entries => entries;

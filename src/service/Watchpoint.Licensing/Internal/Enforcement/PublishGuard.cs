@@ -18,7 +18,8 @@ internal sealed class PublishGuard(
     LicenceGuard guard,
     UsageCalculator usage,
     IDeviceLicenceClassResolver classes,
-    Func<IVersionService?> versions) : ILicenceProjection
+    Func<IVersionService?> versions,
+    SecondCount? second = null) : ILicenceProjection
 {
     internal const string Device = "registry.device";
 
@@ -52,7 +53,9 @@ internal sealed class PublishGuard(
             var added = await AddedUnitsAsync(entries, view, ct).ConfigureAwait(false);
             if (added > 0)
             {
-                var projected = (await usage.ComputeAsync(ct).ConfigureAwait(false)).DeviceUnits + added;
+                // Another node may have published what this one does not have in memory yet.
+                var used = (await usage.ComputeAsync(ct).ConfigureAwait(false)).DeviceUnits;
+                var projected = (second is null ? used : Math.Max(used, await second.DeviceUnitsAsync(ct).ConfigureAwait(false))) + added;
                 if (projected > limit)
                 {
                     problems.Add(new Problem(ProblemSeverity.Error, ConfigurationErrors.LicenceQuotaExceeded,

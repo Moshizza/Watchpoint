@@ -82,6 +82,17 @@ public static partial class FinalName
     }
 
     /// <summary>
+    /// Opens such a file. On Windows it has its name a moment before the step that gave it is over, and until then only a reader that shares the deletion is let in.
+    /// Who reads it stops nobody either: the content never changes once the file has its name.
+    /// </summary>
+    /// <param name="path">The file.</param>
+    /// <param name="bufferSize">The buffer; 0 for none.</param>
+    /// <param name="options">How it is read.</param>
+    /// <returns>The file, open for reading.</returns>
+    public static FileStream OpenRead(string path, int bufferSize = 4096, FileOptions options = FileOptions.None) =>
+        new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize, options);
+
+    /// <summary>
     /// Removes what earlier attempts left when they were cut. Only once the file itself is there: a process that still writes has lost then. Even so
     /// its file is left alone while it is open.
     /// </summary>

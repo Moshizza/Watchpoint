@@ -93,8 +93,8 @@ public sealed class OperationTests : IAsyncDisposable
             _a.Time.Advance(TimeSpan.FromMinutes(minutesUntilRepeat));
         }
 
-        _a.Log.Broker.AckGate = null;
         await LoseAsync(_b, _ownsB);
+        _a.Log.Broker.AckGate = null;
         await GainAsync(_a, _ownsA, 8);
         if (minutesUntilRepeat > 0)
         {

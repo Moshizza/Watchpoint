@@ -1527,6 +1527,7 @@
       "licence": "Licence",
       "notifications": "Notifications",
       "synoptics": "Plans",
+      "appearance": "Apparence",
       "biAccess": "Accès des outils de BI"
     },
     "groups": {
@@ -4260,6 +4261,8 @@
         "recordsLost": "Les données enregistrées de la licence de ce site sont absentes : importez une licence nouvellement délivrée",
         "licenceOutdated": "La base de données contient une autre licence que la dernière de ce site : importez de nouveau la dernière",
         "stateUnknown": "La licence ne peut pas être évaluée : vérifiez la base de données",
+        "countsDiffer": "Deux décomptes des appareils sous licence ne concordent pas : redémarrez le service et contactez l’assistance si cela persiste",
+        "licenceCopied": "Cette licence est aussi utilisée par une autre machine ou installation",
         "clockRollback": "L’horloge de ce serveur est en retard",
         "clockAhead": "L’horloge de ce serveur a avancé",
         "featureMissing": "Une fonctionnalité utilisée n’est pas sous licence",
@@ -4349,6 +4352,7 @@
         }
       },
       "graceOver": "période de grâce terminée",
+      "counts": "{first} comptés par ce serveur, {second} dans la base de données",
       "editions": {
         "essential": "Essential",
         "professional": "Professional",
@@ -5135,6 +5139,19 @@
         "nobody": "Personne n’est choisi"
       }
     },
+    "appearance": {
+      "skin": "Style",
+      "open": "Apparence du programme",
+      "forAll": "Tout le monde voit le style choisi dès que le brouillon est publié, sur tous les écrans du site. Sombre, clair ou contraste élevé reste le choix de chacun.",
+      "previewIn": "Montrer l'exemple en",
+      "sample": {
+        "place": "Bâtiment A",
+        "door": "Entrée principale",
+        "camera": "Caméra, parking",
+        "server": "Salle des serveurs",
+        "alarm": "Porte forcée"
+      }
+    },
     "biAccess": {
       "intro": "Des outils comme Power BI ou Grafana peuvent lire des vues préparées de la base de données (schéma wp_bi). Ils ne peuvent rien modifier et ne voient aucune autre table.",
       "scope": "Qui possède le mot de passe voit les équipements, emplacements, alarmes, événements et commandes de tout le site, quels que soient ses droits ici. Les données personnelles, les noms des utilisateurs et les textes saisis n’y figurent pas.",
@@ -5216,6 +5233,7 @@
       "certificate": "Certificat {name} ({subject})",
       "clock": "Horloge de {node}",
       "systemClock": "Horloge système de {node}",
+      "licenceCount": "Appareils sous licence de {node}",
       "clusterVersions": "Versions des nœuds",
       "clusterCopies": "Copies du journal d’événements",
       "clusterStop": "Arrêt de {node}",
@@ -5361,6 +5379,7 @@
       "licenceTampered": "La licence ou ses enregistrements ont été modifiés hors du produit. Importez une licence nouvellement délivrée avant le {until}.",
       "licenceTrialEnding": "La période d'essai se termine le {until}. Importez une licence avant cette date : le site sera restreint à partir de ce jour.",
       "licenceUnknown": "La licence ne peut pas être évaluée, en général parce que la base de données ne répond pas. Corrigez cela avant le {until} : ensuite, la licence restreint le produit.",
+      "licenceCountsDiffer": "Ce serveur compte {here} unités d’appareils, et la base de données en contient {stored}. Le plus grand nombre compte pour la licence. Redémarrez le service et contactez l’assistance si cela persiste.",
       "licenceUnverifiable": "Cette version ne peut pas vérifier la licence enregistrée (clé ou format inconnus). Mettez le produit à jour ou importez une licence actuelle avant le {until}.",
       "notificationsUnreached": "{count, plural, one {# message d’alarme n’a} other {# messages d’alarme n’ont}} atteint personne ces dernières 24 heures, le dernier le {latest}. L’historique de l’alarme dit pourquoi.",
       "notificationsLate": "Les messages d’alarme sont en retard : les alarmes depuis {since} attendent d’être envoyées.",

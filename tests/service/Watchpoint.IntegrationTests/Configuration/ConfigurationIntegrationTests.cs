@@ -272,6 +272,32 @@ public sealed class ConfigurationIntegrationTests(PostgresContainerFixture postg
     }
 
     [Fact]
+    public async Task CFG_I_041_The_look_of_the_site_publishes_stays_and_rolls_back()
+    {
+        await using var node = await StartAsync("i041");
+        await SeedAsync(node);
+        var site = node.Registry.Site.Id.Value;
+        string Look() => RegistryDocuments.Load(node.Registry, "registry.site", site)!.Content.GetProperty("appearance").GetRawText();
+        async Task<Draft> EditAsync(string content) =>
+            await SetAsync(node, await NewDraftAsync(node), "registry.site", site, EntryOperation.Update, content, node.Registry.Site.Version);
+
+        Look().ShouldBe("{}");
+        (await PublishAsync(node, await EditAsync("""{"name":{"default":"HQ"},"appearance":{"skin":"ocean"}}"""))).Version.ShouldBe(1);
+        Look().ShouldBe("""{"skin":"ocean"}""");
+        (await node.ScalarAsync<string>("SELECT appearance->>'skin' FROM wp_registry.sites", Ct)).ShouldBe("ocean");
+
+        // A document that does not know it leaves it; an empty one is the standard look.
+        (await PublishAsync(node, await EditAsync("""{"name":{"default":"HQ 2"}}"""))).Version.ShouldBe(2);
+        Look().ShouldBe("""{"skin":"ocean"}""");
+        (await PublishAsync(node, await EditAsync("""{"name":{"default":"HQ 2"},"appearance":{}}"""))).Version.ShouldBe(3);
+        Look().ShouldBe("{}");
+
+        var rollbackId = (await Versions(node).CreateRollbackDraftAsync(3, _bob, restore: false, Ct)).Value;
+        (await PublishAsync(node, (await Drafts(node).GetAsync(rollbackId, _bob, Ct)).Value, _bob)).Version.ShouldBe(4);
+        Look().ShouldBe("""{"skin":"ocean"}""");
+    }
+
+    [Fact]
     public async Task CFG_I_001_Publish_across_registry_and_integration_types_in_one_transaction()
     {
         await using var node = await StartAsync("i001irt");

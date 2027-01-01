@@ -33,6 +33,9 @@ export function StatusCard({ status }: { status: LicenceStatus }) {
           {status.issues.map((issue) => (
             <li key={issue.kind} className="flex gap-2" data-testid={`licence-issue-${issue.kind}`}>
               <span>{t(`config.licence.issues.${issue.kind}`)}</span>
+              {typeof issue.details?.first === 'number' && typeof issue.details.second === 'number' ? (
+                <span>{t('config.licence.counts', { first: issue.details.first, second: issue.details.second })}</span>
+              ) : null}
               {issue.graceUntil === null ? null : (
                 <span className="text-wp-state-warning-fg">
                   {daysLeft(issue.graceUntil, now) === 0
