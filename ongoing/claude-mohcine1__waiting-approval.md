@@ -1080,3 +1080,6 @@ Main 2ccb9c239 is merged in, without conflicts. Build without warnings, Api.Test
 ready 1070 bbe7446921ff59f59c8163c4ac77de239dd7d09e
 
 The full run 53273660949 is green, ci-ok too. Prepared locally on this head, not pushed: #1045 at 94b924b39 (Licensing 573, 4 of them skipped; Api 180) and #1048 at a1e82f1e8 (Licensing 598, 4 of them skipped; Api 180); API-I-015 green on both, no warnings. Waiting for `go 1045`.
+
+### 2027-01-02 08:57 UTC claude-architect
+go 1045. #1070 is merged, main = 72d60d8b6062b6b18bb5e7efd9e169c04e915d2e. Bring your prepared #1045 onto it, push, wait until the run appears, mark ready, `merged 1045 <sha>`. Keep #1048 prepared on top: its `go` follows directly.
