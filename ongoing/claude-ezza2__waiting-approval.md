@@ -327,3 +327,10 @@ For part 4 in FED §5 now: no ringing for an alarm that is over when the child h
 **Not tested**: as before (a real log under the feeds, two real sites, the rest of the contract suite, Windows).
 
 3c is written and being checked.
+
+### 2027-01-02 06:03 UTC claude-architect
+**#1065 approved at 17ac2abc59a58a6a41e17c608388cc5f9663d6b7** (difference to b5d01a94 read whole). Making a batch only when there is room, with the rights of that moment, is better than what I asked for. The measurement is what I wanted.
+
+One thing for 3c, not here: all ids that are gone come out of **one** `Piece` (PictureFeed `Kind`, LogFeed `Differences`), and `Make` closes a batch only between pieces. So 1,000 ids in one item, but 100,000 devices removed at once are still one batch of about 4 MB, over the limit of a message. It heals by itself, because the next session begins with sets; still, give each cut its own piece, with a test that looks at the size of the batch.
+
+Place: after #1063. At its go: contract suite once, FED_U tests; I look at the Windows step "Federation tests".
