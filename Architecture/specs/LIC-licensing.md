@@ -260,12 +260,14 @@ At start (phase `Edge`, before connections start in phase `Connections`, HST §5
 
 Each evaluation is also stored in the file of the node (state, issues, licence summary, quotas, features).
 It is flushed and then renamed, so a power cut leaves the old or the new one. Until the first evaluation of a run the node behaves as that file says; without a readable file the state is
-`Unknown`, which refuses nothing. A first evaluation that fails (database away) is logged (3421), does not stop the node,
+`Unknown`, which refuses nothing: no limits were ever known. A first evaluation that fails (database away) is logged (3421), does not stop the node,
 and the next one tries again.
 
 **When the licence cannot be evaluated**, the node goes on with what it has without the database: the time of the licence runs on, and a time of grace that was
-running ends when it ends. After one hour the finding `StateUnknown` says what to do. **After 14 days of running without any evaluation the site is
-restricted until there is one**; time switched off does not count, a restart does not start it anew, and the next evaluation that succeeds ends it. A site that
+running ends when it ends. **The limits last known hold for what is new** (a publish that raises the device units, a new connection, a new seat or mobile user, §10), as with an evaluation; what runs is
+not touched. After one hour the finding `StateUnknown` says what to do. **After 14 days of running without an evaluation the site is
+restricted until there is one**; time switched off does not count, a restart does not start it anew, and the next evaluation that succeeds ends it. Each day of running with evaluations gives one of
+the 14 back, so after 14 such days all are there again; less than an hour without an evaluation never restricts. A site that
 was restricted stays so. This time is kept in the file of the node and in its bootstrap secrets.
 
 ## 8. Requests (T7.02)
@@ -371,7 +373,7 @@ public enum LicenceIssueKind { QuotaExceeded, TemporaryOveruse, SupportExpired, 
 | Tampered | 7 days | Banner, health error; the limits last known; import a newly issued licence | Restricted |
 | RecordsLost (what the site kept about its licence is gone or cannot be checked, §7.7) | 14 days | Banner; full use; import a newly issued licence | Restricted |
 | LicenceOutdated (the database holds no licence, or another than the last one, §7) | 14 days | Banner; the older licence or the limits last known; import the last licence again | Restricted |
-| StateUnknown (the licence cannot be evaluated, §7) | 14 days of running | Banner and health warning after an hour; nothing is refused; check the database | Restricted until an evaluation succeeds |
+| StateUnknown (the licence cannot be evaluated, §7) | 14 days of running | Banner and health warning after an hour; the limits last known hold for what is new; check the database | Restricted until an evaluation succeeds |
 | CountsDiffer (two counts of the devices do not agree, §6) | — | Health warning of the node, a line on the licence page with both numbers; restart the service, contact support if it stays | — |
 | LicenceCopied (the licence is used by another machine or installation as well, §7) | — | A line on the licence page, a notice; nothing is refused | — |
 | Unverifiable (a key or a format that this build does not know) | 14 days | Banner; the limits last known | Restricted |
@@ -414,9 +416,8 @@ nothing: they fail the evaluation, or are merged.
 **Restricted mode** (`Restricted`, or `Unlicensed` after the trial): supervision continues (connections, events, states,
 alarms, sounds, notifications, commands, live video, running automations) and so does everything that keeps the site
 secure, legal, reachable and recoverable (users, rights, passwords and factors, certificates, personal data, backup,
-maintenance mode, cluster operations, updates of the product and of packages, the licence pages). The licence is **not
-known** before its first evaluation and while the last one failed (database away): then nothing is refused, unless the site was restricted before or
-it has been so for 14 days (§7).
+maintenance mode, cluster operations, updates of the product and of packages, the licence pages). Before the first
+evaluation and while the last one failed (database away), what was last known goes on: the limits for what is new, and a restriction (§7).
 
 **Notices** (T7.02b): every enabled person who holds `config.licence` when it is sent (administrators hold every permission, so
 there is always somebody) is told by their own channels:
@@ -464,7 +465,8 @@ LIC knows `ILicenceWarningPort`, which the host connects to NOT: no server and n
   existing device or alarm rule (either way), concerns `identity.*`, `rights.*`,
   `notifications.*`, `history.*` or `scheduling.*`, updates an existing connection, or changes only who an alarm rule
   notifies; the rollback of the last version passes whole. In any state, a draft that raises the device units above the
-  limit is refused (`config.licence.quota_exceeded`); one that does not raise them passes.
+  limit is refused (`config.licence.quota_exceeded`); one that does not raise them passes. **The limit of the trial (50 device units) holds after its end** as well: in `Unlicensed` a device that was switched
+  off comes back on within it, or in the place of another.
 - **Scripts** (SCR §6) are treated as automations are: what is published goes on while restricted, also after a restart (`ILicenceGate.MayGoOn`), and the publish gate
   above refuses a new or changed one. After the trial no licence says what the site has: then an option that was published goes on. Where a licence says it
   and has no `opt.scripting`, scripts do not start and none is published.

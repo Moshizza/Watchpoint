@@ -132,9 +132,6 @@ internal sealed class LicenceValidator : IDisposable
     /// <summary>The same when it is no match only because parts could not be read: nothing says that they are others.</summary>
     public const string PartsUnreadableReason = "parts_unreadable";
 
-    /// <summary>Gets whether the last evaluation failed: what was known may no longer be so.</summary>
-    public bool LastRunFailed { get; private set; }
-
     /// <summary>Gets the row of the licence the cached status was computed from; another node may have imported a newer one.</summary>
     public Guid? EvaluatedLicence { get; private set; }
 
@@ -219,13 +216,10 @@ internal sealed class LicenceValidator : IDisposable
         await _runGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var status = await ValidateCoreAsync(ct).ConfigureAwait(false);
-            LastRunFailed = false;
-            return status;
+            return await ValidateCoreAsync(ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            LastRunFailed = true;
             await GoOnAsync(ct).ConfigureAwait(false);
             throw;
         }
@@ -236,8 +230,8 @@ internal sealed class LicenceValidator : IDisposable
     }
 
     /// <summary>
-    /// Without an evaluation the state last known goes on (spec LIC §7): what was found runs out, and after two weeks of running without any
-    /// evaluation the site is restricted until there is one.
+    /// Without an evaluation the state last known goes on (spec LIC §7): what was found runs out, and after two weeks of running without an
+    /// evaluation the site is restricted until there is one. Each day with evaluations gives one of them back.
     /// </summary>
     private async Task GoOnAsync(CancellationToken ct)
     {
@@ -252,7 +246,7 @@ internal sealed class LicenceValidator : IDisposable
                 return i with { GraceUntil = until, Ended = i.Ended || now > until };
             }).ToList();
             AddClock(issues, new Dictionary<LicenceIssueKind, DateTimeOffset>(), now);
-            if (unknown.For >= UnknownNotice)
+            if (unknown.For - unknown.Before >= UnknownNotice)
             {
                 var left = Findings.Grace[LicenceIssueKind.StateUnknown] - unknown.For;
                 issues.Add(new LicenceIssue(LicenceIssueKind.StateUnknown, unknown.Since, now + left, new Dictionary<string, object?>()) { Ended = left <= TimeSpan.Zero });
