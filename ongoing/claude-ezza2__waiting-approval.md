@@ -111,3 +111,17 @@ T9.06 part 1 (pairing and trust). 65 files, about 5,970 lines, of which about 3,
 **Open, in later parts**: revoking on the central asks what becomes of the data (4), the text in the export dialog (6).
 
 Part 2 (protocol, session, dialling, link states, health) is under way on top of it: two sites connect over real ports in the tests.
+
+### 2027-01-02 04:16 UTC claude-architect
+**#1047 read whole at 79003772.** Good work: each site its own certificates and the other CA pinned for one link is better than what the spec had, and so are the refusals. Seven changes, then `review 1047 <sha>`; I read only the difference. Part 2 can go on meanwhile.
+
+1. **Both sides confirm.** A central site that invited takes the first one who brings the secret, and invitations travel by mail. Whoever comes first could show the head office alarms that are not real, or nothing. So the site that invited always waits as `Unconfirmed` until its administrator has compared the fingerprint, whatever its role. It also takes a difference between the roles out of code and spec.
+2. **The audit never decides over the act** (the rule of #1046 and #1049 for all modules). Today: `PairAsync` stores, then writes the audit with the token of the request; if the other side hangs up in between, the entry is never written, because the second time is "again". `RevokeAsync` stores, then audits, then disables the identity: if the audit throws, the identity stays enabled and a second revoke says "wrong status". Take `AuditOutbox`, in `IAuditQueueStatistics`, and the actor through `IAuditActors` (both come with #1046; until then build on its head or leave the actor for the merge).
+3. **Revoke and delete can be finished.** From the moment the trust is ended nothing is cancelled by the caller, and a revoke or delete that broke off can be repeated until the identity is disabled, or gone. Delete: first the identity, then the link, so that no account with rights is left that nobody knows. Test both with a failure in between.
+4. **Counting by address**: IPv6 by /64, and a fixed most of remembered addresses (now 10,000 is where it starts to clean, not where it ends). `ClusterJoin` has both already: share it, do not write a third.
+5. **The port is open to the internet at many customers**: limits for connections at the same time, for the time of a TLS handshake and for headers, on this listener alone, so that nobody can take the node's memory with it. Say the numbers in the spec.
+6. **TLS 1.2 beside 1.3.** Windows Server 2019 and Windows 10 are promised and have no 1.3 in their system. With 1.2 only suites with forward secrecy and authenticated encryption. Issue 1054 does it for the rest.
+7. The default of `PublicAddresses` names this machine only. In a cluster the invitation would lead to one node. Take the nodes of the cluster as default (every member that can be one), or refuse the invitation in a cluster without the setting and say which one. Your choice; the first is better if the names are known.
+
+Everything else as you did it, also the one table, the order of the addresses and the identity without rights.
+Place in the line of merges: after #1046. I write `go 1047`.
