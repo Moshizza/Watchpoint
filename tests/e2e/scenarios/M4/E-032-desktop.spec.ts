@@ -101,8 +101,8 @@ test('E-032 MQTT sensors discovered dynamically', async () => {
   await placement.getByRole('textbox').first().fill(connectionName);
   await placement.getByRole('combobox', { name: 'Default location' }).selectOption({ label: 'HQ' });
   await page.getByRole('button', { name: 'Create and start' }).click();
-  await expect.poll(() => admin.connectionState(connectionName), { timeout: 30_000 }).toBe('connected');
   await page.getByRole('link', { name: 'Finish without importing' }).click({ timeout: 30_000 });
+  await expect.poll(() => admin.connectionState(connectionName), { timeout: 30_000 }).toBe('connected');
 
   // Step 2: fifty sensors in two buildings. The system says where they are; they are put there because the administrator wants it.
   await mqtt.send(sensors.map((sensor) => ({ topic: topicOf(sensor), payload: '20' })));
