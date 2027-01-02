@@ -4271,6 +4271,17 @@
       "match": "{matched} of 5 hardware parts match",
       "features": "Features",
       "noFeatures": "No optional feature is in use.",
+      "releasedOn": "This version was released on",
+      "notKnown": "not known",
+      "featuresNotKnown": "The features in use are not all known yet. This list can still grow.",
+      "unlicensed": {
+        "goesOn": "What is set up goes on; new connections of an integration that is not included are refused.",
+        "scripts": {
+          "running": "Scripts are not included: they run until the next start of this server, and then stop.",
+          "stopped": "Scripts are not included: they are stopped.",
+          "unknown": "Scripts are not included: no server starts them any more."
+        }
+      },
       "rehost": "Ask for a new licence",
       "weak": {
         "line": "{node}: {count} of 5 hardware parts can be named for the licence. Missing: {parts}.",
@@ -4319,8 +4330,8 @@
         "unknown": "Not evaluated yet"
       },
       "issues": {
-        "quotaExceeded": "More seats or mobile users are in use than the licence has; nothing is restricted",
-        "temporaryOveruse": "Device units or remote hosts are above their quota",
+        "quotaExceeded": "More seats, mobile users or remote hosts are in use than the licence has; nothing is restricted",
+        "temporaryOveruse": "Device units are above their quota",
         "supportExpired": "Support has ended",
         "termExpired": "The licence term has ended",
         "onlineValidationOverdue": "No check-in with the portal for some time",
@@ -4338,7 +4349,7 @@
         "licenceCopied": "This licence is used by another machine or installation as well",
         "clockRollback": "The clock of this server is behind",
         "clockAhead": "The clock of this server went forward",
-        "featureMissing": "A feature in use is not licensed",
+        "featureMissing": "Something in use is not included in the licence; nothing is restricted.",
         "trialEnding": "The trial ends soon",
         "termEnding": "The licence ends soon: import the renewed one before its end",
         "unverifiable": "This version cannot verify the licence",

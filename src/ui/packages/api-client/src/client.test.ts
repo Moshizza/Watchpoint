@@ -249,6 +249,34 @@ describe('api client', () => {
     ]);
   });
 
+  it('UIC-U-129 while the first request still runs, asking again keeps the Idempotency-Key', async () => {
+    let n = 0;
+    const transport = scriptedTransport(
+      new TypeError('Failed to fetch'),
+      problem(409, 'api.idempotency.in_progress'),
+      json({}),
+      json({}),
+    );
+    const api = createApiClient({
+      baseUrl,
+      auth: fakeAuth(),
+      language: () => 'en',
+      fetch: transport.fetch,
+      idempotent: new Set(['POST /api/v1/registry/batch']),
+      newIdempotencyKey: () => `key-${++n}`,
+    });
+    for (let i = 0; i < 4; i++) {
+      await api.POST('/api/v1/registry/batch', { body: { changes: [] } as never }).catch(() => undefined);
+    }
+
+    expect(transport.requests.map((r) => r.headers.get('Idempotency-Key'))).toEqual([
+      'key-1',
+      'key-1',
+      'key-1',
+      'key-2',
+    ]);
+  });
+
   it('UIC-U-011 upload reports progress', async () => {
     const sent: unknown[] = [];
     class FakeXhr {

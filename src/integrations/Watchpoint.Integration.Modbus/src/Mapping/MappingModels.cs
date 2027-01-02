@@ -28,7 +28,11 @@ public sealed record PointDefinition(
     decimal Scale = 1m,
     decimal Offset = 0m,
     IReadOnlyDictionary<string, string>? EnumMap = null,
-    string? DeviceKey = null);
+    string? DeviceKey = null)
+{
+    /// <summary>Gets how many addresses the point takes.</summary>
+    public int Length => Table is ModbusTable.Coil or ModbusTable.DiscreteInput ? 1 : RegisterCount;
+}
 
 /// <summary>Repeat configuration for expanding array devices.</summary>
 public sealed record RepeatDefinition(
@@ -36,10 +40,11 @@ public sealed record RepeatDefinition(
     [property: JsonPropertyName("step")] int Step,
     [property: JsonPropertyName("asArray")] bool AsArray = false);
 
-/// <summary>Pulse write specification.</summary>
+/// <summary>Pulse write specification: after <c>thenAfter</c>, an argument of the command (<c>{duration}</c>), or else <c>thenAfterMs</c>.</summary>
 public sealed record PulseDefinition(
     [property: JsonPropertyName("thenAfterMs")] int ThenAfterMs,
-    [property: JsonPropertyName("thenWrite")] IReadOnlyList<WriteActionDefinition> ThenWrite);
+    [property: JsonPropertyName("thenWrite")] IReadOnlyList<WriteActionDefinition> ThenWrite,
+    [property: JsonPropertyName("thenAfter")] string? ThenAfter = null);
 
 /// <summary>Command verification rule.</summary>
 public sealed record VerifyDefinition(
@@ -58,7 +63,16 @@ public sealed record WriteActionDefinition(
 public sealed record CommandDefinition(
     [property: JsonPropertyName("write")] IReadOnlyList<WriteActionDefinition> Write,
     [property: JsonPropertyName("pulse")] PulseDefinition? Pulse = null,
-    [property: JsonPropertyName("verify")] VerifyDefinition? Verify = null);
+    [property: JsonPropertyName("verify")] VerifyDefinition? Verify = null)
+{
+    /// <summary>Gets which of the repeated devices the command belongs to: the <c>index</c> of its addresses.</summary>
+    [JsonIgnore]
+    public int Index { get; init; } = 1;
+
+    /// <summary>Gets what the unit adds to every address of the template.</summary>
+    [JsonIgnore]
+    public int AddressOffset { get; init; }
+}
 
 /// <summary>Raw point in template JSON.</summary>
 public sealed record TemplatePoint(

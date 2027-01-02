@@ -194,7 +194,7 @@ public sealed class ModbusGatewayGoneTests : IAsyncDisposable
             units = units.Select(u => new { unitId = u, template = Write(template.Replace("{0}", $"{u}", StringComparison.Ordinal)) }).ToArray(),
         });
         _context = new TestConnectorContext(settings, _time, new Dictionary<string, string>(), new TestLoggerFactory(_logs));
-        _connector = new ModbusConnector();
+        _connector = new ModbusConnector { ReadTemplate = File.ReadAllText };
         (await _connector.InitializeAsync(_context, Ct)).IsSuccess.ShouldBeTrue();
         await _connector.StartAsync(Ct);
     }

@@ -33690,7 +33690,8 @@
           "licensedFeatures",
           "nodeNames",
           "weakNodes",
-          "checkIn"
+          "checkIn",
+          "releasedOn"
         ],
         "type": "object",
         "properties": {
@@ -33773,6 +33774,13 @@
                 "$ref": "#/components/schemas/CheckInDto"
               }
             ]
+          },
+          "releasedOn": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
           }
         }
       },
@@ -43169,7 +43177,10 @@
             "format": "int32"
           },
           "remoteHosts": {
-            "type": "integer",
+            "type": [
+              "null",
+              "integer"
+            ],
             "format": "int32"
           },
           "features": {
@@ -43181,6 +43192,9 @@
           "evaluatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "featuresKnown": {
+            "type": "boolean"
           },
           "unitsByClass": {
             "type": "array",

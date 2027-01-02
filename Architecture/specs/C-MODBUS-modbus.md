@@ -42,14 +42,13 @@ Watchpoint.Integration.Modbus/
 ├── types/modbus.server.json (connection root), modbus.unit.json (one per unit id, optional grouping)
 ├── templates/                     built-in mapping templates (§5): generic-io-8di-8do.json, generic-analog-4ai.json, energy-meter-basic.json
 ├── schemas/template.schema.json   mapping template schema (validated by wptypes plugin)
-├── rules/, i18n/, docs/
+├── knownTypes.json, i18n/, docs/
 └── src/
-    ├── Protocol/ModbusPdu.cs, MbapFrame.cs, RtuOverTcpFrame.cs (CRC-16), FunctionCodes.cs, ModbusException.cs
+    ├── Protocol/ModbusPdu.cs, MbapFrame.cs, RtuOverTcpFrame.cs (CRC-16), FunctionCodes.cs (and exception codes), ModbusException.cs
     ├── Transport/ModbusTcpClient.cs (transaction ids, pipelining up to maxInFlight), ITransport.cs
-    ├── Mapping/MappingTemplate.cs, PointDefinition.cs, DataTypes.cs (decoders/encoders), TemplateLoader.cs
-    ├── Polling/ReadPlanner.cs (block merge), PollScheduler.cs
-    ├── Commands/CommandMapper.cs
-    ├── ModbusConnector.cs, ModbusDiagnostics.cs, ModbusLog.cs
+    ├── Mapping/MappingModels.cs, TemplateLoader.cs, AddressExpression.cs, TemplateException.cs, data types (decoders/encoders)
+    ├── Engine/ReadPlanner.cs (block merge), IllegalAddresses.cs (§7.2), CommandMapper.cs, PulseEnds.cs (§7.4)
+    ├── ModbusConnector.cs, ModbusLog.cs
 ```
 
 ## 4. Protocol implementation
@@ -58,89 +57,98 @@ Watchpoint.Integration.Modbus/
   Responses matched by transaction id; unmatched or late responses dropped and counted.
 - **Pipelining**: up to `maxInFlight` requests outstanding (default 1 — many devices do not
   support more; gateways often support 4–8).
-- **RTU over TCP** (`framing: rtuOverTcp`): ADU = unit id + PDU + CRC-16 (poly 0xA001); no
-  transaction ids → strictly one request at a time; inter-frame idle time `rtuFrameGap`.
+- **RTU over TCP** (`transport: rtuOverTcp`): ADU = unit id + PDU + CRC-16 (poly 0xA001); no
+  transaction ids → strictly one request at a time.
 - Limits enforced per request: read registers ≤ 125, read coils/discrete ≤ 2,000, write
-  registers ≤ 123, write coils ≤ 1,968 (spec limits), configurable lower (`maxRegistersPerRead`).
-- Exception responses mapped: 01 illegal function → point marked unsupported (quality Bad,
-  logged once); 02 illegal address → same; 03 illegal value → command failure `InvalidArguments`;
-  04 device failure → device fault `hardwareFault`; 05/07 acknowledge/busy → retry after
-  `busyRetryDelay` (max 3); 0A/0B gateway path unavailable / target failed to respond → device
-  offline (unit), connection stays up.
+  registers ≤ 123, write coils ≤ 1,968 (spec limits), configurable lower for registers (`units[].maxRegisters`).
+- **Exception responses.** To a read: 01, 02 and 03 are about the request, so the same request is never right (§7.2). All others (04 device failure,
+  05/06 acknowledge/busy, 0A/0B the gateway has no path or no answer) can be over in a moment: the block is asked again in the next round, as after a
+  request without an answer. To a write: the command fails and says the code.
 - Connect and request timeouts run on the real clock (a request on the network), not on the connector's: a test that
   holds the connector's clock cannot wait for ever on a socket.
-- Timeouts: `requestTimeout` per request; 3 consecutive timeouts on a unit → that unit's devices
+- Timeouts: `requestTimeoutMs` per request; 3 consecutive timeouts on a unit → that unit's devices
   offline (others unaffected); TCP errors → reconnect loop (`ConnectorBase` backoff), all devices
   `unknown`/offline with reason.
 - **A gateway that is gone without a word** (power, cable; #928) leaves a link that looks open. After **10 requests in a row without an answer, a
   whole round of polls among them**, the link is made anew (log 5231; for each further link without an answer 5232, until something answers). When that works, nothing is said and polling goes on; when it does not, the
   connection is `Disconnected` with the reason, and `ConnectorBase` tries again.
   - The server `gateway` is `Unknown` from the loss of the link until the next one, then `Online`.
-  - Why ten requests: a request waits `requestTimeout` (1 s), the pause between two rounds is 0.5 s. One unit with one block is asked ten times in
+  - Why ten requests: a request waits `requestTimeoutMs` (1 s), the pause between two rounds is 0.5 s. One unit with one block is asked ten times in
     15 s: longer than a device that is busy for a moment or a packet that TCP sends again, and with the 5 s for the new link the loss is said after about 20 s.
     A number of rounds would be too short there (3 rounds are 4.5 s) and too long for many units (3 rounds of 50 units are 2.5 min).
   - Why a whole round: a unit that is off can leave ten requests of its own without an answer. As long as one unit answers, the link stays.
-    A gateway with many blocks is noticed after at most two rounds: blocks × `requestTimeout` each.
+    A gateway with many blocks is noticed after at most two rounds: blocks × `requestTimeoutMs` each.
   - Every answer counts, also an exception (0A/0B: the gateway is there, the unit is not) and the answer to a command.
   - A gateway that takes the new link but answers nothing stays `Connected` without a sign of life; the link is made anew every ten requests, and
     after 30 min health warns (§7.3).
   - Where nothing is read there is no request: TCP keep-alive looks after 30 s and ends the link after three probes, 5 s apart (45 s). A link
     that the gateway closes ends at once.
-- Addresses in settings are **zero-based protocol addresses**; templates may use the
-  traditional 1-based "40001" notation through `addressStyle: modicon` (converted:
-  40001 → holding 0, 30001 → input 0, 10001 → discrete 0, 00001 → coil 0).
+- Addresses are **zero-based protocol addresses**. A template may also use the traditional numbers, which then say the table too: 40001–49999 and
+  400001–465536 → holding 0…, 30001… and 300001… → input 0…, 10001… and 100001… → discrete input 0…. So a zero-based address of 10001 or more cannot be written
+  as such; coils are always zero-based. A traditional number of another table than the one written beside it refuses the settings (§5.3).
 
 ## 5. Mapping templates
 
 ```json
 {
-  "$schema": "https://schemas.watchpoint.dev/modbus-template/1.json",
   "id": "generic-io-8di-8do",
   "name": { "en": "Generic I/O module 8 DI / 8 DO", "fr": "…", "ar": "…" },
-  "addressStyle": "zeroBased",
   "devices": [
-    { "key": "di{n}", "repeat": { "n": [1, 8] }, "type": "generic.binary-input",
-      "name": { "en": "Input {n}" },
-      "points": [ { "property": "binaryValue.value", "table": "discreteInput", "address": "{n-1}", "dataType": "bool" } ] },
-    { "key": "do{n}", "repeat": { "n": [1, 8] }, "type": "generic.binary-output",
-      "points": [ { "property": "binaryValue.value", "table": "coil", "address": "{n-1}", "dataType": "bool" } ],
+    { "key": "di-{index}", "type": "generic.binary-input", "repeat": { "count": 8, "step": 1 },
+      "name": { "en": "Digital Input {index}" },
+      "points": [ { "property": "binaryValue.value", "table": "discreteInput", "address": "{index - 1}", "dataType": "bit" } ] },
+    { "key": "do-{index}", "type": "generic.binary-output", "repeat": { "count": 8, "step": 1 },
+      "points": [ { "property": "switchable.on", "table": "coil", "address": "{index - 1}", "dataType": "bit" } ],
       "commands": {
-        "switchable.switchOn":  { "write": [ { "table": "coil", "address": "{n-1}", "value": true } ], "verify": "binaryValue.value == true" },
-        "switchable.switchOff": { "write": [ { "table": "coil", "address": "{n-1}", "value": false } ] },
-        "switchable.toggle":    { "write": [ { "table": "coil", "address": "{n-1}", "value": "!binaryValue.value" } ] },
-        "pulse.pulse":          { "write": [ { "table": "coil", "address": "{n-1}", "value": true } ], "thenAfter": "{args.duration}", "thenWrite": [ { "table": "coil", "address": "{n-1}", "value": false } ] }
+        "switchable.switchOn": { "write": [ { "table": "coil", "address": "{index - 1}", "value": true } ] },
+        "pulse.pulse": {
+          "write": [ { "table": "coil", "address": "{index - 1}", "value": true } ],
+          "pulse": { "thenAfter": "{duration}", "thenAfterMs": 1000, "thenWrite": [ { "table": "coil", "address": "{index - 1}", "value": false } ] } }
       } }
-  ],
-  "health": { "commFailWhen": "timeouts", "faults": [ { "fault": "powerFail", "table": "discreteInput", "address": 100, "dataType": "bool", "activeWhen": true } ] }
+  ]
 }
 ```
+
+`repeat` makes `count` devices; `{index}` counts them from 1. The addresses of points **and of commands** are written for the first device of a unit
+without an offset: both get the `index` of their device and the `offset` of the unit (§6).
 
 ### 5.1 Point fields
 
 | Field | Values |
 |---|---|
+| `property` | property path of the device type, `<capability>.<property>` |
 | `table` | `coil`, `discreteInput`, `holding`, `input` |
-| `address` | integer or `{expr}` (only `n`, arithmetic) |
-| `dataType` | `bool` (coil/discrete, or `bit` of a register with `bit: 0–15`), `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64`, `float32`, `float64`, `string` (`length` registers, ASCII/UTF-8, trimmed NULs), `bcd16`, `bcd32` |
-| `wordOrder` / `byteOrder` | `big` (default) / `little` — e.g. "CDAB" float = wordOrder little, byteOrder big |
+| `address` | integer, or `{expression}`: whole numbers, `index`, `+ - * /` and parentheses, at most 200 characters |
+| `dataType` | `bit` (coil/discrete, or `bit: 0–15` of a register), `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64`, `float32`, `float64`, `bcd16`, `bcd32`, `stringAscii`, `stringUtf8` |
+| `wordOrder` / `byteOrder` | `bigEndian` (default) / `littleEndian`, e.g. "CDAB" float = wordOrder little, byteOrder big |
 | `scale`, `offset` | value = raw × scale + offset (decimal arithmetic) |
-| `enum` | map raw integer → enum value of the property (e.g. 0 → "normal", 1 → "active") |
-| `unit` | unit for measurement properties (converted by MOD) |
-| `interval` | poll interval override for this point (e.g. energy counters every 5 min) |
-| `deadband` | minimum change to report (absolute) for numeric values |
-| `property` | target property path of the device type; or `attribute:<name>` to read a static attribute once at start (serial number, firmware) |
+| `enumMap` | raw integer → enum value of the property (e.g. 0 → "normal", 1 → "active") |
 
-### 5.2 Templates sources
+### 5.2 Where templates come from
 
-- Built-in templates (package folder), **site templates** (JSON documents in the connection
-  settings `templates[]`, inline — edited in UIF with a JSON editor and validated against
-  `template.schema.json`), and a library import (upload `.json`).
-- Template validation (in `InitializeAsync` and settings validation): device types exist — the
-  connector has no MOD access, so it validates against the types declared in its manifest plus
-  a `knownTypes.json` resource generated at build from the standard library (type ids, property
-  paths and data types); REG validates again at import — property paths exist in the type with compatible data types,
-  write values compatible, address ranges within table limits, no duplicate device keys after
-  repeat expansion.
+- **Of the package**: embedded in the connector and named by `units[].template`, with or without `.json`. The name has only letters, digits, `.`, `-` and
+  `_` (at most 64 characters). **The connector opens no file for a template.**
+- **Of the site**: JSON documents in the setting `templates[]` of the connection, named by their `id`. One with the name of a template of the package goes
+  before it.
+- A name that neither has, or a document that is no template, refuses the settings at `/units/<n>/template`.
+- The package's own templates are tested against the type library: each property and each command belongs to the type of its device (MODB-U-042).
+  For those of a site the registry says at import what a type does not have.
+
+### 5.3 What refuses a template
+
+A wrong address switches an output that nobody meant, so it is found when the settings are read, not when a command comes. The settings schema does not look
+into the entries of `units` and `templates`; the connector does, and refuses them (`common.validation.failed`) at the place in the first column:
+
+| At | What |
+|---|---|
+| `/units/<n>/template` | An address of a point, a `write`, `thenWrite` or `verify` that is neither a number nor an expression with a value; or that is not within 0–65535 with the `offset`, for a value of several registers up to the last one. For each repeated device. The text names the device and the address |
+| `/units/<n>/template` | A traditional number of another table; a write to `discreteInput` or `input` |
+| `/units/<n>/template` | The `value` of a write that is not `true` or `false` for a coil, or not a whole number from -32768 to 65535 for a register (a negative one is written as the signed register it is); an `expected` that is not `true` or `false` |
+| `/units/<n>/template` | A `dataType` that is not in §5.1 |
+| `/units/<n>/template` | `repeat.count` below 1, or more than **10,000 devices** in a unit, all its entries together |
+| `/units/<n>/template` | A device key that the unit has already; `prefix` tells two entries of one unit apart |
+| `/units/<n>/unitId` | Not within 0–255 |
+| `/templates/<n>/id` | A second template with the same `id` |
 
 ## 6. Settings (`settings/modbus.settings.json`)
 
@@ -148,26 +156,20 @@ Watchpoint.Integration.Modbus/
 |---|---|---|---|
 | `host` | string | required | host name or IP |
 | `port` | integer | 502 | |
-| `framing` | enum `tcp`, `rtuOverTcp` | `tcp` | |
-| `requestTimeout` | duration PT0.1S–PT30S | PT1S | |
-| `maxInFlight` | integer 1–16 | 1 | forced 1 for rtuOverTcp |
-| `interRequestDelay` | duration PT0S–PT1S | PT0S | some devices need pauses |
-| `rtuFrameGap` | duration | PT0.005S | rtuOverTcp |
-| `defaultInterval` | duration PT0.2S–PT1H | PT1S | |
-| `maxRegistersPerRead` / `maxCoilsPerRead` | integer | 125 / 2000 | ≤ spec limits |
-| `maxGap` | integer 0–50 | 10 | addresses gap merged into one block read |
-| `busyRetryDelay` | duration | PT0.2S | |
-| `templates` | array of template documents | [] | site templates |
-| `units` | array (≤ 247) | required ≥ 1 | |
+| `transport` | enum `tcp`, `rtuOverTcp` | `tcp` | |
+| `connectTimeoutMs` | integer 100–60000 | 5000 | |
+| `requestTimeoutMs` | integer 50–60000 | 1000 | |
+| `maxInFlight` | integer 1–16 | 1 | 1 for rtuOverTcp |
+| `templates` | array of template documents (≤ 100) | [] | templates of the site (§5.2) |
+| `units` | array | [] | |
 | `units[].unitId` | integer 0–255 | 1 | 255/0 common for direct TCP devices |
-| `units[].id` | string `^[A-Za-z0-9._-]{1,64}$` | required | native id of the unit server |
-| `units[].name` | string | id | |
-| `units[].instances` | array | required | |
-| `units[].instances[].template` | string (template id) | required | |
-| `units[].instances[].prefix` | string | "" | prefix of generated device native ids (`<prefix><key>`) |
-| `units[].instances[].addressOffset` | integer | 0 | added to every address of the template |
-| `units[].instances[].names` | object key → LocalizedName | {} | rename generated devices |
-| `units[].instances[].exclude` | array of keys | [] | skip devices |
+| `units[].template` | string (≤ 64) | required | name of a template (§5.2) |
+| `units[].offset` | integer | 0 | added to every address of the template, of points and commands |
+| `units[].prefix` | string | "" | prefix of generated device native ids (`<prefix><key>`) |
+| `units[].customNames` | object key → name | {} | rename generated devices |
+| `units[].exclude` | array of keys | [] | skip devices |
+| `units[].maxGap` | integer ≥ 0 | 10 | addresses gap merged into one block read |
+| `units[].maxRegisters` | integer ≥ 1 | 120 | registers of one read |
 
 No secrets (Modbus has no authentication). The documentation insists on network segregation
 (warning shown in the wizard).
@@ -177,43 +179,55 @@ No secrets (Modbus has no authentication). The documentation insists on network 
 ### 7.1 Inventory
 
 Server `modbus.server` (native id `gateway`, the TCP endpoint) → one `modbus.unit` server per
-unit (native id = units[].id) → devices from template instances (native id
-`<unitId>/<prefix><key>`). Attributes from `attribute:` points read at first connect.
+unit (native id `unit-<unitId>`) → devices from its template (native id `<prefix><key>`).
 
 ### 7.2 Read planning (`ReadPlanner`, pure)
 
-For each (unit, table, interval): sort point addresses, merge into blocks when the gap ≤
-`maxGap` and the block size ≤ max per read; points spanning several registers (32/64-bit,
+For each (unit, table): sort point addresses, merge into blocks when the gap ≤
+`maxGap` and the block size ≤ `maxRegisters` (2000 for coils and discrete inputs); points spanning several registers (32/64-bit,
 strings) are never split across blocks. Plans are rebuilt when settings or the device map
 change. Points of a device that is switched off are left out, and then blocks are merged without any gap, so that its registers are not read between two others
-(INT §7.2). Unsupported points (exception 01/02) are removed from plans and retried every 10 min.
+(INT §7.2).
+
+**What a unit refuses** (`IllegalAddresses`). An exception names no address, so one wrong address would take the whole block with it:
+
+- **02 and 03**: the block is made smaller, one cut a round, and the rest is read meanwhile: first at the gaps (an address in between that no point asked
+  for can be the wrong one), then in halves until the address is alone. Finding one wrong address among 64 takes seven refused requests.
+  A cut holds for **10 minutes**; then the block is asked for as a whole again. A block that is read keeps none of the cuts in it. One that is refused again (a
+  hole, or a unit that gives only few registers at once) gets its cuts back with that one request.
+- **01** (the unit does not have the function): all points of the block at once.
+- The points found are reported with quality `Bad` and their last value, log 5210, and are left out for **10 minutes**; then they are asked for again, alone.
+  A point that reads good again is reported like any other, and its cuts go. All other points go on. So a unit that refused everything while it started is
+  read in the same blocks as before ten minutes later.
+- The unit is there, so it is not "offline" (5202). The connection is `Degraded` and names the units, until it is made anew (INT §9): somebody has to look at
+  the template.
+- What was found is kept while the connection runs, also when devices are switched off or on.
 
 ### 7.3 Polling and reporting
 
-- `PollingLoop` per (unit, interval); blocks of a unit executed sequentially (respecting
-  `interRequestDelay` and `maxInFlight`), units in parallel (gate size = number of units ×
-  maxInFlight, bounded at 32).
-- Decoded values reported when changed beyond deadband (or on first read, after reconnect,
-  every 10 min as keep-alive refresh with the same value to update `lastContact`); quality Good;
-  on read failure of a block: its points' quality `Uncertain` for 1 failure, `Bad` after 3
-  (values kept), device health from unit status.
+- One loop, 500 ms between two rounds: the units one after the other, and the blocks of a unit too.
+- Each value read is reported with quality Good; the platform keeps only changes. After a block without a value (no answer, an exception that can pass) its
+  points keep their last value and are asked again in the next round.
 - Each answer of a unit, an exception too, is a proof that the gateway is there (`ReportAlive`, INT §9); where no unit has anything to read, the open link is. When no
   unit answers there is none: §4 says when the link is made anew. After 30 min without a sign the health warns of a silent connector.
-- Enum mapping failures (raw value not in map) → property quality Bad with `lastError`
-  diagnostic, warning logged once per point per hour.
 
 ### 7.4 Commands (`CommandMapper`)
 
 - Template `commands` map capability commands to writes: FC5 (single coil), FC6 (single
-  register), FC15/16 (multiple) chosen automatically by table and value width; value
-  expressions `true`, numbers, `{args.<name>}` (scaled inversely: raw = (value − offset) /
-  scale, range-checked → `InvalidArguments`), `!<property>` (negation of current value).
-- `thenAfter` + `thenWrite`: second write after a delay (pulse); the command completes after the
-  second write. If the connection drops in between, the command result is `Failed` with
-  `ConnectionDown`, the second write is retried on reconnect within `thenAfter + 30 s`, and the
-  device reports event `pulseIncomplete` (warning) if it could not be written in that time.
-- Read-back: after writes, the affected block is read immediately (priority Normal), so CMD's
-  `expectedEffect` verification completes in one round-trip.
+  register), FC15/16 (multiple) chosen by table and value width; the value is `true` or `false` for a coil and a whole number for a register (§5.3).
+  The address is that of the command's own device (§5), in the unit of that device: two units may have devices with the same key.
+- `verify` (table, address, expected) reads back after the write.
+- **Pulse** (`pulse.thenWrite`): a second write after `thenAfter`, the argument of the command (`{duration}`), or after `thenAfterMs` when the command has
+  none. Both from 0.1 s to 60 s, as the capability `pulse` says; anything else is refused before the first write. The command ends after the second write.
+  - **The output goes back also when the command does not get that far** (link lost, command given up, its time limit): the second write is remembered
+    before the first one is sent and is written when it is due, and until it works (also when a later write or the read of `verify` is refused; only when
+    the very first write is refused is there nothing to put back): in each round of polls, also after a reconnect. Late is said once (5230), and its
+    end (5235).
+  - A newer command to the same device counts: what was left of an earlier pulse is then not written any more.
+  - When the connection is stopped (settings changed, service stopped), open pulses end at once.
+  - **Where it cannot work:** the process or the computer is ended by force, or the connection is stopped while the unit cannot be reached (5236). The output
+    then stays as it is until the next command: nothing is written at the next start, because an operator may have switched the output on purpose
+    meanwhile. Where that is dangerous, the module's own pulse function is the right one.
 - Commands use `IRequestGate` priority from CMD (High/Critical commands jump ahead of polling).
 
 ## 8. Connection test
@@ -239,12 +253,14 @@ address 40001 — check the address style (zero-based vs 4xxxx)").
 |---|---|---|
 | 5200 | Information | Modbus connection to {Host}:{Port} ({Framing}) established |
 | 5201 | Warning | Modbus connection lost: {Reason} |
-| 5210 | Warning | Unit {UnitId} exception {Code} for {Table} {Address} (point disabled for 10 min) |
+| 5210 | Warning | Modbus unit {UnitId} answers {Table} {Address} with exception {Code}: left out for 10 min (§7.2) |
 | 5202 | Warning | Modbus unit {UnitId} timed out or offline: {Reason}. Once, after the first round in which a request to it got no value |
 | 5233 | Information | Modbus unit {UnitId} answers again: a whole round of its requests did |
 | 5234 | Debug | Modbus unit {UnitId} still timed out or offline: {Reason} |
 | 5220 | Information | Read plan: {Blocks} blocks, {RequestsPerSecond} requests/s |
-| 5230 | Warning | Pulse second write pending for {Device} |
+| 5230 | Warning | The pulse of {Device} could not be ended in time, its output is still on: {Reason}. Once; it is tried again (§7.4) |
+| 5235 | Information | The pulse of {Device} ended late |
+| 5236 | Error | The connection stopped and the pulse of {Device} could not be ended: its output can still be on |
 | 5231 | Warning | Modbus gateway {Host}:{Port} left {Requests} requests in a row without an answer: the link is made anew |
 | 5232 | Debug | Modbus gateway {Host}:{Port} still answers nothing after {Requests} more requests: the link is made anew |
 

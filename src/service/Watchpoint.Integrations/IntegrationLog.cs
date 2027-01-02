@@ -200,6 +200,9 @@ internal static partial class IntegrationLog
     [LoggerMessage(EventId = 1893, Level = LogLevel.Information, Message = "Remote host {HostId} paired from {Machine} ({Address})")]
     public static partial void HostPaired(ILogger logger, Guid hostId, string machine, string address);
 
+    [LoggerMessage(EventId = 1914, Level = LogLevel.Information, Message = "Remote host {Before} is switched off: {HostId} was paired in its place, and the licence has no room for both")]
+    public static partial void HostReplaced(ILogger logger, Guid before, Guid hostId);
+
     [LoggerMessage(EventId = 1894, Level = LogLevel.Warning, Message = "Remote host pair request from {Address} refused: {Reason}")]
     public static partial void PairRefused(ILogger logger, string address, string reason);
 

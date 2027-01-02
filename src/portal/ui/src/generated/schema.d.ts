@@ -932,6 +932,7 @@ export interface components {
             /** Format: int32 */
             currentVersion: null | number;
             differences: components["schemas"]["Difference"][];
+            replaces: string[];
         };
         DuplicateDecision: {
             duplicate: boolean;
@@ -1268,8 +1269,8 @@ export interface components {
             /** Format: int32 */
             nodes: number;
             /** Format: int32 */
-            remoteHosts: number;
-            features: string[];
+            remoteHosts?: null | number;
+            features?: null | string[];
         };
         RequestView: {
             request: components["schemas"]["RequestRow"];

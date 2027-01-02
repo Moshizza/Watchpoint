@@ -217,7 +217,7 @@ public sealed class LicensingPostgresTests(PostgresContainerFixture postgres)
             new FakeMobileUserSightings(), new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), time);
         using var guard = LicenceDbFixtures.Records(factory, folder, time);
         using var validator = new LicenceValidator(factory, new FakeFootprintCollector(), guard, usage, installation,
-            new TodayReleaseDateProvider(time), time, NullLogger<LicenceValidator>.Instance, keys: LicenceDbFixtures.Trusted);
+            new CommitReleaseDate(), time, NullLogger<LicenceValidator>.Instance, keys: LicenceDbFixtures.Trusted);
         using var importer = new LicenceImporter(factory, validator, guard, LicenceDbFixtures.Trusted, audit, time,
             NullLogger<LicenceImporter>.Instance);
         var requests = new LicenceRequests(factory,
@@ -257,7 +257,7 @@ public sealed class LicensingPostgresTests(PostgresContainerFixture postgres)
             new FakeMobileUserSightings(), new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), time);
         using var guard = LicenceDbFixtures.Records(factory, folder, time);
         using var validator = new LicenceValidator(factory, new FakeFootprintCollector(), guard, usage, installation,
-            new TodayReleaseDateProvider(time), time, NullLogger<LicenceValidator>.Instance, keys: LicenceDbFixtures.Trusted);
+            new CommitReleaseDate(), time, NullLogger<LicenceValidator>.Instance, keys: LicenceDbFixtures.Trusted);
         using var importer = new LicenceImporter(factory, validator, guard, LicenceDbFixtures.Trusted, audit, time,
             NullLogger<LicenceImporter>.Instance);
         var key = new InstallationKey(factory, new FakeSecretVault(), audit);

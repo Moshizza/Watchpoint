@@ -31,6 +31,12 @@ internal sealed class AllowAllConnectionAdmission : IConnectionAdmission
     public Result Admit(PackageInfo package, string serverType) => Result.Success();
 }
 
+/// <summary>Without a licence module every remote host is allowed.</summary>
+internal sealed class AllowAllRemoteHostAdmission : IRemoteHostAdmission
+{
+    public Result Admit(int inUse) => Result.Success();
+}
+
 /// <summary>
 /// The connection manager (spec IRT §7): configuration and secrets (serialised per connection, persisted with
 /// optimistic concurrency), one <see cref="ConnectionRuntime"/> per connection, staggered activation at the
@@ -230,6 +236,8 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
         await StopUpgradesAsync().WaitAsync(ct).ConfigureAwait(false);
         await Task.WhenAll(_runtimes.Values.Select(r => r.ShutdownAsync())).WaitAsync(ct).ConfigureAwait(false);
     }
+
+    public bool Loaded => Volatile.Read(ref _loaded);
 
     public IReadOnlyList<Connection> List() => [.. _runtimes.Values.Select(r => r.Connection).OrderBy(c => c.Name.Default, StringComparer.Ordinal)];
 
