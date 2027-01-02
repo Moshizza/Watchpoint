@@ -40,7 +40,7 @@
             },
             "template": {
               "label": "Template",
-              "description": "File that describes the registers of the unit."
+              "description": "Name of a template of the package (generic-io-8di-8do, generic-analog-4ai, energy-meter-basic) or the id of an own one."
             },
             "offset": {
               "label": "Address offset",
@@ -65,6 +65,10 @@
             "exclude": {
               "label": "Excluded devices",
               "description": "Devices of the template that are left out."
+            },
+            "templates": {
+              "label": "Own templates",
+              "description": "Register descriptions of this connection, as JSON documents. A unit names one by its id."
             }
           },
           "discovering": "Reading the configured devices",
@@ -74,7 +78,9 @@
             "refused": "Modbus command refused by remote device (exception code: {reason}).",
             "timeout": "Modbus request timed out: {reason}.",
             "crcError": "Modbus RTU CRC mismatch.",
-            "connectionLost": "Modbus TCP connection lost: {reason}."
+            "connectionLost": "Modbus TCP connection lost: {reason}.",
+            "addressesRefused": "Some addresses of a template do not exist on unit {units}: their values are bad, the others are read. Check the template.",
+            "pulseLength": "A pulse lasts 0.1 to 60 seconds."
           }
         }
       }

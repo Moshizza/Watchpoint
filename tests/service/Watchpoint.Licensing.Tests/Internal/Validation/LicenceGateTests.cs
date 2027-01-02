@@ -41,7 +41,7 @@ public class LicenceGateTests : IDisposable
 
     private sealed class FixedReleaseDateProvider(DateOnly date) : Watchpoint.Licensing.Internal.Validation.IReleaseDateProvider
     {
-        public DateOnly GetReleaseDate() => date;
+        public DateOnly? GetReleaseDate() => date;
     }
 
     [Fact]

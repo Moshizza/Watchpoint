@@ -200,6 +200,7 @@
     }
   },
   "requests": {
+    "notKnown": "Not known",
     "title": "Licence requests",
     "request": "Licence request",
     "titleOf": "{kind}: {site}",

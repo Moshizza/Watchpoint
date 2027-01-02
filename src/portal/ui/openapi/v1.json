@@ -3397,9 +3397,7 @@
           "desktopSeats",
           "webSeats",
           "mobileUsers",
-          "nodes",
-          "remoteHosts",
-          "features"
+          "nodes"
         ],
         "type": "object",
         "properties": {
@@ -3424,11 +3422,17 @@
             "format": "int32"
           },
           "remoteHosts": {
-            "type": "integer",
+            "type": [
+              "null",
+              "integer"
+            ],
             "format": "int32"
           },
           "features": {
-            "type": "array",
+            "type": [
+              "null",
+              "array"
+            ],
             "items": {
               "type": "string"
             }

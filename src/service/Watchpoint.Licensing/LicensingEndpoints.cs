@@ -51,7 +51,7 @@ public sealed record LicenceIssueDto(LicenceIssueKind Kind, DateTimeOffset Since
 public sealed record LicenceStatusDto(LicenceState State, IReadOnlyList<LicenceIssueDto> Issues, DateTimeOffset EvaluatedAt,
     LicenceSummary? Licence, Usage? Usage, UsageQuotas? Quotas,
     IReadOnlyList<string>? LicensedFeatures, IReadOnlyDictionary<string, string>? NodeNames, IReadOnlyList<WeakNodeDto>? WeakNodes,
-    CheckInDto? CheckIn);
+    CheckInDto? CheckIn, DateOnly? ReleasedOn);
 
 /// <summary>The check-in of an online-validated licence; none for another licence.</summary>
 /// <param name="PortalMissing">Whether no portal is configured on this node: it cannot check in.</param>
@@ -317,7 +317,7 @@ public static class LicensingEndpoints
 
     private static async Task<IResult> StatusAsync(HttpContext http, [FromServices] ILicenceGate gate, [FromServices] LicenceValidator validator,
         [FromServices] NodeFootprints footprints, [FromServices] SystemInfo info, [FromServices] IDbContextFactory<LicensingDbContext> factory,
-        [FromServices] PortalClient portal, [FromServices] IClusterMembership? cluster = null)
+        [FromServices] PortalClient portal, [FromServices] IReleaseDateProvider released, [FromServices] IClusterMembership? cluster = null)
     {
         // What the licence says about the site is configuration: only its desktop client gets it.
         var user = http.CurrentUser();
@@ -341,6 +341,7 @@ public static class LicensingEndpoints
             details ? [.. validator.CachedFeatures.Order(StringComparer.Ordinal)] : null,
             names,
             weak,
-            details && status.Licence is { Online: true } online ? await CheckInAsync(factory, portal, online.LicenceId, http.RequestAborted).ConfigureAwait(false) : null));
+            details && status.Licence is { Online: true } online ? await CheckInAsync(factory, portal, online.LicenceId, http.RequestAborted).ConfigureAwait(false) : null,
+            details ? released.GetReleaseDate() : null));
     }
 }

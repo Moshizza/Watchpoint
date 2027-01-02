@@ -319,8 +319,11 @@ describe('groups editor', () => {
     expect(within(within(editor).getByTestId('group-managers')).getByText('Alice Martin')).toBeTruthy();
 
     await user.click(within(members).getByRole('button', { name: named('Remove Bob Durand') }));
+    // The focus goes on to the next one, and not out of the list (UIF-U-254).
+    expect(document.activeElement).toBe(within(members).getByRole('button', { name: named('Remove Alice Martin') }));
     await user.selectOptions(within(members).getByRole('combobox', { name: named('Add to Members') }), 'tpl');
     await user.click(within(members).getByRole('button', { name: 'Add' }));
+    expect(document.activeElement).toBe(within(members).getByRole('combobox'));
     const managers = within(editor).getByTestId('group-managers');
     await user.selectOptions(within(managers).getByRole('combobox', { name: named('Add to Managers') }), 'u3');
     await user.click(within(managers).getByRole('button', { name: 'Add' }));

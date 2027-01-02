@@ -1292,8 +1292,8 @@ export interface components {
             /** Format: int32 */
             nodes: number;
             /** Format: int32 */
-            remoteHosts: number;
-            features: string[];
+            remoteHosts?: null | number;
+            features?: null | string[];
         };
         RequestView: {
             request: components["schemas"]["RequestRow"];

@@ -59,6 +59,7 @@ public sealed class LicensingApiTests : IAsyncLifetime
         services.AddSingleton(_node.Importer);
         services.AddSingleton(new NodeFootprints(_node.Database, _hardware, _node.Time, new LicensingOptions { NodeId = _nodeId.ToString() }));
         services.AddSingleton(_node.Validator);
+        services.AddSingleton<IReleaseDateProvider>(new CommitReleaseDate());
         services.AddSingleton(sp => new LicenceRequests(_node.Database,
             sp.GetRequiredService<NodeFootprints>(),
             new UsageCalculator(new UsageCalculation.FakeRegistryReader(), new UsageCalculation.FakeLicenceClassResolver(),

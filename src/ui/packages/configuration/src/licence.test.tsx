@@ -34,6 +34,7 @@ const status = {
     nodes: 1,
     remoteHosts: 0,
     features: ['int.milestone'],
+    featuresKnown: true,
     unitsByClass: [
       { name: 'full', devices: 480, units: 480 },
       { name: 'light', devices: 110, units: 11 },
@@ -48,6 +49,7 @@ const status = {
   nodeNames: { 'node-1': 'Server room' },
   weakNodes: [] as { nodeId: string; name: string; missing: string[] }[],
   checkIn: null,
+  releasedOn: '2026-12-01',
   quotas: { deviceUnits: 500, desktopSeats: 5, webSeats: null, mobileUsers: 0, nodes: 1, remoteHosts: 0 },
 };
 
@@ -127,6 +129,43 @@ const verify = async (user: ReturnType<typeof userEvent.setup>) => {
 };
 
 describe('licence panel', () => {
+  it.each([
+    ['running', 'they run until the next start of this server, and then stop'],
+    ['stopped', 'they are stopped'],
+    ['unknown', 'no server starts them any more'],
+  ])('UIF-U-256 what is used and not included is said with what becomes of it: scripts %s', async (scripts, said) => {
+    const issue = { kind: 'featureMissing', since: '2026-12-20T00:00:00Z', graceUntil: null };
+    const withFeatures = (features: string[], more = {}) => ({
+      ...status,
+      issues: [{ ...issue, details: { features, ...more } }],
+    });
+    await open({
+      'GET /api/v1/licensing/status': () => withFeatures(['int.milestone', 'opt.scripting'], { scripts }),
+    });
+
+    const line = await screen.findByTestId('licence-issue-featureMissing');
+    expect(plain(line.textContent)).toContain('nothing is restricted');
+    expect(plain(line.textContent)).toContain('What is set up goes on');
+    expect(plain(line.textContent)).toContain(said);
+  });
+
+  it('UIF-U-257 what the server does not know yet is said and never shown as none', async () => {
+    await open({
+      'GET /api/v1/licensing/status': () => ({
+        ...status,
+        licence: { ...status.licence, modelKind: 'perpetual', validUntil: null },
+        usage: { ...status.usage, remoteHosts: null, features: [], featuresKnown: false },
+        licensedFeatures: [],
+        releasedOn: null,
+      }),
+    });
+
+    expect(plain((await screen.findByTestId('licence-usage-remoteHosts')).textContent)).toContain('not known of 0');
+    expect(plain(screen.getByTestId('licence-features').textContent)).toContain('not all known yet');
+    expect(plain(screen.getByTestId('licence-features').textContent)).not.toContain('No optional feature');
+    expect(plain(screen.getByTestId('licence-status').textContent)).toContain('This version was released onnot known');
+  });
+
   it('UIF-U-181 device units by class and by category', async () => {
     await open();
 
@@ -634,6 +673,124 @@ describe('licence panel', () => {
       expect(within(part).queryAllByRole('link', { name: texts.channelsPage })).toHaveLength(may ? 1 : 0);
       expect(within(part).queryAllByText(texts.channelsElsewhere)).toHaveLength(may ? 0 : 1);
       expectNoUntranslatedText(part);
+    },
+  );
+
+  it('UIF-U-254 after a choice the focus stays in the field, by keyboard and by mouse', async () => {
+    const user = userEvent.setup();
+    await open();
+    const field = await screen.findByTestId('warning-recipients');
+    const search = within(field).getByRole('searchbox', { name: 'Who is warned' });
+    await user.type(search, 'inst');
+    (await within(field).findByRole('button', { name: /^Installer/ })).focus();
+    await user.keyboard('{Enter}');
+    await within(field).findByRole('button', { name: /^Remove.*Installer/ });
+    expect(document.activeElement).toBe(search);
+
+    // Somebody is taken away: on to the next one, and after the last one to the search.
+    await user.click(within(field).getByRole('button', { name: /^Remove.*Office/ }));
+    expect(document.activeElement).toBe(within(field).getByRole('button', { name: /^Remove.*Installer/ }));
+    await user.keyboard('{Enter}');
+    expect(document.activeElement).toBe(search);
+
+    await user.click(search);
+    await user.click(await within(field).findByRole('button', { name: /^Installer/ }));
+    expect(document.activeElement).toBe(search);
+  });
+
+  it('UIF-U-259 after a choice the list is closed, and opens again by key, by typing and by a click', async () => {
+    const user = userEvent.setup();
+    await open();
+    const field = await screen.findByTestId('warning-recipients');
+    const search = within(field).getByRole('searchbox', { name: 'Who is warned' });
+    const entry = (name: string) => within(field).queryByRole('button', { name: new RegExp(`^${name}`) });
+    const closed = () => {
+      expect([entry('Office'), entry('Installer')]).toEqual([null, null]);
+      expect(document.activeElement).toBe(search);
+    };
+
+    // The last one that is taken away leaves it closed too.
+    await user.click(within(field).getByRole('button', { name: /^Remove.*Office/ }));
+    closed();
+    await user.click(search);
+    await user.click(await within(field).findByRole('button', { name: /^Office/ }));
+    closed();
+    await user.keyboard('{ArrowDown}');
+    expect(entry('Installer')).not.toBeNull();
+
+    await user.click(entry('Installer') as HTMLElement);
+    closed();
+    await user.click(within(field).getByRole('button', { name: /^Remove.*Office/ }));
+    await user.click(search);
+    await user.click(await within(field).findByRole('button', { name: /^Office/ }));
+    closed();
+    await user.click(within(field).getByRole('button', { name: /^Remove.*Installer/ }));
+    await user.click(within(field).getByRole('button', { name: /^Remove.*Office/ }));
+    closed();
+    await user.keyboard('i');
+    expect(await within(field).findByRole('button', { name: /^Installer/ })).toBeTruthy();
+  });
+
+  it.each([
+    ['en' as const, en],
+    ['fr' as const, fr],
+    ['ar' as const, ar],
+  ])(
+    'UIF-U-255 why a message did not go out is said in the language, beside the original words: %s',
+    async (culture, bundle) => {
+      const texts = bundle.config.licence.warnings.errors;
+      const errors: [string, string][] = [
+        ['SocketException: Connection refused', texts.connection],
+        ['no connection: ConnectionError', texts.connection],
+        ['no connection: ConnectionError: Connection refused (hooks.example.com:443)', texts.connection],
+        [
+          'no connection: SecureConnectionError: The SSL connection could not be established, see inner exception.',
+          texts.secure,
+        ],
+        ['timeout', texts.timeout],
+        ['SslHandshakeException: bad certificate', texts.secure],
+        ['AuthenticationException: 535', texts.signIn],
+        ['http 401', texts.signIn],
+        ['smtp 550: no mailbox', texts.refused],
+        ['twilio 21211', texts.refused],
+        ['modem noNetwork', texts.modem],
+        ['message.too_large', texts.tooLarge],
+        ['signing secret unavailable: secrets.not_found', texts.settings],
+        ['a word nobody knows yet', texts.other],
+      ];
+      await renderConfig({
+        permissions: ['config.licence'],
+        initialEntries: ['/config/licence'],
+        culture,
+        routes: licenceRoutes({
+          'GET /api/v1/licensing/warnings': warningsAnswer({
+            ...warnings,
+            people: errors.map(([error], index) => ({
+              recipient: { kind: 'user', id: String(index) },
+              name: `Person ${String(index)}`,
+              problem: null,
+              channels: [
+                {
+                  channel: 'email',
+                  problem: null,
+                  warning: { status: 'failed', at: '2026-12-25T08:00:00Z', nextAttemptAt: null, error },
+                  test: null,
+                },
+              ],
+            })),
+          }),
+        }),
+      });
+
+      const rows = within(await screen.findByTestId('warned-people'))
+        .getAllByRole('row')
+        .slice(1);
+      errors.forEach(([error, text], index) => {
+        const row = within(rows[index] as HTMLElement);
+        expect(row.getByText(text)).toBeDefined();
+        expect(row.getByText(error).getAttribute('dir')).toBe('ltr');
+      });
+      expectNoUntranslatedText(screen.getByTestId('licence-warnings'));
     },
   );
 });

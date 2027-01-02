@@ -82,6 +82,9 @@ internal sealed class UsageCalculator : IDisposable
         _registry.Changed += OnRegistryChanged;
     }
 
+    /// <summary>Gets whether scripts ran on this node at the last computation; <see langword="null"/> when it cannot say.</summary>
+    public bool? ScriptsRun { get; private set; }
+
     /// <summary>Raised once, after <see cref="RecomputeDebounce"/> of quiet following one or more <see cref="ScheduleRecompute"/> calls.</summary>
     public event Action<Usage>? Recomputed;
 
@@ -116,8 +119,11 @@ internal sealed class UsageCalculator : IDisposable
         }
 
         var mobileUsers = (await MobileUsersAsync(ct).ConfigureAwait(false)).Count;
-        return new Usage(deviceUnits, desktopSeats, webSeats, mobileUsers, Nodes: Math.Max(1, _cluster?.Members.Count(m => m.State != NodeState.Left) ?? 1), _remoteHosts.CountEnabled(), _featureUsage.InUse(), now)
+        var features = await _featureUsage.LookAsync(ct).ConfigureAwait(false);
+        ScriptsRun = features.ScriptsRun;
+        return new Usage(deviceUnits, desktopSeats, webSeats, mobileUsers, Nodes: Math.Max(1, _cluster?.Members.Count(m => m.State != NodeState.Left) ?? 1), _remoteHosts.CountEnabled(), features.Keys, now)
         {
+            FeaturesKnown = features.Known,
             UnitsByClass = byClass,
             UnitsByCategory = byCategory,
         };

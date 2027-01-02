@@ -45,7 +45,7 @@ internal sealed class InstanceServices
 
 /// <summary>Assembles the connector context of an instance (spec IRT §8) from the node's services.</summary>
 internal sealed class ConnectorContextFactory(IObservationIngest ingest, IRegistryReader registry, ISecretVault vault, InboundRouter router,
-    UdpDispatcher udp, ConnectorMeter meter, ConnectionsOptions options, TimeProvider time, ILoggerFactory loggers, IWorkOwnership? ownership = null)
+    UdpDispatcher udp, ConnectorMeter meter, ConnectionsOptions options, TimeProvider time, ILoggerFactory loggers, IWorkOwnership? ownership = null, IEventLogReader? log = null)
 {
     public const string AllowInsecureHttpSetting = "allowInsecureHttp";
     public const string InboundTcpSetting = "inboundTcp";
@@ -76,7 +76,8 @@ internal sealed class ConnectorContextFactory(IObservationIngest ingest, IRegist
         }
 
         var end = new InstanceEnd(id.Value, () => counters.AddRejected(1), logger);
-        var sink = new ObservationSink(id, ingest, map, counters, inventory, options.SinkBuffer, options.UnknownDeviceHold, time, logger, end, ownership?.IsClustered == true);
+        var events = log is null ? ingest : new RecordedEvents(id, ingest, log, time, logger);
+        var sink = new ObservationSink(id, events, map, counters, inventory, options.SinkBuffer, options.UnknownDeviceHold, time, logger, end, ownership?.IsClustered == true);
         var allowHttp = Flag(settings, AllowInsecureHttpSetting);
         if (allowHttp)
         {

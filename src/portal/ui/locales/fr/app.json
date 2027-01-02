@@ -200,6 +200,7 @@
     }
   },
   "requests": {
+    "notKnown": "Inconnu",
     "title": "Demandes de licence",
     "request": "Demande de licence",
     "titleOf": "{kind} : {site}",

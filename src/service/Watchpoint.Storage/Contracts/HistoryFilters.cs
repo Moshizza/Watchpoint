@@ -32,6 +32,7 @@ public sealed record HistoryKeyset(DateTimeOffset Time, Guid Id);
 /// <param name="Scope">The scope restriction.</param>
 /// <param name="Descending">Newest first.</param>
 /// <param name="After">The keyset position, or <see langword="null"/> for the first page.</param>
+/// <param name="Id">Only the event with this record id.</param>
 public sealed record HistoryEventFilter(
     DateTimeOffset From,
     DateTimeOffset To,
@@ -48,7 +49,8 @@ public sealed record HistoryEventFilter(
     string? Text,
     HistoryScopeClause Scope,
     bool Descending,
-    HistoryKeyset? After);
+    HistoryKeyset? After,
+    Guid? Id = null);
 
 /// <summary>Filters of an alarms query.</summary>
 /// <param name="From">Inclusive start of the raised time.</param>

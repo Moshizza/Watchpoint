@@ -179,6 +179,15 @@ describe('customers and partners', () => {
     expect(screen.getByText('Names of the servers').nextSibling?.textContent).toBe('node-1, node-2');
   });
 
+  it('LPT-U-139 what the site did not know is said, and is no zero', async () => {
+    const known = { ...request.usage, remoteHosts: null, features: null };
+    const fake = fakePortal({ 'GET /api/v1/requests/r-1/review': () => json({ ...request, usage: known }) });
+    fake.portal.signIn(customer(rights));
+    await show(<CustomerPages />, fake, { at: '/requests/r-1' });
+    expect((await screen.findByText('Remote hosts')).nextSibling?.textContent).toBe('Not known');
+    expect(screen.getByText('Mobile users').nextSibling?.textContent).toBe('0');
+  });
+
   it("LPT-U-056 the thread of a request: the team without names, and a comment of one's own", async () => {
     const comments: Schema['CommentView'][] = [
       { at: '2026-12-24T10:00:00Z', author: null, fromTeam: true, internal: false, text: 'Which country?' },

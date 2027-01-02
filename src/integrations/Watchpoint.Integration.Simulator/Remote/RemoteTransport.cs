@@ -357,7 +357,7 @@ public sealed class RemoteTransport : IAsyncDisposable
     }
 
     /// <summary>
-    /// Reports an event exactly once across reconnects: one at or below the cursor was applied already (a catch-up overlapping live
+    /// Reports an event once across reconnects: one at or below the cursor was applied already (a catch-up overlapping live
     /// delivery) unless it was still held when an earlier instance stopped. The cursor is stored only after the sink flushed.
     /// </summary>
     private void ReportEvent(ulong seq, JsonElement message)
@@ -378,7 +378,7 @@ public sealed class RemoteTransport : IAsyncDisposable
         }
 
         DateTimeOffset? at = message.TryGetProperty("at", out var atEl) && atEl.TryGetDateTimeOffset(out var parsed) ? parsed : null;
-        _context.Sink.ReportEvent(deviceKey, message.GetProperty("event").GetString()!, payload, at);
+        NumberedEvents.Report(_context.Sink, deviceKey, message.GetProperty("event").GetString()!, seq, at, payload);
         if (seq != 0)
         {
             _reported[seq] = deviceKey;

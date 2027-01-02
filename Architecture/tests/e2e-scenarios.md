@@ -279,11 +279,11 @@ Toxiproxy between them and the node.
 
 | Step | Action | Expected |
 |---|---|---|
-| 1 | Add Modbus connection to the test server with template `generic-io-8di-8do` and `generic-analog-4ai` (unit 1, 2) | 20 devices imported |
-| 2 | Test server toggles DI 3; sets AI 1 above `alarmAbove` | Binary input state change within 2 s; analog alarm `std.analog.threshold` raised |
-| 3 | Operator switches DO 5 on | Command succeeded and verified (read-back) |
+| 1 | Add Modbus connection to the Modbus server of the harness with template `generic-io-8di-8do` and `generic-analog-4ai` (unit 1, 2) | 20 devices imported, the analog values read |
+| 2 | Server toggles DI 3; the administrator gives AI 1 an `alarmAbove` (draft, publish), and the server sets it above | Binary input state change within 2 s; analog alarm `std.analog.threshold` raised |
+| 3 | Operator switches DO 5 on | Command succeeded and verified (read-back); coil 5 is written and no other |
 | 4 | Pulse DO 6 for 2 s | Coil on then off; command succeeded after second write |
-| 5 | Test server returns exception 02 for AI 4 | AI 4 quality Bad; other points fine; warning in connection details |
+| 5 | Server returns exception 02 for every read with a register of AI 4 in it | AI 4 quality Bad; other points good and read on; the connection is `Degraded` and names the unit |
 
 ### E-032 — MQTT sensors discovered dynamically
 
@@ -299,20 +299,24 @@ Toxiproxy between them and the node.
 
 | Step | Action | Expected |
 |---|---|---|
-| 1 | Set the simulator connection to host mode Isolated (draft, publish) | Connection restarts in an isolated host; Hosts page shows it Ready |
-| 2 | Kill the host process (test hook) | Within 5 s the host restarts, connection reconnects; event `hostRestarted` in timeline; no acked events lost (simulator event counter = journal count) |
-| 3 | Enable test failure "crash on start" 5 times | Crash loop → host Faulted, connections Faulted, system alarm `integrations.hostCrashLoop` |
-| 4 | Disable failure, "restart host" | Recovered |
+| 1 | Set a remote simulator connection (`wpsim`) that runs in the node to host mode Isolated (draft, publish) | Connection restarts in an isolated host; `GET /api/v1/hosts` shows it Ready (*no page yet*) |
+| 2 | Kill the host process (SIGKILL, the process id is in the host's timeline); `wpsim` makes events before, while and after | Within 5 s the host restarts, connection reconnects; `hostRestarted` in the connection's timeline; every event of the simulator is in the event log exactly once |
+| 3 | Kill each new process, until the host failed 5 times | Crash loop → host Faulted, connections Faulted; a rule of the site on the system event `integrations.hostCrashLoop` raises its alarm (there is no standard rule for it) |
+| 4 | Stop killing, "restart host" | Host Ready, connection Connected, events arrive |
+| 5 | Kill the node itself (SIGKILL) while `wpsim` makes events, and start it again | Connection Connected again; every event of the simulator is in the event log exactly once |
 
 ### E-034 — Remote host pairing, WAN cut and buffering
 
+Through the API: there is no page of hosts yet. The remote site is a network of containers that the node cannot reach. The cut lasts only
+a little longer than `Hosts:ReplayAlarmCutoff`, which is 5 s here; IHO-I-011 cuts the same link for 70 s, and for 10 minutes with `WATCHPOINT_STRICT_TIMING=1`.
+
 | Step | Action | Expected |
 |---|---|---|
-| 1 | Admin creates pairing code; on the remote container run `pair <code> <address>` with CA fingerprint | Host appears Ready in Hosts page |
-| 2 | Create SNMP connection on the remote host (agent = `snmpd` reachable only from the remote container) | Package pushed; ports devices imported; traps received from the remote network |
-| 3 | Toxiproxy cuts node↔remote link for 10 min; `snmptrap` sends 20 linkDown/linkUp traps | Devices shown with host unavailable (unknown); nothing lost on the remote side |
-| 4 | Link restored | 20 events replayed with original times in the journal; no alarms raised for replayed events older than the cutoff; current states correct |
-| 5 | Delete remote host while connection assigned | Refused; after reassigning the connection, delete works and host cannot reconnect |
+| 1 | Admin creates a pairing code; in the remote container `pair <code> <address>` with the CA fingerprint | `GET /api/v1/hosts` shows the host Ready |
+| 2 | Create an SNMP connection on the remote host (agent = `snmpd` reachable only from the remote container) and a rule for linkDown | The host gets the package from the node; the ports are imported; a trap of the remote network is an event and raises the alarm |
+| 3 | Toxiproxy cuts the link between node and host; a port goes down and `snmptrap` sends 20 linkUp/linkDown traps | Host Unavailable, the devices behind it stale at once; none of the 20 events here |
+| 4 | Link restored | Host Ready; the 20 events in the journal once each, in order, with their original times; no alarm for them; the port is shown down; the next trap raises its alarm |
+| 5 | Delete the remote host while the connection is assigned | Refused; after the connection moved, the delete works and the host cannot connect again |
 
 ## 6. M5 scenarios — "History, reports, notifications"
 

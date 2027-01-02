@@ -229,7 +229,7 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
     // The source time of the last value of each property that has one (guarded by _lock), as UTC ticks.
     private readonly Dictionary<(Guid Target, string Path), long> _sourceTimes = [];
     private readonly List<Waiter> _waiters = [];
-    private readonly Dictionary<string, Connectivity> _serverConnectivity = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, HealthReport> _serverHealth = new(StringComparer.Ordinal);
     private readonly Channel<bool> _wake = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
     private readonly CancellationTokenSource _stop = new();
     private readonly Task _flusher;
@@ -309,12 +309,12 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
         set => Volatile.Write(ref _flooding, value);
     }
 
-    /// <summary>The last connectivity the connector reported for a server.</summary>
-    public Connectivity? LastServerConnectivity(string serverNativeId)
+    /// <summary>The last health the connector reported for a server.</summary>
+    public HealthReport? LastServerHealth(string serverNativeId)
     {
         lock (_lock)
         {
-            return _serverConnectivity.TryGetValue(serverNativeId, out var c) ? c : null;
+            return _serverHealth.GetValueOrDefault(serverNativeId);
         }
     }
 
@@ -345,16 +345,19 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
     }
 
     public void ReportEvent(DeviceKey device, string eventPath, IReadOnlyDictionary<string, WpValue>? payload = null, DateTimeOffset? sourceTime = null) =>
-        Event(device, eventPath, payload, sourceTime, replayed: false);
+        Event(device, eventPath, payload, sourceTime, null, replayed: false);
+
+    public void ReportKeyedEvent(DeviceKey device, string eventPath, string key, DateTimeOffset sourceTime, IReadOnlyDictionary<string, WpValue>? payload = null) =>
+        Event(device, eventPath, payload, sourceTime, key, replayed: false);
 
     /// <inheritdoc/>
-    public void ReportReplayedEvent(DeviceKey device, string eventPath, IReadOnlyDictionary<string, WpValue>? payload, DateTimeOffset sourceTime) =>
-        Event(device, eventPath, payload, sourceTime, replayed: true);
+    public void ReportReplayedEvent(DeviceKey device, string eventPath, IReadOnlyDictionary<string, WpValue>? payload, DateTimeOffset sourceTime, string? key) =>
+        Event(device, eventPath, payload, sourceTime, key, replayed: true);
 
-    private void Event(DeviceKey device, string eventPath, IReadOnlyDictionary<string, WpValue>? payload, DateTimeOffset? sourceTime, bool replayed)
+    private void Event(DeviceKey device, string eventPath, IReadOnlyDictionary<string, WpValue>? payload, DateTimeOffset? sourceTime, string? key, bool replayed)
     {
         var at = sourceTime ?? _time.GetUtcNow();
-        if (!TryDevice(device, () => Event(device, eventPath, payload, at, replayed), out var id))
+        if (!TryDevice(device, () => Event(device, eventPath, payload, at, key, replayed), out var id))
         {
             return;
         }
@@ -367,7 +370,7 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
 
         Enqueue(new Observation
         {
-            Id = NewId(),
+            Id = sourceTime is { } time && !string.IsNullOrEmpty(key) ? EventIds.Of(_connection, device, eventPath, key, time, payload) : NewId(),
             Kind = ObservationKind.Event,
             Device = id,
             Event = path,
@@ -395,13 +398,13 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
         ArgumentNullException.ThrowIfNull(serverNativeId);
         lock (_lock)
         {
-            _serverConnectivity[serverNativeId] = connectivity;
+            _serverHealth[serverNativeId] = new HealthReport(connectivity, faults ?? [], reason);
         }
 
         ServerHealth(serverNativeId, connectivity, faults, reason, null);
     }
 
-    // Apart from ReportServerHealth: a replayed report must not overwrite the last connectivity with its older one.
+    // Apart from ReportServerHealth: a replayed report must not overwrite the last health with its older one.
     private void ServerHealth(string serverNativeId, Connectivity connectivity, IReadOnlyList<string>? faults, string? reason, DateTimeOffset? heldAt)
     {
         var at = heldAt ?? _time.GetUtcNow();

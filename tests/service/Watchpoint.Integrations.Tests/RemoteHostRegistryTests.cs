@@ -381,7 +381,7 @@ public sealed class RemoteHostRegistryTests : IAsyncDisposable
     private static Connection RemoteConnection(Guid host) =>
         ConnectionRuntimeTests.TestConnection(ConnectionId.New(), LocationId.From(Guid.CreateVersion7())) with { HostMode = HostMode.Remote, HostId = HostId.From(host) };
 
-    private sealed class FakeRemoteHosts : IRemoteHosts
+    internal sealed class FakeRemoteHosts : IRemoteHosts
     {
         private readonly Dictionary<Guid, RemoteHostSnapshot> _snapshots = [];
 
