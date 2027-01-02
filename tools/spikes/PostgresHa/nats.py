@@ -37,6 +37,7 @@ class Nats(AbstractDCS):
         self._ttl = int(config.get("ttl") or 30)
         self._retry_timeout = float(config["retry_timeout"])
         self._seen: Dict[str, Tuple[int, float]] = {}       # key -> revision, when this machine saw it first
+        self._heard: Tuple[str, float] = ("", 0)            # the last message about the lock, and when it came
         self._lock: Optional[Tuple[int, str]] = None        # revision and mark of the lock that is ours
         self._nc: Any = None
         self._loop = asyncio.new_event_loop()
@@ -67,9 +68,11 @@ class Nats(AbstractDCS):
         logger.debug("nats: %r", e)
 
     async def _lock_changed(self, msg: Any) -> None:
-        # Only a hint to look earlier: a lock that was given back.
+        # Only hints, a message can be one that was refused: look earlier when the lock was given back, and remember when a renewal
+        # passed by, so that its age is right when it can be read only after the servers chose another leader.
         if not msg.data:
             self.event.set()
+        self._heard = (msg.data.decode(), time.monotonic())
 
     async def _ready(self) -> None:
         js = (await self._connect()).jetstream(timeout=2)
@@ -140,10 +143,11 @@ class Nats(AbstractDCS):
             return False
 
     # --- reading the cluster ----------------------------------------------------------------------------------------------
-    def _age(self, path: str, revision: int) -> float:
+    def _age(self, path: str, revision: int, value: str = "") -> float:
         now = time.monotonic()
         if self._seen.get(path, (0, 0))[0] != revision:
-            self._seen[path] = (revision, now)
+            text, heard = self._heard
+            self._seen[path] = (revision, heard if value and text == value else now)
         return now - self._seen[path][1]
 
     async def _read_all(self, path: str) -> Dict[str, Tuple[int, str]]:
@@ -164,7 +168,7 @@ class Nats(AbstractDCS):
         leader = None
         if self._LEADER in nodes:
             revision, text = nodes[self._LEADER]
-            if self._age(self._LEADER, revision) < self._ttl:
+            if self._age(self._LEADER, revision, text) < self._ttl:
                 name = json.loads(text)["name"]
                 leader = Leader(revision, None, next((m for m in members if m.name == name), Member(-1, name, None, {})))
         get = lambda k, t: t.from_node(nodes[k][0], nodes[k][1]) if k in nodes else None
@@ -194,7 +198,7 @@ class Nats(AbstractDCS):
 
     def attempt_to_acquire_leader(self) -> bool:
         revision, value = self._call(self._read, self.leader_path)
-        if value and self._age(self._LEADER, revision) < self._ttl and json.loads(value)["name"] != self._name:
+        if value and self._age(self._LEADER, revision, value) < self._ttl and json.loads(value)["name"] != self._name:
             return False
         if not self._take(revision):
             logger.info("Could not take out TTL lock")
@@ -270,6 +274,10 @@ class Nats(AbstractDCS):
         self._retry_timeout = float(retry_timeout)
 
     def watch(self, leader_version: Optional[Any], timeout: float) -> bool:
+        # Nobody tells us that a lock got too old: look again just when it does.
+        cluster = self.cluster
+        if cluster and cluster.leader and cluster.leader.name != self._name and self._LEADER in self._seen:
+            timeout = min(timeout, max(0.05, self._seen[self._LEADER][1] + self._ttl - time.monotonic() + 0.05))
         try:
             return super().watch(None, timeout)
         finally:
