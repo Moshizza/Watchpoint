@@ -642,7 +642,12 @@ of each `alarm.*` record, with its time and detail as in a replay, and the live 
 - **What never reached the log.** The lists show a transition at once. When another node runs the partition before its record is written, the
   alarm goes back to what the log says and the open lists get a fresh snapshot (`UnloggedTransitions`; system alarms: when log 2645 drops the record).
   The same holds for an action of a person whose record the log refuses for good (PIP §8.3, #997): an alarm is not shown acknowledged when the log does not know
-  it, and the person reads that the action could not be confirmed. While the log only does not answer, the node that runs the partition keeps showing the transition,
+  it, and the person reads that the action could not be confirmed. A record of a system alarm that is refused for good is given up in the same way, so that those after it are
+  written, and the log of the node says so once (2661, #1013). What can be over a moment later (the list of PIP §8.3: no answer of the log, a stale fence, a partition
+  that moves) is no refusal: the record waits, and is dropped when the partition has gone to another node. So does one that fails for a reason nobody expected (2662). An automation or a script whose system alarm is refused for good gets the
+  same answer as for an alarm on a device: it is raised; in a cluster log 2660 then says who raised it and that it has no record. What the alarm did itself stays as it is shown, for system alarms and for those of devices: one that came up stays visible. So does an action when
+  a later transition of the same alarm already waits for the log: the record of that one holds the whole alarm, so the log then has the state the lists show, only the entry of the
+  refused action is missing in the timeline. The person still reads that it could not be confirmed. While the log only does not answer, the node that runs the partition keeps showing the transition,
   because the record is written as soon as the log is back; other nodes show it from then on.
   An alarm that an automation or a script raises on a single node is shown at once, before its record, as long as the worker of its partition does not already wait for the log; otherwise as
   soon as the log is back, and the step of the run stays under way until then.
@@ -866,6 +871,8 @@ identity is needed in M2. A failure at start is logged (2634) and retried at the
 | 2643 | Warning | The default rules could not be installed; the next change of devices or types tries again |
 | 2644 | Error | The rules could not be compiled again after a change of the calendars; the next change tries again |
 | 2645 | Information | Record {RecordId} ({Kind}) of a system alarm is not written: partition {Partition} went to another node |
+| 2661 | Error | The event log refused record {RecordId} ({Kind}) of a system alarm for good ({Code}); it is not written, the ones after it are |
+| 2662 | Warning | Record {RecordId} ({Kind}) of a system alarm could not be written for an unexpected reason; it waits with the ones after it and is tried again (at once, then about every minute) |
 | 2646 | Warning | Rule {RuleId} has a problem and does not run, or runs without some device types: {Problems} |
 | 2647 | Error | The rules limited to places could not be compiled again after a device change |
 | 2648 | Warning | Rule {RuleId} goes on as it was before: what it names is not there yet: {Problems} |
