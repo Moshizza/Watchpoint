@@ -5,7 +5,8 @@ namespace Watchpoint.Integration.Modbus.Engine;
 
 /// <summary>
 /// What a unit said it does not have (C-MODBUS §7.2). A request for several addresses that is refused names none of them: the block is read in
-/// smaller parts from then on, one cut a round, until the address is alone. Only its points are left out, for <see cref="RetryAfter"/>.
+/// smaller parts from then on, one cut a round, until the address is alone. Only its points are left out, for <see cref="RetryAfter"/>. A cut holds
+/// for as long too: the unit may have been starting only.
 /// </summary>
 /// <param name="time">The clock.</param>
 internal sealed class IllegalAddresses(TimeProvider time)
@@ -15,11 +16,17 @@ internal sealed class IllegalAddresses(TimeProvider time)
 
     private readonly Lock _lock = new();
 
-    /// <summary>Where a block has to begin. Kept: an address that is asked for again after its time does not take others with it.</summary>
-    private readonly HashSet<(ModbusTable Table, int Address)> _cuts = [];
+    /// <summary>
+    /// Where a block has to begin, and until when. A cut whose time is over is known until a block is read across it: when that is refused, all of
+    /// them in the block hold again at once, and nothing is searched anew.
+    /// </summary>
+    private readonly Dictionary<(ModbusTable Table, int Address), DateTimeOffset> _cuts = [];
 
-    /// <summary>Until when an address is left out.</summary>
-    private readonly Dictionary<(ModbusTable Table, int Address), DateTimeOffset> _out = [];
+    /// <summary>
+    /// How many addresses a point takes that was refused, and until when it is left out. Asked for again it stays alone, until it reads good: it does not
+    /// take others with it.
+    /// </summary>
+    private readonly Dictionary<(ModbusTable Table, int Address), (int Length, DateTimeOffset Until)> _out = [];
 
     /// <summary>Gets whether an address is left out now.</summary>
     public bool AnyLeftOut
@@ -28,7 +35,7 @@ internal sealed class IllegalAddresses(TimeProvider time)
         {
             lock (_lock)
             {
-                return _out.Values.Any(until => until > time.GetUtcNow());
+                return _out.Values.Any(o => o.Until > time.GetUtcNow());
             }
         }
     }
@@ -54,8 +61,15 @@ internal sealed class IllegalAddresses(TimeProvider time)
             }
 
             var now = time.GetUtcNow();
-            return ReadPlanner.PlanReads(planned.SelectMany(b => b.Points).Where(p => !(_out.TryGetValue((p.Table, p.Address), out var until) && until > now)),
-                maxGap, maxRegisters, cuts: _cuts);
+            var cuts = _cuts.Where(c => c.Value > now).Select(c => c.Key).ToHashSet();
+            foreach (var ((table, address), (length, _)) in _out)
+            {
+                cuts.Add((table, address));
+                cuts.Add((table, address + length));
+            }
+
+            return ReadPlanner.PlanReads(planned.SelectMany(b => b.Points).Where(p => !(_out.TryGetValue((p.Table, p.Address), out var left) && left.Until > now)),
+                maxGap, maxRegisters, cuts: cuts);
         }
     }
 
@@ -68,25 +82,57 @@ internal sealed class IllegalAddresses(TimeProvider time)
         lock (_lock)
         {
             // Without the function there is nothing to look for: every address of the table would be refused.
-            if (code != ModbusExceptionCodes.IllegalFunction && Cut(block))
+            var until = time.GetUtcNow() + RetryAfter;
+            if (code != ModbusExceptionCodes.IllegalFunction && Cut(block, until))
             {
                 return [];
             }
 
             foreach (var point in block.Points)
             {
-                _cuts.Add((point.Table, point.Address));
-                _cuts.Add((point.Table, point.Address + point.Length));
-                _out[(point.Table, point.Address)] = time.GetUtcNow() + RetryAfter;
+                _out[(point.Table, point.Address)] = (point.Length, until);
             }
 
             return block.Points;
         }
     }
 
-    /// <summary>First nothing is read any more that no point asked for, then the block is halved.</summary>
-    private bool Cut(ReadBlock block)
+    /// <summary>A block was read: nothing in it is refused any more, so the cuts through it are not needed.</summary>
+    /// <param name="block">The block.</param>
+    public void Good(ReadBlock block)
     {
+        lock (_lock)
+        {
+            if (_cuts.Count == 0 && _out.Count == 0)
+            {
+                return;
+            }
+
+            foreach (var point in block.Points)
+            {
+                _out.Remove((point.Table, point.Address));
+            }
+
+            foreach (var cut in Within(block))
+            {
+                _cuts.Remove(cut);
+            }
+        }
+    }
+
+    private List<(ModbusTable Table, int Address)> Within(ReadBlock block) =>
+        [.. _cuts.Keys.Where(c => c.Table == block.Table && c.Address > block.StartingAddress && c.Address < block.StartingAddress + block.Quantity)];
+
+    /// <summary>First nothing is read any more that no point asked for, then the block is halved.</summary>
+    private bool Cut(ReadBlock block, DateTimeOffset until)
+    {
+        var now = time.GetUtcNow();
+        if (Within(block).Where(cut => _cuts[cut] <= now).ToList() is { Count: > 0 } before)
+        {
+            before.ForEach(cut => _cuts[cut] = until);
+            return true;
+        }
+
         var starts = new List<int>();
         var gaps = new List<int>();
         var end = (int)block.StartingAddress;
@@ -112,7 +158,7 @@ internal sealed class IllegalAddresses(TimeProvider time)
 
         foreach (var cut in gaps.Count > 0 ? gaps : [starts[starts.Count / 2]])
         {
-            _cuts.Add((block.Table, cut));
+            _cuts[(block.Table, cut)] = until;
         }
 
         return true;

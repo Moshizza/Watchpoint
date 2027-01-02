@@ -46,7 +46,7 @@ Watchpoint.Integration.Modbus/
 └── src/
     ├── Protocol/ModbusPdu.cs, MbapFrame.cs, RtuOverTcpFrame.cs (CRC-16), FunctionCodes.cs (and exception codes), ModbusException.cs
     ├── Transport/ModbusTcpClient.cs (transaction ids, pipelining up to maxInFlight), ITransport.cs
-    ├── Mapping/MappingModels.cs, TemplateLoader.cs, data types (decoders/encoders)
+    ├── Mapping/MappingModels.cs, TemplateLoader.cs, AddressExpression.cs, TemplateException.cs, data types (decoders/encoders)
     ├── Engine/ReadPlanner.cs (block merge), IllegalAddresses.cs (§7.2), CommandMapper.cs, PulseEnds.cs (§7.4)
     ├── ModbusConnector.cs, ModbusLog.cs
 ```
@@ -85,7 +85,7 @@ Watchpoint.Integration.Modbus/
     that the gateway closes ends at once.
 - Addresses are **zero-based protocol addresses**. A template may also use the traditional numbers, which then say the table too: 40001–49999 and
   400001–465536 → holding 0…, 30001… and 300001… → input 0…, 10001… and 100001… → discrete input 0…. So a zero-based address of 10001 or more cannot be written
-  as such; coils are always zero-based.
+  as such; coils are always zero-based. A traditional number of another table than the one written beside it refuses the settings (§5.3).
 
 ## 5. Mapping templates
 
@@ -118,7 +118,7 @@ without an offset: both get the `index` of their device and the `offset` of the 
 |---|---|
 | `property` | property path of the device type, `<capability>.<property>` |
 | `table` | `coil`, `discreteInput`, `holding`, `input` |
-| `address` | integer or `{expression}` (only `index`, arithmetic) |
+| `address` | integer, or `{expression}`: whole numbers, `index`, `+ - * /` and parentheses, at most 200 characters |
 | `dataType` | `bit` (coil/discrete, or `bit: 0–15` of a register), `int16`, `uint16`, `int32`, `uint32`, `int64`, `uint64`, `float32`, `float64`, `bcd16`, `bcd32`, `stringAscii`, `stringUtf8` |
 | `wordOrder` / `byteOrder` | `bigEndian` (default) / `littleEndian`, e.g. "CDAB" float = wordOrder little, byteOrder big |
 | `scale`, `offset` | value = raw × scale + offset (decimal arithmetic) |
@@ -133,6 +133,20 @@ without an offset: both get the `index` of their device and the `offset` of the 
 - A name that neither has, or a document that is no template, refuses the settings at `/units/<n>/template`.
 - The package's own templates are tested against the type library: each property and each command belongs to the type of its device (MODB-U-042).
   For those of a site the registry says at import what a type does not have.
+
+### 5.3 What refuses a template
+
+A wrong address switches an output that nobody meant, so it is found when the settings are read, not when a command comes. The settings schema does not look
+into the entries of `units` and `templates`; the connector does, and refuses them (`common.validation.failed`) at the place in the first column:
+
+| At | What |
+|---|---|
+| `/units/<n>/template` | An address of a point, a `write`, `thenWrite` or `verify` that is neither a number nor an expression with a value; or that is not within 0–65535 with the `offset`, for a value of several registers up to the last one. For each repeated device. The text names the device and the address |
+| `/units/<n>/template` | A traditional number of another table; a write to `discreteInput` or `input` |
+| `/units/<n>/template` | `repeat.count` below 1, or more than **10,000 devices** in a unit, all its entries together |
+| `/units/<n>/template` | A device key that the unit has already; `prefix` tells two entries of one unit apart |
+| `/units/<n>/unitId` | Not within 0–255 |
+| `/templates/<n>/id` | A second template with the same `id` |
 
 ## 6. Settings (`settings/modbus.settings.json`)
 
@@ -177,9 +191,12 @@ change. Points of a device that is switched off are left out, and then blocks ar
 
 - **02 and 03**: the block is made smaller, one cut a round, and the rest is read meanwhile: first at the gaps (an address in between that no point asked
   for can be the wrong one), then in halves until the address is alone. Finding one wrong address among 64 takes seven refused requests.
+  A cut holds for **10 minutes**; then the block is asked for as a whole again. A block that is read keeps none of the cuts in it. One that is refused again (a
+  hole, or a unit that gives only few registers at once) gets its cuts back with that one request.
 - **01** (the unit does not have the function): all points of the block at once.
 - The points found are reported with quality `Bad` and their last value, log 5210, and are left out for **10 minutes**; then they are asked for again, alone.
-  A point that reads good again is reported like any other. All other points go on.
+  A point that reads good again is reported like any other, and its cuts go. All other points go on. So a unit that refused everything while it started is
+  read in the same blocks as before ten minutes later.
 - The unit is there, so it is not "offline" (5202). The connection is `Degraded` and names the units, until it is made anew (INT §9): somebody has to look at
   the template.
 - What was found is kept while the connection runs, also when devices are switched off or on.
@@ -196,12 +213,13 @@ change. Points of a device that is switched off are left out, and then blocks ar
 
 - Template `commands` map capability commands to writes: FC5 (single coil), FC6 (single
   register), FC15/16 (multiple) chosen by table and value width; the value is `true`, `false` or a number.
-  The address is that of the command's own device (§5).
+  The address is that of the command's own device (§5), in the unit of that device: two units may have devices with the same key.
 - `verify` (table, address, expected) reads back after the write.
 - **Pulse** (`pulse.thenWrite`): a second write after `thenAfter`, the argument of the command (`{duration}`), or after `thenAfterMs` when the command has
   none. Both from 0.1 s to 60 s, as the capability `pulse` says; anything else is refused before the first write. The command ends after the second write.
   - **The output goes back also when the command does not get that far** (link lost, command given up, its time limit): the second write is remembered
-    before the first one is sent and is written when it is due, and until it works: in each round of polls, also after a reconnect. Late is said once (5230), and its
+    before the first one is sent and is written when it is due, and until it works (also when a later write or the read of `verify` is refused; only when
+    the very first write is refused is there nothing to put back): in each round of polls, also after a reconnect. Late is said once (5230), and its
     end (5235).
   - A newer command to the same device counts: what was left of an earlier pulse is then not written any more.
   - When the connection is stopped (settings changed, service stopped), open pulses end at once.

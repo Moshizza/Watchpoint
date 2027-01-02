@@ -10,9 +10,6 @@ public static partial class TemplateLoader
 {
     private static readonly JsonSerializerOptions _serializerOptions = new() { PropertyNameCaseInsensitive = true };
 
-    [GeneratedRegex(@"\{\s*([^}]+)\s*\}")]
-    private static partial Regex ExpressionRegex();
-
     [GeneratedRegex("^[A-Za-z0-9._-]{1,64}$")]
     private static partial Regex NameRegex();
 
@@ -54,64 +51,78 @@ public static partial class TemplateLoader
             ?? throw new InvalidOperationException("Failed to deserialize template JSON.");
     }
 
-    /// <summary>Resolves a Modicon or 0-based address to 0-based address and table.</summary>
-    public static (ModbusTable Table, ushort Address) ResolveAddress(string tableStr, object addressObj, int index = 1)
+    /// <summary>The most devices of a unit, and so the most a <c>repeat</c> can make.</summary>
+    public const int MaxDevices = 10_000;
+
+    private const int LastAddress = ushort.MaxValue;
+
+    /// <summary>Resolves an address of a template to its table and its zero-based address (C-MODBUS §4).</summary>
+    /// <param name="tableStr">The table; the traditional numbers say it too, and have to agree.</param>
+    /// <param name="addressObj">A number, or an expression of <c>index</c> in braces.</param>
+    /// <param name="index">Which of the repeated devices.</param>
+    /// <param name="offset">What the unit adds.</param>
+    /// <param name="length">How many addresses the value takes.</param>
+    /// <returns>The table and the first address.</returns>
+    /// <exception cref="TemplateException">It is no address, or the value does not lie within 0 to 65535.</exception>
+    public static (ModbusTable Table, ushort Address) ResolveAddress(string tableStr, object addressObj, int index = 1, int offset = 0, int length = 1)
     {
-        var evaluatedAddress = EvaluateAddressExpression(addressObj, index);
-
-        // Standard 6-digit or 5-digit Modicon addressing ranges
-        if (evaluatedAddress >= 400001 && evaluatedAddress <= 465536)
-            return (ModbusTable.Holding, (ushort)(evaluatedAddress - 400001));
-        if (evaluatedAddress >= 40001 && evaluatedAddress <= 49999)
-            return (ModbusTable.Holding, (ushort)(evaluatedAddress - 40001));
-
-        if (evaluatedAddress >= 300001 && evaluatedAddress <= 365536)
-            return (ModbusTable.Input, (ushort)(evaluatedAddress - 300001));
-        if (evaluatedAddress >= 30001 && evaluatedAddress <= 39999)
-            return (ModbusTable.Input, (ushort)(evaluatedAddress - 30001));
-
-        if (evaluatedAddress >= 100001 && evaluatedAddress <= 165536)
-            return (ModbusTable.DiscreteInput, (ushort)(evaluatedAddress - 100001));
-        if (evaluatedAddress >= 10001 && evaluatedAddress <= 19999)
-            return (ModbusTable.DiscreteInput, (ushort)(evaluatedAddress - 10001));
-
-        if (tableStr.Equals("coil", StringComparison.OrdinalIgnoreCase))
+        var number = EvaluateAddressExpression(addressObj, index);
+        var (table, zeroBased) = tableStr.ToUpperInvariant() switch
         {
-            // If explicit 1-based Modicon convention (e.g. 1..65536 in Modicon format), or 0-based protocol offset
-            return (ModbusTable.Coil, (ushort)evaluatedAddress);
-        }
-        if (tableStr.Equals("discreteInput", StringComparison.OrdinalIgnoreCase))
-            return (ModbusTable.DiscreteInput, (ushort)evaluatedAddress);
-        if (tableStr.Equals("holding", StringComparison.OrdinalIgnoreCase))
-            return (ModbusTable.Holding, (ushort)evaluatedAddress);
-        if (tableStr.Equals("input", StringComparison.OrdinalIgnoreCase))
-            return (ModbusTable.Input, (ushort)evaluatedAddress);
+            // Without a table, 1 to 65536 is the traditional number of a coil.
+            "" when number is >= 1 and <= 10000 => (ModbusTable.Coil, number - 1),
+            "" => Traditional(number) ?? throw new TemplateException($"a table for address {number.ToString(CultureInfo.InvariantCulture)}"),
+            "COIL" => (ModbusTable.Coil, number),
+            "DISCRETEINPUT" => Of(ModbusTable.DiscreteInput),
+            "HOLDING" => Of(ModbusTable.Holding),
+            "INPUT" => Of(ModbusTable.Input),
+            _ => throw new TemplateException("the table coil, discreteInput, holding or input"),
+        };
 
-        // When table is not specified or 1-based 00001..65536 coil reference
-        if (evaluatedAddress >= 1 && evaluatedAddress <= 65536)
-            return (ModbusTable.Coil, (ushort)(evaluatedAddress - 1));
+        var first = (long)zeroBased + offset;
+        return first >= 0 && first + length - 1 <= LastAddress
+            ? (table, (ushort)first)
+            : throw new TemplateException($"an address from 0 to 65535 instead of {Shown(addressObj)}, which is {first.ToString(CultureInfo.InvariantCulture)} with the offset");
 
-        return (ModbusTable.Holding, (ushort)evaluatedAddress);
+        (ModbusTable Table, int Address) Of(ModbusTable said) => Traditional(number) switch
+        {
+            null => (said, number),
+            { } other when other.Table == said => other,
+            { } other => throw new TemplateException($"an address of the table {tableStr} instead of {Shown(addressObj)}, which is one of {other.Table}"),
+        };
     }
 
-    /// <summary>Evaluates an arithmetic string expression containing {index}.</summary>
+    /// <summary>Evaluates an address: a number, or an expression of <c>index</c> in braces with <c>+ - * /</c> and parentheses.</summary>
+    /// <param name="addressObj">The address as written.</param>
+    /// <param name="index">Which of the repeated devices.</param>
+    /// <returns>The number.</returns>
+    /// <exception cref="TemplateException">It is neither.</exception>
     public static int EvaluateAddressExpression(object addressObj, int index)
     {
-        if (addressObj is JsonElement je)
-        {
-            if (je.ValueKind == JsonValueKind.Number) return je.GetInt32();
-            addressObj = je.GetString() ?? "0";
-        }
+        var text = (addressObj is JsonElement { ValueKind: JsonValueKind.String } json ? json.GetString() : Convert.ToString(addressObj, CultureInfo.InvariantCulture))?.Trim() ?? "";
+        var value = text is ['{', .. var inner, '}']
+            ? AddressExpression.Evaluate(inner, index)
+            : int.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var number) ? number : null;
+        return value ?? throw new TemplateException($"a number or an expression of index as the address instead of {Shown(addressObj)}");
+    }
 
-        var str = addressObj.ToString() ?? "0";
-        var match = ExpressionRegex().Match(str);
-        if (!match.Success)
-        {
-            return int.TryParse(str, out var num) ? num : 0;
-        }
+    /// <summary>The table and zero-based address of a traditional number, or null when it is none.</summary>
+    private static (ModbusTable Table, int Address)? Traditional(int number) => number switch
+    {
+        >= 400001 and <= 465536 => (ModbusTable.Holding, number - 400001),
+        >= 300001 and <= 365536 => (ModbusTable.Input, number - 300001),
+        >= 100001 and <= 165536 => (ModbusTable.DiscreteInput, number - 100001),
+        >= 40001 and <= 49999 => (ModbusTable.Holding, number - 40001),
+        >= 30001 and <= 39999 => (ModbusTable.Input, number - 30001),
+        >= 10001 and <= 19999 => (ModbusTable.DiscreteInput, number - 10001),
+        _ => null,
+    };
 
-        var expr = match.Groups[1].Value.Replace("index", index.ToString(CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase).Trim();
-        return EvaluateSimpleArithmetic(expr);
+    /// <summary>What a template says, short enough for a message.</summary>
+    private static string Shown(object? written)
+    {
+        var text = Convert.ToString(written, CultureInfo.InvariantCulture) ?? "";
+        return $"\"{(text.Length > 60 ? text[..60] + "…" : text)}\"";
     }
 
     /// <summary>Expands templates by processing repeats, offsets, exclusions, and custom names.</summary>
@@ -124,9 +135,19 @@ public static partial class TemplateLoader
     {
         var result = new List<(DeviceTemplate, IReadOnlyList<PointDefinition>)>();
 
+        if (template.Devices.Sum(d => (long)Math.Max(1, d.Repeat?.Count ?? 1)) > MaxDevices)
+        {
+            throw new TemplateException($"at most {MaxDevices.ToString(CultureInfo.InvariantCulture)} devices of a template");
+        }
+
         foreach (var dev in template.Devices)
         {
             var repeatCount = dev.Repeat?.Count ?? 1;
+            if (repeatCount < 1)
+            {
+                throw new TemplateException($"a repeat count of 1 or more (device {Shown(dev.Key)})");
+            }
+
             for (var idx = 1; idx <= repeatCount; idx++)
             {
                 var expandedKey = dev.Key.Replace("{index}", idx.ToString(CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase);
@@ -137,26 +158,20 @@ public static partial class TemplateLoader
                     continue;
                 }
 
+                // The addresses of a command are written for the first device, as those of the points.
+                var commands = dev.Commands?.ToDictionary(c => c.Key, c => c.Value with { Index = idx, AddressOffset = globalOffset });
                 var points = new List<PointDefinition>();
-                foreach (var pt in dev.Points)
+                try
                 {
-                    var (table, addr) = ResolveAddress(pt.Table, pt.Address, idx);
-                    var effectiveAddr = (ushort)(addr + globalOffset);
-                    var regCount = GetRegisterCount(pt.DataType);
-
-                    points.Add(new PointDefinition(
-                        pt.Property,
-                        table,
-                        effectiveAddr,
-                        pt.DataType,
-                        regCount,
-                        pt.WordOrder ?? "bigEndian",
-                        pt.ByteOrder ?? "bigEndian",
-                        pt.Bit,
-                        pt.Scale ?? 1m,
-                        pt.Offset ?? 0m,
-                        pt.EnumMap,
-                        DeviceKey: fullKey));
+                    points.AddRange(dev.Points.Select(pt => PointOf(pt, idx, globalOffset, fullKey)));
+                    foreach (var command in commands?.Values.AsEnumerable() ?? [])
+                    {
+                        CheckCommand(command);
+                    }
+                }
+                catch (TemplateException ex)
+                {
+                    throw new TemplateException($"{ex.Message} (device {Shown(fullKey)})");
                 }
 
                 var customName = customNames is not null && customNames.TryGetValue(fullKey, out var cn) ? cn : null;
@@ -173,14 +188,25 @@ public static partial class TemplateLoader
                     }
                 }
 
-                // The addresses of a command are written for the first device, as those of the points.
-                var commands = dev.Commands?.ToDictionary(c => c.Key, c => c.Value with { Index = idx, AddressOffset = globalOffset });
                 var expandedDevice = dev with { Key = fullKey, Name = names, Commands = commands };
                 result.Add((expandedDevice, points));
             }
         }
 
         return result;
+    }
+
+    private static PointDefinition PointOf(TemplatePoint point, int index, int offset, string device)
+    {
+        var registers = GetRegisterCount(point.DataType);
+        var (table, address) = ResolveAddress(point.Table, point.Address, index, offset);
+        if (table is ModbusTable.Holding or ModbusTable.Input)
+        {
+            ResolveAddress(point.Table, point.Address, index, offset, registers);
+        }
+
+        return new PointDefinition(point.Property, table, address, point.DataType, registers, point.WordOrder ?? "bigEndian", point.ByteOrder ?? "bigEndian",
+            point.Bit, point.Scale ?? 1m, point.Offset ?? 0m, point.EnumMap, DeviceKey: device);
     }
 
     private static int GetRegisterCount(string dataType)
@@ -202,40 +228,21 @@ public static partial class TemplateLoader
         };
     }
 
-    private static int EvaluateSimpleArithmetic(string expr)
+    /// <summary>Every address of the commands of a device is one that can be written or read.</summary>
+    private static void CheckCommand(CommandDefinition command)
     {
-        expr = expr.Trim();
-        while (expr.Contains('('))
+        foreach (var write in command.Write.Concat(command.Pulse?.ThenWrite ?? []))
         {
-            var openIdx = expr.LastIndexOf('(');
-            var closeIdx = expr.IndexOf(')', openIdx);
-            if (closeIdx == -1) break;
-            var subExpr = expr.Substring(openIdx + 1, closeIdx - openIdx - 1);
-            var subVal = EvaluateSimpleArithmetic(subExpr);
-            expr = string.Concat(expr.AsSpan(0, openIdx), subVal.ToString(CultureInfo.InvariantCulture), expr.AsSpan(closeIdx + 1));
+            var (table, _) = ResolveAddress(write.Table, write.Address, command.Index, command.AddressOffset);
+            if (table is not (ModbusTable.Coil or ModbusTable.Holding))
+            {
+                throw new TemplateException($"the table coil or holding for a write instead of {table}");
+            }
         }
 
-        if (expr.Contains('+'))
+        if (command.Verify is { } verify)
         {
-            var lastIdx = expr.LastIndexOf('+');
-            return EvaluateSimpleArithmetic(expr.Substring(0, lastIdx)) + EvaluateSimpleArithmetic(expr.Substring(lastIdx + 1));
+            ResolveAddress(verify.Table, verify.Address, command.Index, command.AddressOffset);
         }
-        if (expr.Contains('-') && expr.IndexOf('-') > 0)
-        {
-            var lastIdx = expr.LastIndexOf('-');
-            return EvaluateSimpleArithmetic(expr.Substring(0, lastIdx)) - EvaluateSimpleArithmetic(expr.Substring(lastIdx + 1));
-        }
-        if (expr.Contains('*'))
-        {
-            var lastIdx = expr.LastIndexOf('*');
-            return EvaluateSimpleArithmetic(expr.Substring(0, lastIdx)) * EvaluateSimpleArithmetic(expr.Substring(lastIdx + 1));
-        }
-        if (expr.Contains('/'))
-        {
-            var lastIdx = expr.LastIndexOf('/');
-            return EvaluateSimpleArithmetic(expr.Substring(0, lastIdx)) / EvaluateSimpleArithmetic(expr.Substring(lastIdx + 1));
-        }
-
-        return int.Parse(expr.Trim(), CultureInfo.InvariantCulture);
     }
 }

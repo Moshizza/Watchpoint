@@ -71,6 +71,8 @@ public sealed class ModbusConformanceTests : ConnectorConformanceTests<ModbusCon
         return new Dictionary<string, string>();
     }
 
+    protected override DeviceKey CommandTarget => new("unit-1", "door-0001");
+
     protected override ConformanceOptions Options => new()
     {
         SupportsCredentials = false,

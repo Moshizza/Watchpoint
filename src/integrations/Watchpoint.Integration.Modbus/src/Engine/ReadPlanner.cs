@@ -48,11 +48,10 @@ public static class ReadPlanner
                 var potentialSpan = potentialEnd - blockStart;
 
                 // A cut within the gap counts too: the address after a point that was left out.
-                var cut = gap >= 0 && cuts?.Any(c => c.Table == table && c.Address >= blockEnd && c.Address <= pt.Address) == true;
-                if (!cut && gap <= maxGap && potentialSpan <= maxBlockSize)
+                if (gap <= maxGap && potentialSpan <= maxBlockSize && !IsCut(table, blockEnd, pt.Address))
                 {
                     currentPoints.Add(pt);
-                    blockEnd = (ushort)potentialEnd;
+                    blockEnd = potentialEnd;
                 }
                 else
                 {
@@ -70,5 +69,18 @@ public static class ReadPlanner
         }
 
         return blocks;
+
+        bool IsCut(ModbusTable table, int from, int to)
+        {
+            for (var address = from; cuts is { Count: > 0 } && address <= to; address++)
+            {
+                if (cuts.Contains((table, address)))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
     }
 }

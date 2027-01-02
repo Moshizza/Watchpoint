@@ -22,6 +22,7 @@ public static class CommandMapper
         ConnectorCommand command,
         Func<ModbusTable, ushort, ushort, Task<ReadOnlyMemory<byte>>> readBack,
         TimeProvider? timeProvider = null,
+        Action? firstWritten = null,
         CancellationToken cancellationToken = default)
     {
         var time = timeProvider ?? TimeProvider.System;
@@ -29,6 +30,8 @@ public static class CommandMapper
         foreach (var write in commandDef.Write)
         {
             await ExecuteWriteActionAsync(transport, unitId, commandDef, write, command.Arguments, cancellationToken).ConfigureAwait(false);
+            firstWritten?.Invoke();
+            firstWritten = null;
         }
 
         if (commandDef.Verify is not null)
@@ -100,11 +103,8 @@ public static class CommandMapper
         return length >= _shortestPulse && length <= _longestPulse;
     }
 
-    private static (ModbusTable Table, ushort Address) Resolve(CommandDefinition command, string tableName, object written)
-    {
-        var (table, address) = TemplateLoader.ResolveAddress(tableName, written, command.Index);
-        return (table, (ushort)(address + command.AddressOffset));
-    }
+    private static (ModbusTable Table, ushort Address) Resolve(CommandDefinition command, string tableName, object written) =>
+        TemplateLoader.ResolveAddress(tableName, written, command.Index, command.AddressOffset);
 
     private static async Task ExecuteWriteActionAsync(
         ITransport transport,

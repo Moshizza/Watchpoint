@@ -36,13 +36,13 @@ internal sealed class PulseEnds
     /// <summary>Gets what is open.</summary>
     public IReadOnlyCollection<PulseEnd> Open => [.. _ends.Values];
 
-    /// <summary>Runs the first write of a command; what an earlier pulse of the device left open is no longer due once it is done.</summary>
+    /// <summary>Runs the writes of a command; what an earlier pulse of the device left open is no longer due once the first one is done.</summary>
     /// <param name="device">The device.</param>
     /// <param name="end">The end of the pulse, or null for a command without one.</param>
-    /// <param name="write">The write.</param>
+    /// <param name="execute">The command; it says when its first write is done.</param>
     /// <param name="ct">Cancellation.</param>
     /// <returns>A task.</returns>
-    public async Task BeginAsync(DeviceKey device, PulseEnd? end, Func<Task> write, CancellationToken ct)
+    public async Task BeginAsync(DeviceKey device, PulseEnd? end, Func<Action, Task> execute, CancellationToken ct)
     {
         var writing = _writing.GetOrAdd(device, _ => new SemaphoreSlim(1, 1));
         await writing.WaitAsync(ct).ConfigureAwait(false);
@@ -54,20 +54,24 @@ internal sealed class PulseEnds
                 _ends[device] = end;
             }
 
+            var written = false;
             try
             {
-                await write().ConfigureAwait(false);
+                await execute(() =>
+                {
+                    written = true;
+                    if (end is null)
+                    {
+                        _ends.TryRemove(device, out _);
+                    }
+                }).ConfigureAwait(false);
             }
-            catch (Protocol.ModbusException) when (end is not null)
+            catch (Protocol.ModbusException) when (end is not null && !written)
             {
-                // Refused, so the output is as it was. Any other failure leaves open whether the device did it.
+                // The first write is refused, so the output is as it was. Refused later (another write, the check), it may be on; any other
+                // failure leaves open whether the device did it.
                 Restore(device, before);
                 throw;
-            }
-
-            if (end is null)
-            {
-                _ends.TryRemove(device, out _);
             }
         }
         finally

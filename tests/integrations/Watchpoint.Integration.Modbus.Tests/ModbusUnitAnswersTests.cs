@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Watchpoint.Integration.Abstractions.Model;
+using Watchpoint.Integration.Modbus.Engine;
 using Watchpoint.Integration.Modbus.Mapping;
 using Watchpoint.Integration.Modbus.Protocol;
 using Watchpoint.Integration.Testing.Fakes;
@@ -18,6 +19,7 @@ namespace Watchpoint.Integration.Modbus.Tests;
 public sealed class ModbusUnitAnswersTests : IAsyncDisposable
 {
     private const string Output = "switchable.on";
+    private static readonly JsonSerializerOptions _withoutNulls = new() { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
     private readonly FakeTimeProvider _time = TestTime.CreateProvider();
     private readonly TestLogCollector _logs = new();
     private TestConnectorContext? _context;
@@ -255,6 +257,221 @@ public sealed class ModbusUnitAnswersTests : IAsyncDisposable
         server.Coils[2].ShouldBeTrue();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MODB_U_053_The_output_goes_back_when_a_later_step_of_the_pulse_is_refused(bool verify)
+    {
+        // The module has no function to read coils, or it refuses the second write.
+        await using var server = new ModbusTestServer
+        {
+            Refuses = (function, first, _) => verify && function == FunctionCodes.ReadCoils ? ModbusExceptionCodes.IllegalFunction
+                : !verify && function == FunctionCodes.WriteSingleCoil && first == 1 ? ModbusExceptionCodes.IllegalAddress : null,
+        };
+        object[] on = [new { table = "coil", address = 0, value = true }, .. verify ? Array.Empty<object>() : [new { table = "coil", address = 1, value = true }]];
+        await StartAsync(server.Port, "own", own: Commands(new Dictionary<string, object>
+        {
+            ["pulse.pulse"] = new
+            {
+                write = on,
+                pulse = new { thenAfter = "{duration}", thenWrite = new[] { new { table = "coil", address = 0, value = false } } },
+                verify = verify ? new { table = "coil", address = 0, expected = true } : null,
+            },
+        }));
+
+        var pulse = await PulseAsync("out", TimeSpan.FromSeconds(5));
+
+        pulse.Failure.ShouldBe(FailureCategory.RefusedBySystem);
+        server.Coils[0].ShouldBeTrue("the first write was done");
+        await UntilAsync(() => !server.Coils[0], "it goes back when it is due");
+    }
+
+    [Fact]
+    public async Task MODB_U_054_A_command_goes_to_the_unit_of_its_device()
+    {
+        await using var server = new ModbusTestServer();
+        (await InitializeAsync(Settings(server.Port, [], new { unitId = 1, template = "generic-io-8di-8do" }, new { unitId = 2, template = "generic-io-8di-8do", offset = 100 }))).ShouldBeTrue();
+        await _connector!.StartAsync(Ct);
+
+        (await RunAsync("do-3", "switchable.switchOn", unit: "unit-2")).Outcome.ShouldBe(CommandOutcome.Succeeded);
+
+        Enumerable.Range(0, 200).Where(i => server.Coils[i]).ShouldBe([102]);
+    }
+
+    [Theory]
+    [InlineData("point", "4O", 0, "4O")]
+    [InlineData("point", "4{index}", 0, "4{index}")]
+    [InlineData("point", "{index + }", 0, "{index + }")]
+    [InlineData("point", "{index / 0}", 0, "{index / 0}")]
+    [InlineData("point", "{indexes}", 0, "{indexes}")]
+    [InlineData("point", "{99999999999 * 99999999999}", 0, "99999999999")]
+    [InlineData("point", "1.5", 0, "1.5")]
+    [InlineData("point", "", 0, "\"\"")]
+    [InlineData("point", "{index - 2}", 0, "-1")]
+    [InlineData("point", "5", -6, "-1")]
+    [InlineData("point", "65536", 0, "65536")]
+    [InlineData("point", "65000", 536, "65536")]
+    [InlineData("point", "5", int.MaxValue, "2147483652")]
+    [InlineData("point", "30001", 0, "Input")]
+    [InlineData("last", "65535", 0, "65535")]
+    [InlineData("write", "x", 0, "x")]
+    [InlineData("write", "65535", 1, "65536")]
+    [InlineData("thenWrite", "x", 0, "x")]
+    [InlineData("thenWrite", "65536", 0, "65536")]
+    [InlineData("verify", "x", 0, "x")]
+    [InlineData("verify", "-1", 0, "-1")]
+    public async Task MODB_U_055_An_address_that_is_none_refuses_the_settings_at_the_unit(string where, string address, int offset, string named)
+    {
+        string At(string place) => where == place ? address : "3";
+        var own = JsonSerializer.SerializeToElement(new
+        {
+            id = "own",
+            name = new { en = "Own" },
+            devices = new[]
+            {
+                new
+                {
+                    key = "out", type = "generic.binary-output",
+                    points = new[]
+                    {
+                        new { property = "a.b", table = "holding", address = At("point"), dataType = "uint16" },
+                        new { property = "a.c", table = "holding", address = At("last"), dataType = "float32" },
+                    },
+                    commands = new Dictionary<string, object>
+                    {
+                        ["pulse.pulse"] = new
+                        {
+                            write = new[] { new { table = "coil", address = At("write"), value = true } },
+                            pulse = new { thenAfterMs = 1000, thenWrite = new[] { new { table = "coil", address = At("thenWrite"), value = false } } },
+                            verify = new { table = "coil", address = At("verify"), expected = true },
+                        },
+                    },
+                },
+            },
+        });
+
+        var error = await RefusedAsync(Settings(502, [own], new { unitId = 1, template = "generic-analog-4ai" }, new { unitId = 2, template = "own", offset }));
+
+        error.ShouldContain("/units/1/template");
+        error.ShouldContain("\"out\"", customMessage: "the device is named");
+        error.ShouldContain(named);
+    }
+
+    [Theory]
+    [InlineData("holding", 65535, 0, "uint16", 65535)]
+    [InlineData("holding", 65534, 0, "float32", 65534)]
+    [InlineData("holding", 465536, 0, "uint16", 65535)]
+    [InlineData("holding", 100, -100, "uint16", 0)]
+    [InlineData("coil", 10005, 0, "bit", 10005)]
+    [InlineData("discreteInput", 10005, 1, "bit", 5)]
+    public void MODB_U_056_The_first_and_the_last_address_can_be_used(string table, int address, int offset, string dataType, int expected)
+    {
+        var template = TemplateLoader.ParseTemplate(JsonSerializer.Serialize(new
+        {
+            id = "own",
+            devices = new[] { new { key = "d", type = "t", points = new[] { new { property = "a.b", table, address, dataType } } } },
+        }));
+
+        var point = TemplateLoader.ExpandTemplate(template, offset).Single().Points.Single();
+        point.Address.ShouldBe((ushort)expected);
+        point.Table.ToString().ShouldBe(table, StringCompareShould.IgnoreCase);
+        var block = ReadPlanner.PlanReads([point]).Single();
+        (block.StartingAddress, (int)block.Quantity).ShouldBe(((ushort)expected, point.Length));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task MODB_U_057_A_unit_that_refused_everything_while_it_started_is_read_in_blocks_again(bool toTheEnd)
+    {
+        var asked = new ConcurrentQueue<int>();
+        var refuses = true;
+        await using var server = new ModbusTestServer
+        {
+            Refuses = (_, _, quantity) =>
+            {
+                asked.Enqueue(quantity);
+                return refuses ? ModbusExceptionCodes.IllegalAddress : null;
+            },
+        };
+        await StartAsync(server.Port, "own", own: Registers("own", 120));
+        // To the end, until every address is alone and left out; or in the middle of the search.
+        await UntilAsync(() => !toTheEnd ? asked.Any(q => q < 120) : Enumerable.Range(1, 120).All(i => Last($"r{i}", "measurement.value")?.Quality == Quality.Bad),
+            "it refuses");
+        asked.First().ShouldBe(120);
+        refuses = false;
+
+        _time.Advance(TimeSpan.FromMinutes(11));
+        await UntilAsync(() => Enumerable.Range(1, 120).All(i => Last($"r{i}", "measurement.value")?.Quality == Quality.Good), "all are good again");
+        await UntilAsync(() => asked.Last() == 120, "one request again");
+        asked.Clear();
+        await UntilAsync(() => asked.Count >= 5, "it goes on");
+        asked.ShouldAllBe(q => q == 120);
+    }
+
+    [Fact]
+    public async Task MODB_U_058_A_unit_that_gives_few_registers_at_once_is_asked_for_more_once_in_ten_minutes()
+    {
+        var asked = new ConcurrentQueue<int>();
+        await using var server = new ModbusTestServer
+        {
+            Refuses = (_, _, quantity) =>
+            {
+                asked.Enqueue(quantity);
+                return quantity > 16 ? ModbusExceptionCodes.IllegalValue : null;
+            },
+        };
+        await StartAsync(server.Port, "own", own: Registers("own", 64));
+        await UntilAsync(() => Enumerable.Range(1, 64).All(i => Last($"r{i}", "measurement.value")?.Quality == Quality.Good), "all are read");
+        asked.Count(q => q > 16).ShouldBe(3);
+
+        asked.Clear();
+        _time.Advance(TimeSpan.FromMinutes(11));
+        await UntilAsync(() => asked.Count >= 20, "it goes on");
+
+        asked.Count(q => q > 16).ShouldBe(1, "the old parts are known and not searched again");
+        _logs.Entries.ShouldNotContain(e => e.EventId == 5210);
+    }
+
+    [Fact]
+    public async Task MODB_U_059_Too_many_devices_double_names_and_what_cannot_be_written_refuse_the_settings()
+    {
+        (await RefusedAsync(Settings(502, [Registers("own", int.MaxValue)], new { unitId = 1, template = "own" }))).ShouldContain("10000");
+        (await RefusedAsync(Settings(502, [Registers("own", 0)], new { unitId = 1, template = "own" }))).ShouldContain("repeat count");
+        (await InitializeAsync(Settings(502, [Registers("own", 6000)], new { unitId = 1, template = "own" }, new { unitId = 2, template = "own" }))).ShouldBeTrue();
+
+        // Two parts of one unit count together.
+        (await RefusedAsync(Settings(502, [Registers("own", 6000)], new { unitId = 1, template = "own" }, new { unitId = 1, template = "own", prefix = "b-" })))
+            .ShouldContain("10000");
+
+        (await RefusedAsync(Settings(502, [Registers("own", 1), Registers("own", 2)], new { unitId = 1, template = "own" }))).ShouldContain("/templates/1/id");
+        (await RefusedAsync(Settings(502, [Registers("own", 1)], new { unitId = 1, template = "own" }, new { unitId = 1, template = "own", offset = 5 })))
+            .ShouldContain("/units/1/template");
+        var input = Commands(new Dictionary<string, object> { ["switchable.switchOn"] = new { write = new[] { new { table = "input", address = 1, value = 1 } } } });
+        (await RefusedAsync(Settings(502, [input], new { unitId = 1, template = "own" }))).ShouldContain("coil or holding");
+        (await RefusedAsync(Settings(502, [], new { unitId = 257, template = "generic-io-8di-8do" }))).ShouldContain("/units/0/unitId");
+    }
+
+    private static JsonElement Commands(Dictionary<string, object> commands) => JsonSerializer.SerializeToElement(new
+    {
+        id = "own",
+        name = new { en = "Output" },
+        devices = new[] { new { key = "out", type = "generic.binary-output", points = Array.Empty<object>(), commands } },
+    }, _withoutNulls);
+
+    private static JsonElement Settings(int port, JsonElement[] templates, params object[] units) =>
+        JsonSerializer.SerializeToElement(new { host = "127.0.0.1", port, templates, units });
+
+    private async Task<string> RefusedAsync(JsonElement settings)
+    {
+        await CloseAsync();
+        _context = new TestConnectorContext(settings, _time, new Dictionary<string, string>(), new TestLoggerFactory(_logs));
+        _connector = new ModbusConnector();
+        var result = await _connector.InitializeAsync(_context, Ct);
+        result.IsSuccess.ShouldBeFalse();
+        return string.Join('\n', result.Error.FieldErrors.Select(e => $"{e.Path} {e.Code.Value} {string.Join(' ', e.Args.Values)}"));
+    }
+
     private static JsonElement Registers(string id, int count) => JsonSerializer.SerializeToElement(new
     {
         id,
@@ -308,9 +525,9 @@ public sealed class ModbusUnitAnswersTests : IAsyncDisposable
     private Task<ConnectorCommandResult> PulseAsync(string device, TimeSpan length, CancellationToken? ct = null) =>
         RunAsync(device, "pulse.pulse", new Dictionary<string, WpValue> { ["duration"] = WpValue.Duration(length) }, ct);
 
-    private Task<ConnectorCommandResult> RunAsync(string device, string command, Dictionary<string, WpValue>? args = null, CancellationToken? ct = null)
+    private Task<ConnectorCommandResult> RunAsync(string device, string command, Dictionary<string, WpValue>? args = null, CancellationToken? ct = null, string unit = "unit-1")
     {
-        var target = new DeviceHandle(new DeviceKey("unit-1", device), "generic.binary-output", "1.0.0", new Dictionary<string, WpValue>(), []);
+        var target = new DeviceHandle(new DeviceKey(unit, device), "generic.binary-output", "1.0.0", new Dictionary<string, WpValue>(), []);
         return _connector!.ExecuteAsync(new ConnectorCommand(Guid.NewGuid(), target, command, args ?? [], _time.GetUtcNow().AddMinutes(2), 1, CommandPriority.Normal), ct ?? Ct).AsTask();
     }
 

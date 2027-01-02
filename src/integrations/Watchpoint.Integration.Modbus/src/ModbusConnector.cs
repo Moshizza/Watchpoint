@@ -150,20 +150,29 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
 
         var newUnits = new List<UnitExecutionPlan>();
         var own = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
-        foreach (var document in (node["templates"] as JsonArray ?? []).OfType<JsonObject>())
+        foreach (var (at, document) in (node["templates"] as JsonArray ?? []).Index())
         {
-            if (TemplateLoader.IdOf(document) is { } name)
+            if (document is JsonObject template && TemplateLoader.IdOf(template) is { } name && !own.TryAdd(name, template))
             {
-                own[name] = document;
+                return Result.Failure(CommonErrors.ValidationFailed([CommonErrors.DuplicateAt($"/templates/{at.ToString(CultureInfo.InvariantCulture)}/id", name)]));
             }
         }
+
+        var keys = new Dictionary<byte, HashSet<string>>();
 
         if (node["units"] is JsonArray uArr)
         {
             for (var place = 0; place < uArr.Count; place++)
             {
                 if (uArr[place] is not JsonObject uObj) continue;
-                var unitId = (byte)(uObj["unitId"]?.GetValue<int>() ?? 1);
+                var at = $"/units/{place.ToString(CultureInfo.InvariantCulture)}";
+                var unitNumber = uObj["unitId"]?.GetValue<int>() ?? 1;
+                if (unitNumber is < byte.MinValue or > byte.MaxValue)
+                {
+                    return Result.Failure(CommonErrors.ValidationFailed([CommonErrors.OutOfRangeAt($"{at}/unitId", byte.MinValue, byte.MaxValue)]));
+                }
+
+                var unitId = (byte)unitNumber;
                 var templateName = uObj["template"]?.GetValue<string>() ?? "";
                 var offset = uObj["offset"]?.GetValue<int>() ?? 0;
                 var prefix = uObj["prefix"]?.GetValue<string>() ?? "";
@@ -189,15 +198,19 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
                     if (text is null)
                     {
                         return Result.Failure(CommonErrors.ValidationFailed(
-                            [CommonErrors.InvalidFormatAt($"/units/{place.ToString(CultureInfo.InvariantCulture)}/template", "a template of the package or of this connection")]));
+                            [CommonErrors.InvalidFormatAt($"{at}/template", "a template of the package or of this connection")]));
                     }
 
                     expanded = TemplateLoader.ExpandTemplate(TemplateLoader.ParseTemplate(text), offset, prefix, customNames, exclude);
                 }
+                catch (TemplateException ex)
+                {
+                    return Result.Failure(CommonErrors.ValidationFailed([CommonErrors.InvalidFormatAt($"{at}/template", ex.Message)]));
+                }
                 catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or ArgumentException or OverflowException or NullReferenceException)
                 {
                     return Result.Failure(CommonErrors.ValidationFailed(
-                        [CommonErrors.InvalidFormatAt($"/units/{place.ToString(CultureInfo.InvariantCulture)}/template", "a valid template document")]));
+                        [CommonErrors.InvalidFormatAt($"{at}/template", "a valid template document")]));
                 }
 
                 var unitNativeId = $"unit-{unitId}";
@@ -205,8 +218,24 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
                 var devices = new List<DeviceTemplate>();
                 var commands = new Dictionary<string, CommandDefinition>();
 
+                if (!keys.TryGetValue(unitId, out var used))
+                {
+                    keys[unitId] = used = new HashSet<string>(StringComparer.Ordinal);
+                }
+
                 foreach (var (dev, devPoints) in expanded)
                 {
+                    if (!used.Add(dev.Key))
+                    {
+                        return Result.Failure(CommonErrors.ValidationFailed([CommonErrors.DuplicateAt($"{at}/template", dev.Key)]));
+                    }
+
+                    if (used.Count > TemplateLoader.MaxDevices)
+                    {
+                        return Result.Failure(CommonErrors.ValidationFailed(
+                            [CommonErrors.InvalidFormatAt($"{at}/template", $"at most {TemplateLoader.MaxDevices.ToString(CultureInfo.InvariantCulture)} devices of a unit")]));
+                    }
+
                     devices.Add(dev);
                     allPoints.AddRange(devPoints);
                     if (dev.Commands is not null)
@@ -497,6 +526,8 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
                     continue;
                 }
 
+                _illegal[unit.UnitId].Good(block);
+
                 var data = respPdu.Data;
                 if (data.Length < 1) continue;
                 var payloadBytes = data.Slice(1);
@@ -661,7 +692,7 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
 
         foreach (var unit in _units)
         {
-            if (unit.Commands.TryGetValue($"{targetDevice}:{commandType}", out var cd))
+            if (unit.UnitNativeId == command.Target.Key.ServerNativeId && unit.Commands.TryGetValue($"{targetDevice}:{commandType}", out var cd))
             {
                 targetUnit = unit;
                 cmdDef = cd;
@@ -689,7 +720,7 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
             }
 
             var end = cmdDef.Pulse is null ? null : new PulseEnd(command.Target.Key, targetUnit.UnitId, cmdDef, command, effectiveTime.GetUtcNow() + length);
-            await _pulses.BeginAsync(command.Target.Key, end, () => CommandMapper.ExecuteCommandAsync(
+            await _pulses.BeginAsync(command.Target.Key, end, written => CommandMapper.ExecuteCommandAsync(
                 _transport!,
                 targetUnit.UnitId,
                 cmdDef,
@@ -700,6 +731,7 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
                     var resp = await _transport!.SendAsync(targetUnit.UnitId, pdu, ct);
                     return resp.Data.Length > 1 ? resp.Data.Slice(1) : resp.Data;
                 },
+                firstWritten: written,
                 cancellationToken: ct), ct);
             Heard();
             if (end is not null)
