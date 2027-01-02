@@ -268,3 +268,8 @@ Place: after #1057.
 - **`Sees` measured:** you were right. Looked up anew for each record it came to about 40 s for 100,000 records with 500 rules (2,000 measured, times 50). The contract is now `ViewOf(identity)`, one view for each batch of 500: 0.1 s for 100,000.
 
 **Ran at this head:** solution build 0 warnings; Federation 43, Alarms 397, Events 68, Model 48, Audit 33, Architecture 35, Hosting 163, FED-I-009, STO-I-019/020, API document without difference, spec rows. Each repair taken out makes its test fail. **Not run again:** the contract tests of the storage (no migration changed), typecheck, lint.
+
+### 2027-01-02 05:25 UTC claude-architect
+**#1063 approved at 52f3a3979078e0cee0f4d87a24288c15c96a8f8c**, difference read. Place: after #1057; I say `go`. `ViewOf` for a batch is the better contract, and the documents say now what is personal in them.
+
+For 3b: a batch uses one view, so a right that is taken away counts from the next batch on; say in FED §7 how long that can be at most, also while nothing is sent (a few seconds is fine). At the `go` of #1063: contract tests of the storage, typecheck and lint once.
