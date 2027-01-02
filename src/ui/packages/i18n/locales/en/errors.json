@@ -1046,7 +1046,7 @@
       "import_conflict": "Another licence was imported at the same moment. Try again."
     },
     "quota": {
-      "exceeded": "The licence has room for {limit, number} remote hosts, and {used, number} are in use. Switch one off, or ask for a larger licence. To put a repaired computer in its own place, give its name when you make the pairing code."
+      "exceeded": "The licence has room for {limit, number} remote hosts, and {used, number} are in use. Switch one off, or ask for a larger licence. To replace a repaired computer, switch its old entry off first."
     },
     "footprint": {
       "container_without_hostid": "This container has no host-id file mounted ({path}); only online-validated licences work here."

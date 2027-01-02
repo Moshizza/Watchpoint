@@ -257,7 +257,7 @@ acknowledged and notified in all cases.
 | Temporary overuse (e.g. failover of a site into a central) | 30-day grace with banner |
 | SUP expired | Everything works; newer versions cannot be installed. What counts is the release date of the version, and the licence page shows it |
 | Something in use is not in the licence (an integration, scripts) | A line on the licence page. Integrations that are set up go on and new ones are refused; scripts run until the next start of the server |
-| More remote hosts than the licence has | A line on the licence page; those that are paired go on. One more is refused; a repaired computer may be paired again in its own place |
+| More remote hosts than the licence has | A line on the licence page; those that are paired go on. One more is refused; a repaired computer may be paired again in its own place (in a cluster its old entry is switched off first) |
 | Subscription / trial / online-validation expired | 30-day grace with daily banners and notifications to configurators, then **restricted mode**: supervision continues (alarms, events, video live, commands), but configuration changes are blocked except licence import, history older than 7 days is not viewable, and a permanent banner is shown |
 | Footprint mismatch (hardware change) | 14-day grace in full mode, then restricted mode |
 | Licence missing | Restricted mode with banner (after the trial period for new installs). The 50 device units of the trial stay the limit for devices that are switched on again |

@@ -1046,7 +1046,7 @@
       "import_conflict": "Une autre licence a été importée au même moment. Réessayez."
     },
     "quota": {
-      "exceeded": "La licence prévoit {limit, number} hôtes distants, et {used, number} sont utilisés. Désactivez-en un ou demandez une licence plus étendue. Pour remettre un ordinateur réparé à sa place, indiquez son nom en créant le code d’appairage."
+      "exceeded": "La licence prévoit {limit, number} hôtes distants, et {used, number} sont utilisés. Désactivez-en un ou demandez une licence plus étendue. Pour remplacer un ordinateur réparé, désactivez d’abord son ancienne entrée."
     },
     "footprint": {
       "container_without_hostid": "Ce conteneur n'a pas de fichier d'identifiant hôte monté ({path}) ; seules les licences validées en ligne fonctionnent ici."

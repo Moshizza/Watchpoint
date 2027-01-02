@@ -496,7 +496,7 @@ LIC knows `ILicenceWarningPort`, which the host connects to NOT: no server and n
   the package's feature (`licensing.feature.missing`; the trial includes any two). Starts, restores, updates and
   upgrades never ask.
 - **Remote hosts** (`IRemoteHostAdmission`, IHO §8): one more than `remoteHosts` is refused (`licensing.quota.exceeded`): when its pairing code is made, when it is paired, and when one that was
-  switched off is switched on. What is paired goes on above a smaller limit, also after a start and while restricted, and a repaired computer may be paired again in its own place. No limit in the trial.
+  switched off is switched on. What is paired goes on above a smaller limit, also after a start and while restricted, and a repaired computer may be paired again in its own place once the one before is known to be gone (IHO §8). No limit in the trial.
   Counted without a lock over nodes: two at once may let one too many in.
 - **Seats** (`ISessionAdmission`, sign-in only, never a refresh; no seat limit in the trial, seats in use are shown without one): a new client instance over the desktop or web limit is
   refused (`licensing.seats.exhausted`, args kind and since when full, no names). Administrators have one seat more of

@@ -13,6 +13,7 @@ using Watchpoint.Integrations.Hosting.Contracts;
 using Watchpoint.Integrations.Internal.Hosting;
 using Watchpoint.Integrations.Internal.Storage;
 using Watchpoint.Integrations.Loading.Remote;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Testing;
@@ -247,8 +248,13 @@ public sealed partial class RemotePairingTests : IAsyncDisposable
         // A repaired computer in its own place: not while the one before is connected; then that one is switched off.
         var again = await CodeAsync("GW-A");
         CodeOf(await PairAsync(again, "gw-a")).ShouldBe(full);
-        remote.Set(a.HostId.Value, HostState.Unavailable);
+        var lost = _time.GetUtcNow();
+        remote.Set(a.HostId.Value, HostState.Unavailable, lost);
+        _time.Advance(HostRegistry.GoneAfter - TimeSpan.FromSeconds(1));
+        CodeOf(await PairAsync(again, "gw-a")).ShouldBe(full);
+        _time.Advance(TimeSpan.FromSeconds(1));
         (await PairAsync(again, "gw-a")).IsSuccess.ShouldBeTrue();
+        _audit.Records[^1].Details!.Value.GetProperty("replaces").GetString().ShouldBe(a.HostId.ToString());
         registry.Credential(a.HostId.Value)!.Enabled.ShouldBeFalse();
         registry.Credential(again.HostId.Value)!.Enabled.ShouldBeTrue();
         registry.All.Count(h => h.Enabled).ShouldBe(2);
@@ -257,6 +263,76 @@ public sealed partial class RemotePairingTests : IAsyncDisposable
         // With room again the late code is still good.
         room.Limit = 3;
         (await PairAsync(late, "gw-c")).IsSuccess.ShouldBeTrue();
+    }
+
+    /// <summary>A node sees its own links only: after its start, and in a cluster, a host that it does not see may work.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IHO_U_090_A_host_that_may_be_connected_elsewhere_or_come_back_keeps_its_place(bool cluster)
+    {
+        const string full = "licensing.quota.exceeded";
+        var room = new Room(1);
+        HostRegistry Node(RemoteHostRegistryTests.FakeRemoteHosts links) => new(new HostRegistryFeed(), _hosts, _time, NullLogger<HostRegistry>.Instance,
+            remote: links, ownership: new Ownership(cluster), admission: () => room);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var (here, there) = (new RemoteHostRegistryTests.FakeRemoteHosts(), new RemoteHostRegistryTests.FakeRemoteHosts());
+        PairingCodeCreated first, second;
+        await using (var nodeA = Node(here))
+        {
+            await nodeA.StartAsync(Ct);
+            first = (await Pairing(nodeA).CreateCodeAsync(null, null, Admin, Ct)).Value;
+            second = (await Pairing(nodeA).CreateCodeAsync(null, null, Admin, Ct)).Value;
+            (await Pairing(nodeA).PairAsync(Request(first.Code, key, "gw-a"), Client, Ct)).IsSuccess.ShouldBeTrue();
+            here.Set(first.HostId.Value, HostState.Ready);
+
+            // The other node of the cluster, or the same one after a start: it has no link of the host.
+            await using var nodeB = Node(there);
+            await nodeB.StartAsync(Ct);
+            CodeOf(await Pairing(nodeB).PairAsync(Request(second.Code, key, "gw-a"), Client, Ct)).ShouldBe(full);
+
+            _time.Advance(HostRegistry.GoneAfter);
+            there.Set(first.HostId.Value, HostState.Unavailable, _time.GetUtcNow() - HostRegistry.GoneAfter);
+            var later = await Pairing(nodeB).PairAsync(Request(second.Code, key, "gw-a"), Client, Ct);
+            CodeOf(later).ShouldBe(cluster ? full : null);
+            CodeOf(await Pairing(nodeB).CreateCodeAsync(null, "gw-a", Admin, Ct)).ShouldBe(cluster ? full : null);
+            nodeB.Credential(first.HostId.Value)!.Enabled.ShouldBe(cluster);
+            there.Disconnects.Count.ShouldBe(cluster ? 0 : 1);
+            if (cluster)
+            {
+                // The person switches the old one off, which makes room.
+                (await nodeB.SetEnabledAsync(first.HostId, false, Admin, Ct)).IsSuccess.ShouldBeTrue();
+                (await Pairing(nodeB).PairAsync(Request(second.Code, key, "gw-a"), Client, Ct)).IsSuccess.ShouldBeTrue();
+                _audit.Records[^1].Details!.Value.GetProperty("replaces").GetString().ShouldBeNull();
+            }
+        }
+    }
+
+    private sealed class Ownership(bool clustered) : IWorkOwnership
+    {
+        public event Action<WorkOwnershipChange>? Changed
+        {
+            add { }
+            remove { }
+        }
+
+        public bool IsClustered => clustered;
+
+        public bool OwnsPartition(int partition) => true;
+
+        public ulong? PartitionFence(int partition) => null;
+
+        public bool OwnsConnection(ConnectionId connection) => true;
+
+        public ulong? ConnectionFence(ConnectionId connection) => null;
+
+        public void DeclareConnections(IReadOnlyCollection<ConnectionId> connections)
+        {
+        }
+
+        public void ReportFencedOut(int partition)
+        {
+        }
     }
 
     private RemoteHostPairing Pairing(HostRegistry? registry = null) => new(_codes, registry ?? _registry, Certificates,

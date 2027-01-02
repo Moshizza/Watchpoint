@@ -30,8 +30,8 @@ export interface LicenceStatus {
         /** Null while the server does not know them. */
         remoteHosts: number | null;
         features: string[];
-        /** Whether these are all features in use. */
-        featuresKnown: boolean;
+        /** False while these may not be all features in use. */
+        featuresKnown?: boolean;
         unitsByClass: UnitShare[];
         unitsByCategory: UnitShare[];
       })

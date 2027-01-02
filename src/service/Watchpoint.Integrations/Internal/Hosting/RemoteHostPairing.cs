@@ -183,9 +183,9 @@ internal sealed class RemoteHostPairing(
                 CertThumbprint = thumbprint,
                 CertNotAfter = certificate.NotAfter.ToUniversalTime(),
             }, ct).ConfigureAwait(false);
-            if (!added.IsSuccess)
+            if (!added.TryGetValue(out var replaced, out var notAdded))
             {
-                return added.Error;
+                return notAdded;
             }
 
             // The first paired host: the link it connects to starts listening before it gets the addresses.
@@ -194,7 +194,7 @@ internal sealed class RemoteHostPairing(
                 await listener.StartAsync(ct).ConfigureAwait(false);
             }
 
-            await AuditPairAsync(AuditOutcome.Success, row.HostId, machine, thumbprint, address, null, ct).ConfigureAwait(false);
+            await AuditPairAsync(AuditOutcome.Success, row.HostId, machine, thumbprint, address, null, ct, replaced).ConfigureAwait(false);
             IntegrationLog.HostPaired(logger, row.HostId, machine!, address);
             return new PairResult(HostId.From(row.HostId), certificate.ExportCertificatePem(), certificates.GetCaCertificate().ExportCertificatePem(),
                 RemoteAddresses(options));
@@ -219,10 +219,10 @@ internal sealed class RemoteHostPairing(
 
     private static Error Invalid() => Error.Create(ErrorKind.Validation, HostingErrors.PairingCodeInvalid);
 
-    private async Task AuditPairAsync(AuditOutcome outcome, Guid hostId, string? machine, string? thumbprint, string address, string? refusal, CancellationToken ct) =>
+    private async Task AuditPairAsync(AuditOutcome outcome, Guid hostId, string? machine, string? thumbprint, string address, string? refusal, CancellationToken ct, HostId? replaces = null) =>
         await audit.WriteAsync(new AuditRecord(new AuditAction("integrations.hostPaired"), outcome,
             AuditActor.System("remote-host:" + machine), [new AuditObjectRef("integrations.host", hostId)], refusal,
-            JsonSerializer.SerializeToElement(new Dictionary<string, string?> { ["machine"] = machine, ["thumbprint"] = thumbprint, ["address"] = address }),
+            JsonSerializer.SerializeToElement(new Dictionary<string, string?> { ["machine"] = machine, ["thumbprint"] = thumbprint, ["address"] = address, ["replaces"] = replaces?.ToString() }),
             AuditSeverity.Sensitive), ct).ConfigureAwait(false);
 
     /// <summary>A fixed one-minute window per client address.</summary>
