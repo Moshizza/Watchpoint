@@ -9,6 +9,7 @@ using Watchpoint.Testing.Containers;
 using Watchpoint.Testing.Net;
 using Xunit;
 using HostState = Watchpoint.Integrations.Hosting.Contracts.HostState;
+using Watchpoint.Registry.Contracts;
 
 namespace Watchpoint.IntegrationTests.Integrations;
 
@@ -47,7 +48,7 @@ public sealed class RemoteHostReturnTests(PostgresContainerFixture postgres)
         }
 
         await HostAsync(node, hostId, h => h.State != HostState.Ready, "the node sees the host gone");
-        (await node.Connections.RestartAsync(connection, Ct)).IsSuccess.ShouldBeTrue();
+        (await node.Connections.RestartAsync(connection, new ChangeContext(null, "test"), Ct)).IsSuccess.ShouldBeTrue();
         await StateAsync(node, connection, s => s == ConnectionState.Faulted && node.Connections.GetStatus(connection).Reason?.Key == "irt.connection.faulted",
             "the start without its host failed and waits");
 

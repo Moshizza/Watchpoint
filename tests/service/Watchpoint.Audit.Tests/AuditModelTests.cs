@@ -31,8 +31,8 @@ public sealed class AuditModelTests
         "automations.started", "automations.cancelled", "automations.held", "automations.resumed", "automations.answered", "automations.hookSecretMade",
         "alarms.acknowledged", "alarms.closed", "alarms.closedWithoutReport", "alarms.shelved", "alarms.transferred", "alarms.muted", "alarms.raised", "alarms.commented",
         "secrets.create", "secrets.replace", "secrets.delete", "secrets.read", "secrets.denied",
-        "maintenance.started", "maintenance.extended", "maintenance.ended", "maintenance.autoEnded",
-        "integrations.packageInstalled", "integrations.packageRemoved", "integrations.connectionEnabled", "integrations.connectionDisabled", "integrations.hostPaired",
+        "maintenance.started", "maintenance.extended", "maintenance.ended",
+        "integrations.packageInstalled", "integrations.packageRemoved", "integrations.connectionEnabled", "integrations.connectionDisabled", "integrations.connectionRestarted", "integrations.hostPaired",
         "privacy.personalDataViewed", "privacy.personalDataPurged", "privacy.subjectSearched", "privacy.subjectExported", "privacy.subjectEraseRequested", "privacy.subjectErased", "privacy.eventsExported",
         "audit.chainVerificationFailed", "audit.checkpointCreated", "audit.retentionPurged", "audit.exported",
     ];

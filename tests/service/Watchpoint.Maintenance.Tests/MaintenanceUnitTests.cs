@@ -647,6 +647,24 @@ public sealed class MaintenanceUnitTests
     }
 
     [Fact]
+    public async Task MNT_U_025_The_entry_of_the_end_says_why()
+    {
+        using var h = new MaintenanceHarness();
+        var admin = h.Users.Add("Admin", administrator: true);
+        string? Why(MaintenancePeriod p) => h.Audit.Records.Single(r => r.Action.Value == "maintenance.ended" && r.Objects.Single().Id == p.Id).Details!.Value.GetProperty("reason").GetString();
+
+        var byTime = await h.StartAsync(MaintenanceScope.OfLocations([h.Registry.AddLocation(null, "A")]), admin, autoEnd: true, expectedEnd: h.Clock.GetUtcNow().AddMinutes(10));
+        h.Clock.AdvanceTo(byTime.ExpectedEnd);
+        await h.Service.HandleTimeAsync(byTime, Ct);
+        Why(byTime).ShouldBe("autoEnded");
+        h.Audit.Records.Single(r => r.Action.Value == "maintenance.ended").Actor.Kind.ShouldBe(Watchpoint.Audit.Contracts.ActorKind.System);
+
+        var byHand = await h.StartAsync(MaintenanceScope.OfLocations([h.Registry.AddLocation(null, "B")]), admin);
+        await h.Service.EndAsync(byHand.Id, admin, Ct);
+        Why(byHand).ShouldBe("manual");
+    }
+
+    [Fact]
     public async Task MNT_U_018_Anonymous_status_endpoint_content_and_rate_limit()
     {
         var app = WebApplication.CreateBuilder().Build();

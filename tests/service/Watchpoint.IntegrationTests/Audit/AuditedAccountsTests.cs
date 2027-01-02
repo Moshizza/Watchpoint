@@ -28,7 +28,7 @@ public sealed class AuditedAccountsTests(ApiNodeFixture node) : IClassFixture<Ap
     public async Task AUD_I_009_Signing_out_is_in_the_audit_once()
     {
         using var admin = Admin();
-        var person = await PersonAsync(admin, "signs-out");
+        var person = await PersonAsync(node, admin, "signs-out");
         using var client = node.Client(person.AccessToken);
 
         (await SendAsync(client, HttpMethod.Post, "api/v1/auth/sign-out")).ShouldBe(HttpStatusCode.NoContent);
@@ -46,7 +46,7 @@ public sealed class AuditedAccountsTests(ApiNodeFixture node) : IClassFixture<Ap
     public async Task AUD_I_010_A_session_ended_by_an_administrator_is_no_sign_out()
     {
         using var admin = Admin();
-        var person = await PersonAsync(admin, "is-signed-out");
+        var person = await PersonAsync(node, admin, "is-signed-out");
 
         (await SendAsync(admin, HttpMethod.Delete, $"api/v1/sessions/{person.Session}?reason=left")).ShouldBe(HttpStatusCode.NoContent);
 
@@ -58,7 +58,7 @@ public sealed class AuditedAccountsTests(ApiNodeFixture node) : IClassFixture<Ap
     public async Task AUD_I_011_A_changed_password_is_in_the_audit_whoever_changed_it()
     {
         using var admin = Admin();
-        var own = await PersonAsync(admin, "changes-own");
+        var own = await PersonAsync(node, admin, "changes-own");
         using (var client = node.Client(own.AccessToken))
         {
             (await SendAsync(client, HttpMethod.Post, "api/v1/auth/change-password", new { current = Password, @new = NewPassword })).ShouldBe(HttpStatusCode.NoContent);
@@ -69,12 +69,12 @@ public sealed class AuditedAccountsTests(ApiNodeFixture node) : IClassFixture<Ap
         changed["details"]!["forced"]!.GetValue<string>().ShouldBe("false");
 
         // By an administrator, who wants the person to choose another one; then the person does.
-        var reset = await PersonAsync(admin, "is-reset");
+        var reset = await PersonAsync(node, admin, "is-reset");
         (await SendAsync(admin, HttpMethod.Post, $"api/v1/users/{reset.Id}/password", new { password = NewPassword, mustChange = true })).ShouldBe(HttpStatusCode.NoContent);
         ShouldBe(await OnlyAsync(admin, "identity.passwordReset", reset.Id), "success", "sensitive", await MeAsync(admin));
         (await EntriesAsync(admin, "identity.passwordChanged", reset.Id)).ShouldBeEmpty("the administrator's act is the reset");
 
-        var step = await SignInAsync("is-reset", NewPassword);
+        var step = await SignInAsync(node, "is-reset", NewPassword);
         using (var anonymous = node.Client())
         {
             (await SendAsync(anonymous, HttpMethod.Post, "api/v1/auth/change-password",
@@ -91,7 +91,7 @@ public sealed class AuditedAccountsTests(ApiNodeFixture node) : IClassFixture<Ap
     public async Task AUD_I_012_A_renewal_token_used_again_is_in_the_audit_once_without_the_token()
     {
         using var admin = Admin();
-        var person = await PersonAsync(admin, "token-reused");
+        var person = await PersonAsync(node, admin, "token-reused");
         using var anonymous = node.Client();
         async Task<HttpStatusCode> RefreshAsync(string client) => await SendAsync(anonymous, HttpMethod.Post, "api/v1/auth/refresh",
             new { refreshToken = person.RefreshToken, clientKind = "desktop", clientInstanceId = client });
@@ -110,8 +110,8 @@ public sealed class AuditedAccountsTests(ApiNodeFixture node) : IClassFixture<Ap
     public async Task AUD_I_013_An_attempt_to_give_more_rights_than_one_has_is_in_the_audit_as_denied()
     {
         using var admin = Admin();
-        var giver = await PersonAsync(admin, "gives-too-much", "config.rights.edit", "config.rights.view");
-        var target = await PersonAsync(admin, "gets-too-much");
+        var giver = await PersonAsync(node, admin, "gives-too-much", "config.rights.edit", "config.rights.view");
+        var target = await PersonAsync(node, admin, "gets-too-much");
         using var client = node.Client(giver.AccessToken);
 
         using var refused = await client.PutVersionedAsync($"api/v1/users/{target.Id}/grants", 0, Grants("admin.audit.view"), Ct);
@@ -134,7 +134,7 @@ public sealed class AuditedAccountsTests(ApiNodeFixture node) : IClassFixture<Ap
     {
         using var admin = Admin();
         var me = await MeAsync(admin);
-        var person = await PersonAsync(admin, "has-an-account");
+        var person = await PersonAsync(node, admin, "has-an-account");
         var created = await OnlyAsync(admin, "identity.userCreated", person.Id);
         ShouldBe(created, "success", "sensitive", me);
         created["actor"]!["client"]!.GetValue<string>().ShouldBe("desktop", StringCompareShould.IgnoreCase);
@@ -163,7 +163,7 @@ public sealed class AuditedAccountsTests(ApiNodeFixture node) : IClassFixture<Ap
     {
         using var admin = Admin();
         var me = await MeAsync(admin);
-        var person = await PersonAsync(admin, "has-grants", "operate.events.view", "config.users.view");
+        var person = await PersonAsync(node, admin, "has-grants", "operate.events.view", "config.users.view");
         ShouldBe(await OnlyAsync(admin, "rights.grantsChanged", person.Id), "success", "sensitive", me);
 
         var path = $"api/v1/users/{person.Id}/grants";
@@ -193,7 +193,7 @@ public sealed class AuditedAccountsTests(ApiNodeFixture node) : IClassFixture<Ap
     {
         using var admin = Admin();
         var me = await MeAsync(admin);
-        var (first, second) = (await PersonAsync(admin, "first-member"), await PersonAsync(admin, "second-member"));
+        var (first, second) = (await PersonAsync(node, admin, "first-member"), await PersonAsync(node, admin, "second-member"));
         using var made = await admin.PostAsJsonAsync("api/v1/user-groups", new { name = "Night shift", members = new[] { first.Id } }, Ct);
         var body = await made.Content.ReadAsStringAsync(Ct);
         made.StatusCode.ShouldBe(HttpStatusCode.Created, body);
@@ -222,23 +222,23 @@ public sealed class AuditedAccountsTests(ApiNodeFixture node) : IClassFixture<Ap
         return response.StatusCode;
     }
 
-    private static object Grants(params string[] permissions) => new { grants = permissions.Select(p => new { permission = p, scope = new { everything = true } }) };
+    internal static object Grants(params string[] permissions) => new { grants = permissions.Select(p => new { permission = p, scope = new { everything = true } }) };
 
-    private static string Iso(DateTimeOffset at) => Uri.EscapeDataString(at.ToString("O", CultureInfo.InvariantCulture));
+    internal static string Iso(DateTimeOffset at) => Uri.EscapeDataString(at.ToString("O", CultureInfo.InvariantCulture));
 
-    private static async Task<HttpStatusCode> SendAsync(HttpClient client, HttpMethod method, string path, object? body = null)
+    internal static async Task<HttpStatusCode> SendAsync(HttpClient client, HttpMethod method, string path, object? body = null)
     {
         using var request = new HttpRequestMessage(method, path) { Content = body is null ? null : JsonContent.Create(body) };
         using var response = await client.SendAsync(request, Ct);
         return response.StatusCode;
     }
 
-    private static async Task<string> MeAsync(HttpClient client) =>
+    internal static async Task<string> MeAsync(HttpClient client) =>
         JsonNode.Parse(await client.GetStringAsync("api/v1/auth/me", Ct))!["user"]!["id"]!.GetValue<string>();
 
-    private sealed record Person(string Id, string AccessToken, string RefreshToken, string Session, string Instance);
+    internal sealed record Person(string Id, string AccessToken, string RefreshToken, string Session, string Instance);
 
-    private async Task<Person> PersonAsync(HttpClient admin, string login, params string[] permissions)
+    internal static async Task<Person> PersonAsync(ApiNodeFixture node, HttpClient admin, string login, params string[] permissions)
     {
         using var created = await admin.PostAsJsonAsync("api/v1/users", new { login, displayName = login, password = Password }, Ct);
         var body = await created.Content.ReadAsStringAsync(Ct);
@@ -250,18 +250,18 @@ public sealed class AuditedAccountsTests(ApiNodeFixture node) : IClassFixture<Ap
             put.IsSuccessStatusCode.ShouldBeTrue(await put.Content.ReadAsStringAsync(Ct));
         }
 
-        var tokens = await SignInAsync(login, Password);
+        var tokens = await SignInAsync(node, login, Password);
         return new Person(id, tokens["accessToken"]!.GetValue<string>(), tokens["refreshToken"]!.GetValue<string>(), tokens["sessionId"]!.GetValue<string>(), "audit-" + login);
     }
 
-    private async Task<JsonNode> SignInAsync(string login, string password, string clientKind = "desktop")
+    internal static async Task<JsonNode> SignInAsync(ApiNodeFixture node, string login, string password, string clientKind = "desktop")
     {
         using var anonymous = node.Client();
         using var response = await anonymous.PostAsJsonAsync("api/v1/auth/sign-in", new { login, password, clientKind, clientInstanceId = "audit-" + login }, Ct);
         return JsonNode.Parse(await response.Content.ReadAsStringAsync(Ct))!;
     }
 
-    private static void ShouldBe(JsonNode entry, string outcome, string severity, string? actor)
+    internal static void ShouldBe(JsonNode entry, string outcome, string severity, string? actor)
     {
         entry["outcome"]!.GetValue<string>().ShouldBe(outcome);
         entry["severity"]!.GetValue<string>().ShouldBe(severity);
@@ -273,10 +273,10 @@ public sealed class AuditedAccountsTests(ApiNodeFixture node) : IClassFixture<Ap
         }
     }
 
-    private static async Task<JsonNode> OnlyAsync(HttpClient admin, string action, string about) => (await EntriesAsync(admin, action, about, 1)).ShouldHaveSingleItem();
+    internal static async Task<JsonNode> OnlyAsync(HttpClient admin, string action, string about) => (await EntriesAsync(admin, action, about, 1)).ShouldHaveSingleItem();
 
     /// <summary>The entries of an action, when there are as many as expected and everything done before is stored.</summary>
-    private static async Task<List<JsonNode>> EntriesAsync(HttpClient admin, string action, string? about, int atLeast = 0)
+    internal static async Task<List<JsonNode>> EntriesAsync(HttpClient admin, string action, string? about, int atLeast = 0)
     {
         // One writer stores in order: what was done before this export is in the trail when the export is. Its start tells it from others.
         var from = DateTimeOffset.UtcNow.AddHours(-1);

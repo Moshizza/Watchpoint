@@ -161,14 +161,14 @@
       "maintenance": {
         "started": "Maintenance démarrée",
         "extended": "Maintenance prolongée",
-        "ended": "Maintenance terminée",
-        "autoEnded": "Maintenance terminée automatiquement"
+        "ended": "Maintenance terminée"
       },
       "integrations": {
         "packageInstalled": "Paquet installé",
         "packageRemoved": "Paquet retiré",
         "connectionEnabled": "Connexion activée",
         "connectionDisabled": "Connexion désactivée",
+        "connectionRestarted": "Connexion redémarrée",
         "diagnosticActionRun": "Action de diagnostic exécutée",
         "hostPaired": "Hôte appairé",
         "hostPairingCodeCreated": "Code d'appairage d'hôte créé",

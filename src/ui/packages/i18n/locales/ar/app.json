@@ -161,14 +161,14 @@
       "maintenance": {
         "started": "بدء الصيانة",
         "extended": "تمديد الصيانة",
-        "ended": "انتهاء الصيانة",
-        "autoEnded": "انتهاء الصيانة تلقائيًا"
+        "ended": "انتهاء الصيانة"
       },
       "integrations": {
         "packageInstalled": "تثبيت حزمة",
         "packageRemoved": "إزالة حزمة",
         "connectionEnabled": "تفعيل اتصال",
         "connectionDisabled": "تعطيل اتصال",
+        "connectionRestarted": "إعادة تشغيل اتصال",
         "diagnosticActionRun": "تشغيل إجراء تشخيصي",
         "hostPaired": "إقران مضيف",
         "hostPairingCodeCreated": "إنشاء رمز إقران مضيف",

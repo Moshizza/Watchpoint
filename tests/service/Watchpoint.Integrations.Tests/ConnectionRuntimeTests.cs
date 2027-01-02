@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Shouldly;
+using Watchpoint.Audit.Contracts;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Internal.Connections;
@@ -35,6 +36,28 @@ public sealed class ConnectionRuntimeTests
         created.Error.FieldErrors!.Select(f => f.Path).ShouldBe(["/settings/port", "/settings/unknown"], ignoreOrder: true);
         h.Manager.List().ShouldBeEmpty();
         h.Vault.Count.ShouldBe(0, "nothing is stored for a refused connection");
+    }
+
+    [Fact]
+    public async Task IRT_U_202_Who_starts_stops_and_restarts_a_connection_is_in_the_audit_when_it_did_something()
+    {
+        await using var h = new ConnectionHarness();
+        var id = await h.CreateAsync();
+        var by = new ChangeContext(UserId.New(), "api");
+
+        (await h.Manager.StopAsync(id, by, Ct)).IsSuccess.ShouldBeTrue();
+        (await h.Manager.StopAsync(id, by, Ct)).IsSuccess.ShouldBeTrue();
+        (await h.Manager.RestartAsync(id, by, Ct)).IsSuccess.ShouldBeFalse();
+        var stopped = h.Manager.Get(id).Value;
+        (await h.Manager.UpdateAsync(id, new ConnectionUpdate(Enabled: true), stopped.Version, by, Ct)).IsSuccess.ShouldBeTrue();
+        (await h.Manager.StartAsync(id, by, Ct)).IsSuccess.ShouldBeTrue();
+        (await h.Manager.UpdateAsync(id, new ConnectionUpdate(AutoImport: false), h.Manager.Get(id).Value.Version, by, Ct)).IsSuccess.ShouldBeTrue();
+        (await h.Manager.RestartAsync(id, by, Ct)).IsSuccess.ShouldBeTrue();
+
+        await Eventually.UntilAsync(() => h.Audit.Records.Count >= 3, because: "the entries are written", ct: Ct);
+        h.Audit.Records.Select(r => (r.Action.Value, r.Severity)).ShouldBe(
+            [("integrations.connectionDisabled", AuditSeverity.Sensitive), ("integrations.connectionEnabled", AuditSeverity.Normal), ("integrations.connectionRestarted", AuditSeverity.Normal)]);
+        h.Audit.Records.ShouldAllBe(r => r.Actor.Id == by.Actor!.Value.Value && r.Objects.Single().Id == id.Value && r.Outcome == AuditOutcome.Success);
     }
 
     [Fact]

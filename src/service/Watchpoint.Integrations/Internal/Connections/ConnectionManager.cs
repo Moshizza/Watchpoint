@@ -63,6 +63,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
     private readonly IWorkOwnership _ownership;
     private readonly PtzLocks _ptz;
     private readonly IAuditSink? _audit;
+    private readonly IntegrationAudit? _acts;
     private readonly Lock _ownershipGate = new();
     private readonly Dictionary<ConnectionId, long> _ownershipChanges = [];
 
@@ -85,8 +86,9 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
         InventoryCoordinator inventory, ConnectionStateRecorder recorder, ConnectionsOptions options, TimeProvider time, ILogger<ConnectionManager> logger,
         Func<double>? random = null, IWorkOwnership? ownership = null, IAuditSink? audit = null, IUpgradePolicy? policy = null,
         IConnectionUpgradeRepository? upgrades = null, IUpgradeBatchRepository? batches = null, PtzOptions? ptz = null,
-        IRegistryCatchUp? registryCatchUp = null)
+        IRegistryCatchUp? registryCatchUp = null, IntegrationAudit? acts = null)
     {
+        _acts = acts;
         _ptz = new PtzLocks(time, (ptz ?? PtzOptions.Default).HoldTime, (connection, camera, error) => IntegrationLog.CameraNotStopped(logger, connection.Value, camera.NativeId, error));
         _upgrades = upgrades ?? repository as IConnectionUpgradeRepository;
         _batches = batches ?? repository as IUpgradeBatchRepository;
@@ -434,6 +436,11 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
                 return CommonErrors.VersionConflict(expectedVersion.ToString(System.Globalization.CultureInfo.InvariantCulture), "newer");
             }
 
+            if (saved.Enabled != current.Enabled)
+            {
+                AuditEnabled(saved, ctx);
+            }
+
             await DeleteSecretsAsync(id, replaced).ConfigureAwait(false);
             await runtime.ReconfigureAsync(saved, update.NeedsRestart).ConfigureAwait(false);
             if (update.Enabled == true)
@@ -634,17 +641,24 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
         await DeleteSecretsAsync(id, secrets).ConfigureAwait(false);
     }
 
-    public Task<Result> StartAsync(ConnectionId id, CancellationToken ct)
+    public Task<Result> StartAsync(ConnectionId id, ChangeContext ctx, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(ctx);
+
         // Started by hand: a connection that failed over to a backup host goes back to its own (IHO §9).
         _host.Forget(id);
-        return SetEnabledAsync(id, true, ct);
+        return SetEnabledAsync(id, true, ctx, ct);
     }
 
-    public Task<Result> StopAsync(ConnectionId id, CancellationToken ct) => SetEnabledAsync(id, false, ct);
-
-    public async Task<Result> RestartAsync(ConnectionId id, CancellationToken ct)
+    public Task<Result> StopAsync(ConnectionId id, ChangeContext ctx, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(ctx);
+        return SetEnabledAsync(id, false, ctx, ct);
+    }
+
+    public async Task<Result> RestartAsync(ConnectionId id, ChangeContext ctx, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(ctx);
         if (!_runtimes.TryGetValue(id, out var runtime))
         {
             return IntegrationErrors.ConnectionNotFoundError(id);
@@ -662,7 +676,11 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
 
         // Restarted by hand: a connection that failed over to a backup host goes back to its own (IHO §9).
         _host.Forget(id);
-        await runtime.RestartAsync().WaitAsync(ct).ConfigureAwait(false);
+        var restarting = runtime.RestartAsync();
+
+        // Before the wait, which the caller may give up while the restart goes on.
+        _acts?.Connection("integrations.connectionRestarted", id, ctx.Actor, ctx.Origin);
+        await restarting.WaitAsync(ct).ConfigureAwait(false);
         return Result.Success();
     }
 
@@ -1514,7 +1532,11 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
         }
     }
 
-    private async Task<Result> SetEnabledAsync(ConnectionId id, bool enabled, CancellationToken ct)
+    /// <summary>Written as soon as it is stored: what follows can fail or take long, and the connection is on or off all the same.</summary>
+    private void AuditEnabled(Connection saved, ChangeContext ctx) =>
+        _acts?.Connection(saved.Enabled ? "integrations.connectionEnabled" : "integrations.connectionDisabled", saved.Id, ctx.Actor, ctx.Origin);
+
+    private async Task<Result> SetEnabledAsync(ConnectionId id, bool enabled, ChangeContext ctx, CancellationToken ct)
     {
         ConnectionRuntime? target = null;
         var result = await WithConnectionAsync(id, async runtime =>
@@ -1534,7 +1556,13 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
                     return CommonErrors.VersionConflict(current.Version.ToString(System.Globalization.CultureInfo.InvariantCulture), "newer");
                 }
 
+                AuditEnabled(saved, ctx);
                 await runtime.ReconfigureAsync(saved, restart: false).ConfigureAwait(false);
+            }
+            else if (enabled && runtime.Status.State == ConnectionState.Faulted)
+            {
+                // It was on already and is tried again.
+                _acts?.Connection("integrations.connectionRestarted", id, ctx.Actor, ctx.Origin);
             }
 
             if (enabled)

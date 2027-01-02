@@ -194,7 +194,7 @@ public sealed class CommandIntegrationTests(PostgresContainerFixture postgres)
             doors.Count.ShouldBe(1_000);
 
             // Queued while the connection is stopped (an automation's children wait), dispatched in batches once it is up.
-            (await node.Connections.StopAsync(connection, Ct)).IsSuccess.ShouldBeTrue();
+            (await node.Connections.StopAsync(connection, new ChangeContext(null, "test"), Ct)).IsSuccess.ShouldBeTrue();
             var service = node.Services.GetRequiredService<ICommandService>();
             var issuer = new CommandIssuer.Automation(AutomationId.From(Guid.CreateVersion7()), AutomationRunId.From(Guid.CreateVersion7()),
                 UserId.From(Guid.CreateVersion7()));
@@ -205,7 +205,7 @@ public sealed class CommandIntegrationTests(PostgresContainerFixture postgres)
             var group = accepted.Value;
             group.IsGroup.ShouldBeTrue();
             group.TargetCount.ShouldBe(1_000);
-            (await node.Connections.StartAsync(connection, Ct)).IsSuccess.ShouldBeTrue();
+            (await node.Connections.StartAsync(connection, new ChangeContext(null, "test"), Ct)).IsSuccess.ShouldBeTrue();
 
             var done = await Eventually.UntilAsync(() => service.GetGroup(group.Id).Value is { CompletedAt: not null } g ? g : null,
                 TimeSpan.FromSeconds(120), "group completed", ct: Ct);
@@ -248,7 +248,7 @@ public sealed class CommandIntegrationTests(PostgresContainerFixture postgres)
         await Diagnosed(node, async () =>
         {
             var (connection, doors) = await SimulatorAsync(node, new { profile = "office", doors = 1, areas = 1, zonesPerArea = 1, seed = 3, activity = "calm" });
-            (await node.Connections.StopAsync(connection, Ct)).IsSuccess.ShouldBeTrue();
+            (await node.Connections.StopAsync(connection, new ChangeContext(null, "test"), Ct)).IsSuccess.ShouldBeTrue();
             await Eventually.UntilAsync(() => node.Connections.GetStatus(connection).State == ConnectionState.Disabled, _wait, "stopped", ct: Ct);
 
             var id = await RequestAsync(node, doors[0]);

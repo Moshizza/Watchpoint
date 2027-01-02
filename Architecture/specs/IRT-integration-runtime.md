@@ -193,6 +193,8 @@ A user package is installed for the whole site, on one node as on a cluster.
   start verifies again, and a node may refuse what another accepted (development key, platform); its verdict is its own and
   never changes the shared row. Packages refused because one they need had not arrived are looked at again.
   Enabling and disabling follow. Without the database a node keeps what it has.
+- **One entry in the audit** for a package found in a folder (`integrations.packageInstalled`, by the system, `source: folder`): the node whose call stored the content writes it. An upload
+  is written by the node that took it, with who uploaded.
 - **A deleted file is never a removal.** The package stays loaded from the cache and the file is put back (log 1905, health
   degraded for a day).
 - **Removal** is `DELETE /api/v1/packages/{id}/versions/{version}` (`config.integrations.install`, audited
@@ -776,7 +778,7 @@ at 2 s (`IntegrationsOptions.Debounce`), and the product version compared with
 | `GET /api/v1/packages/{id}/versions/{version}` | same | Details incl. problems and docs index |
 | `GET /api/v1/packages/{id}/versions/{version}/docs/{path}` | same | Package documentation (Markdown) |
 | `GET /api/v1/packages/{id}/versions/{version}/connectors/{serverType}/settings-schema` | same | Settings schema + secrets fields + UI hints |
-| `POST /api/v1/packages` (multipart, ≤ 500 MB) | `config.integrations.install` | Install `.wpkg` → verification result |
+| `POST /api/v1/packages` (multipart, ≤ 500 MB) | `config.integrations.install` | Install `.wpkg` → verification result; audited `integrations.packageInstalled`, refused too |
 | `POST /api/v1/packages/{id}/versions/{version}/enable` / `disable` | `config.integrations.install` | |
 | `DELETE /api/v1/packages/{id}/versions/{version}` | `config.integrations.install` | Removes the version from the site (§4.6) → 204 |
 | `GET /api/v1/connections` | `config.integrations.view` (operators see status via HLT later) | List with status |
@@ -785,7 +787,7 @@ at 2 s (`IntegrationsOptions.Debounce`), and the product version compared with
 | `PATCH /api/v1/connections/{id}` | same | Update (settings, secrets replacement, name, location, enabled, autoImport, hostMode, `hostId` of a remote host — IHO §9) with `If-Match` |
 | `DELETE /api/v1/connections/{id}?deleteDevices=true` | same | With its servers and devices or not at all (§7.1); without `deleteDevices` 409 `irt.connection.not_empty` while it has servers |
 | `GET /api/v1/connections/{id}/deletion` | same | What a deletion takes with it: `{ servers, devices, uses: { count, references: [{ kind, id, name }], more } }` (§7.1) |
-| `POST /api/v1/connections/{id}/start` / `stop` / `restart` | `config.integrations.operate` | |
+| `POST /api/v1/connections/{id}/start` / `stop` / `restart` | `config.integrations.operate` | Audited with who did it when it did something: `integrations.connectionEnabled`, `connectionDisabled` (Sensitive, also for `enabled` in `PATCH`), `connectionRestarted` (also a start of one that is faulted) |
 | `POST /api/v1/connections/{id}/upgrade/check` | `config.integrations.edit` | What an upgrade would do, without changing anything (§11) |
 | `POST /api/v1/connections/{id}/upgrade` | `config.integrations.edit` and `config.publish` | Start an upgrade (§11) → `202` |
 | `POST /api/v1/connections/{id}/upgrade/cancel` | same | Give it up → `204` |
@@ -1014,6 +1016,8 @@ Live stream topic `connections` (API §8): status changes.
 | 1911 (#884) | Information | Connection {ConnectionId}: the first states of its devices are taken ({Count} in {Seconds} s) |
 | 1912 (#883) | Warning | Connection {ConnectionId} was not deleted ({Reason}); it is as before with its servers and devices, and can be deleted again |
 | 1913 (#890) | Warning | Connection {ConnectionId}: {Count} reports of its connector were lost because they came faster than this node takes them; further losses are logged once an hour |
+| 1914 (#1033) | Warning | The audit did not take a record about a package or a connection; it is tried again |
+| 1915 (#1033) | Error | The audit takes nothing and the queue for it is full, or the service stops: {Action} is not in the audit; {Lost} lost since the start |
 | 1900 (T9.02s) | Warning | The packages of the other nodes could not be read; this node keeps what it has |
 | 1901 (T9.02s) | Warning | Package {PackageId} {Version} could not be fetched; trying again |
 | 1902 (T9.02s) | Information | Package {PackageId} {Version} fetched from the store |

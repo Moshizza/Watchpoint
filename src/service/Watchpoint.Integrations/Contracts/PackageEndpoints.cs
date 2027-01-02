@@ -1,10 +1,10 @@
 using Microsoft.Extensions.DependencyInjection;
-using Watchpoint.Audit.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Routing;
 using Watchpoint.Api.Contracts;
+using Watchpoint.Integrations.Internal;
 using Watchpoint.Integrations.Internal.Packages;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -101,6 +101,7 @@ public static class PackageEndpoints
             installed = await catalog.InstallAsync(stream, file.FileName, request.HttpContext.CurrentUser().UserId, ct).ConfigureAwait(false);
         }
 
+        request.HttpContext.RequestServices.GetService<IntegrationAudit>()?.Uploaded(request.HttpContext.CurrentUser().UserId, installed);
         if (!installed.TryGetValue(out var package, out var error))
         {
             return Problem(error);
@@ -135,12 +136,7 @@ public static class PackageEndpoints
 
         var actor = http.CurrentUser();
         var result = await catalog.RemoveAsync(packageId, semVersion, actor.UserId, ct).ConfigureAwait(false);
-        if (http.RequestServices.GetService<IAuditSink>() is { } audit)
-        {
-            await audit.WriteAsync(new AuditRecord(new AuditAction("integrations.packageRemoved"),
-                result.IsSuccess ? AuditOutcome.Success : AuditOutcome.Failure, AuditActor.User(actor.UserId.Value, actor.UserId.Value.ToString("D")),
-                [new AuditObjectRef("package", null, $"{packageId.Value} {semVersion}")], null, null), CancellationToken.None).ConfigureAwait(false);
-        }
+        http.RequestServices.GetService<IntegrationAudit>()?.Removed(actor.UserId, packageId, semVersion.ToString(), result);
 
         if (result.IsSuccess)
         {

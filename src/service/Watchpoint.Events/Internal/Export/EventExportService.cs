@@ -1,12 +1,14 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Api.Contracts;
+using Watchpoint.Events.Internal.Privacy;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 
 namespace Watchpoint.Events.Internal.Export;
 /// <summary>Runs export jobs and keeps the files for one hour (spec EVT §9, milestone M2: no file service yet).</summary>
-internal sealed class EventExportService(EventExporter exporter, IJobRegistry jobs, TimeProvider time, ILogger<EventExportService> logger, ExportFiles files)
+internal sealed class EventExportService(EventExporter exporter, IJobRegistry jobs, TimeProvider time, ILogger<EventExportService> logger, ExportFiles files,
+    EventAccessAudit audit)
 {
     /// <summary>Starts an export job.</summary>
     /// <param name="owner">The user who started it.</param>
@@ -16,6 +18,8 @@ internal sealed class EventExportService(EventExporter exporter, IJobRegistry jo
     /// <returns>The job.</returns>
     public JobInfo Start(UserId owner, Contracts.EventQuery query, ExportFormat format, string language)
     {
+        // The job goes on when the request is over, and with it from where it came.
+        var actor = audit.ActorOf(owner);
         JobInfo? started = null;
         started = jobs.Start("events.export", owner, async (progress, ct) =>
         {
@@ -24,15 +28,34 @@ internal sealed class EventExportService(EventExporter exporter, IJobRegistry jo
             Result<int> rows;
             var file = files.Create(extension);
             var path = file.Name;
-            await using (file.ConfigureAwait(false))
+            int count;
+            var recorded = false;
+            try
             {
-                rows = await exporter.ExportAsync(query, format, file, language, ct).ConfigureAwait(false);
-            }
+                await using (file.ConfigureAwait(false))
+                {
+                    rows = await exporter.ExportAsync(query, format, file, language, ct).ConfigureAwait(false);
+                }
 
-            if (!rows.TryGetValue(out var count, out var error))
+                recorded = true;
+                if (!rows.TryGetValue(out count, out var error))
+                {
+                    await audit.ExportedAsync(actor, query, extension, null, error.Code.Value).ConfigureAwait(false);
+                    File.Delete(path);
+                    return error;
+                }
+
+                await audit.ExportedAsync(actor, query, extension, count, null).ConfigureAwait(false);
+            }
+            catch
             {
                 File.Delete(path);
-                return error;
+                if (!recorded)
+                {
+                    await audit.ExportedAsync(actor, query, extension, null, "failed").ConfigureAwait(false);
+                }
+
+                throw;
             }
 
             progress.Report(100);

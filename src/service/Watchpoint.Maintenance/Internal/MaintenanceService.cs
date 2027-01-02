@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -415,7 +416,7 @@ internal sealed class MaintenanceService(
             return null;
         }
 
-        var period = ToDomain(await db.Periods.AsNoTracking().SingleAsync(p => p.Id == id, ct).ConfigureAwait(false));
+        var period = ToDomain(await db.Periods.AsNoTracking().SingleAsync(p => p.Id == id, CancellationToken.None).ConfigureAwait(false));
         status.Apply(period);
         await PublishEndedAsync(period, actor, ct).ConfigureAwait(false);
         return period;
@@ -454,14 +455,15 @@ internal sealed class MaintenanceService(
 
     private async Task PublishEndedAsync(MaintenancePeriod period, UserId? actor, CancellationToken ct)
     {
-        await events.PublishAsync(
-            "maintenance.ended",
-            new Dictionary<string, WpValue> { ["id"] = WpValue.String(period.Id.ToString()), ["endReason"] = WpValue.String(period.EndReason!.Value.ToString()) },
-            relatedEntity: null,
-            RecordOrigin.System,
-            ct).ConfigureAwait(false);
-
+        // The period has ended: this is written first, and also when nobody waits for the answer any more.
         var auditActor = actor is { } a ? AuditActor.User(a.Value, DisplayNameOf(a)) : AuditActor.System("maintenance");
+        var reason = period.EndReason!.Value switch
+        {
+            MaintenanceEndReason.Manual => "manual",
+            MaintenanceEndReason.AutoEnded => "autoEnded",
+            MaintenanceEndReason.Superseded => "superseded",
+            var other => throw new InvalidOperationException($"The end reason {other} has no name in the audit."),
+        };
         await audit.WriteAsync(
             new AuditRecord(
                 new AuditAction("maintenance.ended"),
@@ -469,8 +471,15 @@ internal sealed class MaintenanceService(
                 auditActor,
                 [new AuditObjectRef("maintenance.period", period.Id)],
                 null,
-                null,
+                JsonSerializer.SerializeToElement(new { reason }),
                 AuditSeverity.Sensitive),
+            CancellationToken.None).ConfigureAwait(false);
+
+        await events.PublishAsync(
+            "maintenance.ended",
+            new Dictionary<string, WpValue> { ["id"] = WpValue.String(period.Id.ToString()), ["endReason"] = WpValue.String(period.EndReason!.Value.ToString()) },
+            relatedEntity: null,
+            RecordOrigin.System,
             ct).ConfigureAwait(false);
 
         MaintenanceLog.Ended(logger, period.Id, period.EndReason!.Value);

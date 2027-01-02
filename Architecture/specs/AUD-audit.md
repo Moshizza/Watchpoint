@@ -105,16 +105,16 @@ request context use `AuditActor.System("scheduler")`.
 | automations | `started`, `cancelled`, `held`, `resumed` (AUT §7.6; by hand only, without the values) |
 | alarms | `acknowledged`, `closed`, `closedWithoutReport`, `shelved`, `transferred`, `muted`; `raised`, `commented` (scripts only) (ALM §7.6) |
 | secrets | `create`, `replace`, `delete`, `read` (once an hour for each secret and reader, with the number), `denied` (SEC §11) |
-| maintenance | `started`, `extended`, `ended`, `autoEnded` |
-| integrations | `packageInstalled`, `packageRemoved`, `connectionEnabled`, `connectionDisabled`, `diagnosticActionRun`, `connectionUpgradeStarted`, `connectionUpgradeCancelled`, `connectionUpgraded`, `connectionUpgradeRolledBack`, `connectionUpgradeRefused` (IRT §11), `hostPaired`, `hostPairingCodeCreated`, `hostDeleted`, `hostRestarted`, `hostCertificateRenewed` (M4, IHO §7–§8) |
-| privacy | `personalDataViewed` (aggregate), `personalDataPurged` (HIS §12), `subjectExported`, `subjectErased`, `eventsExported` |
+| maintenance | `started`, `extended`, `ended` (`reason`: `manual`, `autoEnded`, `superseded`; MNT §5.4) |
+| integrations | `packageInstalled`, `packageRemoved`, `connectionEnabled`, `connectionDisabled`, `connectionRestarted` (by hand, IRT §10), `diagnosticActionRun`, `connectionUpgradeStarted`, `connectionUpgradeCancelled`, `connectionUpgraded`, `connectionUpgradeRolledBack`, `connectionUpgradeRefused` (IRT §11), `hostPaired`, `hostPairingCodeCreated`, `hostDeleted`, `hostRestarted`, `hostCertificateRenewed` (M4, IHO §7–§8) |
+| privacy | `personalDataViewed` (once an hour for a reader and a person or event, EVT §7.2), `personalDataPurged` (HIS §12), `subjectExported`, `subjectErased`, `eventsExported` |
 | video | `liveViewed` (once per person and camera in 10 min, VID §6), `playbackStarted`, `playbackViewed` (with the range that was seen), `ptzTaken`, `ptzRefused` (once for each holder, VID §7), `snapshotTaken`, `bookmarkCreated` (VID §10) |
 | licence (M7), scripts (M8), cluster (M9) | added by those specs |
 | audit | `chainVerificationFailed`, `checkpointCreated`, `retentionPurged`, `exported` |
 
 Each action has a translation key `audit.action.<module>.<verb>` (en/fr/ar).
 
-A test compares this list with the code (AUD-U-026). Some actions are listed and not written yet; the test names them, with what the audit has instead (#1033).
+A test compares this list with the code (AUD-U-026). An action that is listed and not written yet is named there, with what the audit has instead; there is none now (#1033).
 
 **One act, one entry** (#1033):
 
@@ -125,6 +125,10 @@ A test compares this list with the code (AUD-U-026). Some actions are listed and
 - **Accounts, groups and grants** changed directly are in `userCreated`, `userUpdated`, `userDeleted` (IDN §14), `groupChanged` and `grantsChanged` (RGT §10.2), with ids and what
   changed, without values of a person. What a publication changes is in `config.published`, what a rights copy changes in `copyApplied`.
 - **More rights than one may give**: `escalationDenied` for the attempt (a direct change, a publication, a copy, its undoing), not for a check or a preview (RGT §10.2).
+- **Packages and connections** by hand: `packageInstalled`, also when the package is refused (then failed), and `packageRemoved`; `connectionEnabled`, `connectionDisabled` and
+  `connectionRestarted` only when something changed. Changed by a publication, a connection is in the entry of that. A package that somebody put into the folder of a node is one
+  entry for the site, by the system with `source: folder`, written by the node that stores it (IRT §4.6): who put it there is not known.
+- **Personal data that is looked at** and the **export of events**: EVT §7.2, with what is not counted and why.
 - **From where**: an act of a request has the client, the workstation and the address of it. `IAuditActors` (`Watchpoint.Audit.Contracts`) knows them for a module that has only the id.
 
 ## 5. Writer

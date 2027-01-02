@@ -58,7 +58,10 @@ public static class EventsModule
         services.AddHostedService(sp => sp.GetRequiredService<ExportFiles>());
         services.AddSingleton(sp => new EventExportService(
             sp.GetRequiredService<EventExporter>(), sp.GetRequiredService<IJobRegistry>(), sp.GetRequiredService<TimeProvider>(),
-            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<EventExportService>>(), sp.GetRequiredService<ExportFiles>()));
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<EventExportService>>(), sp.GetRequiredService<ExportFiles>(),
+            sp.GetRequiredService<Internal.Privacy.EventAccessAudit>()));
+        services.AddSingleton<Internal.Privacy.EventAccessAudit>();
+        services.AddSingleton<Watchpoint.Audit.Contracts.IAuditQueueStatistics>(sp => sp.GetRequiredService<Internal.Privacy.EventAccessAudit>());
         services.AddSingleton<Internal.Privacy.SubjectRequests>();
         services.TryAddSingleton(sp => new Internal.Privacy.ErasureProof(
             (token, session) => sp.GetRequiredService<Watchpoint.Identity.Contracts.IAuthenticationService>().ValidateStepUp(token, session), sp.GetRequiredService<TimeProvider>()));

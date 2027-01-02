@@ -139,7 +139,7 @@ running.
   reminders to the initiator (and NotifyGroup) at 15 min and 5 min before `ExpectedEnd`
   (live `Notice` + notification), then at `ExpectedEnd`: if `AutoEnd` → end with `AutoEnded`,
   else system event `maintenance.overdue` every 30 min until ended.
-- End → system event `maintenance.ended`, audit, sessions may sign in
+- End → audit `maintenance.ended` with the `reason` (`manual`, `autoEnded`, `superseded`), system event `maintenance.ended`, sessions may sign in
   again (clients showing the maintenance screen retry automatically on the `system` topic
   change — they keep an unauthenticated status poll `GET /api/v1/system/status` every 30 s).
 
