@@ -12,6 +12,31 @@ public static partial class TemplateLoader
     [GeneratedRegex(@"\{\s*([^}]+)\s*\}")]
     private static partial Regex ExpressionRegex();
 
+    [GeneratedRegex("^[A-Za-z0-9._-]{1,64}$")]
+    private static partial Regex NameRegex();
+
+    /// <summary>Reads a template of the package by its name, with or without <c>.json</c>. The templates are in the assembly: no file is opened.</summary>
+    /// <param name="name">The name: letters, digits, <c>.</c>, <c>-</c> and <c>_</c>.</param>
+    /// <returns>The document, or null when the package has no such template.</returns>
+    public static string? ReadBuiltIn(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        if (!NameRegex().IsMatch(name))
+        {
+            return null;
+        }
+
+        var resource = "templates/" + (name.EndsWith(".json", StringComparison.Ordinal) ? name : name + ".json");
+        using var stream = typeof(TemplateLoader).Assembly.GetManifestResourceStream(resource);
+        if (stream is null)
+        {
+            return null;
+        }
+
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+
     /// <summary>Parses template JSON text into a strongly-typed <see cref="MappingTemplate"/>.</summary>
     public static MappingTemplate ParseTemplate(string json)
     {
@@ -138,7 +163,9 @@ public static partial class TemplateLoader
                     }
                 }
 
-                var expandedDevice = dev with { Key = fullKey, Name = names };
+                // The addresses of a command are written for the first device, as those of the points.
+                var commands = dev.Commands?.ToDictionary(c => c.Key, c => c.Value with { Index = idx, AddressOffset = globalOffset });
+                var expandedDevice = dev with { Key = fullKey, Name = names, Commands = commands };
                 result.Add((expandedDevice, points));
             }
         }

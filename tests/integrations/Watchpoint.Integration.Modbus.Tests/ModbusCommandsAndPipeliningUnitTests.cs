@@ -44,9 +44,12 @@ public sealed class ModbusCommandsAndPipeliningUnitTests
         var target = new DeviceHandle(new DeviceKey("u1", "d1"), "ac.door", "1.0", new Dictionary<string, WpValue>(), []);
         var cmd = new ConnectorCommand(Guid.NewGuid(), target, "open", new Dictionary<string, WpValue>(), time.GetUtcNow().AddMinutes(1), 1, CommandPriority.Normal);
 
-        var task = CommandMapper.ExecuteCommandAsync(transport, 1, cmdDef, cmd, (t, a, q) => Task.FromResult(ReadOnlyMemory<byte>.Empty), time, CancellationToken.None);
-        time.Advance(TimeSpan.FromMilliseconds(150));
-        await task;
+        // How long it lasts and what ends it: MODB-U-048 to MODB-U-051.
+        await CommandMapper.ExecuteCommandAsync(transport, 1, cmdDef, cmd, (t, a, q) => Task.FromResult(ReadOnlyMemory<byte>.Empty), time, CancellationToken.None);
+        transport.Sent.Count.ShouldBe(1);
+        CommandMapper.TryPulseLength(cmdDef.Pulse!, cmd.Arguments, out var length).ShouldBeTrue();
+        length.ShouldBe(TimeSpan.FromMilliseconds(100));
+        await CommandMapper.EndPulseAsync(transport, 1, cmdDef, cmd, CancellationToken.None);
 
         transport.Sent.Count.ShouldBe(2);
         transport.Sent[0].FunctionCode.ShouldBe(FunctionCodes.WriteSingleCoil);

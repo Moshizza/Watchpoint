@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
@@ -54,16 +55,26 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
         _customTimeProvider = timeProvider;
     }
 
+    /// <summary>Gets what reads a template that is not in the settings; replaced in tests only.</summary>
+    internal Func<string, string?> ReadTemplate { get; init; } = TemplateLoader.ReadBuiltIn;
+
     private sealed record UnitExecutionPlan(
         byte UnitId,
         string UnitNativeId,
         IReadOnlyList<DeviceTemplate> Devices,
         IReadOnlyList<PointDefinition> Points,
         IReadOnlyList<ReadBlock> Blocks,
+        int MaxGap,
         int MaxRegisters,
         IReadOnlyDictionary<string, CommandDefinition> Commands)
     {
+        private static readonly IReadOnlySet<DeviceKey> _none = new HashSet<DeviceKey>();
+
         public string? DeviceOf(PointDefinition point) => point.DeviceKey ?? (Devices.Count > 0 ? Devices[0].Key : null);
+
+        /// <summary>What is read in a round: also nothing that the unit said it does not have.</summary>
+        public IReadOnlyList<ReadBlock> BlocksWithout(IReadOnlySet<DeviceKey>? disabled, IllegalAddresses illegal) =>
+            illegal.Without(BlocksWithout(disabled ?? _none), disabled is { Count: > 0 } ? 0 : MaxGap, MaxRegisters);
 
         /// <summary>What is read: nothing of a device that is switched off (INT §7.2), not even between the registers of two others.</summary>
         public IReadOnlyList<ReadBlock> BlocksWithout(IReadOnlySet<DeviceKey> disabled)
@@ -138,13 +149,22 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
         if (node["maxInFlight"] is JsonNode mif) _maxInFlight = mif.GetValue<int>();
 
         var newUnits = new List<UnitExecutionPlan>();
+        var own = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
+        foreach (var document in (node["templates"] as JsonArray ?? []).OfType<JsonObject>())
+        {
+            if (document["id"] is JsonValue id && id.TryGetValue<string>(out var name))
+            {
+                own[name] = document;
+            }
+        }
+
         if (node["units"] is JsonArray uArr)
         {
-            foreach (var u in uArr)
+            for (var place = 0; place < uArr.Count; place++)
             {
-                if (u is not JsonObject uObj) continue;
+                if (uArr[place] is not JsonObject uObj) continue;
                 var unitId = (byte)(uObj["unitId"]?.GetValue<int>() ?? 1);
-                var tplPath = uObj["template"]?.GetValue<string>() ?? "";
+                var templateName = uObj["template"]?.GetValue<string>() ?? "";
                 var offset = uObj["offset"]?.GetValue<int>() ?? 0;
                 var prefix = uObj["prefix"]?.GetValue<string>() ?? "";
                 var maxGap = uObj["maxGap"]?.GetValue<int>() ?? 10;
@@ -162,18 +182,23 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
                     exclude = new HashSet<string>(exArr.Select(x => x!.GetValue<string>()));
                 }
 
-                string templateText;
+                IReadOnlyList<(DeviceTemplate Device, IReadOnlyList<PointDefinition> Points)> expanded;
                 try
                 {
-                    templateText = LoadTemplateFile(tplPath);
-                }
-                catch (Exception)
-                {
-                    return Result.Failure(CommonErrors.ValidationFailed([CommonErrors.InvalidFormatAt("/units", "Template not found: " + tplPath)]));
-                }
+                    var text = own.TryGetValue(templateName, out var document) ? document.ToJsonString() : ReadTemplate(templateName);
+                    if (text is null)
+                    {
+                        return Result.Failure(CommonErrors.ValidationFailed(
+                            [CommonErrors.InvalidFormatAt($"/units/{place.ToString(CultureInfo.InvariantCulture)}/template", "a template of the package or of this connection")]));
+                    }
 
-                var template = TemplateLoader.ParseTemplate(templateText);
-                var expanded = TemplateLoader.ExpandTemplate(template, offset, prefix, customNames, exclude);
+                    expanded = TemplateLoader.ExpandTemplate(TemplateLoader.ParseTemplate(text), offset, prefix, customNames, exclude);
+                }
+                catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException or ArgumentException or OverflowException or NullReferenceException)
+                {
+                    return Result.Failure(CommonErrors.ValidationFailed(
+                        [CommonErrors.InvalidFormatAt($"/units/{place.ToString(CultureInfo.InvariantCulture)}/template", "a valid template document")]));
+                }
 
                 var unitNativeId = $"unit-{unitId}";
                 var allPoints = new List<PointDefinition>();
@@ -194,35 +219,13 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
                 }
 
                 var blocks = ReadPlanner.PlanReads(allPoints, maxGap, maxRegs);
-                newUnits.Add(new UnitExecutionPlan(unitId, unitNativeId, devices, allPoints, blocks, maxRegs, commands));
+                newUnits.Add(new UnitExecutionPlan(unitId, unitNativeId, devices, allPoints, blocks, maxGap, maxRegs, commands));
             }
         }
 
         _units = newUnits;
 
         return Result.Success();
-    }
-
-    private static string LoadTemplateFile(string templatePath)
-    {
-        if (File.Exists(templatePath))
-        {
-            return File.ReadAllText(templatePath);
-        }
-
-        var candidate = Path.Combine(AppContext.BaseDirectory, templatePath);
-        if (File.Exists(candidate))
-        {
-            return File.ReadAllText(candidate);
-        }
-
-        var candidateTemplates = Path.Combine(AppContext.BaseDirectory, "templates", Path.GetFileName(templatePath));
-        if (File.Exists(candidateTemplates))
-        {
-            return File.ReadAllText(candidateTemplates);
-        }
-
-        throw new FileNotFoundException($"Template file not found: {templatePath}");
     }
 
     /// <inheritdoc />
@@ -310,6 +313,7 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
         var effectiveTime = _customTimeProvider ?? Context.Time;
         var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         CountAnew();
+        _partlySaid = false;
 
         _pollingLoop = new PollingLoop(
             "modbus-poller",
@@ -327,6 +331,7 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
                     throw;
                 }
 
+                await EndPulsesAsync(all: false, token);
                 await PollAllUnitsAsync(token);
             },
             Context.Sink,
@@ -414,6 +419,14 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
     // A refresh and the regular poll can run at the same time.
     private readonly ReadOrder _readOrder = new();
 
+    /// <summary>What each unit refused to read. Not part of the plan: a new description of the devices does not forget it.</summary>
+    private readonly ConcurrentDictionary<byte, IllegalAddresses> _illegal = new();
+
+    /// <summary>The last value read of each point, for its report as bad.</summary>
+    private readonly ConcurrentDictionary<(DeviceKey Device, string Property), WpValue> _values = new();
+
+    private readonly PulseEnds _pulses = new();
+
     private async ValueTask PollAllUnitsAsync(CancellationToken cancellationToken)
     {
         var effectiveTime = _customTimeProvider ?? Context.Time;
@@ -425,7 +438,7 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
 
         // A gateway that says nothing is no proof; where nothing is to be read, the open link has to do.
         var disabled = Context.Devices.Disabled;
-        var units = _units.Select(u => (Unit: u, Blocks: u.BlocksWithout(disabled))).ToList();
+        var units = _units.Select(u => (Unit: u, Blocks: u.BlocksWithout(disabled, _illegal.GetOrAdd(u.UnitId, _ => new IllegalAddresses(effectiveTime))))).ToList();
         var answered = _transport is { IsConnected: true } && units.All(u => u.Blocks.Count == 0);
 
         // By unit id, not by entry: a unit can have several templates.
@@ -442,6 +455,24 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
                 try
                 {
                     respPdu = await _transport!.SendAsync(unit.UnitId, reqPdu, cancellationToken);
+                }
+                catch (ModbusException ex) when (IllegalAddresses.IsAboutTheRequest(ex.ExceptionCode))
+                {
+                    // The unit is there and lacks something of this block: the next round asks for less.
+                    answered = true;
+                    Heard();
+                    troubles.TryAdd(unit.UnitId, null);
+                    foreach (var point in _illegal[unit.UnitId].Refused(block, ex.ExceptionCode))
+                    {
+                        ModbusLog.PointRefused(Logger, unit.UnitId, ex.ExceptionCode, point.Table, point.Address);
+                        if (unit.DeviceOf(point) is { } device)
+                        {
+                            var key = new DeviceKey(unit.UnitNativeId, device);
+                            Context!.Sink.ReportProperty(key, point.Property, _values.GetValueOrDefault((key, point.Property)), Quality.Bad, effectiveTime.GetUtcNow());
+                        }
+                    }
+
+                    continue;
                 }
                 catch (ModbusException ex)
                 {
@@ -522,6 +553,7 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
                         foreach (var kvp in props)
                         {
                             var wpVal = ToWpValue(kvp.Value);
+                            _values[(key, kvp.Key)] = wpVal;
                             _readOrder.Report(Context.Sink, read, key, kvp.Key, wpVal, effectiveTime.GetUtcNow());
                         }
                     }
@@ -547,7 +579,17 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
         {
             ReportAlive();
         }
+
+        if (!_partlySaid && _illegal.Any(u => u.Value.AnyLeftOut))
+        {
+            _partlySaid = true;
+            ReportDegraded(ConnectorMessage.Of("errors.addressesRefused",
+                ("units", string.Join(", ", _illegal.Where(u => u.Value.AnyLeftOut).Select(u => u.Key).Order()))));
+        }
     }
+
+    /// <summary>Whether this connection was said to work only partly; it stays so until it is made anew.</summary>
+    private volatile bool _partlySaid;
 
     /// <summary>The units that are said to be off: once when it begins, once when it is over.</summary>
     private readonly ConcurrentDictionary<byte, bool> _off = new();
@@ -633,6 +675,11 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
         }
 
         var effectiveTime = _customTimeProvider ?? Context.Time;
+        var length = TimeSpan.Zero;
+        if (cmdDef.Pulse is { } pulse && !CommandMapper.TryPulseLength(pulse, command.Arguments, out length))
+        {
+            return ConnectorCommandResult.Failed(FailureCategory.NotSupported, ConnectorMessage.Of("errors.pulseLength"));
+        }
 
         try
         {
@@ -641,7 +688,8 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
                 await _transport.ConnectAsync(ct);
             }
 
-            await CommandMapper.ExecuteCommandAsync(
+            var end = cmdDef.Pulse is null ? null : new PulseEnd(command.Target.Key, targetUnit.UnitId, cmdDef, command, effectiveTime.GetUtcNow() + length);
+            await _pulses.BeginAsync(command.Target.Key, end, () => CommandMapper.ExecuteCommandAsync(
                 _transport!,
                 targetUnit.UnitId,
                 cmdDef,
@@ -652,8 +700,15 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
                     var resp = await _transport!.SendAsync(targetUnit.UnitId, pdu, ct);
                     return resp.Data.Length > 1 ? resp.Data.Slice(1) : resp.Data;
                 },
-                cancellationToken: ct);
+                cancellationToken: ct), ct);
             Heard();
+            if (end is not null)
+            {
+                // Whatever ends this wait early, the output goes back: EndPulsesAsync does what is not done here.
+                await Task.Delay(length, effectiveTime, ct);
+                await EndPulseAsync(end, ct);
+                Heard();
+            }
 
             if (Logger.IsEnabled(LogLevel.Information))
             {
@@ -666,6 +721,10 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
         {
             Heard();
             return ConnectorCommandResult.Failed(FailureCategory.RefusedBySystem, ConnectorMessage.Of("errors.refused", ("reason", ex.Message)));
+        }
+        catch (IOException ex)
+        {
+            return ConnectorCommandResult.Failed(FailureCategory.ConnectionDown, ConnectorMessage.Of("errors.connectionLost", ("reason", ex.Message)));
         }
         catch (TimeoutException ex)
         {
@@ -686,11 +745,59 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
         }
     }
 
+    private async Task EndPulseAsync(PulseEnd end, CancellationToken ct)
+    {
+        if (await _pulses.EndAsync(end, () => CommandMapper.EndPulseAsync(_transport!, end.UnitId, end.Command, end.Request, ct), ct) && end.WasLate)
+        {
+            ModbusLog.PulseEnded(Logger, end.Device.NativeId);
+        }
+    }
+
+    /// <summary>Puts the outputs back whose command could not: the link was lost in between, or the command was given up.</summary>
+    /// <param name="all">Also those that are not due yet: the connection stops, and nobody would do it later.</param>
+    /// <param name="ct">Cancellation.</param>
+    private async Task EndPulsesAsync(bool all, CancellationToken ct)
+    {
+        var now = (_customTimeProvider ?? Context.Time).GetUtcNow();
+        foreach (var end in _pulses.Open.Where(e => all || e.Due <= now))
+        {
+            try
+            {
+                await EndPulseAsync(end, ct);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                // Tried again in the next round, as long as the connection runs.
+                if (end.SayLate())
+                {
+                    ModbusLog.PulsePending(Logger, end.Device.NativeId, ex.Message);
+                }
+            }
+        }
+    }
+
     /// <inheritdoc />
     protected override async ValueTask DisconnectAsync(CancellationToken ct)
     {
         if (_transport is not null)
         {
+            if (_transport.IsConnected)
+            {
+                try
+                {
+                    await EndPulsesAsync(all: true, ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    // No time left.
+                }
+            }
+
+            foreach (var end in _pulses.Open)
+            {
+                ModbusLog.PulseLeftOpen(Logger, end.Device.NativeId);
+            }
+
             await _transport.DisposeAsync();
         }
     }

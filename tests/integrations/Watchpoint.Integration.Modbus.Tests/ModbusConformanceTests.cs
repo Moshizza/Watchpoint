@@ -18,6 +18,8 @@ public sealed class ModbusConformanceTests : ConnectorConformanceTests<ModbusCon
 
     private ModbusVendorSimulator? _simulator;
 
+    protected override ModbusConnector CreateConnector() => new() { ReadTemplate = File.ReadAllText };
+
     protected override IVendorSimulator CreateSimulator()
     {
         _simulator = new ModbusVendorSimulator();

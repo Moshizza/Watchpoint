@@ -27,7 +27,7 @@ internal static class Modbus
     public static async Task<ConnectionId> ConnectAsync(ContractNode node, RelayModbusServer server, byte unitId = 1)
     {
         var settings = $$"""
-            { "host": "127.0.0.1", "port": {{server.Port}}, "units": [ { "unitId": {{unitId}}, "template": "templates/generic-io-8di-8do.json" } ] }
+            { "host": "127.0.0.1", "port": {{server.Port}}, "units": [ { "unitId": {{unitId}}, "template": "generic-io-8di-8do" } ] }
             """;
         using var document = System.Text.Json.JsonDocument.Parse(settings);
         var manager = node.Get<IConnectionManager>();

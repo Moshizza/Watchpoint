@@ -12,12 +12,13 @@ public sealed record ReadBlock(
 /// <summary>Optimizes and batches Modbus read requests.</summary>
 public static class ReadPlanner
 {
-    /// <summary>Plans and coalesces individual point reads into contiguous blocks.</summary>
+    /// <summary>Plans and coalesces individual point reads into contiguous blocks, and begins one at each of <paramref name="cuts"/>.</summary>
     public static IReadOnlyList<ReadBlock> PlanReads(
         IEnumerable<PointDefinition> points,
         int maxGap = 10,
         int maxRegisters = 120,
-        int maxCoils = 2000)
+        int maxCoils = 2000,
+        IReadOnlySet<(ModbusTable Table, int Address)>? cuts = null)
     {
         var blocks = new List<ReadBlock>();
 
@@ -46,7 +47,9 @@ public static class ReadPlanner
                 var potentialEnd = Math.Max(blockEnd, ptEnd);
                 var potentialSpan = potentialEnd - blockStart;
 
-                if (gap <= maxGap && potentialSpan <= maxBlockSize)
+                // A cut within the gap counts too: the address after a point that was left out.
+                var cut = gap >= 0 && cuts?.Any(c => c.Table == table && c.Address >= blockEnd && c.Address <= pt.Address) == true;
+                if (!cut && gap <= maxGap && potentialSpan <= maxBlockSize)
                 {
                     currentPoints.Add(pt);
                     blockEnd = (ushort)potentialEnd;
