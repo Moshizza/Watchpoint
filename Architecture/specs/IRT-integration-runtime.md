@@ -481,7 +481,11 @@ Every transition: update in-memory status, append a `connection.state` record to
 (`{ connectionId, state, reason }`), insert into `connection_events`, raise `StatusChanged`.
 The root server's health is reported by the connector; in addition, when the runtime moves a
 connection to `Faulted`/`Stopping`/`Disabled`, it ingests `Health(Unknown, reason)` for the
-connection's root servers so devices become stale (STA §6.1). These side effects run on the connection's ordered
+connection's root servers so devices become stale (STA §6.1). It does the same at once when the link to the remote host of the
+connection is cut: what the connector there reports does not arrive (#77). Its root servers keep their faults then, and one that is `Offline`
+stays so: a short cut ends no alarm and raises none again. The state of the connection, and the alarm on it, go on as in §7.2 (`FaultAfter`). When the
+connection is back, the root servers have the health again that the connector reported last. After the crash of an isolated host nothing is marked during the few
+seconds until it runs again; when it does not, the connection becomes `Faulted`. These side effects run on the connection's ordered
 recording queue (each step's failure is logged, 1822), never on the mailbox. `connection.state` is registered with the
 log (`ILogRecordTypeRegistry`, schema 1, body `{ connectionId, state, reason }`, origin `connection`).
 

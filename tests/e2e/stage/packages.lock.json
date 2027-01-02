@@ -156,6 +156,14 @@
       "watchpoint.integration.simulator.engine": {
         "type": "Project"
       },
+      "watchpoint.integration.snmp": {
+        "type": "Project",
+        "dependencies": {
+          "Lextm.SharpSnmpLib": "[12.5.8, )",
+          "Watchpoint.Integration.Abstractions": "[1.0.0, )",
+          "Watchpoint.Integration.Sdk": "[1.0.0, )"
+        }
+      },
       "watchpoint.integrations.testing": {
         "type": "Project",
         "dependencies": {
@@ -227,6 +235,12 @@
         "dependencies": {
           "JsonPointer.Net": "6.0.1"
         }
+      },
+      "Lextm.SharpSnmpLib": {
+        "type": "CentralTransitive",
+        "requested": "[12.5.8, )",
+        "resolved": "12.5.8",
+        "contentHash": "ls3t1W1AmXcfysJKLQY7G4q0X6l1QrRh/e7B34coOm95lnCbq3eldQSDOl/P7ZNlUKV2FjiMYqPc/pE2n3JKiA=="
       },
       "Microsoft.CodeAnalysis.CSharp": {
         "type": "CentralTransitive",

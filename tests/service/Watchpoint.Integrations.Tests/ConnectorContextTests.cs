@@ -978,7 +978,7 @@ public sealed class ConnectorContextTests
         h.Ingest.All.Where(o => o.Kind == ObservationKind.Property).Select(o => o.Value).ToArray()
             .ShouldBe([WpValue.Int(1), WpValue.Int(2), WpValue.Int(3)]);
         h.Ingest.All.Where(o => o.Kind == ObservationKind.Health).Select(o => o.Health!.Connectivity).ShouldBe([Connectivity.Offline, Connectivity.Online]);
-        sink.LastServerConnectivity("dynamic").ShouldBe(Connectivity.Online, "a replay does not bring back the older connectivity");
+        sink.LastServerHealth("dynamic")!.Connectivity.ShouldBe(Connectivity.Online, "a replay does not bring back the older connectivity");
     }
 
     [Fact]

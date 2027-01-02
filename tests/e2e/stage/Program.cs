@@ -39,6 +39,7 @@ if (Directory.Exists(output))
 using var key = new TestKey("e2e-dev");
 key.WriteDevelopmentKey(Path.Combine(output, "dev-keys"));
 Stage("Simulator", SimulatorPackage.Stage);
+Stage("Snmp", SnmpPackage.Stage);
 Stage("Modbus", ModbusPackage.Stage);
 Console.WriteLine(output);
 return 0;

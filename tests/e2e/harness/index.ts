@@ -41,6 +41,7 @@ export { mediaPrograms, videoSettings } from './media.ts';
 export { ModbusGateway } from './modbus.ts';
 export { Authenticator } from './mfa.ts';
 export { commonAllowedErrors, nodeUrl, startNode, type RunningNode, type StartNodeOptions } from './node.ts';
+export { remoteDevice, RemoteSite, remoteSettings } from './remote.ts';
 export { SmsProvider, type Sms } from './sms.ts';
 export { Wpsim, wpsimUrl } from './wpsim.ts';
 

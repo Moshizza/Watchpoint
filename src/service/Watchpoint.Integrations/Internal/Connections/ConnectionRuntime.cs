@@ -14,6 +14,7 @@ using Watchpoint.Integrations.Internal.Storage;
 using Watchpoint.Integrations.Loading;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Values;
+using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Registry.Contracts;
 using ConnectorStatus = Watchpoint.Integration.Abstractions.Context.ConnectionStatus;
 using IConnectionStore = Watchpoint.Integration.Abstractions.Context.IConnectionStore;
@@ -570,8 +571,8 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
         Transition(_state, flooding ? KernelMessage.Of("irt.connection.flooding", ("pending", pending)) : _instance is null ? _reason : null);
         var id = _connection.Id;
-        _records.Post(() => _services.Recorder.ReportRootHealthAsync(id, native => sink?.LastServerConnectivity(native) ?? Connectivity.Online,
-            flooding ? [ObservationSink.FloodingFault] : [], flooding ? "irt.connection.flooding" : null));
+        _records.Post(() => _services.Recorder.ReportRootHealthAsync(id, native => new HealthReport(sink?.LastServerHealth(native)?.Connectivity ?? Connectivity.Online,
+            flooding ? [ObservationSink.FloodingFault] : [], flooding ? "irt.connection.flooding" : null)));
     });
 
     /// <summary>The registry changed: rebuilds the device map of the running instance.</summary>
@@ -625,6 +626,12 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         if (_state is ConnectionState.Connected or ConnectionState.Degraded && _describedOnce && now - _lastDescribe >= _connection.DescribeInterval)
         {
             TriggerReconcile(instance, null);
+        }
+
+        if (_state is ConnectionState.Connected or ConnectionState.Degraded && instance.RefreshDue <= now && instance.Hosted is { } hosted)
+        {
+            instance.RefreshDue = null;
+            Track(RefreshAsync(instance, hosted.Connector));
         }
     });
 
@@ -969,8 +976,9 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                         _rootsUnavailable = false;
                         var id = _connection.Id;
                         var connectivity = status == ConnectorStatus.Connected ? Connectivity.Online : Connectivity.Degraded;
-                        _records.Post(() => _services.Recorder.ReportRootHealthAsync(id, native => services.Sink.LastServerConnectivity(native) ?? connectivity, [],
-                            status == ConnectorStatus.Connected ? "irt.connection.connected" : "irt.connection.degraded"));
+                        var back = status == ConnectorStatus.Connected ? "irt.connection.connected" : "irt.connection.degraded";
+                        _records.Post(() => _services.Recorder.ReportRootHealthAsync(id, native => services.Sink.LastServerHealth(native) is { } last
+                            ? last with { Reason = back } : new HealthReport(connectivity, [], back)));
                     }
 
                     if (firstConnect)
@@ -989,6 +997,18 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                     services.Scheduler.SetConnected(false);
                     Transition(ConnectionState.Reconnecting, message);
                     StartFaultAfter(instance);
+                }
+
+                // The connector says itself what it loses (INT §9), but not through a cut link: the values shown are old from now on.
+                if (!_rootsUnavailable && instance.Hosted?.Connector is IHostedInstance { IsHostUnreachable: true })
+                {
+                    _rootsUnavailable = true;
+                    var connection = _connection.Id;
+
+                    // A server that is offline stays offline and a fault stays: a short cut must not end their alarms and raise them anew.
+                    _records.Post(() => _services.Recorder.ReportRootHealthAsync(connection, native => services.Sink.LastServerHealth(native) is { } last
+                        ? last.Connectivity == Connectivity.Offline ? null : last with { Connectivity = Connectivity.Unknown, Reason = message?.Key }
+                        : new HealthReport(Connectivity.Unknown, [], message?.Key)));
                 }
 
                 break;
@@ -1032,6 +1052,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         if (instance.Hosted?.Connector is { } connector && !ConnectorFeatures.IsConnectorBase(connector)
             && (ConnectorFeatures.Has<IStateRefresh>(connector) || ConnectorFeatures.Has<IEventCatchUp>(connector)))
         {
+            instance.RefreshDue = null;
             Track(RefreshAsync(instance, connector));
         }
     }
@@ -1066,7 +1087,9 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     /// <summary>A connector call threw or hung (L4): Faulted, the instance is disposed and a restart is scheduled with back-off.</summary>
     private void Fault(Instance instance, Exception exception, string operation) => Post("fault", () =>
     {
-        if (!ReferenceEquals(instance, _instance))
+        // A host that went away during a call is no fault of its connector: the instance says so itself (hostRestarted, hostUnreachable) and goes on in
+        // the host when that is back. One that did not start yet is started again.
+        if (!ReferenceEquals(instance, _instance) || (operation != "start" && HostingErrors.IsHostUnavailable(exception)))
         {
             return;
         }
@@ -1811,6 +1834,11 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         {
             // Stopping.
         }
+        catch (Exception ex) when (HostingErrors.IsHostUnavailable(ex))
+        {
+            // The watchdog asks again, as for an inventory: nobody else would after a link that only hiccupped (IHO §5.2).
+            Post("refresh retry", () => instance.RefreshDue = _time.GetUtcNow() + ReconcileRetry);
+        }
         catch (Exception ex)
         {
             Fault(instance, ex, "refresh");
@@ -2074,6 +2102,9 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
         /// <summary>Gets or sets a value indicating whether an inventory of this instance was reconciled.</summary>
         public volatile bool Described;
+
+        /// <summary>When a refresh is asked for again that the host did not answer; read and written by the mailbox only.</summary>
+        public DateTimeOffset? RefreshDue;
 
         /// <summary>Gets or sets a value indicating whether an inventory is being written: the registry may have only a part of it.</summary>
         public volatile bool Reconciling;

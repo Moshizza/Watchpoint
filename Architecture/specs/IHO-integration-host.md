@@ -214,6 +214,11 @@ Lost replies (link drop) → the node treats the request as failed with
 and reports the connection `Disconnected` (`hostRestarted`); commands may have been executed: CMD marks them
 `Unverified` if not observed (CMD rules), never re-sends automatically (IHO-U-014).
 
+A call that was waiting for its answer then fails, but that is no fault of the connector (L4) and the connection does not become `Faulted` for it (#77): the instance
+goes on as above, and an inventory or a first state (`IStateRefresh`, `IEventCatchUp`) that was being asked for is asked for again after 30 s. In one case nothing else says
+it: the link of an isolated host drops while its process lives. The connection then stays `Connected` although no call gets through, until the host resumes the session or is
+restarted, 2 min at most (`ResumeWindow`, §5.4); its devices do not become unknown for that.
+
 ### 5.3 Bridged context services
 
 | Service | Bridge |
@@ -545,7 +550,9 @@ their devices. Isolated hosts belong to one machine and are not followed.
   connection gets another instance (it stopped within the hold) or the node starts a new session (it restarted). They count
   towards the limits below, and are dropped as the oldest like any row.
 - A remote host does not use the queue of an isolated one (§5.3, #890): at most one batch waits in memory for the file, and a flush completes when
-  its reports are in it (link down) or acknowledged (link up). So no number of reports loses anything; only the limits below do.
+  its reports are in it (link down) or acknowledged (link up). So no number of reports loses anything; only the limits below do. While the link is down
+  nothing waits in memory: each report is written at once (#77), also when its connector does not flush. So a host that is killed meanwhile keeps it, and it is
+  sent as a late one when the link is back, which raises no alarm (`Hosts:ReplayAlarmCutoff`).
 - Each row has an id (UUID v7, `Observation.id`), the same on every resend; the node derives the observation id
   from it, the host id and the connection id (SHA-256, kept a UUID v7 with the same time), so the event log drops a copy it
   already has (2 minutes, PIP §7) but an id of one host or connection never suppresses a record of another. Without an id
