@@ -322,6 +322,29 @@ public sealed class HonestSiteTests
         site.Validator.Cached.State.ShouldBe(LicenceState.Unlicensed);
     }
 
+    [Fact]
+    public async Task LIC_U_290_What_was_published_with_an_option_goes_on_after_the_trial_also_after_a_restart()
+    {
+        using var first = new ImportHarness(trial: true);
+        await first.Validator.ValidateAsync(Ct);
+        using (var gate = new LicenceGate(first.Validator, first.Clock))
+        {
+            (gate.IsAllowed("opt.scripting"), gate.MayGoOn("opt.scripting")).ShouldBe((true, true));
+            for (var day = 0; day < 31; day++)
+            {
+                await PassAsync(first, _day);
+            }
+
+            (gate.Status.State, gate.IsAllowed("opt.scripting"), gate.MayGoOn("opt.scripting")).ShouldBe((LicenceState.Unlicensed, false, true));
+        }
+
+        using var again = new ImportHarness(first, trial: true);
+        using var after = new LicenceGate(again.Validator, again.Clock);
+        after.MayGoOn("opt.scripting").ShouldBeTrue("also before the first evaluation");
+        await again.Validator.ValidateAsync(Ct);
+        (after.Status.State, after.IsAllowed("opt.scripting"), after.MayGoOn("opt.scripting")).ShouldBe((LicenceState.Unlicensed, false, true));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

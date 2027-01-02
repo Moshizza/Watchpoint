@@ -50,7 +50,21 @@ public sealed record LicenceIssueDto(LicenceIssueKind Kind, DateTimeOffset Since
 /// <summary>The licence status; everyone signed in sees the state and its issues, the rest needs <c>config.licence</c>.</summary>
 public sealed record LicenceStatusDto(LicenceState State, IReadOnlyList<LicenceIssueDto> Issues, DateTimeOffset EvaluatedAt,
     LicenceSummary? Licence, Usage? Usage, UsageQuotas? Quotas,
-    IReadOnlyList<string>? LicensedFeatures, IReadOnlyDictionary<string, string>? NodeNames, IReadOnlyList<WeakNodeDto>? WeakNodes);
+    IReadOnlyList<string>? LicensedFeatures, IReadOnlyDictionary<string, string>? NodeNames, IReadOnlyList<WeakNodeDto>? WeakNodes,
+    CheckInDto? CheckIn);
+
+/// <summary>The check-in of an online-validated licence; none for another licence.</summary>
+/// <param name="PortalMissing">Whether no portal is configured on this node: it cannot check in.</param>
+/// <param name="LastSuccessAt">The last one that succeeded.</param>
+/// <param name="Failure">Why the last one failed.</param>
+public sealed record CheckInDto(bool PortalMissing, DateTimeOffset? LastSuccessAt, CheckInFailure? Failure);
+
+/// <summary>An imported licence.</summary>
+/// <param name="LicenceId">The licence.</param>
+/// <param name="Version">Its version.</param>
+/// <param name="ClockReset">Whether the time of the licence was put right.</param>
+/// <param name="PortalMissing">Whether it has to check in with the portal and none is configured on this node.</param>
+public sealed record ImportedLicenceDto(string LicenceId, int Version, bool ClockReset, bool PortalMissing);
 
 /// <summary>What publishing a draft would do to the device units.</summary>
 public sealed record UnitsForecastDto(decimal Current, decimal Added, decimal Projected, decimal? Limit);
@@ -126,7 +140,7 @@ public static class LicensingEndpoints
         }).RequirePermission(Permission).ConfigurationEndpoint().Produces<ItemsDto<AcceptedLicenceDto>>().WithName("Licensing_Licences").WithSummary("Licence history");
 
         group.MapPost("licence", async (ImportLicenceBody body, HttpContext http, [FromServices] LicenceImporter importer,
-            [FromServices] ILicenceStepUp stepUp) =>
+            [FromServices] ILicenceStepUp stepUp, [FromServices] PortalClient portal) =>
         {
             var user = http.CurrentUser();
             if (string.IsNullOrWhiteSpace(body.Licence))
@@ -142,9 +156,10 @@ public static class LicensingEndpoints
             }
 
             var result = await importer.ImportAsync(body.Licence, user.UserId, http.RequestAborted).ConfigureAwait(false);
-            return HttpResults.From(result, imported => ApiResults.Ok(imported));
+            return HttpResults.From(result, imported => ApiResults.Ok(new ImportedLicenceDto(imported.LicenceId, imported.Version, imported.ClockReset,
+                imported.Online && !portal.Configured)));
         }).RequirePermission(Permission).ConfigurationEndpoint().WithMetadata(new RequestSizeLimitAttribute(MaxImportBytes))
-            .Produces<ImportedLicence>().WithName("Licensing_Import").WithSummary("Import a licence (step-up)");
+            .Produces<ImportedLicenceDto>().WithName("Licensing_Import").WithSummary("Import a licence (step-up)");
 
         group.MapPost("requests", async (LicenceRequestBody body, HttpContext http, [FromServices] LicenceRequests requests,
             [FromServices] SystemInfo info, [FromServices] IClusterMembership? cluster = null) =>
@@ -284,8 +299,25 @@ public static class LicensingEndpoints
         }
     }
 
+    private static async Task<CheckInDto?> CheckInAsync(IDbContextFactory<LicensingDbContext> factory, PortalClient portal, string licence, CancellationToken ct)
+    {
+        try
+        {
+            await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            var row = await db.CheckIns.FirstOrDefaultAsync(c => c.LicenceId == licence, ct).ConfigureAwait(false);
+            return new CheckInDto(!portal.Configured, row?.LastSuccessAt, row?.Failure);
+        }
+#pragma warning disable CA1031 // The state of the licence is told without the database too.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            return null;
+        }
+    }
+
     private static async Task<IResult> StatusAsync(HttpContext http, [FromServices] ILicenceGate gate, [FromServices] LicenceValidator validator,
-        [FromServices] NodeFootprints footprints, [FromServices] SystemInfo info, [FromServices] IClusterMembership? cluster = null)
+        [FromServices] NodeFootprints footprints, [FromServices] SystemInfo info, [FromServices] IDbContextFactory<LicensingDbContext> factory,
+        [FromServices] PortalClient portal, [FromServices] IClusterMembership? cluster = null)
     {
         // What the licence says about the site is configuration: only its desktop client gets it.
         var user = http.CurrentUser();
@@ -308,6 +340,7 @@ public static class LicensingEndpoints
             details ? validator.CachedQuotas : null,
             details ? [.. validator.CachedFeatures.Order(StringComparer.Ordinal)] : null,
             names,
-            weak));
+            weak,
+            details && status.Licence is { Online: true } online ? await CheckInAsync(factory, portal, online.LicenceId, http.RequestAborted).ConfigureAwait(false) : null));
     }
 }

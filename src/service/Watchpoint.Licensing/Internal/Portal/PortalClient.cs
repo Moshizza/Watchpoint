@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Security;
 using System.Security.Cryptography;
 using System.Text;
@@ -22,6 +23,9 @@ internal sealed class PortalClient : IDisposable
     public const int MaxAnswer = 512 * 1024;
     public const int MaxMessage = 2000;
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
+
+    // Of a refusal, its code: the rest is not used.
+    private const int MaxRefusal = 16 * 1024;
 
     private readonly HttpClient? _http;
 
@@ -83,6 +87,16 @@ internal sealed class PortalClient : IDisposable
             : Unreachable();
     }
 
+    /// <summary>Why a check-in that got no answer, or a refusal, failed.</summary>
+    public static CheckInFailure FailureOf(Error error) => error.Code.Value != LicensingErrors.RequestRejected ? CheckInFailure.Unreachable
+        : error.Args.GetValueOrDefault("status") is (int)HttpStatusCode.TooManyRequests ? CheckInFailure.Unreachable
+        : error.Args.GetValueOrDefault("problem") switch
+        {
+            "clock" => CheckInFailure.Clock,
+            "refused" => CheckInFailure.Refused,
+            _ => CheckInFailure.Unexpected,
+        };
+
     public async Task<Result<PortalCheckIn>> CheckInAsync(string body, CancellationToken ct)
     {
         var answer = await SendAsync(HttpMethod.Post, "api/v1/checkin", body, ct).ConfigureAwait(false);
@@ -115,6 +129,33 @@ internal sealed class PortalClient : IDisposable
         return text.Length > MaxMessage ? text[..MaxMessage] : text;
     }
 
+    // Only what the portal is known to say: its words go no further.
+    private static async Task<string?> ProblemAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        try
+        {
+            using var stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            var buffer = new byte[MaxRefusal + 1];
+            var length = await stream.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, ct).ConfigureAwait(false);
+            if (length > MaxRefusal)
+            {
+                return null;
+            }
+
+            using var document = JsonDocument.Parse(buffer.AsMemory(0, length), new JsonDocumentOptions { MaxDepth = 8 });
+            return document.RootElement.ValueKind != JsonValueKind.Object ? null : Text(document.RootElement, "code") switch
+            {
+                "portal.checkIn.clock" => "clock",
+                "portal.checkIn.refused" or "portal.checkIn.invalid" => "refused",
+                _ => null,
+            };
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException)
+        {
+            return null;
+        }
+    }
+
     private async Task<Result<JsonElement>> SendAsync(HttpMethod method, string path, string? body, CancellationToken ct)
     {
         if (_http is null)
@@ -135,7 +176,8 @@ internal sealed class PortalClient : IDisposable
             using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token).ConfigureAwait(false);
             if ((int)response.StatusCode is >= 400 and < 500)
             {
-                return Error.Create(ErrorKind.Unprocessable, LicensingErrors.RequestRejected, ("status", (int)response.StatusCode));
+                var refused = Error.Create(ErrorKind.Unprocessable, LicensingErrors.RequestRejected, ("status", (int)response.StatusCode));
+                return await ProblemAsync(response, limit.Token).ConfigureAwait(false) is { } problem ? refused.WithArg("problem", problem) : refused;
             }
 
             if (!response.IsSuccessStatusCode)

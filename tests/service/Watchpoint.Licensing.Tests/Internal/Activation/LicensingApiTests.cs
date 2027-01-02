@@ -36,6 +36,7 @@ public sealed class LicensingApiTests : IAsyncLifetime
     private readonly Permissions _permissions = new();
     private readonly Portal.FakePortal _portal = new();
     private readonly Notices.FakeWarningPort _warnings = new();
+    private Uri? _address = Portal.FakePortal.Address;
     private WebApplication _app = null!;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -65,7 +66,7 @@ public sealed class LicensingApiTests : IAsyncLifetime
                 new UsageCalculation.FakeRemoteHostsSource(), new UsageCalculation.FakeFeatureUsageSource(), _node.Time),
             new InstallationIdProvider(ImportHarness.Site, Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))),
             new UsageCalculation.FakeRegistryReader(), new InstallationKey(_node.Database, new Requests.FakeSecretVault(), _node.Audit), _node.Audit, _node.Time));
-        services.AddSingleton(sp => new PortalClient(Portal.FakePortal.Address, _portal));
+        services.AddSingleton(sp => new PortalClient(_address, _portal));
         services.AddSingleton(sp => new OnlineRequests(_node.Database, sp.GetRequiredService<PortalClient>(),
             new InstallationKey(_node.Database, new Requests.FakeSecretVault(), _node.Audit), _node.Importer, _node.Audit, _node.Time));
         services.AddSingleton<Watchpoint.Audit.Contracts.IAuditSink>(_node.Audit);
@@ -101,6 +102,54 @@ public sealed class LicensingApiTests : IAsyncLifetime
         licence = LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson()),
         stepUpToken = stepUp,
     };
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LIC_U_288_A_licence_that_needs_the_portal_says_at_the_import_and_on_its_page_when_none_is_set(bool configured)
+    {
+        _address = configured ? Portal.FakePortal.Address : null;
+        using var client = Client();
+        async Task<JsonElement> CheckInAsync() => (await client.GetFromJsonAsync<JsonElement>("/api/v1/licensing/status", Ct)).GetProperty("checkIn");
+        async Task<bool> ImportAsync(string type, string proof)
+        {
+            using var answer = await client.PostAsJsonAsync("/api/v1/licensing/licence", new
+            {
+                licence = LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(licenceId: type, type: type, installationId: ImportHarness.Site.ToString("D"))),
+                stepUpToken = proof,
+            }, Ct);
+            answer.StatusCode.ShouldBe(HttpStatusCode.OK, await answer.Content.ReadAsStringAsync(Ct));
+            return (await answer.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("portalMissing").GetBoolean();
+        }
+
+        (await ImportAsync("hardwareBound", "proof-1")).ShouldBeFalse();
+        (await CheckInAsync()).ValueKind.ShouldBe(JsonValueKind.Null, "it never checks in");
+
+        // What the licence before it left.
+        await using (var db = _node.Database.CreateDbContext())
+        {
+            db.CheckIns.Add(new CheckInRecord { Id = 1, LicenceId = "before", LastSuccessAt = _node.Time.GetUtcNow(), Failure = CheckInFailure.Clock });
+            await db.SaveChangesAsync(Ct);
+        }
+
+        (await ImportAsync("onlineValidated", "proof-2")).ShouldBe(!configured);
+        var checkIn = await CheckInAsync();
+        checkIn.GetProperty("portalMissing").GetBoolean().ShouldBe(!configured);
+        checkIn.GetProperty("lastSuccessAt").ValueKind.ShouldBe(JsonValueKind.Null);
+        checkIn.GetProperty("failure").ValueKind.ShouldBe(JsonValueKind.Null);
+
+        await using (var db = _node.Database.CreateDbContext())
+        {
+            await db.CheckIns.ExecuteUpdateAsync(c => c.SetProperty(r => r.LicenceId, "onlineValidated"), Ct);
+        }
+
+        checkIn = await CheckInAsync();
+        checkIn.GetProperty("lastSuccessAt").GetDateTimeOffset().ShouldBe(_node.Time.GetUtcNow());
+        checkIn.GetProperty("failure").GetString().ShouldBe("clock");
+
+        _permissions.Allow = false;
+        (await client.GetFromJsonAsync<JsonElement>("/api/v1/licensing/status", Ct)).GetProperty("checkIn").ValueKind.ShouldBe(JsonValueKind.Null);
+    }
 
     [Fact]
     public async Task LIC_U_282_A_node_with_fewer_than_five_parts_is_named_on_the_page_and_in_the_request()

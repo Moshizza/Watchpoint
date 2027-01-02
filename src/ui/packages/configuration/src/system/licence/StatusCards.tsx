@@ -2,6 +2,7 @@ import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
 import { Button, Card, Table } from '@watchpoint/ui';
 import { CircleX, ShieldAlert } from 'lucide-react';
 import { useUserTimeZone } from '../../drafts/PublishDialog.tsx';
+import { CheckIn } from './CheckIn.tsx';
 import { WeakNodes } from './WeakNodes.tsx';
 import { type LicenceIssue, type UnitShare, usageNames, type LicenceStatus, type UnitsForecast } from './licenceApi.ts';
 
@@ -105,6 +106,7 @@ export function StatusCard({ status, onRehost }: { status: LicenceStatus; onReho
             )}
           </dl>
         )}
+        {status.checkIn ? <CheckIn checkIn={status.checkIn} /> : null}
         <WeakNodes nodes={status.weakNodes ?? []} />
       </Card>
     </div>

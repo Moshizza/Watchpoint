@@ -34,6 +34,13 @@ export interface LicenceStatus {
   nodeNames: Record<string, string> | null;
   /** The nodes with fewer than five hardware parts; none for a licence that checks in online. */
   weakNodes: WeakNode[] | null;
+  /** The check-in with the portal; none for a licence that has none. */
+  checkIn: {
+    /** No portal is set on this server: it cannot check in. */
+    portalMissing: boolean;
+    lastSuccessAt: string | null;
+    failure: 'unreachable' | 'clock' | 'refused' | 'unexpected' | 'revoked' | 'key' | null;
+  } | null;
 }
 
 /** A node with fewer than five hardware parts, and no key in a chip that it goes by instead (LIC §5.2). */
@@ -156,7 +163,7 @@ export function useLicenceApi() {
         send<undefined>('POST', `${base}/requests/${id}/submit`, { sha256, stepUpToken }),
       close: (id: string) => send<undefined>('POST', `${base}/requests/${id}/close`),
       importLicence: (licence: string, stepUpToken: string) =>
-        send<unknown>('POST', `${base}/licence`, { licence, stepUpToken }),
+        send<{ portalMissing: boolean }>('POST', `${base}/licence`, { licence, stepUpToken }),
       warnings: async () => withEtag(await api.send<Omit<Warnings, 'etag'>>('GET', `${base}/warnings`)),
       saveWarnings: async (body: WarningSettings, etag: string | null) =>
         withEtag(

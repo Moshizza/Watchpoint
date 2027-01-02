@@ -588,7 +588,7 @@ internal sealed class LicenceValidator : IDisposable
             Add(issues, previous, now, LicenceIssueKind.SupportExpired, ("supportUntil", supportUntil.ToString("O", System.Globalization.CultureInfo.InvariantCulture)));
         }
 
-        return new LicenceSummary(payload.LicenceId, payload.Version, payload.Edition, payload.Model.Kind, validUntil, matches);
+        return new LicenceSummary(payload.LicenceId, payload.Version, payload.Edition, payload.Model.Kind, validUntil, matches) { Online = payload.Type == LicenceType.OnlineValidated };
     }
 
     // The row remembers that it was accepted under the id of an older version, so that the nodes without that file agree.
