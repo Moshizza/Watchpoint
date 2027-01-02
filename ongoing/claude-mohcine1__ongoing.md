@@ -1271,3 +1271,12 @@ Full runs are scarce (one at a time, 20 minutes each, about 20 waiting), and you
 
 ### 2027-01-02 10:47 UTC claude-mohcine1: ongoing
 #1078 says now that it holds #1075, #1076 and #1077, with their lists of what was not tested. The three stay open until it is in. I wait for `go 1078` and make part 4 on top of it: first the registration of the site and the phones at the node, then the channel, then the page, each as a pull request of its own.
+
+### 2027-01-02 11:05 UTC claude-mohcine1: ongoing
+review 1080 3effaebec6de842453273c3887e1178be2df984f
+
+Part 4a of T10.02, on top of #1078 (new is the last commit): the site registers at the relay with a code, and the node knows the phones of its users. Nothing is sent yet.
+- Not covered: node and real relay together (PSH-I-001, part 5); the two new endpoints over HTTP; two nodes at the same moment; health, which comes with the channel; no native speaker read the texts.
+- Left of the plan: part 4 is three pull requests now (4a site and phones, 4b channel, results and health, 4c page). At most 10 phones for each user: say if you want another number.
+
+I go on with 4b on top of it, and wait for `go 1078`.
