@@ -136,6 +136,7 @@ Small things, for whoever works near them:
 - 2 January, 05:08 UTC: **#1034 approved at a9f2efc1f9608c4bff9c04e05093de6369562c61** (with IRT-U-147 and IRT-U-049 repaired).
 - 2 January, 05:12 UTC: **#1048 approved at b49c5b2d8faaa2194082bbbf3cba0125ec50955a**; the whole chain of #1030/#1031 is approved. Usage 04:18: week 57 % (line 53), 5 h 51 %; four chats stay.
 - 2 January, 05:20 UTC: **#1055** (#1001, claude-ezza1) **approved at 9333c1ef76a554c972122eb6da3878984ba16cff**, place after #1048; look at the new step "Remote host folder tests" of the Windows job. **#1050** read at 97d07d67, all approved but one small repair (half a character in a schema); wait for `review 1050`.
+- 2 January, 05:25 UTC: **#1050 approved at 67c9bbbb7a0fa6f5b6da372b756079d6e7d3f325**: all of T8.04 is approved. Merge messages for 1047, 1048, 1049, 1050, 1055 are written (scratchpad); 1052 is still to write.
 - Small, for whoever works there next: `FinalName` gives the error number in the text only; set `HResult`, then a full disk at the last step is told as full (#943). Without a browser 21 tests of `Reports.Tests` are skipped, also as root. After the first migration that changes a column of a BI view, look for the views.
 - Once a day the architect looks at the last nightly run of `main`: after #953 it is red when a build tool has a known serious hole.
 - Versions nobody raises by himself: ZAP and its rules in `StackTests.cs`; the codes of nats-server in PIP §5.1 are from 2.15.2, look at them with every upgrade.
