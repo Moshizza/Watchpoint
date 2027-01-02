@@ -288,7 +288,7 @@ public static class AlarmEndpoints
     /// <summary>The screen is silent already: this only tells who did it, for the audit (ALM §7.6).</summary>
     private static IResult MuteSound(MuteBody? body, HttpContext http, [FromServices] Internal.Lifecycle.AlarmAudit audit)
     {
-        if (body?.DurationSeconds is not (> 0 and <= MaxMuteSeconds))
+        if (body?.DurationSeconds is not (>= 1 and <= MaxMuteSeconds))
         {
             return HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.OutOfRangeAt("/durationSeconds", 1, MaxMuteSeconds)]));
         }

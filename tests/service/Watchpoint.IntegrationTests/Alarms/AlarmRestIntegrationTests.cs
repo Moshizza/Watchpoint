@@ -425,8 +425,10 @@ public sealed class AlarmRestIntegrationTests(AlarmDesktopNodeFixture node) : IC
             (await SendAsync("api/v1/alarms/sound/mute", new { durationSeconds = 300 }, "mute-" + id)).ShouldBe(HttpStatusCode.NoContent);
         }
 
-        (await SendAsync("api/v1/alarms/sound/mute", new { durationSeconds = 0 }, "none")).ShouldBe(HttpStatusCode.BadRequest);
-        (await SendAsync("api/v1/alarms/sound/mute", new { durationSeconds = 86_400 }, "day")).ShouldBe(HttpStatusCode.BadRequest);
+        foreach (var seconds in new[] { 0, 0.5, 3_601, 86_400 })
+        {
+            (await SendAsync("api/v1/alarms/sound/mute", new { durationSeconds = seconds }, $"wrong-{seconds}")).ShouldBe(HttpStatusCode.BadRequest, $"{seconds} s");
+        }
 
         var acknowledged = await EntryAsync("alarms.acknowledged", "&objectId=" + id);
         acknowledged["correlationId"]!.GetValue<string>().ShouldBe(id.ToString());
