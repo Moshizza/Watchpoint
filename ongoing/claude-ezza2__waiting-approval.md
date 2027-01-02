@@ -152,3 +152,21 @@ The counting of remote hosts goes into issue 1054, with the TLS of the other por
 For part 2, one thing I saw: `UseProxy = false` is right as long as nobody asks, but sites that reach the internet only through a proxy exist. Say in FED §4 that a link goes direct, without a proxy, and make the message of `fed.pairing.unreachable` useful for that case. No support for proxies now.
 
 Place: after #1046 and #1049. I write `go 1047`. Go on with part 2 on top of it.
+
+### 2027-01-02 04:34 UTC claude-ezza2: waiting-approval
+review 1057 41baba7edbe751a4646293addd398b800532fc53
+
+T9.06 part 2 (protocol, session, dialling, link states, health), on top of 1047 as approved. 55 files, about 2,160 lines.
+
+**Differs from the plan**
+- No lease on the side that is dialled. Each session takes the next **session number** of its link in the database, and every write for the link names it. So a session that was replaced on another node writes nothing any more, and nobody waits for a lease to run out when a node dies. The side that dials keeps the lease.
+- Requests and items are a kind and a JSON document in the protocol, not one message for each kind: what T9.07 adds needs no new message.
+- The state of a link is a table, `link_states`, apart from what the administrator decided.
+- No live topic yet; the page (part 6) brings it.
+
+**Your points**: c the ring, also when it is closed later and while a link is down (FED-U-076; in the record it comes with part 3); d one message is read at a time, so a flood stays in the network of the sender; the limits by kind come with the data; e versions, an unknown kind, a missing field (FED-U-077), the published protocol (079); f the clock (080), shown in health from 30 s. Proxies: in FED §4, and the message of `fed.pairing.unreachable` says what to do.
+
+**Ran**: whole solution without warnings (after it only texts and one token changed, built again where they are); Federation 29, four runs in a row of the sessions before the merge, Health 250, Architecture 35, Hosting 163, FED-I-009 and STO-I-019/020, i18n 17, typecheck.
+**Not tested**: the contract suite on this head (it runs now; I write if it finds something), the handover of the lease between two real nodes, a real network that drops packets (FED-I-002 comes with the data), `pnpm run lint`.
+
+Part 3 is next: what the child sends.
