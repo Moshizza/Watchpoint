@@ -19,7 +19,7 @@ internal static class ScriptResults
     /// <summary>The codes of invocations that did not run.</summary>
     private static readonly HashSet<string> _refused = new(StringComparer.Ordinal)
     {
-        ScriptErrors.HostUnavailable, ScriptErrors.LimitQueue, ScriptErrors.Suspended,
+        ScriptErrors.HostUnavailable, ScriptErrors.LimitQueue, ScriptErrors.Suspended, ScriptErrors.NoHandler,
     };
 
     /// <summary>Whether an error is the script's fault (counted by the failure policy).</summary>
@@ -63,8 +63,8 @@ internal static class ScriptResults
     public static ScriptInvocationResult Refused(string code, string message) =>
         new(ScriptInvocationOutcome.Refused, string.Empty, ToError(new ScriptError { Code = code, Message = message }), 0, TimeSpan.Zero, TimeSpan.Zero);
 
-    public static ScriptInvocationResult Skipped(string message) =>
-        new(ScriptInvocationOutcome.Skipped, string.Empty, ToError(new ScriptError { Code = ScriptErrors.HostUnavailable, Message = message }), 0, TimeSpan.Zero, TimeSpan.Zero);
+    public static ScriptInvocationResult Skipped(string code, string message) =>
+        new(ScriptInvocationOutcome.Skipped, string.Empty, ToError(new ScriptError { Code = code, Message = message }), 0, TimeSpan.Zero, TimeSpan.Zero);
 
     /// <summary>What an error says besides its text, for <c>WatchpointError.details</c>: its arguments, and what does not fit in <c>fields</c>; empty when there is nothing.</summary>
     public static string DetailsOf(Error error)

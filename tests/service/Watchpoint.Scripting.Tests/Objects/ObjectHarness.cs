@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Data.Common;
 using System.Text.Json;
+using Watchpoint.Alarms.Contracts;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Rights.Contracts;
@@ -36,6 +37,9 @@ internal sealed class FakeScripts : IScriptStore
         Document = JsonSerializer.Serialize(new { key, enabled, identity = Guid.NewGuid(), entry = "main.js", files = new Dictionary<string, string> { ["main.js"] = code } }),
     };
 
+    /// <summary>Puts a document as it is.</summary>
+    public void Put(Guid id, string key, object document) => _rows[id] = new ScriptRecord { Id = id, Key = key, Version = 1, PublishedAt = default, Document = JsonSerializer.Serialize(document) };
+
     public void Remove(Guid id) => _rows.TryRemove(id, out _);
 
     public Task<IReadOnlyList<ScriptRecord>> ListAsync(CancellationToken ct)
@@ -68,6 +72,15 @@ internal sealed class FakeDelegation : IRightsDelegation
 internal sealed class FakeLicence : IScriptingLicence
 {
     public bool IsScriptingLicensed { get; set; } = true;
+}
+
+/// <summary>The kinds that rules name.</summary>
+internal sealed class FakeEventUses : IEventKindUses
+{
+    public Dictionary<string, ObjectUse> Users { get; } = [];
+
+    public IReadOnlyList<ObjectUse> UsersOf(IReadOnlySet<string> kinds, IReadOnlyCollection<DraftEntry> draft) =>
+        [.. Users.Where(u => kinds.Contains(u.Key) && !draft.Any(e => e.Ref.Id == u.Value.Id)).Select(u => u.Value)];
 }
 
 /// <summary>A draft as the checks see it.</summary>

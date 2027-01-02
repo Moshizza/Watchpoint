@@ -61,8 +61,11 @@ public readonly record struct NotificationKind(string Value)
     /// <summary>A system event (health, quota, modem…).</summary>
     public static NotificationKind SystemEvent { get; } = new("system.event");
 
-    /// <summary>A message of an automation or script.</summary>
+    /// <summary>A message of an automation.</summary>
     public static NotificationKind Custom { get; } = new("custom");
+
+    /// <summary>A message of a script (spec SCR §7).</summary>
+    public static NotificationKind ScriptMessage { get; } = new("script.message");
 
     /// <summary>A verification code for a user's own e-mail address or phone.</summary>
     public static NotificationKind ContactVerification { get; } = new("contact.verification");
@@ -71,14 +74,17 @@ public readonly record struct NotificationKind(string Value)
     public static IReadOnlyList<NotificationKind> All { get; } =
     [
         AlarmRaised, AlarmEscalated, AlarmAcknowledged, AlarmResolved, AlarmClosed, AlarmReminder, AlarmSummary, MaintenanceStarted, MaintenanceReminder, MaintenanceEnded, ReportReady, ReportFailed, ReportStopped,
-        LicenceAnswered, LicenceDue, LicenceWarning, LicenceTest, PublishFailed, SystemEvent, Custom, ContactVerification,
+        LicenceAnswered, LicenceDue, LicenceWarning, LicenceTest, PublishFailed, SystemEvent, Custom, ScriptMessage, ContactVerification,
     ];
 
     /// <summary>Gets a value indicating whether the kind is about an alarm (visibility check and alarm timeline apply).</summary>
     public bool IsAlarm => Value?.StartsWith("alarm.", StringComparison.Ordinal) == true;
 
-    /// <summary>Gets a value indicating whether it is about the licence: it goes after every other message of its channel, and takes a small part of the quota (spec NOT §7, §11).</summary>
+    /// <summary>Gets a value indicating whether it is about the licence.</summary>
     public bool IsLicence => Value?.StartsWith("licence.", StringComparison.Ordinal) == true;
+
+    /// <summary>Gets a value indicating whether it gives way: it goes after every other message of its channel, and takes a small part of the quota, however urgent it is said to be (spec NOT §7, §11).</summary>
+    public bool GivesWay => IsLicence || this == ScriptMessage;
 
     /// <summary>Gets a value indicating whether it is for people who may have no account: no link into the product, nothing else about the site.</summary>
     public bool ForOutsiders => this == LicenceWarning || this == LicenceTest;
@@ -88,8 +94,8 @@ public readonly record struct NotificationKind(string Value)
         || IsLicence
         || Value == "contact.verification");
 
-    /// <summary>Gets a value indicating whether it is for its recipients alone, so that subscriptions do not apply (<c>report.*</c>, <c>licence.*</c>, <c>config.*</c>, verification codes).</summary>
-    public bool RecipientsOnly => Value is not null && (Value.StartsWith("report.", StringComparison.Ordinal) || Value.StartsWith("config.", StringComparison.Ordinal) || IsLicence || Value == "contact.verification");
+    /// <summary>Gets a value indicating whether it is for its recipients alone, so that subscriptions do not apply (<c>report.*</c>, <c>licence.*</c>, <c>config.*</c>, messages of scripts, verification codes).</summary>
+    public bool RecipientsOnly => Value is not null && (Value.StartsWith("report.", StringComparison.Ordinal) || Value.StartsWith("config.", StringComparison.Ordinal) || GivesWay || Value == "contact.verification");
 
     /// <summary>Gets a value indicating whether quiet hours delay rather than drop it by default (<c>report.*</c>, <c>licence.*</c>, <c>config.*</c>).</summary>
     public bool DelayedByDefault => Value is not null && (Value.StartsWith("report.", StringComparison.Ordinal) || Value.StartsWith("config.", StringComparison.Ordinal) || IsLicence);

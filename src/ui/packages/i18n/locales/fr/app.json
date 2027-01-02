@@ -618,6 +618,22 @@
           "label": "Exporter de la vidéo",
           "description": "Sortir de la vidéo enregistrée du système."
         }
+      },
+      "events": {
+        "emit": {
+          "script": {
+            "label": "Émettre des événements depuis des scripts",
+            "description": "Permettre à un script d'émettre les événements qu'il déclare. Ils peuvent déclencher des alarmes et d'autres actions, et figurent dans le journal."
+          }
+        }
+      },
+      "notifications": {
+        "send": {
+          "script": {
+            "label": "Envoyer des notifications depuis des scripts",
+            "description": "Permettre à un script d'envoyer des e-mails, des SMS et des notifications push aux utilisateurs, groupes, contacts et plannings d'astreinte du site. Ils partent après ceux des alarmes."
+          }
+        }
       }
     },
     "family": {
@@ -898,6 +914,9 @@
       "suspended": {
         "title": "Un script a été suspendu après des échecs répétés"
       }
+    },
+    "script": {
+      "title": "{title}"
     }
   },
   "signIn": {

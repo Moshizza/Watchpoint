@@ -18,7 +18,7 @@ public sealed class SandboxTests : IDisposable
     [Fact]
     public async Task SCR_U_006_Eval_and_the_Function_constructors_are_disabled()
     {
-        (await _host.DeployAsync("s1", 1, """
+        var deployed = await _host.DeployAsync("s1", 1, """
             import { on } from "watchpoint";
             const attempts = {
               eval: () => eval("1 + 1"),
@@ -33,11 +33,13 @@ public sealed class SandboxTests : IDisposable
               try { attempts[name](); return "allowed"; } catch (e) { return e instanceof EvalError ? "denied" : "other:" + e; }
             });
             export function functionStillWorks() { return [typeof Function, (() => 1) instanceof Function, [1, 2].map((x) => x * 2)]; }
-            """)).Ok.ShouldBeTrue();
+            """);
+        deployed.Ok.ShouldBeTrue();
+        var check = System.Text.Json.JsonDocument.Parse(deployed.Handlers[0]).RootElement.GetProperty("id").GetString()!;
 
         foreach (var name in new[] { "eval", "indirectEval", "Function", "functionCtor", "asyncCtor", "generatorCtor", "asyncGeneratorCtor" })
         {
-            var result = await _host.InvokeAsync("s1", "check:1", $"\"{name}\"");
+            var result = await _host.InvokeAsync("s1", check, $"\"{name}\"");
             result.Result.ShouldBe("\"denied\"", name);
         }
 

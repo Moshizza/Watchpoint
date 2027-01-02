@@ -948,10 +948,19 @@
       "storage": "Le script conserve plus que permis ({megabytes} Mo en tout).",
       "storage_value": "Une valeur conservée peut avoir au plus {kilobytes} Ko.",
       "timers": "Le script a trop de minuteries actives.",
-      "alarms": "Le script déclenche plus de {max} alarmes en une minute."
+      "alarms": "Le script déclenche plus de {max} alarmes en une minute.",
+      "events": "Le script émet plus de {max} événements en une minute.",
+      "event_size": "Le contenu d'un événement peut avoir au plus {kilobytes} Ko.",
+      "messages": "Le script envoie plus de {max} messages à d'autres scripts en une minute.",
+      "message_size": "Un message à d'autres scripts peut avoir au plus {kilobytes} Ko.",
+      "notifications": "Le script envoie plus de {max} notifications en une minute.",
+      "chain": "Des scripts se sont lancés mutuellement plus de {max} fois de suite ; la chaîne a été arrêtée."
     },
     "module": {
       "not_allowed": "Le script importe un module qui n'est pas autorisé."
+    },
+    "notify": {
+      "nobody": "Aucun des destinataires indiqués ne peut recevoir cette notification : pas d'adresse utilisable, compte désactivé ou groupe vide."
     },
     "payload": {
       "too_large": "Les données dépassent 1 Mio."
@@ -959,7 +968,12 @@
     "script": {
       "error": "Le script a échoué.",
       "suspended": "Le script est suspendu après des échecs répétés.",
-      "terminated": "Le script a été arrêté car une nouvelle version l'a remplacé."
+      "terminated": "Le script a été arrêté car une nouvelle version l'a remplacé.",
+      "no_handler": "Le script n'a pas cette fonction."
+    },
+    "event": {
+      "in_use": "Des événements de ce script sont encore utilisés : {events}. Utilisés par {count, plural, one {# objet} other {# objets}} ; modifiez-les d'abord, ou en même temps que le script.",
+      "stale": "L'événement est plus ancien que ce que le script accepte."
     }
   },
   "workstation": {

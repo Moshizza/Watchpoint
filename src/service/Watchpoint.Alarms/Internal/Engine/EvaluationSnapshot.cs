@@ -47,5 +47,6 @@ internal sealed record KeySnapshot(Guid Rule, Guid? Device);
 /// <param name="Cause">The cause.</param>
 /// <param name="Immediate">Whether the alarm resolves right after it is raised.</param>
 /// <param name="TitleArgs">The title arguments from the event.</param>
+/// <param name="Script">The script that caused the event, if one did.</param>
 internal sealed record PendingSnapshot(Guid Rule, Guid? Device, DateTimeOffset Since, int Priority, string Cause, bool Immediate,
-    IReadOnlyDictionary<string, string>? TitleArgs = null);
+    IReadOnlyDictionary<string, string>? TitleArgs = null, Watchpoint.Pipeline.Contracts.ScriptCause? Script = null);

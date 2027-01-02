@@ -41,6 +41,33 @@ internal static partial class ScriptingLog
     [LoggerMessage(3024, LogLevel.Warning, "Script {Key} isolate terminated: {Error}; deploying it again")]
     public static partial void IsolateFaulted(ILogger logger, string key, string error);
 
+    [LoggerMessage(3025, LogLevel.Warning, "Script {Key} was not started for {Count} things that happened: {Reason}")]
+    public static partial void NotStarted(ILogger logger, string key, long count, string reason);
+
+    [LoggerMessage(3026, LogLevel.Warning, "Script {Key} v{Version}: its handler on.{Kind} never starts: {Reason}")]
+    public static partial void TriggerRefused(ILogger logger, string key, long version, string kind, string reason);
+
+    [LoggerMessage(3027, LogLevel.Warning, "Script {Key} v{Version}: its handler on.{Kind} does not start until the site has what it names: {Reason}")]
+    public static partial void TriggerNamesNothing(ILogger logger, string key, long version, string kind, string reason);
+
+    [LoggerMessage(3028, LogLevel.Information, "Scripts of this node listen to {Stream} from position {Position} on; what was before starts nothing")]
+    public static partial void Listening(ILogger logger, string stream, long position);
+
+    [LoggerMessage(3029, LogLevel.Error, "Script {Key}: the call of its handler {Handler} failed in the node")]
+    public static partial void TriggerFailed(ILogger logger, Exception exception, string key, string handler);
+
+    [LoggerMessage(3033, LogLevel.Warning, "The log {Stream} could not be read for the scripts; it is tried again")]
+    public static partial void LogNotRead(ILogger logger, Exception exception, string stream);
+
+    [LoggerMessage(3034, LogLevel.Error, "The record {Id} ({Kind}) started no script: it could not be matched")]
+    public static partial void RecordNotMatched(ILogger logger, Exception exception, Guid id, string kind);
+
+    [LoggerMessage(3035, LogLevel.Warning, "The record {Id} ({Kind}) started no script: this node does not know what it is about; told once a minute")]
+    public static partial void RecordUnknown(ILogger logger, Guid id, string kind);
+
+    [LoggerMessage(3036, LogLevel.Information, "No script of this node listens to {Stream} any more; what happens from now on starts nothing")]
+    public static partial void ListensNoMore(ILogger logger, string stream);
+
     [LoggerMessage(3030, LogLevel.Error, "Script {Key}: the call {Method} failed in the node")]
     public static partial void CallFailed(ILogger logger, Exception exception, string key, string method);
 

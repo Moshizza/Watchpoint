@@ -1,3 +1,4 @@
+using Watchpoint.Events.Contracts;
 using Watchpoint.Kernel.Ids;
 
 namespace Watchpoint.Scripting.Contracts;
@@ -15,9 +16,15 @@ public sealed record ScriptApiCall(Guid ScriptId, string ScriptKey, long Version
     /// <summary>Gets the run it belongs to; <see langword="null"/> for top-level code and timers.</summary>
     public ScriptRun? Run { get; init; }
 
+    /// <summary>Gets how many runs of scripts led to it when it belongs to no run.</summary>
+    public int Depth { get; init; } = 1;
+
     /// <summary>Gets how many calls of the script may be pending at once.</summary>
     public int MaxPending { get; init; } = ScriptLimits.Default.MaxPendingCalls;
 
     /// <summary>Gets the HTTP entries that the version may use (SCR §9).</summary>
     public IReadOnlyList<Guid> HttpEndpoints { get; init; } = [];
+
+    /// <summary>Gets the events that the version declares (SCR §7 <c>events</c>).</summary>
+    public IReadOnlyList<SystemEventDefinition> EventTypes { get; init; } = [];
 }

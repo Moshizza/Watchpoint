@@ -4,7 +4,7 @@ using Watchpoint.Kernel.Time;
 namespace Watchpoint.Scheduling.Internal;
 
 /// <summary>
-/// Lets one node of a cluster fire the time triggers (spec SCH §5, CLU §5): the one that holds the lease <c>scheduler</c>. When a node takes
+/// Lets one node of a cluster fire the time triggers (spec SCH §5, CLU §5): the one that holds the lease, <c>scheduler</c> for those of the site. When a node takes
 /// it, and every minute while it holds it, the owners register their triggers again: another node may have taken the request that
 /// created one. Then the service catches up what was missed since the stored state.
 /// </summary>
@@ -13,9 +13,10 @@ internal sealed class SchedulerRunner(
     ILeaseGate gate,
     Func<IEnumerable<ITriggerOwner>> owners,
     TimeProvider time,
-    ILogger<SchedulerRunner> logger) : IAsyncDisposable
+    ILogger<SchedulerRunner> logger,
+    string lease = SchedulerRunner.LeaseName) : IAsyncDisposable
 {
-    /// <summary>The lease.</summary>
+    /// <summary>The lease of the triggers of the site.</summary>
     public const string LeaseName = "scheduler";
 
     /// <summary>How often the owners are asked for their triggers.</summary>
@@ -52,7 +53,7 @@ internal sealed class SchedulerRunner(
         {
             try
             {
-                var lost = await gate.WaitUntilHeldAsync(LeaseName, ct).ConfigureAwait(false);
+                var lost = await gate.WaitUntilHeldAsync(lease, ct).ConfigureAwait(false);
                 using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, lost);
                 await RegisterAsync(either.Token).ConfigureAwait(false);
                 either.Token.ThrowIfCancellationRequested();
@@ -76,7 +77,7 @@ internal sealed class SchedulerRunner(
             catch (Exception ex)
 #pragma warning restore CA1031
             {
-                SchedulingLog.TriggerOwnerFailed(logger, ex, LeaseName);
+                SchedulingLog.TriggerOwnerFailed(logger, ex, lease);
                 await Task.Delay(OwnerInterval, time, ct).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             }
             finally

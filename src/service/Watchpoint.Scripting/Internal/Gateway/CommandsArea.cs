@@ -161,17 +161,7 @@ internal sealed class CommandsArea(
             : state == CommandState.Unverified && until == Wait.Verified ? state
             : did ? CommandState.Succeeded : state;
         var succeeded = until == Wait.Accepted ? state is not (CommandState.Rejected or CommandState.AwaitingApproval or CommandState.Requested) : outcome == CommandState.Succeeded;
-        return new ScriptCommandResult(id?.Value, names.Describe(device), path.Value, succeeded, outcome, state == CommandState.AwaitingApproval, succeeded || open ? null : ErrorOf(call, command, refusal));
-    }
-
-    private ScriptCommandError? ErrorOf(ScriptCall call, Command? command, string? refusal)
-    {
-        const string Key = "errors.";
-        var failure = command?.Failure;
-        var code = failure is null ? refusal : failure.MessageKey.StartsWith(Key, StringComparison.Ordinal) ? failure.MessageKey[Key.Length..] : failure.MessageKey;
-        code = code == "common.forbidden" ? ScriptErrors.ApiForbidden : code;
-        var args = failure?.Args.ToDictionary(a => a.Key, a => (object?)a.Value, StringComparer.Ordinal) ?? [];
-        return code is null ? null : new ScriptCommandError(code, texts.Of(code, args, call.Identity.Language));
+        return new ScriptCommandResult(id?.Value, names.Describe(device), path.Value, succeeded, outcome, state == CommandState.AwaitingApproval, succeeded || open ? null : ScriptCommandError.Of(command?.Failure, refusal, texts, call.Identity.Language));
     }
 
     private enum Wait

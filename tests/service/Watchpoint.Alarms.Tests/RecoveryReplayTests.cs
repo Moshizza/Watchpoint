@@ -467,7 +467,7 @@ public sealed class RecoveryReplayTests : AlarmRig
 
     private LogEnvelope Record<T>(string kind, int s, T body)
         where T : notnull =>
-        new(Guid.CreateVersion7(), kind, _t0.AddSeconds(s), null, _partition, Ids.D1, null, RecordOrigin.System, default(RecordCorrelation)!, _runtime.Registry.SerializeBody(kind, body));
+        new(Guid.CreateVersion7(), kind, _t0.AddSeconds(s), null, _partition, Ids.D1, null, RecordOrigin.System, RecordCorrelation.None, _runtime.Registry.SerializeBody(kind, body));
 
     private LogEnvelope Event(string kind, int s) => Record(RecordKinds.Event, s, new EventRecordBody(kind, new Dictionary<string, WpValue>(), Severity.Warning));
 

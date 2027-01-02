@@ -155,6 +155,13 @@ public interface IAlarmQuery
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "Name fixed by spec ALM §8.")]
     Result<Alarm> Get(AlarmId id);
 
+    /// <summary>Whether a user sees an alarm: place, priority and audience, as in the list.</summary>
+    /// <param name="alarm">The alarm.</param>
+    /// <param name="user">The user; the one <paramref name="scope"/> belongs to.</param>
+    /// <param name="scope">What the user may see.</param>
+    /// <returns><see langword="true"/> when they see it.</returns>
+    bool Sees(Alarm alarm, UserId user, IVisibleScope scope);
+
     /// <summary>Counts the alarms matching a filter.</summary>
     /// <param name="filter">The filter.</param>
     /// <param name="scope">What the caller may see.</param>

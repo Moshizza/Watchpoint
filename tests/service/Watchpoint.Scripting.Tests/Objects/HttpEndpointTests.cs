@@ -106,6 +106,21 @@ public sealed class HttpEndpointTests
         _vault.Secrets.Values.ShouldNotContain(s => s.Owner == HttpEndpoint.OwnerOf(_id));
     }
 
+    [Fact(DisplayName = "SCR_U_111: the secrets of a publish are settled, also when the events of a script in it cannot be taken")]
+    public async Task SCR_U_111_events()
+    {
+        var old = HttpEndpoint.Read(await PublishAsync(Entry(secret: DraftSecret("token-one-1")), EntryOperation.Create)).SecretHeaders["Authorization"];
+        var context = Context();
+        var applier = Applier();
+        var applied = (await applier.PrepareApplyAsync([Change(Entry(secret: DraftSecret("token-two-2")), EntryOperation.Update)], null!, null!, context, Ct)).Value;
+        var broken = new AppliedEntry(new ConfigObjectRef(ScriptDocuments.Type, Guid.NewGuid()), EntryOperation.Create, 1, null,
+            JsonSerializer.SerializeToElement(new { key = "broken", eventTypes = new { full = new { severity = "loud" } } }));
+
+        await Should.ThrowAsync<Exception>(async () => await applier.CompleteApplyAsync([broken, .. applied], context, Ct));
+
+        _vault.Secrets.Keys.ShouldNotContain(old, "the entry does not use it any more");
+    }
+
     [Theory(DisplayName = "SCR_U_111: a publish that does not happen leaves no secret behind")]
     [InlineData("short")]
     [InlineData("line\r\nbreak")]
@@ -183,7 +198,7 @@ public sealed class HttpEndpointTests
     private ConfigApplyContext Context() => new(UserId.New(), ChangeSetId.New(), 1, null, _draft);
 
     /// <summary>The runner is only told that something changed; it does not run here.</summary>
-    private ScriptApplier Applier() => new(_store, new ScriptRunner(_store, null!, null!, [], new FakeTimeProvider(), NullLoggerFactory.Instance), _secrets, new FakeTimeProvider());
+    private ScriptApplier Applier() => new(_store, new ScriptRunner(_store, null!, null!, [], new FakeTimeProvider(), NullLoggerFactory.Instance), _secrets, new ScriptEventTypes(_store, new FakeEventCatalogue()), new FakeTimeProvider());
 
     private Task<Result<IReadOnlyList<AppliedEntry>>> TryPublishAsync(JsonElement document, EntryOperation operation) => Applier().PrepareApplyAsync([Change(document, operation)], null!, null!, Context(), Ct);
 

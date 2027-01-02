@@ -61,7 +61,7 @@ Watchpoint.Notifications/
 
 ```csharp
 public sealed record NotificationRequest(
-    NotificationKind Kind,                         // alarm.raised, alarm.escalated, alarm.acknowledged, alarm.resolved, alarm.closed, alarm.reminder, maintenance.started|reminder|ended, report.ready|failed|stopped, licence.answered|due|warning|test, config.publish_failed, system.event, custom, contact.verification
+    NotificationKind Kind,                         // alarm.raised, alarm.escalated, alarm.acknowledged, alarm.resolved, alarm.closed, alarm.reminder, maintenance.started|reminder|ended, report.ready|failed|stopped, licence.answered|due|warning|test, config.publish_failed, system.event, custom, script.message, contact.verification
     IReadOnlyList<RecipientRef> Recipients,        // may be empty when only subscriptions apply
     IReadOnlyList<ChannelKind>? Channels,          // null = each recipient's preferred channels for this kind
     string? TemplateKey,                           // null = default template for the kind
@@ -98,7 +98,7 @@ Router algorithm:
    `CriticalOnly` → alarm kinds pass only if priority Critical.
 3. Expand recipients: groups → members; rosters → who is on duty now, or the fallback (§10); users →
    only enabled, non-template users; add **subscriptions** matching the request (§4.1), except for
-   `report.*`, `licence.*`, `config.*` and `contact.verification`, which are for their recipients alone.
+   `report.*`, `licence.*`, `config.*`, `script.message` and `contact.verification`, which are for their recipients alone.
 4. **Visibility check** for alarm kinds: a user receives an alarm notification only if RGT
    `alarms.view` allows the alarm source and priority (same rule as the console — notifications
    never leak alarms a user could not see). External contacts and rosters' contacts have no
@@ -279,6 +279,7 @@ rendered subject/body per culture with real data.
   at worst an alarm waits for the one that is being sent. They have time: after the retries above, and after a permanent failure, they are tried every hour until a day
   is over (not `licence.test`, where somebody waits for the answer). A `licence.warning` older than 15 min is asked about before it is sent (`INotificationStillDue`, the host
   connects it to LIC): when its reason is gone it is `suppressed` with `notifications.message.no_longer_due`.
+- **Messages of scripts** (`script.message`, SCR §7) go last in the same way, also those a script calls critical (`NotificationKind.GivesWay`). Their retries are the usual ones.
 - Dead letters visible in *System → Notifications* with retry/discard (`config.notifications.edit`).
 
 ### 7.1 Channels interface
@@ -459,6 +460,7 @@ together, and a message is counted once, also when it is tried again or its node
   Critical can: a quota may be a limit of the provider or of the costs, and what goes over it could stop the alarm messages of that day; a licence has weeks. That they wait is no
   used-up quota: no event, no health warning. With a limit so small that none ever fits (1 per hour or per recipient, 20 per day, which are all kept for Critical),
   `INotificationReach` says so of the channel, and LIC hands over nothing (LIC §10).
+- **Messages of scripts** (`script.message`) have the same small share, counted on its own, so that they do not use up that of the licence; `error` = `script_room` while they wait. `criticalBeyondQuota` is not for them.
 
 ## 12. Data, API
 

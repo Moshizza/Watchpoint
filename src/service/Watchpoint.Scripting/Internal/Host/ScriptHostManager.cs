@@ -7,6 +7,7 @@ using Watchpoint.Integrations.Hosting.Contracts;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Scripting.Contracts;
 using Watchpoint.Scripting.HostProtocol;
+using Watchpoint.Scripting.Internal.Triggers;
 
 namespace Watchpoint.Scripting.Internal.Host;
 
@@ -38,6 +39,7 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly ScriptingMetrics _metrics;
+    private readonly TriggerTable? _triggers;
     private readonly ProcessSupervisor _supervisor;
     private readonly FailurePolicy _failures;
     private readonly EventBuffer _buffer;
@@ -60,7 +62,8 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
         IEnumerable<IScriptObserver> observers,
         TimeProvider time,
         ILogger logger,
-        ScriptingMetrics? metrics = null)
+        ScriptingMetrics? metrics = null,
+        TriggerTable? triggers = null)
     {
         _options = options;
         _dispatcher = dispatcher;
@@ -69,6 +72,7 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
         _time = time;
         _logger = logger;
         _metrics = metrics ?? new ScriptingMetrics();
+        _triggers = triggers;
         _failures = new FailurePolicy(options.SuspendAfterFailures, options.FailureWindow, time);
         _buffer = new EventBuffer(options.BufferPerScript);
         Endpoint = endpoint;
@@ -149,6 +153,8 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
                 _published[script.ScriptId] = script;
             }
 
+            _triggers?.Set(script, result.Handlers);
+
             // A new version has not failed yet.
             Unsuspend(script);
         }
@@ -182,6 +188,7 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
             link = _link;
         }
 
+        _triggers?.Remove(scriptId);
         _failures.Forget(scriptId);
         _metrics.Forget(scriptId.ToString("D"));
         foreach (var item in buffered)
@@ -590,7 +597,7 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
         {
             if (script.SkipStaleAfter is { } stale && now - item.Invocation.OccurredAt > stale)
             {
-                item.Done.TrySetResult(ScriptResults.Skipped($"The event is older than the script's skipStaleAfter ({stale})."));
+                item.Done.TrySetResult(ScriptResults.Skipped(ScriptErrors.EventStale, $"The event is older than the script's skipStaleAfter ({stale})."));
                 continue;
             }
 
@@ -753,7 +760,7 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
         {
             var run = link.RunOf(script.ScriptId, call.InvocationId);
             var outcome = await _dispatcher.DispatchAsync(
-                new ScriptApiCall(script.ScriptId, script.Key, script.Version, script.Identity, run is null ? string.Empty : call.InvocationId, call.Method, call.Args) { Run = run, MaxPending = script.Limits.MaxPendingCalls, HttpEndpoints = script.HttpEndpoints },
+                new ScriptApiCall(script.ScriptId, script.Key, script.Version, script.Identity, run is null ? string.Empty : call.InvocationId, call.Method, call.Args) { Run = run, Depth = link.DepthOf(script.ScriptId), MaxPending = script.Limits.MaxPendingCalls, HttpEndpoints = script.HttpEndpoints, EventTypes = script.EventTypes },
                 link.Session).ConfigureAwait(false);
             if (outcome.IsSuccess && Encoding.UTF8.GetByteCount(outcome.Value) > MaxPayloadBytes)
             {

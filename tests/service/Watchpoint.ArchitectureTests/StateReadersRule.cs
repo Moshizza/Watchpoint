@@ -27,6 +27,7 @@ internal static class StateReadersRule
         ["Watchpoint.Events: StateServerAvailability"] = "reads the connectivity, no property",
         ["Watchpoint.History: PropertyWriter"] = "stores the value without personal data",
         ["Watchpoint.Scripting: DevicesArea"] = "removes what the identity of the script may not see of the device",
+        ["Watchpoint.Scripting: TriggerMatcher"] = "removes what the identity of the script may not see; a change of that alone starts nothing",
         ["Watchpoint.State: AggregatesTopic"] = "sends numbers",
         ["Watchpoint.State: DevicesTopic"] = "masks for each reader",
         ["Watchpoint.State: StateEndpoints"] = "masks for the reader",

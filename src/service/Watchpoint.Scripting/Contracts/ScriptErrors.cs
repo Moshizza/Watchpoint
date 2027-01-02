@@ -27,8 +27,35 @@ public static class ScriptErrors
     /// <summary>The invocation queue of the script is full.</summary>
     public const string LimitQueue = "scr.limit.queue";
 
+    /// <summary>Too many runs of scripts followed from one another: the next one is not started.</summary>
+    public const string LimitChain = "scr.limit.chain";
+
+    /// <summary>What happened was older than the script still wants: it is not started for it.</summary>
+    public const string EventStale = "scr.event.stale";
+
+    /// <summary>The version that runs now has no such handler: a call that waited for it starts nothing.</summary>
+    public const string NoHandler = "scr.script.no_handler";
+
     /// <summary>The script raises too many alarms (args <c>max</c>, within a minute).</summary>
     public const string LimitAlarms = "scr.limit.alarms";
+
+    /// <summary>The script emits too many events (args <c>max</c>, within a minute).</summary>
+    public const string LimitEvents = "scr.limit.events";
+
+    /// <summary>The payload of an event is larger than it may be (args <c>kilobytes</c>). Nothing was emitted.</summary>
+    public const string LimitEventSize = "scr.limit.event_size";
+
+    /// <summary>The script sends too many messages to other scripts (args <c>max</c>, within a minute).</summary>
+    public const string LimitMessages = "scr.limit.messages";
+
+    /// <summary>The payload of a message is larger than it may be (args <c>kilobytes</c>). Nobody got it.</summary>
+    public const string LimitMessageSize = "scr.limit.message_size";
+
+    /// <summary>The script sends too many notifications (args <c>max</c>, within a minute).</summary>
+    public const string LimitNotifications = "scr.limit.notifications";
+
+    /// <summary>None of those the script named can get a notification: no address, switched off, or an empty group.</summary>
+    public const string NotifyNobody = "scr.notify.nobody";
 
     /// <summary>A payload (argument, result, API call) over 1 MiB.</summary>
     public const string PayloadTooLarge = "scr.payload.too_large";
@@ -41,6 +68,9 @@ public static class ScriptErrors
 
     /// <summary>Another script has the key (args <c>key</c>).</summary>
     public const string KeyDuplicate = "scr.key.duplicate";
+
+    /// <summary>Others name an event that the script would declare no more (args <c>events</c>, <c>count</c>, <c>references</c>).</summary>
+    public const string EventInUse = "scr.event.in_use";
 
     /// <summary>The user cannot be the identity of a script (args <c>reason</c>: <c>not_found</c>, <c>not_script</c>, <c>reserved</c>, <c>disabled</c>).</summary>
     public const string IdentityUnusable = "scr.identity.unusable";

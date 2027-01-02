@@ -383,7 +383,7 @@ internal sealed class FakeUsers : IUserDirectory
 
     public Result<User> Get(UserId id) => _users.TryGetValue(id, out var u) ? u : Error.NotFound("identity.user.not_found", ("id", id));
 
-    public Result<User> FindByLogin(string login) => Error.NotFound("identity.user.not_found", ("login", login));
+    public Result<User> FindByLogin(string login) => _users.Values.FirstOrDefault(u => u.Login == login) is { } found ? found : Error.NotFound("identity.user.not_found", ("login", login));
 
     public Page<User> Query(UserQuery query, PageRequest page) => new([.. _users.Values], null);
 

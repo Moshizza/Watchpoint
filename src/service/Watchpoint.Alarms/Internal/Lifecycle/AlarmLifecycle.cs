@@ -3,6 +3,7 @@ using Watchpoint.Alarms.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
+using Watchpoint.Pipeline.Contracts;
 
 namespace Watchpoint.Alarms.Internal.Lifecycle;
 
@@ -12,7 +13,14 @@ namespace Watchpoint.Alarms.Internal.Lifecycle;
 /// <param name="Actor">The actor.</param>
 /// <param name="At">When.</param>
 /// <param name="Detail">Kind-specific detail for the timeline.</param>
-internal sealed record AlarmTransition(string Kind, Alarm Alarm, AlarmActor Actor, DateTimeOffset At, IReadOnlyDictionary<string, object?>? Detail = null);
+internal sealed record AlarmTransition(string Kind, Alarm Alarm, AlarmActor Actor, DateTimeOffset At, IReadOnlyDictionary<string, object?>? Detail = null)
+{
+    /// <summary>Gets the script whose doing the system answers with this transition (a rule on its event), when the actor is not that script itself.</summary>
+    public ScriptCause? Cause { get; init; }
+
+    /// <summary>Gets the script this comes from, as the actor or as the cause.</summary>
+    public ScriptCause? Script => Actor.Script ?? Cause;
+}
 
 /// <summary>What a raise needs to know of its rule (the part of <see cref="AlarmRule"/> that ends up in the alarm).</summary>
 /// <param name="Rule">The rule.</param>

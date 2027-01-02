@@ -236,6 +236,61 @@ public sealed class LicenceMessagesTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task NOT_U_140_Messages_of_scripts_go_last_and_have_a_small_share_of_their_own()
+    {
+        await ChannelAsync(new QuotaSettings(PerHour: 20));
+        await SendAsync(NotificationKind.LicenceWarning);
+        for (var i = 0; i < 3; i++)
+        {
+            // However urgent a script says it is.
+            await SendAsync(NotificationKind.ScriptMessage, priority: NotificationPriority.Critical);
+            _h.Clock.Advance(TimeSpan.FromMilliseconds(1));
+        }
+
+        await SendAsync(NotificationKind.AlarmRaised, priority: NotificationPriority.Low);
+        await _h.Worker.RunOnceAsync(Email, Ct);
+        (await StatusAsync(NotificationKind.AlarmRaised)).Single().Status.ShouldBe(MessageStatus.Sent);
+        (await StatusAsync(NotificationKind.ScriptMessage)).ShouldAllBe(m => m.Status == MessageStatus.Queued);
+
+        await DrainAsync();
+        (await StatusAsync(NotificationKind.ScriptMessage)).ShouldBe([(MessageStatus.Sent, null), (MessageStatus.Sent, null), (MessageStatus.Queued, QuotaGate.ScriptRoom)]);
+        (await StatusAsync(NotificationKind.LicenceWarning)).Single().Status.ShouldBe(MessageStatus.Sent, "scripts do not take the share of the licence");
+        NextHour();
+        await DrainAsync();
+        (await StatusAsync(NotificationKind.ScriptMessage))[2].Status.ShouldBe(MessageStatus.Sent);
+    }
+
+    [Fact]
+    public async Task NOT_U_141_Recipients_are_found_by_their_id_and_by_their_name()
+    {
+        var ada = await _h.VerifiedUserAsync("Ada");
+        var group = _h.Groups.Add(ada);
+        var (keeper, twin) = (ContactId.New(), ContactId.New());
+        foreach (var id in new[] { keeper, twin })
+        {
+            (await _h.Config.SaveContactAsync(id, new ContactDocument("Keeper", $"{id.Value:N}@example.com", null, null, null, null, null), null, Ct)).IsSuccess.ShouldBeTrue();
+        }
+
+        var reach = Reach();
+        foreach (var name in new[] { _h.Users.Get(ada).Value.Login, ada.Value.ToString("D") })
+        {
+            (await reach.FindAsync(RecipientType.User, name, Ct)).ShouldBe([new RecipientRef.User(ada)]);
+        }
+
+        foreach (var name in new[] { "Group", group.Value.ToString("D") })
+        {
+            (await reach.FindAsync(RecipientType.Group, name, Ct)).ShouldBe([new RecipientRef.Group(group)]);
+        }
+
+        (await reach.FindAsync(RecipientType.Contact, keeper.Value.ToString("D"), Ct)).ShouldBe([new RecipientRef.Contact(keeper)]);
+        (await reach.FindAsync(RecipientType.Contact, "Keeper", Ct)).ShouldBe([new RecipientRef.Contact(keeper), new RecipientRef.Contact(twin)], ignoreOrder: true);
+        (await reach.FindAsync(RecipientType.Contact, "keeper", Ct)).ShouldBeEmpty();
+        (await reach.FindAsync(RecipientType.Roster, "Night", Ct)).ShouldBeEmpty();
+        (await reach.FindAsync(RecipientType.Group, ada.Value.ToString("D"), Ct)).ShouldBeEmpty();
+        (await reach.FindAsync(RecipientType.User, "nobody", Ct)).ShouldBeEmpty();
+    }
+
     private NotificationReach Reach() => new(_h.Resolver, _h.Config, _h.Verified, _h.Outbox, _h.Clock, _h.Groups);
 
     private async Task DrainAsync()

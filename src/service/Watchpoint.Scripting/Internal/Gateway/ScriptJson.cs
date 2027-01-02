@@ -38,7 +38,23 @@ internal sealed record ScriptEntity(string Kind, string Id, string Name, string 
 }
 
 /// <summary>Why a command did not do what was asked for.</summary>
-internal sealed record ScriptCommandError(string Code, string Message);
+internal sealed record ScriptCommandError(string Code, string Message)
+{
+    /// <summary>The error in the words of scripts.</summary>
+    /// <param name="failure">Why it failed, as the command says.</param>
+    /// <param name="refusal">The code it was refused with, when there is no command.</param>
+    /// <param name="texts">The texts.</param>
+    /// <param name="language">The language.</param>
+    /// <returns>The error; <see langword="null"/> when nothing says why.</returns>
+    public static ScriptCommandError? Of(CommandFailure? failure, string? refusal, ScriptErrorTexts texts, string language)
+    {
+        const string Key = "errors.";
+        var code = failure is null ? refusal : failure.MessageKey.StartsWith(Key, StringComparison.Ordinal) ? failure.MessageKey[Key.Length..] : failure.MessageKey;
+        code = code == "common.forbidden" ? ScriptErrors.ApiForbidden : code;
+        var args = failure?.Args.ToDictionary(a => a.Key, a => (object?)a.Value, StringComparer.Ordinal) ?? [];
+        return code is null ? null : new ScriptCommandError(code, texts.Of(code, args, language));
+    }
+}
 
 /// <summary>A <c>CommandResult</c>.</summary>
 internal sealed record ScriptCommandResult(Guid? Id, ScriptEntity Device, string Command, bool Succeeded, CommandState? Outcome, bool AwaitingApproval, ScriptCommandError? Error);
@@ -48,6 +64,21 @@ internal sealed record ScriptAlarmRef(Guid Id);
 
 /// <summary>An <c>AlarmInfo</c>.</summary>
 internal sealed record ScriptAlarm(Guid Id, string Title, string Rule, int Priority, AlarmState State, ScriptEntity Source, DateTimeOffset RaisedAt, int Count);
+
+/// <summary>An <c>EventRecord</c>.</summary>
+internal sealed record ScriptEventRecord(Guid Id, DateTimeOffset Time, string Path, Severity Severity, ScriptEntity Source, IReadOnlyDictionary<string, JsonNode?> Payload);
+
+/// <summary>A <c>PropertyChange</c>.</summary>
+internal sealed record ScriptPropertyChange(DateTimeOffset Time, ScriptEntity Source, string Property, JsonNode? Value, JsonNode? Previous, Quality Quality);
+
+/// <summary>A <c>ScheduleTick</c>.</summary>
+internal sealed record ScriptScheduleTick(DateTimeOffset Time, string? Edge);
+
+/// <summary>A <c>ScriptMessage</c>.</summary>
+internal sealed record ScriptMessage(DateTimeOffset Time, string Channel, string From, JsonElement Payload);
+
+/// <summary>An <c>AlarmChange</c>.</summary>
+internal sealed record ScriptAlarmChange(DateTimeOffset Time, string Transition, ScriptAlarm Alarm);
 
 /// <summary>A <c>CommandGroupResult</c>.</summary>
 internal sealed record ScriptCommandGroupResult(int Total, int Succeeded, int Failed, IReadOnlyList<ScriptCommandResult> Results);
@@ -109,7 +140,7 @@ internal static class ScriptJson
 
 [JsonSourceGenerationOptions(Converters =
     [typeof(CamelCaseEnumConverter<Category>), typeof(CamelCaseEnumConverter<OverallState>), typeof(CamelCaseEnumConverter<Connectivity>), typeof(CamelCaseEnumConverter<Quality>),
-        typeof(CamelCaseEnumConverter<CommandState>), typeof(CamelCaseEnumConverter<AlarmState>)])]
+        typeof(CamelCaseEnumConverter<CommandState>), typeof(CamelCaseEnumConverter<AlarmState>), typeof(CamelCaseEnumConverter<Severity>)])]
 [JsonSerializable(typeof(ScriptDevice))]
 [JsonSerializable(typeof(ScriptDevice[]))]
 [JsonSerializable(typeof(ScriptDeviceState))]
@@ -118,6 +149,11 @@ internal static class ScriptJson
 [JsonSerializable(typeof(ScriptCommandResult))]
 [JsonSerializable(typeof(ScriptCommandGroupResult))]
 [JsonSerializable(typeof(ScriptAlarmRef))]
+[JsonSerializable(typeof(ScriptEventRecord))]
+[JsonSerializable(typeof(ScriptPropertyChange))]
+[JsonSerializable(typeof(ScriptScheduleTick))]
+[JsonSerializable(typeof(ScriptMessage))]
+[JsonSerializable(typeof(ScriptAlarmChange))]
 [JsonSerializable(typeof(ScriptAlarm[]))]
 [JsonSerializable(typeof(JsonNode))]
 [JsonSerializable(typeof(DateTimeOffset))]

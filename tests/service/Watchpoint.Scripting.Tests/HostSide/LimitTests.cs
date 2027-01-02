@@ -198,7 +198,7 @@ public sealed class LimitTests : IDisposable
         results[1].Error.Message.ShouldBe("boom");
         results[1].Error.Stack.ShouldContain("main.js");
         results[2].Result.ShouldBe("{\"echo\":2}");
-        (await _host.InvokeAsync("s1", "nope:1")).Error.Code.ShouldBe("scr.api.invalid_arguments");
+        (await _host.InvokeAsync("s1", "nope:1")).Error.Code.ShouldBe("scr.script.no_handler");
     }
 
     /// <summary>Wall clock from the fake (CPU share window), timers and stopwatch from the system (watchdog).</summary>

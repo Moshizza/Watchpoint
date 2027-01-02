@@ -15,6 +15,13 @@ public interface INotificationReach
     /// <returns>A name for each, in their order; empty when it is not known.</returns>
     Task<IReadOnlyList<string>> NamesAsync(IReadOnlyList<RecipientRef> recipients, CancellationToken ct);
 
+    /// <summary>Who is meant by an id or a name: the sign-in name of a user, the name of a group in its default language, that of a contact or a roster.</summary>
+    /// <param name="type">What it is.</param>
+    /// <param name="idOrName">The id or the name, exactly.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>All that fit: none when there is none, more than one when a name was given twice.</returns>
+    Task<IReadOnlyList<RecipientRef>> FindAsync(RecipientType type, string idOrName, CancellationToken ct);
+
     /// <summary>The channels the site has set up and switched on: one that sends e-mail, one that sends SMS, and every webhook endpoint.</summary>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The channels; a webhook endpoint by its instance id.</returns>
@@ -25,6 +32,22 @@ public interface INotificationReach
     /// <param name="ct">The cancellation token.</param>
     /// <returns>Their messages.</returns>
     Task<IReadOnlyList<NotificationMessageDto>> MessagesAsync(IReadOnlyCollection<Guid> requests, CancellationToken ct);
+}
+
+/// <summary>What can be found by its name.</summary>
+public enum RecipientType
+{
+    /// <summary>A user.</summary>
+    User,
+
+    /// <summary>A user group.</summary>
+    Group,
+
+    /// <summary>An external contact.</summary>
+    Contact,
+
+    /// <summary>An on-call roster.</summary>
+    Roster,
 }
 
 /// <summary>A person behind a recipient.</summary>
@@ -51,7 +74,7 @@ public enum AddressState
 /// <summary>A channel that can send.</summary>
 /// <param name="Kind">The kind.</param>
 /// <param name="Instance">The instance id.</param>
-/// <param name="LicenceRoom">Whether its quotas are large enough that a message about the licence can go out at all (spec NOT §11).</param>
+/// <param name="LicenceRoom">Whether its quotas are large enough that a message that gives way, such as one about the licence, can go out at all (spec NOT §11).</param>
 public sealed record ReadyChannel(ChannelKind Kind, string Instance, bool LicenceRoom = true);
 
 /// <summary>Says whether the reason of a warning still holds (wired by the host); asked before one is sent that waited (spec NOT §7).</summary>

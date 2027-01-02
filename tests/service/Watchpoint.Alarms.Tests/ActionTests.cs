@@ -81,6 +81,18 @@ public sealed class ActionTests : IDisposable
     }
 
     [Fact]
+    public async Task ALM_U_330_The_command_of_a_rule_names_the_script_that_caused_the_alarm()
+    {
+        var cause = new ScriptCause(ScriptId.New(), null, 2);
+        var rule = Use(Action(AlarmActionOn.Raised, AlarmActionKind.Command, """{ "target": "source", "command": "lockable.lock" }"""));
+        var request = new AlarmRequest.Raise(rule.Id, Ids.D1, _t0, false, 300, "event") { Script = cause };
+        _runtime.Handle(new FakeEmitter(Partitioning.Of(Ids.D1), _t0, _partitions.Records, effects: _partitions.Effects), [request]);
+        await RunEffects();
+
+        _commands.Requests.ShouldHaveSingleItem().Correlation!.Script.ShouldBe(cause);
+    }
+
+    [Fact]
     public async Task ALM_U_115_Action_Command_via_CMD_with_AlarmAction_issuer_and_correlation()
     {
         var rule = Use(Action(AlarmActionOn.Raised, AlarmActionKind.Command, """{ "target": "source", "command": "lockable.lock", "arguments": { "force": true } }"""),
@@ -99,7 +111,7 @@ public sealed class ActionTests : IDisposable
         first.Arguments.GetProperty("force").GetBoolean().ShouldBeTrue();
         first.Issuer.ShouldBe(new CommandIssuer.AlarmAction(alarm.Id, rule.Id, _identity));
         first.Issuer.Identity.ShouldBe(_identity);
-        first.Correlation!.Alarm.ShouldBe(alarm.Id);
+        (first.Correlation!.Alarm, first.Correlation.Script).ShouldBe((alarm.Id, null));
         _commands.Requests[1].Target.ShouldBe(new CommandTargetSpec.Device(Ids.D2));
         _commands.Requests[1].Arguments.EnumerateObject().ShouldBeEmpty();
         var selector = _commands.Requests[2].Target.ShouldBeOfType<CommandTargetSpec.Selector>().Query;
