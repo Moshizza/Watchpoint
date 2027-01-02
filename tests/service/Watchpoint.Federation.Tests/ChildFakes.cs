@@ -48,7 +48,7 @@ internal sealed class ChildData : IEventProjector, IAlarmQuery, IAlarmHistoryRea
         remove { }
     }
 
-    public SiteData Of(LocalSite site) => new(this, this, this, this, this, this, new PersonalData(this), Users, Rights, site);
+    public SiteData Of(LocalSite site) => new(this, this, this, this, this, this, new PersonalData(this), this, Users, Rights, site);
 
     public JournalEvent? Project(LogRecord record) => Journal.GetValueOrDefault(record.Envelope.Id);
 
@@ -67,21 +67,19 @@ internal sealed class ChildData : IEventProjector, IAlarmQuery, IAlarmHistoryRea
     /// <summary>Rules whose alarms are for a group that the identity is not in.</summary>
     public HashSet<Guid> ForOthers { get; } = [];
 
-    public bool Sees(UserId reader, AlarmId alarm, AlarmRuleId rule, DeviceId? device, int priority) => !ForOthers.Contains(rule.Value)
-        && Rights.GetPriorityScopes(reader, PermissionCode.FromTrusted("alarms.view"), default).Any(s => (device is { } d ? s.Devices?.Contains(d) != false : s.WithoutDevice)
-            && (s.Priorities is not { } range || (priority >= range.Min && priority <= range.Max)));
-
-    public IReadOnlySet<AlarmRuleId> RulesFor(UserId reader) => new HashSet<AlarmRuleId>();
+    public IAlarmView ViewOf(UserId reader) => new View(this, Rights.GetPriorityScopes(reader, PermissionCode.FromTrusted("alarms.view"), default));
 
     public void Register(SystemEventDefinition definition) => Definitions.Add(definition);
 
     public SystemEventDefinition? Find(string kind) => Definitions.Find(d => d.Kind == kind);
 
-    public Result<DeviceTypeDefinition> Get(TypeRef type) => Error.NotFound("model.type.not_found");
+    public Dictionary<TypeRef, DeviceTypeDefinition> Types { get; } = [];
+
+    public Result<DeviceTypeDefinition> Get(TypeRef type) => Types.TryGetValue(type, out var known) ? known : Error.NotFound("model.type.not_found");
 
     public Result<DeviceTypeDefinition> GetLatest(TypeId id, int major) => throw new NotSupportedException();
 
-    public IReadOnlyList<DeviceTypeDefinition> List(TypeQuery query) => [];
+    public IReadOnlyList<DeviceTypeDefinition> List(TypeQuery query) => [.. Types.Values];
 
     public Result<CapabilityDefinition> GetCapability(CapabilityId id, SemVersion version) => throw new NotSupportedException();
 
@@ -98,6 +96,16 @@ internal sealed class ChildData : IEventProjector, IAlarmQuery, IAlarmHistoryRea
     public JsonElement SerializeBody<TBody>(string kind, TBody body) => JsonSerializer.SerializeToElement(body, Documents.Json);
 
     public TBody DeserializeBody<TBody>(string kind, JsonElement body) => body.Deserialize<TBody>(Documents.Json)!;
+
+    private sealed class View(ChildData data, IReadOnlyList<PriorityScope> scopes) : IAlarmView
+    {
+        private readonly IReadOnlyList<PriorityScope> _scopes = scopes;
+
+        public bool Sees(AlarmId alarm, AlarmRuleId rule, DeviceId? device, int priority) => !data.ForOthers.Contains(rule.Value)
+            && _scopes.Any(s => (device is { } d ? s.Devices?.Contains(d) != false : s.WithoutDevice) && (s.Priorities is not { } range || (priority >= range.Min && priority <= range.Max)));
+
+        public bool IsSame(IAlarmView other) => _scopes.SequenceEqual(((View)other)._scopes);
+    }
 }
 
 /// <summary>The rights of the identity of a link: for each permission everything, or some devices.</summary>

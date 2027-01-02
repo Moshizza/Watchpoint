@@ -38,6 +38,8 @@ public sealed class OutgoingTests
     private static readonly TypeRef _type = new(TypeId.FromTrusted("ac.door"), new SemVersion(1, 0, 0));
     private static readonly FederationFilter _all = new() { Alarms = new(), Events = new(), States = new() { Properties = ["doorPosition.*", "accessEvents.lastHolder"] }, Health = true };
 
+    private static readonly ParameterSchema _noSchema = new(System.Text.Json.JsonSerializer.SerializeToElement(new { }));
+
     private readonly ChildData _data = new();
     private readonly LocalSite _site = new(() => (SiteId.New(), "plant"), () => false, "plant-1", "1.2.3");
 
@@ -86,6 +88,7 @@ public sealed class OutgoingTests
         var one = new FederationFilter { Alarms = new() { OnlyRules = [wanted] } };
         Of(one, Raised(_door, 500, wanted)).ShouldNotBeNull();
         Of(one, Raised(_door, 500)).ShouldBeNull();
+        _data.Rules.Keys.ShouldBeEmpty("no rule exists any more: one that was chosen still counts by its id");
         Of(new FederationFilter(), Raised(_door, 500, wanted)).ShouldBeNull("no alarms were chosen");
 
         // Who was told about an alarm stays here.
@@ -162,9 +165,55 @@ public sealed class OutgoingTests
         var full = Of(with, alarm).Read<AlarmDocument>();
         (full.By, full.Text, full.TitleArgs["name"]).ShouldBe((new OperatorDocument("M. Fati"), "Ms Secret lost her card", "Ms Secret forced the door"));
         var holder = Of(with, records[1]).Read<EventDocument>();
-        (holder.Payload["holder"].AsString(), holder.PersonalFields).ShouldSatisfyAllConditions(h => h.Item1.ShouldBe("Ms Secret"), h => h.Item2.ShouldBe(["holder"]));
+        (holder.Payload["holder"].AsString(), holder.PersonalFields).ShouldSatisfyAllConditions(h => h.Item1.ShouldBe("Ms Secret"), h => h.Item2.ShouldBe(["holder", "holderRef"]));
         Of(with).Of(State(_door)).Read<StateDocument>().Properties["accessEvents.lastHolder"].Value!.Value.AsString().ShouldBe("Ms Secret");
         Of(with, records[3]).ShouldNotBeNull().Document.ToStringUtf8().ShouldNotContain("Secret");
+    }
+
+    [Fact]
+    public void FED_U_093_Nothing_personal_is_left_in_any_part_of_an_event()
+    {
+        _data.Rights.Everything(Events, SystemEvents);
+        _data.Rights.Only(_door, Personal);
+        using var json = System.Text.Json.JsonDocument.Parse("""{"zone":{"last":{"holderRef":"Secret-7","at":5}},"count":2}""");
+        var deep = WpValue.Object(json.RootElement.Clone());
+        var nested = Event(_other, payload: new() { ["visit"] = deep, ["visits"] = WpValue.List([deep]), ["count"] = WpValue.Int(3) });
+        var document = Of(_all with { PersonalData = true }, nested).ShouldNotBeNull();
+        document.Document.ToStringUtf8().ShouldNotContain("Secret");
+        var read = document.Read<EventDocument>();
+        read.Payload.Keys.ShouldBe(["visit", "visits", "count"]);
+        read.Payload["visit"].AsObject().GetProperty("zone").GetProperty("last").GetProperty("at").GetInt32().ShouldBe(5);
+        read.TitleArgs.Keys.ShouldBe(["count", "device"], ignoreOrder: true);
+        read.PersonalFields.ShouldBeEmpty("nothing personal is in it");
+
+        // A system event that nobody here knows any more: nobody can say what is in it.
+        var unknown = Event(null, "gone.lentKey", payload: new() { ["to"] = WpValue.String("Ms Secret"), ["count"] = WpValue.Int(1) });
+        var bare = Of(_all with { PersonalData = true }, unknown).Read<EventDocument>();
+        (bare.Kind, bare.Payload.Count, bare.TitleArgs.Count).ShouldBe(("gone.lentKey", 0, 0));
+
+        // With the right all of it goes, and it says which parts are personal.
+        _data.Rights.Everything(Personal);
+        var with = _all with { PersonalData = true };
+        Of(with, unknown).Read<EventDocument>().PersonalFields.ShouldBe(["to", "count"], ignoreOrder: true);
+        Of(with, nested).Read<EventDocument>().PersonalFields.ShouldBe(["visit", "visits"], ignoreOrder: true);
+        Of(_all, unknown).Read<EventDocument>().PersonalFields.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void FED_U_094_What_went_out_with_the_right_to_personal_data_says_so()
+    {
+        _data.Rights.Everything(Alarms, Devices, Personal);
+        var with = _all with { PersonalData = true };
+        Of(with, Raised(_door, 500)).Read<AlarmDocument>().Personal.ShouldBeTrue();
+        Of(_all, Raised(_door, 500)).Read<AlarmDocument>().Personal.ShouldBeFalse();
+        Of(with).Of(Open(AlarmId.New(), "x")).Read<AlarmDocument>().Personal.ShouldBeTrue();
+
+        // Nobody here knows this type: each of its properties can be personal, whatever another type says about them.
+        _data.Types[new(TypeId.FromTrusted("ac.gate"), new SemVersion(1, 0, 0))] = DoorType();
+        Of(with).Of(State(_door)).Read<StateDocument>().PersonalProperties.ShouldBe(["doorPosition.open", "accessEvents.lastHolder"], ignoreOrder: true);
+        Of(_all).Of(State(_door)).Read<StateDocument>().PersonalProperties.ShouldBeEmpty("it was taken out already");
+        _data.Types[_type] = DoorType();
+        Of(with).Of(State(_door)).Read<StateDocument>().PersonalProperties.ShouldBe(["accessEvents.lastHolder"]);
     }
 
     [Fact]
@@ -227,14 +276,14 @@ public sealed class OutgoingTests
         Guid.CreateVersion7(), rule ?? Guid.NewGuid(), "door.forced", 1, AlarmHistoryState.Active, priority, priority, 1, _now, _now, device?.Value, Actor: new History.Contracts.AlarmActor(actor, null, null),
         Detail: comment is null ? null : System.Text.Json.JsonSerializer.SerializeToElement(new { text = comment })));
 
-    private LogRecord Event(DeviceId? device, string kind = "doorPosition.forced", EventCategory category = EventCategory.Device, Severity severity = Severity.Warning,
+    private LogRecord Event(DeviceId? device, string kind = "doorPosition.forced", EventCategory? category = null, Severity severity = Severity.Warning,
         Dictionary<string, WpValue>? payload = null, string[]? personal = null, Guid? by = null)
     {
         var record = Record(device is null ? "sysevent" : "event", device, new { });
         payload ??= [];
         (string, object?)[] args = [.. payload.Where(p => personal?.Contains(p.Key) != true).Select(p => (p.Key, (object?)(p.Value.TryAsString(out var text) ? text : "3")))];
         _data.Journal[record.Envelope.Id] = new JournalEvent(
-            record.Envelope.Id, 1, kind, category, severity, null, _now, device is { } d ? new EventSource(d.Value, false, "Main door", "ac.door", null, [], null, []) : null,
+            record.Envelope.Id, 1, kind, category ?? (device is null ? EventCategory.System : EventCategory.Device), severity, null, _now, device is { } d ? new EventSource(d.Value, false, "Main door", "ac.door", null, [], null, []) : null,
             by is null ? RecordOrigin.System : new RecordOrigin(RecordOriginType.User, by), payload, Message.Of("events.some.title", device is null ? args : [.. args, ("device", "Main door")]), RecordCorrelation.None, personal ?? []);
         return record;
     }
@@ -257,6 +306,21 @@ public sealed class OutgoingTests
         new Dictionary<EventPath, LastEvent>(), 1, _now);
 
     private static PropertyState Value(string path, WpValue value) => new(PropertyPath.FromTrusted(path), value, Quality.Good, _now, _now, _now, 1, null);
+
+    /// <summary>Its last holder is personal, as an event of the same capability declares it.</summary>
+    private static DeviceTypeDefinition DoorType() => new()
+    {
+        Ref = _type, Role = TypeRole.Device, Category = Category.AccessControl, Source = "standard", Lineage = [_type], Capabilities = new Dictionary<CapabilityId, CapabilityUseDefinition>(),
+        Properties = new[] { Property("doorPosition.open", "bool"), Property("accessEvents.lastHolder", "string") }.ToDictionary(d => d.Path),
+        Commands = new Dictionary<CommandPath, CommandDefinition>(),
+        Events = new Dictionary<EventPath, EventDefinition>
+        {
+            [EventPath.FromTrusted("accessEvents.granted")] = new(EventPath.FromTrusted("accessEvents.granted"), Severity.Normal, _noSchema, ["lastHolder"]),
+        },
+        Attributes = _noSchema, AllowedChildTypes = [], LicenceClass = LicenceClass.Full, Display = new TypeDisplay("door", "door", string.Empty), StateOverrides = [], DefaultAlarmRules = [], DefaultLinks = [],
+    };
+
+    private static PropertyDefinition Property(string path, string type) => new(PropertyPath.FromTrusted(path), type, [], null, null, null, null, null, null, false, new HistoryPolicy("none"), null, null, null);
 
     private static Device Device(DeviceId id) => new(id, _type, TestIds.Server(1), null, "1", null, "Door 1", TestIds.Location(1), [], new Dictionary<string, WpValue>(),
         new Dictionary<CustomFieldId, WpValue>(), new HashSet<CapabilityId>(), null, true, false, false, _now, 1);

@@ -51,15 +51,21 @@ public sealed class ActionRightsTests : AlarmRig
         using var rules = new AlarmRuleService(new InMemoryAlarmRuleStore(), _h.Compiler, new RuleSet(), _h.Overrides);
         var visibility = new AlarmVisibility(new AlarmQuery(_runtime, _h.Facts, _bands), rules, _granted, _rights);
 
-        visibility.Sees(guard, alarm.Id, rule.Id, Ids.D1, 500).ShouldBeTrue();
-        visibility.Sees(guard, alarm.Id, rule.Id, Ids.D1, 501).ShouldBeFalse("not with this priority");
-        visibility.Sees(guard, alarm.Id, rule.Id, Ids.D2, 500).ShouldBeFalse("not at this place");
-        visibility.Sees(guard, alarm.Id, rule.Id, null, 500).ShouldBeFalse("not for the system");
-        visibility.Sees(other, alarm.Id, rule.Id, Ids.D1, 500).ShouldBeFalse("not in the group");
+        visibility.ViewOf(guard).Sees(alarm.Id, rule.Id, Ids.D1, 500).ShouldBeTrue();
+        visibility.ViewOf(guard).Sees(alarm.Id, rule.Id, Ids.D1, 501).ShouldBeFalse("not with this priority");
+        visibility.ViewOf(guard).Sees(alarm.Id, rule.Id, Ids.D2, 500).ShouldBeFalse("not at this place");
+        visibility.ViewOf(guard).Sees(alarm.Id, rule.Id, null, 500).ShouldBeFalse("not for the system");
+        visibility.ViewOf(other).Sees(alarm.Id, rule.Id, Ids.D1, 500).ShouldBeFalse("not in the group");
+
+        // Another group, and the same view is another one.
+        var before = visibility.ViewOf(guard);
+        visibility.ViewOf(guard).IsSame(before).ShouldBeTrue();
+        _granted.Sights[guard] = [new AlarmSight(new HashSet<DeviceId> { Ids.D1, Ids.D2 }, false, 1, 500)];
+        visibility.ViewOf(guard).IsSame(before).ShouldBeFalse();
 
         // Over, and its rule is deleted: nobody knows the audience any more.
-        visibility.Sees(guard, AlarmId.New(), AlarmRuleId.New(), Ids.D1, 500).ShouldBeFalse();
-        visibility.Sees(lord, AlarmId.New(), AlarmRuleId.New(), Ids.D1, 500).ShouldBeTrue();
+        visibility.ViewOf(guard).Sees(AlarmId.New(), AlarmRuleId.New(), Ids.D1, 500).ShouldBeFalse();
+        visibility.ViewOf(lord).Sees(AlarmId.New(), AlarmRuleId.New(), Ids.D1, 500).ShouldBeTrue();
     }
 
     [Theory]
