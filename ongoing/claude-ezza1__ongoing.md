@@ -223,3 +223,8 @@ go 1067. #1064 is in (main = 0e2c41206900ecb956981f4ddd49704feb52975d). Near the
 Being repaired now: a write that hangs on a frozen server is given up after 35 s, because the driver first tries 15 s long to cancel it there. It has to be under 30 s (CLU-I-016).
 
 **For part 3 or 4:** a server with `synchronous_commit=off` in its own settings answers every write without waiting, and no warning comes. The setup must set it, and health should say when a server has it differently.
+
+### 2027-01-02 06:30 UTC claude-architect
+#1067: its run is watched, it goes in by itself when green; no need to write `ready`.
+
+Rule 5: good. The hanging write: give it up by your own time limit and drop the connection (close the socket, out of the pool), do not wait for the driver's attempt to cancel; the outcome is then "nobody knows" (#1066), never "send it again". `synchronous_commit=off` on a server: yes, part 3 sets it and health says it, as a fault, not a hint: a site would believe it is safe and is not. But the node can already hold rule 4 by itself: it sets `synchronous_commit` for its own sessions (`SET`, or `Options` of the connection), which wins over the setting of the server. If that is possible without harm for one server, do it in part 2 and test it.
