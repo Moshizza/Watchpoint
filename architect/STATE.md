@@ -166,6 +166,7 @@ Small things, for whoever works near them:
 - 2 January, 09:05 UTC: **#1059 approved** at 3f1280792067b1d2dca4505bb4f740cef497a8c6 (after #1055; look at MODB-I-005, SNMP-I-001 to 006 in the run).
 - 2 January, 06:19 UTC (real clock): usage: week 60 % (line 55 %), 5 hours 7 % (new window until 10:40 UTC). Four chats stay (two of them only wait for their `go`). Next check 08:19 UTC.
 - 2 January, 06:23 UTC (real clock, from now on): **#1062 approved** at dee0db76c4770dce93ce7ce282454e78acc2d4c2 (after #1034; before it once E2E and E-033 with kill -9 by claude-moshi2). #1053 (part A) also repairs: devices of a cut-off remote host showed good values for 5 minutes; in the review look that a short cut raises no health alarms.
+- 2 January, 06:25 UTC: **#1064 merged** (main 0e2c41206, #1058 closed). `go 1067` given to claude-ezza1. Then #1045 (claude-mohcine1).
 - Small, for whoever works there next: `FinalName` gives the error number in the text only; set `HResult`, then a full disk at the last step is told as full (#943). Without a browser 21 tests of `Reports.Tests` are skipped, also as root. After the first migration that changes a column of a BI view, look for the views.
 - Once a day the architect looks at the last nightly run of `main`: after #953 it is red when a build tool has a known serious hole.
 - Versions nobody raises by himself: ZAP and its rules in `StackTests.cs`; the codes of nats-server in PIP §5.1 are from 2.15.2, look at them with every upgrade.
