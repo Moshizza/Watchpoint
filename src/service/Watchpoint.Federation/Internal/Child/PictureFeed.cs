@@ -1,11 +1,12 @@
 using System.Globalization;
-using System.Security.Cryptography;
+using Google.Protobuf;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Federation.Internal.Session;
 using Watchpoint.Federation.Protocol;
 using Watchpoint.Health.Contracts;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Registry.Contracts;
+using Watchpoint.State.Contracts;
 
 namespace Watchpoint.Federation.Internal.Child;
 
@@ -14,7 +15,7 @@ namespace Watchpoint.Federation.Internal.Child;
 /// sent is sent as it is then, and a limit makes it wait, not miss.
 /// </summary>
 internal sealed class PictureFeed(LinkSession session, ChildServices services, Func<Outgoing?> current, ILogger logger)
-    : Feed(session, Way, services.Time, logger)
+    : Feed(session, Way, current, services.Time, logger)
 {
     /// <summary>The name of this way in a <see cref="Position"/>: the number of the batch in this session.</summary>
     public const string Way = "now";
@@ -22,176 +23,243 @@ internal sealed class PictureFeed(LinkSession session, ChildServices services, F
     private const int MaxChanges = 50_000;
     private static readonly TimeSpan _tick = TimeSpan.FromSeconds(1);
 
-    /// <summary>So often the tree and the health are looked at.</summary>
-    private static readonly TimeSpan _slow = TimeSpan.FromSeconds(10);
+    /// <summary>So often the health is looked at, and the tree when the registry or the sight of the link has changed.</summary>
+    private static readonly TimeSpan _slow = TimeSpan.FromSeconds(5);
 
-    private readonly Dictionary<Guid, string> _locations = [];
-    private readonly Dictionary<Guid, string> _devices = [];
+    private readonly Dictionary<Guid, Shown> _locations = [];
+    private readonly Dictionary<Guid, Shown> _devices = [];
+    private readonly Lock _gate = new();
     private readonly Queue<Guid> _waiting = new();
     private readonly HashSet<Guid> _isWaiting = [];
     private readonly string _incarnation = session.Number.ToString(CultureInfo.InvariantCulture);
+    private volatile bool _sightChanged;
     private long _batch;
+    private long _look;
     private int _untilSetEnds;
     private string? _health;
 
-    /// <summary>Sends everything and then what changes, until the changes come faster than they can be kept.</summary>
+    public override void SightChanged() => _sightChanged = true;
+
+    /// <summary>Sends everything and then what changes.</summary>
     protected override async Task SendAsync(CancellationToken ct)
     {
         using var changes = services.Changes.Subscribe("federation", MaxChanges);
-        if (current() is not { } first)
+        if (!Allowed)
         {
             return;
         }
 
+        using var ends = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var reading = ReadAsync(changes, ends.Token);
+        try
+        {
+            await SendAllAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            await ends.CancelAsync().ConfigureAwait(false);
+            await reading.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+    }
+
+    /// <summary>Reads the changes also while this way waits for the central: each device waits once, however often it changes.</summary>
+    private async Task ReadAsync(IStateChangeListener changes, CancellationToken ct)
+    {
+        await foreach (var change in changes.Changes.ReadAllAsync(ct).ConfigureAwait(false))
+        {
+            Enqueue(change.EntityId);
+            if (changes.Overflowed)
+            {
+                // Nobody knows which ones are missing: each has its turn, and the sets stay as they are.
+                foreach (var device in Devices())
+                {
+                    Enqueue(device.Id.Value);
+                }
+            }
+        }
+    }
+
+    private async Task SendAllAsync(CancellationToken ct)
+    {
         _health = null;
+        _sightChanged = false;
         var (revision, looked) = (services.Registry.Revision, services.Time.GetTimestamp());
-        await SendTreeAsync(first, whole: true, ct).ConfigureAwait(false);
-        await BeginStatesAsync(first, ct).ConfigureAwait(false);
-        await SendHealthAsync(first, ct).ConfigureAwait(false);
+        _locations.Clear();
+        _devices.Clear();
+        if (!await SendAsync(Tree(whole: true), ct).ConfigureAwait(false) || !await SendAsync(BeginStates(), ct).ConfigureAwait(false) || !await SendAsync(Health(), ct).ConfigureAwait(false))
+        {
+            return;
+        }
+
         using var timer = new PeriodicTimer(_tick, services.Time);
         do
         {
-            if (current() is not { } outgoing)
+            if (!await SendAsync(States(), ct).ConfigureAwait(false))
             {
                 return;
             }
 
-            while (changes.Changes.TryRead(out var change))
-            {
-                Enqueue(change.EntityId);
-            }
-
-            await SendStatesAsync(outgoing, ct).ConfigureAwait(false);
             if (services.Time.GetElapsedTime(looked) < _slow)
             {
                 continue;
             }
 
             looked = services.Time.GetTimestamp();
-            if (services.Registry.Revision != revision)
+            if (services.Registry.Revision != revision || _sightChanged)
             {
-                revision = services.Registry.Revision;
-                await SendTreeAsync(outgoing, whole: false, ct).ConfigureAwait(false);
+                (revision, _sightChanged) = (services.Registry.Revision, false);
+                if (!await SendAsync(Tree(whole: false), ct).ConfigureAwait(false))
+                {
+                    return;
+                }
             }
 
-            await SendHealthAsync(outgoing, ct).ConfigureAwait(false);
+            if (!await SendAsync(Health(), ct).ConfigureAwait(false))
+            {
+                return;
+            }
         }
-        while (!changes.Overflowed && await timer.WaitForNextTickAsync(ct).ConfigureAwait(false));
+        while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false));
     }
 
     /// <summary>Locations before devices, and parents before children. After the first time only what is different.</summary>
-    private async Task SendTreeAsync(Outgoing outgoing, bool whole, CancellationToken ct)
+    private IEnumerable<Piece> Tree(bool whole)
     {
+        _look++;
         var now = services.Time.GetUtcNow();
+        return
+            Kind(ItemKinds.Location, _locations, services.Registry.GetLocationTree().OrderBy(l => l.Depth).Select(l => (l.Id.Value, (Func<Outgoing, Item?>)(o => o.Of(l, now)))), whole)
+            .Concat(Kind(ItemKinds.Device, _devices, Devices().Select(d => (d.Id.Value, (Func<Outgoing, Item?>)(o => o.Of(d, now)))), whole));
+    }
+
+    private IEnumerable<Piece> Kind(string kind, Dictionary<Guid, Shown> sent, IEnumerable<(Guid Id, Func<Outgoing, Item?> Make)> all, bool whole)
+    {
         if (whole)
         {
-            _locations.Clear();
-            _devices.Clear();
+            yield return Of((outgoing, items) => items.Add(Set(outgoing, ItemKinds.SetBegin, kind)));
         }
 
-        await SendKindAsync(outgoing, ItemKinds.Location, _locations, services.Registry.GetLocationTree().OrderBy(l => l.Depth).Select(l => outgoing.Of(l, now)), whole, ct).ConfigureAwait(false);
-        await SendKindAsync(outgoing, ItemKinds.Device, _devices, Devices().Select(d => outgoing.Of(d, now)), whole, ct).ConfigureAwait(false);
+        foreach (var (id, make) in all)
+        {
+            yield return Of((outgoing, items) =>
+            {
+                if (make(outgoing) is not { } item)
+                {
+                    return;
+                }
+
+                var shown = new Shown(item.Document, kind == ItemKinds.Device && outgoing.SeesPersonal(id), _look);
+                var known = sent.TryGetValue(id, out var before);
+                sent[id] = shown;
+                if (!known || !before.Document.Equals(item.Document))
+                {
+                    items.Add(item);
+                }
+
+                // A state says what it is only when it changes: also a device that came into sight has one.
+                if (kind == ItemKinds.Device && !whole && (!known || before.Personal != shown.Personal))
+                {
+                    Enqueue(id);
+                }
+            });
+        }
+
+        yield return Of((outgoing, items) =>
+        {
+            var gone = sent.Where(s => s.Value.Look != _look).Select(s => s.Key).ToList();
+            gone.ForEach(id => sent.Remove(id));
+            items.AddRange(Cut(gone).Select(ids => Make(outgoing, ItemKinds.Removed, new RemovedDocument(kind, ids))));
+            if (whole)
+            {
+                items.Add(Set(outgoing, ItemKinds.SetEnd, kind));
+            }
+        });
     }
 
-    private async Task SendKindAsync(Outgoing outgoing, string kind, Dictionary<Guid, string> sent, IEnumerable<Item?> all, bool whole, CancellationToken ct)
+    private IEnumerable<Piece> BeginStates()
     {
-        var gone = sent.Keys.ToHashSet();
-        List<Item> items = [];
-        foreach (var item in all.OfType<Item>())
+        yield return Of((outgoing, items) =>
         {
-            var id = Guid.Parse(item.Id);
-            var hash = Hash(item);
-            gone.Remove(id);
-            if (sent.GetValueOrDefault(id) != hash)
+            items.Add(Set(outgoing, ItemKinds.SetBegin, ItemKinds.State));
+            Guid[] devices = outgoing.Filter.States is null ? [] : [.. Devices().Select(d => d.Id.Value)];
+            lock (_gate)
             {
-                sent[id] = hash;
-                items.Add(item);
-            }
-        }
-
-        foreach (var id in gone)
-        {
-            sent.Remove(id);
-        }
-
-        if (whole)
-        {
-            items = [Set(outgoing, ItemKinds.SetBegin, kind), .. items, Set(outgoing, ItemKinds.SetEnd, kind)];
-        }
-        else if (gone.Count > 0)
-        {
-            items.Add(Make(outgoing, ItemKinds.Removed, new RemovedDocument(kind, [.. gone])));
-        }
-
-        await SendAsync(items, ct).ConfigureAwait(false);
-    }
-
-    private async Task BeginStatesAsync(Outgoing outgoing, CancellationToken ct)
-    {
-        _waiting.Clear();
-        _isWaiting.Clear();
-        await SendAsync([Set(outgoing, ItemKinds.SetBegin, ItemKinds.State)], ct).ConfigureAwait(false);
-        if (outgoing.Filter.States is not null)
-        {
-            foreach (var device in Devices())
-            {
-                Enqueue(device.Id.Value);
-            }
-        }
-
-        _untilSetEnds = _waiting.Count;
-        if (_untilSetEnds == 0)
-        {
-            await SendAsync([Set(outgoing, ItemKinds.SetEnd, ItemKinds.State)], ct).ConfigureAwait(false);
-        }
-    }
-
-    private async Task SendStatesAsync(Outgoing outgoing, CancellationToken ct)
-    {
-        // What the link does not see takes no place of what it sees.
-        List<Item> items = [];
-        for (var sent = 0; sent < outgoing.Filter.StatesPerSecond && _waiting.TryDequeue(out var entity);)
-        {
-            _isWaiting.Remove(entity);
-            if (services.States.Get(entity).TryGetValue(out var state, out _) && outgoing.Of(state) is { } item)
-            {
-                items.Add(item);
-                sent++;
+                _waiting.Clear();
+                _isWaiting.Clear();
+                Array.ForEach(devices, Enqueue);
+                _untilSetEnds = _waiting.Count;
             }
 
-            if (_untilSetEnds > 0 && --_untilSetEnds == 0)
+            if (devices.Length == 0)
             {
                 items.Add(Set(outgoing, ItemKinds.SetEnd, ItemKinds.State));
             }
-        }
-
-        await SendAsync(items, ct).ConfigureAwait(false);
+        });
     }
 
-    private async Task SendHealthAsync(Outgoing outgoing, CancellationToken ct)
+    private IEnumerable<Piece> States()
     {
-        HealthDocument? document = null;
-        if (outgoing.Filter.Health && services.Health is { } health)
+        // What the link does not see takes no place of what it sees.
+        for (var sent = 0; TryDequeue(out var entity);)
         {
-            var now = health.Snapshot();
-            document = new HealthDocument(Text(now.Overall), now.Nodes.Count(n => n.Status != HealthStatus.Unknown), now.Nodes.Count,
-                [.. now.Items.Where(i => i.Status is HealthStatus.Warning or HealthStatus.Error).Select(i => i.Id).Distinct().Order(StringComparer.Ordinal).Take(100)]);
-        }
+            var full = false;
+            yield return Of((outgoing, items) =>
+            {
+                if (services.States.Get(entity).TryGetValue(out var state, out _) && outgoing.Of(state) is { } item)
+                {
+                    items.Add(item);
+                    full = ++sent >= outgoing.Filter.StatesPerSecond;
+                }
 
-        var written = Convert.ToBase64String(Documents.Write(document));
-        if (written != _health)
-        {
-            _health = written;
-            Item[] items = [Set(outgoing, ItemKinds.SetBegin, ItemKinds.Health), .. document is null ? Array.Empty<Item>() : [Make(outgoing, ItemKinds.Health, document)], Set(outgoing, ItemKinds.SetEnd, ItemKinds.Health)];
-            await SendAsync(items, ct).ConfigureAwait(false);
+                if (_untilSetEnds > 0 && --_untilSetEnds == 0)
+                {
+                    items.Add(Set(outgoing, ItemKinds.SetEnd, ItemKinds.State));
+                }
+            });
+            if (full)
+            {
+                yield break;
+            }
         }
+    }
+
+    private IEnumerable<Piece> Health()
+    {
+        yield return Of((outgoing, items) =>
+        {
+            HealthDocument? document = null;
+            if (outgoing.Filter.Health && services.Health is { } health)
+            {
+                var now = health.Snapshot();
+                document = new HealthDocument(Text(now.Overall), now.Nodes.Count(n => n.Status != HealthStatus.Unknown), now.Nodes.Count,
+                    [.. now.Items.Where(i => i.Status is HealthStatus.Warning or HealthStatus.Error).Select(i => i.Id).Distinct().Order(StringComparer.Ordinal).Take(100)]);
+            }
+
+            var written = Convert.ToBase64String(Documents.Write(document));
+            if (written != _health)
+            {
+                _health = written;
+                items.AddRange([Set(outgoing, ItemKinds.SetBegin, ItemKinds.Health), .. document is null ? Array.Empty<Item>() : [Make(outgoing, ItemKinds.Health, document)], Set(outgoing, ItemKinds.SetEnd, ItemKinds.Health)]);
+            }
+        });
     }
 
     private void Enqueue(Guid entity)
     {
-        if (_isWaiting.Add(entity))
+        lock (_gate)
         {
-            _waiting.Enqueue(entity);
+            if (_isWaiting.Add(entity))
+            {
+                _waiting.Enqueue(entity);
+            }
+        }
+    }
+
+    private bool TryDequeue(out Guid entity)
+    {
+        lock (_gate)
+        {
+            return _waiting.TryDequeue(out entity) && _isWaiting.Remove(entity);
         }
     }
 
@@ -211,8 +279,11 @@ internal sealed class PictureFeed(LinkSession session, ChildServices services, F
         while (cursor is not null);
     }
 
-    private Task SendAsync(IReadOnlyList<Item> items, CancellationToken ct) =>
-        items.Count == 0 ? Task.CompletedTask : Window(_incarnation).SendAsync(items.Select(i => (i, ++_batch)).ToList(), ++_batch, ct);
+    /// <returns>Whether something may leave at all.</returns>
+    private async Task<bool> SendAsync(IEnumerable<Piece> pieces, CancellationToken ct) =>
+        await SendAsync(_incarnation, pieces, () => ++_batch, always: false, ct).ConfigureAwait(false) is not null;
+
+    private Piece Of(Action<Outgoing, List<Item>> make) => new(make, () => ++_batch);
 
     private Item Set(Outgoing outgoing, string kind, string of) => Make(outgoing, kind, new SetDocument(of));
 
@@ -222,7 +293,10 @@ internal sealed class PictureFeed(LinkSession session, ChildServices services, F
         return outgoing.Make(kind, Guid.CreateVersion7(now), now, document);
     }
 
-    private static string Hash(Item item) => Convert.ToBase64String(SHA256.HashData(item.Document.Span));
-
     private static string Text(HealthStatus status) => System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(status.ToString());
+
+    /// <param name="Document">What the central has.</param>
+    /// <param name="Personal">Whether the state goes with personal data.</param>
+    /// <param name="Look">The last look that found it.</param>
+    private readonly record struct Shown(ByteString Document, bool Personal, long Look);
 }

@@ -21,6 +21,9 @@ internal static partial class FederationLog
     [LoggerMessage(EventId = 3609, Level = LogLevel.Error, Message = "Record {RecordId} cannot be read and is not sent over federation link {LinkId}")]
     public static partial void RecordNotSent(ILogger logger, Exception exception, Guid recordId, Guid linkId);
 
+    [LoggerMessage(EventId = 3609, EventName = "ItemTooLarge", Level = LogLevel.Error, Message = "Item {ItemId} has {Bytes} bytes, too many for a message, and is not sent over federation link {LinkId}")]
+    public static partial void ItemTooLarge(ILogger logger, string itemId, int bytes, Guid linkId);
+
     [LoggerMessage(EventId = 3604, Level = LogLevel.Warning, Message = "The clock of {Peer} on federation link {LinkId} differs by {Seconds} s from the one of this node")]
     public static partial void ClockDiffers(ILogger logger, string peer, Guid linkId, int seconds);
 

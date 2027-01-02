@@ -35,7 +35,7 @@ internal sealed class ChildSamples
         TestIds.Device(number).Value, EntityKind.Device, _type, new Dictionary<PropertyPath, PropertyState>(), new HealthState(Connectivity.Online, [], null, Now, Now),
         new StateSummary(overall, overall, null, new Dictionary<PropertyPath, Severity>()), false, new Dictionary<EventPath, LastEvent>(), 1, Now);
 
-    public LogRecord Event(string kind) => Event("event", kind, EventCategory.Device, new EventSource(_door.Value, false, "Door 1", "ac.door", null, [], null, []));
+    public LogRecord Event(string kind, string? text = null) => Event("event", kind, EventCategory.Device, new EventSource(_door.Value, false, "Door 1", "ac.door", null, [], null, []), text);
 
     public LogRecord SystemEvent(string kind) => Event("sysevent", kind, EventCategory.System, null);
 
@@ -60,11 +60,12 @@ internal sealed class ChildSamples
         return alarm;
     }
 
-    private LogRecord Event(string record, string kind, EventCategory category, EventSource? source)
+    private LogRecord Event(string record, string kind, EventCategory category, EventSource? source, string? text = null)
     {
         var written = Record(record, new { });
         Data.Journal[written.Envelope.Id] = new JournalEvent(
-            written.Envelope.Id, 1, kind, category, Severity.Normal, null, Now, source, RecordOrigin.System, new Dictionary<string, WpValue>(), Message.Of("events.some.title"), RecordCorrelation.None, []);
+            written.Envelope.Id, 1, kind, category, Severity.Normal, null, Now, source, RecordOrigin.System,
+            text is null ? new Dictionary<string, WpValue>() : new Dictionary<string, WpValue> { ["text"] = WpValue.String(text) }, Message.Of("events.some.title"), RecordCorrelation.None, []);
         return written;
     }
 

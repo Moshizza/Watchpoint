@@ -1,5 +1,5 @@
-using System.Runtime.CompilerServices;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Api.Contracts;
@@ -15,7 +15,7 @@ namespace Watchpoint.Federation.Internal.Child;
 /// is, so a central that was restored gets again what it lost, as long as this site still has it.
 /// </summary>
 internal sealed class LogFeed(LinkSession session, LogStream stream, ChildServices services, Func<Outgoing?> current, ILogger logger)
-    : Feed(session, NameOf(stream), services.Time, logger)
+    : Feed(session, NameOf(stream), current, services.Time, logger)
 {
     /// <summary>A new link begins so many records before the end of the log.</summary>
     public const int Backlog = 10_000;
@@ -37,26 +37,33 @@ internal sealed class LogFeed(LinkSession session, LogStream stream, ChildServic
 
     private (string Incarnation, long Position)? _at = session.Peer.Positions.FirstOrDefault(p => p.Log == NameOf(stream)) is { } told ? (told.Incarnation, (long)Math.Min(told.Position_, long.MaxValue)) : null;
 
-    /// <summary>The open alarms of this log that the central has from this session.</summary>
-    private readonly HashSet<Guid> _shown = [];
+    /// <summary>The open alarms of this log that the central has from this session, and whether with personal data.</summary>
+    private readonly Dictionary<Guid, bool> _shown = [];
     private HashSet<Guid> _differed = [];
+    private TaskCompletionSource _sightChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private (long Second, int Sent, int Skipped, Guid Last) _rate;
 
     public static string NameOf(LogStream stream) => stream == LogStream.Log ? "log" : "sys";
 
+    public override void SightChanged() => Volatile.Read(ref _sightChanged).TrySetResult();
+
     protected override async Task SendAsync(CancellationToken ct)
     {
-        if (current() is null || await services.Reader.GetEndAsync(stream, ct).ConfigureAwait(false) is not { } end)
+        if (!Allowed || await services.Reader.GetEndAsync(stream, ct).ConfigureAwait(false) is not { } end)
         {
             return;
         }
 
         var (from, gap) = await BeginAsync(end, ct).ConfigureAwait(false);
         var incarnation = Incarnation(end);
-        var window = Window(incarnation);
         _rate = default;
 
-        await SendAlarmsAsync(window, from - 1, gap, ct).ConfigureAwait(false);
+        await Task.Delay(_settle, services.Time, ct).ConfigureAwait(false);
+        if (await SendAsync(incarnation, Alarms(from - 1, gap), () => from - 1, always: false, ct).ConfigureAwait(false) is null)
+        {
+            return;
+        }
+
         _at = (incarnation, from - 1);
         int? generation = null;
         var (told, untold, compared) = (services.Time.GetTimestamp(), false, services.Time.GetTimestamp());
@@ -67,36 +74,42 @@ internal sealed class LogFeed(LinkSession session, LogStream stream, ChildServic
                 return;
             }
 
-            // The rights and the filter as they are now, for each batch.
-            if (current() is not { } outgoing)
+            var (place, started) = (batch?.Position ?? _at.Value.Position, services.Time.GetTimestamp());
+            untold |= batch is not null;
+            var tell = untold && services.Time.GetElapsedTime(told) >= _idle;
+            switch (await SendAsync(incarnation, batch is null ? [] : Records(batch), () => place, tell, ct).ConfigureAwait(false))
+            {
+                case null:
+                    return;
+                case true:
+                    (told, untold) = (services.Time.GetTimestamp(), false);
+                    break;
+                default:
+                    break;
+            }
+
+            _at = (incarnation, place);
+            var changed = Volatile.Read(ref _sightChanged).Task.IsCompleted;
+            if (changed)
+            {
+                Volatile.Write(ref _sightChanged, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+            }
+
+            var due = services.Time.GetElapsedTime(compared) >= _compare;
+            if ((changed || due) && await SendAsync(incarnation, Differences(changed, due, place), () => place, always: false, ct).ConfigureAwait(false) is null)
             {
                 return;
             }
 
-            var place = batch?.Position ?? _at.Value.Position;
-            var items = batch is null ? [] : ItemsOf(batch, outgoing);
-            untold |= batch is not null;
-            if (untold && (items.Count > 0 || batch is null || services.Time.GetElapsedTime(told) >= _idle))
+            compared = due ? services.Time.GetTimestamp() : compared;
+            if (services.Time.GetElapsedTime(started) >= _long)
             {
-                (told, untold) = (services.Time.GetTimestamp(), false);
-                await window.SendAsync(items, place, ct).ConfigureAwait(false);
-                if (services.Time.GetElapsedTime(told) >= _long)
-                {
-                    _at = (incarnation, place);
-                    return;
-                }
-            }
-
-            _at = (incarnation, place);
-            if (services.Time.GetElapsedTime(compared) >= _compare)
-            {
-                compared = services.Time.GetTimestamp();
-                await CompareAsync(window, place, outgoing, ct).ConfigureAwait(false);
+                return;
             }
         }
     }
 
-    /// <summary>The batches, and <see langword="null"/> whenever none came for a while: the follower itself says nothing when nothing is written.</summary>
+    /// <summary>The batches, and <see langword="null"/> whenever none came for a while or the sight changed: the follower itself says nothing when nothing is written.</summary>
     private async IAsyncEnumerable<LogFollowerBatch?> WithPausesAsync(IAsyncEnumerable<LogFollowerBatch> batches, [EnumeratorCancellation] CancellationToken ct)
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -110,7 +123,10 @@ internal sealed class LogFeed(LinkSession session, LogStream stream, ChildServic
                 bool? more = null;
                 try
                 {
-                    more = await next.WaitAsync(_idle, services.Time, ct).ConfigureAwait(false);
+                    if (await Task.WhenAny(next, Volatile.Read(ref _sightChanged).Task).WaitAsync(_idle, services.Time, ct).ConfigureAwait(false) == next)
+                    {
+                        more = await next.ConfigureAwait(false);
+                    }
                 }
                 catch (TimeoutException) when (!next.IsCompleted)
                 {
@@ -152,6 +168,11 @@ internal sealed class LogFeed(LinkSession session, LogStream stream, ChildServic
         {
             (from, gap) = (Math.Max(1, end.ResumeFrom), new GapDocument(Name, true, 0));
         }
+        else if (at.Position > end.LastSequence)
+        {
+            // The power failed here: what was sent was not on the disk yet, and the log gives the same numbers to what comes now.
+            (from, gap) = (end.LastSequence + 1, new GapDocument(Name, true, at.Position - end.LastSequence));
+        }
         else
         {
             var first = await services.Reader.FindSequenceAsync(stream, null, DateTimeOffset.UnixEpoch, ct).ConfigureAwait(false) ?? end.LastSequence + 1;
@@ -171,93 +192,121 @@ internal sealed class LogFeed(LinkSession session, LogStream stream, ChildServic
     /// The open alarms of this log as one set, at a place of the log: the central closes what is not in it. They can be newer than the place; what follows brings each of them to
     /// where it is now.
     /// </summary>
-    private async Task SendAlarmsAsync(FeedWindow window, long place, GapDocument? gap, CancellationToken ct)
+    private IEnumerable<Piece> Alarms(long place, GapDocument? gap)
     {
-        await Task.Delay(_settle, services.Time, ct).ConfigureAwait(false);
-        if (current() is not { } outgoing)
+        yield return new Piece((outgoing, items) =>
         {
-            return;
+            _shown.Clear();
+            _differed = [];
+            if (gap is not null)
+            {
+                items.Add(Make(outgoing, ItemKinds.Gap, gap));
+            }
+
+            items.Add(Make(outgoing, ItemKinds.SetBegin, new SetDocument(ItemKinds.Alarm)));
+        }, () => place);
+        foreach (var alarm in Open())
+        {
+            yield return new Piece((outgoing, items) => Show(alarm, outgoing, items), () => place);
         }
 
-        var now = services.Time.GetUtcNow();
-        List<Item> items = gap is null ? [] : [outgoing.Make(ItemKinds.Gap, Guid.CreateVersion7(now), now, gap)];
-        items.Add(outgoing.Make(ItemKinds.SetBegin, Guid.CreateVersion7(now), now, new SetDocument(ItemKinds.Alarm)));
-        var open = Open(outgoing);
-        items.AddRange(open.Values);
-        _shown.Clear();
-        _shown.UnionWith(open.Keys);
-        _differed = [];
-        items.Add(outgoing.Make(ItemKinds.SetEnd, Guid.CreateVersion7(now), now, new SetDocument(ItemKinds.Alarm)));
-        await window.SendAsync(items.Select(i => (i, place)), place, ct).ConfigureAwait(false);
+        yield return new Piece((outgoing, items) => items.Add(Make(outgoing, ItemKinds.SetEnd, new SetDocument(ItemKinds.Alarm))), () => place);
     }
 
     /// <summary>
-    /// The memory can be behind the log when a set is made, and a record can be unreadable: what differs at two looks is no matter of a moment, and is put right.
+    /// What the central has open and what is open here, as the link sees it now. What came into sight or left it is put right at once. What is open on one side only is so for a moment when
+    /// the memory is behind the log or before it, and is put right when it is still so at the next look that was <paramref name="due"/>: a record can have been unreadable.
     /// </summary>
-    private async Task CompareAsync(FeedWindow window, long place, Outgoing outgoing, CancellationToken ct)
+    private IEnumerable<Piece> Differences(bool changed, bool due, long place)
     {
-        var open = Open(outgoing);
-        HashSet<Guid> differ = [.. open.Keys.Except(_shown), .. _shown.Except(open.Keys)];
-        var (sure, now) = (differ.Where(_differed.Contains).ToList(), services.Time.GetUtcNow());
-        _differed = differ;
-        if (sure.Count == 0)
+        List<Guid> gone = [];
+        HashSet<Guid> differ = [];
+        var open = Open().ToDictionary(a => a.Id.Value);
+        foreach (var alarm in open.Values)
         {
-            return;
-        }
-
-        List<Item> items = [.. sure.Where(open.ContainsKey).Select(id => open[id])];
-        if (sure.Where(_shown.Contains).ToList() is { Count: > 0 } gone)
-        {
-            items.Add(outgoing.Make(ItemKinds.Removed, Guid.CreateVersion7(now), now, new RemovedDocument(ItemKinds.Alarm, gone)));
-        }
-
-        _shown.SymmetricExceptWith(sure);
-        await window.SendAsync(items.Select(i => (i, place)), place, ct).ConfigureAwait(false);
-    }
-
-    /// <summary>The open alarms of this log that the link sees.</summary>
-    private Dictionary<Guid, Item> Open(Outgoing outgoing)
-    {
-        Dictionary<Guid, Item> open = [];
-        foreach (var alarm in services.Data.Alarms.GetActive(AlarmFilter.All, EverythingScope.Instance).Where(a => a.Source.Device is null == (stream == LogStream.Sys)))
-        {
-            if (outgoing.Of(alarm) is { } item)
+            yield return new Piece((outgoing, items) =>
             {
-                open[alarm.Id.Value] = item;
-            }
+                var sees = outgoing.Lets(alarm);
+                if (_shown.TryGetValue(alarm.Id.Value, out var personal))
+                {
+                    if (!sees)
+                    {
+                        gone.Add(alarm.Id.Value);
+                    }
+                    else if (personal != outgoing.SeesPersonal(alarm.Source.Device?.Value))
+                    {
+                        Show(alarm, outgoing, items);
+                    }
+                }
+                else if (sees && (changed || _differed.Contains(alarm.Id.Value)))
+                {
+                    Show(alarm, outgoing, items);
+                }
+                else if (sees)
+                {
+                    differ.Add(alarm.Id.Value);
+                }
+            }, () => place);
         }
 
-        return open;
+        yield return new Piece((outgoing, items) =>
+        {
+            if (due)
+            {
+                var closed = _shown.Keys.Where(id => !open.ContainsKey(id)).ToList();
+                gone.AddRange(closed.Where(_differed.Contains));
+                differ.UnionWith(closed);
+                _differed = differ;
+            }
+
+            gone.ForEach(id => _shown.Remove(id));
+            items.AddRange(Cut(gone).Select(ids => Make(outgoing, ItemKinds.Removed, new RemovedDocument(ItemKinds.Alarm, ids))));
+        }, () => place);
     }
 
-    private List<(Item, long)> ItemsOf(LogFollowerBatch batch, Outgoing outgoing)
+    /// <summary>The open alarms of this log.</summary>
+    private IEnumerable<Alarm> Open() => services.Data.Alarms.GetActive(AlarmFilter.All, EverythingScope.Instance).Where(a => a.Source.Device is null == (stream == LogStream.Sys));
+
+    private void Show(Alarm alarm, Outgoing outgoing, List<Item> items)
     {
-        List<(Item, long)> items = [];
+        if (outgoing.Of(alarm) is { } item)
+        {
+            items.Add(item);
+            _shown[alarm.Id.Value] = outgoing.SeesPersonal(alarm.Source.Device?.Value);
+        }
+    }
+
+    private Item Make<T>(Outgoing outgoing, string kind, T document)
+    {
+        var now = services.Time.GetUtcNow();
+        return outgoing.Make(kind, Guid.CreateVersion7(now), now, document);
+    }
+
+    private IEnumerable<Piece> Records(LogFollowerBatch batch)
+    {
         foreach (var record in batch.Records)
         {
-            Item? item;
-            try
-            {
-                item = Follow(record, outgoing, outgoing.Of(record));
-            }
-#pragma warning disable CA1031 // One record that cannot be read must not stop all that come after it.
-            catch (Exception ex)
-#pragma warning restore CA1031
-            {
-                FederationLog.RecordNotSent(Logger, ex, record.Envelope.Id, Session.Entry.Link.Id.Value);
-                continue;
-            }
-
-            if (item is null || (item.Kind == ItemKinds.Event && !Admit(record, outgoing, items)))
-            {
-                continue;
-            }
-
-            items.Add((item, record.Sequence));
+            yield return new Piece((outgoing, items) => Add(record, outgoing, items), () => record.Sequence);
         }
 
-        TellSkipped(outgoing, items, batch.Position);
-        return items;
+        yield return new Piece(TellSkipped, () => batch.Position);
+    }
+
+    private void Add(LogRecord record, Outgoing outgoing, List<Item> items)
+    {
+        try
+        {
+            if (Follow(record, outgoing, outgoing.Of(record)) is { } item && (item.Kind != ItemKinds.Event || Admit(record, outgoing, items)))
+            {
+                items.Add(item);
+            }
+        }
+#pragma warning disable CA1031 // One record that cannot be read must not stop all that come after it.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            FederationLog.RecordNotSent(Logger, ex, record.Envelope.Id, Session.Entry.Link.Id.Value);
+        }
     }
 
     /// <summary>An alarm that the central has open and that the link no longer sees is taken away there: no later change of it will come (spec FED §5).</summary>
@@ -271,7 +320,7 @@ internal sealed class LogFeed(LinkSession session, LogStream stream, ChildServic
         var body = record.BodyAs<AlarmTransitionBody>(services.Data.Records);
         if (item is not null && body.ClosedAt is null)
         {
-            _shown.Add(body.Id);
+            _shown[body.Id] = outgoing.SeesPersonal(body.SourceId);
             return item;
         }
 
@@ -281,12 +330,12 @@ internal sealed class LogFeed(LinkSession session, LogStream stream, ChildServic
     }
 
     /// <summary>The limit counts the events of each second of this site's time, so that a long cut costs nothing: what was not too much when it happened is not too much later.</summary>
-    private bool Admit(LogRecord record, Outgoing outgoing, List<(Item, long)> items)
+    private bool Admit(LogRecord record, Outgoing outgoing, List<Item> items)
     {
         var second = record.Envelope.Ts.ToUnixTimeSeconds();
         if (second != _rate.Second)
         {
-            TellSkipped(outgoing, items, record.Sequence - 1);
+            TellSkipped(outgoing, items);
             _rate = (second, 0, 0, default);
         }
 
@@ -300,12 +349,12 @@ internal sealed class LogFeed(LinkSession session, LogStream stream, ChildServic
         return false;
     }
 
-    private void TellSkipped(Outgoing outgoing, List<(Item, long)> items, long after)
+    private void TellSkipped(Outgoing outgoing, List<Item> items)
     {
         if (_rate.Skipped > 0)
         {
             var second = DateTimeOffset.FromUnixTimeSeconds(_rate.Second);
-            items.Add((outgoing.Make(ItemKinds.Skipped, _rate.Last, second, new SkippedDocument(second, _rate.Skipped)), after));
+            items.Add(outgoing.Make(ItemKinds.Skipped, _rate.Last, second, new SkippedDocument(second, _rate.Skipped)));
             _rate.Skipped = 0;
         }
     }
