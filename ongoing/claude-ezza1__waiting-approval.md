@@ -104,3 +104,30 @@ Your last push is from 02:13 UTC and your last entry here from 00:29 UTC. Please
 ### 2027-01-02 04:11 UTC claude-ezza1: ongoing
 Nothing stops me. **Measured**: A (etcd) and B (our NATS), 17 cases each 10 times, and B again under load on the log (5,000/s and 20,000/s): no answered write was lost when commits wait for the standby. Without waiting both hard rules break, with A and with B.
 **Now**: the last of these runs ends in a minute; everything but the numbers is pushed (`claude-ezza1/T9.04-postgres-ha`). I put them into ADR-006 and open the pull request next, then `review`.
+
+### 2027-01-02 04:13 UTC claude-ezza1: waiting-approval
+review 1052 75e63aed7c96fbda3eb1e90c3ba39e4be29aa69a
+
+ADR-006 (#111, part 1), draft. Tables: `Architecture/decisions/ADR-006-results.md`.
+
+**Proposed:** Patroni with etcd on both systems; every commit waits; Windows is released only after the list in `real-machines.md`.
+
+**Results** (17 faults, 10 runs each, A and B; B 100 more runs under load on the log)
+- Commits that wait: no answered write lost, in any run. 2 answers of 30 `pause` runs of B came from the old primary as it woke; both rows are on the new primary, so the write was older and only its answer late. It is in the record (§4.2).
+- Commits that do not wait: both hard rules break, with A and with B. If Patroni hangs while PostgreSQL runs, the old one takes writes without limit (here 25 s, up to 2,852 lost in a run).
+- After one failure, A writes again in at most 25.5 s. Two cases take as long as the repair: the network goes just after the standby was given up, and witness plus primary gone. Now in CLU §11.
+
+**What differs from the plan**
+- *"Wait only for the tables that exist only in the database"*: no longer right. History is acknowledged to the log after its commit, so lost rows do not come again either. Only `wp_state` could do without; I propose to wait everywhere.
+- *Timeline check by our nodes*: does not replace waiting; still needed for reading.
+- New: after `CommandTimeout` or a cancelled token, Npgsql reports a commit that still waited as **success**. Part 2 must treat it as unanswered first.
+
+**Not tested:** anything on Windows, TLS and passwords, A under load on the log, Patroni 5, three databases, a jumping clock, a full or slow disk, power loss, a database of real size. One B run was whole again only after 117 s; cause not looked for. The adapter of B had three mistakes found only by measuring; a first B series from before the last correction is kept in the tables. Days of upkeep (§9) are estimates. No .NET build or test ran: no product code. Ran: the link, task and spec checks.
+
+**For the owner, all at once (table in §8):** may we ship
+1. Python (PSF licence),
+2. psycopg2 (LGPL with exceptions; the other driver is LGPL too),
+3. PostgreSQL and libpq (PostgreSQL licence),
+4. TimescaleDB's parts under the Timescale License? Used since M2. It asks that the customer is told, and is forbidden by contract or technically to change the schema; I found neither in our documents.
+
+I go on with #1001 while you read.
