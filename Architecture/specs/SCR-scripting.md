@@ -104,6 +104,7 @@ Watchpoint.Integration.Virtual/              (package watchpoint.integration.vir
 | Events | 60 a minute, at most 60 at once after a quiet time, 16 KB each | `scr.limit.events`, `scr.limit.event_size` (§7 *Events*) |
 | Messages to other scripts | 600 a minute, at most 100 at once after a quiet time, 64 KB each | `scr.limit.messages`, `scr.limit.message_size` (§7 *Messages*) |
 | Notifications | 10 a minute, at most 10 at once after a quiet time | `scr.limit.notifications` (§7 *Notifications*) |
+| Automations | 60 starts a minute, at most 60 at once after a quiet time | `scr.limit.automations` (§7 *Automations*) |
 | Outbound HTTP | 60 requests per minute, 10 at once, 1 MB each way (§9) | `scr.limit.http` (gateway) |
 | Storage | 10 MB per script, values ≤ 256 KB | gateway |
 
@@ -185,7 +186,7 @@ export async function countPeople(zone: string): Promise<number> { … }   // ca
 | `notify` | `send({ to: { users?, groups?, contacts?, rosters? }, subject, body, channels?, priority? })`: see *Notifications* below |
 | `http` | `fetch(url, init)` subset (method, headers, body string/JSON, timeout ≤ 30 s, 1 MB each way): only to the entries of the script (`httpEndpoints`, §9) |
 | `storage` | `get/set/delete/list(prefix)` per script, JSON values, replicated (M9) |
-| `automations` | `start(id, params)`, `run(id, params) → result` (await `called` automations) |
+| `automations` | `start(automation, parameters?) → { run }`, `run(automation, parameters?, { timeoutSeconds? }) → { run, succeeded, error }`: only `called` ones, see *Automations* below |
 | `time` | `now()`, `inSchedule(calendar)`, `zoned(zone?, at?)` (left out: the zone of the site, now), timers `setTimeout/setInterval/clearX` (host-side) |
 | `log` | `debug/info/warn/error` → script console (live), logs (EventId 3050) |
 | `messages` | `publish(channel, payload)` to other scripts' `on.message`: see *Messages* below |
@@ -253,7 +254,7 @@ letters and digits, begin with a small letter and stand there once:
 - **Too many**: 60 a minute, and at most 60 at once after a quiet time, then `scr.limit.events` (arg `max`); the log says it once a minute (3021). More than 16 KB: `scr.limit.event_size` (arg `kilobytes`). What was refused does not count.
 - **Known on every node**: a node reads the declarations of all published scripts when it starts, before the alarm rules, and after each publish; also those of a script that is switched off. The
   prefix `script.` belongs to scripts alone, so an event never takes the name of one of the product. The record keeps the **id of the script** (`origin`, `corr.script`): the key can change.
-- **In use**: a publish after which the script would no longer declare an event that an alarm rule names is refused (`scr.event.in_use`, args `events`, `count`, `references`), unless the rule is
+- **In use**: a publish after which the script would no longer declare an event that an alarm rule or an automation names is refused (`scr.event.in_use`, args `events`, `count`, `references`), unless that is
   changed or deleted in the same draft. A new name, another key, two scripts that exchange their keys and a deleted script count too. A rule and the script that declares its event can be published together.
 - The **title** is the text of the author as it is (`default`), in the journal and in notifications. No names of persons in it: fields about a person are declared `personal`, and then
   handled like those of the product (EVT §7.1).
@@ -277,6 +278,16 @@ schema has none, and NOT refuses one to this sender.
 - 10 a minute for a script (`scr.limit.notifications`, arg `max`, told like the others). What was refused before does not count.
 - The text is that of the author. It is stored with the message and can go to people outside; the product does not know what in it is personal: **the author is responsible for it**.
 - The request has the id of the run and the identity. It is done when NOT has stored it, not when it has arrived.
+
+**Automations** are started by key or id, through `IAutomationStarts` (AUT §7.8), and only those with the trigger `called`. They act as their own identity, not as that of the script.
+
+- The identity needs `automations.run` for the whole place of the automation. One it may neither start nor see (`automations.view`) is `scr.api.not_found`; one it only sees is `scr.api.forbidden`.
+- `start` ends when it is decided that the run begins or has its place in the queue. What the rules of a start refuse (AUT §7.2) throws with their code, such as `aut.start.disabled`. Not decided after 30 s: `scr.api.not_confirmed`, it may still begin.
+- `run` waits for the end, 60 s when the script does not say, 900 s at most; then `scr.api.timeout` (arg `seconds`), and the run goes on. A run that fails is an answer (`succeeded` false, `error`), no exception.
+- **The log does not answer**: as for commands, with the one id of the run.
+- 60 a minute for a script (`scr.limit.automations`, arg `max`, told like the others), a tenth of what all automations of the site have (AUT §7.2); a call counts as 10.
+- Each start is in the audit as done by the script (AUT §7.8).
+- The other way round: an event of a script starts an automation (AUT §6 `scriptEvent`). That an automation calls a function of a script (`callScript`) and the action *Script* of an alarm rule are not there yet: #1026.
 
 **Runs and causes.** The node gives every invocation a run id; the host never names one. Every record of what a script does says which script and run caused
 it, and how many runs of scripts led there (`corr.script`, PIP §5.2): 1 when something else than a script began it, one more than the record that triggered it otherwise. Code outside of functions
@@ -327,8 +338,8 @@ treats one it does not know as "other", which the d.ts says at its top.
   `concurrent` above 1 they run side by side. The two logs are read each on its own: between an event of the system and one of a device there is no order.
 - **Chains**: what a script caused itself does not start it. What another script caused starts it with one more in the count (`corr.script.depth`, §7); above **10** nothing is started
   (`scr.limit.chain`, counted and told as above). An alarm that a rule raises from an event of a script, and the commands of its actions, carry that cause too (ALM §7.4), so the
-  ring script → event → rule → alarm → script ends like any other. Not counted: a ring through a device, because the change that the device reports carries no cause; one whose
-  timers wait longer than a minute; and one through an automation, until what an automation does carries the cause of its start (the third part of the triggers, #104).
+  ring script → event → rule → alarm → script ends like any other. What an automation does carries the cause of its start (AUT §7.8) and adds nothing to the count. So a script is not told of what an automation did because
+  of it: it waits for it with `run`. Not counted: a ring through a device, because the change that the device reports carries no cause, and one whose timers wait longer than a minute.
 - **Virtual devices**: package `watchpoint.integration.virtual` provides one hidden connection
   per script (created/removed with the script), server `virtual.server` named after the script;
   `virtual.define` adds devices of **any standard type** to the connection's inventory
@@ -452,7 +463,7 @@ Errors: `scr.compile.failed`, `scr.limit.cpu`, `scr.limit.heap`, `scr.limit.time
 `scr.http.header_not_allowed` (args `header`), `scr.http.address_not_allowed`, `scr.http.timeout` (args `seconds`), `scr.http.failed`, `scr.api.invalid_arguments`,
 `scr.api.unknown_method` (no such API method, or no gateway installed),
 `scr.api.forbidden` (permission, target), `scr.api.identity_unusable`, `scr.api.not_found`, `scr.api.ambiguous_name`,
-`scr.api.too_many_results`, `scr.api.not_confirmed` (§7 *Commands*), `scr.limit.calls`, `scr.limit.alarms`, `scr.limit.events` (args `max`), `scr.limit.messages`, `scr.limit.notifications` (args `max`), `scr.limit.event_size`, `scr.limit.message_size` (args `kilobytes`), `scr.notify.nobody`, `scr.host.unavailable`, `scr.licence.missing`.
+`scr.api.too_many_results`, `scr.api.not_confirmed` (§7 *Commands*), `scr.api.timeout` (args `seconds`), `scr.limit.calls`, `scr.limit.alarms`, `scr.limit.events` (args `max`), `scr.limit.messages`, `scr.limit.notifications`, `scr.limit.automations` (args `max`), `scr.limit.event_size`, `scr.limit.message_size` (args `kilobytes`), `scr.notify.nobody`, `scr.host.unavailable`, `scr.licence.missing`.
 Of a document (§6): `scr.key.duplicate` (args `key`), `scr.identity.unusable` (args `reason`: `not_found`, `not_script`, `reserved`, `disabled`),
 `scr.identity.not_delegable` (args `identity`, `permission`, `reason`), `scr.document.file_name`, `scr.document.entry_missing` (args `name`),
 `scr.document.typescript`, `scr.document.too_large` (args `files`, `kilobytes`), `scr.event.in_use` (args `events`, `count`, `references`, §7 *Events*).

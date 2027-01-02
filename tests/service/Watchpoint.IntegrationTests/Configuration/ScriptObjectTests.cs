@@ -415,6 +415,77 @@ public sealed class ScriptObjectTests(PostgresContainerFixture postgres) : Modul
         journal.CountBy(e => e.Kind).OrderBy(k => k.Key).ShouldBe([new("script.ring-alarms.answered", 5), new("script.ring-events.asked", 5)]);
     }
 
+    [Fact(DisplayName = "SCR_I_013: a script runs an automation, its event starts another, and a ring through an automation ends at the limit")]
+    public async Task SCR_I_013_Scripts_and_automations_start_each_other_in_a_real_node()
+    {
+        await using var node = await StartAsync("scr013", new() { ["Identity:Mfa:RequireFor"] = "none" }, services => services.AddSingleton<IScriptingLicence, Licensed>(),
+            new SchedulingModule(), new StateModule(), new HistoryModule(), new EventsModule(), new AuditModule(), new IdentityModule(), new CommandsModule(), new RightsModule(), new AlarmsModule(), new AutomationsModule(), new FilesModule(), new NotificationsModule(), new ScriptingModule());
+        var admin = await UserAsync(node, "admin1", administrator: true);
+        var robot = Guid.CreateVersion7();
+        var (asks, answers) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        string Script(string key, string emits, string code) => JsonSerializer.Serialize(new
+        {
+            key,
+            name = new { @default = key },
+            identity = robot,
+            entry = "main.js",
+            eventTypes = new Dictionary<string, object> { [emits] = new { title = new { @default = emits }, severity = "warning", fields = new { } } },
+            files = new Dictionary<string, string> { ["main.js"] = "import { on, events, automations } from 'watchpoint';\n" + code },
+        });
+        string Automation(string key, string trigger, string step) =>
+            $$$"""{"key":"{{{key}}}","name":{"default":"{{{key}}}"},"identity":"{{{robot:D}}}","trigger":{{{trigger}}},"concurrency":{"policy":"parallel"},"nodes":[{{{step}}}],"edges":[]}""";
+        const string Waits = """{"id":"done","type":"end","message":"{{trigger.caller}} {{trigger.parameters.name}}"}""";
+        await PublishAsync(node, admin, ("identity.user", robot, EntryOperation.Create, """{"login":"ring-robot","displayName":"Ring robot","kind":"script","authSource":"none"}"""));
+        await PublishAsync(node, admin, ("rights.grants", robot, EntryOperation.Create, """
+            {"grants":[{"permission":"events.emit.script","scope":{"everything":true}},{"permission":"admin.systemEvents.view","scope":{"everything":true}},{"permission":"alarms.view","scope":{"everything":true}},
+            {"permission":"automations.run","scope":{"everything":true}}]}
+            """));
+
+        // An event of the one script starts the automation, its alarm starts the other script, and the event of that starts the first one again.
+        await PublishWithProofAsync(node, admin,
+            ("scripts.script", asks, EntryOperation.Create, Script("ring-asks", "asked", "on.event({ path: 'script.ring-answers.answered' }, () => events.emit('asked'));")),
+            ("scripts.script", answers, EntryOperation.Create, Script("ring-answers", "answered", """
+                on.alarm({ transition: "raised", rule: "automation.raised" }, () => events.emit("answered"));
+                export async function begin() { await events.emit("answered"); }
+                export async function greet() {
+                  const said = await automations.run("greets", { name: "Ada" });
+                  const started = await automations.start("greets", { name: "Bob" });
+                  let missing, wrong;
+                  try { await automations.start("nobody"); } catch (e) { missing = e.code; }
+                  try { await automations.start("greets", { name: 5 }); } catch (e) { wrong = e.code; }
+                  return { said, started, missing, wrong };
+                }
+                """)),
+            ("automations.automation", Guid.CreateVersion7(), EntryOperation.Create, Automation("ring-raises", """{"kind":"scriptEvent","events":["script.ring-asks.asked"]}""", """{"id":"tell","type":"raiseAlarm","text":"Asked","priority":300}""")),
+            ("automations.automation", Guid.CreateVersion7(), EntryOperation.Create, Automation("greets", """{"kind":"called","parameters":[{"name":"name","type":"string","required":true}]}""", Waits)));
+        var scripts = node.Services.GetRequiredService<IScriptHost>();
+        await Eventually.UntilAsync(() => Task.FromResult(scripts.GetState(asks) is { Deployed: true } && scripts.GetState(answers) is { Deployed: true }), TimeSpan.FromSeconds(60), "the scripts run", ct: Ct);
+        await ListensAsync(node);
+
+        var greeted = await scripts.InvokeAsync(new ScriptInvocation(answers, "export:greet", "null", DateTimeOffset.UtcNow), Ct);
+        greeted.Error.ShouldBeNull(node.Problems());
+        var result = JsonDocument.Parse(greeted.Result!).RootElement;
+        (result.GetProperty("said").GetProperty("succeeded").GetBoolean(), result.GetProperty("missing").GetString(), result.GetProperty("wrong").GetString())
+            .ShouldBe((true, ScriptErrors.ApiNotFound, ScriptErrors.ApiInvalidArguments), greeted.Result);
+        Guid[] runs = [result.GetProperty("said").GetProperty("run").GetGuid(), result.GetProperty("started").GetProperty("run").GetGuid()];
+        (await scripts.InvokeAsync(new ScriptInvocation(answers, "export:begin", "null", DateTimeOffset.UtcNow), Ct)).Error.ShouldBeNull(node.Problems());
+        await Eventually.UntilAsync(() => Task.FromResult(node.ProblemsNaming(ScriptErrors.LimitChain).Count > 0), TimeSpan.FromSeconds(60), "the ring ended", ct: Ct);
+
+        // Each run of a script counts, those of the automation do not: five answers, five questions, five alarms.
+        node.Services.GetRequiredService<IAlarmQuery>().GetActive(AlarmFilter.All, EverythingScope.Instance).Count.ShouldBe(5, node.Problems());
+
+        // What the script did is in the audit as its own, and what the automation did because of it is not.
+        IReadOnlyList<AuditEntry> audited = [];
+        await Eventually.UntilAsync(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            audited = (await node.Services.GetRequiredService<IAuditQuery>().QueryAsync(new AuditQuery(now.AddHours(-1), now.AddHours(1), ActionPrefixes: ["automations.", "alarms."]), new PageRequest(50), Ct)).Value.Items;
+            return audited.Count >= 2;
+        }, TimeSpan.FromSeconds(60), "both starts are in the audit", ct: Ct);
+        audited.Select(a => (a.Action.Value, a.Actor.Kind, a.Actor.Id, a.Details!.Value.GetProperty("run").GetGuid()))
+            .ShouldBe(runs.Select(r => ("automations.started", ActorKind.Script, (Guid?)answers, r)), ignoreOrder: true);
+    }
+
     [Fact(DisplayName = "SCR_I_012: the clock starts one script, its message another, and that one writes to a person, after the alarms")]
     public async Task SCR_I_012_A_schedule_a_message_and_a_notification_in_a_real_node()
     {

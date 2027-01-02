@@ -731,7 +731,8 @@ declare module "watchpoint" {
   // ------------------------------------------------------------------------------------------------------ automations
 
   /**
-   * The automations of the site that the identity may start.
+   * The automations of the site that are made to be called and that the identity may start. They act as their own identity.
+   * 60 starts a minute, at most 60 at once after a quiet time, otherwise `scr.limit.automations`.
    * @i18n fr Les automatisations du site que l'identité peut lancer.
    * @i18n ar عمليات الأتمتة التي يحق للهوية تشغيلها.
    */

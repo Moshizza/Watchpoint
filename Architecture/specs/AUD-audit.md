@@ -101,7 +101,7 @@ request context use `AuditActor.System("scheduler")`.
 | config | `published`, `rolledBack`, `approvalRequested`, `approved`, `rejected`, `lockBroken`, `imported`, `exported`, `changedDirectly` (written since T3.02g, CFG §7.1), `changeRefused` (a change asked by a web, mobile or API client, API §5.3; T3.15) |
 | rights | `grantsChanged`, `copyApplied`, `copyUndone`, `groupChanged`, `escalationDenied` |
 | commands | `requested`, `rejected`, `approved`, `cancelled` (CMD §6.1; results stay in HIS) |
-| automations | `started`, `cancelled`, `held`, `resumed` (AUT §7.6; by hand only, without the values) |
+| automations | `started`, `cancelled`, `held`, `resumed` (AUT §7.6; by hand, `started` also by a script, without the values) |
 | alarms | `acknowledged`, `closed`, `closedWithoutReport`, `shelved`, `transferred`, `muted`; `raised`, `commented` (scripts only, ALM §7.4) |
 | secrets | `created`, `replaced`, `deleted`, `readDenied`, `readAggregate` |
 | maintenance | `started`, `extended`, `ended`, `autoEnded` |

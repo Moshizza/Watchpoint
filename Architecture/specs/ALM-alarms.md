@@ -451,7 +451,8 @@ An automation (AUT §7.7) or a script (SCR §7) raises alarms without a rule of 
   Raising needs `alarms.raise.script` besides `alarms.view`.
 - **A rule that an event of a script sets off** raises its alarm as any other rule (actor: the system, nothing in the audit as done by the script), but the records of that alarm and the commands
   of its actions keep the script as their cause (`corr.script` with its depth), also over a start delay and a change of the node: that is how a ring of scripts and rules ends (SCR §8). The
-  cause is that of the record which completed the condition.
+  cause is that of the record which completed the condition. What an automation does to alarms because of a script (AUT §7.8) keeps the cause in the same way, and so does the action *Automation* of such an alarm;
+  the author is the automation.
 - **Audit** (AUD §4.1): what a script raises, comments, acknowledges and closes, with script, run and identity, without the texts. The owner of the partition writes it when the record is
   in the log, and a new owner again for what it replays; the audit record has the id of the log record, so it is stored once. What is only counted has no entry. A node that is killed can
   lose what it had not handed to the audit, unless the record is read again by the next owner.
@@ -758,7 +759,7 @@ The database gets the places with their priorities as parts (`IAlarmAuthorizer.S
   A procedure names an automation with the trigger `manual`; rights and proof are asked when an operator starts it. What a rule or a procedure starts is not deleted
   (reference). When the automation is changed later so that it no longer starts for a rule or a procedure, whoever changes it is warned, with their names
   (`IAlarmAutomationUses`, AUT §5.2); published all the same, the action fails, and the timeline says so.
-- **Unavailable kinds** (no handler registered: Script before its
+- **Unavailable kinds** (no handler registered: Script (#1026) before its
   module; Automation without AUT; Command without CMD or IDN; Snapshot and Bookmark without VID, `IAlarmVideoActions`) are ignored with warning 2631, counted
   (`outcome=unavailable`), and not recorded on the timeline. A module adds its kind by
   registering an `IAlarmActionHandler`.

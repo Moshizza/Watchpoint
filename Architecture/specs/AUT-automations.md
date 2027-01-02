@@ -36,7 +36,7 @@ Watchpoint.Automations/
 │   ├── Document/AutomationModel.cs (the flow as read), AutomationReader.cs, Fields.cs (JSON pointers of problems), TextTemplate.cs (placeholders)
 │   ├── Compile/FlowCompiler.cs (document → executable plan, checks), FlowGraph.cs, TriggerNames.cs (what `trigger` has), SiteTypes.cs, IdentityCheck.cs
 │   ├── Configuration/AutomationDocuments.cs (object type, calendar uses), AutomationApplier.cs
-│   ├── Triggers/TriggerIndex.cs, AutomationSubscriber.cs (IPartitionSubscriber, Order 400), ScheduleTriggers.cs, MaintenanceTriggers.cs, WebhookTriggers.cs
+│   ├── Triggers/TriggerIndex.cs, AutomationSubscriber.cs (IPartitionSubscriber, Order 400), ScheduleTriggers.cs, MaintenanceTriggers.cs, WebhookTriggers.cs, ScriptEventTriggers.cs
 │   ├── Engine/AutomationService.cs (lease), AutomationEngine.cs, StartRules.cs, RunLogic.cs, CommandResults.cs, RunStore.cs, RunJournal.cs (WP_AUT, snapshot), RunState.cs, FlowValues.cs
 │   ├── Control/AutomationControl.cs (start by hand, cancel)
 │   ├── History/RunHistoryWriter.cs, RunFold.cs, RunHistoryStore.cs, RunRows.cs
@@ -91,25 +91,25 @@ something out.
 
 | Category | Blocks (type) |
 |---|---|
-| Triggers | `event` (event path + scope + payload filters), `property` (device/scope + property + condition, edge `becomesTrue`), `alarm` (transition raised/acknowledged/resolved/closed/escalated; rule, priority range, scope), `commandResult` (command, outcome), `schedule` (`when`: `cron`, `calendar` with `edge`, or `sun` with `event`, `offset`, `latitude`, `longitude`; §6), `manual` (with typed parameters; from synoptic button, alarm procedure, menu), `called` (by another automation or an alarm, typed `parameters`; §7.8), `webhook` (by another system, typed `parameters`; member `request`: the id of the sender; §6), `maintenance` (`changes`: started/ended; §6) |
+| Triggers | `event` (event path + scope + payload filters), `scriptEvent` (`events`: `script.<key>.<name>`, `condition`; no scope; §6), `property` (device/scope + property + condition, edge `becomesTrue`), `alarm` (transition raised/acknowledged/resolved/closed/escalated; rule, priority range, scope), `commandResult` (command, outcome), `schedule` (`when`: `cron`, `calendar` with `edge`, or `sun` with `event`, `offset`, `latitude`, `longitude`; §6), `manual` (with typed parameters; from synoptic button, alarm procedure, menu), `called` (by another automation or an alarm, typed `parameters`; §7.8), `webhook` (by another system, typed `parameters`; member `request`: the id of the sender; §6), `maintenance` (`changes`: started/ended; §6) |
 | Conditions | `if` (`condition`: an expression, branches `then`/`else`; the groups of the editor are written as one expression), `switch` (`value`: an expression; `cases` with `branch` and `equals`; else `default`) |
 | Actions | `command` (`target` `deviceId` or `selector`; await `accepted|completed|verified`; outputs `succeeded`/`failed`/`total` counts), `raiseAlarm` (`text`, `priority`, `deviceId`; output `alarm`), `updateAlarm` (`alarm`, `priority`, `comment`), `comment` (`alarm`, `text`), `closeAlarm` (`alarm`, `report`), `notify` (`recipients`, `channels`, `subject`, `text`, `priority`): §7.7, `showOnScreens` (`cameras` or `camerasOf`, `text`, `to`, `duration`; output `reached`; a plan: #860), `snapshot` (`cameras` or `camerasOf`, `alarm`; outputs `taken`, `failed`), `bookmark` (`cameras` or `camerasOf`, `text`; outputs `marked`, `failed`): §7.9, `setVirtual` (virtual device property, SCR), `startAutomation` (`automationId`, `parameters`, `await` `started|finished`, `timeout`; output `run`): §7.8, `callScript` (function, typed args, result into variable), `setVariable` (`variable`, `value`: an expression). `http` is left out for now (decision T8.01) |
 | Flow | `end` (`status` succeeded/failed, `message`), `wait` (`duration`, shorter than `maxDuration`), `waitUntil` (`condition` + `timeout` → branches `met`/`timeout`), `repeat` (`count` ≤ 100, `body`), `parallel` (`branches`, `join` all/any), `try` (`body` → branches `done`/`failed`); what they do: §7.1b |
 | Operator | `askOperator` (audience users/groups/workstations; kind confirm/choose/text; text localized; timeout + default; outputs `answer`, `answered`, `answeredBy`): §7.4 |
 
-**What runs today.** The triggers `event`, `property`, `alarm`, `commandResult`, `schedule`, `maintenance`, `manual`, `called`, `webhook` and the steps `command`, `raiseAlarm`, `updateAlarm`, `comment`,
+**What runs today.** The triggers `event`, `scriptEvent`, `property`, `alarm`, `commandResult`, `schedule`, `maintenance`, `manual`, `called`, `webhook` and the steps `command`, `raiseAlarm`, `updateAlarm`, `comment`,
 `closeAlarm`, `notify`, `askOperator`, `showOnScreens`, `snapshot`, `bookmark`, `startAutomation`, `if`, `switch`, `setVariable`, `wait`, `waitUntil`, `repeat`, `parallel`, `try`, `end` can be published. Every other one of the table is refused with `aut.block.not_available`, so that nobody publishes
-a flow of which a part would silently not run.
+a flow of which a part would silently not run. The step `callScript`, and the action *Script* of an alarm rule, are issue #1026.
 
 Expressions (EXP) and placeholders `{{…}}` name the same things; a placeholder is a name, never an expression. A text that is nothing but
 one placeholder keeps the type of its value.
 
 | Name | Members |
 |---|---|
-| `trigger` | `time`; from a device `device`, `deviceName`, `type`, `location` (ids as text); `event`: `event`, `severity`, `payload.<field>`; `alarm`: `alarm`, `transition`, `rule`, `ruleKey`, `priority`; `commandResult`: `command`, `commandId`, `outcome`; `manual`: `user`, `parameters.<name>`; `called`: `caller` (key of the automation or alarm rule), `callerRun`, `alarm` (when an alarm started it), `parameters.<name>`; `webhook`: `request` (the id of the sender, else empty), `parameters.<name>`; `schedule`: `edge` (`start`/`end`) of a calendar, `time` is the planned time; `maintenance`: `change` (`started`/`ended`), `period`, `wholeSite` |
+| `trigger` | `time`; from a device `device`, `deviceName`, `type`, `location` (ids as text); `event` and `scriptEvent`: `event`, `severity`, `payload.<field>` (the fields the script declares); `alarm`: `alarm`, `transition`, `rule`, `ruleKey`, `priority`; `commandResult`: `command`, `commandId`, `outcome`; `manual`: `user`, `parameters.<name>`; `called`: `caller` (key of the automation or alarm rule), `callerRun`, `alarm` (when an alarm started it), `parameters.<name>`; `webhook`: `request` (the id of the sender, else empty), `parameters.<name>`; `schedule`: `edge` (`start`/`end`) of a calendar, `time` is the planned time; `maintenance`: `change` (`started`/`ended`), `period`, `wholeSite` |
 | `vars` | The variables |
 | `steps.<id>` | `succeeded`, `failed`, `total` of a command step, `alarm` (id as text) of a `raiseAlarm` step, `answer`, `answered`, `answeredBy` of an `askOperator` step, the counts of a step with cameras (§7.9), that may have run **before** (not one of another branch) |
-| `device` | The device of the trigger as it is now, in expressions only; not with `manual`, `called`, `webhook`, `schedule`, `maintenance`. In the condition of a `property` trigger it is what is watched |
+| `device` | The device of the trigger as it is now, in expressions only; not with `scriptEvent`, `manual`, `called`, `webhook`, `schedule`, `maintenance`. In the condition of a `property` trigger it is what is watched |
 
 `now`, `inSchedule("key")` and the functions of EXP §4.4 are there too. A member that does not exist is an error, not an empty value.
 
@@ -142,7 +142,7 @@ Every command is authorised again when it is sent (CMD §5). Publishing checks w
 | The identity has the right for each command on every device the target selects now, and may see the devices a selector finds (CMD leaves out the others) | `aut.identity.missing_rights`, with how many and which. A warning when a placeholder decides which device it will be and the right is there for some |
 | A right with a calendar holds only at certain times | `aut.identity.rights_by_calendar` (warning) |
 | A command that needs a second person (`RequireFourEyes` on a device the target can reach, also through a placeholder) cannot be published: there is no approval step yet, and no way around it | `aut.command.approval_required` |
-| **What starts it** can be passed on by the flow, so the identity needs the right to see it: `operate.devices.view` on every device of the trigger's scope, and `alarms.view` for an alarm, with every priority the trigger lets through (`minPriority`, `maxPriority`); asked again at each start for the priority of the alarm. When only the priorities are the reason, the problem names those the identity sees (`aut.identity.priorities`, args `min`, `max`). Personal fields of an event are left out for an identity without `operate.personalData.view` | `aut.identity.missing_rights` at `/trigger` |
+| **What starts it** can be passed on by the flow, so the identity needs the right to see it: `operate.devices.view` on every device of the trigger's scope, and `alarms.view` for an alarm, with every priority the trigger lets through (`minPriority`, `maxPriority`); asked again at each start for the priority of the alarm. An event of a script: `admin.systemEvents.view`, asked again at each start. When only the priorities are the reason, the problem names those the identity sees (`aut.identity.priorities`, args `min`, `max`). Personal fields of an event are left out for an identity without `operate.personalData.view` | `aut.identity.missing_rights` at `/trigger` |
 | **Steps on alarms** (ALM §7.3): `alarms.view` for the place and the priority of an alarm it raises; for `closeAlarm` `alarms.close` and `alarms.acknowledge`; for a comment `alarms.comment`; for a priority `alarms.acknowledge` (more urgent) or `alarms.close` (less urgent). Checked on the device the step names, or on those of the trigger; every right is asked again when the step runs | `aut.identity.missing_rights`, a warning when only a run can tell |
 | **Steps with cameras** (§7.9): `video.live` on each camera for `snapshot` and `showOnScreens`, `video.playback` for `bookmark`; `automations.showOnScreens` for `showOnScreens`. Asked again when the step runs | `aut.identity.missing_rights`, a warning when only a run can tell which device it is; `aut.step.no_camera` (warning) when no camera is linked |
 | `safety` needs `commands.priority.critical` of the **identity**, at the publish and in every run. The publisher has it too, because they hold every right of the identity; the automation goes on when that person leaves | `aut.safety.not_allowed` |
@@ -183,13 +183,20 @@ Checked with the documents of all automations as they will be after the draft (`
 - **A record from before the publish of a version does not start it** (`published_at`): after a stop, records are looked at again with the
   automations of now.
 - **`property` starts when its condition becomes true**: it holds with the new value of the record and did not hold with the value before
-  (`prev`). A first value is no change, nor is one that only changes its quality. The condition must name a property
+  (`prev`). A first value is no change, nor is one that only changes its quality. So the first value after none starts nothing; none comes only from clearing personal data. The condition must name a property
   (`aut.trigger.no_property`); a lost connection starts through an alarm.
 - **The states are those after a whole batch** (PIP §7.3). For each record the subscriber puts back what the device's properties were at its
   moment, from `prev` of the later records of the batch; otherwise a condition on two properties would start twice, or not at all, depending
   on how records are batched. Health and place are not put back. If the snapshot of this consumer is older than that of the state, the
   records between the two are looked at with later states; that needs a failed snapshot write before the stop.
 - An event a remote host sent long after it happened (`replayed`) starts nothing, as for alarms.
+- **`scriptEvent`**: `{ events: ["script.<key>.<name>"], condition? }`, an event that a script emits (SCR §7 *Events*). It has no device and stands in `WP_SYS`, so no partition subscriber sees it: the node
+  that runs the automations follows `WP_SYS` and writes the request into `WP_AUT`. The id of the run comes from the automation and the record, so nothing runs twice.
+  - After a takeover it reads the events of the last 15 min again, as old as the oldest start that may run; what had its run has none again, and `maxStartAge` decides about the others. **Limit**: an event in the
+    moment between a publish and the node having read it can start nothing.
+  - Published is only what a script declares, in force or in the same draft (`aut.trigger.event_unknown`). The other way round, a script cannot take away an event that an automation uses (`scr.event.in_use`, SCR §7 *Events*).
+  - Personal fields are left out for an identity without `operate.personalData.view` for the whole site: such an event has no place.
+  - The editor shows it as it is written and keeps it; a form comes with the screens for scripts (T8.05).
 - Which run follows from a request, and the engine: §7.
 - **`schedule`**: `{ when: "cron", cron: "0 18 * * 1-5" }`, `{ when: "calendar", calendar, edge: "start" | "end" | "both" }` or
   `{ when: "sun", event: "sunrise" | "sunset", offset?, latitude, longitude }` (offset at most 12 h either way).
@@ -219,7 +226,7 @@ Checked with the documents of all automations as they will be after the draft (`
     1,000 characters.
   - `clientKey` (at most 64 characters): the same user, automation and key within 20 minutes is the same start, on every node. The first record of
     the log counts.
-- Called by another automation or an alarm: §7.8. By a script: with SCR.
+- Called by another automation, an alarm or a script: §7.8.
 - **Webhook**: `POST /api/v1/automations/hooks/{id}` (the id of the automation), a JSON object of at most 64 KB, without sign-in.
   - **Signature**: header `X-Watchpoint-Signature: t=<unix seconds>,v1=<hex>`, HMAC-SHA256 with the secret of the hook over `<t>.<body>`, the bytes as they
     are sent. At most 5 minutes old, or as much ahead. There is no shared token; systems that cannot sign: issue #696.
@@ -434,6 +441,11 @@ The steps go through `IAutomationEffects` (the host connects it to ALM and NOT) 
 - The other one acts as its own identity. Its run says which run started it (`callerRun`).
 - **From outside** (`IAutomationStarts`): the action of an alarm rule starts a `called` automation, as an identity with `automations.run`, with a reason that gives the
   id of the run (ALM §14). The step of a procedure is a start by hand of a `manual` one (ALM §12).
+- **By a script** (SCR §7 *Automations*): a `called` automation too, with `automations.run` of the identity of the script; `caller` is `script.<key>`. It is in the audit as `automations.started`, done by the script,
+  with the run, the run of the script and its identity.
+- **The script behind it**: a run that a script started, or an event or alarm that came from one, keeps that cause (`corr.script`, PIP §5.2, as it was: an automation does not count in the chain). Its commands, its
+  alarms and the automations it starts carry it on, also after a takeover, so that a ring of scripts and automations ends (SCR §8 *Chains*). It is the cause only: **who did it** is the automation, in the
+  record, at the alarm and in the audit.
 - An engine that takes a step over after 15 min and finds no run of it does not start one: the outcome is unknown.
 
 ### 7.9 Cameras (T8.02b)
@@ -656,6 +668,8 @@ Errors: `aut.automation.not_found`, `aut.start.not_manual`, `aut.start.disabled`
 | 2916 | Error | Automation {Key} run {RunId} failed, and the alarm that says so could not be raised: {Code} |
 | 2919 | Warning | A webhook request for automation {Key} was refused: {Reason} (at most once a minute for each reason) |
 | 2921 | Warning | The webhook secret of the deleted automation {Id} could not be deleted |
+| 2922 | Warning | A start of an automation by a script is not in the audit yet; it is tried again |
+| 2923 | Error | The audit record {Action} of a script is lost; {Lost} are since the start |
 | 2930 | Warning | Automation {Key} cannot run any more: {Problems} |
 | 2932 | Warning | Automation {Key} asks for something its device types do not have, or uses their attributes in a way that does not fit; it goes on as before until it is corrected: {Paths} |
 | 2931 | Error | The trigger of automation {Key} could not be evaluated for record {RecordId} |

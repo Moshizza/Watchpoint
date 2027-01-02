@@ -49,7 +49,7 @@ declaration files). Main parts:
 | **Storage** | Persistent key-value store per script (replicated in the cluster) |
 | **Time** | Timers, delays, site time zone helpers, calendars |
 | **Logging** | `log.info/warn/error` to the script console and logs |
-| **Automations** | Start automations, be called from automations as an action (with typed parameters and return value) |
+| **Automations** | Start automations and wait for their result; events of a script start automations. Planned: a function of a script as a step of an automation |
 
 Everything a script does runs **as its script identity** with its own rights (see
 [Users and rights](users-and-rights.md)): a script allowed only to read Building A cannot
@@ -65,8 +65,8 @@ identity may not see looks to the script as if it did not exist.
 - **Only what happens from now on.** When the service restarts, or another node takes over, what happened in between starts nothing. So a script that follows something reads the present state
   when it begins (outside of functions, with `devices.get` and `prop`), and then listens to the changes.
 - A script does not start itself, also not through the alarm that a rule raises from its event. Scripts that start each other, also through an alarm rule, stop after ten runs in a row, and the log
-  of the service says so. Three cases are not noticed: when the way goes through a device (a command changes the door, and the door starts the script), when it goes through an
-  automation, and when a timer waits longer than a minute. Take care there that it ends.
+  of the service says so. This also holds when the way goes through an automation. Two cases are not noticed: when the way goes through a device (a command changes the door, and the door starts
+  the script), and when a timer waits longer than a minute. Take care there that it ends.
 - At most 1,000 calls wait for a script. What comes on top is dropped; the log says how many, and the other scripts and the alarms go on as usual.
 - Calls begin in the order of what happened, but up to eight of them run side by side. When one must be finished before the next begins, set `concurrent` to 1.
 - A name in a filter that fits no device, and a filter with a mistake, do not stop the script from being published: the log of the service says that the handler does not start.
@@ -114,9 +114,17 @@ identity may not see looks to the script as if it did not exist.
 - The script declares each event it emits, with a title, a severity and its fields. It can emit no others. Its script user needs the right *Emit events from scripts*.
 - They stand in the journal among the system events, and an [alarm rule](events-and-alarms.md) can react to them: its event is `script.`, the key of the script and the name of the event.
   Script and rule can be published together.
-- An event that an alarm rule uses cannot be taken away, and its script neither be deleted nor get another key, until the rule is changed. Both can be done in one publish.
+- An event that an alarm rule or an automation uses cannot be taken away, and its script neither be deleted nor get another key, until that is changed. Both can be done in one publish.
 - 60 events a minute, and at most 60 at once after a quiet time, each with at most 16 KB. More are refused.
 - **Write no names of persons into titles.** A field that holds data about a person is declared as personal: only who may see personal data sees it.
+
+**Automations** and scripts:
+
+- A script can start an automation that is made to be called (trigger *called*), with its parameters, and wait for its end: up to 15 minutes, one minute unless it says otherwise. After that the automation goes on alone.
+- Its script user needs the right *Start automations* for the whole place of the automation. The automation then acts as its own script user, so it can do things the script may not.
+- 60 starts a minute. The audit says which script started which automation.
+- An event of a script can start an automation. The identity of that automation needs the right to see *system events*. Until the editor has a form for it, this trigger is set in the draft through the API.
+- A script is not told of what an automation did because of it, such as an alarm it raised. Use the result of the run instead.
 
 **Requests to other systems** go only to the *HTTP entries* of the site that the script names. An entry has an https address, the methods
 allowed, and the headers that Watchpoint adds, for example an access key. Keys are entered as secret headers: nobody can read them again, and the

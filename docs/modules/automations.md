@@ -15,7 +15,7 @@ flowchart LR
 
 | Part | Options |
 |---|---|
-| **Triggers** | Event (type + scope + payload filters), property change, alarm transition (raised, acknowledged, closed — filtered by rule, priority, location), command result, schedule (time, calendar, sunrise/sunset), system mode change, manual (button on a synoptic, in the alarm procedure, in the client menu), called by a script or another automation, inbound webhook |
+| **Triggers** | Event (type + scope + payload filters), property change, alarm transition (raised, acknowledged, closed — filtered by rule, priority, location), command result, schedule (time, calendar, sunrise/sunset), system mode change, manual (button on a synoptic, in the alarm procedure, in the client menu), called by a script, an alarm or another automation, an event of a script, inbound webhook |
 | **Conditions** | Device state, time/calendar, site mode, alarm state, counters, CEL expression; combined with AND/OR groups |
 | **Actions** | Send command (single or group, with result handling), raise/update/close an alarm, add comment, notify (template + recipients), show something on operator screens (open synoptic, show camera, pop-up message) on selected workstations or user groups, set a virtual device value, start another automation, call a script function (typed parameters and return), HTTP request (allow-listed), create a VMS bookmark, take snapshots |
 | **Flow control** | If/else, switch on a value, wait (duration), wait until (condition with timeout), repeat (bounded count), parallel branches, try/on-failure (what to do if a command fails) |
