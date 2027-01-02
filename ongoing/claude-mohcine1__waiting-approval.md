@@ -1016,3 +1016,8 @@ Not covered: no test cuts a real Kestrel connection; a killed node leaves its ke
 Tests: API-U-130 (two of three failed before), UIC-U-129 (failed before), API-U-129 is a guard that passed before.
 
 #1043 and #1064 are merged. I wait for `go 1045` (after #1067).
+
+### 2027-01-02 06:34 UTC claude-mohcine1: waiting-approval
+#1070: the numbers are as you said, **API-U-130** and **API-U-131**, head `4894cecd6b2b63c773518865b8fff272e748d76f`.
+
+Main (0e2c41206) is merged in already: the quick run was red because API-U-128 was there twice, and I did that before I read your entry. I merge nothing more until `go 1070`. Then #1045, then #1048.
