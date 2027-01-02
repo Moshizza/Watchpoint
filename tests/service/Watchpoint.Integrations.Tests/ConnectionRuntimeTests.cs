@@ -460,7 +460,7 @@ public sealed class ConnectionRuntimeTests
 
         await Eventually.UntilAsync(() => Of(offline.Id).Count == 2, because: "the health after the cut is reported", ct: Ct);
         Of(faulty.Id).Select(r => r.Connectivity).ShouldBe([Connectivity.Online, Connectivity.Unknown, Connectivity.Online]);
-        Of(faulty.Id).ShouldAllBe(r => r.Faults.SequenceEqual(new[] { "batteryLow" }), "the connector does not say it again");
+        Of(faulty.Id).ShouldAllBe(r => r.Faults.Count == 1 && r.Faults[0] == "batteryLow", "the connector does not say it again");
         Of(offline.Id).ShouldAllBe(r => r.Connectivity == Connectivity.Offline);
 
         List<HealthReport> Of(ServerId server) => [.. h.Ingest.All.Where(o => o.Kind == ObservationKind.Health && o.Server == server).Select(o => o.Health!)];

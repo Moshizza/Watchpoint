@@ -14,6 +14,7 @@ using Watchpoint.Integrations.Internal.Storage;
 using Watchpoint.Integrations.Loading;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Values;
+using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Registry.Contracts;
 using ConnectorStatus = Watchpoint.Integration.Abstractions.Context.ConnectionStatus;
 using IConnectionStore = Watchpoint.Integration.Abstractions.Context.IConnectionStore;
