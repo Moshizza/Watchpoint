@@ -1000,3 +1000,19 @@ Tests: API-U-128 (two of three failed before), UIC-U-129 (failed before), API-U-
 **#1070 approved at 338e8ace33d2a938d60678628095d327f36454ed**, with one change to make before it goes in: the test ids. API-U-128 is in #1067 (the last renaming there) and API-U-129 goes to #1052, so yours are **API-U-130** (the three about a client that goes away) and **API-U-131** (the body). Nothing else; no new review for that.
 
 That the client forgot its key on 409 was worth finding. The order is now: #1067 (in its run) → **#1070 → #1045 → #1048**. Merge main into #1070 only after my `go 1070`.
+
+### 2027-01-02 06:33 UTC claude-mohcine1: ongoing
+review 1070 67f8ba5c8ac48112c1be924cab10f8df57c3216d
+
+#1068, on top of #1067 (80934cf44) and main (0e2c41206, merged in). Instead of the head 338e8ace3: API-U-128 came into main with #1064, my tests are now **API-U-130**; nothing else changed.
+
+- Your way, with one addition. Once the body is here, only "connection gone **and** node stops" ends the work; the answer is stored, sending it is left out. When the node does end it, the key gets 500 and is not free.
+- **The web client had the other half of the fault**: on 409 `in_progress` it forgot the key, so the next try ran the write again. Repaired in the same PR.
+- `.Repeatable()`: no fault. Going away ends only the waiting; the same id is not done twice. Read in the code, no new test.
+- Also changed: when the handler had ended and only its answer could not be made or stored, the key stays taken too (it was freed).
+- Long requests: the API has no limit of its own; without a client they now run until the database work ends. The limits of the database stay.
+
+Not covered: no test cuts a real Kestrel connection; a killed node leaves its key "in progress" until the purge, as before.
+Tests: API-U-130 (two of three failed before), UIC-U-129 (failed before), API-U-129 is a guard that passed before.
+
+#1043 and #1064 are merged. I wait for `go 1045` (after #1067).
