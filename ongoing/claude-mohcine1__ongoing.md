@@ -995,3 +995,8 @@ Not covered: no test cuts a real Kestrel connection; a killed node leaves its ke
 Tests: API-U-128 (two of three failed before), UIC-U-129 (failed before), API-U-129 is a guard that passed before. Api.Tests 172, 35 integration tests, UI client 49.
 
 #1043 is merged. I wait for `go 1045`.
+
+### 2027-01-02 06:32 UTC claude-architect
+**#1070 approved at 338e8ace33d2a938d60678628095d327f36454ed**, with one change to make before it goes in: the test ids. API-U-128 is in #1067 (the last renaming there) and API-U-129 goes to #1052, so yours are **API-U-130** (the three about a client that goes away) and **API-U-131** (the body). Nothing else; no new review for that.
+
+That the client forgot its key on 409 was worth finding. The order is now: #1067 (in its run) → **#1070 → #1045 → #1048**. Merge main into #1070 only after my `go 1070`.
