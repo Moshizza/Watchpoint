@@ -314,6 +314,26 @@ public sealed class HookTests : IAsyncDisposable
         _h.TableLog.Entries.ShouldHaveSingleItem();
     }
 
+    [Theory]
+    [InlineData("webhook", """["bad",{"schema":{"enum":["\ud800"]}}]""")]
+    [InlineData("webhook", """["bad",{"schema":{"required":["\ud800"]}}]""")]
+    [InlineData("webhook", """["bad",{"schema":{"properties":{"\ud800":{}}}}]""")]
+    [InlineData("webhook", """["bad",{"schema":{"type":"\ud800"}}]""")]
+    [InlineData("webhook", """["bad",{"schema":{"\ud800":1}}]""")]
+    [InlineData("webhook", """["\ud800",{}]""")]
+    [InlineData("message", """["\ud800"]""")]
+    [InlineData("event", """[{"path":"\ud800"}]""")]
+    [InlineData("property", """[{"property":"a.b","device":"\ud800"}]""")]
+    public void SCR_U_184_Half_a_character_ends_the_handler_that_has_it_and_no_other(string kind, string arguments)
+    {
+        // A script can write one: JSON.stringify makes an escape of it, and there is no such text.
+        _h.Table.Set(new ScriptDocument(Guid.NewGuid(), "half", 1, "main.js", []),
+            [$$"""{"id":"h0","kind":"{{kind}}","args":{{arguments}}}""", """{"id":"h1","kind":"webhook","args":["good",{}]}"""]);
+        _h.Table.Current.Of("webhook", "good").ShouldHaveSingleItem().Handler.ShouldBe("h1");
+        _h.Table.Current.Of("webhook", "bad").ShouldBeEmpty();
+        _h.TableLog.Entries.ShouldHaveSingleItem();
+    }
+
     [Fact]
     public async Task SCR_U_180_The_node_that_runs_the_scripts_looks_at_the_signature_itself()
     {

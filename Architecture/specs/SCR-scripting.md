@@ -379,7 +379,8 @@ treats one it does not know as "other", which the d.ts says at its top.
     It threw or reached a limit: 500 with the code, never its text. After 10 s: 504 (`scr.hook.timeout`); what the handler does goes on, within the limits of every run.
   - **Schema**: `type`, `properties`, `required`, `additionalProperties` (true, false), `items`, `enum`, `minimum`, `maximum`, `minLength`, `maxLength`, `minItems`, `maxItems`, `title`, `description`; 16 KB, 200 values of an `enum`, each a text,
     a number, a boolean or null, and 64 levels (as for a body). Nothing that can take long in the node, where the request waits: no `pattern`, no references, no alternatives, and a body is gone through once, whatever
-    the lists of the schema are (measured: 30 ms at most for 64 KB). With another one the webhook never starts (3026).
+    the lists of the schema are (measured: 30 ms at most for 64 KB). With another one the webhook never starts (3026); nor does a handler of any trigger with half a
+    character in a text (an escape without its other half).
   - **Chains** begin at it: another system is outside. A ring through one is held only by the 60 a minute.
 - **Storage**: `wp_scripting.kv (script_id, key, value, bytes)`: the JSON as text, as the script gave it; keys in the order of their bytes.
   `wp_scripting.storage (script_id, bytes, deleted_at)` has the sum: writers of one script take turns on its row, so nothing gets past the

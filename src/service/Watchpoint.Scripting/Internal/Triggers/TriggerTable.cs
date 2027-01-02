@@ -79,6 +79,12 @@ internal sealed class TriggerTable(ScriptSchemas schemas, ILogger<TriggerTable> 
             }
 
             var arguments = registration.RootElement.GetProperty("args").Clone();
+            if (!AreTexts(arguments))
+            {
+                ScriptingLog.TriggerRefused(logger, script.Key, script.Version, kind, "a text in its arguments has half a character");
+                continue;
+            }
+
             if (kind == HookRuns.Kind && arguments.GetArrayLength() > 0 && arguments[0].ValueKind == JsonValueKind.String)
             {
                 hooks.Add(arguments[0].GetString()!);
@@ -145,6 +151,25 @@ internal sealed class TriggerTable(ScriptSchemas schemas, ILogger<TriggerTable> 
         return kind == "property" && filter.TryGetProperty("device", out _) == filter.TryGetProperty("scope", out _)
             ? $"/0/device: {CommonErrorCodes.ValueRequired.Value}" // exactly one of device and scope
             : null;
+    }
+
+    /// <summary>Whether every text can be read: JSON can hold half a character, as an escape, which whoever reads it later stumbles over.</summary>
+    private static bool AreTexts(JsonElement value)
+    {
+        try
+        {
+            return value.ValueKind switch
+            {
+                JsonValueKind.String => value.GetString() is not null,
+                JsonValueKind.Array => value.EnumerateArray().All(AreTexts),
+                JsonValueKind.Object => value.EnumerateObject().All(m => m.Name is not null && AreTexts(m.Value)),
+                _ => true,
+            };
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     private void Publish()
