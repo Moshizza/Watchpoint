@@ -5107,6 +5107,68 @@
         "x-wp-idempotent": true
       }
     },
+    "/api/v1/alarms/sound/mute": {
+      "post": {
+        "tags": [
+          "Alarms"
+        ],
+        "summary": "Record that the sound of the alarms was switched off for a while",
+        "operationId": "Alarms_MuteSound",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MuteBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "alarms.mute",
+        "x-wp-idempotent": true
+      }
+    },
     "/api/v1/history/alarms": {
       "get": {
         "tags": [
@@ -34463,6 +34525,21 @@
           "pin": {
             "type": "boolean",
             "default": false
+          }
+        }
+      },
+      "MuteBody": {
+        "required": [
+          "durationSeconds"
+        ],
+        "type": "object",
+        "properties": {
+          "durationSeconds": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
           }
         }
       },

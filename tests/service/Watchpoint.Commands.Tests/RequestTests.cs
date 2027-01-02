@@ -379,6 +379,29 @@ public sealed class RequestTests : IDisposable
     }
 
     [Fact]
+    public async Task CMD_U_172_The_end_of_an_approval_that_the_log_refused_is_written_later()
+    {
+        _h.Authorizer.Allowed[_h.Operator] = new CommandConstraints(ApprovalRequired: true);
+        var waiting = await _h.AcceptAsync(_h.Request());
+        _h.Time.Advance(_h.Options.ApprovalWindow);
+        _h.Partitions.LogRefuses = kind => kind == CommandRecordKinds.Rejected;
+        await _h.TickAsync();
+        await _h.TickAsync();
+        _h.Partitions.Refused.ShouldBe(1);
+        _h.Command(waiting.Id).State.ShouldBe(CommandState.AwaitingApproval);
+
+        _h.Partitions.LogRefuses = null;
+        _h.Time.Advance(Internal.PendingCommandStore.EndAgain - TimeSpan.FromMilliseconds(1));
+        await _h.TickAsync();
+        _h.Command(waiting.Id).State.ShouldBe(CommandState.AwaitingApproval);
+        _h.Time.Advance(TimeSpan.FromMilliseconds(1));
+        await _h.TickAsync();
+        _h.Command(waiting.Id).State.ShouldBe(CommandState.Rejected);
+        _h.Command(waiting.Id).Failure!.MessageKey.ShouldBe("errors.commands.approval.expired");
+        _h.RecordsOf(waiting.Id).Count(r => r.Envelope.Kind == CommandRecordKinds.Rejected).ShouldBe(1);
+    }
+
+    [Fact]
     public async Task CMD_U_016_Priority_defaults_per_issuer_kind_and_risk()
     {
         foreach (var identity in new[] { TestIds.User(10), TestIds.User(11), TestIds.User(12), TestIds.User(13), TestIds.User(14) })

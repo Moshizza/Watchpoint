@@ -42,7 +42,7 @@ public sealed class AuditIntegrationTests(PostgresContainerFixture postgres) : I
     }
 
     [Fact]
-    public async Task AUD_I_001_Sign_in_publish_rights_copy_command_and_alarm_acknowledgement_leave_entries_with_correlation_ids()
+    public async Task AUD_I_001_Sign_in_publish_rights_copy_and_command_leave_entries_with_correlation_ids()
     {
         var (node, _) = await StartAsync();
         var sink = node.Writer;
@@ -50,7 +50,6 @@ public sealed class AuditIntegrationTests(PostgresContainerFixture postgres) : I
         var copyOperation = Guid.CreateVersion7();
         var commandId = Guid.CreateVersion7();
         var configVersion = Guid.CreateVersion7();
-        var alarmId = Guid.CreateVersion7();
         var door = Guid.CreateVersion7();
         var actor = AuditActor.User(_alice, "Alice", AuditClientKind.Desktop, "WS-1", "10.0.0.5");
         AuditRecord Record(string action, Guid correlation, AuditSeverity severity, params AuditObjectRef[] objects) =>
@@ -62,24 +61,23 @@ public sealed class AuditIntegrationTests(PostgresContainerFixture postgres) : I
                 new Dictionary<string, string?> { ["client"] = "desktop" }, DateTimeOffset.UtcNow), Ct);
         await sink.WriteAsync(Record("config.published", configVersion, AuditSeverity.Sensitive, new AuditObjectRef("configuration", configVersion)), Ct);
         await sink.WriteAsync(Record("rights.copyApplied", copyOperation, AuditSeverity.Sensitive, new AuditObjectRef("user", Guid.CreateVersion7())), Ct);
-        await sink.WriteAsync(Record("commands.requested", commandId, AuditSeverity.Normal, new AuditObjectRef("device", door)), Ct);
-        await sink.WriteAsync(Record("alarms.acknowledged", alarmId, AuditSeverity.Critical, new AuditObjectRef("alarm", alarmId)), Ct);
-        await UntilHeadAsync(node, 5);
+        await sink.WriteAsync(Record("commands.requested", commandId, AuditSeverity.Critical, new AuditObjectRef("device", door)), Ct);
+        await UntilHeadAsync(node, 4);
 
         var from = DateTimeOffset.UtcNow.AddHours(-1);
         var all = new AuditQuery(from, DateTimeOffset.UtcNow.AddHours(1), Sort: SortDirection.Ascending);
         var entries = (await node.Query.QueryAsync(all, new PageRequest(100), Ct)).Value.Items;
-        entries.Select(e => e.Action.Value).ShouldBe(["identity.signedIn", "config.published", "rights.copyApplied", "commands.requested", "alarms.acknowledged"]);
-        entries.Select(e => e.Sequence).ShouldBe([1L, 2, 3, 4, 5]);
+        entries.Select(e => e.Action.Value).ShouldBe(["identity.signedIn", "config.published", "rights.copyApplied", "commands.requested"]);
+        entries.Select(e => e.Sequence).ShouldBe([1L, 2, 3, 4]);
 
         // Each entry is found by its correlation id, with the filters running in PostgreSQL.
-        foreach (var (correlation, action) in new[] { (configVersion, "config.published"), (copyOperation, "rights.copyApplied"), (commandId, "commands.requested"), (alarmId, "alarms.acknowledged") })
+        foreach (var (correlation, action) in new[] { (configVersion, "config.published"), (copyOperation, "rights.copyApplied"), (commandId, "commands.requested") })
         {
             (await node.Query.QueryAsync(all with { CorrelationId = correlation }, new PageRequest(10), Ct)).Value.Items.ShouldHaveSingleItem().Action.Value.ShouldBe(action);
         }
 
         (await node.Query.QueryAsync(all with { ObjectType = "device", ObjectId = door }, new PageRequest(10), Ct)).Value.Items.ShouldHaveSingleItem().Action.Value.ShouldBe("commands.requested");
-        (await node.Query.QueryAsync(all with { Actors = [_alice], ActionPrefixes = ["rights.", "alarms."] }, new PageRequest(10), Ct)).Value.Items.Count.ShouldBe(2);
+        (await node.Query.QueryAsync(all with { Actors = [_alice], ActionPrefixes = ["rights.", "commands."] }, new PageRequest(10), Ct)).Value.Items.Count.ShouldBe(2);
         (await node.Query.QueryAsync(all with { MinSeverity = AuditSeverity.Critical }, new PageRequest(10), Ct)).Value.Items.ShouldHaveSingleItem();
 
         // Secrets never reach the row, and the whole chain verifies.

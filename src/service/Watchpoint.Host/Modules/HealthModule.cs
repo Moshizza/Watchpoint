@@ -4,7 +4,6 @@ using System.Security.Cryptography.X509Certificates;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Cluster.Contracts;
-using Watchpoint.Commands.Contracts;
 using Watchpoint.Files.Contracts;
 using Watchpoint.Health.Contracts;
 using Watchpoint.Host.Nats;
@@ -66,7 +65,7 @@ public sealed class HealthModule : IWatchpointModule
         services.AddSingleton<ISecurityHealthSource>(sp => new SecuritySource(
             () => Program.ServerCertificate(node, sp), () => sp.GetRequiredService<ISiteCertificateService>().GetCaCertificate(),
             sp.GetRequiredService<IIdentityProviderStore>().ListAsync, sp.GetRequiredService<IAuditStatistics>(),
-            sp.GetRequiredService<IIdentityStatistics>(), sp.GetRequiredService<TimeProvider>(), sp.GetService<ICommandAuditStatistics>()));
+            sp.GetRequiredService<IIdentityStatistics>(), sp.GetRequiredService<TimeProvider>(), [.. sp.GetServices<IAuditQueueStatistics>()]));
         Watchpoint.Health.HealthModule.AddWatchpointHealth(services, Path.Combine(context.Paths.Data, "diagnostics"),
             Volumes(context.Paths.Data, context.Paths.Logs, node.Nats));
         services.AddStartupTask<HealthStartupTask>();
@@ -395,7 +394,7 @@ public sealed class HealthModule : IWatchpointModule
         IAuditStatistics audit,
         IIdentityStatistics identity,
         TimeProvider time,
-        ICommandAuditStatistics? commands = null) : ISecurityHealthSource
+        IReadOnlyList<IAuditQueueStatistics> queues) : ISecurityHealthSource
     {
         private static readonly TimeSpan _refresh = TimeSpan.FromMinutes(5);
         private IReadOnlyList<CertificateSample>? _directories;
@@ -423,10 +422,10 @@ public sealed class HealthModule : IWatchpointModule
 
         private AuditBacklogSample Backlog()
         {
-            // The commands have a queue of their own before the one of the audit: together they are what is not in the trail yet.
+            // Some modules have a queue of their own before the one of the audit: together they are what is not in the trail yet.
             var taken = audit.Backlog;
-            var queued = commands?.Read() ?? new CommandAuditBacklog(0, null, 0);
-            return new AuditBacklogSample(taken.Waiting + queued.Waiting, new[] { taken.Since, queued.Since }.Min(), taken.InFiles, queued.Lost);
+            var queued = queues.Select(q => q.Read()).ToList();
+            return new AuditBacklogSample(taken.Waiting + queued.Sum(q => q.Waiting), queued.Select(q => q.Since).Append(taken.Since).Min(), taken.InFiles, queued.Sum(q => q.Lost));
         }
 
         private static CertificateSample Read(string name, Func<X509Certificate2> certificate, bool ofNode)
