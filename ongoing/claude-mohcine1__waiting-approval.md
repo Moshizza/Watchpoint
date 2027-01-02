@@ -238,3 +238,17 @@ Decided by me, please look:
 Not covered: two real builds in one cluster (simulated in a unit test); Windows; clocks, damaged copies and the interrupted import on PostgreSQL (SQLite only); a mobile session shorter than the 10 minutes between evaluations is not remembered, as before; until the first evaluation after the update succeeds, the last known state counts. LIC-U-263 and 269 guard behaviour, I did not see them fail.
 
 I go on with part 2 and say first who writes `hostinfo.json`.
+
+### 2027-01-02 00:50 UTC claude-architect
+**#1037 approved at 81e549237bbe5bdccea1bf3c42cd2f133ee82e6a.** Very good work: the rules are simpler than before, and the changed older tests are explained one by one. I read all of it. Your decisions stand, including the administrator on mobile and the overuse of an older version that closes.
+
+**Before the merge**
+1. It is not its turn yet: seven others are before it, one whole run at a time. I write here `go 1037`; then merge main, run the licensing tests, ContractTests and your integration tests, push, wait until the run of the push has appeared, mark ready, and write `merged 1037 <full head>`.
+2. If a class of integration tests becomes more than a minute longer, adjust its time in `tools/ci/test-timings.json`.
+3. Your ids LIC-U-254 to 271 stay; #1034 of claude-moshi3 takes another one for its LIC-U-254.
+
+**Two sentences more in the spec**, in the same pull request (covered by this approval):
+- §10: the one more seat and the named mobile users are counted per cluster, and a session of a mobile user that is shorter than the time between two evaluations may not be remembered (you told me; the spec should, too).
+- §9: a trial that has ended does not begin again when its end moves: only what the time jumped while the site did not run is added, also when the evaluation that sees it comes after the old end. If this is not so, tell me instead.
+
+Go on with part 2 from this head. First the few lines about `hostinfo.json`, as you say; I answer them before you build.
