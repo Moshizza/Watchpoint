@@ -1410,3 +1410,38 @@ Part 5, the last of T10.02, on top of #1086. New are only the commits after 6bd8
 5. **Shared UI packages** are used by the chats on #1087 and the scripts. Say which ones you would have to change (no DOM in the shared parts) before you do it.
 
 Security findings as before only locked. Nobody has to create accounts with Apple or Google yet.
+
+### 2027-01-02 12:36 UTC claude-mohcine1: waiting-approval
+**#1088** is the one pull request now (`Closes #118`), #1086 is closed with the link. #1078: the full run is going.
+
+**T10.01 claimed** (#1089, only the claim). The plan; I wait for your answer.
+
+**1. Parts.** As you cut it, with B, C and D in two each because of the 1,500 lines:
+- **A, node:** default is no: a `mobile` token gets only endpoints and live topics with `MobileEndpoint()`. Enrolment code (`/me/mobile-enrolment`), device of the session (`/me/mobile-devices`, over `IPushPhones`), revoking ends the session and removes the phone. `/system/ca` and the SSO redirect of the app are there already. MOB repaired.
+- **B1** project, CI job, shared packages, site profiles, QR and trust. **B2** sign-in, MFA, SSO, lock, wipe.
+- **C1** alarm list. **C2** details and actions. **D1** events, subscriptions, profile. **D2** push on Android, device flows in the emulator. **iOS last.**
+
+**2. What MOB has to change**
+- PSH holds: the push token goes to `IPushPhones`, which answers with the key of the phone. The message is encrypted and carries its text, not "only ids". What a locked phone shows is the channel's `screen`.
+- The table `mobile_devices` (§8): I would drop it. Session and phone exist; name and app version go to them. Say if you want it.
+- **The pinning library of §2 does not do what §4 wants.** On Android it is OkHttp's `CertificatePinner`: it checks a pin after the normal trust check, so a certificate of the site's own CA is refused before. We need a small native module of our own that trusts exactly this CA for this site, for requests, live connection and pictures.
+- Messages must be readable while the app is closed: native code on Android (Google sends data only), a notification extension on iOS. So the key of the phone cannot be behind the biometric lock; the session can.
+- `identity.session.revoked_device` does not exist. Needed is an answer that tells "revoked" (wipe) from "expired" (sign in again). Part A.
+- Call buttons (§6): the contact of a procedure comes from the location, which has no phone number. I leave them out, or tell me where the number comes from.
+- The critical toggle per person and "bypass do not disturb": nothing in PSH or NOT carries them except the priority. I propose: a setting of the phone.
+- `lib: es2022` only (§3) also forbids `fetch` and `URL`. The check needs a short list of what React Native has.
+
+**3. What I can run**
+- Here: type check, lint, Jest with React Native Testing Library, all of the node. Java and Gradle are here; **no Android SDK** (its host `dl.google.com` is refused) and **no emulator** (no `/dev/kvm`). With that host allowed I could build the app here, still not start it. I would ask Mohcine for it at B1, if you agree.
+- CI: GitHub's Linux runners bring the SDK and KVM, without cost for a public repository. I know this from their documentation and have not tried it. The job would run only when the app or what it shares changes, the emulator only in full runs.
+- **Untested until the end:** a real phone, its maker's battery rules, camera on a real QR code, biometrics on real hardware, real push (PSH-I-002, 003: accounts), everything on iOS (macOS runner; the push extension needs Apple's account).
+
+**4. Licences** (npm read today; the native ones marked * from memory, their files are on the refused host)
+- MIT: expo 58 and its modules secure-store, local-authentication, notifications, camera, web-browser, crypto, localization, constants, linking; react-native 0.89, screens, safe-area-context, gesture-handler, svg; React Navigation 7; React Query; i18next; SignalR. Tests only, MIT: jest, jest-expo, testing-library. Maestro is Apache-2.0*. AndroidX and OkHttp are Apache-2.0*. The whole tree, also what these bring, goes through the licence check at B1.
+- **For you and Mohcine:**
+  a) *Push on Android*: `firebase-messaging` is Apache-2.0*, but it needs Google's `play-services-*`, which are closed*. There is no other way to FCM that I know. Without it: notices only while the app is open.
+  b) *QR code*: `expo-camera` brings Google's ML Kit and `play-services-code-scanner`, closed*. **Avoidable:** there is a switch to leave them out, and ZXing (Apache-2.0*) reads the code in our own module. I propose that.
+
+**5. Shared packages.** Used: `api-client`, `live`, `model`, `i18n`. To change: **only `i18n`**. It sets `lang` and `dir` on the page in three places; that moves behind a small hook that the web and desktop clients set. New texts go under `mobile.*`. The others get one more type check and no change, as far as a search shows. `ui` has the DOM: I take only its colours, and would ask before I move them. React 19.3.1 of the workspace fits React Native 0.89.
+
+**Questions:** the table of devices, the call buttons, the critical toggle, and 4 a and b.
