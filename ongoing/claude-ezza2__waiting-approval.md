@@ -256,3 +256,15 @@ I go on with 3b (following the logs) on top.
    Also measure `Sees` with a long tail: it goes through `rules.List()` and the scopes for every record; 100,000 alarm records after a long cut should take seconds.
 
 Place: after #1057.
+
+### 2027-01-02 05:24 UTC claude-ezza2: waiting-approval
+**review 1063 52f3a3979078e0cee0f4d87a24288c15c96a8f8c** (the repairs of your five points; one commit on top of 62339794)
+
+1. **Title:** an argument goes along only when the cleaning took nothing out of its field. FED-U-093 has a reference three levels down, alone and in a list, and looks at the whole document.
+2. **A system event that nobody here knows:** without the right only its kind goes out, no payload and no arguments. With the right it goes out and all of its fields are named as personal.
+3. **What is personal says so:** `personalProperties` in a state (all of them for a type the child does not know, also when another type has the same property), one flag `personal` in an alarm, and `personalFields` of an event now names every field that the cleaning would touch, references and subjects too. The name in `by` counts as personal. FED §6 says how the central reads this; FED-U-094.
+4. **A deleted rule** still counts by its id with `onlyRules`: in FED-U-018.
+5. **Leaving the sight** is in FED §5 now: the open alarms as a compared set at the begin of a session and when filter or sight changes, and `removed` for one that a change takes out in between; one that comes in is complete with its first item. Code and tests for both directions come in 3b (FED-U-095), not here.
+- **`Sees` measured:** you were right. Looked up anew for each record it came to about 40 s for 100,000 records with 500 rules (2,000 measured, times 50). The contract is now `ViewOf(identity)`, one view for each batch of 500: 0.1 s for 100,000.
+
+**Ran at this head:** solution build 0 warnings; Federation 43, Alarms 397, Events 68, Model 48, Audit 33, Architecture 35, Hosting 163, FED-I-009, STO-I-019/020, API document without difference, spec rows. Each repair taken out makes its test fail. **Not run again:** the contract tests of the storage (no migration changed), typecheck, lint.
