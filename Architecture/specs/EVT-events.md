@@ -233,7 +233,9 @@ A filter on a person (`PersonRef`) requires the permission, and finds and counts
 only that somebody was on duty, and 300,000 events a day on 50 screens would bury the rest. Nor a field that is masked, a person without events, and the pages where users and their
 rights are managed: that is administration, and its changes are entries.
 
-What it costs in a year: still to be measured.
+**What it costs**: an entry takes about 750 bytes in PostgreSQL with its indexes (measured with 50,000 entries). 50 operators who each look at 6 people or events an hour in a shift of 8 hours
+give 2,400 entries a day: 0.9 million and 0.7 GB a year, 3.3 GB in the 5 years that the audit keeps (AUD §11). Five times as many, 12,000 a day, are 4.4 million and 3.3 GB a year, 16 GB
+in 5 years. Who opens one event after the other writes an entry for each.
 
 ## 8. Live topic `events`
 

@@ -58,7 +58,7 @@ public sealed class AuditedActsTests(AuditedActsFixture node) : IClassFixture<Au
 
         (await SendAsync(admin, HttpMethod.Delete, $"api/v1/packages/vendor.audited/versions/{installed["details"]!["version"]!.GetValue<string>()}")).ShouldBe(HttpStatusCode.NoContent);
         (await EntriesAsync(admin, "integrations.packageRemoved", null, 1)).ShouldHaveSingleItem()["details"]!["package"]!.GetValue<string>().ShouldBe("vendor.audited");
-        File.WriteAllBytes(Path.Combine(node.DataDirectory, "integrations", "vendor.found.wpkg"), new TestPackage("vendor.found").WithConnector().ToWpkg(node.Key));
+        File.WriteAllBytes(Path.Combine(node.DataDirectory, "packages", "vendor.found.wpkg"), new TestPackage("vendor.found").WithConnector().ToWpkg(node.Key));
         var found = (await EntriesAsync(admin, "integrations.packageInstalled", null, 3)).Single(e => e["details"]!["package"]!.GetValue<string>() == "vendor.found");
         found["actor"]!["kind"]!.GetValue<string>().ShouldBe("system");
         found["details"]!["source"]!.GetValue<string>().ShouldBe("folder");
