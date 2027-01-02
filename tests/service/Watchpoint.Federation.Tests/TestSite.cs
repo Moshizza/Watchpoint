@@ -11,6 +11,7 @@ using Watchpoint.Federation.Internal.Links;
 using Watchpoint.Federation.Internal.Pairing;
 using Watchpoint.Federation.Internal.Session;
 using Watchpoint.Federation.Internal.Storage;
+using Watchpoint.Federation.Protocol;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Integrations.Tests.Support;
 using Watchpoint.Kernel.Ids;
@@ -78,6 +79,11 @@ internal sealed class TestSite : IAsyncDisposable
     /// <summary>It is a cluster.</summary>
     public bool HasOtherNodes { get; set; }
 
+    public bool DatabaseFails { get; set; }
+
+    /// <summary>What works off the messages for the later parts.</summary>
+    public Receiver Receiver { get; } = new();
+
     /// <summary>The audit takes nothing.</summary>
     public FailingAudit AuditGate { get; }
 
@@ -100,11 +106,11 @@ internal sealed class TestSite : IAsyncDisposable
     /// <summary>A node of this site: the same database, its own memory.</summary>
     public TestNode Node()
     {
-        var databases = new Databases(_database, Time);
+        var databases = new Databases(_database, Time, () => DatabaseFails);
         var links = new LinkStore(databases, NullLogger<LinkStore>.Instance);
         var local = new LocalSite(() => (Id, Name), () => HasOtherNodes, $"{Name}-{_nodes.Count + 1}", "1.2.3");
         var states = new LinkStates(databases, links, local, Time);
-        var sessions = new LinkSessions(links, states, local, Time, NullLogger<LinkSessions>.Instance);
+        var sessions = new LinkSessions(links, states, local, Time, NullLogger<LinkSessions>.Instance, Receiver);
         LinkService? service = null;
         var listener = new FederationListener(links, sessions, states, Options, Certificates, () => service!, Time, NullLoggerFactory.Instance);
         var dialer = new LinkDialer(links, sessions, states, Certificates, new AlwaysHeldLeaseGate(), Time, NullLogger<LinkDialer>.Instance);
@@ -116,7 +122,7 @@ internal sealed class TestSite : IAsyncDisposable
         return node;
     }
 
-    public FederationDbContext Database() => new Databases(_database, Time).CreateDbContext();
+    public FederationDbContext Database() => new Databases(_database, Time, () => false).CreateDbContext();
 
     /// <summary>How the connection of its only link stands.</summary>
     public async Task<FederationConnection?> ConnectionAsync(CancellationToken ct) => (await States.ReadAsync(ct)).SingleOrDefault();
@@ -149,9 +155,9 @@ internal sealed class TestSite : IAsyncDisposable
         }
     }
 
-    private sealed class Databases(string connection, TimeProvider time) : IDbContextFactory<FederationDbContext>
+    private sealed class Databases(string connection, TimeProvider time, Func<bool> fails) : IDbContextFactory<FederationDbContext>
     {
-        public FederationDbContext CreateDbContext() => new(
+        public FederationDbContext CreateDbContext() => fails() ? throw new InvalidOperationException("The database is away.") : new(
             new DbContextOptionsBuilder().UseSqlite(connection).UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking).Options,
             new StorageContextInfo(FederationDbContext.ModuleName, StorageNaming.TablePrefixes, time));
     }
@@ -175,6 +181,13 @@ internal sealed class FailingAudit(IAuditSink inner) : IAuditSink
         ct.ThrowIfCancellationRequested();
         return Fails ? throw new InvalidOperationException("The audit is away.") : inner.WriteAsync(record, ct);
     }
+}
+
+internal sealed class Receiver : ILinkReceiver
+{
+    public Func<LinkSession, Envelope, Task> OnMessage { get; set; } = (_, _) => Task.CompletedTask;
+
+    public Task ReceiveAsync(LinkSession session, Envelope message, CancellationToken ct) => OnMessage(session, message).WaitAsync(ct);
 }
 
 internal sealed class Licence : IFederationLicence

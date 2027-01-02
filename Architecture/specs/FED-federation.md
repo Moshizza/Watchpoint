@@ -90,10 +90,11 @@ Watchpoint.Federation/
 - **How a link stands** is apart from that, in `link_states`, and written by the node that has the session: connected or not, since when, why not (an
   error code of §11), the version of the other site and the difference of the clocks. Every node reads it there (`GET …/connections`).
 - **Dialling**: one node of the site that dials, by the lease `federation-<link id>`. It tries the addresses in their order, again after 1, 2, 4… up to 60 s (with
-  some chance in it, so that many children do not come back at once), and 1 s after a link that was up is lost. A site that answers and refuses says why, and that is shown
-  rather than that another address is silent.
+  some chance in it, so that many children do not come back at once), and 1 s after a link is lost that was up for a minute. A site that answers and refuses says why, and
+  that is shown rather than that another address is silent, also later: a site that ended a link closes its port next. It stays until there is a session again, or the site says something else.
 - **Being dialled**: every node listens. The newest session of a link counts: each one takes the next **session number** of the link in the database, and every
   write for the link names its number, so that a node that does not know yet that it was replaced writes nothing any more and ends its session within 10 s.
+  An attempt that failed names the last session before it, and changes nothing when there is a newer one or that one is alive.
 
 ## 5. Protocol (`schemas/proto/federation.proto`, T9.06)
 
@@ -110,8 +111,13 @@ One stream in each direction of `Envelope` messages, at most 4 MB each.
 - **Loops**: the child says its own site and every site whose data reaches it, in `Hello` and in `Sites` when that changes (looked at every 10 s). A central that is one of
   them refuses (`fed.loop.detected`), over any number of sites, also when a ring is closed later; the sites a child had are kept while its link is down. Each item has the
   path of sites it came through as well.
-- **Signs of life**: each side sends one every 10 s, and ends the session after 30 s without any message. They carry the clock; a difference is shown
+- **Signs of life**: each side sends one every 10 s, and ends the session after it has waited 30 s for a message. The time in which
+  it works on one does not count: a database that is slow here is no silence there. They carry the clock; a difference is shown
   from 30 s on. Times of items are those of the site they come from and are never changed; the order is that of the positions, never that of the times.
+- **The database away** ends no session: what the child says about its sites counts from memory and is stored with a later sign of life.
+- **Reading never waits for writing**, else two sites could wait for each other for ever: what answers a message is sent without waiting for a place, and a site that
+  takes none of 1,000 answers is cut off. Nothing is asked about the speed of a connection: a central that stores slowly reads slowly, and the child waits. Who is
+  gone does not answer the pings of HTTP/2 (20 s).
 - **Nothing waits for a link**: each side reads one message at a time, so a flood stays in the network buffers of the one that sends it.
 
 - **Outbound stream (child → central)**: `OutboundPublisher` is a durable JetStream consumer per
@@ -208,7 +214,7 @@ Configured on the **child** (data owner), shown read-only on the central:
 
 Tables `wp_federation`: `links` (id, name, role child|central, status, dials, addresses jsonb, peer site id/name, peer CA, identity_user_id, the hash of the
 invitation's secret and its end, created_at/by, paired_at, revoked_at, row_version; with later parts: filters jsonb, ownership jsonb, video mode),
-`link_states` (link_id, session, node, connected, since, seen_at, reason, peer_version, protocol, clock_difference_ms, sites jsonb),
+`link_states` (link_id, session, node, connected, since, seen_at, reason, said (the other site gave the reason), peer_version, protocol, clock_difference_ms, sites jsonb),
 `link_cursors` (link_id, direction, seq, log_sequence, acked_at), `fed_alarms` (central: child
 site id, alarm DTO jsonb, updated_at), `remote_registry` (central: site id, summary jsonb, version).
 

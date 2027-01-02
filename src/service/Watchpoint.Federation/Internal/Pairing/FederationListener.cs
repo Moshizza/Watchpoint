@@ -142,6 +142,8 @@ internal sealed class FederationListener(
             kestrel.AddServerHeader = false;
             // Of the request to pair; a session has the limit of its messages.
             kestrel.Limits.MaxRequestBodySize = MaxRequestBytes;
+            // A site that stores slowly reads slowly: that is no reason to cut it off. Who is gone does not answer the pings.
+            kestrel.Limits.MinResponseDataRate = null;
             kestrel.Limits.Http2.KeepAlivePingDelay = TimeSpan.FromSeconds(20);
             kestrel.Limits.Http2.KeepAlivePingTimeout = TimeSpan.FromSeconds(20);
             kestrel.Limits.MaxConcurrentConnections = MaxConnections;

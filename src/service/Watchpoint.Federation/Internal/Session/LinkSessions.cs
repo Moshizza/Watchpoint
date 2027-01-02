@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Threading.Channels;
 using Grpc.Core;
 using Microsoft.Extensions.Logging;
@@ -10,11 +11,16 @@ using Watchpoint.Kernel.Ids;
 namespace Watchpoint.Federation.Internal.Session;
 
 /// <summary>A running session with the other site of a link.</summary>
+[SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "The semaphore makes no wait handle; who still sends when the session has ended must not fail.")]
 internal sealed class LinkSession(LinkEntry entry, long number, Hello peer, CancellationTokenSource ends)
 {
-    /// <summary>Who sends faster than the network takes waits here, and nowhere else.</summary>
-    private readonly Channel<Envelope> _outgoing = Channel.CreateBounded<Envelope>(new BoundedChannelOptions(64) { SingleReader = true });
-    private string? _reason;
+    /// <summary>So many answers and signs of life can wait for the network. A site that asks for more than it takes is cut off.</summary>
+    private const int MaxPosted = 1_000;
+
+    private readonly Channel<(Envelope Message, bool Waited)> _outgoing = Channel.CreateUnbounded<(Envelope, bool)>(new UnboundedChannelOptions { SingleReader = true });
+    private readonly SemaphoreSlim _room = new(64);
+    private Ending? _ending;
+    private int _posted;
 
     public LinkEntry Entry => entry;
 
@@ -27,30 +33,77 @@ internal sealed class LinkSession(LinkEntry entry, long number, Hello peer, Canc
     /// <summary>Gets a token that is cancelled when it ends.</summary>
     public CancellationToken Ended { get; } = ends.Token;
 
-    public string? Reason => Volatile.Read(ref _reason);
+    public Ending? Ending => Volatile.Read(ref _ending);
 
-    public ChannelReader<Envelope> Outgoing => _outgoing.Reader;
+    /// <summary>Gets or sets the sites whose data reaches the child, as it said last; <see langword="null"/> on the child.</summary>
+    public IReadOnlySet<Guid>? Sites { get; set; }
 
-    public ValueTask SendAsync(Envelope message, CancellationToken ct) => _outgoing.Writer.WriteAsync(message, ct);
+    /// <summary>Sends, and waits while much is on its way already. Never from the loop that reads (spec FED §5): two sites would wait for each other.</summary>
+    public async Task SendAsync(Envelope message, CancellationToken ct)
+    {
+        await _room.WaitAsync(ct).ConfigureAwait(false);
+        _outgoing.Writer.TryWrite((message, true));
+    }
 
-    /// <summary>Says that this site is there. When the queue is full, what waits in it says so.</summary>
-    public void Beat(DateTimeOffset now) => _outgoing.Writer.TryWrite(new Envelope { Heartbeat = new Heartbeat { Now = now.ToUnixTimeMilliseconds() } });
+    /// <summary>Sends without waiting: answers to what was read.</summary>
+    public void Post(Envelope message)
+    {
+        if (Interlocked.Increment(ref _posted) > MaxPosted)
+        {
+            End(FedErrors.ProtocolInvalidCode);
+            return;
+        }
+
+        _outgoing.Writer.TryWrite((message, false));
+    }
+
+    /// <summary>Writes what was sent, in its order, until the session ends.</summary>
+    public async Task WriteAsync(Func<Envelope, CancellationToken, Task> write, CancellationToken cut)
+    {
+        await foreach (var (message, waited) in _outgoing.Reader.ReadAllAsync(Ended).ConfigureAwait(false))
+        {
+            await write(message, cut).ConfigureAwait(false);
+            if (waited)
+            {
+                _room.Release();
+            }
+            else
+            {
+                Interlocked.Decrement(ref _posted);
+            }
+        }
+    }
 
     /// <summary>Ends it; the first reason counts.</summary>
-    public void End(string reason)
+    /// <param name="reason">An error code.</param>
+    /// <param name="said">Whether the other site gave the reason.</param>
+    public void End(string reason, bool said = false)
     {
-        if (Interlocked.CompareExchange(ref _reason, reason, null) is null)
+        if (Interlocked.CompareExchange(ref _ending, new Ending(reason, true, said), null) is null)
         {
             ends.Cancel();
         }
     }
 }
 
+/// <summary>Why there is no session.</summary>
+/// <param name="Reason">An error code.</param>
+/// <param name="Connected">Whether there was one.</param>
+/// <param name="Said">Whether the other site itself gave the reason.</param>
+internal sealed record Ending(string Reason, bool Connected, bool Said);
+
+/// <summary>Takes what the other site sends over a session: data on the central, requests and what is stored on the child.</summary>
+internal interface ILinkReceiver
+{
+    /// <summary>Works a message off; the next one is read when it returns. It sends with <see cref="LinkSession.Post"/> only.</summary>
+    Task ReceiveAsync(LinkSession session, Envelope message, CancellationToken ct);
+}
+
 /// <summary>
 /// The sessions of this node (spec FED §5), the same for the site that dials and the one that listens. One message at a time is read, so what a site sends
 /// too fast waits in its own network buffers; nothing of this site waits for a link.
 /// </summary>
-internal sealed class LinkSessions(LinkStore links, LinkStates states, LocalSite site, TimeProvider time, ILogger<LinkSessions> logger)
+internal sealed class LinkSessions(LinkStore links, LinkStates states, LocalSite site, TimeProvider time, ILogger<LinkSessions> logger, ILinkReceiver? receiver = null)
 {
     /// <summary>How often each side says that it is there.</summary>
     public static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(10);
@@ -68,6 +121,12 @@ internal sealed class LinkSessions(LinkStore links, LinkStates states, LocalSite
 
     public LinkSession? Find(FederationLinkId link) => _running.GetValueOrDefault(link);
 
+    /// <summary>
+    /// This site and every site whose data reaches it (spec FED §4). What the children connected to this node said counts at once, also while the database is away.
+    /// </summary>
+    public Task<IReadOnlySet<Guid>> SitesBelowAsync(CancellationToken ct) =>
+        states.SitesBelowAsync(_running.Values.Where(s => s.Sites is not null).ToDictionary(s => s.Entry.Link.Id, s => s.Sites!), ct);
+
     /// <summary>Ends the sessions that came in over the listener: it closes.</summary>
     public void EndListened()
     {
@@ -83,8 +142,8 @@ internal sealed class LinkSessions(LinkStore links, LinkStates states, LocalSite
     /// <param name="write">Sends to it.</param>
     /// <param name="dials">Whether this site opened the connection: it speaks first.</param>
     /// <param name="ct">Ends the session: the node that dials gives the link up, or the one that dialled is gone.</param>
-    /// <returns>The error code of why it ended, and whether there was a session at all.</returns>
-    public async Task<(string Reason, bool Connected)> RunAsync(LinkEntry entry, IAsyncStreamReader<Envelope> reader, Func<Envelope, CancellationToken, Task> write, bool dials, CancellationToken ct)
+    /// <returns>Why it ended, or why there was none.</returns>
+    public async Task<Ending> RunAsync(LinkEntry entry, IAsyncStreamReader<Envelope> reader, Func<Envelope, CancellationToken, Task> write, bool dials, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(entry);
         ArgumentNullException.ThrowIfNull(reader);
@@ -92,11 +151,23 @@ internal sealed class LinkSessions(LinkStore links, LinkStates states, LocalSite
         var (peer, refusal) = await GreetAsync(entry, reader, write, dials, ct).ConfigureAwait(false);
         if (peer is null)
         {
-            return (refusal!, false);
+            return refusal!;
+        }
+
+        if (await states.BeginAsync(entry.Link.Id, ct).ConfigureAwait(false) is not { } number)
+        {
+            // Deleted on another node, and not yet known here.
+            return new Ending(FedErrors.LinkRevokedCode, false, false);
         }
 
         using var ends = new CancellationTokenSource();
-        var session = new LinkSession(entry, await states.BeginAsync(entry.Link.Id, ct).ConfigureAwait(false), peer, ends);
+        var session = new LinkSession(entry, number, peer, ends);
+        if (entry.Link.Role == FederationRole.Central)
+        {
+            Handshake.SitesRefusal(peer.Sites, site, out var sites);
+            session.Sites = sites;
+        }
+
         _running.AddOrUpdate(entry.Link.Id, session, (_, old) =>
         {
             old.End(FedErrors.LinkReplacedCode);
@@ -115,10 +186,9 @@ internal sealed class LinkSessions(LinkStore links, LinkStates states, LocalSite
         try
         {
             OnChanged();
-            Handshake.SitesRefusal(peer.Sites, site, out var sites);
             var clock = ClockOf(peer.Now);
             var (protocol, version) = ((int)Math.Min(peer.Protocol, Handshake.Protocol), Cut(peer.ProductVersion));
-            await states.ConnectedAsync(entry.Link.Id, session.Number, version, protocol, clock, sites, ct).ConfigureAwait(false);
+            await states.ConnectedAsync(entry.Link.Id, session.Number, version, protocol, clock, session.Sites ?? new HashSet<Guid>(), ct).ConfigureAwait(false);
             FederationLog.Connected(logger, entry.Link.Id.Value, entry.Link.Peer!.Name, session.Number, version, protocol);
             if (clock.Duration() >= ClockTolerance)
             {
@@ -134,12 +204,13 @@ internal sealed class LinkSessions(LinkStore links, LinkStates states, LocalSite
             _running.TryRemove(new KeyValuePair<FederationLinkId, LinkSession>(entry.Link.Id, session));
         }
 
-        FederationLog.Disconnected(logger, entry.Link.Id.Value, session.Reason!);
-        await StoreAsync(entry, () => states.EndedAsync(entry.Link.Id, session.Number, session.Reason!, CancellationToken.None)).ConfigureAwait(false);
-        return (session.Reason!, true);
+        var ending = session.Ending!;
+        FederationLog.Disconnected(logger, entry.Link.Id.Value, ending.Reason);
+        await StoreAsync(entry, () => states.EndedAsync(entry.Link.Id, session.Number, ending, CancellationToken.None)).ConfigureAwait(false);
+        return ending;
     }
 
-    private async Task<(Hello? Peer, string? Refusal)> GreetAsync(
+    private async Task<(Hello? Peer, Ending? Refusal)> GreetAsync(
         LinkEntry entry, IAsyncStreamReader<Envelope> reader, Func<Envelope, CancellationToken, Task> write, bool dials, CancellationToken ct)
     {
         using var limit = new CancellationTokenSource(SilenceLimit, time);
@@ -147,7 +218,7 @@ internal sealed class LinkSessions(LinkStore links, LinkStates states, LocalSite
         try
         {
             async Task GreetAsync() =>
-                await write(new Envelope { Hello = Handshake.Hello(entry, site, await states.SitesBelowAsync(both.Token).ConfigureAwait(false), time.GetUtcNow()) }, both.Token).ConfigureAwait(false);
+                await write(new Envelope { Hello = Handshake.Hello(entry, site, await SitesBelowAsync(both.Token).ConfigureAwait(false), time.GetUtcNow()) }, both.Token).ConfigureAwait(false);
             if (dials)
             {
                 await GreetAsync().ConfigureAwait(false);
@@ -155,19 +226,19 @@ internal sealed class LinkSessions(LinkStore links, LinkStates states, LocalSite
 
             if (!await reader.MoveNext(both.Token).ConfigureAwait(false))
             {
-                return (null, FedErrors.LinkLostCode);
+                return (null, new Ending(FedErrors.LinkLostCode, false, false));
             }
 
             if (reader.Current is { BodyCase: Envelope.BodyOneofCase.Refused } refused)
             {
-                return (null, CodeOf(refused.Refused));
+                return (null, new Ending(CodeOf(refused.Refused), false, true));
             }
 
             var hello = reader.Current.Hello;
             if ((hello is null ? FedErrors.ProtocolInvalidCode : Handshake.Refusal(links.Find(entry.Link.Id)?.Link) ?? Handshake.Refusal(hello, entry, site)) is { } code)
             {
                 await write(new Envelope { Refused = new Refused { Code = code } }, both.Token).ConfigureAwait(false);
-                return (null, code);
+                return (null, new Ending(code, false, false));
             }
 
             if (!dials)
@@ -179,7 +250,7 @@ internal sealed class LinkSessions(LinkStore links, LinkStates states, LocalSite
         }
         catch (Exception ex) when (IsLoss(ex) && !ct.IsCancellationRequested)
         {
-            return (null, limit.IsCancellationRequested ? FedErrors.LinkSilentCode : dials ? FedErrors.LinkUnreachableCode : FedErrors.LinkLostCode);
+            return (null, new Ending(limit.IsCancellationRequested ? FedErrors.LinkSilentCode : dials ? FedErrors.LinkUnreachableCode : FedErrors.LinkLostCode, false, false));
         }
     }
 
@@ -187,9 +258,9 @@ internal sealed class LinkSessions(LinkStore links, LinkStates states, LocalSite
     {
         // To cancel a read or a write ends the whole call, so that is the last thing done: first this site says why it ends.
         using var cut = new CancellationTokenSource();
-        var heard = new Heard(time.GetUtcNow(), clock);
+        var heard = new Heard(time.GetUtcNow(), clock, Waiting: true);
         var read = ReadAsync(session, reader, v => Volatile.Write(ref heard, v), cut.Token);
-        var written = WriteAsync(session, write, cut.Token);
+        var written = session.WriteAsync(write, cut.Token);
         Task[] own = [written, BeatAsync(session, () => Volatile.Read(ref heard)), StoreAsync(session, () => Volatile.Read(ref heard))];
         await Task.WhenAny([read, .. own]).ConfigureAwait(false);
         session.End(FedErrors.LinkLostCode);
@@ -200,7 +271,7 @@ internal sealed class LinkSessions(LinkStore links, LinkStates states, LocalSite
                 await written.WaitAsync(limit.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 if (!read.IsCompleted && written.IsCompleted)
                 {
-                    await write(new Envelope { Refused = new Refused { Code = session.Reason } }, limit.Token).ConfigureAwait(false);
+                    await write(new Envelope { Refused = new Refused { Code = session.Ending!.Reason } }, limit.Token).ConfigureAwait(false);
                     await read.WaitAsync(limit.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 }
             }
@@ -221,7 +292,7 @@ internal sealed class LinkSessions(LinkStore links, LinkStates states, LocalSite
     private async Task ReadAsync(LinkSession session, IAsyncStreamReader<Envelope> reader, Action<Heard> heard, CancellationToken cut)
     {
         var clock = ClockOf(session.Peer.Now);
-        while (await reader.MoveNext(cut).ConfigureAwait(false))
+        while (await NextAsync().ConfigureAwait(false))
         {
             var message = reader.Current;
             if (session.Ended.IsCancellationRequested && message.BodyCase != Envelope.BodyOneofCase.Refused)
@@ -230,11 +301,11 @@ internal sealed class LinkSessions(LinkStore links, LinkStates states, LocalSite
             }
 
             clock = message.Heartbeat is { } beat ? ClockOf(beat.Now) : clock;
-            heard(new Heard(time.GetUtcNow(), clock));
+            heard(new Heard(time.GetUtcNow(), clock, Waiting: false));
             switch (message.BodyCase)
             {
                 case Envelope.BodyOneofCase.Refused:
-                    session.End(CodeOf(message.Refused));
+                    session.End(CodeOf(message.Refused), said: true);
                     return;
 
                 case Envelope.BodyOneofCase.Sites when session.Entry.Link.Role == FederationRole.Central:
@@ -244,25 +315,26 @@ internal sealed class LinkSessions(LinkStore links, LinkStates states, LocalSite
                         return;
                     }
 
-                    await states.SitesAsync(session.Entry.Link.Id, session.Number, sites, session.Ended).ConfigureAwait(false);
+                    // Stored with the next sign of life; the ring is looked for with these from now on.
+                    session.Sites = sites;
                     break;
 
                 case Envelope.BodyOneofCase.Request when session.Entry.Link.Role == FederationRole.Child:
-                    await session.SendAsync(new Envelope { Response = new Response { Id = message.Request.Id, Error = FedErrors.RequestUnsupportedCode } }, session.Ended).ConfigureAwait(false);
+                    session.Post(new Envelope { Response = new Response { Id = message.Request.Id, Error = FedErrors.RequestUnsupportedCode } });
                     break;
 
                 default:
-                    // A message of a later release, or one that is not for this role.
+                    // What is left without a receiver is a message of a later release, or one that is not for this role.
+                    await (receiver?.ReceiveAsync(session, message, session.Ended) ?? Task.CompletedTask).ConfigureAwait(false);
                     break;
             }
         }
-    }
 
-    private static async Task WriteAsync(LinkSession session, Func<Envelope, CancellationToken, Task> write, CancellationToken cut)
-    {
-        await foreach (var message in session.Outgoing.ReadAllAsync(session.Ended).ConfigureAwait(false))
+        // Only the time in which this site waits for a word is silence of the other one: a slow database here is none.
+        Task<bool> NextAsync()
         {
-            await write(message, cut).ConfigureAwait(false);
+            heard(new Heard(time.GetUtcNow(), clock, Waiting: true));
+            return reader.MoveNext(cut);
         }
     }
 
@@ -271,13 +343,13 @@ internal sealed class LinkSessions(LinkStore links, LinkStates states, LocalSite
         using var timer = new PeriodicTimer(HeartbeatInterval, time);
         while (await timer.WaitForNextTickAsync(session.Ended).ConfigureAwait(false))
         {
-            if (time.GetUtcNow() - heard().At >= SilenceLimit)
+            if (heard() is { Waiting: true } last && time.GetUtcNow() - last.At >= SilenceLimit)
             {
                 session.End(FedErrors.LinkSilentCode);
                 return;
             }
 
-            session.Beat(time.GetUtcNow());
+            session.Post(new Envelope { Heartbeat = new Heartbeat { Now = time.GetUtcNow().ToUnixTimeMilliseconds() } });
         }
     }
 
@@ -286,12 +358,13 @@ internal sealed class LinkSessions(LinkStore links, LinkStates states, LocalSite
     {
         var link = session.Entry.Link;
         IReadOnlySet<Guid>? told = null;
+        var stored = session.Sites;
         using var timer = new PeriodicTimer(HeartbeatInterval, time);
         do
         {
             var last = heard();
             var newest = true;
-            await StoreAsync(session.Entry, async () => newest = await states.SeenAsync(link.Id, session.Number, last.At, last.Clock, session.Ended).ConfigureAwait(false)).ConfigureAwait(false);
+            await StoreAsync(session.Entry, async () => newest = await states.SeenAsync(link.Id, session.Number, last.Waiting ? last.At : time.GetUtcNow(), last.Clock, session.Ended).ConfigureAwait(false)).ConfigureAwait(false);
             if (!newest)
             {
                 // Another node has the link now, or it was deleted.
@@ -301,11 +374,21 @@ internal sealed class LinkSessions(LinkStore links, LinkStates states, LocalSite
 
             if (link.Role != FederationRole.Child)
             {
+                var sites = session.Sites!;
+                if (!ReferenceEquals(sites, stored))
+                {
+                    await StoreAsync(session.Entry, async () =>
+                    {
+                        await states.SitesAsync(link.Id, session.Number, sites, session.Ended).ConfigureAwait(false);
+                        stored = sites;
+                    }).ConfigureAwait(false);
+                }
+
                 continue;
             }
 
             IReadOnlySet<Guid>? below = null;
-            await StoreAsync(session.Entry, async () => below = await states.SitesBelowAsync(session.Ended).ConfigureAwait(false)).ConfigureAwait(false);
+            await StoreAsync(session.Entry, async () => below = await SitesBelowAsync(session.Ended).ConfigureAwait(false)).ConfigureAwait(false);
             if (below is not null && (told is null || !below.SetEquals(told)))
             {
                 var changed = new Sites();
@@ -338,10 +421,11 @@ internal sealed class LinkSessions(LinkStore links, LinkStates states, LocalSite
     private static string CodeOf(Refused refused) =>
         refused.Code is { Length: > 0 and <= 100 } code && code.All(c => char.IsAsciiLetterLower(c) || c is '.' or '_') ? code : FedErrors.ProtocolInvalidCode;
 
-    private static string Cut(string text) => text.Length <= 64 ? text : text[..64];
+    /// <summary>A version of the other site goes into the log and onto a page.</summary>
+    private static string Cut(string text) => string.Concat(text.Where(c => c is > ' ' and < '\x7f').Take(64));
 
     private static bool IsLoss(Exception ex) => ex is OperationCanceledException or RpcException or IOException or InvalidOperationException or HttpRequestException;
 
-    /// <summary>When something last came, and how the clock of the other site stood.</summary>
-    private sealed record Heard(DateTimeOffset At, TimeSpan Clock);
+    /// <summary>When something last came or this site began to wait for it, how the clock of the other site stood, and whether this site waits for a word now.</summary>
+    private sealed record Heard(DateTimeOffset At, TimeSpan Clock, bool Waiting);
 }

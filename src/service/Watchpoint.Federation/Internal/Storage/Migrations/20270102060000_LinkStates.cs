@@ -24,6 +24,7 @@ internal sealed partial class LinkStates : Migration
             since = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
             seen_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
             reason = table.Column<string>(type: "text", nullable: true),
+            said = table.Column<bool>(type: "boolean", nullable: false),
             peer_version = table.Column<string>(type: "text", nullable: true),
             protocol = table.Column<int>(type: "integer", nullable: true),
             clock_difference_ms = table.Column<long>(type: "bigint", nullable: true),

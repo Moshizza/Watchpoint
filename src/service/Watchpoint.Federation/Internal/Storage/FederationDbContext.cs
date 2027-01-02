@@ -54,6 +54,7 @@ internal class FederationDbContext(DbContextOptions options, StorageContextInfo 
             b.Property(e => e.Since).HasColumnName("since");
             b.Property(e => e.SeenAt).HasColumnName("seen_at");
             b.Property(e => e.Reason).HasColumnName("reason");
+            b.Property(e => e.Said).HasColumnName("said");
             b.Property(e => e.PeerVersion).HasColumnName("peer_version");
             b.Property(e => e.Protocol).HasColumnName("protocol");
             b.Property(e => e.ClockDifferenceMs).HasColumnName("clock_difference_ms");
@@ -132,6 +133,9 @@ internal sealed class LinkStateRecord
 
     /// <summary>The error code of why it is not connected.</summary>
     public string? Reason { get; set; }
+
+    /// <summary>Whether the other site gave the reason itself.</summary>
+    public bool Said { get; set; }
 
     public string? PeerVersion { get; set; }
 

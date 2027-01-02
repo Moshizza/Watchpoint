@@ -13,11 +13,12 @@ internal sealed class SiteLinkService(LinkSessions sessions, LinkStates states, 
         ArgumentNullException.ThrowIfNull(context);
         var entry = LinkTrust.Authenticate(context.GetHttpContext().Connection.ClientCertificate, links, time.GetUtcNow())
             ?? throw new RpcException(new Status(StatusCode.Unauthenticated, FedErrors.LinkRevokedCode));
-        var (reason, connected) = await sessions.RunAsync(entry, requestStream, responseStream.WriteAsync, dials: false, context.CancellationToken).ConfigureAwait(false);
-        if (!connected && reason is (FedErrors.LoopDetectedCode or FedErrors.PeerMismatchCode or FedErrors.ProtocolUnsupportedCode or FedErrors.ProtocolInvalidCode))
+        var last = await states.LastAsync(entry.Link.Id, context.CancellationToken).ConfigureAwait(false);
+        var ending = await sessions.RunAsync(entry, requestStream, responseStream.WriteAsync, dials: false, context.CancellationToken).ConfigureAwait(false);
+        if (ending is { Connected: false, Reason: FedErrors.LoopDetectedCode or FedErrors.PeerMismatchCode or FedErrors.ProtocolUnsupportedCode or FedErrors.ProtocolInvalidCode })
         {
             // The administrator of this site has to see it too, also when the other one has hung up.
-            await states.FailedAsync(entry.Link.Id, reason, CancellationToken.None).ConfigureAwait(false);
+            await states.FailedAsync(entry.Link.Id, last, ending, CancellationToken.None).ConfigureAwait(false);
         }
     }
 }

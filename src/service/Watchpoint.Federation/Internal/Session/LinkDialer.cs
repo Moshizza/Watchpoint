@@ -20,6 +20,9 @@ internal sealed class LinkDialer(LinkStore links, LinkSessions sessions, LinkSta
     : IAsyncDisposable
 {
     private const int MaxMessageBytes = 4 * 1024 * 1024;
+    /// <summary>A link that stood for so long is dialled again at once. One that ends right after the greeting, again and again, is not.</summary>
+    public static readonly TimeSpan Steady = TimeSpan.FromMinutes(1);
+
     private static readonly TimeSpan _longestPause = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan _validity = TimeSpan.FromDays(30);
 
@@ -106,7 +109,7 @@ internal sealed class LinkDialer(LinkStore links, LinkSessions sessions, LinkSta
                             .ConfigureAwait(false);
                     }
 
-                    failures = await DialOnceAsync(entry, certificate, held.Token).ConfigureAwait(false) ? 0 : failures + 1;
+                    failures = Failures(failures, await DialOnceAsync(entry, certificate, held.Token).ConfigureAwait(false));
                     await Task.Delay(Pause(failures), time, held.Token).ConfigureAwait(false);
                 }
             }
@@ -127,10 +130,11 @@ internal sealed class LinkDialer(LinkStore links, LinkSessions sessions, LinkSta
     }
 
     /// <summary>Tries each address once.</summary>
-    /// <returns>Whether the two sites were connected.</returns>
-    private async Task<bool> DialOnceAsync(LinkEntry entry, X509Certificate2 certificate, CancellationToken ct)
+    /// <returns>How long the two sites were connected.</returns>
+    private async Task<TimeSpan> DialOnceAsync(LinkEntry entry, X509Certificate2 certificate, CancellationToken ct)
     {
-        var reason = FedErrors.LinkUnreachableCode;
+        var last = await states.LastAsync(entry.Link.Id, ct).ConfigureAwait(false);
+        var failed = new Ending(FedErrors.LinkUnreachableCode, false, false);
         foreach (var address in entry.Link.Addresses)
         {
             using var handler = FederationTls.Handler(server => LinkTrust.IsListener(server, entry.PeerCa!, time.GetUtcNow()), TimeSpan.FromSeconds(10), certificate);
@@ -140,14 +144,15 @@ internal sealed class LinkDialer(LinkStore links, LinkSessions sessions, LinkSta
             try
             {
                 using var call = new SiteLink.SiteLinkClient(channel).Session(cancellationToken: CancellationToken.None);
-                var (ended, connected) = await sessions.RunAsync(entry, call.ResponseStream, call.RequestStream.WriteAsync, dials: true, ct).ConfigureAwait(false);
-                if (connected)
+                var began = time.GetTimestamp();
+                var ending = await sessions.RunAsync(entry, call.ResponseStream, call.RequestStream.WriteAsync, dials: true, ct).ConfigureAwait(false);
+                if (ending.Connected)
                 {
-                    return true;
+                    return time.GetElapsedTime(began);
                 }
 
                 // What a site said counts more than that another address is silent.
-                reason = ended == FedErrors.LinkUnreachableCode ? reason : ended;
+                failed = ending.Reason == FedErrors.LinkUnreachableCode ? failed : ending;
             }
             catch (Exception ex) when (ex is RpcException or HttpRequestException or IOException)
             {
@@ -156,12 +161,15 @@ internal sealed class LinkDialer(LinkStore links, LinkSessions sessions, LinkSta
         }
 
         ct.ThrowIfCancellationRequested();
-        await states.FailedAsync(entry.Link.Id, reason, ct).ConfigureAwait(false);
-        return false;
+        await states.FailedAsync(entry.Link.Id, last, failed, ct).ConfigureAwait(false);
+        return TimeSpan.Zero;
     }
 
+    /// <summary>Counts an attempt by how long its session stood.</summary>
+    public static int Failures(int before, TimeSpan stood) => stood >= Steady ? 0 : before + 1;
+
     /// <summary>With some chance in it: many children of a central that comes back do not all dial at once.</summary>
-    private static TimeSpan Pause(int failures)
+    public static TimeSpan Pause(int failures)
     {
         var seconds = Math.Min(_longestPause.TotalSeconds, Math.Pow(2, Math.Min(failures, 10) - 1));
         return TimeSpan.FromSeconds(Math.Max(1, seconds * (0.75 + (RandomNumberGenerator.GetInt32(0, 500) / 1000.0))));

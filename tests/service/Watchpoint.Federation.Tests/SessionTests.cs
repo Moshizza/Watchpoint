@@ -2,11 +2,13 @@ using System.Security.Cryptography.X509Certificates;
 using Google.Protobuf.Reflection;
 using Grpc.Core;
 using Grpc.Net.Client;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Federation.Contracts;
 using Watchpoint.Federation.Internal.Links;
 using Watchpoint.Federation.Internal.Pairing;
+using Watchpoint.Federation.Internal.Session;
 using Watchpoint.Federation.Protocol;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Testing.Async;
@@ -40,8 +42,8 @@ public sealed class SessionTests
 
         // Only the central knows which sites are below it.
         var (central, child) = listener == FederationRole.Central ? (inviting, invited) : (invited, inviting);
-        (await central.States.SitesBelowAsync(Ct)).ShouldBe([central.Id.Value, child.Id.Value], ignoreOrder: true);
-        (await child.States.SitesBelowAsync(Ct)).ShouldBe([child.Id.Value]);
+        (await central.Sessions.SitesBelowAsync(Ct)).ShouldBe([central.Id.Value, child.Id.Value], ignoreOrder: true);
+        (await child.Sessions.SitesBelowAsync(Ct)).ShouldBe([child.Id.Value]);
     }
 
     [Fact]
@@ -115,7 +117,7 @@ public sealed class SessionTests
             await Task.Yield();
             running.IsCompleted.ShouldBeTrue();
         });
-        (await running).ShouldBe((FedErrors.LinkSilentCode, true));
+        (await running).ShouldBe(new Ending(FedErrors.LinkSilentCode, true, false));
         (await pair.FromCentral.ReadAsync(Ct))!.Refused.Code.ShouldBe(FedErrors.LinkSilentCode);
         await DisconnectedAsync(pair.Central, FedErrors.LinkSilentCode);
     }
@@ -128,7 +130,7 @@ public sealed class SessionTests
         hello.Hello.Sites.Add(pair.Central.Id.Value.ToString("D"));
         var refused = pair.RunCentral();
         await pair.SayAsync(hello);
-        (await refused).ShouldBe((FedErrors.LoopDetectedCode, false));
+        (await refused).ShouldBe(new Ending(FedErrors.LoopDetectedCode, false, false));
         (await pair.FromCentral.ReadAsync(Ct))!.Refused.Code.ShouldBe(FedErrors.LoopDetectedCode);
 
         // Also when the ring is closed later, somewhere below the child.
@@ -137,11 +139,11 @@ public sealed class SessionTests
         await ConnectedAsync(pair.Central);
         var (own, third) = (pair.Child.Id.Value.ToString("D"), Guid.NewGuid());
         await pair.SayAsync(new Envelope { Sites = new Sites { Sites_ = { own, third.ToString("D") } } });
-        await SoonAsync(async () => (await pair.Central.States.SitesBelowAsync(Ct)).ShouldContain(third));
+        await SoonAsync(async () => (await pair.Central.Sessions.SitesBelowAsync(Ct)).ShouldContain(third));
         running.IsCompleted.ShouldBeFalse();
         await pair.SayAsync(new Envelope { Sites = new Sites { Sites_ = { own, third.ToString("D"), pair.Central.Id.Value.ToString("D") } } });
         pair.ToCentral.Close();
-        (await running).ShouldBe((FedErrors.LoopDetectedCode, true));
+        (await running).ShouldBe(new Ending(FedErrors.LoopDetectedCode, true, false));
     }
 
     [Fact]
@@ -156,7 +158,7 @@ public sealed class SessionTests
             (hello.Hello.Protocol, hello.Hello.OldestProtocol) = (protocol, oldest);
             var refused = pair.RunCentral();
             await pair.SayAsync(hello);
-            (await refused).ShouldBe((FedErrors.ProtocolUnsupportedCode, false));
+            (await refused).ShouldBe(new Ending(FedErrors.ProtocolUnsupportedCode, false, false));
             (await pair.FromCentral.ReadAsync(Ct))!.Refused.Code.ShouldBe(FedErrors.ProtocolUnsupportedCode);
         }
 
@@ -183,7 +185,7 @@ public sealed class SessionTests
         await ConnectedAsync(pair.Central);
         running.IsCompleted.ShouldBeFalse();
         pair.ToCentral.Close();
-        (await running).ShouldBe((FedErrors.LinkLostCode, true));
+        (await running).ShouldBe(new Ending(FedErrors.LinkLostCode, true, false));
     }
 
     [Fact]
@@ -205,7 +207,7 @@ public sealed class SessionTests
 
         // The reason of the other site is shown to people: only what looks like one.
         await pair.FromCentral.WriteAsync(new Envelope { Refused = new Refused { Code = "Call <b>me</b>" } }, Ct);
-        (await running).ShouldBe((FedErrors.ProtocolInvalidCode, true));
+        (await running).ShouldBe(new Ending(FedErrors.ProtocolInvalidCode, true, true));
     }
 
     [Fact]
@@ -226,7 +228,7 @@ public sealed class SessionTests
         await SoonAsync(async () => (await pair.ConnectionAsync())!.Node.ShouldBe("head-office-2"));
 
         second.Sessions.Find(pair.Link)!.Number.ShouldBe(old.Number + 1);
-        (await pair.Central.States.EndedAsync(pair.Link, old.Number, FedErrors.LinkLostCode, Ct)).ShouldBeFalse();
+        (await pair.Central.States.EndedAsync(pair.Link, old.Number, new Ending(FedErrors.LinkLostCode, true, false), Ct)).ShouldBeFalse();
         pair.ToCentral.Close();
         await first;
         var now = (await pair.ConnectionAsync())!;
@@ -284,6 +286,143 @@ public sealed class SessionTests
         using var channel = GrpcChannel.ForAddress(central.Listener.Addresses[0], new GrpcChannelOptions { HttpHandler = handler });
         using var call = new SiteLink.SiteLinkClient(channel).Session(cancellationToken: Ct);
         (await Should.ThrowAsync<RpcException>(() => call.ResponseStream.MoveNext(Ct))).StatusCode.ShouldBe(StatusCode.Unauthenticated);
+    }
+
+    [Fact]
+    public async Task FED_U_087_An_attempt_that_failed_writes_over_no_session_and_silence_over_no_word()
+    {
+        await using var pair = await PairAsync();
+        var (states, link) = (pair.Central.States, pair.Link);
+        var unreachable = new Ending(FedErrors.LinkUnreachableCode, false, false);
+        var first = (await states.BeginAsync(link, Ct))!.Value;
+        await states.ConnectedAsync(link, first, "1", 1, TimeSpan.Zero, [], Ct);
+
+        // A refused second call, and a node that no longer has the lease.
+        await states.FailedAsync(link, await states.LastAsync(link, Ct), new Ending(FedErrors.ProtocolInvalidCode, false, false), Ct);
+        await states.FailedAsync(link, first - 1, unreachable, Ct);
+        (await pair.ConnectionAsync())!.Connected.ShouldBeTrue();
+
+        // The other site ended the link, and its port is closed from then on.
+        await states.EndedAsync(link, first, new Ending(FedErrors.LinkRevokedCode, true, true), Ct);
+        await states.FailedAsync(link, first, unreachable, Ct);
+        (await pair.ConnectionAsync())!.Reason.ShouldBe(FedErrors.LinkRevokedCode);
+        await states.FailedAsync(link, first, new Ending(FedErrors.LinkSuspendedCode, false, true), Ct);
+        (await pair.ConnectionAsync())!.Reason.ShouldBe(FedErrors.LinkSuspendedCode);
+
+        // What this site had against a session is over when the next attempt finds nobody.
+        await states.EndedAsync(link, first, new Ending(FedErrors.LinkSuspendedCode, true, false), Ct);
+        await states.FailedAsync(link, first, unreachable, Ct);
+        (await pair.ConnectionAsync())!.Reason.ShouldBe(FedErrors.LinkUnreachableCode);
+
+        // A node died with its session: nobody else says so.
+        var second = (await states.BeginAsync(link, Ct))!.Value;
+        await states.ConnectedAsync(link, second, "1", 1, TimeSpan.Zero, [], Ct);
+        _clock.Advance(TimeSpan.FromMinutes(2));
+        await states.FailedAsync(link, second, unreachable, Ct);
+        using var db = pair.Central.Database();
+        db.LinkStates.Single().Connected.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task FED_U_088_A_slow_database_or_none_ends_no_link()
+    {
+        await using var pair = await PairAsync();
+        var (reached, stored) = (new TaskCompletionSource(), new TaskCompletionSource());
+        pair.Central.Receiver.OnMessage = async (_, _) =>
+        {
+            reached.TrySetResult();
+            await stored.Task;
+        };
+        var running = pair.RunCentral();
+        await pair.SayAsync(pair.ChildHello());
+        await ConnectedAsync(pair.Central);
+
+        // Away: what the child says about its sites counts all the same, and is stored later.
+        pair.Central.DatabaseFails = true;
+        var third = Guid.NewGuid();
+        await pair.SayAsync(new Envelope { Sites = new Sites { Sites_ = { pair.Child.Id.Value.ToString("D"), third.ToString("D") } } });
+        await pair.SayAsync(new Envelope { Batch = new Batch() });
+        await reached.Task.WaitAsync(Ct);
+        _clock.Advance(TimeSpan.FromSeconds(10));
+        pair.Central.DatabaseFails = false;
+        (await pair.Central.Sessions.SitesBelowAsync(Ct)).ShouldContain(third);
+        await SoonAsync(async () =>
+        {
+            _clock.Advance(TimeSpan.FromSeconds(10));
+            await Task.Yield();
+            using var db = pair.Central.Database();
+            db.LinkStates.Single().Sites.ShouldContain(third.ToString("D"));
+        });
+
+        // Slow: this site is at work on one message for minutes and reads none.
+        for (var i = 0; i < 12; i++)
+        {
+            var seen = (await pair.ConnectionAsync())!;
+            seen.Connected.ShouldBeTrue();
+            _clock.Advance(TimeSpan.FromSeconds(10));
+            await SoonAsync(() =>
+            {
+                using var db = pair.Central.Database();
+                db.LinkStates.Single().SeenAt.ShouldBe(_clock.GetUtcNow());
+                return Task.CompletedTask;
+            });
+        }
+
+        running.IsCompleted.ShouldBeFalse();
+        stored.SetResult();
+        pair.ToCentral.Close();
+        (await running).ShouldBe(new Ending(FedErrors.LinkLostCode, true, false));
+    }
+
+    [Fact]
+    public async Task FED_U_089_A_link_that_another_node_deleted_gets_no_session_and_what_comes_from_outside_is_cleaned()
+    {
+        await using var pair = await PairAsync();
+        var hello = pair.ChildHello();
+        hello.Hello.ProductVersion = "1.2\n3600 all is well\u202e";
+        var running = pair.RunCentral();
+        await pair.SayAsync(hello);
+        await ConnectedAsync(pair.Central);
+        (await pair.ConnectionAsync())!.PeerVersion.ShouldBe("1.23600alliswell");
+        pair.ToCentral.Close();
+        await running;
+
+        using (var db = pair.Central.Database())
+        {
+            db.Links.Where(l => l.Id == pair.Link.Value).ExecuteDelete();
+        }
+
+        var late = pair.RunCentral();
+        await pair.SayAsync(pair.ChildHello());
+        (await late.WaitAsync(TimeSpan.FromSeconds(20), Ct)).ShouldBe(new Ending(FedErrors.LinkRevokedCode, false, false));
+    }
+
+    [Fact]
+    public async Task FED_U_090_Reading_never_waits_for_writing_and_a_link_that_ends_at_once_is_not_dialled_at_once()
+    {
+        await using var pair = await PairAsync();
+
+        // The central asks and asks, and takes no answer.
+        var (to, taken) = (new Wire(), 0);
+        var running = pair.Child.Sessions.RunAsync(pair.Child.Links.Find(pair.Link)!, to, (_, ct) => taken++ == 0 ? Task.CompletedTask : new TaskCompletionSource().Task.WaitAsync(ct), dials: true, Ct);
+        await to.WriteAsync(pair.CentralHello(), Ct);
+        for (var i = 0; i < 1_200; i++)
+        {
+            await to.WriteAsync(new Envelope { Request = new Request { Id = $"{i}", Kind = "something new" } }, Ct);
+        }
+
+        await SoonAsync(async () =>
+        {
+            _clock.Advance(TimeSpan.FromSeconds(1));
+            await Task.Yield();
+            running.IsCompleted.ShouldBeTrue();
+        });
+        (await running).ShouldBe(new Ending(FedErrors.ProtocolInvalidCode, true, false));
+
+        LinkDialer.Failures(5, TimeSpan.FromSeconds(2)).ShouldBe(6);
+        LinkDialer.Failures(5, LinkDialer.Steady).ShouldBe(0);
+        LinkDialer.Pause(0).ShouldBeLessThan(TimeSpan.FromSeconds(2));
+        LinkDialer.Pause(7).ShouldBeGreaterThan(TimeSpan.FromSeconds(40));
     }
 
     private long Now => _clock.GetUtcNow().ToUnixTimeMilliseconds();
@@ -349,13 +488,13 @@ public sealed class SessionTests
 
         public Wire FromCentral { get; private set; } = new();
 
-        public Task<(string Reason, bool Connected)> RunCentral()
+        public Task<Ending> RunCentral()
         {
             (ToCentral, FromCentral) = (new Wire(), new Wire());
             return Central.Sessions.RunAsync(Central.Links.Find(Link)!, ToCentral, FromCentral.WriteAsync, dials: false, Ct);
         }
 
-        public Task<(string Reason, bool Connected)> RunChild() => Child.Sessions.RunAsync(Child.Links.Find(Link)!, FromCentral, ToCentral.WriteAsync, dials: true, Ct);
+        public Task<Ending> RunChild() => Child.Sessions.RunAsync(Child.Links.Find(Link)!, FromCentral, ToCentral.WriteAsync, dials: true, Ct);
 
         public Task SayAsync(Envelope message) => ToCentral.WriteAsync(message, Ct);
 

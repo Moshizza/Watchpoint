@@ -11,6 +11,7 @@ using Microsoft.Extensions.Logging;
 using Shouldly;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Federation.Contracts;
+using Watchpoint.Federation.Internal.Session;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Integrations.Tests.Support;
 using Watchpoint.Kernel.Results;
@@ -73,7 +74,7 @@ public sealed class FederationApiTests
         (await ReadAsync(await admin.PostAsJsonAsync(path + "/confirm", new { fingerprint }, Ct))).Code.ShouldBe("identity.stepup.required");
 
         // How it stands: for who may see the links.
-        await child.States.FailedAsync(child.Links.All.Single(l => l.Peer is not null).Id, FedErrors.LinkUnreachableCode, Ct);
+        await child.States.FailedAsync(child.Links.All.Single(l => l.Peer is not null).Id, 0, new Ending(FedErrors.LinkUnreachableCode, false, false), Ct);
         (await ReadAsync(await user.GetAsync("/api/v1/federation/connections", Ct))).ShouldBe((HttpStatusCode.Forbidden, "common.forbidden"));
         var connection = (await admin.GetFromJsonAsync<JsonElement>("/api/v1/federation/connections", Ct)).GetProperty("items").EnumerateArray().ShouldHaveSingleItem();
         (connection.GetProperty("connected").GetBoolean(), connection.GetProperty("reason").GetString(), connection.GetProperty("node").GetString()).ShouldBe((false, "fed.link.unreachable", "plant-1"));

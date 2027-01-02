@@ -31,11 +31,15 @@ public sealed class ListenerTests : IAsyncLifetime
         (await AnswersAsync(SslProtocols.Tls13, null)).ShouldBeTrue();
         foreach (var suite in new[] { TlsCipherSuite.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, TlsCipherSuite.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384 })
         {
-            (await AnswersAsync(Tls12, suite)).ShouldBeTrue(suite.ToString());
+            // Windows agrees on the suite by itself; the listener looks at what came out.
+            (await AnswersAsync(Tls12, OperatingSystem.IsWindows() ? null : suite)).ShouldBeTrue(suite.ToString());
             FederationTls.IsStrong(Tls12, suite).ShouldBeTrue();
         }
 
-        (await AnswersAsync(Tls12, TlsCipherSuite.TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256)).ShouldBeFalse();
+        if (!OperatingSystem.IsWindows())
+        {
+            (await AnswersAsync(Tls12, TlsCipherSuite.TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256)).ShouldBeFalse();
+        }
 
         // What Windows may agree on by itself is looked at afterwards.
         foreach (var weak in new[] { TlsCipherSuite.TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA384, TlsCipherSuite.TLS_RSA_WITH_AES_256_GCM_SHA384, TlsCipherSuite.TLS_RSA_WITH_AES_128_CBC_SHA })
@@ -109,7 +113,7 @@ public sealed class ListenerTests : IAsyncLifetime
             {
                 TargetHost = "x",
                 EnabledSslProtocols = protocol,
-#pragma warning disable CA1416 // The tests run where it exists; Windows is the real machine in Architecture/tests.
+#pragma warning disable CA1416 // No test names a suite on Windows.
                 CipherSuitesPolicy = suite is { } only ? new CipherSuitesPolicy([only]) : null,
 #pragma warning restore CA1416
                 RemoteCertificateValidationCallback = (_, server, _, _) => LinkTrust.IsListener((X509Certificate2)server!, ca, DateTimeOffset.UtcNow),

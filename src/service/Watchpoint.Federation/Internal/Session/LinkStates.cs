@@ -24,22 +24,29 @@ internal sealed class LinkStates(IDbContextFactory<FederationDbContext> database
         var now = time.GetUtcNow();
         return [.. (await db.LinkStates.ToListAsync(ct).ConfigureAwait(false)).Select(s =>
         {
-            var alive = s.Connected && now - (s.SeenAt ?? s.Since) < _silent;
+            var alive = IsAlive(s, now);
             return new FederationConnection(FederationLinkId.From(s.LinkId), alive, s.Connected && !alive ? s.SeenAt ?? s.Since : s.Since,
                 s.Connected && !alive ? FedErrors.LinkSilentCode : s.Reason, s.Node, s.PeerVersion, s.ClockDifferenceMs is { } ms ? TimeSpan.FromMilliseconds(ms) : null);
         })];
     }
 
     /// <summary>Takes the link for a new session.</summary>
-    /// <returns>The number of the session.</returns>
-    public async Task<long> BeginAsync(FederationLinkId link, CancellationToken ct)
+    /// <returns>The number of the session; <see langword="null"/> when there is no such link any more.</returns>
+    public async Task<long?> BeginAsync(FederationLinkId link, CancellationToken ct)
     {
         await using var db = await databases.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var inserted = false;
         while (true)
         {
             var last = await db.LinkStates.Where(s => s.LinkId == link.Value).Select(s => (long?)s.Session).SingleOrDefaultAsync(ct).ConfigureAwait(false);
             if (last is null)
             {
+                if (inserted)
+                {
+                    return null;
+                }
+
+                inserted = true;
                 await InsertAsync(db, link, FedErrors.LinkUnreachableCode, ct).ConfigureAwait(false);
             }
             else if (await db.LinkStates.Where(s => s.LinkId == link.Value && s.Session == last).ExecuteUpdateAsync(u => u.SetProperty(s => s.Session, last + 1), ct).ConfigureAwait(false) == 1)
@@ -53,7 +60,7 @@ internal sealed class LinkStates(IDbContextFactory<FederationDbContext> database
     {
         var (now, ms, below) = (time.GetUtcNow(), (long)clock.TotalMilliseconds, JsonSerializer.Serialize(sites));
         return UpdateAsync(s => s.LinkId == link.Value && s.Session == session, u => u
-            .SetProperty(s => s.Connected, true).SetProperty(s => s.Since, now).SetProperty(s => s.SeenAt, now).SetProperty(s => s.Reason, (string?)null)
+            .SetProperty(s => s.Connected, true).SetProperty(s => s.Since, now).SetProperty(s => s.SeenAt, now).SetProperty(s => s.Reason, (string?)null).SetProperty(s => s.Said, false)
             .SetProperty(s => s.Node, site.Node).SetProperty(s => s.PeerVersion, version).SetProperty(s => s.Protocol, protocol).SetProperty(s => s.ClockDifferenceMs, ms)
             .SetProperty(s => s.Sites, below), ct);
     }
@@ -72,41 +79,74 @@ internal sealed class LinkStates(IDbContextFactory<FederationDbContext> database
     }
 
     /// <summary>A session is over.</summary>
-    public Task<bool> EndedAsync(FederationLinkId link, long session, string reason, CancellationToken ct)
+    public Task<bool> EndedAsync(FederationLinkId link, long session, Ending ending, CancellationToken ct)
     {
         var now = time.GetUtcNow();
+        var (reason, said) = (ending.Reason, ending.Said);
         return UpdateAsync(s => s.LinkId == link.Value && s.Session == session, u => u
-            .SetProperty(s => s.Connected, false).SetProperty(s => s.Since, now).SetProperty(s => s.Reason, reason), ct);
+            .SetProperty(s => s.Connected, false).SetProperty(s => s.Since, now).SetProperty(s => s.Reason, reason).SetProperty(s => s.Said, said), ct);
     }
 
-    /// <summary>No session came about. The time stays when it was not connected before either.</summary>
-    public async Task FailedAsync(FederationLinkId link, string reason, CancellationToken ct)
+    /// <summary>Gets the number of the last session, to name it after an attempt that failed.</summary>
+    public async Task<long> LastAsync(FederationLinkId link, CancellationToken ct)
     {
+        await using var db = await databases.CreateDbContextAsync(ct).ConfigureAwait(false);
+        return await db.LinkStates.Where(s => s.LinkId == link.Value).Select(s => (long?)s.Session).SingleOrDefaultAsync(ct).ConfigureAwait(false) ?? 0;
+    }
+
+    /// <summary>
+    /// No session came about. It changes nothing when there is one all the same, on another node or from another call; and that nobody answers does not replace
+    /// what the other site said itself: a site that ended a link closes its port next. The time stays when it was not connected before either.
+    /// </summary>
+    /// <param name="link">The link.</param>
+    /// <param name="last">The newest session before the attempt.</param>
+    /// <param name="ending">Why there is none.</param>
+    /// <param name="ct">Cancellation.</param>
+    public async Task FailedAsync(FederationLinkId link, long last, Ending ending, CancellationToken ct)
+    {
+        await using var db = await databases.CreateDbContextAsync(ct).ConfigureAwait(false);
         var now = time.GetUtcNow();
-        if (!await UpdateAsync(s => s.LinkId == link.Value, u => u
-                .SetProperty(s => s.Since, s => s.Connected ? now : s.Since).SetProperty(s => s.Connected, false).SetProperty(s => s.Reason, reason).SetProperty(s => s.Node, site.Node), ct)
-            .ConfigureAwait(false))
+        if (await db.LinkStates.SingleOrDefaultAsync(s => s.LinkId == link.Value, ct).ConfigureAwait(false) is not { } state)
         {
-            await using var db = await databases.CreateDbContextAsync(ct).ConfigureAwait(false);
-            await InsertAsync(db, link, reason, ct).ConfigureAwait(false);
+            await InsertAsync(db, link, ending.Reason, ct).ConfigureAwait(false);
+            return;
         }
+
+        if (state.Session != last || IsAlive(state, now))
+        {
+            return;
+        }
+
+        var (reason, said) = state.Said && !ending.Said && ending.Reason is FedErrors.LinkUnreachableCode or FedErrors.LinkLostCode or FedErrors.LinkSilentCode
+            ? (state.Reason, true)
+            : (ending.Reason, ending.Said);
+        var (seen, since) = (state.SeenAt, state.Connected ? now : state.Since);
+        await db.LinkStates.Where(s => s.LinkId == link.Value && s.Session == last && s.SeenAt == seen).ExecuteUpdateAsync(u => u
+            .SetProperty(s => s.Since, since).SetProperty(s => s.Connected, false).SetProperty(s => s.Reason, reason).SetProperty(s => s.Said, said)
+            .SetProperty(s => s.Node, site.Node), ct).ConfigureAwait(false);
     }
 
     /// <summary>This site and every site whose data reaches it: what a central above it must not be among (spec FED §4).</summary>
-    public async Task<IReadOnlySet<Guid>> SitesBelowAsync(CancellationToken ct)
+    /// <param name="heard">What the children connected to this node said last.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The sites.</returns>
+    public async Task<IReadOnlySet<Guid>> SitesBelowAsync(IReadOnlyDictionary<FederationLinkId, IReadOnlySet<Guid>> heard, CancellationToken ct)
     {
         await using var db = await databases.CreateDbContextAsync(ct).ConfigureAwait(false);
         var below = new HashSet<Guid> { site.Id.Value };
         foreach (var state in await db.LinkStates.ToListAsync(ct).ConfigureAwait(false))
         {
-            if (links.Find(FederationLinkId.From(state.LinkId))?.Link is { Role: FederationRole.Central, Status: not FederationLinkStatus.Revoked })
+            var link = FederationLinkId.From(state.LinkId);
+            if (links.Find(link)?.Link is { Role: FederationRole.Central, Status: not FederationLinkStatus.Revoked })
             {
-                below.UnionWith(JsonSerializer.Deserialize<Guid[]>(state.Sites) ?? []);
+                below.UnionWith(heard.GetValueOrDefault(link) ?? (IEnumerable<Guid>)(JsonSerializer.Deserialize<Guid[]>(state.Sites) ?? []));
             }
         }
 
         return below;
     }
+
+    private static bool IsAlive(LinkStateRecord state, DateTimeOffset now) => state.Connected && now - (state.SeenAt ?? state.Since) < _silent;
 
     private async Task<bool> UpdateAsync(Expression<Func<LinkStateRecord, bool>> which, Action<UpdateSettersBuilder<LinkStateRecord>> set, CancellationToken ct)
     {
