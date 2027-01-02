@@ -400,7 +400,7 @@ public sealed class ConnectionIntegrationTests(PostgresContainerFixture postgres
                 break;
             default:
                 await AfterwardsAsync();
-                (await node.Connections.RestartAsync(id, Ct)).IsSuccess.ShouldBeTrue();
+                (await node.Connections.RestartAsync(id, new ChangeContext(null, "test"), Ct)).IsSuccess.ShouldBeTrue();
                 break;
         }
 
