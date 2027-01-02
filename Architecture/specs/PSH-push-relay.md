@@ -198,24 +198,64 @@ runs as a user without rights and writes nothing; the database has no way out. H
 
 ## 4. Node push channel
 
+### 4.1 The channel
+
 - `PushChannel : INotificationChannel` (`ChannelKind.Push`), enabled when the site registered
-  with the relay (*System → Notifications → Mobile push*: registration code from the licensing
-  portal, test push to own phone).
-- Recipient addresses = the user's registered mobile devices (MOB §5) with relay tokens; device
-  registration at the node calls `POST /v1/tokens` (retries; offline relay → device marked
-  "push pending").
+  with the relay (§4.2).
+- Recipient addresses = the phones of the user (§4.3). The node makes a key for each phone and gives it to the app over its signed-in connection;
+  what a message says is encrypted with it, so that the relay cannot read it.
 - Payload built from the notification request (NOT §4): alarm kinds → `titleKey`
   `push.alarm.<band>` with args `{ site: siteName? }`; detailed mode adds `{ title, source }`.
-- Delivery results mapped to NOT outcomes; `invalidToken` → device push token cleared and user
+- Delivery results mapped to NOT outcomes; `invalidToken` → the phone is removed and its user
   notified in-app at next sign-in.
 - Sites without internet: channel shows "unavailable" in health; NOT falls back per recipient
   channel preferences (SMS/e-mail).
+
+### 4.2 The site at the relay
+
+- `Notifications:Push:RelayUrl` is the address of the relay: `https`, without a name or password in it. Without one there is no push.
+- *System → Notifications → Mobile push*: the code of the licensing portal registers the site (§3.1). The key of the installation (LIC) signs; the
+  licensing module signs requests to the relay with it and nothing else. The site uses the addresses that the relay names, `https` only, and the next
+  one when the best one cannot be reached. After a lost answer it does not try the next one: nobody knows whether the relay has the request.
+- The registration is one row in the database, for all nodes. It also says what is wrong with the relay, and since when:
+
+| Code | Meaning | What helps |
+|---|---|---|
+| `notifications.push.not_registered` | The site is not registered | A code of the licensing portal |
+| `notifications.push.no_relay` | The settings name no relay | `Notifications:Push:RelayUrl` |
+| `notifications.push.no_key` | The key of the installation or of a phone cannot be had from the vault | The vault |
+| `notifications.push.unreachable` | The relay does not answer, or not as a relay | The way to the internet; it goes by itself |
+| `notifications.push.code_refused` | The code is for another installation, too old or not complete | A new code |
+| `notifications.push.licence_revoked` | The licence was taken back. Also after a new one the site stays out until it has a **new code** | A new code from the licensing portal |
+| `notifications.push.site_disabled` | The staff of the relay switched the site off | The supplier |
+| `notifications.push.clock` | The clock of this node is wrong | The clock |
+| `notifications.push.refused` | The relay refuses the site for another reason | A new code |
+
+- Every signed call says how the site stands. Every 5 minutes, and every 30 s while the relay is unreachable, a node asks `GET /v1/health`: a site that
+  sends nothing sees it too. That the relay answers at all ends `unreachable` only.
+  A relay that refuses the site is asked again every 10 minutes, and at once after a new registration. What is wrong with one phone is not a problem of
+  the site.
+- The same site registered again keeps its phones and asks which of them the relay still has. Another site id makes all phones pending.
+
+### 4.3 The phones
+
+- Port `IPushPhones` (`register`, `remove`, `list`), for the API of the app (MOB §5). NOT has the table; the token of Apple or Google and the key of the
+  phone are in the vault, and the table has the SHA-256 of the token.
+- A phone belongs to the last one who signed in with it: with the registration of another user the one before loses it. Registered again it keeps its id
+  and gets a new key. At most 10 phones for each user (`notifications.push.too_many_phones`). A registration that is not complete:
+  `notifications.push.phone_invalid`.
+- A phone that the relay does not know yet is **pending**: the node tries again after 1, 2, 4 … minutes, an hour at most, and at once after a
+  registration of the site.
+- Every week the node renews the tokens (§3.3). What the relay does not know any more is pending again.
+- A phone that is removed leaves the site at once and the relay with the next run (30 s), or as soon as the relay can be reached. After 90 days the relay
+  has forgotten it by itself.
+- When a user is deleted, switched off or expired, their phones go the same way, with the next run at the latest.
 
 ## 5. Security and privacy
 
 - Relay secrets (APNs key, FCM service account) in a cloud secret manager; rotated yearly.
 - Logs contain no token and nothing of a message (§3.8).
-- Deleting a person or switching a user off removes the phones, at the node and at the relay.
+- Deleting a person or switching a user off removes the phones, at the node and at the relay (§4.3).
 - Data retention: token mappings deleted after 90 days without a renewal, and at once when the licence is taken back; the registration of such a
   site 90 days later (§3.9).
 

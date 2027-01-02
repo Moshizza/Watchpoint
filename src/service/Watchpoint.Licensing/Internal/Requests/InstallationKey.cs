@@ -32,6 +32,10 @@ internal sealed class InstallationKey(IDbContextFactory<LicensingDbContext> dbFa
         return signed.IsSuccess ? signed.Value : null;
     }
 
+    /// <summary>The signature of a text in base64. The caller sees to it that the text can be nothing else, e.g. no request for a licence.</summary>
+    public Task<Result<string>> SignAsync(byte[] content, CancellationToken ct) =>
+        UseAsync((_, privateKey) => Convert.ToBase64String(Signatures.Sign(content, privateKey)), null, ct);
+
     private delegate string Signing(ReadOnlySpan<byte> publicKey, ReadOnlySpan<byte> privateKey);
 
     // A key the vault no longer has (restored or replaced) is made again, audited; any other failure of the vault keeps it

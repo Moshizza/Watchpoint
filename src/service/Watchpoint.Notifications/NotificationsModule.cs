@@ -19,7 +19,9 @@ using Watchpoint.Notifications.Contracts.Rosters;
 using Watchpoint.Notifications.Internal;
 using Watchpoint.Notifications.Internal.Adapters;
 using Watchpoint.Notifications.Internal.Channels;
+using Watchpoint.Notifications.Contracts.Push;
 using Watchpoint.Notifications.Internal.Channels.Email;
+using Watchpoint.Notifications.Internal.Channels.Push;
 using Watchpoint.Notifications.Internal.Channels.Sms.Modem;
 using Watchpoint.Notifications.Internal.Configuration;
 using Watchpoint.Notifications.Internal.Contacts;
@@ -135,6 +137,13 @@ public static class NotificationsModule
             sp.GetRequiredService<ChannelRegistry>(), sp.GetRequiredService<QuotaGate>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<ModemDesk>>(),
             sp.GetRequiredService<ModemNode>(), sp.GetService<ISystemEventPublisher>()));
         services.TryAddSingleton<IModemStatus>(sp => sp.GetRequiredService<ModemDesk>());
+        services.TryAddSingleton(sp => new RelayClient(sp.GetRequiredService<IOptions<NotificationsOptions>>(), sp.GetRequiredService<TimeProvider>(), sp.GetService<IPushRelaySigner>()));
+        services.TryAddSingleton<PushSite>();
+        services.TryAddSingleton(sp => new PushPhones(sp.GetRequiredService<IDbContextFactory<NotificationsDbContext>>(), sp.GetRequiredService<PushSite>(), sp.GetRequiredService<IUserDirectory>(),
+            sp.GetRequiredService<TimeProvider>(), sp.GetService<ISecretVault>()));
+        services.TryAddSingleton<IPushPhones>(sp => sp.GetRequiredService<PushPhones>());
+        services.TryAddSingleton<PushKeeper>();
+        services.AddHostedService(sp => sp.GetRequiredService<PushKeeper>());
         services.TryAddSingleton<DeliveryWorker>();
         services.TryAddSingleton<ChannelRegistry>();
         services.TryAddSingleton<ContactVerification>();

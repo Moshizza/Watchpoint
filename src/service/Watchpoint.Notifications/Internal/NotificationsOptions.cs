@@ -11,6 +11,9 @@ internal sealed class NotificationsOptions
     /// <summary>Gets or sets when many alarm messages become one.</summary>
     public FloodOptions Flood { get; set; } = new();
 
+    /// <summary>Gets or sets the push relay.</summary>
+    public PushOptions Push { get; set; } = new();
+
     /// <summary>Gets or sets the retry delays of transient failures; the message is dead-lettered after the last one.</summary>
     public IList<TimeSpan> RetryDelays { get; set; } =
         [TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(30)];
@@ -47,6 +50,13 @@ internal sealed class NotificationsOptions
 
     /// <summary>Gets or sets the total size limit of e-mail attachments.</summary>
     public long MaxAttachmentBytes { get; set; } = 20 * 1024 * 1024;
+}
+
+/// <summary>The push relay (spec PSH §4).</summary>
+internal sealed class PushOptions
+{
+    /// <summary>Gets or sets its address (<c>https</c>); without one there is no push.</summary>
+    public string? RelayUrl { get; set; }
 }
 
 /// <summary>When many alarm messages to one address become one (spec NOT §11).</summary>

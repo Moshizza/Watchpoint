@@ -89,4 +89,37 @@ public static class NotificationErrors
 
     /// <summary>The preview has no sample data (no alarm yet).</summary>
     public const string PreviewNoSample = "notifications.preview.no_sample";
+
+    /// <summary>The site is not registered at the push relay (spec PSH §4.2).</summary>
+    public const string PushNotRegistered = "notifications.push.not_registered";
+
+    /// <summary>The settings name no push relay.</summary>
+    public const string PushNoRelay = "notifications.push.no_relay";
+
+    /// <summary>The key of the installation cannot be had.</summary>
+    public const string PushNoKey = "notifications.push.no_key";
+
+    /// <summary>The push relay gives no answer.</summary>
+    public const string PushUnreachable = "notifications.push.unreachable";
+
+    /// <summary>The registration code is not good: for another installation, too old, or not complete.</summary>
+    public const string PushCodeRefused = "notifications.push.code_refused";
+
+    /// <summary>The licence was taken back; after a new one the site needs a new code.</summary>
+    public const string PushLicenceRevoked = "notifications.push.licence_revoked";
+
+    /// <summary>The operator of the push relay switched the site off.</summary>
+    public const string PushSiteDisabled = "notifications.push.site_disabled";
+
+    /// <summary>The clock of this node is wrong.</summary>
+    public const string PushClock = "notifications.push.clock";
+
+    /// <summary>The push relay refuses the site.</summary>
+    public const string PushRefused = "notifications.push.refused";
+
+    /// <summary>The user, or the site, has too many phones.</summary>
+    public const string PushTooManyPhones = "notifications.push.too_many_phones";
+
+    /// <summary>What the app said of its phone is not complete.</summary>
+    public const string PushPhoneInvalid = "notifications.push.phone_invalid";
 }

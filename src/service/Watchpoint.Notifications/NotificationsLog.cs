@@ -59,6 +59,12 @@ internal static partial class NotificationsLog
     [LoggerMessage(EventId = 3124, Level = LogLevel.Warning, Message = "SMS template {Key} uses personal data; the shipped text is sent instead")]
     public static partial void TemplateNotForSms(ILogger logger, string key);
 
+    [LoggerMessage(EventId = 3140, Level = LogLevel.Warning, Message = "Push relay: {Problem}")]
+    public static partial void PushProblem(ILogger logger, string problem);
+
+    [LoggerMessage(EventId = 3141, Level = LogLevel.Information, Message = "Push relay: answers the site again")]
+    public static partial void PushWell(ILogger logger);
+
     [LoggerMessage(EventId = 3130, Level = LogLevel.Warning, Message = "GSM modem {Instance}: {Status} (signal {Signal})")]
     public static partial void ModemFault(ILogger logger, string instance, string status, int? signal);
 }

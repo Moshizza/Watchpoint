@@ -1026,6 +1026,19 @@
     "preview": {
       "no_sample": "There is no alarm to preview with yet."
     },
+    "push": {
+      "not_registered": "This site is not registered for mobile push. Get a registration code from the licensing portal.",
+      "no_relay": "No push relay is set on this server (Notifications:Push:RelayUrl).",
+      "no_key": "The key for mobile push cannot be read from the vault.",
+      "unreachable": "The push relay does not answer. It is asked again automatically; if this lasts, check the internet connection of this server.",
+      "code_refused": "The registration code was not accepted: it is for another installation, too old or not complete. Get a new one from the licensing portal.",
+      "licence_revoked": "The licence of this site was taken back, so mobile push is off. Once you have a valid licence, get a new registration code from the licensing portal.",
+      "site_disabled": "The operator of the push relay has switched mobile push off for this site. Ask your supplier.",
+      "clock": "The clock of this server is wrong, so the push relay refuses it. Set the time of the server.",
+      "refused": "The push relay refuses this site. Register it again with a new code from the licensing portal.",
+      "too_many_phones": "No more phones can be registered. Remove one that is no longer used.",
+      "phone_invalid": "The phone could not be registered: what the app sent is not complete."
+    },
     "calendar": {
       "unknown": "The calendar {calendar} does not exist."
     }

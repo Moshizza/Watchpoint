@@ -84,6 +84,7 @@ public static class LicensingModule
         services.TryAddSingleton(sp => new InstallationKey(
             sp.GetRequiredService<IDbContextFactory<LicensingDbContext>>(), sp.GetRequiredService<ISecretVault>(),
             sp.GetRequiredService<IAuditSink>()));
+        services.TryAddSingleton<IPushRelaySignature, PushRelaySigner>();
         services.TryAddSingleton<NodeFootprints>();
         services.TryAddSingleton<LicenceRequests>();
         services.TryAddSingleton<DraftForecast>();

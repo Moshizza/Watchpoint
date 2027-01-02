@@ -25,6 +25,7 @@ public sealed class LicensingModule : IWatchpointModule
         services.AddSingleton<Watchpoint.Licensing.Contracts.ILicenceNotices, LicenceNotices>();
         services.AddSingleton<Watchpoint.Licensing.Contracts.ILicenceWarningPort, LicenceWarningPort>();
         services.AddSingleton<Watchpoint.Notifications.Contracts.INotificationStillDue, LicenceWarningsStillDue>();
+        services.AddSingleton<Watchpoint.Notifications.Contracts.Push.IPushRelaySigner, PushRelaySigner>();
         services.AddSystemEvents(LicenceClockEvents.Definition);
         services.AddSingleton<Watchpoint.Licensing.Contracts.ILicenceClockEvents>(sp => new LicenceClockEvents(sp.GetRequiredService<ISystemEventPublisher>(), context.Node.Node.Name));
         services.AddStartupTask<LicensingStartupTask>();

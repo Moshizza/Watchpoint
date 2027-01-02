@@ -18,6 +18,7 @@ using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Channels;
 using Watchpoint.Notifications.Internal;
 using Watchpoint.Notifications.Internal.Channels;
+using Watchpoint.Notifications.Internal.Channels.Push;
 using Watchpoint.Notifications.Internal.Channels.Sms.Modem;
 using Watchpoint.Notifications.Internal.Contacts;
 using Watchpoint.Notifications.Internal.Outbox;
@@ -38,6 +39,7 @@ namespace Watchpoint.Notifications.Tests;
 /// <summary>The notifications module wired by hand over SQLite, with fakes for identity, rights, maintenance, calendars, channels and the log.</summary>
 internal sealed class NotificationsHarness : IDisposable
 {
+    private readonly RelayClient _client;
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
 
     public NotificationsHarness(Action<NotificationsOptions>? configure = null)
@@ -84,7 +86,19 @@ internal sealed class NotificationsHarness : IDisposable
         Admin = new NotificationAdmin(Outbox, Channels, Config, Signal, Audit, Clock, Modems);
         Verification = new ContactVerification(Factory, Users, Router, Options, Clock);
         Contacts = new ContactService(Config, Outbox, Audit, Clock);
+        _client = new RelayClient(Options, Clock, Relay, Relay);
+        Site = new PushSite(Factory, _client, Audit, Clock, NullLogger<PushSite>.Instance);
+        Phones = new PushPhones(Factory, Site, Users, Clock, Vault);
+        Keeper = new PushKeeper(Site, Phones, Users, new NotificationsReady(), Clock, NullLogger<PushKeeper>.Instance);
     }
+
+    public FakePushRelay Relay { get; } = new();
+
+    public PushSite Site { get; }
+
+    public PushPhones Phones { get; }
+
+    public PushKeeper Keeper { get; }
 
     /// <summary>Gets who looks after the modems on this node, <c>server-1</c>.</summary>
     public ModemDesk Modems { get; }
@@ -262,6 +276,8 @@ internal sealed class NotificationsHarness : IDisposable
 
     public void Dispose()
     {
+        Keeper.Dispose();
+        _client.Dispose();
         Metrics.Dispose();
         Config.Dispose();
         _connection.Dispose();
@@ -367,9 +383,7 @@ internal sealed class FakeUsers : IUserDirectory
 {
     private readonly Dictionary<UserId, User> _users = [];
 
-#pragma warning disable CS0067
     public event EventHandler<UserChangedEventArgs>? Changed;
-#pragma warning restore CS0067
 
     public UserId Add(string name, string? email = null, string? phone = null, string language = "en", string? timeZone = null, UserKind kind = UserKind.Person, bool enabled = true)
     {
@@ -377,6 +391,19 @@ internal sealed class FakeUsers : IUserDirectory
         _users[id] = new User(id, name.ToLowerInvariant(), name, email, phone, language, timeZone, kind, enabled, false, AuthSource.Local, null, null, null, null,
             new HashSet<ClientKind>(), [], SessionPolicy.Default, MfaPolicy.Inherit, null, false, null, null, 1);
         return id;
+    }
+
+    /// <summary>Changes a user, or deletes it with <see langword="null"/>.</summary>
+    public void Change(UserId id, Func<User, User?> change)
+    {
+        var after = change(_users[id]);
+        _users.Remove(id);
+        if (after is not null)
+        {
+            _users[id] = after;
+        }
+
+        Changed?.Invoke(this, new UserChangedEventArgs(id, after is null ? "Deleted" : "Updated"));
     }
 
     public void SetEmail(UserId id, string email) => _users[id] = _users[id] with { Email = email };

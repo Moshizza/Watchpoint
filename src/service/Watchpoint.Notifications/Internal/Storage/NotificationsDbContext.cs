@@ -31,6 +31,12 @@ internal class NotificationsDbContext(DbContextOptions options, StorageContextIn
 
     public DbSet<ModemRecord> Modems => Set<ModemRecord>();
 
+    public DbSet<PushSiteRecord> PushSites => Set<PushSiteRecord>();
+
+    public DbSet<PushPhoneRecord> PushPhones => Set<PushPhoneRecord>();
+
+    public DbSet<PushRemovalRecord> PushRemovals => Set<PushRemovalRecord>();
+
     public DbSet<SubscriptionRecord> Subscriptions => Set<SubscriptionRecord>();
 
     public DbSet<VerificationRecord> Verifications => Set<VerificationRecord>();
@@ -191,6 +197,44 @@ internal class NotificationsDbContext(DbContextOptions options, StorageContextIn
             b.Property(e => e.TriedPin).HasColumnName("tried_pin");
         });
 
+        modelBuilder.Entity<PushSiteRecord>(b =>
+        {
+            b.ToTable("push_site");
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
+            b.Property(e => e.SiteId).HasColumnName("site_id").IsRequired();
+            b.Property(e => e.Relays).HasColumnName("relays").HasColumnType(json).IsRequired();
+            b.Property(e => e.RegisteredAt).HasColumnName("registered_at");
+            b.Property(e => e.Problem).HasColumnName("problem");
+            b.Property(e => e.ProblemSince).HasColumnName("problem_since");
+        });
+        modelBuilder.Entity<PushPhoneRecord>(b =>
+        {
+            b.ToTable("push_phones");
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).HasColumnName("id");
+            b.Property(e => e.UserId).HasColumnName("user_id");
+            b.Property(e => e.Platform).HasColumnName("platform");
+            b.Property(e => e.AppBundle).HasColumnName("app_bundle").IsRequired();
+            b.Property(e => e.Language).HasColumnName("language").IsRequired();
+            b.Property(e => e.DeviceHash).HasColumnName("device_hash").IsRequired();
+            b.Property(e => e.SecretId).HasColumnName("secret_id");
+            b.Property(e => e.RelayToken).HasColumnName("relay_token");
+            b.Property(e => e.RegisteredAt).HasColumnName("registered_at");
+            b.Property(e => e.RenewedAt).HasColumnName("renewed_at");
+            b.Property(e => e.Attempts).HasColumnName("attempts");
+            b.Property(e => e.NextAttemptAt).HasColumnName("next_attempt_at");
+            b.Property(e => e.Problem).HasColumnName("problem");
+            b.HasIndex(e => e.UserId);
+            b.HasIndex(e => e.DeviceHash).IsUnique();
+        });
+        modelBuilder.Entity<PushRemovalRecord>(b =>
+        {
+            b.ToTable("push_removals");
+            b.HasKey(e => e.RelayToken);
+            b.Property(e => e.RelayToken).HasColumnName("relay_token");
+            b.Property(e => e.RemovedAt).HasColumnName("removed_at");
+        });
         modelBuilder.Entity<SubscriptionRecord>(b =>
         {
             b.ToTable("subscriptions");
@@ -440,6 +484,66 @@ internal sealed class ModemRecord
 
     /// <summary>Gets or sets the PIN (its secret) that was tried and not accepted yet.</summary>
     public Guid? TriedPin { get; set; }
+}
+
+/// <summary>The site as the push relay knows it (spec PSH §4.2): one row.</summary>
+internal sealed class PushSiteRecord
+{
+    public const int Only = 1;
+
+    public int Id { get; set; }
+
+    public string SiteId { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the addresses of the relay, the best one first.</summary>
+    public string Relays { get; set; } = "[]";
+
+    public DateTimeOffset RegisteredAt { get; set; }
+
+    public string? Problem { get; set; }
+
+    public DateTimeOffset? ProblemSince { get; set; }
+}
+
+/// <summary>A phone that gets messages (spec PSH §4.3).</summary>
+internal sealed class PushPhoneRecord
+{
+    public Guid Id { get; set; }
+
+    public Guid UserId { get; set; }
+
+    public short Platform { get; set; }
+
+    public string AppBundle { get; set; } = string.Empty;
+
+    public string Language { get; set; } = "en";
+
+    /// <summary>Gets or sets the SHA-256 of the token of Apple or Google: a phone is there once.</summary>
+    public string DeviceHash { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the secret with the key of the phone and its token of Apple or Google.</summary>
+    public Guid SecretId { get; set; }
+
+    /// <summary>Gets or sets the token under which the relay knows it; <see langword="null"/>: push is pending.</summary>
+    public string? RelayToken { get; set; }
+
+    public DateTimeOffset RegisteredAt { get; set; }
+
+    public DateTimeOffset RenewedAt { get; set; }
+
+    public int Attempts { get; set; }
+
+    public DateTimeOffset NextAttemptAt { get; set; }
+
+    public string? Problem { get; set; }
+}
+
+/// <summary>A phone that is gone here and may still be at the relay.</summary>
+internal sealed class PushRemovalRecord
+{
+    public string RelayToken { get; set; } = string.Empty;
+
+    public DateTimeOffset RemovedAt { get; set; }
 }
 
 internal sealed class SubscriptionRecord

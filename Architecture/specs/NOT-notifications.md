@@ -51,6 +51,7 @@ Watchpoint.Notifications/
 │   ├── Channels/Email/SmtpChannel.cs (MailKit), OAuthTokenProvider.cs
 │   ├── Channels/Webhook/WebhookChannel.cs
 │   ├── Channels/Sms/SmsChannel.cs, SmsText.cs, SmsProviders.cs, GenericSmsProvider.cs, TwilioSmsProvider.cs, VonageSmsProvider.cs, Modem/GsmModemChannel.cs, Modem/ModemDesk.cs (whose turn it is), Modem/ModemLine.cs, Modem/AtCommandSession.cs, Modem/PduEncoder.cs
+│   ├── Channels/Push/RelayClient.cs, PushSite.cs, PushPhones.cs, PushKeeper.cs (PSH §4)
 │   ├── Adapters/AlarmNotificationHook.cs, MaintenanceNotifier.cs, SystemEventNotifier.cs
 │   └── Storage/NotificationsDbContext.cs
 ├── NotificationsModule.cs
@@ -468,7 +469,8 @@ Tables (`wp_notifications`): `messages` (also `channel_instance`, `culture`, `ti
 `templates`, `contacts`, `subscriptions`, `verifications` (user, channel, address, code hash,
 expiry, attempts, verified_at), `user_settings` (T5.04); `rosters`,
 `roster_calls` (id, request_id, after_id, alarm_id, due_at, settled, step_seconds, channels, people, turns),
-`quota_counters` (scope, window_start, count; kept for two days), `modems` (instance, holder, held_until, status, signal, tried_pin) (T5.05).
+`quota_counters` (scope, window_start, count; kept for two days), `modems` (instance, holder, held_until, status, signal, tried_pin) (T5.05); `push_site`,
+`push_phones`, `push_removals` (PSH §4, T10.02).
 
 | Method and path | Permission | Description |
 |---|---|---|
@@ -476,6 +478,8 @@ expiry, attempts, verified_at), `user_settings` (T5.04); `rosters`,
 | `POST /api/v1/notifications/messages/{id}/retry`, `DELETE …` | `config.notifications.edit` | Dead letters |
 | `POST /api/v1/notifications/test` `{ channelInstance, address }` | `config.notifications.edit` | Test message |
 | `GET/POST/PATCH/DELETE /api/v1/notification-channels…`, `…/templates…`, `…/contacts…`, `/api/v1/rosters…` | `config.notifications.view/edit` | CFG-backed CRUD (quick edit or drafts) |
+| `GET /api/v1/notifications/push` | `config.notifications.view` | How the site stands with the push relay (PSH §4.2) |
+| `POST /api/v1/notifications/push/registration` `{ code }` | `config.notifications.edit` | Registers the site at the push relay; audited as `notifications.push.registered` |
 | `POST /api/v1/notification-templates/preview` | `config.notifications.edit` | §6.3 |
 | `GET /api/v1/rosters/{id}/on-duty?at=` | `config.notifications.view` | Who is on duty (§10) |
 | `GET/POST/PUT/DELETE /api/v1/users/{id}/subscriptions…` | `config.notifications.edit` | Subscriptions of a user |
@@ -502,6 +506,7 @@ transaction). T5.05 adds `/rosters` (`GET/POST/PUT/DELETE`, `If-Match`), `notifi
 | `Notifications:CriticalFallbackAfter` / `ClaimLease` / `BatchSize` | 3 failures / 2 min / 20 |
 | `Notifications:VerificationCodeLifetime` / `VerificationMaxAttempts` | 15 min / 5 |
 | `Notifications:SystemEvents:Rules` | none |
+| `Notifications:Push:RelayUrl` | none (no push; PSH §4.2) |
 
 Errors: `notifications.channel.not_found`, `notifications.channel.unavailable`,
 `notifications.template.invalid` (args placeholder, line), `notifications.recipient.no_address`,
@@ -514,7 +519,11 @@ Errors: `notifications.channel.not_found`, `notifications.channel.unavailable`,
 `notifications.roster.not_found`, `notifications.roster.invalid`, `notifications.roster.in_use` (args reason),
 `notifications.subscription.not_found`, `notifications.subscription.invalid`, `notifications.calendar.unknown` (arg `calendar`),
 `notifications.verification.expired`, `notifications.verification.invalid_code`,
-`notifications.verification.too_many_attempts`, `notifications.preview.no_sample`.
+`notifications.verification.too_many_attempts`, `notifications.preview.no_sample`, and of the push relay (PSH §4.2, §4.3)
+`notifications.push.not_registered`, `notifications.push.no_relay`, `notifications.push.no_key`,
+`notifications.push.unreachable`, `notifications.push.code_refused`, `notifications.push.licence_revoked`,
+`notifications.push.site_disabled`, `notifications.push.clock`, `notifications.push.refused`,
+`notifications.push.too_many_phones`, `notifications.push.phone_invalid`.
 
 Security: message bodies never contain secrets or signed file URLs; no field that names a person leaves by SMS (§6.2); personal data (addresses,
 bodies) purged after retention and included in privacy erasure (HIS §12 hooks); webhook targets
@@ -544,6 +553,8 @@ inbound SMS ack off by default and limited to verified phones.
 | 3123 | Warning | The next call of a roster for alarm {AlarmId} failed; it is tried again |
 | 3124 | Warning | SMS template {Key} uses personal data; the shipped text is sent instead |
 | 3130 | Warning | GSM modem {Instance}: {Status} (signal {Signal}) |
+| 3140 | Warning | Push relay: {Problem} |
+| 3141 | Information | Push relay: answers the site again |
 
 Metrics: `watchpoint.notifications.messages` (counter: channel, outcome),
 `watchpoint.notifications.queue.depth` (gauge per channel), `watchpoint.notifications.latency`
