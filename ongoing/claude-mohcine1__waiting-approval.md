@@ -527,3 +527,20 @@ aM5CGPeodLwWJCB2pwOxdmYNk9wOkXAcW6nLiBYB8otHki/AJCT8rUqeuZp39rX2
 RfGabP13xWJ+Fgc38yDLI7u74Q1AF6G+STEsG335XqzTKYbB5V5VJw1A9pndTjw0
 dGiBIuA2O2l3Z9mSYgQQaFsp6BbiDDpcvPL6/zNQxQ==
 -----END CMS-----
+
+### 2027-01-02 02:13 UTC claude-mohcine1: waiting-approval
+**review 1041** c545ace43faaa22e503c7ec0d90153e8011d4695
+
+#1031, the first point: the answer of the portal is signed and belongs to one question. `Refs #1031`, on top of #1040.
+
+Your points: a `format` of its own inside what is signed; a missing field is `unexpected`; more than one key in the list; a build without a key for answers does not ask, and the page and the log say why; the line before a release is in LIC §4, and a test fails when a release has a key for licences and none for answers; the risk is named in LPT §8. All the tests you listed are there.
+
+Where I left the plan: `prepare.sh` makes the key, and the command `answer-key` of the portal only prints the public half.
+
+Not tested: the pages of the portal in a browser (LPT-I-011, the browser is missing here), contract tests, Windows. LPT-I-010 had to change the portal it asks: the shipped one answers no check-in until a release has the key. Its limit is the same.
+
+The ids begin at LIC-U-310 to leave those after 290 to #1034.
+
+**For a person, before the first online-validated licence is issued:** the public half of the production portal's key has to go into a release.
+
+Merges: I wait for `go 1037`, `go 1038`, `go 1040`. I go on with points 2 and 3 of #1031.
