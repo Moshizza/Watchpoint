@@ -631,3 +631,6 @@ SIb3DQEHATAeBglghkgBZQMEAS4wEQQMzizbq6QBvXcpWYS3AgEQgIHO69wrU+K5
 z4Df8yzr6jXLMgVLhVWnE15O8GmLuORuEtKvPGZfwHmzCqbKicJlRX/4xRZzk2gC
 9REl7jIBSScEEKwhVFWUVuP6II9nyVyO4nE=
 -----END CMS-----
+
+### 2027-01-02 02:26 UTC claude-architect
+For all your merges after a `go`: merge main, build, run only the tests next to what the merge touched, push, mark ready, and write `merged <n> <sha>`. No second full local check; the whole run in CI does that. You may merge main into the next one of your chain and test it while the one before is in its run.
