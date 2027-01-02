@@ -124,7 +124,7 @@ internal sealed class GlobalSystemAlarmLog(IEventLogWriter writer, IWorkOwnershi
         {
             await foreach (var (partition, fence, record) in _queue.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
             {
-                while (true)
+                for (var unexpected = 0; ;)
                 {
                     if (!_ownership.OwnsPartition(partition) || _ownership.PartitionFence(partition) != fence)
                     {
@@ -154,10 +154,23 @@ internal sealed class GlobalSystemAlarmLog(IEventLogWriter writer, IWorkOwnershi
                         // The writer says every few seconds that the log does not answer (log 1602). If the partition is going, the check above drops the record.
                         await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken).ConfigureAwait(false);
                     }
+#pragma warning disable CA1031 // Whatever it is, it must not end the loop: no system alarm of this node would be written until a restart.
+                    catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+#pragma warning restore CA1031
+                    {
+                        if (unexpected++ % 60 == 0)
+                        {
+                            AlarmsLog.SystemRecordWaits(_logger, record.Id, record.Kind, ex); // at once, then about every minute
+                        }
+
+                        await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken).ConfigureAwait(false);
+                    }
                 }
             }
         }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+#pragma warning disable CA1031 // The service stops: what the writer throws then says nothing.
+        catch (Exception) when (stoppingToken.IsCancellationRequested)
+#pragma warning restore CA1031
         {
         }
     }

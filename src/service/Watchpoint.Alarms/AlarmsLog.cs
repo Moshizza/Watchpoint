@@ -53,6 +53,9 @@ internal static partial class AlarmsLog
     [LoggerMessage(EventId = 2661, Level = LogLevel.Error, Message = "The event log refused record {RecordId} ({Kind}) of a system alarm for good ({Code}); it is not written, the ones after it are")]
     public static partial void SystemRecordRefused(ILogger logger, Guid recordId, string kind, string code);
 
+    [LoggerMessage(EventId = 2662, Level = LogLevel.Warning, Message = "Record {RecordId} ({Kind}) of a system alarm could not be written for an unexpected reason; it waits with the ones after it and is tried again")]
+    public static partial void SystemRecordWaits(ILogger logger, Guid recordId, string kind, Exception exception);
+
     [LoggerMessage(EventId = 2646, Level = LogLevel.Warning, Message = "Rule {RuleId} has a problem and does not run, or runs without some device types: {Problems}")]
     public static partial void RuleHasProblem(ILogger logger, Guid ruleId, string problems);
 

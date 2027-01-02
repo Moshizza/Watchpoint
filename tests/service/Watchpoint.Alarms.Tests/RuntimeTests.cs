@@ -1026,7 +1026,9 @@ public sealed class SystemAlarmTests : AlarmRig
         var owns = new Watchpoint.Kernel.Testing.TestWorkOwnership();
         owns.Gain(partition, 1);
         var logger = new EventIds();
-        using var node = new SystemNode(this, stream, owns, logger: logger);
+        var sink = new ScriptAlarmTests.Sink();
+        await using var audit = new AlarmAudit(TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<AlarmAudit>.Instance, sink);
+        using var node = new SystemNode(this, stream, owns, logger: logger, audit: audit);
         await node.StartAsync();
 
         // The raising is refused: the alarm stays visible.
@@ -1063,6 +1065,38 @@ public sealed class SystemAlarmTests : AlarmRig
         stream.Count.ShouldBe(3);
         node.Current!.State.ShouldBe(AlarmState.Acknowledged);
         stream.Last.Body.GetProperty("state").GetString().ShouldBe("acknowledged");
+
+        // The audit knows what is in the log, and no acknowledgement that was refused.
+        (await node.Act(partition, new AlarmAction(AlarmActionVerb.Shelve, [raised.Id], _op) { Text = "works", Duration = TimeSpan.FromHours(1) }).WaitAsync(TimeSpan.FromSeconds(10), Ct)).ShouldBeTrue();
+        await Eventually.UntilAsync(() => !sink.Records.IsEmpty, ct: Ct);
+        sink.Records.ShouldHaveSingleItem().Action.Value.ShouldBe("alarms.shelved");
+        await node.StopAsync();
+    }
+
+    public static TheoryData<Exception> Unexpected => [new InvalidOperationException("test"), new ObjectDisposedException("test"), new IOException("test"), new TaskCanceledException("test")];
+
+    [Theory]
+    [MemberData(nameof(Unexpected), DisableDiscoveryEnumeration = true)]
+    public async Task ALM_U_336_What_nobody_expected_from_the_log_ends_nothing_the_record_waits_and_is_written_with_the_one_after_it(Exception unexpected)
+    {
+        var rule = SystemRule(Locked, "locked");
+        var partition = AlarmFunctions.SystemPartition(rule.Id);
+        var stream = new SystemStream();
+        var owns = new Watchpoint.Kernel.Testing.TestWorkOwnership();
+        owns.Gain(partition, 1);
+        var logger = new EventIds();
+        using var node = new SystemNode(this, stream, owns, logger: logger);
+        await node.StartAsync();
+        stream.Add(SysEvent(0, "identity.accountLocked", 1).Envelope);
+        await Eventually.UntilAsync(() => stream.Count == 2, ct: Ct);
+        var raised = node.Current!;
+
+        stream.Throws = unexpected;
+        var first = node.Act(partition, new AlarmAction(AlarmActionVerb.Acknowledge, [raised.Id], _op));
+        var second = node.Act(partition, new AlarmAction(AlarmActionVerb.Comment, [raised.Id], _op) { Text = "seen" });
+        (await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(10), Ct)).ShouldBe([true, true]);
+        stream.Count.ShouldBe(4);
+        logger.Ids.ShouldBe([2662]);
         await node.StopAsync();
     }
 
@@ -1390,6 +1424,9 @@ public sealed class SystemAlarmTests : AlarmRig
         /// <summary>What it says then.</summary>
         public Error RefusesWith { get; set; } = PipelineErrors.LogUnavailable("test");
 
+        /// <summary>What the next write throws, once.</summary>
+        public Exception? Throws { get; set; }
+
         /// <summary>The kinds of records it will never take.</summary>
         public Func<string, bool>? RefusesForGood { get; set; }
 
@@ -1401,6 +1438,12 @@ public sealed class SystemAlarmTests : AlarmRig
 
         public ValueTask<long> AppendGlobalAsync(LogStream stream, LogEnvelope record, CancellationToken ct)
         {
+            if (Throws is { } thrown)
+            {
+                Throws = null;
+                throw thrown;
+            }
+
             if (RefusesForGood?.Invoke(record.Kind) == true)
             {
                 throw new PipelineException(PipelineErrors.RecordInvalid(record.Id, "test"));
