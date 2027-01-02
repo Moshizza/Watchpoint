@@ -584,6 +584,11 @@ describe('licence panel', () => {
       const errors: [string, string][] = [
         ['SocketException: Connection refused', texts.connection],
         ['no connection: ConnectionError', texts.connection],
+        ['no connection: ConnectionError: Connection refused (hooks.example.com:443)', texts.connection],
+        [
+          'no connection: SecureConnectionError: The SSL connection could not be established, see inner exception.',
+          texts.secure,
+        ],
         ['timeout', texts.timeout],
         ['SslHandshakeException: bad certificate', texts.secure],
         ['AuthenticationException: 535', texts.signIn],
