@@ -275,7 +275,8 @@ implements `INodeLog` and calls `NodeLogs.Add`. A test that must say why the sha
 there calls `NatsContainerFixture.ShowServer()`: its log without the line for every message, and whether its port answered when the test ended (PIP-I-028). Not shown: a node of a fixture that fails itself, and a failure while the test class is
 disposed. Everybody can read the log of a job: passwords, tokens, private keys and connection strings are masked first, by the rules of the
 diagnostic bundle (HLT §8). For the scenarios `tests/e2e/harness/failure-reporter.ts` does the same, and says which step of the harness
-took how long.
+took how long and what every open page showed, as text. What is typed into a field of a page is masked there, whatever the field is called:
+the text has a password as it was typed.
 
 ## 6. Architecture tests (`Watchpoint.ArchitectureTests`)
 
@@ -336,6 +337,8 @@ purpose suppresses WP0001 with `#pragma warning disable WP0001` and a reason (K-
   Exception: `Watchpoint.ContractTests` uses `MaxThreads = 4`: each of its tests runs a whole
   node (all modules, its own NATS container), and unbounded it starves the other suites that CI
   runs at the same time.
+- A loop in a test that goes on without a pause until something else is done gets a thread of its own (`TaskCreationOptions.LongRunning`).
+  On threads of the pool, as many loops as the machine has processors keep everybody waiting, also the work that would end them.
 - A class that measures throughput or latency runs alone, in a collection with `DisableParallelization` (`SerialTiming`,
   `SerialLoad`).
 - The "Normal" activity of the simulator (C-SIM) is ten times higher from 8 to 18 on weekdays in Europe/Paris: a test that is red only by

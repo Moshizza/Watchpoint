@@ -33,6 +33,7 @@ test.afterAll(async () => {
 test('X-UIO-ALM-C-001 the alarm console shows a simulator alarm and acknowledges it on the real API', async () => {
   const admin = await ApiDriver.signIn(adminLogin, adminPassword);
   await expect.poll(() => admin.connectionState('Simulator'), { timeout: 30_000 }).toBe('connected');
+  const playSeed = await admin.quietSimulator('Simulator');
   const door = await admin.device('door-0001');
 
   const page = await openDesktopUi(browser, node.url);
@@ -42,7 +43,7 @@ test('X-UIO-ALM-C-001 the alarm console shows a simulator alarm and acknowledges
   await expect(rows).toHaveCount(0);
 
   // m2-site's timeline forces door-0001 at +20 s: std.ac.door.forced, raised by ALM, pushed by the `alarms` topic.
-  const zero = await admin.restartSimulator('Simulator');
+  const zero = await playSeed();
   await expect(rows).toHaveCount(1, { timeout: deadline(zero.notAfter + 20_000, 5_000) });
   const [alarm] = (await admin.alarms(door.id)).filter((a) => a.ruleKey === 'std.ac.door.forced');
   expect(alarm, 'forced alarm of door-0001').toBeDefined();
