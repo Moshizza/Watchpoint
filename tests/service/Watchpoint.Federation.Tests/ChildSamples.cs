@@ -1,6 +1,5 @@
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Events.Contracts;
-using Watchpoint.Federation.Internal.Child;
 using Watchpoint.History.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Text;
@@ -40,8 +39,8 @@ internal sealed class ChildSamples
 
     public LogRecord SystemEvent(string kind) => Event("sysevent", kind, EventCategory.System, null);
 
-    public LogRecord Raised(int priority) => Record("alarm.raised", new AlarmTransitionBody(
-        Guid.CreateVersion7(), Guid.NewGuid(), "door.forced", 1, AlarmHistoryState.Active, priority, priority, 1, Now, Now, _door.Value));
+    public LogRecord Raised(int priority, Guid? alarm = null, string change = "raised") => Record("alarm." + change, new AlarmTransitionBody(
+        alarm ?? Guid.CreateVersion7(), Guid.NewGuid(), "door.forced", 1, AlarmHistoryState.Active, priority, priority, 1, Now, Now, _door.Value));
 
     /// <summary>A record that is never for another site.</summary>
     public LogRecord Notified() => Record("alarm.notificationStatus", new AlarmNotificationStatusBody(Guid.NewGuid(), "somebody", "mail", "sent"));
@@ -57,7 +56,7 @@ internal sealed class ChildSamples
             Id = AlarmId.New(), RuleId = AlarmRuleId.New(), RuleVersion = 1, RuleKey = "door.forced", Source = new AlarmSource(_door), Partition = 0, State = AlarmState.Active, Priority = 500, InitialPriority = 500,
             Title = Message.Of("alarms.title", ("name", "Door forced")), RaisedAt = Now, LastOccurrenceAt = Now,
         };
-        Data.Alarms.Add(alarm);
+        Data.Open(alarm);
         return alarm;
     }
 

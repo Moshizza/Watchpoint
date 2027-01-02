@@ -1,6 +1,5 @@
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
-using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Pipeline.Contracts;
@@ -50,8 +49,8 @@ internal sealed class ChildLog(TimeProvider time) : ILogConsumerFactory, IEventL
     public async IAsyncEnumerable<LogFollowerBatch> FollowAsync(
         LogStream stream, IReadOnlyList<string> kindFilter, long? fromSequence, int maxBatch, TimeSpan pollInterval, [EnumeratorCancellation] CancellationToken ct)
     {
-        var next = fromSequence!.Value;
-        yield return new LogFollowerBatch([], next - 1) { Generation = _generation };
+        var (next, seen) = (fromSequence!.Value, _generation);
+        yield return new LogFollowerBatch([], next - 1) { Generation = seen };
         while (true)
         {
             LogRecord[] found;
@@ -60,6 +59,7 @@ internal sealed class ChildLog(TimeProvider time) : ILogConsumerFactory, IEventL
             lock (_gate)
             {
                 (end, generation) = (_last[stream], _generation);
+                next = generation == seen ? next : 1;
                 found = [.. _records[stream].Where(r => r.Sequence >= next).Take(maxBatch)];
             }
 
@@ -68,8 +68,9 @@ internal sealed class ChildLog(TimeProvider time) : ILogConsumerFactory, IEventL
                 end = found[^1].Sequence;
             }
 
-            if (next <= end || generation != _generation)
+            if (next <= end || generation != seen)
             {
+                seen = generation;
                 next = end + 1;
                 yield return new LogFollowerBatch([.. found.Where(r => kindFilter.Any(k => k.EndsWith(".*", StringComparison.Ordinal) ? r.Envelope.Kind.StartsWith(k[..^1], StringComparison.Ordinal) : k == r.Envelope.Kind))], end) { Generation = generation };
             }
@@ -106,11 +107,13 @@ internal sealed class ChildLog(TimeProvider time) : ILogConsumerFactory, IEventL
 }
 
 /// <summary>The live state of a child.</summary>
-internal sealed class ChildStates : IStateReader, IStateChangeFeed
+internal sealed class ChildStates : IStateReader, IStateChangeFeed, IDisposable
 {
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, DeviceState> _states = [];
     private Listener? _listener;
+
+    public void Dispose() => _listener?.Dispose();
 
     public long CurrentSequence => 0;
 

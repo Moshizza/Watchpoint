@@ -1,13 +1,11 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using Microsoft.Extensions.Logging;
-using Watchpoint.Federation.Contracts;
 using Watchpoint.Federation.Internal.Session;
 using Watchpoint.Federation.Protocol;
 using Watchpoint.Health.Contracts;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Registry.Contracts;
-using Watchpoint.State.Contracts;
 
 namespace Watchpoint.Federation.Internal.Child;
 
@@ -15,10 +13,11 @@ namespace Watchpoint.Federation.Internal.Child;
 /// Sends what is now (spec FED §5): locations, devices, states, health. It is no log: each session begins with all of it, and what changes follows. A device that changes faster than it is
 /// sent is sent as it is then, and a limit makes it wait, not miss.
 /// </summary>
-internal sealed class PictureFeed(LinkSession session, ChildServices services, Func<Outgoing?> current, Action sightChanged, ILogger logger)
+internal sealed class PictureFeed(LinkSession session, ChildServices services, Func<Outgoing?> current, ILogger logger)
+    : Feed(session, Way, services.Time, logger)
 {
     /// <summary>The name of this way in a <see cref="Position"/>: the number of the batch in this session.</summary>
-    public const string Name = "now";
+    public const string Way = "now";
 
     private const int MaxChanges = 50_000;
     private static readonly TimeSpan _tick = TimeSpan.FromSeconds(1);
@@ -26,93 +25,56 @@ internal sealed class PictureFeed(LinkSession session, ChildServices services, F
     /// <summary>So often the tree and the health are looked at.</summary>
     private static readonly TimeSpan _slow = TimeSpan.FromSeconds(10);
 
-    private readonly FeedWindow _window = new(session, Name, session.Number.ToString(CultureInfo.InvariantCulture));
     private readonly Dictionary<Guid, string> _locations = [];
     private readonly Dictionary<Guid, string> _devices = [];
     private readonly Queue<Guid> _waiting = new();
     private readonly HashSet<Guid> _isWaiting = [];
+    private readonly string _incarnation = session.Number.ToString(CultureInfo.InvariantCulture);
     private long _batch;
     private int _untilSetEnds;
     private string? _health;
 
-    public void Stored(Position position)
-    {
-        if (position.Log == Name)
-        {
-            _window.Stored(position);
-        }
-    }
-
-    public async Task RunAsync(CancellationToken ct)
-    {
-        while (true)
-        {
-            try
-            {
-                await SendAsync(ct).ConfigureAwait(false);
-            }
-#pragma warning disable CA1031 // Whatever a reader says: the link stands, and all of it is sent again.
-            catch (Exception ex) when (!ct.IsCancellationRequested)
-#pragma warning restore CA1031
-            {
-                FederationLog.FeedFailed(logger, ex, session.Entry.Link.Id.Value, Name);
-            }
-
-            await Task.Delay(_slow, services.Time, ct).ConfigureAwait(false);
-        }
-    }
-
     /// <summary>Sends everything and then what changes, until the changes come faster than they can be kept.</summary>
-    private async Task SendAsync(CancellationToken ct)
+    protected override async Task SendAsync(CancellationToken ct)
     {
         using var changes = services.Changes.Subscribe("federation", MaxChanges);
-        Outgoing? last = null;
-        string? filter = null;
-        var (revision, looked) = (-1L, 0L);
+        if (current() is not { } first)
+        {
+            return;
+        }
+
+        _health = null;
+        var (revision, looked) = (services.Registry.Revision, services.Time.GetTimestamp());
+        await SendTreeAsync(first, whole: true, ct).ConfigureAwait(false);
+        await BeginStatesAsync(first, ct).ConfigureAwait(false);
+        await SendHealthAsync(first, ct).ConfigureAwait(false);
         using var timer = new PeriodicTimer(_tick, services.Time);
         do
         {
             if (current() is not { } outgoing)
             {
-                continue;
+                return;
             }
 
-            var chosen = FilterRules.Write(outgoing.Filter);
-            var anew = last is null || filter != chosen || !outgoing.Sight.Equals(last.Sight);
-            var slow = anew || services.Time.GetElapsedTime(looked) >= _slow;
-            if (slow)
-            {
-                looked = services.Time.GetTimestamp();
-            }
-
-            if (anew || (slow && services.Registry.Revision != revision))
-            {
-                revision = services.Registry.Revision;
-                await SendTreeAsync(outgoing, whole: last is null, ct).ConfigureAwait(false);
-            }
-
-            if (anew)
-            {
-                if (last is not null)
-                {
-                    sightChanged();
-                }
-
-                await BeginStatesAsync(outgoing, ct).ConfigureAwait(false);
-                _health = null;
-            }
-
-            (last, filter) = (outgoing, chosen);
             while (changes.Changes.TryRead(out var change))
             {
                 Enqueue(change.EntityId);
             }
 
             await SendStatesAsync(outgoing, ct).ConfigureAwait(false);
-            if (slow)
+            if (services.Time.GetElapsedTime(looked) < _slow)
             {
-                await SendHealthAsync(outgoing, ct).ConfigureAwait(false);
+                continue;
             }
+
+            looked = services.Time.GetTimestamp();
+            if (services.Registry.Revision != revision)
+            {
+                revision = services.Registry.Revision;
+                await SendTreeAsync(outgoing, whole: false, ct).ConfigureAwait(false);
+            }
+
+            await SendHealthAsync(outgoing, ct).ConfigureAwait(false);
         }
         while (!changes.Overflowed && await timer.WaitForNextTickAsync(ct).ConfigureAwait(false));
     }
@@ -212,7 +174,7 @@ internal sealed class PictureFeed(LinkSession session, ChildServices services, F
         if (outgoing.Filter.Health && services.Health is { } health)
         {
             var now = health.Snapshot();
-            document = new HealthDocument(Name_(now.Overall), now.Nodes.Count(n => n.Status != HealthStatus.Unknown), now.Nodes.Count,
+            document = new HealthDocument(Text(now.Overall), now.Nodes.Count(n => n.Status != HealthStatus.Unknown), now.Nodes.Count,
                 [.. now.Items.Where(i => i.Status is HealthStatus.Warning or HealthStatus.Error).Select(i => i.Id).Distinct().Order(StringComparer.Ordinal).Take(100)]);
         }
 
@@ -250,7 +212,7 @@ internal sealed class PictureFeed(LinkSession session, ChildServices services, F
     }
 
     private Task SendAsync(IReadOnlyList<Item> items, CancellationToken ct) =>
-        items.Count == 0 ? Task.CompletedTask : _window.SendAsync(items.Select(i => (i, ++_batch)).ToList(), ++_batch, ct);
+        items.Count == 0 ? Task.CompletedTask : Window(_incarnation).SendAsync(items.Select(i => (i, ++_batch)).ToList(), ++_batch, ct);
 
     private Item Set(Outgoing outgoing, string kind, string of) => Make(outgoing, kind, new SetDocument(of));
 
@@ -262,5 +224,5 @@ internal sealed class PictureFeed(LinkSession session, ChildServices services, F
 
     private static string Hash(Item item) => Convert.ToBase64String(SHA256.HashData(item.Document.Span));
 
-    private static string Name_(HealthStatus status) => System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(status.ToString());
+    private static string Text(HealthStatus status) => System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(status.ToString());
 }

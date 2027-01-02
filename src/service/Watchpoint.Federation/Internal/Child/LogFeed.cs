@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Alarms.Contracts;
@@ -14,13 +15,13 @@ namespace Watchpoint.Federation.Internal.Child;
 /// is, so a central that was restored gets again what it lost, as long as this site still has it.
 /// </summary>
 internal sealed class LogFeed(LinkSession session, LogStream stream, ChildServices services, Func<Outgoing?> current, ILogger logger)
+    : Feed(session, NameOf(stream), services.Time, logger)
 {
     /// <summary>A new link begins so many records before the end of the log.</summary>
     public const int Backlog = 10_000;
 
     private const int MaxRecords = 500;
     private static readonly TimeSpan _poll = TimeSpan.FromMilliseconds(500);
-    private static readonly TimeSpan _again = TimeSpan.FromSeconds(5);
 
     /// <summary>What is in the log counts in memory after this at the latest.</summary>
     private static readonly TimeSpan _settle = TimeSpan.FromSeconds(2);
@@ -31,54 +32,15 @@ internal sealed class LogFeed(LinkSession session, LogStream stream, ChildServic
     /// <summary>After waiting so long for the central, this site looks whether the log still has the next record.</summary>
     private static readonly TimeSpan _long = TimeSpan.FromMinutes(1);
 
-    private readonly string _log = NameOf(stream);
     private (string Incarnation, long Position)? _at = session.Peer.Positions.FirstOrDefault(p => p.Log == NameOf(stream)) is { } told ? (told.Incarnation, (long)Math.Min(told.Position_, long.MaxValue)) : null;
-    private volatile FeedWindow? _window;
-    private CancellationTokenSource _look = new();
+
+    /// <summary>The open alarms of this log that the central has from this session.</summary>
+    private readonly HashSet<Guid> _shown = [];
     private (long Second, int Sent, int Skipped, Guid Last) _rate;
 
     public static string NameOf(LogStream stream) => stream == LogStream.Log ? "log" : "sys";
 
-    public void Stored(Position position)
-    {
-        if (position.Log == _log)
-        {
-            _window?.Stored(position);
-        }
-    }
-
-    /// <summary>What may leave has changed: the open alarms are sent anew, and the log is followed from the same place on.</summary>
-    public void SendAlarmsAgain() => Volatile.Read(ref _look).Cancel();
-
-    public async Task RunAsync(CancellationToken ct)
-    {
-        while (true)
-        {
-            // No handle of it is made, and who asks for another look may still hold an old one: nobody disposes it.
-            var look = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            Volatile.Write(ref _look, look);
-            try
-            {
-                await FollowAsync(look.Token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested && look.IsCancellationRequested)
-            {
-                _rate = default;
-                continue;
-            }
-#pragma warning disable CA1031 // Whatever the log says: the link stands, and this site tries again.
-            catch (Exception ex) when (!ct.IsCancellationRequested)
-#pragma warning restore CA1031
-            {
-                FederationLog.FeedFailed(logger, ex, session.Entry.Link.Id.Value, _log);
-            }
-
-            await Task.Delay(_again, services.Time, ct).ConfigureAwait(false);
-        }
-    }
-
-    /// <summary>Follows the log until something asks for a new look at where it stands.</summary>
-    private async Task FollowAsync(CancellationToken ct)
+    protected override async Task SendAsync(CancellationToken ct)
     {
         if (current() is null || await services.Reader.GetEndAsync(stream, ct).ConfigureAwait(false) is not { } end)
         {
@@ -87,18 +49,16 @@ internal sealed class LogFeed(LinkSession session, LogStream stream, ChildServic
 
         var (from, gap) = await BeginAsync(end, ct).ConfigureAwait(false);
         var incarnation = Incarnation(end);
-        if (_window is not { } window || window.Incarnation != incarnation)
-        {
-            _window = window = new FeedWindow(session, _log, incarnation);
-        }
+        var window = Window(incarnation);
+        _rate = default;
 
         await SendAlarmsAsync(window, from - 1, gap, ct).ConfigureAwait(false);
         _at = (incarnation, from - 1);
         int? generation = null;
-        var told = services.Time.GetTimestamp();
-        await foreach (var batch in services.Consumers.FollowAsync(stream, _kinds[stream], from, MaxRecords, _poll, ct).ConfigureAwait(false))
+        var (told, untold) = (services.Time.GetTimestamp(), false);
+        await foreach (var batch in WithPausesAsync(services.Consumers.FollowAsync(stream, _kinds[stream], from, MaxRecords, _poll, ct), ct).ConfigureAwait(false))
         {
-            if ((generation ??= batch.Generation) != batch.Generation)
+            if (batch is not null && (generation ??= batch.Generation) != batch.Generation)
             {
                 return;
             }
@@ -109,19 +69,63 @@ internal sealed class LogFeed(LinkSession session, LogStream stream, ChildServic
                 return;
             }
 
-            var items = ItemsOf(batch, outgoing);
-            if (items.Count > 0 || services.Time.GetElapsedTime(told) >= _idle)
+            var place = batch?.Position ?? _at.Value.Position;
+            var items = batch is null ? [] : ItemsOf(batch, outgoing);
+            untold |= batch is not null;
+            if (untold && (items.Count > 0 || batch is null || services.Time.GetElapsedTime(told) >= _idle))
             {
-                told = services.Time.GetTimestamp();
-                await window.SendAsync(items, batch.Position, ct).ConfigureAwait(false);
+                (told, untold) = (services.Time.GetTimestamp(), false);
+                await window.SendAsync(items, place, ct).ConfigureAwait(false);
                 if (services.Time.GetElapsedTime(told) >= _long)
                 {
-                    _at = (incarnation, batch.Position);
+                    _at = (incarnation, place);
                     return;
                 }
             }
 
-            _at = (incarnation, batch.Position);
+            _at = (incarnation, place);
+        }
+    }
+
+    /// <summary>The batches, and <see langword="null"/> whenever none came for a while: the follower itself says nothing when nothing is written.</summary>
+    private async IAsyncEnumerable<LogFollowerBatch?> WithPausesAsync(IAsyncEnumerable<LogFollowerBatch> batches, [EnumeratorCancellation] CancellationToken ct)
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var all = batches.GetAsyncEnumerator(stop.Token);
+        Task<bool>? next = null;
+        try
+        {
+            while (true)
+            {
+                next ??= all.MoveNextAsync().AsTask();
+                bool? more = null;
+                try
+                {
+                    more = await next.WaitAsync(_idle, services.Time, ct).ConfigureAwait(false);
+                }
+                catch (TimeoutException) when (!next.IsCompleted)
+                {
+                    // Nothing was written for a while.
+                }
+
+                if (more == false)
+                {
+                    yield break;
+                }
+
+                next = more is null ? next : null;
+                yield return more is null ? null : all.Current;
+            }
+        }
+        finally
+        {
+            await stop.CancelAsync().ConfigureAwait(false);
+            if (next is not null)
+            {
+                await ((Task)next).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            }
+
+            await all.DisposeAsync().ConfigureAwait(false);
         }
     }
 
@@ -137,7 +141,7 @@ internal sealed class LogFeed(LinkSession session, LogStream stream, ChildServic
         long from;
         if (at.Incarnation != Incarnation(end))
         {
-            (from, gap) = (Math.Max(1, end.ResumeFrom), new GapDocument(_log, true, 0));
+            (from, gap) = (Math.Max(1, end.ResumeFrom), new GapDocument(Name, true, 0));
         }
         else
         {
@@ -147,10 +151,10 @@ internal sealed class LogFeed(LinkSession session, LogStream stream, ChildServic
                 return (at.Position + 1, null);
             }
 
-            (from, gap) = (first, new GapDocument(_log, false, first - at.Position - 1));
+            (from, gap) = (first, new GapDocument(Name, false, first - at.Position - 1));
         }
 
-        FederationLog.Gap(logger, session.Entry.Link.Id.Value, _log, gap.Records, gap.Replaced);
+        FederationLog.Gap(Logger, Session.Entry.Link.Id.Value, Name, gap.Records, gap.Replaced);
         return (from, gap);
     }
 
@@ -169,7 +173,16 @@ internal sealed class LogFeed(LinkSession session, LogStream stream, ChildServic
         var now = services.Time.GetUtcNow();
         List<Item> items = gap is null ? [] : [outgoing.Make(ItemKinds.Gap, Guid.CreateVersion7(now), now, gap)];
         items.Add(outgoing.Make(ItemKinds.SetBegin, Guid.CreateVersion7(now), now, new SetDocument(ItemKinds.Alarm)));
-        items.AddRange(services.Data.Alarms.GetActive(new AlarmFilter(), EverythingScope.Instance).Where(a => a.Source.Device is null == (stream == LogStream.Sys)).Select(outgoing.Of).OfType<Item>());
+        _shown.Clear();
+        foreach (var alarm in services.Data.Alarms.GetActive(new AlarmFilter(), EverythingScope.Instance).Where(a => a.Source.Device is null == (stream == LogStream.Sys)))
+        {
+            if (outgoing.Of(alarm) is { } item)
+            {
+                items.Add(item);
+                _shown.Add(alarm.Id.Value);
+            }
+        }
+
         items.Add(outgoing.Make(ItemKinds.SetEnd, Guid.CreateVersion7(now), now, new SetDocument(ItemKinds.Alarm)));
         await window.SendAsync(items.Select(i => (i, place)), place, ct).ConfigureAwait(false);
     }
@@ -182,13 +195,13 @@ internal sealed class LogFeed(LinkSession session, LogStream stream, ChildServic
             Item? item;
             try
             {
-                item = outgoing.Of(record);
+                item = Follow(record, outgoing, outgoing.Of(record));
             }
 #pragma warning disable CA1031 // One record that cannot be read must not stop all that come after it.
             catch (Exception ex)
 #pragma warning restore CA1031
             {
-                FederationLog.RecordNotSent(logger, ex, record.Envelope.Id, session.Entry.Link.Id.Value);
+                FederationLog.RecordNotSent(Logger, ex, record.Envelope.Id, Session.Entry.Link.Id.Value);
                 continue;
             }
 
@@ -202,6 +215,26 @@ internal sealed class LogFeed(LinkSession session, LogStream stream, ChildServic
 
         TellSkipped(outgoing, items, batch.Position);
         return items;
+    }
+
+    /// <summary>An alarm that the central has open and that the link no longer sees is taken away there: no later change of it will come (spec FED §5).</summary>
+    private Item? Follow(LogRecord record, Outgoing outgoing, Item? item)
+    {
+        if (!HistoryRecordKinds.AlarmKinds.Contains(record.Envelope.Kind))
+        {
+            return item;
+        }
+
+        var body = record.BodyAs<AlarmTransitionBody>(services.Data.Records);
+        if (item is not null && body.ClosedAt is null)
+        {
+            _shown.Add(body.Id);
+            return item;
+        }
+
+        return _shown.Remove(body.Id) && item is null
+            ? outgoing.Make(ItemKinds.Removed, record.Envelope.Id, record.Envelope.Ts, new RemovedDocument(ItemKinds.Alarm, [body.Id]))
+            : item;
     }
 
     /// <summary>The limit counts the events of each second of this site's time, so that a long cut costs nothing: what was not too much when it happened is not too much later.</summary>

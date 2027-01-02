@@ -26,7 +26,10 @@ internal sealed class ChildData : IEventProjector, IAlarmQuery, IAlarmHistoryRea
 {
     public Dictionary<Guid, JournalEvent> Journal { get; } = [];
 
-    public List<Alarm> Alarms { get; } = [];
+    public List<Alarm> Alarms { get; private set; } = [];
+
+    /// <summary>Another list each time: a feed may be reading the one before.</summary>
+    public void Open(Alarm alarm) => Alarms = [.. Alarms, alarm];
 
     public FakeRights Rights { get; } = new();
 
