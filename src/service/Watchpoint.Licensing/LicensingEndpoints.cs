@@ -30,7 +30,10 @@ public sealed record ImportLicenceBody(string? Licence, string? StepUpToken);
 public sealed record LicenceRequestBody(RequestKind Kind, string? ActivationCode, string? Message, string? Country);
 
 /// <summary>A request with the very text that leaves the site.</summary>
-public sealed record LicenceRequestDto(Guid Id, RequestKind Kind, string Document, string Sha256, string Status, DateTimeOffset CreatedAt);
+public sealed record LicenceRequestDto(Guid Id, RequestKind Kind, string Document, string Sha256, string Status, DateTimeOffset CreatedAt, IReadOnlyList<WeakNodeDto> WeakNodes);
+
+/// <summary>A node with fewer than five hardware parts, and no key in a chip that it goes by instead.</summary>
+public sealed record WeakNodeDto(string NodeId, string Name, IReadOnlyList<FootprintComponentKind> Missing);
 
 /// <summary>One line of the request history.</summary>
 public sealed record LicenceRequestSummaryDto(Guid Id, RequestKind Kind, string Status, DateTimeOffset CreatedAt, Guid CreatedBy, string? Message);
@@ -47,13 +50,14 @@ public sealed record LicenceIssueDto(LicenceIssueKind Kind, DateTimeOffset Since
 /// <summary>The licence status; everyone signed in sees the state and its issues, the rest needs <c>config.licence</c>.</summary>
 public sealed record LicenceStatusDto(LicenceState State, IReadOnlyList<LicenceIssueDto> Issues, DateTimeOffset EvaluatedAt,
     LicenceSummary? Licence, Usage? Usage, UsageQuotas? Quotas,
-    IReadOnlyList<string>? LicensedFeatures, IReadOnlyDictionary<string, string>? NodeNames);
+    IReadOnlyList<string>? LicensedFeatures, IReadOnlyDictionary<string, string>? NodeNames, IReadOnlyList<WeakNodeDto>? WeakNodes);
 
 /// <summary>What publishing a draft would do to the device units.</summary>
 public sealed record UnitsForecastDto(decimal Current, decimal Added, decimal Projected, decimal? Limit);
 
-/// <summary>The hashed footprint of this node and how many components match each licensed node.</summary>
-public sealed record NodeFootprintDto(IReadOnlyDictionary<string, string?> Components, IReadOnlyList<NodeFootprintMatch> Matches);
+/// <summary>The hashed footprint of this node, why a part is absent, and how many components match each licensed node.</summary>
+public sealed record NodeFootprintDto(IReadOnlyDictionary<string, string?> Components, IReadOnlyList<NodeFootprintMatch> Matches,
+    IReadOnlyDictionary<string, PartAbsence> Absent);
 
 /// <summary>One accepted licence.</summary>
 public sealed record AcceptedLicenceDto(Guid Id, string LicenceId, int Version, DateTimeOffset ImportedAt, Guid? ImportedBy, bool Current);
@@ -108,8 +112,9 @@ public static class LicensingEndpoints
             .WithSummary("Licence state; details with config.licence").Produces<LicenceStatusDto>();
 
         group.MapGet("footprints", ([FromServices] IFootprintCollector collector, [FromServices] ILicenceGate gate) =>
-            HttpResults.From(collector.Collect(), footprint => ApiResults.Ok(new NodeFootprintDto(
-                footprint.Components.ToDictionary(c => c.Key.ToString().ToLowerInvariant(), c => (string?)c.Value), gate.Status.Licence?.NodeMatches ?? []))))
+            HttpResults.From(collector.Collect(), reading => ApiResults.Ok(new NodeFootprintDto(
+                reading.Footprint.Components.ToDictionary(c => c.Key.ToString().ToLowerInvariant(), c => (string?)c.Value), gate.Status.Licence?.NodeMatches ?? [],
+                reading.Absent.ToDictionary(a => a.Key.WireName(), a => a.Value)))))
             .RequirePermission(Permission).ConfigurationEndpoint().WithName("Licensing_Footprints").Produces<NodeFootprintDto>();
 
         group.MapGet("licences", async (HttpContext http, [FromServices] IDbContextFactory<LicensingDbContext> factory) =>
@@ -141,11 +146,12 @@ public static class LicensingEndpoints
         }).RequirePermission(Permission).ConfigurationEndpoint().WithMetadata(new RequestSizeLimitAttribute(MaxImportBytes))
             .Produces<ImportedLicence>().WithName("Licensing_Import").WithSummary("Import a licence (step-up)");
 
-        group.MapPost("requests", async (LicenceRequestBody body, HttpContext http, [FromServices] LicenceRequests requests) =>
+        group.MapPost("requests", async (LicenceRequestBody body, HttpContext http, [FromServices] LicenceRequests requests,
+            [FromServices] SystemInfo info, [FromServices] IClusterMembership? cluster = null) =>
         {
             var form = new RequestForm(body.Kind, body.ActivationCode, body.Message, body.Country);
             var result = await requests.PrepareAsync(form, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false);
-            return HttpResults.From(result, prepared => ApiResults.Ok(Dto(prepared)));
+            return HttpResults.From(result, prepared => ApiResults.Ok(Dto(prepared, info, cluster)));
         }).RequirePermission(Permission).ConfigurationEndpoint().WithMetadata(new RequestSizeLimitAttribute(MaxRequestBytes))
             .WithName("Licensing_PrepareRequest").WithSummary("Prepare a licence request; nothing is sent").Produces<LicenceRequestDto>();
 
@@ -160,8 +166,9 @@ public static class LicensingEndpoints
             .RequirePermission(Permission).ConfigurationEndpoint().WithName("Licensing_Requests").WithSummary("Licence request history")
             .Produces<LicenceRequestListDto>();
 
-        group.MapGet("requests/{id:guid}", async (Guid id, HttpContext http, [FromServices] LicenceRequests requests) =>
-                HttpResults.From(await requests.GetAsync(id, http.RequestAborted).ConfigureAwait(false), r => ApiResults.Ok(Dto(r))))
+        group.MapGet("requests/{id:guid}", async (Guid id, HttpContext http, [FromServices] LicenceRequests requests,
+                [FromServices] SystemInfo info, [FromServices] IClusterMembership? cluster = null) =>
+                HttpResults.From(await requests.GetAsync(id, http.RequestAborted).ConfigureAwait(false), r => ApiResults.Ok(Dto(r, info, cluster))))
             .RequirePermission(Permission).ConfigurationEndpoint().WithName("Licensing_Request").Produces<LicenceRequestDto>();
 
         group.MapPost("requests/{id:guid}/file", async (Guid id, HttpContext http, [FromServices] LicenceRequests requests) =>
@@ -249,7 +256,11 @@ public static class LicensingEndpoints
         ]), settings.Version);
     }
 
-    private static LicenceRequestDto Dto(PreparedRequest r) => new(r.Id, r.Kind, r.Document, r.Sha256, r.Status, r.CreatedAt);
+    private static LicenceRequestDto Dto(PreparedRequest r, SystemInfo info, IClusterMembership? cluster) =>
+        new(r.Id, r.Kind, r.Document, r.Sha256, r.Status, r.CreatedAt, Weak(r.WeakNodes, NodeNames(info, cluster)));
+
+    private static IReadOnlyList<WeakNodeDto> Weak(IReadOnlyList<WeakNode> nodes, Dictionary<string, string> names) =>
+        [.. nodes.Select(n => new WeakNodeDto(n.NodeId, names.GetValueOrDefault(n.NodeId, n.NodeId), n.Missing))];
 
     // What the licence calls a node by its id, people call by its name.
     private static Dictionary<string, string> NodeNames(SystemInfo info, IClusterMembership? cluster)
@@ -259,8 +270,22 @@ public static class LicensingEndpoints
         return names;
     }
 
+    private static async Task<IReadOnlyList<WeakNodeDto>?> WeakAsync(NodeFootprints footprints, Dictionary<string, string> names, CancellationToken ct)
+    {
+        try
+        {
+            return Weak(WeakNode.Among((await footprints.ReadAsync(names.Keys, ct).ConfigureAwait(false)).Values), names);
+        }
+#pragma warning disable CA1031 // The state of the licence is told without the database too.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            return null;
+        }
+    }
+
     private static async Task<IResult> StatusAsync(HttpContext http, [FromServices] ILicenceGate gate, [FromServices] LicenceValidator validator,
-        [FromServices] SystemInfo info, [FromServices] IClusterMembership? cluster = null)
+        [FromServices] NodeFootprints footprints, [FromServices] SystemInfo info, [FromServices] IClusterMembership? cluster = null)
     {
         // What the licence says about the site is configuration: only its desktop client gets it.
         var user = http.CurrentUser();
@@ -270,6 +295,10 @@ public static class LicensingEndpoints
 
         // An end that is more than a week away is told to who manages the licence only.
         var all = manages || status.EndIsForEverybody;
+        var names = details ? NodeNames(info, cluster) : null;
+
+        // A licence that checks in online goes by the installation: it has no nodes to hold the parts against.
+        var weak = names is null || status.Licence is { NodeMatches.Count: 0 } ? null : await WeakAsync(footprints, names, http.RequestAborted).ConfigureAwait(false);
         return ApiResults.Ok(new LicenceStatusDto(
             status.State,
             [.. status.Issues.Where(i => all || i.Kind != LicenceIssueKind.TermEnding).Select(i => new LicenceIssueDto(i.Kind, i.Since, i.Ended && i.GraceUntil > status.EvaluatedAt ? status.EvaluatedAt : i.GraceUntil, details ? i.Details : null))],
@@ -278,6 +307,7 @@ public static class LicensingEndpoints
             details ? status.Usage : null,
             details ? validator.CachedQuotas : null,
             details ? [.. validator.CachedFeatures.Order(StringComparer.Ordinal)] : null,
-            details ? NodeNames(info, cluster) : null));
+            names,
+            weak));
     }
 }

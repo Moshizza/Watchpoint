@@ -32,6 +32,15 @@ export interface LicenceStatus {
   licensedFeatures: string[] | null;
   /** Node id to name, for the nodes this site knows. */
   nodeNames: Record<string, string> | null;
+  /** The nodes with fewer than five hardware parts; none for a licence that checks in online. */
+  weakNodes: WeakNode[] | null;
+}
+
+/** A node with fewer than five hardware parts, and no key in a chip that it goes by instead (LIC §5.2). */
+export interface WeakNode {
+  nodeId: string;
+  name: string;
+  missing: ('board' | 'cpu' | 'os' | 'disk' | 'nic')[];
 }
 
 /** A part of the device units: a licence class or a category. */
@@ -64,6 +73,7 @@ export interface PreparedRequest {
   sha256: string;
   status: string;
   createdAt: string;
+  weakNodes: WeakNode[];
 }
 
 export interface RequestSummary {

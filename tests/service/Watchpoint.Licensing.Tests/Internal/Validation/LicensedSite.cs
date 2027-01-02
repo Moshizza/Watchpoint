@@ -115,7 +115,7 @@ internal sealed class LicensedSite : IDisposable
 
     private bool Subscription { get; }
 
-    private bool NamesKeys { get; init; }
+    public bool NamesKeys { get; set; }
 
     private bool Online { get; }
 
@@ -376,11 +376,15 @@ internal sealed class SiteNode : IDisposable
     }
 
     /// <summary>The node has other hardware and says so to the others, as it does before each evaluation.</summary>
-    public Task MoveAsync(Footprint hardware)
+    public Task MoveAsync(Footprint hardware, FootprintReading? reading = null)
     {
         _hardware.Now = hardware;
+        _hardware.Reading = reading;
         return _footprints.RecordAsync(Ct);
     }
+
+    /// <summary>The disk that a request names for this node.</summary>
+    public async Task<string?> NamedDiskAsync() => (await _footprints.ReadAsync([_id], Ct))[_id].Footprint.Get(FootprintComponentKind.Disk);
 
     /// <summary>The clock was ahead by so much for a day, so that it counted, and is right again.</summary>
     public async Task WrongClockAsync(TimeSpan ahead)
@@ -452,7 +456,9 @@ internal sealed class SiteNode : IDisposable
     {
         public Footprint Now { get; set; } = FakeFootprintCollector.MatchingFootprint;
 
-        public Result<Footprint> Collect() => Now;
+        public FootprintReading? Reading { get; set; }
+
+        public Result<FootprintReading> Collect() => Reading ?? FootprintReading.Of(Now);
 
         public VirtualisationKind Virtualisation() => VirtualisationKind.None;
     }

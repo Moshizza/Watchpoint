@@ -5,44 +5,45 @@ using Watchpoint.Licensing.Format;
 namespace Watchpoint.Licensing.Internal.Footprints;
 
 /// <summary>
-/// Collects the hardware footprint on Linux (spec LIC §5.1): <c>/sys/class/dmi/id/product_uuid</c> (falling back to
-/// the installer-captured <c>hostinfo.json</c> when unreadable), <c>/proc/cpuinfo</c>, <c>/etc/machine-id</c>, the
-/// system disk's serial, and the primary NIC's MAC. In a container, defers to <see cref="ContainerHostId"/>.
+/// Collects the hardware footprint on Linux (spec LIC §5.1): <c>/sys/class/dmi/id/product_uuid</c> (or what root wrote of it into
+/// <c>/etc/watchpoint/hostinfo.json</c>, or the serial of the device tree), <c>/proc/cpuinfo</c>, <c>/etc/machine-id</c>, the
+/// serials of the disks that hold the system, also below LVM and software RAID, and the primary NIC's MAC. In a container, defers to
+/// <see cref="ContainerHostId"/>.
 /// </summary>
 /// <param name="root">The filesystem root (<c>/</c> in production; a fixture directory in tests).</param>
 /// <param name="rootBlockDeviceOverride">
 /// The block device holding <c>/</c> (e.g. <c>sda</c>), bypassing <c>/proc/mounts</c> resolution; used by tests.
 /// </param>
-internal sealed class LinuxFootprintCollector(string root = "/", string? rootBlockDeviceOverride = null) : IFootprintCollector
+/// <param name="owner">Who must have made <c>hostinfo.json</c>: root, and another one in tests.</param>
+internal sealed class LinuxFootprintCollector(string root = "/", string? rootBlockDeviceOverride = null, uint owner = 0) : IFootprintCollector
 {
+    private static readonly string[] _armNumbers = ["CPU implementer", "CPU architecture", "CPU variant", "CPU part", "CPU revision"];
+
+    private readonly PartReader _parts = new();
+
     /// <inheritdoc />
-    public Result<Footprint> Collect()
+    public Result<FootprintReading> Collect()
     {
-        var virtualisation = Virtualisation();
-
-        var cpuHash = FootprintComponent.NormalizeAndHash(FootprintComponentKind.Cpu, ReadCpu());
-
-        if (virtualisation == VirtualisationKind.Container)
+        if (Virtualisation() == VirtualisationKind.Container)
         {
             var hostIdPath = Combine("run", "watchpoint", "hostid");
-            var hostId = ContainerHostId.TryRead(hostIdPath);
-            if (hostId is null)
+            if (ContainerHostId.TryRead(hostIdPath) is not { } hostId)
             {
                 return Error.Create(ErrorKind.Unprocessable, LicensingErrors.ContainerWithoutHostId, ("path", hostIdPath));
             }
 
-            return Footprint.Create(ContainerHostId.BuildComponents(hostId, cpuHash));
+            var cpu = _parts.Read(new Dictionary<FootprintComponentKind, Func<IEnumerable<string?>>> { [FootprintComponentKind.Cpu] = () => [ReadCpu()] });
+            return FootprintReading.Of(Footprint.Create(ContainerHostId.BuildComponents(hostId, cpu.Get(FootprintComponentKind.Cpu))));
         }
 
-        var components = new Dictionary<FootprintComponentKind, string?>
+        return _parts.Read(new Dictionary<FootprintComponentKind, Func<IEnumerable<string?>>>
         {
-            [FootprintComponentKind.Board] = FootprintComponent.NormalizeAndHash(FootprintComponentKind.Board, ReadBoard()),
-            [FootprintComponentKind.Cpu] = cpuHash,
-            [FootprintComponentKind.Os] = FootprintComponent.NormalizeAndHash(FootprintComponentKind.Os, TryReadAllText(Combine("etc", "machine-id"))),
-            [FootprintComponentKind.Disk] = FootprintComponent.NormalizeAndHash(FootprintComponentKind.Disk, ReadDiskSerial()),
-            [FootprintComponentKind.Nic] = FootprintComponent.NormalizeAndHash(FootprintComponentKind.Nic, ReadPrimaryNicMac()),
-        };
-        return Footprint.Create(components);
+            [FootprintComponentKind.Board] = () => [ReadBoard()],
+            [FootprintComponentKind.Cpu] = () => [ReadCpu()],
+            [FootprintComponentKind.Os] = () => [ReadText(Combine("etc", "machine-id"))],
+            [FootprintComponentKind.Disk] = ReadDiskSerials,
+            [FootprintComponentKind.Nic] = () => [ReadPrimaryNicMac()],
+        });
     }
 
     /// <inheritdoc />
@@ -57,30 +58,28 @@ internal sealed class LinuxFootprintCollector(string root = "/", string? rootBlo
 
     private bool HasHypervisor()
     {
-        var path = Combine("proc", "cpuinfo");
-        return File.Exists(path) && File.ReadLines(path).FirstOrDefault(l => l.StartsWith("flags", StringComparison.Ordinal)) is { } flags
+        return TryReadAllText(Combine("proc", "cpuinfo"))?.Split('\n').FirstOrDefault(l => l.StartsWith("flags", StringComparison.Ordinal)) is { } flags
             && flags.Split(' ').Contains("hypervisor");
     }
 
-    private string? ReadBoard()
-    {
-        var productUuid = TryReadAllText(Combine("sys", "class", "dmi", "id", "product_uuid"));
-        if (productUuid is not null)
-        {
-            return productUuid;
-        }
+    // The first is for root only; the last is there on a machine without DMI.
+    private string? ReadBoard() => PartReader.First(
+        () => ReadText(Combine("sys", "class", "dmi", "id", "product_uuid")),
+        ReadHostInfo,
+        () => ReadText(Combine("sys", "firmware", "devicetree", "base", "serial-number")));
 
-        // Not readable without root: the installer captures it once into hostinfo.json (mode 0644).
-        var hostInfoPath = Combine("var", "lib", "watchpoint", "hostinfo.json");
-        if (!File.Exists(hostInfoPath))
+    private string? ReadHostInfo()
+    {
+        if (RootFile.TryRead(Combine("etc", "watchpoint", "hostinfo.json"), owner) is not { } text)
         {
             return null;
         }
 
         try
         {
-            using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(hostInfoPath));
-            return document.RootElement.TryGetProperty("board", out var value) ? value.GetString() : null;
+            using var document = System.Text.Json.JsonDocument.Parse(text);
+            return document.RootElement is { ValueKind: System.Text.Json.JsonValueKind.Object } info && info.TryGetProperty("board", out var value)
+                && value.ValueKind == System.Text.Json.JsonValueKind.String ? value.GetString() : null;
         }
         catch (System.Text.Json.JsonException)
         {
@@ -90,8 +89,7 @@ internal sealed class LinuxFootprintCollector(string root = "/", string? rootBlo
 
     private string? ReadCpu()
     {
-        var path = Combine("proc", "cpuinfo");
-        if (!File.Exists(path))
+        if (ReadText(Combine("proc", "cpuinfo")) is not { } text)
         {
             return null;
         }
@@ -100,7 +98,8 @@ internal sealed class LinuxFootprintCollector(string root = "/", string? rootBlo
         string? family = null;
         string? model = null;
         string? stepping = null;
-        foreach (var line in File.ReadLines(path))
+        var arm = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var line in text.Split('\n'))
         {
             var parts = line.Split(':', 2);
             if (parts.Length != 2)
@@ -110,6 +109,11 @@ internal sealed class LinuxFootprintCollector(string root = "/", string? rootBlo
 
             var key = parts[0].Trim();
             var value = parts[1].Trim();
+            if (key.StartsWith("CPU ", StringComparison.Ordinal))
+            {
+                arm.TryAdd(key, value);
+            }
+
             switch (key)
             {
                 case "model name" when modelName is null:
@@ -132,27 +136,41 @@ internal sealed class LinuxFootprintCollector(string root = "/", string? rootBlo
             }
         }
 
-        return modelName is null ? null : $"{modelName}|{family}/{model}/{stepping}";
+        // A 64-bit ARM has no name, only numbers.
+        return modelName is not null ? $"{modelName}|{family}/{model}/{stepping}"
+            : arm.ContainsKey("CPU implementer") ? "arm|" + string.Join('/', _armNumbers.Select(n => arm.GetValueOrDefault(n)))
+            : null;
     }
 
-    private string? ReadDiskSerial()
+    private List<string?> ReadDiskSerials()
     {
-        var device = rootBlockDeviceOverride ?? FindRootBlockDevice();
-        if (device is null)
+        var (serials, failure) = (new List<string?>(), (Exception?)null);
+        foreach (var disk in RootDisks())
         {
-            return null;
+            try
+            {
+                serials.Add(ReadDiskSerial(disk));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                failure ??= ex;
+            }
         }
 
-        var sysSerial = TryReadAllText(Combine("sys", "block", device, "device", "serial"));
-        if (sysSerial is not null)
-        {
-            return sysSerial;
-        }
+        return failure is null || serials.Any(s => s is not null) ? serials : throw failure;
+    }
 
+    private string? ReadDiskSerial(string device) => PartReader.First(
+        () => ReadText(Combine("sys", "block", device, "device", "serial")),
+        () => ReadUdevSerial(device),
+        () => ReadText(Combine("sys", "block", device, "serial")));
+
+    private string? ReadUdevSerial(string device)
+    {
         var udevDir = Combine("run", "udev", "data");
         if (!Directory.Exists(udevDir))
         {
-            return null;
+            throw new DirectoryNotFoundException("udev has no data.");
         }
 
         // udev data files are named "b<major>:<minor>"; scan for the one whose DEVNAME matches the device.
@@ -163,7 +181,7 @@ internal sealed class LinuxFootprintCollector(string root = "/", string? rootBlo
             {
                 lines = File.ReadAllLines(file);
             }
-            catch (IOException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 continue;
             }
@@ -183,37 +201,87 @@ internal sealed class LinuxFootprintCollector(string root = "/", string? rootBlo
         return null;
     }
 
-    private string? FindRootBlockDevice()
+    /// <summary>The disks that hold <c>/</c>: those below it when it is on LVM, on a software RAID or encrypted.</summary>
+    private SortedSet<string> RootDisks()
     {
-        var mounts = Combine("proc", "mounts");
-        if (!File.Exists(mounts))
+        var disks = new SortedSet<string>(StringComparer.Ordinal);
+        var (seen, open) = (new HashSet<string>(StringComparer.Ordinal), new Stack<string>());
+        if ((rootBlockDeviceOverride ?? RootDevice()) is { } device)
         {
-            return null;
+            open.Push(device);
         }
 
-        var rootEntry = File.ReadLines(mounts)
-            .Select(l => l.Split(' '))
-            .LastOrDefault(parts => parts.Length >= 2 && parts[1] == "/" && parts[0].StartsWith("/dev/", StringComparison.Ordinal));
-        if (rootEntry is null)
+        while (open.TryPop(out var name))
         {
-            return null;
+            var disk = DiskOf(name);
+            var below = Combine("sys", "block", disk, "slaves");
+            string[] parts = Directory.Exists(below) ? [.. Directory.EnumerateFileSystemEntries(below).Select(p => Path.GetFileName(p))] : [];
+            if (!seen.Add(disk))
+            {
+                continue;
+            }
+
+            if (parts.Length == 0)
+            {
+                disks.Add(disk);
+            }
+
+            foreach (var part in parts)
+            {
+                open.Push(part);
+            }
         }
 
-        var name = rootEntry[0]["/dev/".Length..];
-        // Strip a partition suffix: "sda2" -> "sda", "nvme0n1p2" -> "nvme0n1".
-        var partitionIndex = name.IndexOf('p', StringComparison.Ordinal);
-        if (name.StartsWith("nvme", StringComparison.Ordinal) && partitionIndex > 0 && char.IsDigit(name[partitionIndex - 1]))
+        return disks;
+    }
+
+    // The device of "/" as the kernel names it: "sda2", "nvme0n1p2", "dm-0", "md127".
+    private string? RootDevice()
+    {
+        var name = ReadText(Combine("proc", "mounts"))?.Split('\n').Select(l => l.Split(' '))
+            .LastOrDefault(parts => parts.Length >= 2 && parts[1] == "/" && parts[0].StartsWith("/dev/", StringComparison.Ordinal))?[0]["/dev/".Length..];
+        if (name is null || (name != "root" && !name.Contains('/', StringComparison.Ordinal)))
         {
-            return name[..partitionIndex];
+            return name;
         }
 
-        var trimEnd = name.Length;
-        while (trimEnd > 0 && char.IsDigit(name[trimEnd - 1]))
+        // Another name of it, as /dev/mapper/vg-root has: by its number.
+        var number = ReadText(Combine("proc", "self", "mountinfo"))?.Split('\n').Select(l => l.Split(' ')).LastOrDefault(parts => parts.Length > 4 && parts[4] == "/")?[2];
+        var blocks = Combine("sys", "block");
+        foreach (var block in Directory.Exists(blocks) ? Directory.EnumerateDirectories(blocks) : [])
         {
-            trimEnd--;
+            if ((name.StartsWith("mapper/", StringComparison.Ordinal) && TryReadAllText(Path.Combine(block, "dm", "name")) == name["mapper/".Length..])
+                || (number is not null && TryReadAllText(Path.Combine(block, "dev")) == number))
+            {
+                return Path.GetFileName(block);
+            }
+
+            if (number is not null && Directory.EnumerateDirectories(block).FirstOrDefault(p => TryReadAllText(Path.Combine(p, "dev")) == number) is { } partition)
+            {
+                return Path.GetFileName(partition);
+            }
         }
 
-        return name[..trimEnd];
+        return null;
+    }
+
+    private string DiskOf(string name)
+    {
+        var blocks = Combine("sys", "block");
+        if (Directory.Exists(Path.Combine(blocks, name)))
+        {
+            return name;
+        }
+
+        if (Directory.Exists(blocks) && Directory.EnumerateDirectories(blocks).FirstOrDefault(d => Directory.Exists(Path.Combine(d, name))) is { } disk)
+        {
+            return Path.GetFileName(disk);
+        }
+
+        // Without the folders of the kernel: "sda2" -> "sda", "nvme0n1p2" -> "nvme0n1", "mmcblk0p2" -> "mmcblk0".
+        var bare = name.TrimEnd([.. "0123456789"]);
+        return bare.Length == name.Length ? name : bare.Length > 1 && bare[^1] == 'p' && char.IsDigit(bare[^2]) ? bare[..^1]
+            : name.StartsWith("nvme", StringComparison.Ordinal) || name.StartsWith("mmcblk", StringComparison.Ordinal) ? name : bare;
     }
 
     private string? ReadPrimaryNicMac()
@@ -227,6 +295,7 @@ internal sealed class LinuxFootprintCollector(string root = "/", string? rootBlo
         var excludedPrefixes = new[] { "lo", "docker", "veth", "br-", "virbr", "tun", "tap", "wg", "vmnet", "ppp" };
         ulong? best = null;
         string? bestMac = null;
+        Exception? failure = null;
         foreach (var ifaceDir in Directory.EnumerateDirectories(netDir))
         {
             var name = Path.GetFileName(ifaceDir);
@@ -241,7 +310,16 @@ internal sealed class LinuxFootprintCollector(string root = "/", string? rootBlo
                 continue;
             }
 
-            var mac = TryReadAllText(Path.Combine(ifaceDir, "address"));
+            string? mac = null;
+            try
+            {
+                mac = ReadText(Path.Combine(ifaceDir, "address"));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                failure ??= ex;
+            }
+
             if (mac is null || !ulong.TryParse(mac.Replace(":", string.Empty), System.Globalization.NumberStyles.HexNumber, null, out var numeric))
             {
                 continue;
@@ -254,7 +332,7 @@ internal sealed class LinuxFootprintCollector(string root = "/", string? rootBlo
             }
         }
 
-        return bestMac;
+        return bestMac is null && failure is not null ? throw failure : bestMac;
     }
 
     private SmbiosInfo? ReadSmbios()
@@ -268,19 +346,17 @@ internal sealed class LinuxFootprintCollector(string root = "/", string? rootBlo
 
     private static string? TryReadAllText(string path)
     {
-        if (!File.Exists(path))
-        {
-            return null;
-        }
-
         try
         {
-            var text = File.ReadAllText(path).Trim();
-            return text.Length == 0 ? null : text;
+            return ReadText(path);
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
             return null;
         }
     }
+
+    // Nothing when it is not there or empty; throws when it is there and cannot be read.
+    private static string? ReadText(string path) =>
+        File.Exists(path) && File.ReadAllText(path).Trim().Trim('\0') is { Length: > 0 } text ? text : null;
 }

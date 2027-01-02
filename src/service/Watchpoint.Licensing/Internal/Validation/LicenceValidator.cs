@@ -129,6 +129,9 @@ internal sealed class LicenceValidator : IDisposable
     /// <summary>The same when the chip did not answer, or may not be used.</summary>
     public const string ChipUnusableReason = "chip_unusable";
 
+    /// <summary>The same when it is no match only because parts could not be read: nothing says that they are others.</summary>
+    public const string PartsUnreadableReason = "parts_unreadable";
+
     /// <summary>Gets whether the last evaluation failed: what was known may no longer be so.</summary>
     public bool LastRunFailed { get; private set; }
 
@@ -161,10 +164,10 @@ internal sealed class LicenceValidator : IDisposable
                 return failed;
             }
 
-            var best = payload.Nodes.Select(n => (n.NodeId, FootprintMatcher.Match(n.Footprint, current).MatchedCount))
+            var best = payload.Nodes.Select(n => (n.NodeId, FootprintMatcher.Match(n.Footprint, current.For(n.Footprint)).MatchedCount))
                 .OrderByDescending(m => m.MatchedCount).FirstOrDefault();
             var chip = await ReadChipAsync(payload, ct).ConfigureAwait(false);
-            if (!payload.Nodes.Any(n => n.Names(current, chip.Key)))
+            if (!payload.Nodes.Any(n => n.Names(current.For(n.Footprint), chip.Key)))
             {
                 if (WithoutItsKey(payload, current) is { } node)
                 {
@@ -519,8 +522,8 @@ internal sealed class LicenceValidator : IDisposable
     }
 
     // The parts are those of a licensed server, and only its key is missing: the chip was cleared or switched off, or the mainboard changed.
-    private static NodeFootprint? WithoutItsKey(LicencePayload payload, Footprint current) =>
-        payload.Nodes.FirstOrDefault(n => n.ChipKey is not null && FootprintMatcher.Match(n.Footprint, current).IsMatch);
+    private static NodeFootprint? WithoutItsKey(LicencePayload payload, FootprintReading current) =>
+        payload.Nodes.FirstOrDefault(n => n.ChipKey is not null && FootprintMatcher.Match(n.Footprint, current.For(n.Footprint)).IsMatch);
 
     // Only for a licence that names a key.
     private async Task<ChipReading> ReadChipAsync(LicencePayload payload, CancellationToken ct) =>
@@ -546,16 +549,20 @@ internal sealed class LicenceValidator : IDisposable
                 var bestMatch = 0;
                 foreach (var node in payload.Nodes)
                 {
-                    var match = FootprintMatcher.Match(node.Footprint, current);
+                    var match = FootprintMatcher.Match(node.Footprint, current.For(node.Footprint));
                     matches.Add(new NodeFootprintMatch(node.NodeId, match.MatchedCount, node.ChipKey is null ? null : node.ChipKey == chip.Key));
                     bestMatch = Math.Max(bestMatch, match.MatchedCount);
                 }
 
-                if (!payload.Nodes.Any(n => n.Names(current, chip.Key)))
+                if (!payload.Nodes.Any(n => n.Names(current.For(n.Footprint), chip.Key)))
                 {
                     if (WithoutItsKey(payload, current) is not null)
                     {
                         Add(issues, previous, now, LicenceIssueKind.FootprintMismatch, ("matched", bestMatch), ("reason", chip.State == ChipState.Unusable ? ChipUnusableReason : ChipReason));
+                    }
+                    else if (payload.Nodes.Any(n => n.ChipKey is null && current.IsUnreadable(n.Footprint)))
+                    {
+                        Add(issues, previous, now, LicenceIssueKind.FootprintMismatch, ("matched", bestMatch), ("reason", PartsUnreadableReason));
                     }
                     else
                     {

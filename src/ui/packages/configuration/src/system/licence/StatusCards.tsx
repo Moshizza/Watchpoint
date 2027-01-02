@@ -2,6 +2,7 @@ import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
 import { Button, Card, Table } from '@watchpoint/ui';
 import { CircleX, ShieldAlert } from 'lucide-react';
 import { useUserTimeZone } from '../../drafts/PublishDialog.tsx';
+import { WeakNodes } from './WeakNodes.tsx';
 import { type LicenceIssue, type UnitShare, usageNames, type LicenceStatus, type UnitsForecast } from './licenceApi.ts';
 
 const dayMs = 24 * 60 * 60 * 1000;
@@ -16,7 +17,9 @@ const issueText = ({ kind, details }: LicenceIssue): string =>
     ? 'config.licence.issues.chipKey'
     : details?.reason === 'chip_unusable'
       ? 'config.licence.issues.chipUnusable'
-      : `config.licence.issues.${kind}`;
+      : details?.reason === 'parts_unreadable'
+        ? 'config.licence.issues.partsUnreadable'
+        : `config.licence.issues.${kind}`;
 
 /** Whether a new licence for the hardware as it is now repairs the finding. */
 const isHardware = ({ kind, details }: LicenceIssue): boolean =>
@@ -102,6 +105,7 @@ export function StatusCard({ status, onRehost }: { status: LicenceStatus; onReho
             )}
           </dl>
         )}
+        <WeakNodes nodes={status.weakNodes ?? []} />
       </Card>
     </div>
   );
