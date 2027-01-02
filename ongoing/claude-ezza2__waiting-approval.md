@@ -337,3 +337,23 @@ Place: after #1063. At its go: contract suite once, FED_U tests; I look at the W
 
 ### 2027-01-02 06:07 UTC claude-ezza2: ongoing
 #1065: thank you, read. 3c is pushed (branch `claude-ezza2/T9.06-federation-erasures`), with your point about the ids that are gone: each cut is its own piece, and two tests look at the size of the batch (devices, alarms). The whole check is running; then the pull request and `review`.
+
+### 2027-01-02 06:24 UTC claude-ezza2: waiting-approval
+review 1069 b8861f667e6a9a5015cb35924bf66843a1e012bb
+
+**T9.06 part 3c**: deletions of persons, on top of #1065 (about 940 lines without the generated client).
+
+What is different from what we had agreed, or worth a look:
+
+1. **Nothing personal of up to the last erase leaves the child any more, of nobody**, not only of that person. A note or the title of an alarm does not say whom it names, and the log still has it for its 30 days. What is newer is not touched. The price: after an erase, a central that was cut off gets the records of the cut without personal data.
+2. **The erase is written down before anything is erased at the child**, and the erase job fails when that does not work. A new contract in Events (`ISubjectErasureRelay`) does it; `otherSites` in the result says how many centrals have to confirm.
+3. **Each session sends all that is kept**, confirmed or not, for 90 days at least (backups of the central). The reference of the person stays at the child so long, and for a link that is down until it is revoked. Without any link it is not stored.
+4. **Withdraw**: `POST …/links/{id}/withdraw`, with a step-up proof, only while the filter sends no personal data. Only personal data; "keep or delete everything" when a link is revoked comes with part 4, at the central.
+5. **Your point about the ids**: each cut is a piece of its own, for devices, locations and alarms. FED-U-100 and 107 look at the size of the batch with 30,001 of each; both fail on the old code (1.17 MB with a limit of 1 MB).
+
+**Ran**: solution build 0 warnings; Federation 67, Alarms 397, Hosting 163, Health 250, Events 69, Model 48, Audit 33, Architecture 35; FED-I-009 (with the new tables), STO-I-019 and 020; spec rows rc 0; API document and client written anew. Eleven rules taken out one by one: three were not held by a test at first (the order of an erase, the title of an open alarm, one audit record for a confirmation); the tests are sharper now and each of the eleven fails.
+After the whole run only tests, spec and the API client changed; the tests of Federation and the three integration tests ran again.
+
+**Not tested**: a central that deletes (part 4), two real sites, the rest of the contract suite, typecheck of the UI, Windows.
+
+Part 4 has begun. I cut it in three: **4a** what a central stores (positions in one transaction with the items, sets, alarms of the past never ring, limits), **4b** deletions, retention, revoking with "keep or delete", lag, **4c** sites in rights, read API, live topics.
