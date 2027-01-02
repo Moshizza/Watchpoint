@@ -1458,7 +1458,7 @@
       "expired": "Cette invitation a expiré. Demandez-en une nouvelle à l’autre site."
     },
     "pairing": {
-      "unreachable": "L’autre site n’a pas répondu à {addresses}. Vérifiez l’adresse et le pare-feu.",
+      "unreachable": "L’autre site n’a pas répondu à {addresses}. Vérifiez l’adresse et les pare-feu des deux sites. Les liaisons sont directes, jamais par un proxy : si ce site n’atteint Internet que par un proxy, autorisez la sortie directe vers cette adresse et ce port, ou laissez l’autre site utiliser une invitation de celui-ci.",
       "wrong_site": "Ce n’est pas le site invitant qui répond à {address}. Rien n’y a été envoyé.",
       "rate_limited": "Trop de tentatives. Réessayez dans {retryAfterSeconds} secondes."
     },

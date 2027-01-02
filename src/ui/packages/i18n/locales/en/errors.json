@@ -1458,7 +1458,7 @@
       "expired": "This invitation has expired. Ask the other site for a new one."
     },
     "pairing": {
-      "unreachable": "The other site did not answer at {addresses}. Check the address and the firewall.",
+      "unreachable": "The other site did not answer at {addresses}. Check the address and the firewalls of both sites. Links go directly, never through a proxy: if this site reaches the internet only through one, let this address and port out directly, or have the other site use an invitation of this one.",
       "wrong_site": "Somebody else than the inviting site answers at {address}. Nothing was sent there.",
       "rate_limited": "Too many attempts. Try again in {retryAfterSeconds} seconds."
     },

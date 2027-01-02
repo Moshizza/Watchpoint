@@ -16,8 +16,8 @@ internal sealed class SiteLinkService(LinkSessions sessions, LinkStates states, 
         var (reason, connected) = await sessions.RunAsync(entry, requestStream, responseStream.WriteAsync, dials: false, context.CancellationToken).ConfigureAwait(false);
         if (!connected && reason is (FedErrors.LoopDetectedCode or FedErrors.PeerMismatchCode or FedErrors.ProtocolUnsupportedCode or FedErrors.ProtocolInvalidCode))
         {
-            // The administrator of this site has to see it too.
-            await states.FailedAsync(entry.Link.Id, reason, context.CancellationToken).ConfigureAwait(false);
+            // The administrator of this site has to see it too, also when the other one has hung up.
+            await states.FailedAsync(entry.Link.Id, reason, CancellationToken.None).ConfigureAwait(false);
         }
     }
 }

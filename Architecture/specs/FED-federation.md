@@ -64,6 +64,8 @@ Watchpoint.Federation/
   CA is paired again.
 - **TLS**: 1.3, and 1.2 for the systems that have no 1.3 (Windows Server 2019, Windows 10), then only ECDHE with AES-GCM or ChaCha20-Poly1305. Where the
   system decides what it offers, each side looks at what was agreed before it sends anything, and ends the connection if it is less.
+- **No proxy**: a site dials the other one directly, whatever proxy the system or the service has for the internet. Where the way out leads only through a proxy, the
+  firewall has to let this one address and port through, or the other site dials.
 - **The listener** is a port of its own (`Federation:Urls`). It is open only while this site has an open invitation or a link that the other site
   dials. A certificate that is shown must belong to a link that is not revoked; only `POST /federation/v1/pair` needs none. That
   request is limited to 10 in a minute for each address and 32 KB, and before the secret is right every refusal is `fed.invitation.invalid`.
