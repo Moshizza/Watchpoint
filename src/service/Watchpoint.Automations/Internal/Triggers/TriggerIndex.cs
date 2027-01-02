@@ -11,6 +11,7 @@ internal sealed class TriggerIndex
     private static readonly IReadOnlyList<LiveAutomation> _none = [];
 
     private readonly Dictionary<EventPath, List<LiveAutomation>> _events = [];
+    private readonly Dictionary<string, List<LiveAutomation>> _scriptEvents = new(StringComparer.Ordinal);
     private readonly Dictionary<PropertyPath, List<LiveAutomation>> _properties = [];
     private readonly Dictionary<AlarmChange, List<LiveAutomation>> _alarms = [];
     private readonly Dictionary<CommandState, List<LiveAutomation>> _commands = [];
@@ -26,6 +27,9 @@ internal sealed class TriggerIndex
             {
                 case Trigger.Event t:
                     Add(_events, t.Kinds, live);
+                    break;
+                case Trigger.ScriptEvent t:
+                    Add(_scriptEvents, t.Kinds, live);
                     break;
                 case Trigger.Property:
                     Add(_properties, live.Compiled.Expressions[AutomationSubscriber.ConditionPath].ReferencedProperties, live);
@@ -44,6 +48,14 @@ internal sealed class TriggerIndex
     /// <param name="kind">The event.</param>
     /// <returns>The automations.</returns>
     public IReadOnlyList<LiveAutomation> Event(EventPath kind) => _events.GetValueOrDefault(kind) ?? _none;
+
+    /// <summary>Gets a value indicating whether events of scripts can start any.</summary>
+    public bool HasScriptEvents => _scriptEvents.Count > 0;
+
+    /// <summary>The automations an event of a script can start.</summary>
+    /// <param name="kind">The event.</param>
+    /// <returns>The automations.</returns>
+    public IReadOnlyList<LiveAutomation> ScriptEvent(string kind) => _scriptEvents.GetValueOrDefault(kind) ?? _none;
 
     /// <summary>The automations whose condition names a property.</summary>
     /// <param name="path">The property.</param>

@@ -71,15 +71,16 @@ internal sealed class RunJournal(RunStore store, IEventLogWriter writer, IEventL
     /// <param name="run">The run.</param>
     /// <param name="body">The request.</param>
     /// <param name="ct">Cancellation.</param>
+    /// <param name="script">The script that led to it.</param>
     /// <returns>A task.</returns>
-    public Task AskAsync(AutomationRunId run, StartRequestedBody body, CancellationToken ct)
+    public Task AskAsync(AutomationRunId run, StartRequestedBody body, CancellationToken ct, ScriptCause? script = null)
     {
         ArgumentNullException.ThrowIfNull(body);
-        return WriteAsync(Envelope(run.Value, AutomationRecords.StartRequested, body.At, body, body.Automation, run), ct);
+        return WriteAsync(Envelope(run.Value, AutomationRecords.StartRequested, body.At, body, body.Automation, run, script), ct);
     }
 
-    private LogEnvelope Envelope<T>(Guid id, string kind, DateTimeOffset at, T body, AutomationId? automation, AutomationRunId? run) => new(id, kind, at, null, 0, null, null,
-        automation is { } origin ? new RecordOrigin(RecordOriginType.Automation, origin.Value) : RecordOrigin.System, new RecordCorrelation(AutomationRun: run),
+    private LogEnvelope Envelope<T>(Guid id, string kind, DateTimeOffset at, T body, AutomationId? automation, AutomationRunId? run, ScriptCause? script = null) => new(id, kind, at, null, 0, null, null,
+        automation is { } origin ? new RecordOrigin(RecordOriginType.Automation, origin.Value) : RecordOrigin.System, new RecordCorrelation(AutomationRun: run, Script: script),
         registry.SerializeBody(kind, body));
 
     private async Task<Guid> WriteAsync(LogEnvelope envelope, CancellationToken ct)

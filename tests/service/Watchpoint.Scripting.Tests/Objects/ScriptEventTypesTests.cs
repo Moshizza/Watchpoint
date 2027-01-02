@@ -28,7 +28,7 @@ public sealed class ScriptEventTypesTests : IDisposable
         var delegation = new FakeDelegation();
         delegation.Trusted.Add(_publisher);
         _types = new ScriptEventTypes(_store, _catalogue);
-        _documents = new ScriptDocuments(_store, _users, delegation, new EndpointSecrets(), new FakeTimeProvider(), new FakeLicence(), _uses);
+        _documents = new ScriptDocuments(_store, _users, delegation, new EndpointSecrets(), new FakeTimeProvider(), new FakeLicence(), [_uses]);
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -72,7 +72,7 @@ public sealed class ScriptEventTypesTests : IDisposable
 
         // What a rule may name once a draft is published.
         DraftEntry[] draft = [View.Entry(a, Document("gates", "open")), View.Entry(b, Document("doors"), EntryOperation.Update)];
-        (_types.Exists("script.doors.stuck", []), _types.Exists("script.doors.stuck", draft), _types.Exists("script.gates.open", []), _types.Exists("script.gates.open", draft)).ShouldBe((true, false, false, true));
+        (_types.Find("script.doors.stuck", []) is not null, _types.Find("script.doors.stuck", draft) is not null, _types.Find("script.gates.open", []) is not null, _types.Find("script.gates.open", draft) is not null).ShouldBe((true, false, false, true));
     }
 
     [Fact(DisplayName = "SCR_U_134: an event that a rule names goes only with the rule: not by its name, by the key, by another script of that key or with the script")]

@@ -375,7 +375,7 @@ internal sealed class RunStore
                     return null;
                 }
 
-                _asked.Add(new RunStart(asked, body.Automation, body.Version, body.At, ChainOf(body.Cause), null, body.Trigger));
+                _asked.Add(new RunStart(asked, body.Automation, body.Version, body.At, ChainOf(body.Cause), null, body.Trigger, e.Corr.Script));
                 return asked;
             case AutomationRecords.CancelRequested when record.BodyAs<CancelRequestedBody>(registry) is var body:
                 return Known(body.Run) && !_ended.ContainsKey(body.Run) && _cancelled.Add(body.Run) ? body.Run : null;
@@ -391,7 +391,7 @@ internal sealed class RunStore
                 _queued.RemoveAll(q => q.Run == start.Run);
                 _starts.Enqueue((e.Ts, start.Automation));
                 _open[start.Run] = new RunState(start.Run, start.Automation, start.Version, start.Chain, e.Ts, start.Trigger, body.Vars, new Dictionary<string, Kernel.Values.WpValue>(), RunState.At(body.First),
-                    RequestedAt: start.RequestedAt, Key: start.Key);
+                    RequestedAt: start.RequestedAt, Key: start.Key, Script: start.Script);
                 return start.Run;
             case AutomationRecords.RunQueued when record.BodyAs<RunQueuedBody>(registry) is var body:
                 Looked(body.Request);

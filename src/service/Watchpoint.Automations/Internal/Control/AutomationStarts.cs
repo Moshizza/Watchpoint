@@ -1,4 +1,7 @@
 using System.Text.Json;
+using System.Threading.Channels;
+using Microsoft.Extensions.Logging;
+using Watchpoint.Audit.Contracts;
 using Watchpoint.Automations.Contracts;
 using Watchpoint.Automations.Internal.Compile;
 using Watchpoint.Automations.Internal.Configuration;
@@ -17,8 +20,14 @@ namespace Watchpoint.Automations.Internal.Control;
 /// <param name="runs">The runs.</param>
 /// <param name="journal">Their log.</param>
 /// <param name="identities">Who may start what.</param>
-internal sealed class AutomationStarts(AutomationCatalog catalog, RunStore runs, RunJournal journal, IdentityCheck identities) : IAutomationStarts
+/// <param name="time">The clock.</param>
+/// <param name="logger">The logger.</param>
+/// <param name="audit">The audit trail.</param>
+internal sealed class AutomationStarts(AutomationCatalog catalog, RunStore runs, RunJournal journal, IdentityCheck identities, TimeProvider time, ILogger<AutomationStarts> logger,
+    IAuditSink? audit = null) : IAutomationStarts, IAsyncDisposable
 {
+    private readonly AuditOutbox _audit = new(audit, time, ex => AutomationsLog.AuditFailed(logger, ex), (action, lost) => AutomationsLog.AuditLost(logger, action, lost));
+
     /// <inheritdoc />
     public Result Check(AutomationId automation, JsonElement? parameters, bool byHand, IDraftView? draft = null) => Values(automation, parameters, byHand, draft, out _);
 
@@ -30,12 +39,17 @@ internal sealed class AutomationStarts(AutomationCatalog catalog, RunStore runs,
         Find(automation, draft) is { } found && AutomationCalls.WithCalled(found, id => Find(id, draft)).Any(a => identities.Check(a, null).StepUp);
 
     /// <inheritdoc />
-    public async Task<Result> StartAsync(AutomationStart start, CancellationToken ct)
+    public AutomationId? Find(UserId user, string keyOrId) =>
+        (Guid.TryParse(keyOrId, out var id) ? catalog.All.GetValueOrDefault(AutomationId.From(id)) : catalog.All.Values.FirstOrDefault(a => a.Automation?.Key == keyOrId)) is { Automation: { } automation } live
+            && identities.Knows(user, automation) ? live.Id : null;
+
+    /// <inheritdoc />
+    public async Task<Result<AutomationRunId>> StartAsync(AutomationStart start, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(start);
         if (Values(start.Automation, start.Parameters, byHand: false, null, out var values) is { IsSuccess: false } refused)
         {
-            return refused;
+            return refused.Error;
         }
 
         if (!May(start.Identity, start.Automation))
@@ -45,7 +59,11 @@ internal sealed class AutomationStarts(AutomationCatalog catalog, RunStore runs,
 
         values["time"] = WpValue.Timestamp(start.At.ToUniversalTime());
         values["caller"] = WpValue.String(start.Caller);
-        values["alarm"] = WpValue.String(start.Alarm.Value.ToString("D"));
+        if (start.Alarm is { } alarm)
+        {
+            values["alarm"] = WpValue.String(alarm.Value.ToString("D"));
+        }
+
         if (start.Cause is { } cause)
         {
             values["callerRun"] = WpValue.String(cause.Value.ToString("D"));
@@ -55,11 +73,70 @@ internal sealed class AutomationStarts(AutomationCatalog catalog, RunStore runs,
         await journal.CatchUpAsync(ct).ConfigureAwait(false);
         if (!runs.Knows(run))
         {
-            await journal.AskAsync(run, new StartRequestedBody(start.Automation, catalog.All[start.Automation].Version, start.At, values, start.Cause), ct).ConfigureAwait(false);
+            await journal.AskAsync(run, new StartRequestedBody(start.Automation, catalog.All[start.Automation].Version, start.At, values, start.Cause), ct, start.Script).ConfigureAwait(false);
         }
 
-        return Result.Success();
+        if (start is { Script: { } script, Alarm: null } && _audit.IsActive)
+        {
+            // The id is that of the run: asked for again, it is stored once.
+            Dictionary<string, object> detail = new(StringComparer.Ordinal) { ["run"] = run.Value, ["runsAs"] = start.Identity.Value };
+            if (script.Run is { } by)
+            {
+                detail["scriptRun"] = by.Value;
+            }
+
+            _audit.Add(new AuditRecord(new AuditAction("automations.started"), AuditOutcome.Success,
+                new AuditActor(ActorKind.Script, script.Id.Value, script.Id.Value.ToString("D"), null, null, null, null), [new AuditObjectRef("automations.automation", start.Automation.Value)],
+                null, JsonSerializer.SerializeToElement(detail), AuditSeverity.Normal, run.Value, start.At, run.Value));
+        }
+
+        return run;
     }
+
+    /// <inheritdoc />
+    public async Task<AutomationOutcome?> WaitAsync(AutomationRunId run, bool untilEnded, CancellationToken ct)
+    {
+        var changed = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
+        void Wake(AutomationRunId which)
+        {
+            if (which == run)
+            {
+                changed.Writer.TryWrite(true);
+            }
+        }
+
+        runs.Changed += Wake;
+        try
+        {
+            while (true)
+            {
+                var place = runs.PlaceOf(run);
+                if (place.Ended is { } ended)
+                {
+                    return new AutomationOutcome(ended.Ran, ended.Error);
+                }
+
+                if (place.IsNowhere)
+                {
+                    return null;
+                }
+
+                if (!untilEnded && place.Asked is null)
+                {
+                    return new AutomationOutcome(true, null);
+                }
+
+                await changed.Reader.ReadAsync(ct).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            runs.Changed -= Wake;
+        }
+    }
+
+    /// <inheritdoc />
+    public ValueTask DisposeAsync() => _audit.DisposeAsync();
 
     private Automation? Find(AutomationId id, IDraftView? draft) => draft?.Entries.FirstOrDefault(e => e.Ref.Type == AutomationDocuments.Type && e.Ref.Id == id.Value) is not { } entry
         ? catalog.All.GetValueOrDefault(id)?.Automation

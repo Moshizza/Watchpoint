@@ -902,7 +902,8 @@
       "not_found": "\"{name}\" was not found, or the identity of the script may not see it.",
       "too_many_results": "There are more than {max} results; ask for less.",
       "unknown_method": "The script called an API method that does not exist.",
-      "not_confirmed": "It is not known whether this was done: the event log did not answer in time, and it may still happen. Calling again asks for it a second time."
+      "not_confirmed": "It is not known whether this was done: the event log did not answer in time, and it may still happen. Calling again asks for it a second time.",
+      "timeout": "The automation did not end within {seconds} seconds. Its run goes on."
     },
     "document": {
       "file_name": "\"{name}\" cannot be the name of a file. Use letters, digits, _ and -, folders with /, and .js at the end.",
@@ -953,6 +954,7 @@
       "event_size": "The payload of an event may have at most {kilobytes} KB.",
       "messages": "The script sends more than {max} messages to other scripts in one minute.",
       "message_size": "A message to other scripts may have at most {kilobytes} KB.",
+      "automations": "The script starts more than {max} automations in one minute.",
       "notifications": "The script sends more than {max} notifications in one minute.",
       "chain": "Scripts started each other more than {max} times in a row; the chain was stopped."
     },

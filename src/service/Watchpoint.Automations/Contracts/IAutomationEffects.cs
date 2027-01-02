@@ -1,5 +1,6 @@
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Pipeline.Contracts;
 
 namespace Watchpoint.Automations.Contracts;
 
@@ -15,7 +16,11 @@ namespace Watchpoint.Automations.Contracts;
 /// <param name="CountedIn">An alarm of the automation to count it in when that one is still open, because it raises too many (spec AUT §7.7).</param>
 /// <param name="CountedInDevice">The device of that alarm.</param>
 public sealed record AlarmToRaise(AlarmId Id, AutomationId Automation, AutomationRunId Run, string Text, int Priority, DeviceId? Device, UserId? Identity, string? Error = null,
-    AlarmId? CountedIn = null, DeviceId? CountedInDevice = null);
+    AlarmId? CountedIn = null, DeviceId? CountedInDevice = null)
+{
+    /// <summary>Gets the script that led to the run (spec SCR §8).</summary>
+    public ScriptCause? Script { get; init; }
+}
 
 /// <summary>What a run does to an alarm.</summary>
 public enum AlarmChangeKind
@@ -38,7 +43,11 @@ public enum AlarmChangeKind
 /// <param name="Request">The id of the request: the same again changes nothing.</param>
 /// <param name="Priority">The new priority.</param>
 /// <param name="Text">The comment, or the report.</param>
-public sealed record AlarmToChange(AlarmId Alarm, AlarmChangeKind Kind, AutomationRunId Run, UserId Identity, Guid Request, int? Priority = null, string? Text = null);
+public sealed record AlarmToChange(AlarmId Alarm, AlarmChangeKind Kind, AutomationRunId Run, UserId Identity, Guid Request, int? Priority = null, string? Text = null)
+{
+    /// <summary>Gets the script that led to the run (spec SCR §8).</summary>
+    public ScriptCause? Script { get; init; }
+}
 
 /// <summary>How a message goes out.</summary>
 public enum MessageChannel

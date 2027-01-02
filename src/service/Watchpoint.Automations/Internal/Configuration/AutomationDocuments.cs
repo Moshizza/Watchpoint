@@ -4,6 +4,7 @@ using Watchpoint.Automations.Contracts;
 using Watchpoint.Automations.Internal.Compile;
 using Watchpoint.Automations.Internal.Document;
 using Watchpoint.Automations.Internal.Storage;
+using Watchpoint.Automations.Internal.Triggers;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Scheduling.Contracts;
@@ -16,7 +17,9 @@ namespace Watchpoint.Automations.Internal.Configuration;
 /// <param name="identities">Checks the rights.</param>
 /// <param name="calendars">Which calendars exist.</param>
 /// <param name="starters">Who starts automations from other modules.</param>
-internal sealed class AutomationDocuments(IAutomationStore store, FlowCompiler compiler, IdentityCheck identities, ICalendarUsage calendars, IAutomationStarters? starters = null)
+/// <param name="scriptEvents">The events that scripts declare; <see langword="null"/> without scripts: then there are none.</param>
+internal sealed class AutomationDocuments(IAutomationStore store, FlowCompiler compiler, IdentityCheck identities, ICalendarUsage calendars, IAutomationStarters? starters = null,
+    IDraftEventKinds? scriptEvents = null)
     : IConfigModuleDocuments
 {
     /// <summary>The module.</summary>
@@ -130,7 +133,7 @@ internal sealed class AutomationDocuments(IAutomationStore store, FlowCompiler c
     public Compilation Compile(Guid id, JsonElement content, IDraftView draft, Func<string, bool>? mayGoOn = null)
     {
         ArgumentNullException.ThrowIfNull(draft);
-        return compiler.Compile(id, content, key => calendars.Exists(key, draft.Entries), mayGoOn);
+        return compiler.Compile(id, content, key => calendars.Exists(key, draft.Entries), mayGoOn, kind => scriptEvents?.Find(kind, draft.Entries));
     }
 
     /// <summary>The refusal of a second automation with a key.</summary>
@@ -191,6 +194,21 @@ internal sealed class AutomationDocuments(IAutomationStore store, FlowCompiler c
 
         var touched = draft.Entries.Where(e => e.Ref.Type == Type).Select(e => e.Ref.Id).ToHashSet();
         return (await store.ListAsync(ct).ConfigureAwait(false)).Any(r => r.Id != id && r.Key == key && !touched.Contains(r.Id));
+    }
+}
+
+/// <summary>The events of scripts that start automations (SCR §7): a script does not lose one unnoticed.</summary>
+/// <param name="catalog">The automations in force.</param>
+internal sealed class AutomationEventKinds(AutomationCatalog catalog) : IEventKindUses
+{
+    /// <inheritdoc />
+    public IReadOnlyList<ObjectUse> UsersOf(IReadOnlySet<string> kinds, IReadOnlyCollection<DraftEntry> draft)
+    {
+        ArgumentNullException.ThrowIfNull(kinds);
+        ArgumentNullException.ThrowIfNull(draft);
+        var touched = draft.Where(e => e.Ref.Type == AutomationDocuments.Type).Select(e => e.Ref.Id).ToHashSet();
+        return [.. catalog.All.Values.Where(a => !touched.Contains(a.Id.Value) && a.Automation?.Trigger is Trigger.ScriptEvent t && t.Kinds.Any(kinds.Contains))
+            .Select(a => new ObjectUse(AutomationDocuments.Type, a.Id.Value, a.Automation!.Name.Default, AutomationCalendars.ViewPermission)).OrderBy(u => u.Name, StringComparer.Ordinal)];
     }
 }
 

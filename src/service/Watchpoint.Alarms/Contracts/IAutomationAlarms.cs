@@ -24,6 +24,9 @@ public sealed record AutomationAlarm(
     /// <summary>Gets the script that raises it. Its identity needs the right to raise alarms there as well.</summary>
     public ScriptCause? Script { get; init; }
 
+    /// <summary>Gets the script that led to the run of the automation (spec SCR §8).</summary>
+    public ScriptCause? Cause { get; init; }
+
     /// <summary>Gets the key of the rule the alarm shows: <c>script.</c> and the key of the script. The id stays when the script gets another key.</summary>
     public string? ScriptRule { get; init; }
 }

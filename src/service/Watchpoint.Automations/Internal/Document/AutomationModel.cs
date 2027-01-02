@@ -158,8 +158,13 @@ internal abstract record Trigger
     /// <param name="Changes">Which of the two.</param>
     internal sealed record Maintenance(IReadOnlyList<MaintenanceEdge> Changes) : Trigger;
 
+    /// <summary>A script emits an event.</summary>
+    /// <param name="Kinds">The events, <c>script.&lt;key&gt;.&lt;name&gt;</c>.</param>
+    /// <param name="Condition">What must hold as well.</param>
+    internal sealed record ScriptEvent(IReadOnlyList<string> Kinds, string? Condition) : Trigger;
+
     /// <summary>Gets a value indicating whether a device is behind the start.</summary>
-    public bool HasDevice => this is not (Manual or Called or Webhook or Schedule or Maintenance);
+    public bool HasDevice => this is not (Manual or Called or Webhook or Schedule or Maintenance or ScriptEvent);
 
     /// <summary>Gets what whoever starts it gives.</summary>
     public virtual IReadOnlyList<Parameter> Given => [];

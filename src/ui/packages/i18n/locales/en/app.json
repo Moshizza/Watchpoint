@@ -4812,7 +4812,8 @@
           "maintenance": "Maintenance",
           "manual": "A person",
           "called": "Another automation or an alarm rule",
-          "webhook": "Another system (webhook)"
+          "webhook": "Another system (webhook)",
+          "scriptEvent": "Event of a script"
         },
         "hints": {
           "event": "Starts each time a device reports one of these events.",

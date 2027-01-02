@@ -11,6 +11,7 @@ const triggerMembers: Readonly<Record<string, readonly string[]>> = {
   called: ['caller', 'callerRun', 'alarm'],
   webhook: ['request'],
   maintenance: ['change', 'period', 'wholeSite'],
+  scriptEvent: ['event', 'severity'],
 };
 
 /** What a step gives to those after it. */

@@ -38,6 +38,8 @@ export const triggerKinds = [
   'called',
   'webhook',
 ] as const;
+/** Those the lists know; the editor keeps what it has no form for. */
+export const listedTriggers = [...triggerKinds, 'scriptEvent'] as const;
 export type TriggerKind = (typeof triggerKinds)[number];
 /** Triggers with a device behind them: expressions then know `device`. */
 export const deviceTriggers: readonly string[] = ['event', 'property', 'alarm', 'commandResult'];

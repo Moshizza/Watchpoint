@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Values;
+using Watchpoint.Pipeline.Contracts;
 
 namespace Watchpoint.Automations.Internal.Engine;
 
@@ -82,10 +83,11 @@ internal sealed record RunHold(DateTimeOffset Since, UserId? By);
 /// <param name="Key">The value runs of the automation are told apart by.</param>
 /// <param name="Holds">Why it does not go on: somebody, maintenance, or both.</param>
 /// <param name="HeldFor">How long it was held before; that time does not count for its longest duration.</param>
+/// <param name="Script">The script that led to it: what the run does carries it on, so that a ring of scripts and automations ends (spec SCR §8).</param>
 internal sealed record RunState(AutomationRunId Id, AutomationId Automation, long Version, IReadOnlyList<AutomationId> Chain, DateTimeOffset StartedAt,
     IReadOnlyDictionary<string, WpValue> Trigger, IReadOnlyDictionary<string, WpValue> Vars, IReadOnlyDictionary<string, WpValue> Results, IReadOnlyDictionary<string, Strand> Strands,
     int Steps = 0, RunStatus Status = RunStatus.Running, string? Error = null, string? Message = null, DateTimeOffset RequestedAt = default, string? Key = null,
-    IReadOnlyList<RunHold>? Holds = null, TimeSpan HeldFor = default)
+    IReadOnlyList<RunHold>? Holds = null, TimeSpan HeldFor = default, ScriptCause? Script = null)
 {
     /// <summary>The flows of a run that begins.</summary>
     /// <param name="first">The first step.</param>

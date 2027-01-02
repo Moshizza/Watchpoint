@@ -1,7 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
-using Watchpoint.Alarms.Contracts;
 using Watchpoint.Integrations.Hosting.Contracts;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Scripting.Contracts;
@@ -133,6 +132,7 @@ public static class ScriptingModule
         services.AddSingleton<IScriptApiArea, EventsArea>();
         services.AddSingleton<IScriptApiArea>(sp => ActivatorUtilities.CreateInstance<MessagesArea>(sp, new Lazy<TriggerCalls>(sp.GetRequiredService<TriggerCalls>)));
         services.AddSingleton<IScriptApiArea, NotifyArea>();
+        services.AddSingleton<IScriptApiArea, AutomationsArea>();
         services.AddSingleton<IScriptApiArea, TimeArea>();
         services.AddSingleton<IScriptApiArea, StorageArea>();
         services.AddSingleton<IScriptApiArea, HttpArea>();

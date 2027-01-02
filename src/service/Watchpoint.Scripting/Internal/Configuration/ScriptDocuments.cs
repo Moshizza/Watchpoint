@@ -1,6 +1,5 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
-using Watchpoint.Alarms.Contracts;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
@@ -13,7 +12,7 @@ using Watchpoint.Storage.Contracts;
 namespace Watchpoint.Scripting.Internal.Configuration;
 
 /// <summary>The live <c>scripts.script</c> and <c>scripts.httpEndpoint</c> documents and their rules (spec CFG §4, SCR §6, §9).</summary>
-internal sealed class ScriptDocuments(IScriptStore store, IUserDirectory users, IRightsDelegation delegation, EndpointSecrets secrets, TimeProvider time, IScriptingLicence? licence = null, IEventKindUses? uses = null)
+internal sealed class ScriptDocuments(IScriptStore store, IUserDirectory users, IRightsDelegation delegation, EndpointSecrets secrets, TimeProvider time, IScriptingLicence? licence = null, IEnumerable<IEventKindUses>? uses = null)
     : IConfigModuleDocuments
 {
     /// <summary>The module in the catalogue of object types, and the part of the configuration (STO §7.4).</summary>
@@ -131,9 +130,11 @@ internal sealed class ScriptDocuments(IScriptStore store, IUserDirectory users, 
 
         using var before = JsonDocument.Parse(live.Document);
         var gone = ScriptEventTypes.KindsOf(before.RootElement).Except(entry is { Operation: not EntryOperation.Delete, Content: { } after } ? ScriptEventTypes.KindsOf(after) : [])
-            .Where(k => uses.UsersOf(new HashSet<string>(StringComparer.Ordinal) { k }, draft.Entries).Count > 0).ToHashSet(StringComparer.Ordinal);
+            .Where(k => UsersOf(new HashSet<string>(StringComparer.Ordinal) { k }).Count > 0).ToHashSet(StringComparer.Ordinal);
         return gone.Count == 0 ? null
-            : ObjectsInUse.Problem(ScriptErrors.EventInUse, entry.Operation == EntryOperation.Delete ? null : "/eventTypes", uses.UsersOf(gone, draft.Entries), ("events", string.Join(", ", gone.Order(StringComparer.Ordinal))));
+            : ObjectsInUse.Problem(ScriptErrors.EventInUse, entry.Operation == EntryOperation.Delete ? null : "/eventTypes", UsersOf(gone), ("events", string.Join(", ", gone.Order(StringComparer.Ordinal))));
+
+        List<ObjectUse> UsersOf(IReadOnlySet<string> kinds) => [.. uses.SelectMany(u => u.UsersOf(kinds, draft.Entries))];
     }
 
     /// <summary>The same rule as for automations (AUT §5): a script user that people made, whom the publisher may let act.</summary>

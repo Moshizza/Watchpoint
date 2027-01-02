@@ -4812,7 +4812,8 @@
           "maintenance": "Maintenance",
           "manual": "Une personne",
           "called": "Une autre automatisation ou une règle d’alarme",
-          "webhook": "Un autre système (webhook)"
+          "webhook": "Un autre système (webhook)",
+          "scriptEvent": "Événement d’un script"
         },
         "hints": {
           "event": "Démarre chaque fois qu’un équipement signale l’un de ces événements.",

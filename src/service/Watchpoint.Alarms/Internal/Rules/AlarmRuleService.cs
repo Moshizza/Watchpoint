@@ -191,7 +191,7 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
     {
         ArgumentNullException.ThrowIfNull(rule);
         Func<string, bool>? exists = calendarUsage is null || draft is null ? null : key => calendarUsage.Exists(key, draft);
-        var then = draftEvents is null || draft is null ? compiler : compiler.With(kind => draftEvents.Exists(kind, draft));
+        var then = draftEvents is null || draft is null ? compiler : compiler.With(kind => draftEvents.Find(kind, draft) is not null);
         var result = then.Compile(rule, OtherKeys(rule), exists, mayGoOn: isRollback ? _ => true : StoredUnchecked(rule.Id));
         return new AlarmRuleValidation(result.Problems.Count == 0, [.. result.Problems.Select(p => new AlarmRuleProblem(p.Code, p.Path, p.Args)), .. Unchecked(result)]);
     }

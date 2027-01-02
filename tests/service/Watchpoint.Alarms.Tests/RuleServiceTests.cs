@@ -282,7 +282,7 @@ public sealed class RuleServiceTests : IDisposable
     {
         public HashSet<string> Then { get; } = [];
 
-        public bool Exists(string kind, IReadOnlyCollection<DraftEntry> draft) => Then.Contains(kind);
+        public System.Text.Json.JsonElement? Find(string kind, IReadOnlyCollection<DraftEntry> draft) => Then.Contains(kind) ? default(System.Text.Json.JsonElement) : null;
     }
 
     private sealed class FakeScriptCatalogue : Watchpoint.Events.Contracts.IScriptEventCatalogue

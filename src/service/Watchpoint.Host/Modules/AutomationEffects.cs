@@ -20,14 +20,14 @@ internal sealed class AutomationEffects(IAutomationAlarms raising, IAlarmService
     {
         ArgumentNullException.ThrowIfNull(alarm);
         return raising.RaiseAsync(new AutomationAlarm(alarm.Id, alarm.Automation, alarm.Run, alarm.Text, alarm.Priority, alarm.Device, alarm.Identity, alarm.Error,
-            alarm.CountedIn, alarm.CountedInDevice), ct);
+            alarm.CountedIn, alarm.CountedInDevice) { Cause = alarm.Script }, ct);
     }
 
     public Task<Result> ChangeAsync(AlarmToChange change, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(change);
         // Without a session: the rights of the identity decide, as for commands (ALM §7.3).
-        var actor = new AlarmActor(change.Identity, null, ClientKind.Api) { Request = change.Request, Run = change.Run };
+        var actor = new AlarmActor(change.Identity, null, ClientKind.Api) { Request = change.Request, Run = change.Run, Cause = change.Script };
         return change.Kind switch
         {
             AlarmChangeKind.Priority => alarms.SetPriorityAsync(change.Alarm, actor, change.Priority!.Value, ct),

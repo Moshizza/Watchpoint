@@ -76,4 +76,10 @@ internal static partial class AutomationsLog
 
     [LoggerMessage(2931, LogLevel.Error, "The trigger of automation {Key} could not be evaluated for record {RecordId}")]
     public static partial void TriggerFailed(ILogger logger, string key, Guid recordId, Exception exception);
+
+    [LoggerMessage(2922, LogLevel.Warning, "A start of an automation by a script is not in the audit yet; it is tried again")]
+    public static partial void AuditFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(2923, LogLevel.Error, "The audit record {Action} of a script is lost; {Lost} are since the start")]
+    public static partial void AuditLost(ILogger logger, string action, long lost);
 }

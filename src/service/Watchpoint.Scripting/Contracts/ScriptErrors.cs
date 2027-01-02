@@ -105,6 +105,9 @@ public static class ScriptErrors
     /// <summary>The log did not say in time whether what was asked for is done: it may still happen, and another call asks for it a second time.</summary>
     public const string ApiNotConfirmed = "scr.api.not_confirmed";
 
+    /// <summary>An automation did not end in the time the script waits for it (args <c>seconds</c>). Its run goes on.</summary>
+    public const string ApiTimeout = "scr.api.timeout";
+
     /// <summary>The identity does not exist, is no script user, or is switched off.</summary>
     public const string ApiIdentityUnusable = "scr.api.identity_unusable";
 
@@ -116,6 +119,9 @@ public static class ScriptErrors
 
     /// <summary>More results than one call gives out.</summary>
     public const string ApiTooManyResults = "scr.api.too_many_results";
+
+    /// <summary>Too many starts of automations in a minute (args <c>max</c>).</summary>
+    public const string LimitAutomations = "scr.limit.automations";
 
     /// <summary>Too many API calls in a short time.</summary>
     public const string LimitCalls = "scr.limit.calls";

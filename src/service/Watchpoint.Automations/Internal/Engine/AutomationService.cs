@@ -19,8 +19,9 @@ namespace Watchpoint.Automations.Internal.Engine;
 /// <param name="logger">The logger.</param>
 /// <param name="history">Copies the runs into the database.</param>
 /// <param name="maintenance">Starts automations when maintenance starts or ends.</param>
+/// <param name="scriptEvents">Starts automations when a script emits an event.</param>
 internal sealed class AutomationService(RunJournal journal, AutomationEngine engine, ILeaseGate gate, TimeProvider time, ILogger<AutomationService> logger, RunHistoryWriter? history = null,
-    MaintenanceTriggers? maintenance = null)
+    MaintenanceTriggers? maintenance = null, ScriptEventTriggers? scriptEvents = null)
     : BackgroundService, IOutsideWork
 {
     /// <summary>The lease.</summary>
@@ -77,6 +78,12 @@ internal sealed class AutomationService(RunJournal journal, AutomationEngine eng
             var lost = await gate.WaitUntilHeldAsync(Lease, ct).ConfigureAwait(false);
             using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, lost);
             await maintenance.RunAsync(either.Token).ConfigureAwait(false);
+        }, stoppingToken),
+        scriptEvents is null ? Task.CompletedTask : RepeatAsync(async ct =>
+        {
+            var lost = await gate.WaitUntilHeldAsync(Lease, ct).ConfigureAwait(false);
+            using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, lost);
+            await scriptEvents.RunAsync(either.Token).ConfigureAwait(false);
         }, stoppingToken));
 
     private async Task RepeatAsync(Func<CancellationToken, Task> work, CancellationToken ct)

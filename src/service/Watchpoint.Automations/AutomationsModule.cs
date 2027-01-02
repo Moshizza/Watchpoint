@@ -77,6 +77,8 @@ public static class AutomationsModule
         services.AddSingleton<IRunHistoryStore, RunHistoryStore>();
         services.AddSingleton<RunHistoryWriter>();
         services.AddSingleton<MaintenanceTriggers>();
+        services.AddSingleton<ScriptEventTriggers>();
+        services.AddSingleton<IEventKindUses, AutomationEventKinds>();
         services.AddSingleton<AutomationService>();
         services.AddHostedService(sp => sp.GetRequiredService<AutomationService>());
         services.AddSingleton<IOutsideWork>(sp => sp.GetRequiredService<AutomationService>());

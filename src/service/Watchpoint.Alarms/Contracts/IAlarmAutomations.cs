@@ -2,6 +2,7 @@ using System.Text.Json;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Pipeline.Contracts;
 
 namespace Watchpoint.Alarms.Contracts;
 
@@ -47,4 +48,8 @@ public interface IAlarmAutomations
 /// <param name="At">When the alarm changed.</param>
 /// <param name="Cause">The run of an automation that changed the alarm.</param>
 public sealed record AlarmAutomationStart(AutomationId Automation, JsonElement? Parameters, UserId Identity, AlarmId Alarm, string RuleKey, AlarmActionOn On, int Action, DateTimeOffset At,
-    AutomationRunId? Cause);
+    AutomationRunId? Cause)
+{
+    /// <summary>Gets the script that led to the change of the alarm (spec SCR §8).</summary>
+    public ScriptCause? Script { get; init; }
+}

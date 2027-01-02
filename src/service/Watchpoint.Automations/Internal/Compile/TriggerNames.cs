@@ -13,8 +13,9 @@ internal static class TriggerNames
     /// <summary>The members of <c>trigger</c>.</summary>
     /// <param name="trigger">The trigger.</param>
     /// <param name="types">The device types of its scope.</param>
+    /// <param name="scriptEvents">The fields of the events of scripts; <see langword="null"/>: not known, so any field is accepted.</param>
     /// <returns>The object type.</returns>
-    public static ExprType Of(Trigger trigger, IReadOnlyList<DeviceTypeDefinition> types)
+    public static ExprType Of(Trigger trigger, IReadOnlyList<DeviceTypeDefinition> types, Func<string, JsonElement?>? scriptEvents = null)
     {
         ArgumentNullException.ThrowIfNull(trigger);
         ArgumentNullException.ThrowIfNull(types);
@@ -32,7 +33,13 @@ internal static class TriggerNames
             case Trigger.Event e:
                 members["event"] = ExprType.String;
                 members["severity"] = ExprType.String;
-                members["payload"] = ExprType.ObjectOf(Payload(e, types));
+                members["payload"] = ExprType.ObjectOf(Payload(types.SelectMany(t => e.Kinds.Select(k => t.Events.GetValueOrDefault(k)?.Payload)).OfType<ParameterSchema>()));
+                break;
+            case Trigger.ScriptEvent s:
+                members["event"] = ExprType.String;
+                members["severity"] = ExprType.String;
+                members["payload"] = scriptEvents is null ? ExprType.Object
+                    : ExprType.ObjectOf(Payload(s.Kinds.Select(scriptEvents).OfType<JsonElement>().Select(f => new ParameterSchema(f))));
                 break;
             case Trigger.Alarm:
                 members["alarm"] = ExprType.String;
@@ -86,13 +93,13 @@ internal static class TriggerNames
             : new Dictionary<string, ExprType>(StringComparer.Ordinal);
     }
 
-    private static Dictionary<string, ExprType> Payload(Trigger.Event trigger, IReadOnlyList<DeviceTypeDefinition> types)
+    private static Dictionary<string, ExprType> Payload(IEnumerable<ParameterSchema> events)
     {
         // A field some of the events lack is empty for those.
         Dictionary<string, ExprType> fields = new(StringComparer.Ordinal);
-        foreach (var definition in types.SelectMany(t => trigger.Kinds.Select(k => t.Events.GetValueOrDefault(k))).OfType<EventDefinition>())
+        foreach (var payload in events)
         {
-            foreach (var (name, type) in Fields(definition.Payload))
+            foreach (var (name, type) in Fields(payload))
             {
                 fields[name] = fields.TryGetValue(name, out var other) && other.Kind != type.Kind ? ExprType.Unknown : type;
             }

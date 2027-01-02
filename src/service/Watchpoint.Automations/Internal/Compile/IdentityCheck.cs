@@ -36,8 +36,10 @@ internal sealed class IdentityCheck(SiteTypes site, IUserDirectory users, IRight
     public static readonly PermissionCode Run = PermissionCode.FromTrusted(AutomationPermissions.Run);
 
     private static readonly PermissionCode _view = PermissionCode.FromTrusted("operate.devices.view");
+    private static readonly PermissionCode _viewAutomations = PermissionCode.FromTrusted(AutomationPermissions.View);
     private static readonly PermissionCode _personalData = PermissionCode.FromTrusted(Watchpoint.Model.Contracts.PersonalData.Permission);
     private static readonly PermissionCode _viewAlarms = PermissionCode.FromTrusted("alarms.view");
+    private static readonly PermissionCode _viewSystemEvents = PermissionCode.FromTrusted(Watchpoint.Events.Contracts.EventPermissions.SystemEventsView);
     private static readonly PermissionCode _acknowledge = PermissionCode.FromTrusted("alarms.acknowledge");
     private static readonly PermissionCode _comment = PermissionCode.FromTrusted("alarms.comment");
     private static readonly PermissionCode _close = PermissionCode.FromTrusted("alarms.close");
@@ -147,8 +149,25 @@ internal sealed class IdentityCheck(SiteTypes site, IUserDirectory users, IRight
         var now = time.GetUtcNow();
         return Unusable(automation.Identity, now) is not null ? AutomationErrors.IdentityUnusable
             : device is { } id && ViewPermissions(automation.Trigger).Any(p => !Allows(rights.Authorize(automation.Identity, p, new AuthorizationTarget.Device(id), now), p, priority))
+                || (automation.Trigger is Trigger.ScriptEvent && ViewPermissions(automation.Trigger).Any(p => !rights.HasPermission(automation.Identity, p, now)))
                 ? AutomationErrors.IdentityMissingRights
                 : null;
+    }
+
+    /// <summary>Whether an identity gets the personal fields of the events of scripts: they have no device, so it needs the right for the whole site.</summary>
+    /// <param name="identity">The identity.</param>
+    /// <returns>Whether it does.</returns>
+    public bool MaySeePersonalData(UserId identity) => rights.Authorize(identity, _personalData, new AuthorizationTarget.System(), time.GetUtcNow()).Allowed;
+
+    /// <summary>Whether a user sees an automation, or may start it.</summary>
+    /// <param name="user">The user.</param>
+    /// <param name="automation">The automation.</param>
+    /// <returns>Whether they do.</returns>
+    public bool Knows(UserId user, Automation automation)
+    {
+        ArgumentNullException.ThrowIfNull(automation);
+        return MayStart(user, automation)
+            || rights.Authorize(user, _viewAutomations, automation.Location is { } place ? new AuthorizationTarget.WholeLocation(place) : new AuthorizationTarget.System(), time.GetUtcNow()).Allowed;
     }
 
     /// <summary>Whether an identity gets the personal fields of the events of a device (spec AUT §6).</summary>
@@ -229,9 +248,10 @@ internal sealed class IdentityCheck(SiteTypes site, IUserDirectory users, IRight
 
     /// <summary>What a run may see of its trigger (spec AUT §5.1): a flow can pass it on, so the identity needs the right to see it itself.</summary>
     /// <param name="trigger">The trigger.</param>
-    /// <returns>The permissions, on the device of the trigger.</returns>
+    /// <returns>The permissions, on the device of the trigger when it has one.</returns>
     public static IReadOnlyList<PermissionCode> ViewPermissions(Trigger trigger) => trigger switch
     {
+        Trigger.ScriptEvent => [_viewSystemEvents],
         { HasDevice: false } => [],
         Trigger.Alarm => [_view, _viewAlarms],
         _ => [_view],

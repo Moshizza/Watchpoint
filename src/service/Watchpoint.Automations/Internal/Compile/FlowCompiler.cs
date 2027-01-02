@@ -57,11 +57,14 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
     /// Whether an expression goes on with its attributes unchecked when it does not compile with their types (EXP §4.5), with a warning: all of a published document
     /// (<see cref="Stored"/>), those of a draft that are published like that (<see cref="Compilation.Unchecked"/>). <see langword="null"/>: none.
     /// </param>
+    /// <param name="scriptEvents">
+    /// The fields of the events that scripts declare. <see langword="null"/> for what is published: it goes on whatever its scripts declare now, and a field that is not there is unknown.
+    /// </param>
     /// <returns>The compilation.</returns>
-    public Compilation Compile(Guid id, JsonElement content, Func<string, bool> calendarExists, Func<string, bool>? mayGoOn = null)
+    public Compilation Compile(Guid id, JsonElement content, Func<string, bool> calendarExists, Func<string, bool>? mayGoOn = null, Func<string, JsonElement?>? scriptEvents = null)
     {
         ArgumentNullException.ThrowIfNull(calendarExists);
-        var typed = CompileOnce(id, content, calendarExists, _ => false);
+        var typed = CompileOnce(id, content, calendarExists, _ => false, scriptEvents);
         var failed = Failed(typed);
         if (mayGoOn is null || failed.Count == 0)
         {
@@ -69,7 +72,7 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
         }
 
         // The whole document again: the type of an expression also decides what a switch and a variable take.
-        var asBefore = CompileOnce(id, content, calendarExists, mayGoOn);
+        var asBefore = CompileOnce(id, content, calendarExists, mayGoOn, scriptEvents);
         failed.ExceptWith(Failed(asBefore));
         return failed.Count == 0
             ? typed
@@ -93,7 +96,7 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
     private static HashSet<string> Failed(Compilation compilation) =>
         [.. compilation.Problems.Where(p => p.Severity == ProblemSeverity.Error).Select(p => p.Path ?? string.Empty)];
 
-    private Compilation CompileOnce(Guid id, JsonElement content, Func<string, bool> calendarExists, Func<string, bool> isUnchecked)
+    private Compilation CompileOnce(Guid id, JsonElement content, Func<string, bool> calendarExists, Func<string, bool> isUnchecked, Func<string, JsonElement?>? scriptEvents)
     {
         var (automation, problems) = AutomationReader.Read(id, content);
         if (automation is null)
@@ -102,7 +105,7 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
         }
 
         var graph = FlowGraph.Build(automation, problems);
-        var pass = new Pass(this, automation, graph, problems, calendarExists, isUnchecked);
+        var pass = new Pass(this, automation, graph, problems, calendarExists, isUnchecked, scriptEvents);
         pass.Run();
         return new Compilation(graph is not null && problems.All(p => p.Severity != ProblemSeverity.Error) ? new CompiledAutomation(automation, graph, pass.Expressions) : null,
             automation, problems, [.. pass.Calendars.Order(StringComparer.Ordinal)])
@@ -143,11 +146,13 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
         private readonly List<Problem> _problems;
         private readonly Func<string, bool> _calendarExists;
         private readonly Func<string, bool> _isUnchecked;
+        private readonly Func<string, JsonElement?>? _scriptEvents;
         private readonly IReadOnlyList<DeviceTypeDefinition> _types;
         private readonly ExprType _trigger;
         private readonly ExprType _vars;
 
-        public Pass(FlowCompiler owner, Automation automation, FlowGraph? graph, List<Problem> problems, Func<string, bool> calendarExists, Func<string, bool> isUnchecked)
+        public Pass(FlowCompiler owner, Automation automation, FlowGraph? graph, List<Problem> problems, Func<string, bool> calendarExists, Func<string, bool> isUnchecked,
+            Func<string, JsonElement?>? scriptEvents)
         {
             _owner = owner;
             _automation = automation;
@@ -155,8 +160,9 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
             _problems = problems;
             _calendarExists = calendarExists;
             _isUnchecked = isUnchecked;
+            _scriptEvents = scriptEvents;
             _types = ScopeOf(automation.Trigger) is { } scope ? owner._site.InScope(scope) : [];
-            _trigger = TriggerNames.Of(automation.Trigger, _types);
+            _trigger = TriggerNames.Of(automation.Trigger, _types, scriptEvents);
             _vars = ExprType.ObjectOf(automation.Variables.ToDictionary(v => v.Name, v => v.Type, StringComparer.Ordinal));
         }
 
@@ -233,6 +239,16 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
                     }
                 }
             }
+            else if (_automation.Trigger is Trigger.ScriptEvent { Kinds: var kinds } && _scriptEvents is not null)
+            {
+                for (var i = 0; i < kinds.Count; i++)
+                {
+                    if (_scriptEvents(kinds[i]) is null)
+                    {
+                        Problem(AutomationErrors.EventUnknown, "/trigger/events/" + Index(i), ("kind", kinds[i]));
+                    }
+                }
+            }
             else if (_automation.Trigger is Trigger.CommandResult r)
             {
                 var types = r.Scope is null ? _owner._site.All() : _types;
@@ -267,6 +283,7 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
                 Trigger.Property t => t.Condition,
                 Trigger.Alarm t => t.Condition,
                 Trigger.CommandResult t => t.Condition,
+                Trigger.ScriptEvent t => t.Condition,
                 _ => null,
             };
             if (condition is not null && Expression(condition, "/trigger/condition", names, ExpectedType.Bool) is not null
@@ -536,7 +553,8 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
             var type = names.GetValueOrDefault(parts[0]);
             foreach (var part in parts.Skip(1))
             {
-                type = type?.Members?.GetValueOrDefault(part);
+                // An object whose members are not known has any.
+                type = type is { Kind: ExprTypeKind.Object, Members: null } ? ExprType.Unknown : type?.Members?.GetValueOrDefault(part);
             }
 
             return type is { Kind: not ExprTypeKind.Object } ? type : null;

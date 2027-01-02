@@ -1,7 +1,6 @@
 using System.Data;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Watchpoint.Alarms.Contracts;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Events.Contracts;
 using Watchpoint.Kernel.Results;
@@ -81,12 +80,28 @@ internal sealed partial class ScriptEventTypes(IScriptStore store, IScriptEventC
     }
 
     /// <inheritdoc />
-    public bool Exists(string kind, IReadOnlyCollection<DraftEntry> draft)
+    public JsonElement? Find(string kind, IReadOnlyCollection<DraftEntry> draft)
     {
         ArgumentNullException.ThrowIfNull(draft);
         var entries = draft.Where(e => e.Ref.Type == ScriptDocuments.Type).ToList();
-        return entries.Where(e => e is { Operation: not EntryOperation.Delete, Content: not null }).SelectMany(e => KindsOf(e.Content!.Value)).Contains(kind, StringComparer.Ordinal)
-            || Volatile.Read(ref _live).Any(s => !entries.Exists(e => e.Ref.Id == s.Key) && s.Value.Any(d => d.Kind == kind));
+        return entries.Where(e => e is { Operation: not EntryOperation.Delete, Content: not null }).Select(e => DeclaredIn(e.Content!.Value, kind)).FirstOrDefault(f => f is not null)
+            ?? Volatile.Read(ref _live).Where(s => !entries.Exists(e => e.Ref.Id == s.Key)).SelectMany(s => s.Value).FirstOrDefault(d => d.Kind == kind)?.Payload.RawElement;
+    }
+
+    /// <summary>The fields of an event that a document declares; it may be one that was not checked yet.</summary>
+    private static JsonElement? DeclaredIn(JsonElement content, string kind) =>
+        ScriptReader.KeyOf(content) is { } key && Members(content, Member).FirstOrDefault(t => KindOf(key, t.Name) == kind) is { Value.ValueKind: not JsonValueKind.Undefined } type ? Fields(type.Value) : null;
+
+    /// <summary>The JSON schema of the payload of an event.</summary>
+    private static JsonElement Fields(JsonElement type)
+    {
+        var fields = Members(type, "fields").DistinctBy(f => f.Name).ToList();
+        return JsonSerializer.SerializeToElement(new
+        {
+            type = "object",
+            properties = fields.ToDictionary(f => f.Name, f => new { type = ScriptReader.Text(f.Value, "type") }),
+            required = fields.Where(f => Is(f.Value, "required")).Select(f => f.Name).ToArray(),
+        });
     }
 
     /// <summary>What is wrong with the events of a document; the schema has checked its form.</summary>
@@ -169,13 +184,7 @@ internal sealed partial class ScriptEventTypes(IScriptStore store, IScriptEventC
     private static SystemEventDefinition Definition(string kind, JsonElement type)
     {
         var fields = Members(type, "fields");
-        var schema = JsonSerializer.SerializeToElement(new
-        {
-            type = "object",
-            properties = fields.ToDictionary(f => f.Name, f => new { type = ScriptReader.Text(f.Value, "type") }),
-            required = fields.Where(f => Is(f.Value, "required")).Select(f => f.Name).ToArray(),
-        });
-        return new SystemEventDefinition(kind, Enum.Parse<Severity>(ScriptReader.Text(type, "severity")!, ignoreCase: true), new ParameterSchema(schema), IScriptEventCatalogue.TitleKey,
+        return new SystemEventDefinition(kind, Enum.Parse<Severity>(ScriptReader.Text(type, "severity")!, ignoreCase: true), new ParameterSchema(Fields(type)), IScriptEventCatalogue.TitleKey,
             [.. fields.Where(f => Is(f.Value, "personal")).Select(f => f.Name)], DeviceBound: false)
         {
             Title = ScriptReader.Text(type.GetProperty("title"), "default"),

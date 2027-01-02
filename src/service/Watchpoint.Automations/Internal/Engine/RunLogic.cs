@@ -258,7 +258,7 @@ internal static class RunLogic
     private static CommandRequest? Request(CompiledAutomation compiled, RunState run, string key, Step.Command step, FlowContext context) => Target(step.Target, context) is { } target
         ? new CommandRequest(target, step.CommandPath, context.Fill(step.Arguments),
             new CommandIssuer.Automation(run.Automation, run.Id, compiled.Automation.Identity, compiled.Automation.Safety), step.Reason ?? compiled.Automation.Name.Default,
-            null, KeyOf(run, key), step.Priority, null, null, new Pipeline.Contracts.RecordCorrelation(AutomationRun: run.Id))
+            null, KeyOf(run, key), step.Priority, null, null, new Pipeline.Contracts.RecordCorrelation(AutomationRun: run.Id, Script: run.Script))
         : null;
 
     /// <summary>The values of an answer; without a name nobody gave it.</summary>
@@ -286,14 +286,14 @@ internal static class RunLogic
                 var device = s.Device is { } named ? IdOf(named) : null;
                 return s.Device is not null && device is null ? Cannot(AutomationErrors.StepTargetInvalid)
                     : Text(s.Text, 200) is not { Length: > 0 } says ? Cannot(AutomationErrors.StepTextEmpty)
-                    : Does(new EffectRequest.Raise(new AlarmToRaise(AlarmId.From(IdFrom(name)), run.Automation, run.Id, says, s.Priority, device is { } d ? DeviceId.From(d) : null, identity)));
+                    : Does(new EffectRequest.Raise(new AlarmToRaise(AlarmId.From(IdFrom(name)), run.Automation, run.Id, says, s.Priority, device is { } d ? DeviceId.From(d) : null, identity) { Script = run.Script }));
             case Step.ChangeAlarm s:
                 if (IdOf(s.Alarm) is not { } alarm)
                 {
                     return Cannot(AutomationErrors.StepTargetInvalid);
                 }
 
-                AlarmToChange Change(AlarmChangeKind kind) => new(AlarmId.From(alarm), kind, run.Id, identity, IdFrom($"{name}:{kind}"));
+                AlarmToChange Change(AlarmChangeKind kind) => new(AlarmId.From(alarm), kind, run.Id, identity, IdFrom($"{name}:{kind}")) { Script = run.Script };
                 List<EffectRequest> changes = [];
                 if (s.Priority is { } priority)
                 {
@@ -352,12 +352,13 @@ internal static class RunLogic
     /// <param name="automation">The automation.</param>
     /// <param name="run">The run.</param>
     /// <param name="error">Why it failed.</param>
+    /// <param name="script">The script that led to the run.</param>
     /// <returns>The alarm.</returns>
-    public static AlarmToRaise FailureOf(Automation automation, AutomationRunId run, string? error)
+    public static AlarmToRaise FailureOf(Automation automation, AutomationRunId run, string? error, Pipeline.Contracts.ScriptCause? script = null)
     {
         ArgumentNullException.ThrowIfNull(automation);
         return new AlarmToRaise(AlarmId.From(IdFrom($"aut:{run.Value:N}:failed")), automation.Id, run, automation.Name.Default,
-            automation.Safety ? SafetyFailurePriority : FailurePriority, null, null, error);
+            automation.Safety ? SafetyFailurePriority : FailurePriority, null, null, error) { Script = script };
     }
 
     /// <summary>The id of a request: always the same for the same key, another one for every other.</summary>

@@ -70,6 +70,9 @@ public sealed record AlarmActor(UserId? User, SessionId? Session, ClientKind Cli
 
     /// <summary>Gets the script that does it, with its run (spec SCR §7).</summary>
     public ScriptCause? Script { get; init; }
+
+    /// <summary>Gets the script that led to it, when somebody else does it: an automation that the script set off (spec SCR §8).</summary>
+    public ScriptCause? Cause { get; init; }
 }
 
 /// <summary>An alarm (spec ALM §7.1).</summary>

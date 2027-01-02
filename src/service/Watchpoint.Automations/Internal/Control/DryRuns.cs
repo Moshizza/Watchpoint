@@ -42,8 +42,9 @@ internal sealed record TrialResult(IReadOnlyList<Problem> Problems, Trial.Trial?
 /// <param name="signedIn">Who is there now.</param>
 /// <param name="run">The dry run.</param>
 /// <param name="time">The clock.</param>
+/// <param name="scriptEvents">The events that scripts declare; <see langword="null"/> without scripts.</param>
 internal sealed class DryRuns(AutomationCatalog catalog, FlowCompiler compiler, IdentityCheck identities, SiteTypes site, ICalendarUsage calendars, AutomationControl control, IUserNames names,
-    SignedIn signedIn, DryRun run, TimeProvider time)
+    SignedIn signedIn, DryRun run, TimeProvider time, IDraftEventKinds? scriptEvents = null)
 {
     /// <summary>Goes through an automation without doing anything.</summary>
     /// <param name="id">The automation; with a document it need not be published.</param>
@@ -61,7 +62,7 @@ internal sealed class DryRuns(AutomationCatalog catalog, FlowCompiler compiler, 
         }
 
         // A calendar that only the draft has is no error here: it is never active, and the trace says so.
-        var compilation = request.Document is { } document ? compiler.Compile(id.Value, document, _ => true, live is null ? null : live.Unchecked.Contains) : new Compilation(live!.Compiled, live.Automation, live.Problems, []);
+        var compilation = request.Document is { } document ? compiler.Compile(id.Value, document, _ => true, live is null ? null : live.Unchecked.Contains, ScriptEvent) : new Compilation(live!.Compiled, live.Automation, live.Problems, []);
         var tested = new LiveAutomation(id, 0, default, compilation.Compiled, []) { Automation = compilation.Automation };
         if (new[] { live, tested }.OfType<LiveAutomation>().Any(a => !control.May(tester, AutomationPermissions.ConfigEdit, a)))
         {
@@ -136,6 +137,8 @@ internal sealed class DryRuns(AutomationCatalog catalog, FlowCompiler compiler, 
         }
     }
 
+    private JsonElement? ScriptEvent(string kind) => scriptEvents?.Find(kind, []);
+
     /// <summary>The values of <c>trigger</c>, checked against what the trigger gives; what is left out is empty, and the trace says so when the flow asks for it.</summary>
     private Dictionary<string, WpValue> Trigger(Automation automation, JsonElement? given, List<FieldError> errors)
     {
@@ -148,7 +151,7 @@ internal sealed class DryRuns(AutomationCatalog catalog, FlowCompiler compiler, 
 
         var body = given is { ValueKind: JsonValueKind.Object } o ? o.EnumerateObject().Where(m => m.Value.ValueKind != JsonValueKind.Null).DistinctBy(m => m.Name).ToDictionary(m => m.Name, m => m.Value) : [];
         var scope = FlowCompiler.ScopeOf(automation.Trigger);
-        var members = TriggerNames.Of(automation.Trigger, scope is null ? [] : site.InScope(scope)).Members!;
+        var members = TriggerNames.Of(automation.Trigger, scope is null ? [] : site.InScope(scope), ScriptEvent).Members!;
         if (automation.Trigger.HasDevice)
         {
             // Its name, type and place are those of the device.

@@ -37,7 +37,7 @@ internal sealed record ScriptEntity(string Kind, string Id, string Name, string 
     public static readonly ScriptEntity System = new("system", string.Empty, string.Empty, string.Empty, null);
 }
 
-/// <summary>Why a command did not do what was asked for.</summary>
+/// <summary>Why a command or an automation did not do what was asked for.</summary>
 internal sealed record ScriptCommandError(string Code, string Message)
 {
     /// <summary>The error in the words of scripts.</summary>
@@ -61,6 +61,12 @@ internal sealed record ScriptCommandResult(Guid? Id, ScriptEntity Device, string
 
 /// <summary>An <c>AlarmRef</c>.</summary>
 internal sealed record ScriptAlarmRef(Guid Id);
+
+/// <summary>An <c>AutomationRun</c>.</summary>
+internal sealed record ScriptAutomationRun(Guid Run);
+
+/// <summary>An <c>AutomationResult</c>.</summary>
+internal sealed record ScriptAutomationResult(Guid Run, bool Succeeded, ScriptCommandError? Error);
 
 /// <summary>An <c>AlarmInfo</c>.</summary>
 internal sealed record ScriptAlarm(Guid Id, string Title, string Rule, int Priority, AlarmState State, ScriptEntity Source, DateTimeOffset RaisedAt, int Count);
@@ -149,6 +155,8 @@ internal static class ScriptJson
 [JsonSerializable(typeof(ScriptCommandResult))]
 [JsonSerializable(typeof(ScriptCommandGroupResult))]
 [JsonSerializable(typeof(ScriptAlarmRef))]
+[JsonSerializable(typeof(ScriptAutomationRun))]
+[JsonSerializable(typeof(ScriptAutomationResult))]
 [JsonSerializable(typeof(ScriptEventRecord))]
 [JsonSerializable(typeof(ScriptPropertyChange))]
 [JsonSerializable(typeof(ScriptScheduleTick))]

@@ -107,6 +107,6 @@ internal sealed class AutomationActionHandler(IAlarmActionIdentity identity, Fun
         }
 
         return await _automations.Value!.StartAsync(new AlarmAutomationStart(start.Automation, start.Parameters, await identity.GetAsync(ct).ConfigureAwait(false), request.Alarm.Id,
-            request.Rule.Key, request.Action.On, request.Index, request.At, request.Cause), ct).ConfigureAwait(false);
+            request.Rule.Key, request.Action.On, request.Index, request.At, request.Cause) { Script = request.Script }, ct).ConfigureAwait(false);
     }
 }

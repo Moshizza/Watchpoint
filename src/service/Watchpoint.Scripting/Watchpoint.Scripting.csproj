@@ -36,6 +36,7 @@
     <ProjectReference Include="../Watchpoint.Kernel/Watchpoint.Kernel.csproj" />
     <ProjectReference Include="../Watchpoint.Api/Watchpoint.Api.csproj" />
     <ProjectReference Include="../Watchpoint.Alarms/Watchpoint.Alarms.csproj" />
+    <ProjectReference Include="../Watchpoint.Automations/Watchpoint.Automations.csproj" />
     <ProjectReference Include="../Watchpoint.Events/Watchpoint.Events.csproj" />
     <ProjectReference Include="../Watchpoint.Commands/Watchpoint.Commands.csproj" />
     <ProjectReference Include="../Watchpoint.Notifications/Watchpoint.Notifications.csproj" />

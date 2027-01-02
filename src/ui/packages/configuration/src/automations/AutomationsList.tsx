@@ -11,7 +11,7 @@ import { useLocationPaths, useNameText } from '../registry/queries.ts';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
 import { storedName } from '../shared/storedName.ts';
 import { usePermission } from '../shared/usePermission.ts';
-import { automationType, copyAutomation, triggerKinds } from './automationTypes.ts';
+import { automationType, copyAutomation, listedTriggers } from './automationTypes.ts';
 import { isMembers, textOf } from './parts.tsx';
 import { useListedAutomations, type ListedAutomation } from './queries.ts';
 
@@ -143,7 +143,7 @@ export function AutomationsPage() {
           }}
         >
           <option value="all">{t('config.automations.list.allTriggers')}</option>
-          {triggerKinds.map((kind) => (
+          {listedTriggers.map((kind) => (
             <option key={kind} value={kind}>
               {t(`config.automations.trigger.kinds.${kind}`)}
             </option>
@@ -188,7 +188,7 @@ export function AutomationsPage() {
                 </td>
                 <td>{t(isOn(automation) ? 'config.automations.list.on' : 'config.automations.list.off')}</td>
                 <td>
-                  {(triggerKinds as readonly string[]).includes(kind)
+                  {(listedTriggers as readonly string[]).includes(kind)
                     ? t(`config.automations.trigger.kinds.${kind}`)
                     : kind}
                 </td>

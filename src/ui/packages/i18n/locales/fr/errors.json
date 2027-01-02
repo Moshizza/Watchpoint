@@ -902,7 +902,8 @@
       "not_found": "« {name} » est introuvable, ou l’identité du script ne peut pas le voir.",
       "too_many_results": "Il y a plus de {max} résultats ; restreignez la demande.",
       "unknown_method": "Le script a appelé une méthode d'API qui n'existe pas.",
-      "not_confirmed": "On ne sait pas si cela a été fait : le journal d'événements n'a pas répondu à temps, et cela peut encore avoir lieu. Un nouvel appel le demande une seconde fois."
+      "not_confirmed": "On ne sait pas si cela a été fait : le journal d'événements n'a pas répondu à temps, et cela peut encore avoir lieu. Un nouvel appel le demande une seconde fois.",
+      "timeout": "L'automatisation ne s'est pas terminée en {seconds} secondes. Son exécution continue."
     },
     "document": {
       "file_name": "« {name} » ne peut pas être le nom d'un fichier. Utilisez des lettres, des chiffres, _ et -, des dossiers avec /, et .js à la fin.",
@@ -953,6 +954,7 @@
       "event_size": "Le contenu d'un événement peut avoir au plus {kilobytes} Ko.",
       "messages": "Le script envoie plus de {max} messages à d'autres scripts en une minute.",
       "message_size": "Un message à d'autres scripts peut avoir au plus {kilobytes} Ko.",
+      "automations": "Le script lance plus de {max} automatisations en une minute.",
       "notifications": "Le script envoie plus de {max} notifications en une minute.",
       "chain": "Des scripts se sont lancés mutuellement plus de {max} fois de suite ; la chaîne a été arrêtée."
     },

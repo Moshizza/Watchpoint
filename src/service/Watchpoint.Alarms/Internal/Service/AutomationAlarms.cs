@@ -134,7 +134,7 @@ internal sealed class AutomationAlarmHandler(AlarmRuntime runtime, IAlarmAuthori
         }
 
         // What a script does, its identity does; an automation acts as the service.
-        var actor = alarm.Script is null ? AlarmActor.System with { Run = alarm.Run } : new AlarmActor(alarm.Identity, null, Identity.Contracts.ClientKind.Api) { Script = alarm.Script };
+        var actor = alarm.Script is null ? AlarmActor.System with { Run = alarm.Run, Cause = alarm.Cause } : new AlarmActor(alarm.Identity, null, Identity.Contracts.ClientKind.Api) { Script = alarm.Script };
         if (alarm.CountedIn is { } last)
         {
             if (lifecycle.Occur(last, now) is not { } occurred)

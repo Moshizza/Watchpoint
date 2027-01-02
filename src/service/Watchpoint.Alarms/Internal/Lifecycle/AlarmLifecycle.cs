@@ -19,7 +19,7 @@ internal sealed record AlarmTransition(string Kind, Alarm Alarm, AlarmActor Acto
     public ScriptCause? Cause { get; init; }
 
     /// <summary>Gets the script this comes from, as the actor or as the cause.</summary>
-    public ScriptCause? Script => Actor.Script ?? Cause;
+    public ScriptCause? Script => Actor.Script ?? Actor.Cause ?? Cause;
 }
 
 /// <summary>What a raise needs to know of its rule (the part of <see cref="AlarmRule"/> that ends up in the alarm).</summary>

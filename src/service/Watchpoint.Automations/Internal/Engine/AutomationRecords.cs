@@ -39,8 +39,9 @@ internal sealed record CancelRequestedBody(AutomationRunId Run, UserId By);
 /// <param name="Chain">The automations whose commands led here, the first one first.</param>
 /// <param name="Key">The value runs of the automation are told apart by.</param>
 /// <param name="Trigger">The values of <c>trigger</c>.</param>
+/// <param name="Script">The script that led to it.</param>
 internal sealed record RunStart(AutomationRunId Run, AutomationId Automation, long Version, DateTimeOffset RequestedAt, IReadOnlyList<AutomationId> Chain, string? Key,
-    IReadOnlyDictionary<string, WpValue> Trigger);
+    IReadOnlyDictionary<string, WpValue> Trigger, ScriptCause? Script = null);
 
 /// <summary>Body of <c>automation.runStarted</c>.</summary>
 /// <param name="Start">What it starts with.</param>

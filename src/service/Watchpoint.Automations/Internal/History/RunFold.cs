@@ -146,7 +146,7 @@ internal sealed class RunFold(IEnumerable<RunRow> runs, IEnumerable<RunStepRow> 
         : trigger.ContainsKey("request") ? "webhook"
         : trigger.ContainsKey("alarm") ? "alarm"
         : trigger.ContainsKey("commandId") ? "commandResult"
-        : trigger.ContainsKey("event") ? "event"
+        : trigger.ContainsKey("event") ? trigger.ContainsKey("device") ? "event" : "scriptEvent"
         : trigger.ContainsKey("period") ? "maintenance"
         : trigger.ContainsKey("device") ? "property"
         : "schedule";

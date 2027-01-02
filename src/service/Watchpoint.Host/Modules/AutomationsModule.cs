@@ -59,11 +59,12 @@ public sealed class AutomationsModule : IWatchpointModule
 
         public bool NeedsProof(AutomationId automation, IDraftView? draft) => starts.NeedsProof(automation, draft);
 
-        public Task<Result> StartAsync(AlarmAutomationStart start, CancellationToken ct)
+        public async Task<Result> StartAsync(AlarmAutomationStart start, CancellationToken ct)
         {
             ArgumentNullException.ThrowIfNull(start);
-            return starts.StartAsync(new AutomationStart(start.Automation, start.Parameters, start.Identity, $"alarm|{start.Alarm.Value:N}|{start.On}|{start.Action}", start.At,
-                start.RuleKey, start.Alarm, start.Cause), ct);
+            var asked = await starts.StartAsync(new AutomationStart(start.Automation, start.Parameters, start.Identity, $"alarm|{start.Alarm.Value:N}|{start.On}|{start.Action}", start.At,
+                start.RuleKey, start.Alarm, start.Cause) { Script = start.Script }, ct).ConfigureAwait(false);
+            return asked.IsSuccess ? Result.Success() : Result.Failure(asked.Error);
         }
     }
 

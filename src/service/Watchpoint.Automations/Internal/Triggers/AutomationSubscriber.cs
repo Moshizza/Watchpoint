@@ -114,7 +114,7 @@ internal sealed class AutomationSubscriber(AutomationCatalog catalog, IRegistryR
             {
                 var run = AutomationRecords.RunOf(live.Id, e);
                 yield return new LogEnvelope(run.Value, AutomationRecords.StartRequested, e.Ts, null, e.P, device, null, new RecordOrigin(RecordOriginType.Automation, live.Id.Value),
-                    new RecordCorrelation(AutomationRun: run), Body(new StartRequestedBody(live.Id, live.Version, e.Ts, values, e.Corr.AutomationRun)));
+                    new RecordCorrelation(AutomationRun: run, Script: e.Corr.Script), Body(new StartRequestedBody(live.Id, live.Version, e.Ts, values, e.Corr.AutomationRun)));
             }
         }
     }

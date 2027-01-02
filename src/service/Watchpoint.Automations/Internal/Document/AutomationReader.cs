@@ -4,6 +4,7 @@ using Watchpoint.Automations.Contracts;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Expressions.Contracts;
+using Watchpoint.Events.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
@@ -222,8 +223,13 @@ internal static partial class AutomationReader
             case "maintenance":
                 trigger = f.Words<MaintenanceEdge>("changes") is { } changes ? new Trigger.Maintenance(changes) : null;
                 break;
+            case "scriptEvent":
+                var kinds = Paths(f, "events", (string? t, out string p) => (p = t ?? string.Empty).StartsWith(IScriptEventCatalogue.Prefix, StringComparison.Ordinal));
+                var eventHolds = Expression(f, "condition");
+                trigger = kinds is null ? null : new Trigger.ScriptEvent(kinds, eventHolds);
+                break;
             default:
-                Unknown(f, "kind", kind, [], ["event", "property", "alarm", "commandResult", "schedule", "maintenance", "manual", "called", "webhook"]);
+                Unknown(f, "kind", kind, [], ["event", "property", "alarm", "commandResult", "schedule", "maintenance", "manual", "called", "webhook", "scriptEvent"]);
                 return null;
         }
 

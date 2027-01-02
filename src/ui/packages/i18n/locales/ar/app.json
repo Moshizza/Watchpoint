@@ -4812,7 +4812,8 @@
           "maintenance": "صيانة",
           "manual": "شخص",
           "called": "أتمتة أخرى أو قاعدة إنذار",
-          "webhook": "نظام آخر (webhook)"
+          "webhook": "نظام آخر (webhook)",
+          "scriptEvent": "حدث من برنامج نصي"
         },
         "hints": {
           "event": "تبدأ كلما أبلغ جهاز عن أحد هذه الأحداث.",

@@ -313,7 +313,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                 return;
             }
 
-            await DecideAsync(new RunStart(run, body.Automation, body.Version, body.At, Store.ChainAfter(body.Cause), null, body.Trigger), record.Sequence).ConfigureAwait(false);
+            await DecideAsync(new RunStart(run, body.Automation, body.Version, body.At, Store.ChainAfter(body.Cause), null, body.Trigger, record.Envelope.Corr.Script), record.Sequence).ConfigureAwait(false);
         }
 
         /// <summary>Decides about a start by hand, and lets go of a start that somebody ended while it waited.</summary>
@@ -889,7 +889,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
         {
             if (compiled is { Automation: { FailurePolicy: FailurePolicy.StopAndAlarm } automation } && e.Status is RunStatus.Failed or RunStatus.TimedOut)
             {
-                var result = await AskAsync(new EffectRequest.Raise(RunLogic.FailureOf(automation, run.Id, e.Error)), () => Store.Find(run.Id) is not null).ConfigureAwait(false);
+                var result = await AskAsync(new EffectRequest.Raise(RunLogic.FailureOf(automation, run.Id, e.Error, run.Script)), () => Store.Find(run.Id) is not null).ConfigureAwait(false);
                 if (result?.Error is { } error)
                 {
                     AutomationsLog.AlarmNotRaised(engine._logger, automation.Key, run.Id.Value, error);
@@ -971,7 +971,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                     return new StepResult(0, 0, refusal);
                 }
 
-                await engine._journal.AskAsync(run, request, ct).ConfigureAwait(false);
+                await engine._journal.AskAsync(run, request, ct, Store.Find(step.Run)?.Script).ConfigureAwait(false);
             }
 
             var until = began + (call.Waits ? call.Timeout : _effectWithin);
