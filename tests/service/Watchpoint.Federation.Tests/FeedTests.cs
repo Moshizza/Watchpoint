@@ -221,14 +221,14 @@ public sealed class FeedTests : IAsyncLifetime
         central.Of("now").Where(i => !i.Kind.StartsWith("set.", StringComparison.Ordinal)).Select(i => i.Kind).ShouldBe([ItemKinds.Location, ItemKinds.Device, ItemKinds.State]);
         central.Batches.Where(b => b.Upto.Log == "now").Select(b => b.Upto.Position_).ShouldBeInOrder();
 
-        // Ten changes in one second are one state.
+        // Ten changes at once are not ten states: each look sends the device as it is then. A look can fall between them.
         for (var i = 0; i < 10; i++)
         {
-            _states.Set(_samples.State(1, i % 2 == 0 ? OverallState.Alarm : OverallState.Normal));
+            _states.Set(_samples.State(1, i % 2 == 0 ? OverallState.Normal : OverallState.Alarm));
         }
 
-        await SoonAsync(() => central.Of("now").Count(i => i.Kind == ItemKinds.State).ShouldBe(2));
-        central.Of("now").Last(i => i.Kind == ItemKinds.State).Read<StateDocument>().Overall.ShouldBe(OverallState.Normal);
+        await SoonAsync(() => central.Of("now").Last(i => i.Kind == ItemKinds.State).Read<StateDocument>().Overall.ShouldBe(OverallState.Alarm));
+        central.Of("now").Count(i => i.Kind == ItemKinds.State).ShouldBeInRange(2, 4);
 
         // Another name, and one device less: only that.
         _registry.CreateDevice(ChildSamples.Device(2));
@@ -379,6 +379,10 @@ public sealed class FeedTests : IAsyncLifetime
             Add(i);
         }
 
+        // It was here before, at a place that the link does not see.
+        var moved = ChildSamples.Device(1_000);
+        _registry.CreateDevice(moved);
+        _states.Set(_samples.State(1_000));
         await using var central = Connect();
         var (next, raised, alarm) = (21, default(DateTimeOffset), 0L);
         await SoonAsync(() =>
@@ -399,8 +403,11 @@ public sealed class FeedTests : IAsyncLifetime
         }, TimeSpan.FromSeconds(1));
         central.Of("now").Count(i => i.Kind == ItemKinds.SetBegin).ShouldBe(4);
 
-        // Who comes into sight comes with its state.
-        await SoonAsync(() => central.Of("now").Where(i => i.Kind == ItemKinds.State).Select(i => i.Id).Distinct().Count().ShouldBe(next - 1), TimeSpan.FromSeconds(1));
+        // Who comes into sight comes with its state, also when nothing of it changes.
+        seen = [.. seen, moved.Id];
+        Add(next);
+        await SoonAsync(() => central.Of("now").Where(i => i.Kind == ItemKinds.State).Select(i => i.Id).ShouldContain(moved.Id.Value.ToString("D")), TimeSpan.FromSeconds(1));
+        await SoonAsync(() => central.Of("now").Where(i => i.Kind == ItemKinds.State).Select(i => i.Id).Distinct().Count().ShouldBe(next + 1), TimeSpan.FromSeconds(1));
     }
 
     [Fact]
