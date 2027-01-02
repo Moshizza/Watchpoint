@@ -569,8 +569,42 @@ describe('licence panel', () => {
     await user.keyboard('{Enter}');
     expect(document.activeElement).toBe(search);
 
+    await user.click(search);
     await user.click(await within(field).findByRole('button', { name: /^Installer/ }));
     expect(document.activeElement).toBe(search);
+  });
+
+  it('UIF-U-259 after a choice the list is closed, and opens again by key, by typing and by a click', async () => {
+    const user = userEvent.setup();
+    await open();
+    const field = await screen.findByTestId('warning-recipients');
+    const search = within(field).getByRole('searchbox', { name: 'Who is warned' });
+    const entry = (name: string) => within(field).queryByRole('button', { name: new RegExp(`^${name}`) });
+    const closed = () => {
+      expect([entry('Office'), entry('Installer')]).toEqual([null, null]);
+      expect(document.activeElement).toBe(search);
+    };
+
+    // The last one that is taken away leaves it closed too.
+    await user.click(within(field).getByRole('button', { name: /^Remove.*Office/ }));
+    closed();
+    await user.click(search);
+    await user.click(await within(field).findByRole('button', { name: /^Office/ }));
+    closed();
+    await user.keyboard('{ArrowDown}');
+    expect(entry('Installer')).not.toBeNull();
+
+    await user.click(entry('Installer') as HTMLElement);
+    closed();
+    await user.click(within(field).getByRole('button', { name: /^Remove.*Office/ }));
+    await user.click(search);
+    await user.click(await within(field).findByRole('button', { name: /^Office/ }));
+    closed();
+    await user.click(within(field).getByRole('button', { name: /^Remove.*Installer/ }));
+    await user.click(within(field).getByRole('button', { name: /^Remove.*Office/ }));
+    closed();
+    await user.keyboard('i');
+    expect(await within(field).findByRole('button', { name: /^Installer/ })).toBeTruthy();
   });
 
   it.each([
