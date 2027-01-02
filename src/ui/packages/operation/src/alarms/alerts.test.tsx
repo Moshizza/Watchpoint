@@ -36,6 +36,7 @@ async function start(
   options: {
     platform?: Partial<OperationPlatform>;
     permissions?: string[];
+    routes?: Record<string, Handler>;
     storage?: Record<string, string>;
     idleLockMs?: number;
     initialEntries?: string[];
@@ -47,7 +48,11 @@ async function start(
     signedIn: true,
     extensions: [alarmsExtension],
     initialEntries: options.initialEntries ?? ['/explore'],
-    routes: { ...base, 'GET /api/v1/me/permissions': () => ({ permissions: options.permissions ?? [] }) },
+    routes: {
+      ...base,
+      'GET /api/v1/me/permissions': () => ({ permissions: options.permissions ?? [] }),
+      ...options.routes,
+    },
     platform: { windowChannel: windowBus(), ...options.platform },
     ...(options.storage === undefined ? {} : { storage: options.storage }),
     ...(options.idleLockMs === undefined ? {} : { idleLockMs: options.idleLockMs }),
@@ -105,6 +110,40 @@ describe('alarm sounds', () => {
     expect(sounds.playing()).toEqual(['critical']);
     delta(h, alarm({ id: 'c2', band: 'critical', priority: 20, state: 'acknowledged' }));
     await waitFor(() => expect(sounds.playing()).toEqual([]));
+  });
+
+  it('UIO-U-213 one press of mute is told to the service once; the sound is off also when that fails', async () => {
+    const told: unknown[] = [];
+    const keys: (string | null)[] = [];
+    const sounds = soundSpy();
+    const h = await start({
+      platform: { playSound: sounds.playSound },
+      permissions: ['alarms.mute'],
+      routes: {
+        'POST /api/v1/alarms/sound/mute': ({ body, request }) => {
+          told.push(body);
+          keys.push(request.headers.get('Idempotency-Key'));
+          throw new TypeError('Failed to fetch');
+        },
+      },
+    });
+    snapshot(h, [alarm({ id: 'c', band: 'critical', priority: 5 })]);
+    await waitFor(() => expect(sounds.playing()).toEqual(['critical']));
+    fireEvent.click(await screen.findByTestId('alarm-mute'));
+    expect(await screen.findByTestId('alarm-muted')).toBeTruthy();
+    expect(sounds.playing()).toEqual([]);
+    await waitFor(() => expect(told).toEqual([{ durationSeconds: 300 }]));
+    await frame();
+    expect(told).toHaveLength(1);
+    expect(screen.getByTestId('alarm-muted')).toBeTruthy();
+
+    // Pressed again after an answer that was lost: another press, not a repeat of the first.
+    fireEvent.click(screen.getByRole('button', { name: 'Unmute' }));
+    fireEvent.click(await screen.findByTestId('alarm-mute'));
+    await waitFor(() => expect(told).toHaveLength(2));
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBeTruthy();
+    expect(keys[1]).not.toBe(keys[0]);
   });
 
   it('UIO-U-057 mute 5 min requires permission; indicator shown', async () => {

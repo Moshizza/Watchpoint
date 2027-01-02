@@ -62,6 +62,7 @@ public sealed class ClientKeyReaderTests : IAsyncDisposable
 
         // The same key of somebody else is another one.
         (await _b.AcceptAsync(_b.Request(key: "once", issuer: _b.User(_b.Supervisor)))).Id.ShouldNotBe(first.Id);
+        await ReaderEndsAsync();
         _b.Logs.Entries.Single(e => e.EventId == 2449).RenderedMessage.ShouldContain("of 1 commands");
     }
 
@@ -202,7 +203,7 @@ public sealed class ClientKeyReaderTests : IAsyncDisposable
         _log.Only = CommandRecordKinds.Requested;
         await _reader.StartAsync(Ct);
         await _b.Directory.Keys.Complete.WaitAsync(Ct);
-        await PumpAsync(() => _b.Logs.Entries.Any(e => e.EventId == 2449));
+        await ReaderEndsAsync();
 
         _b.Logs.Entries.Single(e => e.EventId == 2449).RenderedMessage.ShouldContain($"of {commands} commands");
         _log.Follows.Count.ShouldBe(Math.Min(commands, ClientKeyReader.MaxParts));
@@ -232,7 +233,7 @@ public sealed class ClientKeyReaderTests : IAsyncDisposable
         _b.Directory.FindKey(_a.Operator, "key 4", _b.Time.GetUtcNow()).ShouldNotBeNull();
         _log.Readings.ShouldBe(1);
         _log.Follows.Where(from => from != 5).Order().ShouldBe([1, 3, 7]);
-        await PumpAsync(() => _b.Logs.Entries.Any(e => e.EventId == 2449));
+        await ReaderEndsAsync();
         _b.Logs.Entries.Single(e => e.EventId == 2449).RenderedMessage.ShouldContain("of 8 commands");
     }
 
@@ -248,6 +249,9 @@ public sealed class ClientKeyReaderTests : IAsyncDisposable
         _a.Time.Advance(by);
         _b.Time.Advance(by);
     }
+
+    /// <summary>The reader says how many keys it read after they are known to everybody: when it has ended, the line is there.</summary>
+    private Task ReaderEndsAsync() => _reader.StopAsync(Ct);
 
     private Task PumpAsync(Func<bool> until) => Eventually.UntilAsync(
         () =>

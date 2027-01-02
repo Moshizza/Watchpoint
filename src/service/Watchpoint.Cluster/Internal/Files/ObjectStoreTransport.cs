@@ -129,7 +129,7 @@ internal sealed class ObjectStoreTransport(Func<NatsOpts> natsOptions, ClusterSe
             return null;
         }
 
-        return new ObjectStream(bucket.Store, sha256);
+        return new ObjectStream(bucket.Store, sha256, time);
     }
 
     public async ValueTask RemoveAsync(string sha256, CancellationToken ct)
@@ -302,9 +302,11 @@ internal sealed class ObjectStoreTransport(Func<NatsOpts> natsOptions, ClusterSe
         private readonly Pipe _pipe = new();
         private readonly Stream _reader;
         private readonly Task _writing;
+        private readonly TimeProvider _time;
 
-        public ObjectStream(INatsObjStore store, string name)
+        public ObjectStream(INatsObjStore store, string name, TimeProvider time)
         {
+            _time = time;
             _reader = _pipe.Reader.AsStream();
             _writing = Task.Run(() => WriteAsync(store, name), CancellationToken.None);
         }
@@ -323,10 +325,26 @@ internal sealed class ObjectStoreTransport(Func<NatsOpts> natsOptions, ClusterSe
             set => throw new NotSupportedException();
         }
 
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => _reader.ReadAsync(buffer, cancellationToken);
+        /// <summary>
+        /// The client waits for ever for parts that are not there any more (3.3.2), for example when another node takes the object off the way at this moment; the
+        /// copies of this node would stand still with it.
+        /// </summary>
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            using var silent = new CancellationTokenSource(_timeout, _time);
+            using var either = CancellationTokenSource.CreateLinkedTokenSource(silent.Token, cancellationToken);
+            try
+            {
+                return await _reader.ReadAsync(buffer, either.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException ex) when (silent.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+            {
+                throw new InvalidDataException("Nothing more of it comes.", ex);
+            }
+        }
 
         public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-            _reader.ReadAsync(buffer, offset, count, cancellationToken);
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
 
         public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
 

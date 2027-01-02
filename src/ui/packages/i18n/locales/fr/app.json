@@ -148,7 +148,7 @@
         "closedWithoutReport": "Alarme clôturée sans rapport",
         "shelved": "Alarme mise en attente",
         "transferred": "Alarme transférée",
-        "muted": "Alarme coupée",
+        "muted": "Son des alarmes coupé",
         "raised": "Alarme déclenchée par un script",
         "commented": "Alarme commentée par un script"
       },
