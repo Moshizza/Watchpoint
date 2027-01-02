@@ -17,6 +17,7 @@ using Watchpoint.History.Contracts;
 using Watchpoint.Host.Modules;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.IntegrationTests.Integrations;
+using Watchpoint.IntegrationTests.Testing;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Integrations.Contracts;

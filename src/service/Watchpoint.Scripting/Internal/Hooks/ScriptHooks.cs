@@ -6,11 +6,11 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
+using Watchpoint.Api.Contracts;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Automations.Contracts;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Identity.Contracts;
-using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Rights.Contracts;
@@ -97,7 +97,7 @@ internal sealed partial class ScriptHooks(IScriptStore store, HookSecrets secret
         }
 
         using var content = JsonDocument.Parse(script.Document);
-        var identity = ScriptReader.IdentityOf(content.RootElement) ?? default;
+        var identity = ScriptReader.IdentityOf(content.RootElement);
         if (delegation.Check(user.UserId, identity) is { } refusal)
         {
             return Error.Create(ErrorKind.Forbidden, ScriptErrors.IdentityDelegation, ("identity", names.NameOf(identity) ?? identity.Value.ToString("D")), ("permission", refusal.Permission?.Value), ("reason", refusal.Reason));

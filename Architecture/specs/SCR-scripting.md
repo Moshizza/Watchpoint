@@ -527,6 +527,10 @@ Of an HTTP entry (§9): `scr.endpoint.address`, `scr.endpoint.header`, `scr.endp
 | 3034 | Error | The record {Id} ({Kind}) started no script: it could not be matched |
 | 3035 | Warning | The record {Id} ({Kind}) started no script: this node does not know what it is about; told once a minute |
 | 3036 | Information | No script of this node listens to {Stream} any more; what happens from now on starts nothing |
+| 3037 | Information | Script {Script} is gone: {Devices} devices it had defined were removed |
+| 3038 | Warning | The devices that scripts define could not be looked after; it is tried again |
+| 3039 | Warning | An audit record about the devices of a script is not written yet; it is tried again |
+| 3040 | Error | Audit records about the devices of scripts are lost: {Lost} so far, the last one {Action} |
 | 3041 | Warning | A request to a webhook of script {Key} was refused: {Reason} (at most once a minute for each reason) |
 | 3042 | Warning | The webhooks of scripts could not be looked after; it is tried again |
 | 3043 | Error | Script {Key}: a request to its webhook {Hook} could not be noted in the database |

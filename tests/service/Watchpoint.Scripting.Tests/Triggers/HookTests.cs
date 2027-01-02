@@ -13,13 +13,11 @@ using Watchpoint.Kernel.Results;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Rights.Contracts;
 using Watchpoint.Scripting.Contracts;
-using Watchpoint.Scripting.Internal.Gateway;
 using Watchpoint.Scripting.Internal.Hooks;
 using Watchpoint.Scripting.Internal.Storage;
-using Watchpoint.Scripting.Internal.Triggers;
 using Watchpoint.Scripting.Tests.Gateway;
+using Watchpoint.Scripting.Tests.NodeSide;
 using Watchpoint.Secrets.Contracts;
-using Watchpoint.Testing.Async;
 using Xunit;
 
 namespace Watchpoint.Scripting.Tests.Triggers;
@@ -143,7 +141,7 @@ public sealed class HookTests : IDisposable
         Script(("count", new { }));
         _host.Waiting = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var first = SendAsync(Sign(Body, "evt-1"));
-        (await SendAsync(Sign("""{"count":9}""", "evt-1"))).ShouldBe(HookAnswer.Refused(409, ScriptErrors.HookRunning));
+        (await SendAsync(Sign("""{"count":9}""", "evt-1"), """{"count":9}""")).ShouldBe(HookAnswer.Refused(409, ScriptErrors.HookRunning));
         _host.Waiting.SetResult("""{"status":200,"body":1}""");
         (await first).Status.ShouldBe(200);
         _host.Waiting = null;
@@ -286,9 +284,9 @@ public sealed class HookTests : IDisposable
         _h.Site.Vault.Secrets.ShouldHaveSingleItem();
         _calls.Known.Count.ShouldBe(2);
         _h.Site.Time.Advance(TimeSpan.FromMinutes(6));
-        await Eventually.UntilAsync(() => Task.FromResult(_calls.Known.IsEmpty), TimeSpan.FromSeconds(10), "old requests are deleted", ct: Ct);
+        await NodeHarness.UntilAsync(() => _calls.Known.IsEmpty);
         Register(script, ("another", new { }));
-        await Eventually.UntilAsync(() => Task.FromResult(_h.Site.Vault.Secrets.IsEmpty), TimeSpan.FromSeconds(10), "the secret is deleted", ct: Ct);
+        await NodeHarness.UntilAsync(() => _h.Site.Vault.Secrets.IsEmpty);
         await stop.CancelAsync();
         await Should.ThrowAsync<OperationCanceledException>(looking);
         _nodes.Listening.ShouldBeFalse();
@@ -298,6 +296,8 @@ public sealed class HookTests : IDisposable
 
     private sealed class HookHost : IScriptHost
     {
+        public Watchpoint.Integrations.Hosting.Contracts.HostState State => default;
+
         public ConcurrentQueue<ScriptInvocation> Started { get; } = new();
 
         public string Answer { get; set; } = "null";
@@ -432,7 +432,7 @@ public sealed class HookTests : IDisposable
 
         public ValueTask<bool> HasPermissionAsync(PermissionCode permission, CancellationToken ct) => throw new NotSupportedException();
 
-        public ValueTask<IVisibleScope> GetVisibleScopeAsync(PermissionCode permission, CancellationToken ct) => throw new NotSupportedException();
+        public ValueTask<Api.Contracts.IVisibleScope> GetVisibleScopeAsync(PermissionCode permission, CancellationToken ct) => throw new NotSupportedException();
 
         public DelegationRefusal? Check(UserId actor, UserId identity) => Refusal;
 

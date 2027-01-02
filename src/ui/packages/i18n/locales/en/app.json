@@ -3257,7 +3257,8 @@
         "reports": "Reports",
         "licence": "Licence",
         "automations": "Automations",
-        "video": "Video"
+        "video": "Video",
+        "scripts": "Scripts"
       },
       "columns": {
         "occurredAt": "When",

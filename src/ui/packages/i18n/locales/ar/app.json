@@ -3257,7 +3257,8 @@
         "reports": "التقارير",
         "licence": "الترخيص",
         "automations": "الأتمتة",
-        "video": "الفيديو"
+        "video": "الفيديو",
+        "scripts": "البرامج النصية"
       },
       "columns": {
         "occurredAt": "الوقت",

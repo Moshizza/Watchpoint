@@ -16175,6 +16175,147 @@
         "x-wp-permission": "automations.answer"
       }
     },
+    "/api/v1/scripts/{id}/hooks/{name}/secret": {
+      "post": {
+        "tags": [
+          "Scripts"
+        ],
+        "summary": "Make the secret of a webhook of a script, shown once; an older one counts no more",
+        "operationId": "Scripts_MakeHookSecret",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ScriptHookSecretBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScriptHookSecretDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.scripts.edit",
+        "x-wp-config": true
+      }
+    },
+    "/api/v1/scripts/hooks/{key}/{name}": {
+      "post": {
+        "tags": [
+          "Scripts"
+        ],
+        "summary": "Start a script from another system (signature validated); the script gives the answer",
+        "operationId": "Scripts_Hook",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/licensing/status": {
       "get": {
         "tags": [
@@ -39573,6 +39714,35 @@
           }
         }
       },
+      "ScriptHookSecretBody": {
+        "required": [
+          "stepUpToken"
+        ],
+        "type": "object",
+        "properties": {
+          "stepUpToken": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ScriptHookSecretDto": {
+        "required": [
+          "path",
+          "secret"
+        ],
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "secret": {
+            "type": "string"
+          }
+        }
+      },
       "ScriptId": {
         "type": "string",
         "description": "Identifier of a script (prefix `scr`).",
@@ -44189,6 +44359,9 @@
     },
     {
       "name": "Maintenance"
+    },
+    {
+      "name": "Scripts"
     },
     {
       "name": "Licensing"
