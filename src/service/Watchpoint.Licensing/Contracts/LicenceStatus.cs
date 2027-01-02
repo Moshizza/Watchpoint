@@ -89,6 +89,12 @@ public enum LicenceIssueKind
 
     /// <summary>The term of the licence ends within thirty days; it restricts nothing.</summary>
     TermEnding,
+
+    /// <summary>A licence for this hardware was issued for another installation; it restricts nothing.</summary>
+    OtherInstallation,
+
+    /// <summary>One client is signed in from two addresses at the same time; it restricts nothing.</summary>
+    ClientAtTwoAddresses,
 }
 
 /// <summary>One active issue of the current <see cref="LicenceStatus"/> (spec LIC §10).</summary>

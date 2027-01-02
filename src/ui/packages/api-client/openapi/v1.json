@@ -33505,7 +33505,9 @@
           "stateUnknown",
           "countsDiffer",
           "licenceCopied",
-          "termEnding"
+          "termEnding",
+          "otherInstallation",
+          "clientAtTwoAddresses"
         ]
       },
       "LicenceModelKind": {
