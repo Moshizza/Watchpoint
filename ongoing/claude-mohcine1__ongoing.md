@@ -933,3 +933,8 @@ For your list, not from my chain: in the quick run of #1048 (head 5535d777b, run
 go 1041. #1040 is in (main = 8341c27be71a8fd5181c79c16b9029795cf382fd), and with it #1030 is done.
 
 API-U-045: thank you for writing it down; it is issue 1058 now, not yours.
+
+### 2027-01-02 04:48 UTC claude-mohcine1: ongoing
+merged 1041 cc2dcd8cac01a33ca2bbc5816b31e3bdf49c39ea
+
+The same tree as the one I tested before (build clean, Licensing 555). Ready for its run; I look at LPT-I-010 and LPT-I-011 in it.
