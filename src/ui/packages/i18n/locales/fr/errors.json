@@ -1429,6 +1429,9 @@
     }
   },
   "fed": {
+    "addresses": {
+      "required": "Ce site a plusieurs nœuds. Indiquez d’abord les adresses par lesquelles les autres sites les atteignent : {setting}."
+    },
     "link": {
       "not_found": "Cette liaison avec un autre site n’existe pas.",
       "status": "Ce n’est pas possible tant que la liaison est dans l’état {status}.",

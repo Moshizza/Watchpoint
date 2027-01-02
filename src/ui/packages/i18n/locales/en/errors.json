@@ -1429,6 +1429,9 @@
     }
   },
   "fed": {
+    "addresses": {
+      "required": "This site has several nodes. Set the addresses by which other sites reach them first: {setting}."
+    },
     "link": {
       "not_found": "There is no such link to another site.",
       "status": "This is not possible while the link is {status}.",

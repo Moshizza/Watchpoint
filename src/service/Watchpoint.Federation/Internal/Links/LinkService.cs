@@ -2,7 +2,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
-using Watchpoint.Audit.Contracts;
+using Watchpoint.Api.Contracts;
 using Watchpoint.Federation.Contracts;
 using Watchpoint.Federation.Internal.Pairing;
 using Watchpoint.Federation.Internal.Storage;
@@ -26,12 +26,12 @@ internal sealed class LinkService(
     IFederationLicence licence,
     FederationOptions options,
     IUserDirectory users,
-    IAuditSink audit,
+    LinkAudit audit,
     TimeProvider time,
     ILogger<LinkService> logger)
 {
     private const int PairRequestsPerMinute = 10;
-    private readonly RequestWindows _windows = new(PairRequestsPerMinute, time);
+    private readonly AddressWindows _windows = new(PairRequestsPerMinute, time);
 
     /// <summary>Invites another site. This site will listen, the other one will dial.</summary>
     public async Task<Result<CreatedInvitation>> InviteAsync(string? name, FederationRole role, UserId actor, CancellationToken ct)
@@ -44,6 +44,12 @@ internal sealed class LinkService(
         if (role == FederationRole.Central && !licence.AllowsCentral)
         {
             return FedErrors.CentralNotLicensed();
+        }
+
+        // One machine is no address of a cluster: the link would end with that node.
+        if (options.PublicAddresses.Count == 0 && site.HasOtherNodes)
+        {
+            return FedErrors.AddressesRequired();
         }
 
         var now = time.GetUtcNow();
@@ -66,9 +72,9 @@ internal sealed class LinkService(
             return error;
         }
 
-        await listener.SyncAsync(ct).ConfigureAwait(false);
+        await audit.WriteAsync("linkInvited", link, actor).ConfigureAwait(false);
         FederationLog.Invited(logger, link.Id.Value, invitation.ExpiresAt);
-        await AuditAsync("linkInvited", link, Person(actor), ct).ConfigureAwait(false);
+        await listener.SyncAsync(CancellationToken.None).ConfigureAwait(false);
         return new CreatedInvitation(link, invitation.Write());
     }
 
@@ -153,7 +159,8 @@ internal sealed class LinkService(
         }, ct).ConfigureAwait(false);
         if (added.TryGetValue(out var link, out _))
         {
-            await PairedAsync(link, Person(actor), ct).ConfigureAwait(false);
+            LogPaired(link);
+            await audit.WriteAsync("linkPaired", link, actor).ConfigureAwait(false);
         }
 
         return added;
@@ -162,11 +169,11 @@ internal sealed class LinkService(
     /// <summary>The other site uses an invitation of this one. Before the secret is right, every refusal is the same.</summary>
     public async Task<PairAnswer> PairAsync(PairRequest? request, IPAddress? from, CancellationToken ct)
     {
-        var address = RequestWindows.NameOf(from);
-        if (_windows.Refuse(address) is { } seconds)
+        var address = AddressWindows.NameOf(from);
+        if (!_windows.Admit(address, out var retryAfter))
         {
             FederationLog.PairRefused(logger, address, FedErrors.RateLimitedCode);
-            return new PairAnswer(FedErrors.RateLimitedCode, null, seconds);
+            return new PairAnswer(FedErrors.RateLimitedCode, null, (int)Math.Ceiling(retryAfter.TotalSeconds));
         }
 
         var now = time.GetUtcNow();
@@ -205,8 +212,8 @@ internal sealed class LinkService(
                     return refused;
                 }
 
-                // A central site only reads what the child decides to send. A child lets somebody in: a person looks at who it is first.
-                record.Status = (short)((FederationRole)record.Role == FederationRole.Child ? FederationLinkStatus.Unconfirmed : FederationLinkStatus.Paired);
+                // Whoever has the invitation may have found it: a person looks at who it is first, whichever role this site has.
+                record.Status = (short)FederationLinkStatus.Unconfirmed;
                 record.PeerSiteId = request.Site;
                 record.PeerName = request.Name;
                 record.PeerCa = request.Ca;
@@ -223,13 +230,14 @@ internal sealed class LinkService(
 
         if (!again)
         {
-            await PairedAsync(link, AuditActor.System("site:" + link.Peer!.Name), ct).ConfigureAwait(false);
+            LogPaired(link);
+            await audit.WriteAsync("linkPaired", link).ConfigureAwait(false);
         }
 
         return new PairAnswer(null, Shown(site.Name), null);
     }
 
-    /// <summary>An administrator of this child has compared the fingerprint of the central site that used the invitation.</summary>
+    /// <summary>An administrator of this site has compared the fingerprint of the one that used the invitation.</summary>
     public async Task<Result<FederationLink>> ConfirmAsync(FederationLinkId id, string? fingerprint, UserId actor, CancellationToken ct)
     {
         if (links.Find(id)?.Link is not { } link)
@@ -247,13 +255,19 @@ internal sealed class LinkService(
             return FedErrors.FingerprintMismatch();
         }
 
-        var ensured = await EnsureIdentityAsync(id, peer.Name, actor, ct).ConfigureAwait(false);
-        if (!ensured.TryGetValue(out var identity, out var error))
+        UserId? identity = null;
+        if (link.Role == FederationRole.Child)
         {
-            return error;
+            var ensured = await EnsureIdentityAsync(id, peer.Name, actor, ct).ConfigureAwait(false);
+            if (!ensured.TryGetValue(out var user, out var error))
+            {
+                return error;
+            }
+
+            identity = user;
         }
 
-        return await SetStatusAsync(id, FederationLinkStatus.Paired, "linkConfirmed", actor, [FederationLinkStatus.Unconfirmed], r => r.IdentityUserId = identity.Value, ct)
+        return await SetStatusAsync(id, FederationLinkStatus.Paired, "linkConfirmed", actor, [FederationLinkStatus.Unconfirmed], r => r.IdentityUserId = identity?.Value, ct)
             .ConfigureAwait(false);
     }
 
@@ -263,19 +277,23 @@ internal sealed class LinkService(
     public Task<Result<FederationLink>> ResumeAsync(FederationLinkId id, UserId actor, CancellationToken ct) =>
         SetStatusAsync(id, FederationLinkStatus.Paired, "linkResumed", actor, [FederationLinkStatus.Suspended], null, ct);
 
-    /// <summary>Ends the trust in the other site for good, and the identity it acted as.</summary>
+    /// <summary>
+    /// Ends the trust in the other site for good, and the identity it acted as. When only the first came about, asking again does the rest.
+    /// </summary>
     public async Task<Result<FederationLink>> RevokeAsync(FederationLinkId id, UserId actor, CancellationToken ct)
     {
         var now = time.GetUtcNow();
-        var revoked = await SetStatusAsync(id, FederationLinkStatus.Revoked, "linkRevoked", actor,
-            [FederationLinkStatus.Unconfirmed, FederationLinkStatus.Paired, FederationLinkStatus.Suspended], r =>
-            {
-                r.RevokedAt = now;
-                r.SecretHash = null;
-            }, ct).ConfigureAwait(false);
-        if (revoked.TryGetValue(out var link, out _) && link.Identity is { } identity && users.Get(identity).TryGetValue(out var user, out _) && user.Enabled)
+        var revoked = links.Find(id)?.Link is { Status: FederationLinkStatus.Revoked } ended && IdentityOf(ended) is { Enabled: true }
+            ? ended
+            : await SetStatusAsync(id, FederationLinkStatus.Revoked, "linkRevoked", actor,
+                [FederationLinkStatus.Unconfirmed, FederationLinkStatus.Paired, FederationLinkStatus.Suspended], r =>
+                {
+                    r.RevokedAt = now;
+                    r.SecretHash = null;
+                }, ct).ConfigureAwait(false);
+        if (revoked.TryGetValue(out var link, out _) && IdentityOf(link) is { Enabled: true } identity)
         {
-            var disabled = await users.UpdateAsync(identity, new UserUpdate(Enabled: false), user.Version, Context(actor), ct).ConfigureAwait(false);
+            var disabled = await users.UpdateAsync(identity.Id, new UserUpdate(Enabled: false), identity.Version, Context(actor), CancellationToken.None).ConfigureAwait(false);
             if (!disabled.IsSuccess)
             {
                 return disabled.Error;
@@ -310,26 +328,48 @@ internal sealed class LinkService(
         }, ct).ConfigureAwait(false);
         if (changed.TryGetValue(out var link, out _))
         {
-            await AuditAsync("linkChanged", link, Person(actor), ct).ConfigureAwait(false);
+            await audit.WriteAsync("linkChanged", link, actor).ConfigureAwait(false);
         }
 
         return changed;
     }
 
-    /// <summary>Takes back an invitation, or forgets a revoked link and its identity.</summary>
+    /// <summary>
+    /// Takes back an invitation, or forgets a revoked link and its identity. The identity goes first: what breaks off leaves a link that can be deleted again,
+    /// and never an account that nobody knows.
+    /// </summary>
     public async Task<Result> DeleteAsync(FederationLinkId id, UserId actor, CancellationToken ct)
     {
-        var link = links.Find(id)?.Link;
+        if (links.Find(id)?.Link is not { } link)
+        {
+            return FedErrors.LinkNotFound(id);
+        }
+
+        if (link.Status is not (FederationLinkStatus.Invited or FederationLinkStatus.Revoked))
+        {
+            return FedErrors.LinkStatus(link.Status);
+        }
+
+        if (link.Status == FederationLinkStatus.Revoked && IdentityOf(link) is { } identity)
+        {
+            var removed = await users.DeleteAsync(identity.Id, Context(actor), CancellationToken.None).ConfigureAwait(false);
+            if (!removed.IsSuccess)
+            {
+                return removed;
+            }
+
+            ct = CancellationToken.None;
+        }
+
         var deleted = await links.DeleteAsync(id, r => (FederationLinkStatus)r.Status is FederationLinkStatus.Invited or FederationLinkStatus.Revoked
             ? Result.Success()
             : FedErrors.LinkStatus((FederationLinkStatus)r.Status), ct).ConfigureAwait(false);
-        if (!deleted.IsSuccess || link is null)
+        if (deleted.IsSuccess)
         {
-            return deleted;
+            await audit.WriteAsync("linkDeleted", link, actor).ConfigureAwait(false);
         }
 
-        await AuditAsync("linkDeleted", link, Person(actor), ct).ConfigureAwait(false);
-        return link.Identity is { } identity && users.Get(identity).IsSuccess ? await users.DeleteAsync(identity, Context(actor), ct).ConfigureAwait(false) : deleted;
+        return deleted;
     }
 
     private async Task<Result<FederationLink>> SetStatusAsync(FederationLinkId id, FederationLinkStatus status, string verb, UserId actor, FederationLinkStatus[] from,
@@ -349,7 +389,7 @@ internal sealed class LinkService(
         if (changed.TryGetValue(out var link, out _))
         {
             FederationLog.StatusChanged(logger, id.Value, status);
-            await AuditAsync(verb, link, Person(actor), ct).ConfigureAwait(false);
+            await audit.WriteAsync(verb, link, actor).ConfigureAwait(false);
         }
 
         return changed;
@@ -371,31 +411,21 @@ internal sealed class LinkService(
     /// <summary>The identity of the link: one for each, without any right until somebody gives it some, and never another account.</summary>
     private async Task<Result<UserId>> EnsureIdentityAsync(FederationLinkId link, string peer, UserId actor, CancellationToken ct)
     {
-        var login = "federation-" + link.Value.ToString("N");
+        var login = LoginOf(link);
         return users.FindByLogin(login).TryGetValue(out var existing, out _) && existing is { Kind: UserKind.Federation, Enabled: true }
             ? existing.Id
             : await users.CreateAsync(new NewUser(login, peer, Kind: UserKind.Federation, AuthSource: AuthSource.None), null, Context(actor), ct).ConfigureAwait(false);
     }
 
-    private async Task PairedAsync(FederationLink link, AuditActor actor, CancellationToken ct)
-    {
-        FederationLog.Paired(logger, link.Id.Value, link.Peer!.Site.Value, link.Peer.CaFingerprint, link.Status);
-        await AuditAsync("linkPaired", link, actor, ct).ConfigureAwait(false);
-    }
+    /// <summary>The identity of a link, also when it was made and the link does not know it: that broke off in between.</summary>
+    private User? IdentityOf(FederationLink link) =>
+        (link.Identity is { } id && users.Get(id).TryGetValue(out var user, out _)) || (users.FindByLogin(LoginOf(link.Id)).TryGetValue(out user, out _) && user.Kind == UserKind.Federation)
+            ? user
+            : null;
 
-    private async Task AuditAsync(string verb, FederationLink link, AuditActor actor, CancellationToken ct) =>
-        await audit.WriteAsync(new AuditRecord(new AuditAction("federation." + verb), AuditOutcome.Success, actor, [new AuditObjectRef("federation.link", link.Id.Value)], null,
-            JsonSerializer.SerializeToElement(new Dictionary<string, object?>
-            {
-                ["name"] = link.Name,
-                ["role"] = JsonNamingPolicy.CamelCase.ConvertName(link.Role.ToString()),
-                ["peer"] = link.Peer?.Name,
-                ["peerSite"] = link.Peer?.Site.Value,
-                ["fingerprint"] = link.Peer?.CaFingerprint,
-                ["addresses"] = link.Addresses,
-            }), AuditSeverity.Sensitive), ct).ConfigureAwait(false);
+    private static string LoginOf(FederationLinkId link) => "federation-" + link.Value.ToString("N");
 
-    private AuditActor Person(UserId id) => AuditActor.User(id.Value, users.Get(id).TryGetValue(out var user, out _) ? user.DisplayName : id.Value.ToString("D"));
+    private void LogPaired(FederationLink link) => FederationLog.Paired(logger, link.Id.Value, link.Peer!.Site.Value, link.Peer.CaFingerprint, link.Status);
 
     private static ChangeContext Context(UserId actor) => new(actor, "federation");
 

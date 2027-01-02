@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Watchpoint.Federation.Contracts;
 using Watchpoint.Federation.Internal.Storage;
 using Watchpoint.Kernel.Ids;
@@ -14,7 +15,7 @@ namespace Watchpoint.Federation.Internal.Links;
 internal sealed record LinkEntry(FederationLink Link, byte[]? PeerCa);
 
 /// <summary>The links: stored in the configuration database, kept in memory on each node (spec STO §7.4).</summary>
-internal sealed class LinkStore(IDbContextFactory<FederationDbContext> databases) : IFederationLinks, IDisposable
+internal sealed class LinkStore(IDbContextFactory<FederationDbContext> databases, ILogger<LinkStore> logger) : IFederationLinks, IDisposable
 {
     // One write or read at a time: what was read before a write of this node never replaces what it wrote.
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -109,7 +110,8 @@ internal sealed class LinkStore(IDbContextFactory<FederationDbContext> databases
             written = gone ? Entry(peer!).Link : null;
             try
             {
-                await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                // From here on nobody who asked can break it off: what is stored is also known here, and its caller goes on.
+                await db.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
             }
             catch (StorageException ex) when (ex.InnerException is DbUpdateConcurrencyException)
             {
@@ -120,7 +122,7 @@ internal sealed class LinkStore(IDbContextFactory<FederationDbContext> databases
             {
                 // Another node paired with the same site at the same time: the index allows one link between two sites.
                 db.ChangeTracker.Clear();
-                if (!await db.Links.AnyAsync(l => l.PeerSiteId == peer.PeerSiteId && l.RevokedAt == null && l.Id != peer.Id, ct).ConfigureAwait(false))
+                if (!await db.Links.AnyAsync(l => l.PeerSiteId == peer.PeerSiteId && l.RevokedAt == null && l.Id != peer.Id, CancellationToken.None).ConfigureAwait(false))
                 {
                     throw;
                 }
@@ -129,8 +131,19 @@ internal sealed class LinkStore(IDbContextFactory<FederationDbContext> databases
             }
 
             db.ChangeTracker.Clear();
-            await ReadAsync(db, ct).ConfigureAwait(false);
-            written ??= Find(id)!.Link;
+            try
+            {
+                await ReadAsync(db, CancellationToken.None).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // Whatever the database says now: the link is stored.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                FederationLog.NotReadAgain(logger, ex, id.Value);
+                _entries = [.. _entries.Where(e => e.Link.Id != id), .. gone ? Array.Empty<LinkEntry>() : [Entry(peer!)]];
+            }
+
+            written ??= Find(id)?.Link ?? Entry(peer!).Link;
         }
         finally
         {

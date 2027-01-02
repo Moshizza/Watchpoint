@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Watchpoint.Audit.Contracts;
 using Watchpoint.Federation.Contracts;
 using Watchpoint.Federation.Internal;
 using Watchpoint.Federation.Internal.Links;
@@ -26,6 +27,7 @@ internal sealed class TestSite : IAsyncDisposable
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
     private readonly string _data = Path.Combine(Path.GetTempPath(), "wp-fed-" + Guid.NewGuid().ToString("N")[..12]);
     private readonly ServiceProvider _secrets;
+    private readonly LinkAudit _audit;
 
     /// <param name="name">Its name.</param>
     /// <param name="time">The clock.</param>
@@ -46,6 +48,8 @@ internal sealed class TestSite : IAsyncDisposable
         _secrets = services.BuildServiceProvider();
         Certificates = _secrets.GetRequiredService<ISiteCertificateService>();
         Client = client ?? new DirectClient();
+        AuditGate = new FailingAudit(Audit);
+        _audit = new LinkAudit(AuditGate, null, time, NullLogger<LinkAudit>.Instance);
         (Links, Listener, Service) = Node();
     }
 
@@ -67,6 +71,12 @@ internal sealed class TestSite : IAsyncDisposable
 
     public RecordingAuditSink Audit { get; } = new();
 
+    /// <summary>It is a cluster.</summary>
+    public bool HasOtherNodes { get; set; }
+
+    /// <summary>The audit takes nothing.</summary>
+    public FailingAudit AuditGate { get; }
+
     public Licence Licence { get; } = new();
 
     public LinkStore Links { get; }
@@ -80,12 +90,12 @@ internal sealed class TestSite : IAsyncDisposable
     /// <summary>A node of this site: the same database, its own memory.</summary>
     public (LinkStore Links, FederationListener Listener, LinkService Service) Node()
     {
-        var links = new LinkStore(new Databases(_connection, Time));
+        var links = new LinkStore(new Databases(_connection, Time), NullLogger<LinkStore>.Instance);
         LinkService? service = null;
         var listener = new FederationListener(links, Options, Certificates, () => service!, Time, NullLoggerFactory.Instance);
         // The port stays closed unless a test opens it: in most of them the other site is called directly.
-        service = new LinkService(links, new LocalSite(() => (Id, Name)), Certificates, Client, Options.Urls is ["https://127.0.0.1:0"] ? listener : new NoListener(), Licence, Options,
-            Users, Audit, Time, NullLogger<LinkService>.Instance);
+        service = new LinkService(links, new LocalSite(() => (Id, Name), () => HasOtherNodes), Certificates, Client, Options.Urls is ["https://127.0.0.1:0"] ? listener : new NoListener(), Licence, Options,
+            Users, _audit, Time, NullLogger<LinkService>.Instance);
         return (links, listener, service);
     }
 
@@ -106,6 +116,7 @@ internal sealed class TestSite : IAsyncDisposable
     {
         await Listener.DisposeAsync();
         Links.Dispose();
+        await _audit.DisposeAsync();
         await _secrets.DisposeAsync();
         await _connection.DisposeAsync();
         if (Directory.Exists(_data))
@@ -124,6 +135,18 @@ internal sealed class TestSite : IAsyncDisposable
     private sealed class NoListener : IFederationListener
     {
         public Task SyncAsync(CancellationToken ct) => Task.CompletedTask;
+    }
+}
+
+/// <summary>An audit that can be away.</summary>
+internal sealed class FailingAudit(IAuditSink inner) : IAuditSink
+{
+    public bool Fails { get; set; }
+
+    public ValueTask WriteAsync(AuditRecord record, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Fails ? throw new InvalidOperationException("The audit is away.") : inner.WriteAsync(record, ct);
     }
 }
 
@@ -160,6 +183,9 @@ internal sealed class Accounts : IUserDirectory
 {
     private readonly Dictionary<UserId, User> _users = [];
 
+    /// <summary>The next change or deletion breaks off.</summary>
+    public bool FailsOnce { get; set; }
+
 #pragma warning disable CS0067 // Nobody listens in these tests.
     public event EventHandler<UserChangedEventArgs>? Changed;
 #pragma warning restore CS0067
@@ -182,11 +208,26 @@ internal sealed class Accounts : IUserDirectory
 
     public Task<Result> UpdateAsync(UserId id, UserUpdate update, long expectedVersion, ChangeContext ctx, CancellationToken ct)
     {
+        BreakOff(ct);
         _users[id] = _users[id] with { Enabled = update.Enabled ?? _users[id].Enabled };
         return Task.FromResult(Result.Success());
     }
 
-    public Task<Result> DeleteAsync(UserId id, ChangeContext ctx, CancellationToken ct) => Task.FromResult(_users.Remove(id) ? Result.Success() : IdentityErrors.UserNotFound(id));
+    public Task<Result> DeleteAsync(UserId id, ChangeContext ctx, CancellationToken ct)
+    {
+        BreakOff(ct);
+        return Task.FromResult(_users.Remove(id) ? Result.Success() : IdentityErrors.UserNotFound(id));
+    }
+
+    private void BreakOff(CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (FailsOnce)
+        {
+            FailsOnce = false;
+            throw new InvalidOperationException("The database is away.");
+        }
+    }
 
     public Task<Result> SetPasswordAsync(UserId id, string newPassword, bool mustChange, ChangeContext ctx, CancellationToken ct) => throw new NotSupportedException();
 

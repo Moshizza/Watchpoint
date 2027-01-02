@@ -17491,7 +17491,7 @@
         "tags": [
           "Federation"
         ],
-        "summary": "Confirm the central site that used an invitation of this site",
+        "summary": "Confirm the site that used an invitation of this one",
         "operationId": "Federation_Confirm",
         "parameters": [
           {

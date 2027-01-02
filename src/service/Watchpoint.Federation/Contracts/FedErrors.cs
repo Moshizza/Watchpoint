@@ -21,6 +21,10 @@ public static class FedErrors
     /// <summary>The code of <see cref="RateLimited"/>.</summary>
     public const string RateLimitedCode = "fed.pairing.rate_limited";
 
+    /// <summary>A cluster does not know by which addresses other sites reach its nodes.</summary>
+    /// <returns>The error.</returns>
+    public static Error AddressesRequired() => Error.Conflict("fed.addresses.required", ("setting", "Federation:PublicAddresses"));
+
     /// <summary>There is no such link.</summary>
     /// <param name="id">The link.</param>
     /// <returns>The error.</returns>

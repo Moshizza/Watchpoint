@@ -18,7 +18,7 @@ public enum FederationLinkStatus
     /// <summary>This site made an invitation that the other site has not used yet.</summary>
     Invited,
 
-    /// <summary>The other site used the invitation of this child; an administrator here has to confirm who it is. Nothing flows.</summary>
+    /// <summary>The other site used the invitation of this one; an administrator here has to confirm who it is. Nothing flows.</summary>
     Unconfirmed,
 
     /// <summary>Both sites trust each other.</summary>
