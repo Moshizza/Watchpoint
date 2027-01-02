@@ -136,6 +136,33 @@ public sealed class DispatchTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task CMD_U_171_A_command_whose_result_the_log_refuses_for_good_ends_as_unknown_without_a_restart()
+    {
+        var id = await QueueAsync(_h.Door);
+        await UntilCallsAsync(1);
+        _h.Partitions.LogRefuses = kind => kind is CommandRecordKinds.Succeeded or CommandRecordKinds.Failed;
+        _h.Channel.Complete(id.Value, ConnectorCommandResult.Succeeded());
+        await Eventually.UntilAsync(() => _h.Partitions.Refused == 1, ct: Ct);
+
+        // Also the unknown end is refused: the command stays as the log has it, and the next try is a minute later.
+        await _h.TickAsync();
+        var refused = _h.Partitions.Refused;
+        refused.ShouldBe(2);
+        await _h.TickAsync();
+        _h.Partitions.Refused.ShouldBe(refused);
+        _h.Command(id).State.ShouldBe(CommandState.Dispatched);
+
+        _h.Partitions.LogRefuses = kind => kind == CommandRecordKinds.Succeeded;
+        _h.Time.Advance(PendingCommandStore.EndAgain);
+        await _h.TickAsync();
+        _h.Command(id).State.ShouldBe(CommandState.Failed);
+        _h.Command(id).Failure!.MessageKey.ShouldBe("errors.commands.outcome_unknown");
+        CalledIds().ShouldBe([id]);
+        await _h.TickAsync();
+        _h.RecordsOf(id).Count(r => r.Envelope.Kind == CommandRecordKinds.Failed).ShouldBe(1);
+    }
+
+    [Fact]
     public async Task CMD_U_129_A_command_whose_connector_stopped_under_it_has_an_unknown_outcome()
     {
         var id = await QueueAsync(_h.Door);

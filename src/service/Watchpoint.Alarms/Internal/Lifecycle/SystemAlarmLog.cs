@@ -8,10 +8,23 @@ using Watchpoint.Pipeline.Contracts;
 
 namespace Watchpoint.Alarms.Internal.Lifecycle;
 
+/// <summary>What became of a record of a system alarm.</summary>
+internal enum SystemRecordEnd
+{
+    /// <summary>It is in the stream.</summary>
+    Written,
+
+    /// <summary>Its partition went to another node before it was written.</summary>
+    Dropped,
+
+    /// <summary>The log refused it for good.</summary>
+    Refused,
+}
+
 /// <summary>Where the records of system alarms (no device) are written: they cannot be follow-up records of a device partition, so they go to the global system stream (<c>WP_SYS</c>, <c>p = 0</c>).</summary>
 internal interface ISystemAlarmLog
 {
-    /// <summary>Queues a record for the system stream (written in order, retried until it is durable).</summary>
+    /// <summary>Queues a record for the system stream (written in order, retried while the log does not answer).</summary>
     /// <param name="partition">The partition of the alarm: when this node loses it before the record is written, the record is dropped.</param>
     /// <param name="record">The record.</param>
     void Append(int partition, LogEnvelope record);
@@ -28,11 +41,11 @@ internal interface ISystemAlarmLog
 
     /// <summary>Waits until a record appended here is in the stream.</summary>
     /// <param name="id">The record id.</param>
-    /// <returns>Whether it is; <see langword="false"/> when it was dropped.</returns>
+    /// <returns>Whether it is; <see langword="false"/> when it was dropped or refused.</returns>
     Task<bool> WhenWrittenAsync(Guid id) => Task.FromResult(true);
 
-    /// <summary>Sets what is told about each record in turn: it is in the stream (<see langword="true"/>), or it was dropped.</summary>
-    Func<int, LogEnvelope, bool, Task>? Settled
+    /// <summary>Sets what is told about each record in turn: what became of it.</summary>
+    Func<int, LogEnvelope, SystemRecordEnd, Task>? Settled
     {
         set { }
     }
@@ -42,7 +55,8 @@ internal interface ISystemAlarmLog
     void Forget(int partition);
 }
 
-/// <summary><see cref="ISystemAlarmLog"/> over the event log writer: records are queued in order and written by a background drain that retries until the write succeeds.
+/// <summary><see cref="ISystemAlarmLog"/> over the event log writer: records are queued in order and written by a background drain that retries while the log does not answer.
+/// A record the log refuses for good is given up, so that the ones after it are written.
 /// In a cluster a record is written only under the lease of its partition it was made under: the next owner has handled the event itself, and a late record would undo what it did since.</summary>
 /// <param name="writer">The writer.</param>
 /// <param name="ownership">The partitions of this node; every one without a cluster.</param>
@@ -73,7 +87,7 @@ internal sealed class GlobalSystemAlarmLog(IEventLogWriter writer, IWorkOwnershi
     }
 
     /// <inheritdoc />
-    public Func<int, LogEnvelope, bool, Task>? Settled { private get; set; }
+    public Func<int, LogEnvelope, SystemRecordEnd, Task>? Settled { private get; set; }
 
     /// <inheritdoc />
     public bool WroteHere(Guid id) => _written.ContainsKey(id);
@@ -110,14 +124,14 @@ internal sealed class GlobalSystemAlarmLog(IEventLogWriter writer, IWorkOwnershi
         {
             await foreach (var (partition, fence, record) in _queue.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
             {
-                while (true)
+                for (var unexpected = 0; ;)
                 {
                     if (!_ownership.OwnsPartition(partition) || _ownership.PartitionFence(partition) != fence)
                     {
                         // Not written here after all: a replay must apply the record of the next owner, which has the same id.
                         _written.TryRemove(record.Id, out _);
                         AlarmsLog.SystemRecordDropped(_logger, record.Id, record.Kind, partition);
-                        await SettleAsync(partition, record, false).ConfigureAwait(false);
+                        await SettleAsync(partition, record, SystemRecordEnd.Dropped).ConfigureAwait(false);
                         break;
                     }
 
@@ -125,17 +139,38 @@ internal sealed class GlobalSystemAlarmLog(IEventLogWriter writer, IWorkOwnershi
                     {
                         await writer.AppendGlobalAsync(LogStream.Sys, record, stoppingToken).ConfigureAwait(false);
                         _written.TryUpdate(record.Id, (partition, true), (partition, false));
-                        await SettleAsync(partition, record, true).ConfigureAwait(false);
+                        await SettleAsync(partition, record, SystemRecordEnd.Written).ConfigureAwait(false);
                         break;
                     }
-                    catch (Exception ex) when (ex is PipelineException or InvalidOperationException)
+                    catch (PipelineException ex) when (!PipelineErrors.IsPassing(ex.Error))
                     {
+                        _written.TryRemove(record.Id, out _);
+                        AlarmsLog.SystemRecordRefused(_logger, record.Id, record.Kind, ex.Error.Code.Value);
+                        await SettleAsync(partition, record, SystemRecordEnd.Refused).ConfigureAwait(false);
+                        break;
+                    }
+                    catch (PipelineException)
+                    {
+                        // The writer says every few seconds that the log does not answer (log 1602). If the partition is going, the check above drops the record.
+                        await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken).ConfigureAwait(false);
+                    }
+#pragma warning disable CA1031 // Whatever it is, it must not end the loop: no system alarm of this node would be written until a restart.
+                    catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+#pragma warning restore CA1031
+                    {
+                        if (unexpected++ % 60 == 0)
+                        {
+                            AlarmsLog.SystemRecordWaits(_logger, record.Id, record.Kind, ex); // at once, then about every minute
+                        }
+
                         await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken).ConfigureAwait(false);
                     }
                 }
             }
         }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+#pragma warning disable CA1031 // The service stops: what the writer throws then says nothing.
+        catch (Exception) when (stoppingToken.IsCancellationRequested)
+#pragma warning restore CA1031
         {
         }
     }
@@ -148,12 +183,12 @@ internal sealed class GlobalSystemAlarmLog(IEventLogWriter writer, IWorkOwnershi
         }
     }
 
-    private async Task SettleAsync(int partition, LogEnvelope record, bool written)
+    private async Task SettleAsync(int partition, LogEnvelope record, SystemRecordEnd end)
     {
-        Tell(record.Id, written);
+        Tell(record.Id, end == SystemRecordEnd.Written);
         try
         {
-            await (Settled?.Invoke(partition, record, written) ?? Task.CompletedTask).ConfigureAwait(false);
+            await (Settled?.Invoke(partition, record, end) ?? Task.CompletedTask).ConfigureAwait(false);
         }
 #pragma warning disable CA1031 // It only shows: the records after this one must be written.
         catch (Exception)

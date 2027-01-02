@@ -39,24 +39,26 @@ internal sealed class UnloggedTransitions
     /// later. What the alarm itself did stays, the raising most of all.
     /// </summary>
     /// <param name="id">The alarm.</param>
-    /// <returns>The alarm; <see langword="null"/>: nothing of that kind waits.</returns>
-    public Alarm? BeforeAsked(AlarmId id)
+    /// <param name="before">The alarm; <see langword="null"/>: it was raised by what was asked for.</param>
+    /// <returns>Whether something of that kind waits.</returns>
+    public bool TryBeforeAsked(AlarmId id, out Alarm? before)
     {
+        before = null;
         if (_alarms.TryGetValue(id, out var entry))
         {
-            var before = entry.Logged;
+            before = entry.Logged;
             foreach (var (_, after, asked) in entry.Waiting)
             {
                 if (asked)
                 {
-                    return before;
+                    return true;
                 }
 
                 before = after;
             }
         }
 
-        return null;
+        return false;
     }
 
     /// <summary>A record is in the log.</summary>
@@ -111,6 +113,34 @@ internal sealed class UnloggedTransitions
 
         logged = entry.Logged;
         return true;
+    }
+
+    /// <summary>The log refused one record for good. Something somebody asked for is not waited for any more.</summary>
+    /// <param name="record">Its id.</param>
+    /// <param name="before">The alarm as it is without it.</param>
+    /// <returns>Whether to show the alarm so: not when a later transition waits, because that one is built on it and its record says the whole alarm.</returns>
+    public bool TryRefuse(Guid record, [NotNullWhen(true)] out Alarm? before)
+    {
+        before = null;
+        if (!_records.TryGetValue(record, out var id) || _alarms[id] is not { } entry || !entry.Waiting.Single(w => w.Record == record).Asked)
+        {
+            return false;
+        }
+
+        var waiting = entry.Waiting.ToList();
+        var at = waiting.FindIndex(w => w.Record == record);
+        var last = at == waiting.Count - 1;
+        before = last ? (at > 0 ? waiting[at - 1].After : entry.Logged) : null;
+        waiting.RemoveAt(at);
+        _records.Remove(record);
+        entry.Waiting.Clear();
+        waiting.ForEach(entry.Waiting.Enqueue);
+        if (waiting.Count == 0)
+        {
+            _alarms.Remove(id);
+        }
+
+        return before is not null;
     }
 
     /// <summary>The alarms with transitions that are not in the log.</summary>
