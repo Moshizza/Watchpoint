@@ -1,0 +1,66 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
+using Watchpoint.Federation.Contracts;
+using Watchpoint.Federation.Internal;
+using Watchpoint.Federation.Internal.Links;
+using Watchpoint.Federation.Internal.Pairing;
+using Watchpoint.Federation.Internal.Storage;
+using Watchpoint.Identity.Contracts;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Secrets.Contracts;
+using Watchpoint.Storage.Contracts;
+
+namespace Watchpoint.Federation;
+
+/// <summary>Registration of the federation module (spec FED).</summary>
+public static class FederationModule
+{
+    /// <summary>Registers the links to other sites. Needs identity, secrets, audit, storage and an <see cref="IFederationLicence"/>.</summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="options">The settings.</param>
+    /// <param name="site">Reads the id and the name of this site.</param>
+    /// <returns>The same collection.</returns>
+    public static IServiceCollection AddWatchpointFederation(this IServiceCollection services, FederationOptions options, Func<IServiceProvider, (SiteId Id, string Name)> site)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(site);
+        services.AddModuleStorage<FederationDbContext>(FederationDbContext.ModuleName, providers => providers.Add<FederationPostgresDbContext>("postgres"));
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton(options);
+        services.AddSingleton(sp => new LocalSite(() => site(sp)));
+        services.AddSingleton<LinkStore>();
+        services.AddSingleton<IFederationLinks>(sp => sp.GetRequiredService<LinkStore>());
+        services.AddSingleton<IPairingClient, PairingClient>();
+        services.AddSingleton<LinkService>();
+        services.AddSingleton(sp => new FederationListener(sp.GetRequiredService<LinkStore>(), options, sp.GetRequiredService<ISiteCertificateService>(),
+            sp.GetRequiredService<LinkService>, sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILoggerFactory>()));
+        services.AddSingleton<IFederationListener>(sp => sp.GetRequiredService<FederationListener>());
+        services.AddSingleton(sp => new FederationStepUp(new SingleUseStepUp(sp.GetRequiredService<IAuthenticationService>(), sp.GetRequiredService<TimeProvider>())));
+        services.AddConfigurationPart(ConfigurationParts.Federation, (sp, ct) => sp.GetRequiredService<LinkStore>().ReloadAsync(ct));
+        return services;
+    }
+
+    /// <summary>Reads the links; the host calls it after the schema migrations.</summary>
+    /// <param name="services">The node service provider.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>A task.</returns>
+    public static Task LoadAsync(IServiceProvider services, CancellationToken ct) => services.GetRequiredService<LinkStore>().ReloadAsync(ct);
+
+    /// <summary>Opens the port for other sites when a link needs it; the host calls it once the node works.</summary>
+    /// <param name="services">The node service provider.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>A task.</returns>
+    public static Task StartAsync(IServiceProvider services, CancellationToken ct) => services.GetRequiredService<FederationListener>().StartAsync(ct);
+
+    /// <summary>Closes it; the host calls it when the node stops.</summary>
+    /// <param name="services">The node service provider.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>A task.</returns>
+    public static Task StopAsync(IServiceProvider services, CancellationToken ct) => services.GetRequiredService<FederationListener>().StopAsync(ct);
+}
+
+/// <summary>The step-up proofs of the federation: each counts once.</summary>
+/// <param name="Proofs">The check.</param>
+internal sealed record FederationStepUp(SingleUseStepUp Proofs);

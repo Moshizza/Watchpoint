@@ -1427,5 +1427,30 @@
     "codec": {
       "unsupported": "Cet appareil ne peut pas afficher le format de la vidéo."
     }
+  },
+  "fed": {
+    "link": {
+      "not_found": "Cette liaison avec un autre site n’existe pas.",
+      "status": "Ce n’est pas possible tant que la liaison est dans l’état {status}.",
+      "exists": "Il existe déjà une liaison avec {site}."
+    },
+    "invitation": {
+      "invalid": "Cette invitation n’est pas valable. Elle a peut-être déjà été utilisée ou retirée : demandez-en une nouvelle à l’autre site.",
+      "expired": "Cette invitation a expiré. Demandez-en une nouvelle à l’autre site."
+    },
+    "pairing": {
+      "unreachable": "L’autre site n’a pas répondu à {addresses}. Vérifiez l’adresse et le pare-feu.",
+      "wrong_site": "Ce n’est pas le site invitant qui répond à {address}. Rien n’y a été envoyé.",
+      "rate_limited": "Trop de tentatives. Réessayez dans {retryAfterSeconds} secondes."
+    },
+    "fingerprint": {
+      "mismatch": "L’empreinte n’est pas celle de l’autre site. Comparez-la de nouveau avec son administrateur."
+    },
+    "licence": {
+      "central_required": "La licence de ce site ne permet pas d’être le site central d’autres sites."
+    },
+    "loop": {
+      "detected": "Cette liaison ramènerait à ce site lui-même."
+    }
   }
 }

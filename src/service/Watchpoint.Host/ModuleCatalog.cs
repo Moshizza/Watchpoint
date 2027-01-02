@@ -38,6 +38,7 @@ public static class ModuleCatalog
         new AutomationsModule(),
         new ScriptingModule(),
         new LicensingModule(),
+        new FederationModule(),
         new NotificationsModule(),
         new ReportsModule(),
         new HealthModule(),

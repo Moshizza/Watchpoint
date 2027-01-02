@@ -222,6 +222,16 @@
         "ptzRefused": "Pilotage d'une caméra refusé : quelqu'un d'autre la pilote",
         "ptzTaken": "Caméra prise pour la piloter",
         "snapshotTaken": "Photo de caméra prise"
+      },
+      "federation": {
+        "linkInvited": "Invitation créée pour un autre site",
+        "linkPaired": "Associé à un autre site",
+        "linkConfirmed": "Site central confirmé",
+        "linkChanged": "Liaison avec un autre site modifiée",
+        "linkSuspended": "Liaison avec un autre site suspendue",
+        "linkResumed": "Liaison avec un autre site reprise",
+        "linkRevoked": "Liaison avec un autre site terminée",
+        "linkDeleted": "Liaison avec un autre site supprimée"
       }
     }
   },
@@ -558,6 +568,16 @@
           "edit": {
             "label": "Modifier les scripts",
             "description": "Créer et modifier des scripts. Qui publie un script fait agir son utilisateur et doit avoir tous ses droits."
+          }
+        },
+        "federation": {
+          "view": {
+            "label": "Voir les liaisons avec d’autres sites",
+            "description": "Voir les liaisons avec d’autres sites et leur état."
+          },
+          "edit": {
+            "label": "Gérer les liaisons avec d’autres sites",
+            "description": "Associer ce site à d’autres, suspendre ou terminer des liaisons. Ce qu’un site central peut voir et faire ici est accordé à l’identité de la liaison."
           }
         }
       },
