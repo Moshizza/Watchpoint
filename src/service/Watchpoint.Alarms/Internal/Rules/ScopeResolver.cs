@@ -31,6 +31,11 @@ internal interface IDeviceFactsSource
     /// <summary>Every device, for the scope preview of the configuration UI (spec ALM §8 <c>scope-preview</c>).</summary>
     /// <returns>The facts of every device the registry knows.</returns>
     IEnumerable<DeviceFacts> All();
+
+    /// <summary>The devices of a partition of the pipeline.</summary>
+    /// <param name="partition">The partition.</param>
+    /// <returns>The devices, without order.</returns>
+    IReadOnlyList<DeviceId> InPartition(int partition) => [.. All().Select(d => d.Id).Where(d => Watchpoint.Pipeline.Contracts.Partitioning.Of(d) == partition)];
 }
 
 /// <summary>

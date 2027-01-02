@@ -273,7 +273,7 @@ internal sealed class AlarmSubscriber(AlarmEvaluators evaluators, ILogRecordType
         ArgumentNullException.ThrowIfNull(context);
         ApplyLost(context);
         sink.Tick(context);
-        var requests = For(context.Partition).Process(new AlarmInput.TickInput(context.Now, context.IsRecovering));
+        var requests = For(context.Partition).Process(new AlarmInput.TickInput(context.Now, context.IsRecovering, context.Partition));
         if (requests.Count > 0)
         {
             sink.Handle(context, requests);

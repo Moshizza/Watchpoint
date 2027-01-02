@@ -32,6 +32,8 @@ internal sealed class RuleEvaluator
     private readonly Dictionary<Key, PendingRaise> _pending = [];
     private readonly HashSet<Key> _watch = [];
     private readonly HashSet<Key> _due = [];
+    private readonly HashSet<AlarmRuleId> _looked = [];
+    private readonly Dictionary<AlarmRuleId, Queue<DeviceId>> _looking = [];
     private long? _registryRevision;
     private int _tickCursor;
 
@@ -77,7 +79,8 @@ internal sealed class RuleEvaluator
         [.. _pending.Select(p => new PendingSnapshot(p.Key.Rule.Value, p.Key.Device?.Value, p.Value.Since, p.Value.Priority, p.Value.Cause, p.Value.Immediate, p.Value.TitleArgs))],
         [.. _watch.Select(k => new KeySnapshot(k.Rule.Value, k.Device?.Value))],
         SystemSequence,
-        SystemStream);
+        SystemStream,
+        Looked: [.. _looked.Select(r => r.Value)]);
 
     /// <summary>Restores the evaluation state exported by <see cref="Export"/> (recovery, before the replay).</summary>
     /// <param name="snapshot">The state.</param>
@@ -92,6 +95,9 @@ internal sealed class RuleEvaluator
         _registryRevision = null;
         _pending.Clear();
         _watch.Clear();
+        _looked.Clear();
+        _looking.Clear();
+        _looked.UnionWith((snapshot.Looked ?? []).Select(AlarmRuleId.From));
         SystemSequence = snapshot.System;
         SystemStream = snapshot.SystemStream;
         foreach (var p in snapshot.Pending ?? [])
@@ -593,7 +599,7 @@ internal sealed class RuleEvaluator
         // Delays and time-dependent conditions of the (rule, device) pairs in progress or watched, within the budget, round-robin.
         var pairs = _states.Keys.Union(_watch.Where(k => rules[k.Rule].TimeDependent)).Union(open.Where(k => rules.GetValueOrDefault(k.Rule)?.EndTimeDependent == true))
             .Union(_due).OrderBy(k => k.Rule.Value).ThenBy(k => k.Device?.Value).ToList();
-        var budget = Math.Min(_tickBudget, pairs.Count);
+        var budget = Math.Min(_tickBudget - LookAtDevices(t, rules, requests), pairs.Count);
         for (var i = 0; i < budget; i++)
         {
             var key = pairs[(_tickCursor + i) % pairs.Count];
@@ -618,6 +624,85 @@ internal sealed class RuleEvaluator
         }
 
         _tickCursor = pairs.Count == 0 ? 0 : (_tickCursor + budget) % pairs.Count;
+    }
+
+    /// <summary>
+    /// A rule that the program installed looks once at the devices as they are (ALM §4.4): the first device of a type makes its rules, and its first
+    /// records came before them. Done is noted in the snapshot, with the state it led to; a node that stops before looks again, and what was raised stays so.
+    /// </summary>
+    /// <returns>How many pairs were looked at: at most half of the budget of a tick.</returns>
+    private int LookAtDevices(AlarmInput.TickInput t, Dictionary<AlarmRuleId, CompiledRule> rules, List<AlarmRequest> requests)
+    {
+        if (t.Replay || t.Partition is not { } partition)
+        {
+            return 0;
+        }
+
+        // Version 1: whatever a person saved since is theirs, switched on or not.
+        bool Looks(CompiledRule r) => r.Rule is { Enabled: true, TemplateKey: not null, Version: 1, Trigger: RuleTrigger.OnState or RuleTrigger.OnHealth };
+        _looked.RemoveWhere(r => !rules.ContainsKey(r));
+        foreach (var gone in _looking.Keys.Where(r => !rules.TryGetValue(r, out var rule) || !Looks(rule)).ToList())
+        {
+            _looking.Remove(gone);
+        }
+
+        foreach (var rule in rules.Values.Where(r => Looks(r) && !_looked.Contains(r.Rule.Id) && !_looking.ContainsKey(r.Rule.Id)))
+        {
+            _looking[rule.Rule.Id] = new Queue<DeviceId>(_facts.InPartition(partition));
+        }
+
+        var count = 0;
+        foreach (var (id, devices) in _looking.OrderBy(l => l.Key.Value).ToList())
+        {
+            for (; count < Math.Max(1, _tickBudget / 2) && devices.TryDequeue(out var device); count++)
+            {
+                Look(rules[id], device, t.At, requests);
+            }
+
+            if (devices.Count == 0)
+            {
+                _looking.Remove(id);
+                _looked.Add(id);
+            }
+        }
+
+        return count;
+    }
+
+    private void Look(CompiledRule compiled, DeviceId device, DateTimeOffset at, List<AlarmRequest> requests)
+    {
+        // A record that came since the rule is there was evaluated as always.
+        if (_states.ContainsKey(new Key(compiled.Rule.Id, device)) || _devices.Now(device) is not { } now)
+        {
+            return;
+        }
+
+        var (holds, since, cause) = (false, now.UpdatedAt, "state");
+        if (compiled.Rule.Trigger is RuleTrigger.OnHealth health)
+        {
+            holds = !_devices.IsServerUnavailable(device) && HealthCondition(compiled, health, device, new AlarmInput.HealthInput(device, now.Connectivity, now.Faults, at), at);
+            (since, cause) = (health.Connectivity.Contains(now.Connectivity) ? now.ConnectivitySince ?? since : since, "health");
+        }
+        else
+        {
+            if (compiled.TimeDependent || compiled.RegistryDependent)
+            {
+                _watch.Add(new Key(compiled.Rule.Id, device));
+            }
+
+            holds = StateCondition(compiled, "/trigger/condition", device, at);
+        }
+
+        if (holds)
+        {
+            since = since < at ? since : at;
+            Advance(compiled, device, since, false, true, cause, requests);
+            if (_overrides.Resolve(compiled.Rule, device).StartDelay is var delay && delay > TimeSpan.Zero && since + delay <= at)
+            {
+                // The start delay is over already: raised as of when it ended.
+                Advance(compiled, device, since + delay, false, true, cause, requests);
+            }
+        }
     }
 
     /// <summary>Drops the evaluation state of a rule (the rule was deleted or disabled; its alarms are resolved by the caller).</summary>

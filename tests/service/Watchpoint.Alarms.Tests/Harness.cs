@@ -87,6 +87,10 @@ internal sealed class FakeDevices : IAlarmDeviceSource
     public HashSet<DeviceId> ServerDown { get; } = [];
 
     public bool IsServerUnavailable(DeviceId device) => ServerDown.Contains(device);
+
+    public Dictionary<DeviceId, DeviceCondition> Conditions { get; } = [];
+
+    public DeviceCondition? Now(DeviceId device) => Conditions.GetValueOrDefault(device);
 }
 
 internal sealed class FakeCalendars : ICalendarProbe

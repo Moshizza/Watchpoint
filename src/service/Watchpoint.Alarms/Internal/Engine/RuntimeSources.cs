@@ -5,6 +5,7 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
+using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.State.Contracts;
 
@@ -13,6 +14,8 @@ namespace Watchpoint.Alarms.Internal.Engine;
 /// <summary>The registry and the type catalogue as the facts the rule scopes are matched against (spec ALM §4.3).</summary>
 internal sealed class RegistryDeviceFactsSource(IRegistryReader registry, ITypeCatalog catalog) : IDeviceFactsSource
 {
+    private volatile Tuple<long, ILookup<int, DeviceId>>? _partitions;
+
     public long Revision => registry.Revision;
 
     public DeviceFacts? Find(DeviceId id)
@@ -28,7 +31,31 @@ internal sealed class RegistryDeviceFactsSource(IRegistryReader registry, ITypeC
             device.Maintenance, device.DisplayName?.Default ?? device.VendorName);
     }
 
+    /// <inheritdoc/>
+    /// <remarks>Read once for all partitions: they ask one after the other when a rule is new.</remarks>
+    public IReadOnlyList<DeviceId> InPartition(int partition)
+    {
+        var revision = registry.Revision;
+        if (_partitions is not { } known || known.Item1 != revision)
+        {
+            _partitions = known = Tuple.Create(revision, Devices().Select(d => d.Id).ToLookup(Partitioning.Of));
+        }
+
+        return [.. known.Item2[partition]];
+    }
+
     public IEnumerable<DeviceFacts> All()
+    {
+        foreach (var device in Devices())
+        {
+            if (Find(device.Id) is { } facts)
+            {
+                yield return facts;
+            }
+        }
+    }
+
+    private IEnumerable<Device> Devices()
     {
         string? cursor = null;
         do
@@ -36,10 +63,7 @@ internal sealed class RegistryDeviceFactsSource(IRegistryReader registry, ITypeC
             var page = registry.QueryDevices(new DeviceQuery(), new PageRequest(PageRequest.MaxLimit, cursor));
             foreach (var device in page.Items)
             {
-                if (Find(device.Id) is { } facts)
-                {
-                    yield return facts;
-                }
+                yield return device;
             }
 
             cursor = page.NextCursor;
@@ -165,6 +189,11 @@ internal sealed class StateDeviceSource(IStateReader states, IRegistryReader reg
 
     /// <inheritdoc/>
     public bool IsServerUnavailable(DeviceId device) => states.Get(device.Value).TryGetValue(out var state, out _) && state.ServerUnavailable;
+
+    /// <inheritdoc/>
+    public DeviceCondition? Now(DeviceId device) => states.Get(device.Value).TryGetValue(out var state, out _) && state.UpdatedAt != default
+        ? new DeviceCondition(state.Health.Connectivity, state.Health.Faults, state.Health.Since, state.UpdatedAt)
+        : null;
 
     public IReadOnlyList<WpValue> LinkedState(DeviceId device, string linkKind, string propertyPath)
     {

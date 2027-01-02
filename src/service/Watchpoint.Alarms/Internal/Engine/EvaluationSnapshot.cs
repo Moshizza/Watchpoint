@@ -11,9 +11,11 @@ namespace Watchpoint.Alarms.Internal.Engine;
 /// <param name="System">The sequence of the last <c>WP_SYS</c> record applied to the partition (system rules).</param>
 /// <param name="Answered">What automations asked for before and the open alarms do not tell.</param>
 /// <param name="AnsweredSince">From when on nothing is missing there; <see langword="null"/>: an earlier version stored it, which did not know.</param>
+/// <param name="Looked">The installed rules that looked at every device of the partition (ALM §4.4). What is missing is still owed.</param>
 internal sealed record EvaluationSnapshot(IReadOnlyList<StateSnapshot> States, IReadOnlyList<CountSnapshot> Counts, IReadOnlyList<SequenceSnapshot> Sequences, IReadOnlyList<KeySnapshot> Open,
     IReadOnlyList<PendingSnapshot>? Pending = null, IReadOnlyList<KeySnapshot>? Watch = null, long System = 0, long? SystemStream = null,
-    IReadOnlyList<Lifecycle.AnsweredRaise>? Answered = null, DateTimeOffset? AnsweredSince = null);
+    IReadOnlyList<Lifecycle.AnsweredRaise>? Answered = null, DateTimeOffset? AnsweredSince = null,
+    IReadOnlyList<Guid>? Looked = null);
 
 /// <summary>A delay state.</summary>
 /// <param name="Rule">The rule.</param>

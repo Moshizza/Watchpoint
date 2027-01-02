@@ -197,6 +197,13 @@ device until rules/overrides/registry change.
   updates are shown as "template changed" in the configuration UI (UIF). **An update on a running site**: a rule that is new to it is made once, at the
   start after the update or when the package is installed, switched on or off as its template says; what an administrator changed, switched off or deleted stays as
   it is.
+- **The first look** (#77): a rule is evaluated when a record of a device comes, and the first device of a type may be down before its rule is made. So a rule that
+  the installer made, that is on and that nobody saved since, looks once at the devices as they are, on the ticks after it is there: triggers `OnHealth` and
+  `OnState`, each partition at its own devices, at most half of `Alarms:TickBudget` per tick, not during a recovery. What holds is raised as a record would have
+  raised it, as of the time since when it is so (the connectivity: since it changed; anything else: since the device last changed), and the start delay counts
+  from there. Devices that are disabled, in maintenance or whose server is unavailable are passed over, as for a record. That a partition has looked is in its
+  evaluation snapshot (`looked`); a node that stops before looks again, which raises nothing twice, since what is active is in the snapshot or the log. Rules
+  that people make, change or switch on do not look.
 - **Template states** (alarm setting `templates`: key → `{ hash, dismissed }`): the SHA-256 of the
   template a site rule was installed from; `GET /api/v1/alarm-rule-templates` flags `changed`
   when the current template's hash differs (a user's edit of the rule is not a template change).

@@ -36,7 +36,8 @@ internal abstract record AlarmInput(DateTimeOffset At, bool Replay = false)
     /// <summary>Time passed: delays expire, time-dependent rules are evaluated again, windows close.</summary>
     /// <param name="At">The time.</param>
     /// <param name="Replay">A recovery replay.</param>
-    internal sealed record TickInput(DateTimeOffset At, bool Replay = false) : AlarmInput(At, Replay);
+    /// <param name="Partition">The partition: rules that are new to it look at its devices; <see langword="null"/>: none does.</param>
+    internal sealed record TickInput(DateTimeOffset At, bool Replay = false, int? Partition = null) : AlarmInput(At, Replay);
 }
 
 /// <summary>What the engine asks the lifecycle (ALM §7) to do.</summary>
@@ -70,6 +71,13 @@ internal abstract record AlarmRequest(AlarmRuleId Rule, DeviceId? Source, DateTi
     internal sealed record Resolve(AlarmRuleId Rule, DeviceId? Source, DateTimeOffset At, bool Replay) : AlarmRequest(Rule, Source, At, Replay);
 }
 
+/// <summary>How a device is now, without a record of it.</summary>
+/// <param name="Connectivity">The connectivity.</param>
+/// <param name="Faults">The faults.</param>
+/// <param name="ConnectivitySince">Since when the connectivity is as it is, when known.</param>
+/// <param name="UpdatedAt">When anything of the device last changed.</param>
+internal sealed record DeviceCondition(Connectivity Connectivity, IReadOnlyList<string> Faults, DateTimeOffset? ConnectivitySince, DateTimeOffset UpdatedAt);
+
 /// <summary>The device state as expression variable <c>device</c>.</summary>
 internal interface IAlarmDeviceSource
 {
@@ -90,6 +98,11 @@ internal interface IAlarmDeviceSource
     /// <param name="device">The device.</param>
     /// <returns><see langword="true"/> when its server is unavailable.</returns>
     bool IsServerUnavailable(DeviceId device) => false;
+
+    /// <summary>How a device is now.</summary>
+    /// <param name="device">The device.</param>
+    /// <returns>Its condition, or <see langword="null"/> when it never reported anything.</returns>
+    DeviceCondition? Now(DeviceId device) => null;
 
     /// <summary>The same devices for somebody who is shown the result: personal data is not known but on the devices they may see it of (MOD §4.6).</summary>
     /// <param name="visible">The devices they may see; others give no value.</param>
