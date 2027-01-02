@@ -449,7 +449,7 @@ There is one mechanism for all of them, in the configuration database.
 | `Synoptics` | `wp_synoptics`: `documents` | |
 | `Automations` | `wp_automations`: `definitions` | |
 | `Scripts` | `wp_scripting`: `scripts`, `http_endpoints` | |
-| `Federation` | `wp_federation`: `links`, `link_states` | |
+| `Federation` | `wp_federation`: `links`, `link_states`, `erasures`, `open_erasures` | |
 | `Identity` | `wp_identity`: `users` | `last_sign_in_at`, `row_version`, `updated_at`: a sign-in writes them |
 
 **Not in the list** (STO-I-020 fails for a table that is in neither):
@@ -466,6 +466,7 @@ There is one mechanism for all of them, in the configuration database.
 | `wp_reports`: `schedules` | Read from the database when they are needed; SCH asks for their triggers every minute (RPT §8.2) |
 | `wp_config` | Drafts, versions and locks are read from the database when they are needed |
 | `wp_notifications`: `requests`, `messages`, `roster_calls`, `quota_counters`, `modems`, `verifications`; `wp_scheduling`: `trigger_state`; `wp_reports`: `runs`; `wp_video`: `exports` | Work in progress, read from the database |
+| `wp_federation`: `link_states`, `erasures`, `open_erasures` | How the links stand and what their centrals still have to delete: written by the node that has the session, read every few seconds (FED §5, §7) |
 | `wp_automations`: `versions`, `engine` | A version never changes and is read when a run needs it; the snapshot of the engine is read once at the start, afterwards every node follows the log (AUT §7.1) |
 | `wp_history`, `wp_state`, `wp_health.metrics_5m`; `wp_automations`: `runs`, `run_steps`, `history`; `wp_scripting`: `kv`, `storage` | Data, not configuration |
 

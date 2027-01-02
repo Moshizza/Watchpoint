@@ -53,6 +53,9 @@ internal sealed class ChildLog(TimeProvider time) : ILogConsumerFactory, IEventL
         yield return new LogFollowerBatch([], next - 1) { Generation = seen };
         while (true)
         {
+            // Not on the thread that moves the clock: a test can hold what is made of the next batch.
+            await Task.Yield();
+
             LogRecord[] found;
             long end;
             int generation;

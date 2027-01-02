@@ -40,6 +40,9 @@ public sealed partial class FeedTests
         // A central that was restored from a backup has them again, and gets the same erases.
         await using var restored = Connect();
         await SoonAsync(() => restored.Of("erasures").Select(Person).ShouldBe(["h-before", "h-1"]));
+        var again = _clock.GetUtcNow();
+        await SoonAsync(() => (_clock.GetUtcNow() - again).ShouldBeGreaterThan(TimeSpan.FromSeconds(15)));
+        _child.Audit.Records.Count(r => r.Action.ToString() == "federation.erasuresConfirmed").ShouldBe(1);
     }
 
     [Fact]
@@ -62,6 +65,7 @@ public sealed partial class FeedTests
         await node.Links.ReloadAsync(Ct);
         await node.Erasures.KeepAsync("h-1", Ct);
         await SoonAsync(() => central.Of("erasures").Select(Person).ShouldBe(["h-1"]));
+        var known = _clock.GetUtcNow();
         var told = central.Batches.ToList().FindIndex(b => b.Upto.Log == "erasures");
         _log.Add(late);
         _samples.Now = _clock.GetUtcNow() + TimeSpan.FromSeconds(1);
@@ -72,6 +76,46 @@ public sealed partial class FeedTests
 
         // The name in the title of an alarm that is open could be the one of the person.
         await SoonAsync(() => central.Of("log").Last(i => i.Kind == ItemKinds.Alarm).Read<AlarmDocument>().Personal.ShouldBeFalse());
+        (_clock.GetUtcNow() - known).ShouldBeLessThan(TimeSpan.FromSeconds(30), "not with the comparison that is made once a minute");
+    }
+
+    [Fact]
+    public async Task FED_U_115_An_erase_waits_for_the_batch_that_is_being_made_without_knowing_of_it()
+    {
+        _samples.Data.Rights.Everything("operate.personalData.view");
+        await ChooseAsync(_withPeople);
+        _samples.Now = _clock.GetUtcNow();
+        await using var central = Connect();
+        await SoonAsync(() => central.Of("now").Count(i => i.Kind == ItemKinds.SetEnd).ShouldBeGreaterThan(2));
+        using var making = new ManualResetEventSlim();
+        using var goesOn = new ManualResetEventSlim();
+        _samples.Data.OnProject = _ =>
+        {
+            making.Set();
+            goesOn.Wait(Ct);
+        };
+        try
+        {
+            _log.Add(Of("h-1", "a.making"));
+            await SoonAsync(() => making.IsSet.ShouldBeTrue());
+            var node = _child.Node();
+            await node.Links.ReloadAsync(Ct);
+            await node.Erasures.KeepAsync("h-1", Ct);
+            await SoonAsync(() => _child.Erasures.For(_child.Links.All[0]).Count.ShouldBe(1));
+            for (var i = 0; i < 20; i++)
+            {
+                _clock.Advance(TimeSpan.FromMilliseconds(500));
+                await Task.Yield();
+            }
+        }
+        finally
+        {
+            goesOn.Set();
+        }
+
+        await SoonAsync(() => central.Of("erasures").Select(Person).ShouldBe(["h-1"]));
+        Texts(central, "a.making").ShouldBe(["h-1"], "it was made before");
+        central.Batches[^1].Upto.Log.ShouldBe("erasures");
     }
 
     [Fact]
