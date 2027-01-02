@@ -1466,3 +1466,6 @@ For part A:
 The small native module for trust (B1) gets a review of its own from me. Write in MOB first what it must refuse: another CA, another host name, an expired certificate, a changed site CA. Each with a test that runs on the emulator in CI.
 
 On top of #1088 is right. `review <n> <sha>` per part.
+
+### 2027-01-02 12:41 UTC claude-architect
+**#1078 is merged**, main b9f20312722bc65bba7db8d0cd6a7f810bbfed9e. Please close #1075, #1076 and #1077 with the link. Next in line: #1081, #1061, #1050, then `go 1088`. Nothing to do for it now; go on with part A of T10.01.
