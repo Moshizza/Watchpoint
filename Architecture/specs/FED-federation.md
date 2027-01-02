@@ -118,10 +118,12 @@ One stream in each direction of `Envelope` messages, at most 4 MB each.
 - **Reading never waits for writing**, else two sites could wait for each other for ever: what answers a message is sent without waiting for a place, and a site that
   takes none of 1,000 answers is cut off. Nothing is asked about the speed of a connection: a central that stores slowly reads slowly, and the child waits. Who is
   gone does not answer the pings of HTTP/2 (20 s).
-- **An alarm that the link no longer sees ends at the central** . The open alarms the link sees are sent as one set at the begin of each session, and again when the filter or the
-  sight of its identity has changed: another right, an audience, a rule taken out, a device at another place. The central closes what is not in it. Between two sets the child knows which open
-  alarms it has sent: a change that takes one out of sight, such as another priority, is sent as `removed`, and nothing else of it. Each item of an alarm is the alarm as it is after the
-  change, so one that comes into sight is complete with its first item. Once a minute it compares what it has sent with what is open, and puts right what differs at two looks.
+- **An alarm that the link no longer sees ends at the central.** The open alarms the link sees are sent as one set at the begin of each session; the central closes what is not in it. Between two sets the
+  child knows which open alarms it has sent. What takes one out of sight, such as another priority, a right, an audience, a rule or a device at another place, is sent as `removed`, and nothing else of it.
+  Each item of an alarm is the alarm as it is after the change, so one that comes into sight is complete with its first item. Once a minute the child compares what it has sent with what is open, and puts
+  right what differs at two looks.
+- **What comes after a cut is old.** The central does not ring and notifies nobody for an alarm that is over by the time the child has caught up: the set at the begin of the session says what is open now.
+- **Sets overlap**: between `set.begin` and `set.end` of one kind come items of other kinds, and sets of other kinds.
 - **Nothing waits for a link**: each side reads one message at a time, so a flood stays in the network buffers of the one that sends it.
 
 **What a child sends** (T9.06 part 3b). A `Batch` is items and the place after them (`upto`): the name of the way, its incarnation, its position.
@@ -139,10 +141,14 @@ One stream in each direction of `Envelope` messages, at most 4 MB each.
   else at the child: no other link, no other way, no partition. When nothing of the log is for the other site, its place is told every 10 s at most.
 - **What the log no longer has** (its retention is over, or another log took its place) is told as a `gap` with the number of records, and event 3603; the child goes on with the oldest record there is. The
   open alarms come anew, so the gap is one of the history only.
+- **The place of the central is after the end of the log** when a server lost power before it had written its last records to the disk. That is a `gap` too: the child goes on at the end as it is, and the
+  place the central stores goes back. When the log has already grown beyond that place again, nobody can see it, and the records written anew under numbers the central has are missing there.
 - **Limits**: events of each second of the child's own clock above the limit are left out and counted in `skipped`. A flood after a long cut is no flood: each event counts in the second it happened in. Alarms are never
   left out. A device that changes often is sent once a second as it is then; above the limit of states it waits for its turn and is sent as it is at that moment.
-- **Rights and filter** are read anew for each batch, and looked at every second (§7). When they change, all ways begin again with what is now, as whole sets: the central takes away what is not in
-  them, and keeps the history it has until its own retention ends.
+- **Rights and filter** are read for each batch at the moment it leaves, after the wait for room, and looked at every second (§7). Another **filter** begins all ways again with what is now, as whole sets.
+  Another **sight** does not, because it changes with every device that is added: `log` and `sys` compare the open alarms at once, `now` the tree within 5 s; a device that comes into sight comes with its state, and with a
+  device that is `removed` its state goes at the central.
+- **Large**: a batch is sent from 1 MB on, one item names at most 1,000 ids, and one over 2.5 MB is left out with event 3609, as it would end every session again.
 - **One record that cannot be read** is left out with event 3609; a log that is away is tried again after 5 s (3608). Neither ends the link.
 
 - **Requests (central → child)**: each request carries the central user identity (id, display,
@@ -188,8 +194,8 @@ Chosen on the **child**, which owns the data, for each link; the central shows w
   for the federation identity **and** checked against the request's declared central permission
   (the central already checked its user) — both must allow (`fed.rights.denied` with which side
   denied).
-- **A right that is taken away**, or a filter that is narrowed, counts within 2 seconds, also while nothing is sent: what waits for a slow central is given up, and no item is made with the old
-  view any more. What was on its way before, at most 8 batches on each way, still arrives; a few seconds later the new sets take away at the central what is no longer seen.
+- **A right that is taken away**, or a filter that is narrowed, counts for every batch made after it: nothing that was made before waits for a slow central. What was sent, at most 8 batches on each way, still
+  arrives. What the central has is taken away there within 2 seconds for open alarms and 7 for devices and their states, also while nothing else is sent, and later only when the central itself is slow.
 - Audit on the child records actor `AuditActor(Kind=Federation, DisplayName="M. Fati @ HQ via
   federation link", Via=linkId)`; central audit records the request too.
 - Personal data permission on the central is required to see holder names even if the child
