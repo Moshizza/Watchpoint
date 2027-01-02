@@ -407,6 +407,36 @@ public sealed class ConnectionRuntimeTests
         health.ShouldNotContain(o => o.Server == child.Id, "only root servers");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task IRT_U_212_Root_servers_are_unknown_at_once_when_the_link_to_the_host_is_cut(bool hostCut)
+    {
+        await using var h = new ConnectionHarness();
+        var id = await h.CreateAsync();
+        var root = h.Registry.AddServer(id, "root");
+        await h.Manager.ActivateAsync(Ct);
+        await h.WaitForAsync(id, ConnectionState.Connected);
+        var connector = h.Host.Created.Single();
+
+        connector.IsHostUnreachable = hostCut;
+        connector.Context.Health.Report(ConnectorStatus.Disconnected);
+        await h.WaitForAsync(id, ConnectionState.Reconnecting);
+        connector.IsHostUnreachable = false;
+        connector.Context.Health.Report(ConnectorStatus.Connected);
+        await h.WaitForAsync(id, ConnectionState.Connected, occurrence: 2);
+        (await h.Manager.StopAsync(id, Ct)).IsSuccess.ShouldBeTrue();
+
+        // What is recorded at the stop comes last, so everything before it is there. Without a cut the connector tells the health of its servers itself.
+        await Eventually.UntilAsync(() => Health().LastOrDefault().Reason == "irt.connection.disabled", because: "the stop is recorded", ct: Ct);
+        Health().Select(r => r.Connectivity).ShouldBe(hostCut
+            ? [Connectivity.Unknown, Connectivity.Online, Connectivity.Unknown, Connectivity.Unknown]
+            : [Connectivity.Unknown, Connectivity.Unknown]);
+
+        List<(Connectivity Connectivity, string? Reason)> Health() =>
+            [.. h.Ingest.All.Where(o => o.Kind == ObservationKind.Health && o.Server == root.Id).Select(o => (o.Health!.Connectivity, o.Health.Reason))];
+    }
+
     [Fact]
     public async Task IRT_U_041_Watchdog_hung_command_restarts_connection()
     {

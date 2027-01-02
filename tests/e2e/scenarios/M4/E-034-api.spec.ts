@@ -92,7 +92,8 @@ test('E-034 remote host pairing, WAN cut and buffering', async () => {
   );
   const port = await admin.device(`if${index}`, 30_000, building.id);
   expect(port.type.id).toBe('net.switch-port');
-  const operStatus = async () => (await admin.state(port.id)).properties[cutSide]?.value;
+  const operStatus = async () =>
+    ((await admin.state(port.id)).properties[cutSide]?.value as { v: string } | undefined)?.v;
   await expect.poll(operStatus, { timeout: 30_000 }).toBe('up');
 
   const started = new Date();

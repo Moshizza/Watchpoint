@@ -991,6 +991,14 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                     StartFaultAfter(instance);
                 }
 
+                // The connector says itself what it loses (INT §9), but not through a cut link: the values shown are old from now on.
+                if (!_rootsUnavailable && instance.Hosted?.Connector is IHostedInstance { IsHostUnreachable: true })
+                {
+                    _rootsUnavailable = true;
+                    var connection = _connection.Id;
+                    _records.Post(() => _services.Recorder.ReportRootHealthAsync(connection, _ => Connectivity.Unknown, [], message?.Key));
+                }
+
                 break;
         }
     }
