@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Watchpoint.Integrations.HostProtocol;
 using Watchpoint.Integrations.Loading.Packages;
 using Watchpoint.Kernel.Protobuf;
+using Watchpoint.Kernel.Shutdown;
 
 namespace Watchpoint.IntegrationHost.Remote;
 
@@ -130,10 +131,18 @@ internal static partial class RemoteHostRunner
         ArgumentNullException.ThrowIfNull(loggers);
         var logger = loggers.CreateLogger("Watchpoint.IntegrationHost.Remote");
         var store = new RemoteHostStore(dataDirectory);
+        using var folder = new DataFolderLock(store.Directory);
         RemoteHostConfig config;
         X509Certificate2 identity;
         try
         {
+            // First what makes no file: a folder that is not paired stays as it is.
+            if (store.IsPaired && !folder.TryTake())
+            {
+                LogFolderInUse(logger, store.InUse);
+                return HostExitCodes.FolderInUse;
+            }
+
             config = store.Load() ?? throw new InvalidDataException($"not paired (no configuration in {store.Directory})");
             identity = store.LoadIdentity(config);
         }
@@ -141,6 +150,11 @@ internal static partial class RemoteHostRunner
         {
             LogNotReady(logger, ex.Message);
             return HostExitCodes.NotPaired;
+        }
+
+        if (!folder.IsProven)
+        {
+            LogFolderUnprotected(logger, store.Directory);
         }
 
         using var link = new RemoteLink(config, identity, time);
@@ -203,4 +217,10 @@ internal static partial class RemoteHostRunner
 
     [LoggerMessage(23, LogLevel.Critical, "Remote host cannot start: {Reason}")]
     private static partial void LogNotReady(ILogger logger, string reason);
+
+    [LoggerMessage(24, LogLevel.Critical, "{Reason}")]
+    private static partial void LogFolderInUse(ILogger logger, string reason);
+
+    [LoggerMessage(25, LogLevel.Warning, "The data folder {Folder} may not be protected against a second host: its file system does not hold locks as a local disk does. Put it on a local disk of this computer (--data)")]
+    private static partial void LogFolderUnprotected(ILogger logger, string folder);
 }

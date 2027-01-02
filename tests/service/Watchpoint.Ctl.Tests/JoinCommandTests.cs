@@ -116,7 +116,7 @@ public sealed class JoinCommandTests : IDisposable
             File.WriteAllText(Path.Combine(_data, "join.pending", "plan.json"), JsonSerializer.Serialize(new JoinPlan(Guid.NewGuid(), Guid.NewGuid(), new Dictionary<string, string>(), [], []), JsonSerializerOptions.Web));
         }
 
-        using var service = new Watchpoint.Hosting.DataFolderLock(_data);
+        using var service = new Watchpoint.Kernel.Shutdown.DataFolderLock(_data);
         service.TryTake().ShouldBeTrue();
         var (code, text) = await (again ? RunAsync("cluster", "join", "--continue", "--config", Config) : RunAsync("cluster", "join", "https://127.0.0.1:1", "--config", Config, "--token-file", token));
 

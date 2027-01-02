@@ -419,14 +419,14 @@ and `revoked_host_certificates` (thumbprint, host_id, revoked_at, not_after). Lo
    returned once and never logged. Audit `integrations.hostPairingCodeCreated` (expected machine, expiry).
 2. On the remote machine: `Watchpoint.IntegrationHost pair <code> https://<cluster-address> [--ca-fingerprint <sha256>]
    [--data <dir>]` (default data folder: `%ProgramData%\Watchpoint\IntegrationHost` on Windows,
-   `/var/lib/watchpoint-integration-host` elsewhere; nothing prevents a second host on it yet, unlike the data folder of a node, HST §4). The host fetches the site CA from the address (`GET /api/v1/system/ca`,
+   `/var/lib/watchpoint-integration-host` elsewhere, see *One folder, one host* below). The host fetches the site CA from the address (`GET /api/v1/system/ca`,
    unverified: nothing to pin yet), computes its SHA-256 fingerprint itself (the response's own fingerprint field is
    ignored), shows it and asks for confirmation (`yes`/`y`), or compares it with `--ca-fingerprint` for unattended
    installs (separators and case ignored; mismatch aborts, exit 10). The pair request then goes through a handler that
    accepts the server only if the OS trusts it (customer certificate) or it chains to the confirmed CA (§14); the answer
    must carry the **same** CA bytes and a certificate for this host's key with CN = host id, client usage, chaining to the
    CA, else nothing is stored. A folder already paired refuses to pair again. Exit codes: 0 paired, 10 not confirmed,
-   11 refused by the node, 12 failed.
+   11 refused by the node, 12 failed, 8 another process uses the folder.
 3. Host generates an ECDSA P-256 key (`host.key`: DPAPI machine scope with fixed entropy on Windows; PKCS#8 PEM, mode
    `0600` in a `0700` folder elsewhere; written temp file + fsync + rename; `host.json` holds host id, addresses, CA and
    certificate), sends `{ code, csr, machine, os, arch, hostVersion }` to
@@ -453,6 +453,10 @@ and `revoked_host_certificates` (thumbprint, host_id, revoked_at, not_after). Lo
    `NT SERVICE\WatchpointIntegrationHost` with failure actions (restart) and the data folder's ACL restricted to SYSTEM,
    Administrators and that account. `service uninstall` keeps the data folder (pairing and buffer). Exit 6 when the
    service manager refuses.
+
+**One folder, one host.** `run` and `pair` hold `<data>/node.lock` open until they end: the same lock as the data folder of a node, with the same limits (`DataFolderLock`, HST §4).
+While another process has the folder, both end at once with exit 8, name it, say what to do and change no file. `pair` takes it before the code is used, and creates the folder for
+that; `run` on a folder that is not paired makes nothing. On a file system that does not hold locks the host says so (log 25) and goes on.
 
 `RemoteHostAuthenticator`: TLS client certificate must chain to the site CA, have a host id CN
 known, enabled and not revoked (revocation list = deleted hosts, checked per handshake), and its thumbprint must be the

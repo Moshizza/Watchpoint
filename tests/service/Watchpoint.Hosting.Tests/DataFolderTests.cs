@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using Shouldly;
+using Watchpoint.Kernel.Shutdown;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Logging;
 using Watchpoint.Testing.Net;

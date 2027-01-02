@@ -49,7 +49,7 @@ Watchpoint.Kernel/
 │   ├── SiteTimeZone.cs         NodaTime-based conversions; AmbiguityPolicy.cs
 │   └── Iso8601DurationConverter.cs, UtcDateTimeOffsetConverter.cs
 ├── Shutdown/
-│   └── OutlastingToken.cs, IOutsideWork.cs   (§6.3)
+│   └── OutlastingToken.cs, IOutsideWork.cs, DataFolderLock.cs   (§6.3)
 ├── Paging/
 │   ├── PageRequest.cs, Page.cs, SortSpec.cs, SortField.cs
 │   └── CursorCodec.cs, DecodedCursor.cs
@@ -382,6 +382,9 @@ public interface IOutsideWork                       // work of a module outside,
 ```
 
 Before the work begins its caller asks the stop itself (`ThrowIfCancellationRequested`): the token is for what has begun.
+
+`DataFolderLock` (#985, #1001) gives one data folder to one process until it ends, however it ends: a node, `wpctl` (HST §4) and a remote integration host (IHO §8). It is here because the
+Kernel is the only project all three use.
 
 ## 7. Paging, sorting, cursors
 

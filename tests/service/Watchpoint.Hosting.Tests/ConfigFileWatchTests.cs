@@ -7,6 +7,7 @@ using Microsoft.Extensions.FileProviders.Physical;
 using Microsoft.Extensions.Primitives;
 using Shouldly;
 using Watchpoint.Host;
+using Watchpoint.Kernel.Shutdown;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Logging;
 using Xunit;

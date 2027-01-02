@@ -538,6 +538,10 @@ jobs:
       - name: wpctl tests
         run: dotnet test --project tests/service/Watchpoint.Ctl.Tests --configuration Release
 
+      # Locks of files are others on Windows (IHO §8); the rest of these tests runs on Linux.
+      - name: Remote host folder tests
+        run: dotnet test --project tests/service/Watchpoint.Integrations.Hosting.Tests --configuration Release -- --filter-class "*HostDataFolderTests"
+
       # The hardware of this machine through WMI (LIC-I-001); the rest of these tests runs on Linux.
       - name: Footprint test
         run: dotnet test --project tests/service/Watchpoint.Licensing.Tests --configuration Release -- --filter-class "*ThisMachineTests"

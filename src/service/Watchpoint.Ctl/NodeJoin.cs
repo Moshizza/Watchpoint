@@ -15,6 +15,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Watchpoint.Cluster.Contracts;
 using Watchpoint.Hosting;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Shutdown;
 using Watchpoint.Secrets.Contracts;
 using Watchpoint.Storage.Contracts;
 using Watchpoint.Storage.Postgres;

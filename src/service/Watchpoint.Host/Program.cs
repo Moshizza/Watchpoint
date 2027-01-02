@@ -16,6 +16,7 @@ using Watchpoint.Host.Dev;
 using Watchpoint.Host.Nats;
 using Watchpoint.Hosting;
 using Watchpoint.Hosting.Supervision;
+using Watchpoint.Kernel.Shutdown;
 using Watchpoint.Secrets.Contracts;
 using Watchpoint.Storage.Contracts;
 

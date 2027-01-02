@@ -21,6 +21,9 @@ internal static class HostExitCodes
     /// <summary>A service install or uninstall step failed.</summary>
     public const int ServiceFailed = 6;
 
+    /// <summary>Another process uses the data folder of a remote host (IHO §8).</summary>
+    public const int FolderInUse = 8;
+
     /// <summary>A remote host ended to end an instance that would not (T4.01g); the service manager starts it again.</summary>
     public const int Restart = 7;
 }
