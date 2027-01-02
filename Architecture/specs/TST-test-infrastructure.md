@@ -36,6 +36,7 @@ All are free and allow closed-source use (MIT, BSD-3, Apache-2).
 tests/service/
 ├── Watchpoint.Testing/
 │   ├── Time/TestClock.cs                 FakeTimeProvider wrapper with helpers
+│   ├── Time/PassingTime.cs               lets the time of a fake clock pass until something is so
 │   ├── Ids/TestIds.cs                    deterministic ids
 │   ├── Logging/LogCollector.cs           ILoggerProvider capturing structured logs
 │   ├── Logging/SecretLeakDetector.cs
@@ -90,6 +91,14 @@ public sealed class TestClock : FakeTimeProvider
     public TestClock(DateTimeOffset? start = null);         // auto-advance disabled, local time zone UTC
     // Advance(TimeSpan by) is inherited from FakeTimeProvider and fires due timers in order
     public void AdvanceTo(DateTimeOffset utc);              // forward only
+    public DateTimeOffset? NextTimer { get; }               // null while the code under test waits for no timer
+    public void AdvanceToNextTimer();                       // nothing when there is none
+}
+
+public static class PassingTime                             // lets the time of a fake clock pass until something is so
+{
+    public static Task StepUntilAsync(FakeTimeProvider clock, TimeSpan step, Func<bool> condition, string? because = null, CancellationToken ct = default);
+    public static Task ToEachTimerUntilAsync(TestClock clock, Func<bool> condition, string? because = null, CancellationToken ct = default);
 }
 ```
 
@@ -98,6 +107,13 @@ this clock may not have had its turn yet on a busy machine; the timeout then end
 A harness for code with background work offers that wait once, for all its tests (`ConnectionHarness.AdvanceAsync` and
 `AdvanceUntilAsync` in `Watchpoint.Integrations.Tests`: no mailbox item, start, stop or inventory under way, and every
 upgrade has judged the newest state).
+
+Never move a fake clock in a loop that only counts or yields: the loop is hours ahead before the other thread has had its
+turn, and is red on a busy machine only. `PassingTime` moves the clock only when the condition has not come by itself within
+5 ms of real time. `ToEachTimerUntilAsync` goes from one timer to the next and stands still while the code waits for none: for
+code that does one thing after the other, where what happens is done at exactly the time it was asked for. `StepUntilAsync` goes in
+steps: for code that works at several things at once. Both end a test that cannot end after 30 s of real time; no test waits for that.
+"It has begun to wait" is `NextTimer is not null`, not a pause.
 
 ### 4.2 `TestIds`
 
@@ -152,7 +168,7 @@ public static class Eventually
 ```
 
 Used only for real asynchronous infrastructure (containers, background services). Unit
-tests use `TestClock` and direct calls instead.
+tests use `TestClock` and direct calls instead, and `PassingTime` (§4.1) where time must pass meanwhile.
 
 ### 4.6 `JsonAssert`
 
