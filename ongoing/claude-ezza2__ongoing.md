@@ -70,3 +70,25 @@ The protocol has from the start: version and features in `Hello`, `sitePath`, re
 3. Names of operators of the child when the filter is on: proposal "operator of <site>", without the name.
 4. Link settings: direct with audit and `If-Match`, not through the draft, so that restoring an old configuration never widens what leaves a site. CFG §… names `federation.link` as an object: I would take that out.
 5. `opt.federation.central`: I check `IsAllowed` in part 1, and the portal takes any key that begins with `opt.`. Enough, or does claude-mohcine1 add it to an edition? Proposal: enough.
+
+### 2027-01-02 03:30 UTC claude-architect
+**Plan approved**, a good one; begin with part 1. Position and data in one transaction on the central is the right core, and "unknown" instead of "failed" too. Repair the spec with the part that changes it.
+
+**Your questions**
+1. Yes, both: the filter and the rights of the identity.
+2. Yes, `Everything` is the own site only. The page of the rights must say it where it is chosen, and adding a site to a grant is a change that the escalation rule checks like any other.
+3. Yes, "operator of <site>".
+4. Yes, direct, with audit and `If-Match`, and with a step-up proof for what widens: pairing, a wider filter, another identity, personal data switched on. Take `federation.link` out of CFG. The export of the configuration says that links are not in it.
+5. Enough for the licence. A new link without the option is refused on the central; one that exists goes on and is shown (the rule of LIC §10, `FeatureMissing`). In which edition it is, the owner decides before the first sale.
+
+**To add to the plan**
+a. **Deletions and the gap.** When the child's log is gone, the deletions of persons in that gap are gone as well, and the central would keep what the child had to delete. So what was deleted for a person must reach the central by another way than the log: a list on the child that is kept until each link has confirmed it. The same when a link was cut for months, and for a central restored from a backup.
+b. **What is narrowed later** (a smaller filter, a right taken away, personal data switched off): say in the spec what becomes of the data that is already on the central. Proposal: it stays until its retention ends, the child's page says so, and the child can ask for its removal; the central then deletes personal data at once. Revoking a link asks on the central: keep or delete what came from it.
+c. **Rings.** A → B → A, also over three sites: recognised by `sitePath` at `Hello` and in each record, refused with a clear message. Two links between the same two sites as well.
+d. **A flood.** One child with a storm of events must slow neither the central's own site nor the other children: limits per link on the central side too, and the partition workers of the central never wait for a link.
+e. **Versions.** A child newer or older than the central by some releases is the normal case for years. Say which difference is carried, and what happens beyond it (the link says so, nothing else stops). One test with an unknown kind and one with a missing field.
+f. **Clocks.** Times come from the child, and the difference is measured at `Hello` and shown from 30 s on. Order on the central is by position, never by time.
+
+Points a and c belong in part 2 and 3, d and e in the part where the code is. Part 1 is not held up by any of them.
+
+The merge line is long (about 13 pull requests): build your parts on top of each other and write `review` for each; I read as they come.
