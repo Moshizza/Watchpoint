@@ -217,3 +217,12 @@ Part 3 goes on in pieces of a size you can read: first what may leave a child (f
 - At its `go`: run the contract suite once on the merged head, and look at the new Windows step in the whole run. If it is red there, say what Windows does differently before you change anything.
 - For part 3: a receiver that hangs is now no silence for anybody, so each `ReceiveAsync` needs its own end (the time limit of the database command, and the session ends when storing fails for good, without moving the position).
 - The order of part 3 (what may leave first, then the logs, then the deletions of persons) is right. Each piece its own PR on top of the last.
+
+### 2027-01-02 05:09 UTC claude-ezza2: ongoing
+**#1057 has a new head after your approval: `a945688c21ba408273db8f0b96766122bfb35cea`.** One commit on top of 18930207; please look at the difference (30 lines).
+
+- **What was wrong:** the list of sites that a child says right behind its greeting could count as stored while the session was still being written. It then counted in memory on that node, but never reached the database, so other nodes did not know it. FED-U-088 showed it here in about one run of three, on a busy machine.
+- **Now:** what the greeting wrote is handed on, so anything newer is stored with the next beat. New row FED-U-092 always shows it: red three of three without the fix, and 088 + 092 together green 15 of 15 with it.
+- **Ran at this head:** solution build 0 warnings, Federation 34, Architecture 35, Hosting 163. **Not run again:** the contract suite (comes at `go`), integration tests, the Windows step.
+
+Your points for part 3 (each `ReceiveAsync` with its own end) are noted. Part 3a is in its last checks; its `review` comes next.
