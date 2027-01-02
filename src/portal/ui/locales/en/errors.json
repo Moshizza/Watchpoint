@@ -54,6 +54,10 @@
       "unavailable": "The signing service cannot be reached. The request keeps its approval; try again later.",
       "refused": "The signing service refused this licence. Tell the operator of the portal.",
       "not_verified": "The signature could not be verified, so the licence was not stored. Tell the operator of the portal."
+    },
+    "push": {
+      "unavailable": "Codes for messages to phones are not set up on this portal.",
+      "no_licence": "This site has no valid licence, so it gets no code."
     }
   }
 }

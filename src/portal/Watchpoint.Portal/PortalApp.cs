@@ -17,6 +17,7 @@ using Watchpoint.Portal.CheckIn;
 using Watchpoint.Portal.Issuance;
 using Watchpoint.Portal.Notifications;
 using Watchpoint.Portal.Orders;
+using Watchpoint.Portal.Push;
 using Watchpoint.Portal.Renewals;
 using Watchpoint.Portal.Requests;
 using Watchpoint.Portal.Review;
@@ -114,6 +115,12 @@ internal static class PortalApp
         services.AddScoped<IssueService>();
         services.AddScoped<ReportService>();
         services.AddSingleton<SignerClient>();
+        services.AddSingleton<PushKey>();
+        services.AddScoped<PushCodes>();
+        services.AddHttpClient(RevocationNotices.Client, client => client.Timeout = TimeSpan.FromSeconds(30))
+            .ConfigurePrimaryHttpMessageHandler(provider => provider.GetKeyedService<HttpMessageHandler>(RevocationNotices.Client) ?? new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
+        services.AddSingleton<RevocationNotices>();
+        services.AddHostedService(provider => provider.GetRequiredService<RevocationNotices>());
         services.TryAddSingleton(new ProductReader(LicenceDocument.Parse));
         services.TryAddSingleton(new ProductAnswerReader(CheckInAnswerDocument.Verify));
         services.AddSingleton<AnswerKey>();
