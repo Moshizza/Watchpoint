@@ -299,10 +299,10 @@ Toxiproxy between them and the node.
 
 | Step | Action | Expected |
 |---|---|---|
-| 1 | Set the simulator connection to host mode Isolated (draft, publish) | Connection restarts in an isolated host; Hosts page shows it Ready |
-| 2 | Kill the host process (test hook) | Within 5 s the host restarts, connection reconnects; event `hostRestarted` in timeline; no acked events lost (simulator event counter = journal count) |
-| 3 | Enable test failure "crash on start" 5 times | Crash loop → host Faulted, connections Faulted, system alarm `integrations.hostCrashLoop` |
-| 4 | Disable failure, "restart host" | Recovered |
+| 1 | Set a remote simulator connection (`wpsim`) that runs in the node to host mode Isolated (draft, publish) | Connection restarts in an isolated host; `GET /api/v1/hosts` shows it Ready (*no page yet*) |
+| 2 | Kill the host process (SIGKILL, the process id is in the host's timeline); `wpsim` makes events before, while and after | Within 5 s the host restarts, connection reconnects; `hostRestarted` in the connection's timeline; every event of the simulator is in the event log exactly once |
+| 3 | Kill each new process, until the host failed 5 times | Crash loop → host Faulted, connections Faulted; a rule of the site on the system event `integrations.hostCrashLoop` raises its alarm (there is no standard rule for it) |
+| 4 | Stop killing, "restart host" | Host Ready, connection Connected, events arrive |
 
 ### E-034 — Remote host pairing, WAN cut and buffering
 
