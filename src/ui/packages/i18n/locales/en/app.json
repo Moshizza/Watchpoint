@@ -231,7 +231,9 @@
         "linkSuspended": "Link to another site suspended",
         "linkResumed": "Link to another site resumed",
         "linkRevoked": "Link to another site ended",
-        "linkDeleted": "Link to another site removed"
+        "linkDeleted": "Link to another site removed",
+        "erasuresConfirmed": "The central site has deleted erased personal data",
+        "personalDataWithdrawn": "The central site was asked to delete the personal data of this site"
       }
     }
   },

@@ -638,7 +638,7 @@ all are jobs (API §5.6), because each reads all history: compressed rows have n
   partition does not take it, the request fails before the history is touched, and is asked again. While the nodes of a cluster have different versions it is
   refused (`events.erase.mixed_versions`, 409), before the step-up proof is used. The other
   limits are those of the purge above.
-- **Other sites** that get data of this one are told too (FED §7): that is written down before anything is erased here, and when it cannot be, the request fails. `otherSites` is how many have to confirm it.
+- **Other sites** that get data of this one are told too (FED §7): that is written down before anything is erased here, and when it cannot be, the request fails; and once more when everything is erased, for what came meanwhile. `otherSites` is how many have to confirm it.
 - **Audit**: `privacy.subjectSearched`, `subjectExported`, `subjectErased` with the reference, the rows by table and the outcome, also when nothing is found
   or the request fails; `subjectEraseRequested` before an erase begins. Nothing is handed out without its record. The record keeps the reference (an id,
   AUD §13); the reason is typed by the administrator and must not name the person.

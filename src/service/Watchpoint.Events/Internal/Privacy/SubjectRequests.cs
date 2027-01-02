@@ -113,6 +113,12 @@ internal sealed class SubjectRequests(
                 },
                 stop).ConfigureAwait(false);
             trace.Rows = erased.Rows;
+            if (relay is not null)
+            {
+                // That took its time, and the rows of meanwhile are erased here as well: the other sites are told once more, up to now.
+                others = await relay.KeepAsync(person, stop).ConfigureAwait(false);
+            }
+
             var now = time.GetUtcNow();
             return Json(new { personRef = person, erased.Days, erased.Rows, liveValues = live, otherSites = others, eventLogUntil = now + window, backupsUntil = now + _backups });
         }));

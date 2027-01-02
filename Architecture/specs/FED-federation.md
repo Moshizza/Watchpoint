@@ -205,7 +205,8 @@ Chosen on the **child**, which owns the data, for each link; the central shows w
 `before` is meant.
 
 - **An erase of a person** (HIS §12) is written down in `erasures` before anything is erased at the child, with the links whose centrals have to confirm it in `open_erasures`; the answer of the erase says how many (`otherSites`).
-  So an erase that is done was never forgotten for one of them, and one that fails is asked again.
+  So an erase that is done was never forgotten for one of them, and one that fails is asked again. When everything is erased at the child it is written down **once more**, with the time of then: an erase of years
+  takes long, and what the person did meanwhile is erased at the child as well.
 - **Every session begins with all that is kept**, confirmed or not: a central that was restored from a backup has the person again. The id is the same each time. It goes also to a central to
   which nothing is sent any more, and never to one that was paired only after the erase.
 - **Kept** until each central has confirmed it, however long a link is down, and for 90 days at least. Then it is deleted; the reference of the person goes as soon as no link is left that was there
@@ -216,6 +217,9 @@ Chosen on the **child**, which owns the data, for each link; the central shows w
 - **The limit of the child for personal data** (HIS §8) goes along as `personalLimit`, in days: the central keeps personal data of the child no longer than the child does, and no longer than its own limit. What is past it is not sent.
 - **What was sent and is no longer**: to narrow the filter deletes nothing at the central. `POST …/links/{id}/withdraw` asks it to delete all personal data of this site, with a step-up proof, and only while the filter
   sends none (`fed.withdraw.still_sent`).
+- **When a link ends, whoever ended it, the central deletes all personal data of that site at once, and asks nobody.** The child forgets then whom that central still had to delete, and a new link begins after it. What the
+  central is asked about, "keep or delete", is the rest only. A central that was off or cut off when the child ended the link learns it at its next attempt to connect, and deletes then. The audit entry of the
+  child, `federation.linkRevoked`, says how many erases were not confirmed (`openErasures`). (The central's side: part 4b.)
 - **The proof**: `GET …/connections` has the number of erases that are not confirmed (`openErasures`), and the audit has `federation.erasuresConfirmed` and `federation.personalDataWithdrawn`.
 
 ## 8. Alarm ownership (T9.07)
