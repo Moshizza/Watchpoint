@@ -191,6 +191,11 @@ answer for each message, and one that fails does not hold up the others:
   keeps its number, LPT §7) and lets the site in again; the phones register again.
 - The portal says it again when it heard no answer. That changes nothing for a site that is in again.
 
+### 3.10 Containers
+
+`src/pushrelay/container`: `Dockerfile`, `build.sh`, `prepare.sh`, `compose.yaml`, examples of the settings and of the proxy. The image has no shell,
+runs as a user without rights and writes nothing; the database has no way out. How to run it: `docs/operations/push-relay.md`.
+
 ## 4. Node push channel
 
 - `PushChannel : INotificationChannel` (`ChannelKind.Push`), enabled when the site registered

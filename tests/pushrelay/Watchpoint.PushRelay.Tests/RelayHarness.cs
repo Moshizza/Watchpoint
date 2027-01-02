@@ -25,6 +25,7 @@ internal sealed class RelayHarness : IAsyncDisposable
     public const string PortalKeyId = "push-test";
     public const string Licence = "WP-2027-0001";
     private readonly WebApplication _app;
+    private Func<HttpMessageHandler>? _outside;
     private readonly (byte[] PublicKey, byte[] PrivateKey) _portal = Signatures.NewKeyPair();
 
     private RelayHarness(string relay, FakeTimeProvider time, RelayHarness? beside, Dictionary<string, string?> settings)
@@ -68,7 +69,13 @@ internal sealed class RelayHarness : IAsyncDisposable
     /// <summary>Another instance, as in another region: the same database and keys.</summary>
     public Task<RelayHarness> SecondAsync(Dictionary<string, string?>? settings = null) => StartAsync(new RelayHarness(Connection, Time, this, settings ?? []));
 
-    public HttpClient Client() => new(_app.GetTestServer().CreateHandler()) { BaseAddress = new Uri(Address) };
+    /// <summary>For a relay that runs somewhere else: requests go there. The one in memory does not start.</summary>
+    public static RelayHarness Outside(Func<HttpMessageHandler> server) => new("Host=127.0.0.1", new FakeTimeProvider(TimeProvider.System.GetUtcNow()), null, []) { _outside = server };
+
+    /// <summary>The public half of the portal's key, as the relay's settings have it.</summary>
+    public string PortalKey => Convert.ToBase64String(_portal.PublicKey);
+
+    public HttpClient Client() => new(_outside?.Invoke() ?? _app.GetTestServer().CreateHandler()) { BaseAddress = new Uri(Address) };
 
     public async Task<T> WithDbAsync<T>(Func<RelayDbContext, Task<T>> work)
     {
@@ -99,7 +106,11 @@ internal sealed class RelayHarness : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        await _app.StopAsync(CancellationToken.None);
+        if (_outside is null)
+        {
+            await _app.StopAsync(CancellationToken.None);
+        }
+
         await _app.DisposeAsync();
         await using var connection = new NpgsqlConnection(Connection);
         NpgsqlConnection.ClearPool(connection); // the server has a hundred for all tests
@@ -156,10 +167,13 @@ internal sealed class TestSite(RelayHarness relay, (byte[] PublicKey, byte[] Pri
 
     public async Task<string> AddPhoneAsync(string? deviceToken = null, string platform = "apns", string language = "en")
     {
-        var answer = await SendAsync(HttpMethod.Post, "/v1/tokens", new { platform, deviceToken = deviceToken ?? Apple, appBundle = RelayHarness.App, language });
+        var answer = await AddPhoneAnswerAsync(deviceToken ?? Apple, platform, language);
         answer.EnsureSuccessStatusCode();
         return (await JsonAsync(answer)).GetProperty("relayToken").GetString()!;
     }
+
+    public Task<HttpResponseMessage> AddPhoneAnswerAsync(string deviceToken, string platform = "apns", string language = "en") =>
+        SendAsync(HttpMethod.Post, "/v1/tokens", new { platform, deviceToken, appBundle = RelayHarness.App, language });
 
     /// <summary>A message as a node sends it.</summary>
     public static Dictionary<string, object> Message(string relayToken, string priority = "high", string kind = "alarm") => new()

@@ -1,0 +1,76 @@
+# The push relay on one machine of the company: docs/operations/push-relay.md.
+# Settings that are no secrets are in relay.env, secrets are files in the folder "secrets" (prepare.sh).
+name: push-relay
+
+x-relay: &relay
+  image: watchpoint-push-relay:${TAG:-latest}
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  logging: { driver: local }
+
+services:
+  postgres:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: pushrelay_owner
+      POSTGRES_DB: pushrelay
+      POSTGRES_PASSWORD_FILE: /run/secrets/owner-password
+    secrets: [owner-password]
+    volumes: ['database:/var/lib/postgresql/data']
+    networks: [database]
+    healthcheck:
+      # Over the network: while the image prepares a new database it listens on its socket only.
+      test: [CMD, pg_isready, --host=127.0.0.1, --username=pushrelay_owner, --dbname=pushrelay]
+      interval: 10s
+      start_period: 60s
+      start_interval: 1s
+    logging: { driver: local }
+
+  # Creates or updates the database as its owner, and ends.
+  migrate:
+    <<: *relay
+    command: [migrate]
+    restart: 'no'
+    secrets:
+      - { source: owner-connection, target: ConnectionStrings__PushRelayOwner }
+      - { source: relay-connection, target: ConnectionStrings__PushRelay }
+    networks: [database]
+    healthcheck: { disable: true }
+    depends_on: { postgres: { condition: service_healthy } }
+
+  relay:
+    <<: *relay
+    restart: unless-stopped
+    env_file: [relay.env]
+    environment:
+      # The proxy on this machine comes through the gateway of the network "front".
+      PushRelay__KnownProxies__0: 172.30.78.1
+    secrets:
+      - { source: relay-connection, target: ConnectionStrings__PushRelay }
+      - { source: token-key, target: PushRelay__TokenKey }
+      - { source: apple-key, target: PushRelay__Apns__Key }
+      - { source: google-account, target: PushRelay__Fcm__ServiceAccount }
+    # Only for the proxy on this machine, which ends TLS (nginx.example.conf).
+    ports: ['127.0.0.1:8081:8080']
+    networks: [front, database]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+
+networks:
+  front:
+    ipam: { config: [{ subnet: 172.30.78.0/24, gateway: 172.30.78.1 }] }
+  # No way out of this one.
+  database: { internal: true }
+
+volumes:
+  database:
+
+secrets:
+  owner-password: { file: secrets/owner-password }
+  owner-connection: { file: secrets/owner-connection }
+  relay-connection: { file: secrets/relay-connection }
+  token-key: { file: secrets/token-key }
+  apple-key: { file: secrets/apple-key }
+  google-account: { file: secrets/google-account }
