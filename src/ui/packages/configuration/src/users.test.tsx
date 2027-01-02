@@ -110,6 +110,27 @@ describe('rights editor', () => {
     expect(screen.getAllByText('Unlock the door').length).toBeGreaterThan(0);
   });
 
+  it('UIF-U-261 a command of a capability with dots in its id has its name too', async () => {
+    await renderUsers({
+      initialEntries: ['/config/users/u2?tab=rights'],
+      permissionsData: [
+        ...permissionsData,
+        permission('commands.net.interface.enable', 'operation.commands', 'Devices'),
+      ],
+    });
+    getI18n().addResourceBundle(
+      'en',
+      'types',
+      { capabilities: { net: { interface: { commands: { enable: { name: 'Enable the port' } } } } } },
+      true,
+      true,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Add a permission' }));
+    const tree = within(await screen.findByTestId('grant-dialog')).getByRole('tree');
+    expect(within(tree).getByRole('radio', { name: /Enable the port/ })).toBeTruthy();
+  });
+
   it('UIF-U-098 grant dialog scope kinds restricted by permission', async () => {
     const h = await renderUsers({ initialEntries: ['/config/users/u2?tab=rights'] });
     const user = userEvent.setup();

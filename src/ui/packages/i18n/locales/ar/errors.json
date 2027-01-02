@@ -378,6 +378,52 @@
       "mismatch": "لا يمكن جمع هذه القيم أو مقارنتها (أنواع غير متوافقة)."
     }
   },
+  "scm": {
+    "capability": {
+      "missing": "القدرة {capability} غير موجودة.",
+      "version_unsatisfied": "القدرة {capability} مطلوبة بالإصدار {range}؛ والإصدار الموجود هو {available}.",
+      "duplicate": "القدرة {id} {version} معرّفة مرتين."
+    },
+    "type": {
+      "missing": "نوع الجهاز {type} {version} غير موجود.",
+      "duplicate": "نوع الجهاز {id} {version} معرّف مرتين.",
+      "extends_cycle": "نوع الجهاز يوسّع نفسه: {chain}.",
+      "extends_too_deep": "نوع الجهاز يوسّع سلسلة من أكثر من {max} أنواع.",
+      "health_missing": "ليس لنوع الجهاز القدرة «health».",
+      "primary_property_unknown": "الخاصية الرئيسية {property} غير موجودة لنوع الجهاز هذا.",
+      "override_property_unknown": "يستخدم ملخص الحالة الخاصية {property} غير الموجودة في نوع الجهاز هذا.",
+      "override_value_unknown": "يستخدم ملخص الحالة القيمة {value} التي لا يمكن أن تأخذها الخاصية {property}.",
+      "exclude_unknown": "استُبعد {member}، لكنه غير موجود في القدرة."
+    },
+    "command": {
+      "effect_property_unknown": "يتوقع الأمر {command} تغيّر الخاصية {property} غير الموجودة."
+    },
+    "property": {
+      "writable_without_setter": "الخاصية {property} قابلة للكتابة، لكن الأمر {command} غير موجود."
+    },
+    "i18n": {
+      "key_missing": "النص {key} غير موجود باللغة {culture}.",
+      "title_field_optional": "يستخدم العنوان حقولًا قد لا تكون في الحدث ({fields})؛ والنص {key} من دونها غير موجود باللغة {culture}."
+    },
+    "symbol": {
+      "missing": "ليس للرمز {symbol} صورة للحالة {state}.",
+      "unsafe": "يحتوي الرمز على شيء غير مسموح به ({reason})."
+    },
+    "manifest": {
+      "file_hash_mismatch": "الملف {file} لا يطابق البصمة المدرجة في البيان.",
+      "file_unlisted": "الملف {file} غير مدرج في البيان.",
+      "file_missing": "الملف {file} غير موجود في الحزمة.",
+      "native_requires_isolation": "يجب تشغيل الحزمة التي تحتوي على شيفرة أصلية في عملية معزولة.",
+      "actions_require_diagnostics": "للموصل إجراءات، لكنه لا يذكر أنه يدعم التشخيص.",
+      "connector_assembly_unlisted": "ملف البرنامج {assembly} الخاص بموصل غير مدرج في البيان."
+    },
+    "rule": {
+      "template_unresolved": "قاعدة الإنذار {rule} غير موجودة."
+    },
+    "document": {
+      "invalid": "المستند غير صالح ({reason})."
+    }
+  },
   "history": {
     "series": {
       "not_found": "لا توجد قيم مسجلة لعرضها."
@@ -401,6 +447,11 @@
       "executable_missing": "برنامج العملية {name} مفقود ({path}).",
       "failed": "فشلت العملية {name}.",
       "not_found": "تعذر العثور على العملية {name}."
+    },
+    "seed": {
+      "invalid": "بيانات الاختبار غير صالحة.",
+      "not_development": "لا يمكن تحميل بيانات الاختبار إلا في تثبيت مخصص للتطوير.",
+      "reference_unknown": "يشير هذا إلى عنصر غير موجود (المتوقع: {expected})."
     }
   },
   "identity": {
@@ -500,10 +551,15 @@
       "login_invalid": "يتكون اسم تسجيل الدخول من 2 إلى 64 حرفًا أو رقمًا أو الرموز . _ @ -"
     },
     "webauthn": {
-      "not_configured": "مفاتيح الأمان غير مُعدة على هذا الموقع."
+      "not_configured": "مفاتيح الأمان غير مُعدة على هذا الموقع.",
+      "invalid": "لم يُقبل مفتاح المرور."
     },
     "kiosk": {
       "exit_refused": "لا يمكن مغادرة وضع الكشك إلا لمسؤول."
+    },
+    "settings": {
+      "invalid": "إعدادات تسجيل الدخول للخدمة غير صالحة.",
+      "unknown_key": "هذا الإعداد غير موجود."
     }
   },
   "model": {
@@ -539,6 +595,9 @@
       "too_long": "هذه القيمة طويلة جدًا.",
       "type_mismatch": "نوع هذه القيمة غير صحيح.",
       "unit_incompatible": "هذه الوحدة غير متوافقة مع الخاصية."
+    },
+    "standard_library": {
+      "invalid": "أنواع الأجهزة المرفقة مع Watchpoint غير صالحة: {problems}"
     }
   },
   "pipeline": {
@@ -811,6 +870,14 @@
     "package": {
       "transfer_failed": "تعذّر على مضيف التكامل تنزيل الحزمة.",
       "signature_invalid": "فشل التحقق من الحزمة على مضيف التكامل."
+    },
+    "context": {
+      "failed": "تعذّر على الخدمة الرد على مضيف التكامل ({detail}).",
+      "unknown": "طلب مضيف التكامل شيئًا لا يعرفه هذا الإصدار من الخدمة ({kind})."
+    },
+    "instance": {
+      "not_found": "لا يشغّل مضيف التكامل هذا الاتصال ({instance}).",
+      "not_initialized": "الاتصال غير جاهز بعد على مضيف التكامل ({instance})."
     }
   },
   "alarms": {
@@ -894,6 +961,9 @@
     }
   },
   "scr": {
+    "compile": {
+      "failed": "تعذّر تجميع البرنامج النصي."
+    },
     "api": {
       "ambiguous_name": "ينطبق الاسم \"{name}\" على أكثر من عنصر؛ استخدم المعرّف.",
       "forbidden": "لا يحق لهوية البرنامج النصي القيام بذلك ({permission}).",

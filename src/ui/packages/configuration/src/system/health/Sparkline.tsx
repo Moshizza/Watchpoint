@@ -3,6 +3,7 @@ import { formatNumber, useCulture, useT } from '@watchpoint/i18n';
 import { useOperation } from '@watchpoint/operation';
 import { useMemo } from 'react';
 import { healthApi } from './healthApi.ts';
+import { useMetricName } from './metricName.ts';
 
 const hours = 6;
 const bucket = 5 * 60_000;
@@ -27,6 +28,7 @@ export function HealthPoint(props: { x: number; y: number }) {
 /** The last six hours of one metric as a small line, with its range as the accessible name (HLT §9). */
 export function Sparkline(props: { item: string; metric: string; unit?: string | null | undefined }) {
   const t = useT('app');
+  const metricName = useMetricName();
   const { culture } = useCulture();
   const { api } = useOperation();
   const health = useMemo(() => healthApi(api), [api]);
@@ -63,7 +65,7 @@ export function Sparkline(props: { item: string; metric: string; unit?: string |
     <svg
       role="img"
       aria-label={t('health.ui.sparkline', {
-        metric: t(`health.metrics.${props.metric}`),
+        metric: metricName(props.metric),
         min: format(low),
         max: format(Math.max(...values)),
       })}

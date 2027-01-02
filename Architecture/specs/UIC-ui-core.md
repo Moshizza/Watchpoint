@@ -213,6 +213,12 @@ export function createAuthProvider(api: ApiClient, store: PlatformTokenStore, cl
 
 Keys: lowercase dotted (`app.devices.list.title`); ICU MessageFormat via `i18next-icu`.
 
+What the service names by a code has a text in every language: error and problem codes (`errors:<code>`), audited actions
+(`app:audit.action.<action>`, their families `app:config.audit.family.<family>`), permissions (`app:rights.permission.<code>.label` and
+`.description`; a command has its name from the type library) and the texts of the health page (`app:health.*`). The tests UIC-U-130…133 find
+the codes in the source of the service, so nobody keeps a list. Write a code as a text or a constant: a code that is put together from
+something the source does not show cannot be checked, and the test says so.
+
 ### 8.2 API
 
 ```ts

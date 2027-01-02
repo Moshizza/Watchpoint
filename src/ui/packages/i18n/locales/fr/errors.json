@@ -378,6 +378,52 @@
       "mismatch": "Ces valeurs ne peuvent pas être combinées ni comparées (types incompatibles)."
     }
   },
+  "scm": {
+    "capability": {
+      "missing": "La capacité {capability} n'existe pas.",
+      "version_unsatisfied": "La capacité {capability} est requise en version {range} ; la version {available} est présente.",
+      "duplicate": "La capacité {id} {version} est définie deux fois."
+    },
+    "type": {
+      "missing": "Le type d'équipement {type} {version} n'existe pas.",
+      "duplicate": "Le type d'équipement {id} {version} est défini deux fois.",
+      "extends_cycle": "Le type d'équipement s'étend lui-même : {chain}.",
+      "extends_too_deep": "Le type d'équipement étend une chaîne de plus de {max} types.",
+      "health_missing": "Le type d'équipement n'a pas la capacité « health ».",
+      "primary_property_unknown": "La propriété principale {property} n'existe pas pour ce type d'équipement.",
+      "override_property_unknown": "Le résumé d'état utilise la propriété {property}, que ce type d'équipement n'a pas.",
+      "override_value_unknown": "Le résumé d'état utilise la valeur {value}, que la propriété {property} ne peut pas avoir.",
+      "exclude_unknown": "{member} est exclu, mais la capacité ne le contient pas."
+    },
+    "command": {
+      "effect_property_unknown": "La commande {command} attend un changement de la propriété {property}, qui n'existe pas."
+    },
+    "property": {
+      "writable_without_setter": "La propriété {property} est modifiable, mais la commande {command} manque."
+    },
+    "i18n": {
+      "key_missing": "Le texte {key} manque dans la langue {culture}.",
+      "title_field_optional": "Le titre utilise des champs qui peuvent manquer à un événement ({fields}) ; le texte {key} sans ces champs manque dans la langue {culture}."
+    },
+    "symbol": {
+      "missing": "Le symbole {symbol} n'a pas d'image pour l'état {state}.",
+      "unsafe": "Le symbole contient un élément non autorisé ({reason})."
+    },
+    "manifest": {
+      "file_hash_mismatch": "Le fichier {file} ne correspond pas à l'empreinte indiquée dans le manifeste.",
+      "file_unlisted": "Le fichier {file} n'est pas listé dans le manifeste.",
+      "file_missing": "Le fichier {file} manque dans le paquet.",
+      "native_requires_isolation": "Un paquet avec du code natif doit s'exécuter dans un processus isolé.",
+      "actions_require_diagnostics": "Le connecteur a des actions, mais n'indique pas qu'il prend en charge le diagnostic.",
+      "connector_assembly_unlisted": "Le fichier de programme {assembly} d'un connecteur n'est pas listé dans le manifeste."
+    },
+    "rule": {
+      "template_unresolved": "La règle d'alarme {rule} n'existe pas."
+    },
+    "document": {
+      "invalid": "Le document n'est pas valide ({reason})."
+    }
+  },
   "history": {
     "series": {
       "not_found": "Aucune valeur enregistrée à afficher."
@@ -401,6 +447,11 @@
       "executable_missing": "Le programme du processus {name} est introuvable ({path}).",
       "failed": "Le processus {name} a échoué.",
       "not_found": "Le processus {name} est introuvable."
+    },
+    "seed": {
+      "invalid": "Les données de test ne sont pas valides.",
+      "not_development": "Les données de test ne peuvent être chargées que dans une installation de développement.",
+      "reference_unknown": "Ceci renvoie à un élément qui n'existe pas (attendu : {expected})."
     }
   },
   "identity": {
@@ -500,10 +551,15 @@
       "login_invalid": "Un identifiant comporte de 2 à 64 lettres, chiffres ou caractères . _ @ -"
     },
     "webauthn": {
-      "not_configured": "Les clés de sécurité ne sont pas configurées sur ce site."
+      "not_configured": "Les clés de sécurité ne sont pas configurées sur ce site.",
+      "invalid": "La clé d'accès n'a pas été acceptée."
     },
     "kiosk": {
       "exit_refused": "Seul un administrateur peut quitter le mode kiosque."
+    },
+    "settings": {
+      "invalid": "Les paramètres de connexion du service ne sont pas valides.",
+      "unknown_key": "Ce paramètre n'existe pas."
     }
   },
   "model": {
@@ -539,6 +595,9 @@
       "too_long": "Cette valeur est trop longue.",
       "type_mismatch": "Cette valeur n'a pas le bon type.",
       "unit_incompatible": "Cette unité n'est pas compatible avec la propriété."
+    },
+    "standard_library": {
+      "invalid": "Les types d'équipement fournis avec Watchpoint ne sont pas valides : {problems}"
     }
   },
   "pipeline": {
@@ -811,6 +870,14 @@
     "package": {
       "transfer_failed": "L'hôte d'intégration n'a pas pu télécharger le paquet.",
       "signature_invalid": "Le paquet a échoué à sa vérification sur l'hôte d'intégration."
+    },
+    "context": {
+      "failed": "Le service n'a pas pu répondre à l'hôte d'intégration ({detail}).",
+      "unknown": "L'hôte d'intégration a demandé quelque chose que cette version du service ne connaît pas ({kind})."
+    },
+    "instance": {
+      "not_found": "L'hôte d'intégration n'exécute pas cette connexion ({instance}).",
+      "not_initialized": "La connexion n'est pas encore prête sur l'hôte d'intégration ({instance})."
     }
   },
   "alarms": {
@@ -894,6 +961,9 @@
     }
   },
   "scr": {
+    "compile": {
+      "failed": "Le script n'a pas pu être compilé."
+    },
     "api": {
       "ambiguous_name": "« {name} » correspond à plusieurs éléments ; utilisez l’identifiant.",
       "forbidden": "L’identité du script n’a pas le droit de faire cela ({permission}).",

@@ -125,18 +125,29 @@ export function JsonTree(props: { value: unknown; name?: string }): ReactNode {
   );
 }
 
+interface ActionTexts {
+  [part: string]: string | ActionTexts;
+}
+
+/** The actions of a family; the name of one can have several parts (`notifications.contact.created`). */
+function actionsOf(texts: ActionTexts, prefix: string): string[] {
+  return Object.entries(texts).flatMap(([part, text]) =>
+    typeof text === 'string' ? [`${prefix}.${part}`] : actionsOf(text, `${prefix}.${part}`),
+  );
+}
+
 /** The action catalogue as a prefix tree: families of `audit.action.*` and their actions (translation catalogue). */
 function useActionTree(): { family: string; actions: string[] }[] {
   const { culture } = useCulture();
   return useMemo(() => {
     const i18n = getI18n();
     const bundle = (i18n.getResourceBundle(culture, 'app') ?? i18n.getResourceBundle('en', 'app')) as
-      { audit?: { action?: Record<string, Record<string, string>> } } | undefined;
+      { audit?: { action?: Record<string, ActionTexts> } } | undefined;
     const catalogue = bundle?.audit?.action ?? {};
     const families = [...new Set([...auditFamilies, ...Object.keys(catalogue)])];
     return families.map((family) => ({
       family,
-      actions: Object.keys(catalogue[family] ?? {}).map((action) => `${family}.${action}`),
+      actions: actionsOf(catalogue[family] ?? {}, family),
     }));
   }, [culture]);
 }

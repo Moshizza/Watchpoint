@@ -60,10 +60,9 @@ export function usePermissionText(): {
     };
     // The permissions of the commands come from the device types, and so do their names.
     const named = (code: string) => {
-      const [family, capability, command] = code.split('.');
-      return family === 'commands' && capability !== undefined && command !== undefined
-        ? known(`types:capabilities.${capability}.commands.${command}.name`, code)
-        : code;
+      // `commands.<capability>.<command>`; the id of a capability can have dots itself.
+      const parts = /^commands\.(.+)\.([^.]+)$/.exec(code);
+      return parts === null ? code : known(`types:capabilities.${parts[1]}.commands.${parts[2]}.name`, code);
     };
     return {
       label: (permission) => {

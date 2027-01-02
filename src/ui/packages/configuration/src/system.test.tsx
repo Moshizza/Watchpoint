@@ -409,6 +409,20 @@ describe('audit', () => {
     });
   });
 
+  it('UIF-U-260 the filter has every action by its name, also one whose name has several parts', async () => {
+    const h = await render();
+    await screen.findByTestId('audit-grid');
+    const user = userEvent.setup();
+    const filters = screen.getByTestId('audit-filters');
+    await user.click(within(filters).getByText('Actions'));
+    expectNoUntranslatedText(filters);
+    await user.click(within(filters).getByRole('checkbox', { name: 'Contact created' }));
+    await user.click(within(filters).getByRole('button', { name: 'Search' }));
+    await waitFor(() => {
+      expect(auditRequests(h).at(-1)?.url.searchParams.getAll('action')).toEqual(['notifications.contact.created']);
+    });
+  });
+
   it('UIF-U-118 audit viewer filters → query params; detail drawer; diff rendering', async () => {
     const h = await render();
     const grid = await screen.findByTestId('audit-grid');

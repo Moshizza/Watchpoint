@@ -169,6 +169,36 @@ describe('system health dashboard', () => {
     expect(request?.url.searchParams.get('from')).not.toBeNull();
   });
 
+  it('UIF-U-262 the use of each quota and the length of each queue have names', async () => {
+    const quotas = item(
+      'licence',
+      'ok',
+      { key: 'health.items.licence', args: {} },
+      {
+        category: 'licence',
+        metrics: [
+          { name: 'licence.usage.deviceUnits', value: 90, unit: '%' },
+          { name: 'pipeline.sideEffectQueue.alarmAction', value: 5, unit: null },
+        ],
+      },
+    );
+    await renderConfig({
+      permissions: ['admin.health.view'],
+      initialEntries: ['/config/health'],
+      routes: {
+        'GET /api/v1/health': () => ({ ...snapshot(), items: [quotas] }),
+        'GET /api/v1/health/history': () => ({ items: [] }),
+        'GET /api/v1/events': () => ({ items: [], nextCursor: null }),
+      },
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId('health-item'));
+    const drawer = await screen.findByTestId('health-drawer');
+    expect(within(drawer).getByRole('rowheader', { name: 'Usage: Device units' })).toBeTruthy();
+    expect(within(drawer).getByRole('rowheader', { name: 'Side-effect queues: Actions of alarms' })).toBeTruthy();
+    expectNoUntranslatedText(drawer);
+  });
+
   it('HLT-U-053 an open dashboard says that access ended', async () => {
     const h = await renderConfig({
       initialEntries: ['/config/health'],

@@ -107,7 +107,56 @@
         "workstationCodeCreated": "Code d’enrôlement de poste créé",
         "workstationEnrolled": "Poste enrôlé",
         "workstationRevoked": "Poste révoqué",
-        "kioskExitChecked": "Sortie du mode kiosque vérifiée"
+        "kioskExitChecked": "Sortie du mode kiosque vérifiée",
+        "mfaVerifyFailed": "Second facteur refusé",
+        "recoveryCodesRegenerated": "Nouveaux codes de secours créés",
+        "breakGlassAccountChanged": "Compte de secours modifié",
+        "stepUp": "Identité confirmée à nouveau",
+        "unlock": "Écran verrouillé déverrouillé"
+      },
+      "cluster": {
+        "joinTokenCreated": "Jeton d'adhésion au cluster créé",
+        "nodeJoined": "Nœud ajouté au cluster",
+        "nodeRemoved": "Nœud retiré du cluster",
+        "removedNodeAcknowledged": "Message sur un nœud retiré confirmé",
+        "nodeDrained": "Nœud vidé",
+        "nodeUndrained": "Nœud remis au travail",
+        "connectionPinned": "Connexion épinglée à un nœud",
+        "connectionUnpinned": "Connexion libérée de son nœud",
+        "connectionMoved": "Connexion déplacée vers un autre nœud",
+        "standbyTookOver": "Le nœud de secours a pris le relais"
+      },
+      "files": {
+        "downloaded": "Fichier téléchargé",
+        "quarantined": "Fichier refusé et mis en quarantaine"
+      },
+      "health": {
+        "bundleExported": "Paquet de diagnostic créé",
+        "eventLogLossAcknowledged": "Perte du journal d'événements confirmée",
+        "thresholdsChanged": "Seuils de santé modifiés"
+      },
+      "unknown": {
+        "invalid": "Action au nom non valide"
+      },
+      "notifications": {
+        "channel": {
+          "tested": "Canal de notification testé"
+        },
+        "contact": {
+          "created": "Contact créé",
+          "updated": "Contact modifié",
+          "deleted": "Contact supprimé",
+          "erased": "Données d'un contact effacées"
+        },
+        "roster": {
+          "created": "Planning créé",
+          "updated": "Planning modifié",
+          "deleted": "Planning supprimé"
+        },
+        "message": {
+          "retried": "Message renvoyé à la main",
+          "discarded": "Message abandonné à la main"
+        }
       },
       "config": {
         "published": "Configuration publiée",
@@ -157,7 +206,12 @@
         "replaced": "Secret remplacé",
         "deleted": "Secret supprimé",
         "readDenied": "Lecture de secret refusée",
-        "readAggregate": "Lectures de secret"
+        "readAggregate": "Lectures de secret",
+        "create": "Secret créé",
+        "replace": "Secret remplacé",
+        "delete": "Secret supprimé",
+        "denied": "Accès au secret refusé",
+        "read": "Lectures de secret"
       },
       "maintenance": {
         "started": "Maintenance démarrée",
@@ -175,7 +229,12 @@
         "hostPairingCodeCreated": "Code d'appairage d'hôte créé",
         "hostDeleted": "Hôte supprimé",
         "hostRestarted": "Hôte redémarré",
-        "hostCertificateRenewed": "Certificat d'hôte renouvelé"
+        "hostCertificateRenewed": "Certificat d'hôte renouvelé",
+        "connectionUpgradeStarted": "Mise à niveau d'une connexion démarrée",
+        "connectionUpgraded": "Connexion mise à niveau",
+        "connectionUpgradeCancelled": "Mise à niveau d'une connexion abandonnée",
+        "connectionUpgradeRefused": "Mise à niveau d'une connexion refusée",
+        "connectionUpgradeRolledBack": "Connexion revenue à sa version d'avant la mise à niveau"
       },
       "privacy": {
         "personalDataViewed": "Données personnelles consultées",
@@ -206,7 +265,16 @@
       },
       "licence": {
         "activated": "Licence importée",
-        "importRefused": "Importation de licence refusée"
+        "importRefused": "Importation de licence refusée",
+        "requested": "Licence demandée",
+        "requestClosed": "Demande de licence close",
+        "checkInFlagged": "Le portail de licences a signalé un problème avec la licence",
+        "clockChanged": "Horloge du système modifiée",
+        "installationKeyReplaced": "Clé de l'installation remplacée",
+        "recordsStarted": "Enregistrements de licence recommencés",
+        "recordRepaired": "Copie des enregistrements de licence réparée",
+        "warningsChanged": "Avertissements de licence modifiés",
+        "warningsTested": "Avertissements de licence testés"
       },
       "video": {
         "bookmarkCreated": "Signet posé dans un enregistrement",
@@ -3224,6 +3292,11 @@
       "family": {
         "identity": "Identité",
         "config": "Configuration",
+        "cluster": "Cluster",
+        "files": "Fichiers",
+        "health": "Santé du système",
+        "unknown": "Inconnu",
+        "notifications": "Notifications",
         "rights": "Droits",
         "commands": "Commandes",
         "alarms": "Alarmes",
@@ -5423,6 +5496,14 @@
       "configuration": "Configuration",
       "notifications": "Notifications"
     },
+    "queues": {
+      "alarmAction": "Actions d'alarmes",
+      "notification": "Notifications",
+      "snapshot": "Images et signets",
+      "script": "Scripts",
+      "webhook": "Webhooks",
+      "background": "Travaux en arrière-plan"
+    },
     "items": {
       "auditBacklog": "Enregistrements d’audit de {node}",
       "auditChain": "Chaîne d’audit",
@@ -5635,6 +5716,11 @@
       },
       "clock": {
         "offset": "Décalage"
+      },
+      "notifications": {
+        "modem": {
+          "signal": "Signal du modem"
+        }
       },
       "db": {
         "latencyP95": "Latence de la base de données (p95)",

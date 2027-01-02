@@ -387,7 +387,8 @@ internal sealed class IdentityConfiguration(IDbContextFactory<IdentityDbContext>
     private Task AuditUserAsync(ChangeContext context, User? before, User after, string change)
     {
         var sensitive = after.Administrator || before?.Administrator == true || before is not null && before.AuthSource != after.AuthSource;
-        return auditor.RecordAsync("identity.user" + change, IdentityAuditOutcome.Success, context.Actor, after.Id, sensitive ? IdentityAuditSeverity.Sensitive : IdentityAuditSeverity.Normal,
+        var action = change switch { "Created" => "identity.userCreated", "Deleted" => "identity.userDeleted", _ => "identity.userUpdated" };
+        return auditor.RecordAsync(action, IdentityAuditOutcome.Success, context.Actor, after.Id, sensitive ? IdentityAuditSeverity.Sensitive : IdentityAuditSeverity.Normal,
             CancellationToken.None, context.Comment, ("origin", context.Origin), ("administrator", after.Administrator ? "true" : "false"), ("enabled", after.Enabled ? "true" : "false")).AsTask();
     }
 }
