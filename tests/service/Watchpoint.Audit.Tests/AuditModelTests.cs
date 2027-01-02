@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Audit.Contracts;
@@ -10,6 +11,7 @@ using Watchpoint.Audit.Internal;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Secrets.Contracts;
 using Watchpoint.Storage.Contracts;
+using Watchpoint.Testing.Time;
 using Xunit;
 
 namespace Watchpoint.Audit.Tests;
@@ -22,13 +24,13 @@ public sealed class AuditModelTests
     [
         "identity.signedIn", "identity.signInFailed", "identity.signedOut", "identity.sessionRevoked", "identity.accountLocked", "identity.accountUnlocked",
         "identity.passwordChanged", "identity.passwordReset", "identity.mfaEnrolled", "identity.mfaReset", "identity.breakGlassUsed", "identity.tokenTheftDetected",
-        "identity.userCreated", "identity.userUpdated", "identity.userDisabled", "identity.userDeleted",
+        "identity.userCreated", "identity.userUpdated", "identity.userDeleted",
         "config.published", "config.rolledBack", "config.approvalRequested", "config.approved", "config.rejected", "config.lockBroken", "config.imported", "config.exported", "config.changeRefused",
         "rights.grantsChanged", "rights.copyApplied", "rights.copyUndone", "rights.groupChanged", "rights.escalationDenied",
         "commands.requested", "commands.rejected", "commands.approved", "commands.cancelled",
         "automations.started", "automations.cancelled", "automations.held", "automations.resumed", "automations.answered", "automations.hookSecretMade",
         "alarms.acknowledged", "alarms.closed", "alarms.closedWithoutReport", "alarms.shelved", "alarms.transferred", "alarms.muted", "alarms.raised", "alarms.commented",
-        "secrets.created", "secrets.replaced", "secrets.deleted", "secrets.readDenied", "secrets.readAggregate",
+        "secrets.create", "secrets.replace", "secrets.delete", "secrets.read", "secrets.denied",
         "maintenance.started", "maintenance.extended", "maintenance.ended", "maintenance.autoEnded",
         "integrations.packageInstalled", "integrations.packageRemoved", "integrations.connectionEnabled", "integrations.connectionDisabled", "integrations.hostPaired",
         "privacy.personalDataViewed", "privacy.personalDataPurged", "privacy.subjectSearched", "privacy.subjectExported", "privacy.subjectEraseRequested", "privacy.subjectErased", "privacy.eventsExported",
@@ -165,7 +167,7 @@ public sealed class AuditModelTests
     }
 
     [Fact]
-    public void AUD_U_019_Swapping_the_logging_sink_for_the_real_sink_needs_no_caller_changes()
+    public async Task AUD_U_019_Swapping_the_logging_sink_for_the_real_sink_needs_no_caller_changes()
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -181,7 +183,7 @@ public sealed class AuditModelTests
 
         var configuration = new ConfigurationBuilder().Build();
         services.AddWatchpointAudit(configuration, "node-1", Path.Combine(Path.GetTempPath(), "wp-audit-di"));
-        using var provider = services.BuildServiceProvider();
+        await using var provider = services.BuildServiceProvider();
 
         // Callers resolve the same interfaces and now reach the audit trail.
         provider.GetRequiredService<IAuditSink>().ShouldBeOfType<AuditWriter>();
@@ -197,7 +199,7 @@ public sealed class AuditModelTests
     {
         await using var h = new AuditHarness();
         await h.StartAsync();
-        var identity = new IdentityAuditAdapter(h.Writer);
+        var identity = new IdentityAuditAdapter(h.Writer, h.Clock, NullLogger<IdentityAuditAdapter>.Instance);
         var user = Watchpoint.Kernel.Ids.UserId.From(AuditHarness.Alice);
 
         await identity.RecordAsync(
@@ -234,6 +236,67 @@ public sealed class AuditModelTests
         row.DetailsJson!.ShouldContain("/api/v1/maintenance/{id}/end");
     }
 
+    [Fact]
+    public async Task AUD_U_027_An_act_of_identity_does_not_fail_when_the_audit_does_and_its_entry_comes_later()
+    {
+        var clock = new TestClock();
+        var sink = new FailingSink { Fails = true };
+        await using var identity = new IdentityAuditAdapter(sink, clock, NullLogger<IdentityAuditAdapter>.Instance);
+
+        await identity.RecordAsync(
+            new IdentityAuditRecord("identity.signedOut", IdentityAuditOutcome.Success, null, null, null, IdentityAuditSeverity.Normal, new Dictionary<string, string?>(), clock.GetUtcNow()),
+            CancellationToken.None);
+        await AuditHarness.UntilAsync(() => identity.Read().Waiting == 1);
+        sink.Records.ShouldBeEmpty();
+
+        await clock.WaitForTimersAsync(1, TestContext.Current.CancellationToken);
+        sink.Fails = false;
+        clock.Advance(TimeSpan.FromSeconds(1));
+        await AuditHarness.UntilAsync(() => sink.Records.Count == 1 && identity.Read().Waiting == 0);
+        sink.Records.Single().Action.Value.ShouldBe("identity.signedOut");
+        identity.Read().Lost.ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData("secrets.denied", true, AuditOutcome.Denied, AuditSeverity.Sensitive)]
+    [InlineData("secrets.read", false, AuditOutcome.Success, AuditSeverity.Normal)]
+    public async Task AUD_U_028_A_refused_secret_is_in_the_audit_as_refused_and_sensitive(string action, bool denied, AuditOutcome outcome, AuditSeverity severity)
+    {
+        await using var h = new AuditHarness();
+        await h.StartAsync();
+        var secret = Guid.CreateVersion7();
+
+        new SecretsAuditAdapter(h.Writer).Record(new SecretAuditRecord(action, Watchpoint.Kernel.Ids.SecretId.From(secret), "Integrations", null, h.Clock.GetUtcNow(), 1, denied));
+        await h.Clock.WaitForTimersAsync(1, TestContext.Current.CancellationToken);
+        h.Clock.Advance(TimeSpan.FromSeconds(1));
+        await AuditHarness.UntilAsync(() => h.Store.Rows.Count > 0);
+
+        var row = h.Store.Rows.ShouldHaveSingleItem();
+        (row.Action, row.Outcome, row.Severity).ShouldBe((action, (short)outcome, (short)severity));
+        row.ObjectsJson.ShouldContain(secret.ToString());
+    }
+
+    [Fact]
+    public void AUD_U_029_An_actor_has_the_client_and_the_address_of_their_own_request_only()
+    {
+        var request = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        request.Connection.RemoteIpAddress = System.Net.IPAddress.Parse("::ffff:10.0.0.7");
+        var requests = new Microsoft.AspNetCore.Http.HttpContextAccessor { HttpContext = request };
+        var actors = new RequestAuditActors(requests, () => null);
+
+        request.Features.Set<ICurrentUser>(new WebUser());
+        actors.User(AuditHarness.Alice).ShouldBe(AuditActor.User(AuditHarness.Alice, AuditHarness.Alice.ToString(), AuditClientKind.Web, null, "10.0.0.7"));
+        var other = Guid.CreateVersion7();
+        actors.User(other).ShouldBe(AuditActor.User(other, other.ToString()), "the request is somebody else's");
+
+        // Nobody is signed in to a request that chooses a new password.
+        request.Features.Set<ICurrentUser>(new WebUser { IsAuthenticated = false });
+        actors.User(other).ShouldBe(AuditActor.User(other, other.ToString(), ipAddress: "10.0.0.7"));
+
+        requests.HttpContext = null;
+        actors.User(other).ShouldBe(AuditActor.User(other, other.ToString()));
+    }
+
     private static AuditRow Row(long sequence) =>
         new(0, "node-1", sequence, new DateTimeOffset(2026, 1, 15, 9, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 1, 15, 9, 0, 1, TimeSpan.Zero), "identity.signedIn", 0, 0,
             "{\"kind\":\"User\",\"displayName\":\"Alice\"}", null, "[]", [], null, null, null, [], []);
@@ -257,7 +320,7 @@ public sealed class AuditModelTests
 
     private sealed class WebUser : ICurrentUser
     {
-        public bool IsAuthenticated => true;
+        public bool IsAuthenticated { get; init; } = true;
 
         public Watchpoint.Kernel.Ids.UserId UserId => Watchpoint.Kernel.Ids.UserId.From(AuditHarness.Alice);
 
@@ -272,6 +335,24 @@ public sealed class AuditModelTests
         public ValueTask<bool> HasPermissionAsync(Watchpoint.Kernel.Ids.PermissionCode permission, CancellationToken ct) => ValueTask.FromResult(true);
 
         public ValueTask<IVisibleScope> GetVisibleScopeAsync(Watchpoint.Kernel.Ids.PermissionCode permission, CancellationToken ct) => throw new NotSupportedException();
+    }
+
+    private sealed class FailingSink : IAuditSink
+    {
+        public bool Fails { get; set; }
+
+        public System.Collections.Concurrent.ConcurrentQueue<AuditRecord> Records { get; } = new();
+
+        public ValueTask WriteAsync(AuditRecord record, CancellationToken ct = default)
+        {
+            if (Fails)
+            {
+                throw new IOException("the file cannot be written");
+            }
+
+            Records.Enqueue(record);
+            return ValueTask.CompletedTask;
+        }
     }
 
     private sealed class FakeIdentityLogSink : IIdentityAuditSink

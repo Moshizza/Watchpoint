@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Xml;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -55,7 +56,11 @@ public static class AuditModule
         // Replace the log-only sinks: callers keep their interfaces.
         services.AddSingleton<AuditWriter>();
         services.Replace(ServiceDescriptor.Singleton<IAuditSink>(sp => sp.GetRequiredService<AuditWriter>()));
-        services.Replace(ServiceDescriptor.Singleton<IIdentityAuditSink, IdentityAuditAdapter>());
+        services.AddHttpContextAccessor();
+        services.AddSingleton<IAuditActors>(sp => new RequestAuditActors(sp.GetRequiredService<IHttpContextAccessor>(), sp.GetService<IUserNames>));
+        services.AddSingleton<IdentityAuditAdapter>();
+        services.Replace(ServiceDescriptor.Singleton<IIdentityAuditSink>(sp => sp.GetRequiredService<IdentityAuditAdapter>()));
+        services.AddSingleton<IAuditQueueStatistics>(sp => sp.GetRequiredService<IdentityAuditAdapter>());
         services.Replace(ServiceDescriptor.Singleton<ISecretsAuditSink, SecretsAuditAdapter>());
         services.AddSingleton<IRefusedRequestAudit, RefusedRequestAudit>();
 

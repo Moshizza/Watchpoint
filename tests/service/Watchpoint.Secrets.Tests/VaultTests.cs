@@ -40,7 +40,7 @@ public sealed class VaultTests : IDisposable
         denied.Error.Code.Value.ShouldBe(SecretsErrors.AccessDeniedCode);
         otherModule.Error.Code.Value.ShouldBe(SecretsErrors.AccessDeniedCode);
         allowed.UseAsString(s => s).ShouldBe("s3cret");
-        _harness.Audit.Records.Count(r => r.Action == "denied").ShouldBe(2);
+        _harness.Audit.Records.Count(r => r.Action == "secrets.denied" && r.Denied).ShouldBe(2);
         _harness.Logs.WithEventId(2212).Count().ShouldBe(2);
         (await vault.ReplaceAsync(id, new SecretOwner("Integrations", null), "x"u8.ToArray(), null, Ct)).Error.Code.Value.ShouldBe(SecretsErrors.AccessDeniedCode);
         (await vault.DeleteAsync(id, new SecretOwner("Other", null), Ct)).Error.Code.Value.ShouldBe(SecretsErrors.AccessDeniedCode);
@@ -59,6 +59,6 @@ public sealed class VaultTests : IDisposable
         value.UseAsString(s => s).ShouldBe("k");
         replaced.UseAsString(s => s).ShouldBe("k2");
         (await vault.GetMetadataAsync(id, Ct)).Value.Version.ShouldBe(2);
-        _harness.Audit.Records.Select(r => r.Action).ShouldBe(["create", "replace"]);
+        _harness.Audit.Records.Select(r => r.Action).ShouldBe(["secrets.create", "secrets.replace"]);
     }
 }

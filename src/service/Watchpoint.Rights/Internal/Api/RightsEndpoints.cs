@@ -8,6 +8,7 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Rights.Contracts;
+using Watchpoint.Rights.Internal;
 using Watchpoint.Rights.Internal.Configuration;
 using Watchpoint.Rights.Internal.Escalation;
 using Watchpoint.Rights.Internal.Evaluation;
@@ -45,7 +46,7 @@ public static class RightsEndpoints
             .RequireAuthentication().Produces<UserGrantsDto>().WithName("Rights_GetGrants").WithSummary("Grants of a user (config.rights.view or self)");
 
         api.MapPut("/users/{id:guid}/grants", async (Guid id, GrantsDocument body, [FromServices] IGrantStore store, [FromServices] IPermissionCatalogue c,
-            [FromServices] IUserGroupService groups, [FromServices] TimeProvider time, [FromServices] EscalationGuard guard, [FromServices] GrantCalendars calendars, HttpContext http) =>
+            [FromServices] IUserGroupService groups, [FromServices] TimeProvider time, [FromServices] EscalationGuard guard, [FromServices] GrantCalendars calendars, [FromServices] RightsAudit audit, HttpContext http) =>
         {
             if (groups.Get(UserGroupId.From(id)).IsSuccess)
             {
@@ -71,6 +72,7 @@ public static class RightsEndpoints
             var allowed = guard.CanChange(actor, user, before, grants);
             if (!allowed.IsSuccess)
             {
+                await audit.RefusedAsync(actor, user, allowed.Error, "api").ConfigureAwait(false);
                 return HttpResults.Problem(allowed.Error);
             }
 
@@ -88,6 +90,7 @@ public static class RightsEndpoints
                 }
             }
 
+            await audit.GrantsChangedAsync(actor, user, before, grants, "api").ConfigureAwait(false);
             return Versioned(grants);
         }).RequirePermission("config.rights.edit").ConfigurationEndpoint().Versioned().Produces<UserGrantsDto>().WithName("Rights_PutGrants").WithSummary("Full replacement of a user's grants");
 
