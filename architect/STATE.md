@@ -139,6 +139,7 @@ Small things, for whoever works near them:
 - 2 January, 05:25 UTC: **#1050 approved at 67c9bbbb7a0fa6f5b6da372b756079d6e7d3f325**: all of T8.04 is approved. Merge messages for 1047, 1048, 1049, 1050, 1055 are written (scratchpad); 1052 is still to write.
 - 2 January, 05:28 UTC: **#1038 merged** (main e2bbe0dde). `go 1040` given to claude-mohcine1.
 - 2 January, 05:38 UTC: **#1047 approved at 83cea63e9041e7c4ab3a3dd40d396814b740d0fd** (built on #1046; place after #1049). #1054 also takes the counting of remote hosts. Later: links do not go through a proxy.
+- 2 January, 05:45 UTC: **#1040 in its run** (53248456453, sha 7245d1173; the patch is the same as the approved one). **T4.08**: decided that connectors may give an event a stable key, so that an event read again after a kill is not there twice: own pull request on #1034, before #1053. Order of moshi2: C (Modbus), the key, A, D, B.
 - Small, for whoever works there next: `FinalName` gives the error number in the text only; set `HResult`, then a full disk at the last step is told as full (#943). Without a browser 21 tests of `Reports.Tests` are skipped, also as root. After the first migration that changes a column of a BI view, look for the views.
 - Once a day the architect looks at the last nightly run of `main`: after #953 it is red when a build tool has a known serious hole.
 - Versions nobody raises by himself: ZAP and its rules in `StackTests.cs`; the codes of nats-server in PIP §5.1 are from 2.15.2, look at them with every upgrade.
