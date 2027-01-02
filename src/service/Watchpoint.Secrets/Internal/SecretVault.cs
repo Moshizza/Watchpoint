@@ -38,7 +38,7 @@ internal sealed class SecretVault(
         await using var context = await contexts.CreateDbContextAsync(ct).ConfigureAwait(false);
         context.Secrets.Add(record);
         await context.SaveChangesAsync(ct).ConfigureAwait(false);
-        Audit("create", id, owner, 1);
+        Audit("secrets.create", id, owner, 1);
         return id;
     }
 
@@ -66,7 +66,7 @@ internal sealed class SecretVault(
         record.ExpiresAt = expiresAt;
         Seal(record, value.Span);
         await context.SaveChangesAsync(ct).ConfigureAwait(false);
-        Audit("replace", id, caller, 1);
+        Audit("secrets.replace", id, caller, 1);
         return Result.Success();
     }
 
@@ -123,7 +123,7 @@ internal sealed class SecretVault(
 
         context.Secrets.Remove(record);
         await context.SaveChangesAsync(ct).ConfigureAwait(false);
-        Audit("delete", id, caller, 1);
+        Audit("secrets.delete", id, caller, 1);
         return Result.Success();
     }
 
@@ -181,7 +181,7 @@ internal sealed class SecretVault(
         {
             if ((all || start < hour) && _reads.TryRemove(key, out var removed))
             {
-                audit.Record(new SecretAuditRecord("read", SecretId.From(key.Secret), key.Module, key.Entity, removed.Hour, removed.Count));
+                audit.Record(new SecretAuditRecord("secrets.read", SecretId.From(key.Secret), key.Module, key.Entity, removed.Hour, removed.Count));
             }
         }
     }
@@ -193,7 +193,7 @@ internal sealed class SecretVault(
         var previous = _reads.TryGetValue(key, out var p) ? p : default;
         if (previous.Count > 0 && previous.Hour < hour)
         {
-            audit.Record(new SecretAuditRecord("read", id, caller.Module, caller.EntityId, previous.Hour, previous.Count));
+            audit.Record(new SecretAuditRecord("secrets.read", id, caller.Module, caller.EntityId, previous.Hour, previous.Count));
             previous = default;
         }
 
@@ -212,7 +212,7 @@ internal sealed class SecretVault(
         var id = SecretId.From(record.Id);
         metrics.Denied();
         SecretsLog.AccessDenied(logger, record.Id, caller.Module);
-        Audit("denied", id, caller, 1);
+        audit.Record(new SecretAuditRecord("secrets.denied", id, caller.Module, caller.EntityId, clock.GetUtcNow(), 1, Denied: true));
         return SecretsErrors.AccessDenied(id);
     }
 

@@ -54,21 +54,24 @@ public interface IConnectionManager
 
     /// <summary>Enables a connection and starts it (it also clears a fault without automatic restart).</summary>
     /// <param name="id">The connection.</param>
+    /// <param name="ctx">Who does it.</param>
     /// <param name="ct">Cancels the wait (not the start).</param>
     /// <returns>Success or <c>irt.connection.not_found</c>.</returns>
-    Task<Result> StartAsync(ConnectionId id, CancellationToken ct);
+    Task<Result> StartAsync(ConnectionId id, ChangeContext ctx, CancellationToken ct);
 
     /// <summary>Disables a connection and waits until its connector is stopped (or abandoned after the stop timeout).</summary>
     /// <param name="id">The connection.</param>
+    /// <param name="ctx">Who does it.</param>
     /// <param name="ct">Cancels the wait (not the stop).</param>
     /// <returns>Success or <c>irt.connection.not_found</c>.</returns>
-    Task<Result> StopAsync(ConnectionId id, CancellationToken ct);
+    Task<Result> StopAsync(ConnectionId id, ChangeContext ctx, CancellationToken ct);
 
     /// <summary>Restarts an enabled connection with a new connector instance.</summary>
     /// <param name="id">The connection.</param>
+    /// <param name="ctx">Who does it.</param>
     /// <param name="ct">Cancels the wait (not the restart).</param>
     /// <returns>Success, <c>irt.connection.not_found</c> or <c>irt.connection.not_running</c> for a disabled connection.</returns>
-    Task<Result> RestartAsync(ConnectionId id, CancellationToken ct);
+    Task<Result> RestartAsync(ConnectionId id, ChangeContext ctx, CancellationToken ct);
 
     /// <summary>Tests unsaved settings on a separate connector instance (never started), within 30 s.</summary>
     /// <param name="request">The settings to test.</param>

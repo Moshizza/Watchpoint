@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Shouldly;
+using Watchpoint.Audit.Contracts;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Internal.Storage;
 using Watchpoint.Integrations.Tests.Support;
@@ -119,6 +120,34 @@ public sealed class ConnectionDeletionTests
         asked.ShouldBe(2);
         h.Registry.GetServersOfConnection(id).ShouldBeEmpty();
         h.Registry.Held.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task IRT_U_205_Who_deletes_a_connection_is_in_the_audit_with_what_went_with_it()
+    {
+        await using var h = new ConnectionHarness();
+        var by = new ChangeContext(UserId.New(), "api");
+        var id = await h.StartedAsync();
+        h.Registry.AddDevice(h.Registry.AddServer(id, "root"), "d1");
+        (await h.Manager.DeleteAsync(id, deleteDevices: false, by, Ct)).IsSuccess.ShouldBeFalse();
+        var asked = 0;
+        h.Registry.OnPrepare = _ =>
+        {
+            if (asked++ == 0)
+            {
+                h.Registry.AddDevice(h.Registry.AddServer(id, "other"), "d2"); // another node wrote it since this one looked
+            }
+
+            return null;
+        };
+
+        (await h.Manager.DeleteAsync(id, deleteDevices: true, by, Ct)).IsSuccess.ShouldBeTrue();
+        (await h.Manager.DeleteAsync(id, deleteDevices: true, by, Ct)).IsSuccess.ShouldBeFalse();
+
+        await Eventually.UntilAsync(() => h.Audit.Records.Count >= 2, because: "the entries are written", ct: Ct);
+        var deleted = h.Audit.Records.Where(r => r.Action.Value == "integrations.connectionDeleted").ShouldHaveSingleItem();
+        (deleted.Actor.Id, deleted.Objects.Single().Id, deleted.Severity, deleted.RecordId).ShouldBe((by.Actor!.Value.Value, id.Value, AuditSeverity.Sensitive, id.Value));
+        (deleted.Details!.Value.GetProperty("servers").GetInt32(), deleted.Details.Value.GetProperty("devices").GetInt32()).ShouldBe((2, 2));
     }
 
     [Fact]
@@ -242,6 +271,14 @@ public sealed class ConnectionDeletionTests
         h.Clock.Advance(TimeSpan.FromSeconds(10));
         await h.SettledAsync();
         database.Asked.ShouldBe(asked, "it is settled");
+        if (written)
+        {
+            await Eventually.UntilAsync(() => h.Audit.Records.Any(r => r.Action.Value == "integrations.connectionDeleted"), because: "it is in the audit when it is known", ct: Ct);
+        }
+        else
+        {
+            h.Audit.Records.ShouldNotContain(r => r.Action.Value == "integrations.connectionDeleted");
+        }
     }
 
     [Fact]

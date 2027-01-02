@@ -82,7 +82,7 @@ public sealed partial class ConnectionApiTests
         }
 
         connector.Runs.ShouldBeEmpty();
-        h.Audit.Records.ShouldBeEmpty("nothing reached the connector");
+        h.Acts.ShouldBeEmpty("nothing reached the connector");
 
         var read = await admin.GetFromJsonAsync<JsonElement>(path, Ct);
         var item = read.GetProperty("items").EnumerateArray().Single();
@@ -100,14 +100,14 @@ public sealed partial class ConnectionApiTests
         (await RunAsync(admin, path + "/open", new { confirm = true })).StatusCode.ShouldBe(HttpStatusCode.OK);
 
         // Each run is one audit record, with who, what, whether it writes to a device, and the outcome.
-        h.Audit.Records.Select(r => (r.Action.Value, r.Outcome, r.Details!.Value.GetProperty("action").GetString(), r.Details!.Value.GetProperty("writesToDevice").GetBoolean(), r.Details!.Value.GetProperty("error").GetString())).ShouldBe(
+        h.Acts.Select(r => (r.Action.Value, r.Outcome, r.Details!.Value.GetProperty("action").GetString(), r.Details!.Value.GetProperty("writesToDevice").GetBoolean(), r.Details!.Value.GetProperty("error").GetString())).ShouldBe(
         [
             ("integrations.diagnosticActionRun", AuditOutcome.Success, "check", false, null),
             ("integrations.diagnosticActionRun", AuditOutcome.Failure, "nope", false, "acme.unknown_action"),
             ("integrations.diagnosticActionRun", AuditOutcome.Success, "open", true, null),
         ]);
-        h.Audit.Records.ShouldAllBe(r => r.Objects.Single() == new AuditObjectRef("integrations.connection", id.Value));
-        h.Audit.Records[0].Details!.Value.GetProperty("args").GetProperty("target").GetString().ShouldBe("d1");
+        h.Acts.ShouldAllBe(r => r.Objects.Single() == new AuditObjectRef("integrations.connection", id.Value));
+        h.Acts[0].Details!.Value.GetProperty("args").GetProperty("target").GetString().ShouldBe("d1");
         h.Manager.GetStatus(id).State.ShouldBe(ConnectionState.Connected, "a refused action is not a fault");
     }
 
@@ -122,7 +122,7 @@ public sealed partial class ConnectionApiTests
         var read = await admin.GetFromJsonAsync<JsonElement>(path, Ct);
         (read.GetProperty("items").GetArrayLength(), read.GetProperty("actions").GetArrayLength()).ShouldBe((0, 0));
         (await CodeAsync(await RunAsync(admin, path + "/check", new { }))).ShouldBe((HttpStatusCode.UnprocessableEntity, IntegrationErrors.NotSupported));
-        h.Audit.Records.ShouldBeEmpty();
+        h.Acts.ShouldBeEmpty();
     }
 
     [Fact]

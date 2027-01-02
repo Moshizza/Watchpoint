@@ -263,6 +263,12 @@ internal static partial class IntegrationLog
     [LoggerMessage(EventId = 1913, Level = LogLevel.Warning, Message = "Connection {ConnectionId}: {Count} reports of its connector were lost because they came faster than this node takes them; further losses are logged once an hour")]
     public static partial void ReportsLost(ILogger logger, Guid connectionId, long count);
 
+    [LoggerMessage(EventId = 1915, Level = LogLevel.Warning, Message = "The audit did not take a record about a package or a connection; it is tried again")]
+    public static partial void ActNotAudited(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 1916, Level = LogLevel.Error, Message = "The audit takes nothing and the queue for it is full, or the service stops: {Action} is not in the audit; {Lost} lost since the start")]
+    public static partial void ActsLost(ILogger logger, string action, long lost);
+
     [LoggerMessage(EventId = 1917, Level = LogLevel.Information, Message = "Connection {ConnectionId}: {Count} events read again after a restart were in the event log already and are not recorded a second time")]
     public static partial void EventsRecordedBefore(ILogger logger, Guid connectionId, int count);
 

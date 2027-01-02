@@ -224,6 +224,24 @@ event, as the set of devices it covers. Which fields are personal when the type 
 A filter on a person (`PersonRef`) requires the permission, and finds and counts only events of devices it covers. The search for a text looks at
 `payload` and `title_args`, which have no personal fields (HIS §5).
 
+### 7.2 In the audit (#1033)
+
+`EventAccessAudit` writes two things (AUD §4.1):
+
+- **`privacy.personalDataViewed`** (Normal): somebody asked for the events of one person (`GET /events?person=`) and got some, or opened one event with its personal fields readable
+  (`GET /events/{id}`). It names the reference of the person or the event, no value. **Once an hour** for a reader and a person or event: the id of the record is made of them and the
+  hour, so two nodes that answer give one entry. The reader does not wait for it; an audit that fails is tried again.
+- **`privacy.eventsExported`** (Sensitive): who took events out, with range, format, number of rows, which filters were used (not their values: a text that is searched for can be a name), and
+  `personalData`, whether the person may see some. An export that fails is one too. **Without the entry there is no file.**
+
+**Not counted**: lists without a person, the live view, the alarms and the reports, where a name is beside what the work is about. An operator has them open all day, so an entry would say
+only that somebody was on duty, and 300,000 events a day on 50 screens would bury the rest. Nor a field that is masked, a person without events, and the pages where users and their
+rights are managed: that is administration, and its changes are entries.
+
+**What it costs**: an entry takes about 750 bytes in PostgreSQL with its indexes (measured with 50,000 entries). 50 operators who each look at 6 people or events an hour in a shift of 8 hours
+give 2,400 entries a day: 0.9 million and 0.7 GB a year, 3.3 GB in the 5 years that the audit keeps (AUD §10). Five times as many, 12,000 a day, are 4.4 million and 3.3 GB a year, 16 GB
+in 5 years. Who opens one event after the other writes an entry for each.
+
 ## 8. Live topic `events`
 
 - Filter: same fields as `EventQuery` without time range, plus `"includeHealth": bool`.
@@ -277,6 +295,8 @@ requested resume point is older than the log retention).
 | 2531 | Warning | Live system event feed stopped; restarting |
 | 2532 | Warning | Live events snapshot failed; sending an empty snapshot |
 | 2535 | Warning | The events that the history has not written yet could not be read from the log: a live list may miss some of them |
+| 2536 | Warning | The audit did not take a record about personal data that was looked at; it is tried again |
+| 2537 | Error | The audit takes nothing and the queue for it is full, or the service stops: {Action} is not in the audit; {Lost} lost since the start |
 | 2533 | Warning | Live events: the subscriber's rights could not be read; event not sent |
 
 Metrics: `watchpoint.events.recorded` (counter by `category`, `severity`),

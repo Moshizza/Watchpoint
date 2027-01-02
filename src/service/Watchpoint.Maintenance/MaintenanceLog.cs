@@ -25,4 +25,10 @@ internal static partial class MaintenanceLog
 
     [LoggerMessage(EventId = 3761, Level = LogLevel.Error, Message = "The reminders or the end of maintenance {Id} failed; tried again in 30 s")]
     public static partial void TimerFailed(ILogger logger, Exception exception, Guid? id);
+
+    [LoggerMessage(EventId = 3762, Level = LogLevel.Warning, Message = "The audit did not take a record about a maintenance; it is tried again")]
+    public static partial void AuditWaits(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 3763, Level = LogLevel.Error, Message = "The audit takes nothing and the queue for it is full, or the service stops: {Action} is not in the audit; {Lost} lost since the start")]
+    public static partial void AuditLost(ILogger logger, string action, long lost);
 }

@@ -62,17 +62,17 @@ public static class ConnectionEndpoints
         var operate = group.MapGroup(string.Empty).RequirePermission(OperatePermission).ConfigurationEndpoint();
         edit.MapPost(string.Empty, CreateAsync).Produces<ConnectionDto>(StatusCodes.Status201Created).WithName("Connections_CreateConnection").WithSummary("Create a connection");
         edit.MapPatch("{id:guid}", UpdateAsync).Versioned().Produces<ConnectionDto>().WithName("Connections_UpdateConnection").WithSummary("Update a connection (If-Match)");
-        edit.MapDelete("{id:guid}", async (Guid id, bool? deleteDevices, IConnectionManager manager, CancellationToken ct) =>
-            Done(await manager.DeleteAsync(ConnectionId.From(id), deleteDevices ?? false, Context(), ct).ConfigureAwait(false), StatusCodes.Status204NoContent))
+        edit.MapDelete("{id:guid}", async (Guid id, bool? deleteDevices, HttpContext http, IConnectionManager manager, CancellationToken ct) =>
+            Done(await manager.DeleteAsync(ConnectionId.From(id), deleteDevices ?? false, Context(http), ct).ConfigureAwait(false), StatusCodes.Status204NoContent))
             .Produces(StatusCodes.Status204NoContent).WithName("Connections_DeleteConnection").WithSummary("Delete a connection, with its servers and devices when it has any");
         group.MapGroup(string.Empty).RequirePermission(EditPermission).MapGet("{id:guid}/deletion", GetDeletionAsync)
             .Produces<ConnectionDeletionDto>().WithName("Connections_GetConnectionDeletion").WithSummary("What goes with the connection, and what uses it");
-        operate.MapPost("{id:guid}/start", async (Guid id, IConnectionManager manager, CancellationToken ct) =>
-            Status(manager, id, await manager.StartAsync(ConnectionId.From(id), ct).ConfigureAwait(false))).Produces<ConnectionDto>().WithName("Connections_StartConnection");
-        operate.MapPost("{id:guid}/stop", async (Guid id, IConnectionManager manager, CancellationToken ct) =>
-            Status(manager, id, await manager.StopAsync(ConnectionId.From(id), ct).ConfigureAwait(false))).Produces<ConnectionDto>().WithName("Connections_StopConnection");
-        operate.MapPost("{id:guid}/restart", async (Guid id, IConnectionManager manager, CancellationToken ct) =>
-            Status(manager, id, await manager.RestartAsync(ConnectionId.From(id), ct).ConfigureAwait(false))).Produces<ConnectionDto>().WithName("Connections_RestartConnection");
+        operate.MapPost("{id:guid}/start", async (Guid id, HttpContext http, IConnectionManager manager, CancellationToken ct) =>
+            Status(manager, id, await manager.StartAsync(ConnectionId.From(id), Context(http), ct).ConfigureAwait(false))).Produces<ConnectionDto>().WithName("Connections_StartConnection");
+        operate.MapPost("{id:guid}/stop", async (Guid id, HttpContext http, IConnectionManager manager, CancellationToken ct) =>
+            Status(manager, id, await manager.StopAsync(ConnectionId.From(id), Context(http), ct).ConfigureAwait(false))).Produces<ConnectionDto>().WithName("Connections_StopConnection");
+        operate.MapPost("{id:guid}/restart", async (Guid id, HttpContext http, IConnectionManager manager, CancellationToken ct) =>
+            Status(manager, id, await manager.RestartAsync(ConnectionId.From(id), Context(http), ct).ConfigureAwait(false))).Produces<ConnectionDto>().WithName("Connections_RestartConnection");
         edit.MapPost("test", TestAsync).Produces<ConnectionTestDto>().WithName("Connections_TestConnection").WithSummary("Test unsaved settings");
         edit.MapPost("{id:guid}/upgrade/check", CheckUpgradeAsync)
             .Produces<UpgradePreviewDto>().WithName("Connections_CheckUpgrade").WithSummary("Check an upgrade to another package version without changing anything");
@@ -247,7 +247,7 @@ public static class ConnectionEndpoints
 
         var created = await manager.CreateAsync(new NewConnection(name!, package, version, serverType, Settings(root), Secrets(root), location,
             Bool(root, "autoImport") ?? false, Bool(root, "startNow") ?? true)
-        { HostMode = hostMode, HostId = hostId }, Context(), ct).ConfigureAwait(false);
+        { HostMode = hostMode, HostId = hostId }, Context(request.HttpContext), ct).ConfigureAwait(false);
         if (!created.TryGetValue(out var id, out var error))
         {
             return EndpointResults.Problem(error);
@@ -319,7 +319,7 @@ public static class ConnectionEndpoints
         {
             HostId = hostId,
         };
-        var updated = await manager.UpdateAsync(connectionId, update, expected, Context(), ct).ConfigureAwait(false);
+        var updated = await manager.UpdateAsync(connectionId, update, expected, Context(request.HttpContext), ct).ConfigureAwait(false);
         return Status(manager, id, updated);
     }
 
@@ -502,7 +502,7 @@ public static class ConnectionEndpoints
             : EndpointResults.Problem(error);
     }
 
-    private static ChangeContext Context() => new(null, "api");
+    private static ChangeContext Context(HttpContext http) => new(http.CurrentUser().UserId, "api");
 
     /// <summary>Permission of the connection reads (IRT §10).</summary>
     public const string ViewPermission = "config.integrations.view";

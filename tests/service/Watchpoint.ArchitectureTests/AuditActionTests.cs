@@ -10,28 +10,8 @@ namespace Watchpoint.ArchitectureTests;
 /// <summary>The actions of the audit that the spec lists (AUD §4.1), and those that the code writes.</summary>
 public sealed partial class AuditActionTests
 {
-    /// <summary>Listed and not written, with what is in the audit instead (issue #1033). An entry goes when its action is written or no longer listed.</summary>
-    private static readonly Dictionary<string, string> _missing = new(StringComparer.Ordinal)
-    {
-        ["identity.signedOut"] = "nothing",
-        ["identity.passwordChanged"] = "nothing",
-        ["identity.tokenTheftDetected"] = "nothing",
-        ["identity.userDisabled"] = "the change of the configuration",
-        ["rights.grantsChanged"] = "the change of the configuration",
-        ["rights.groupChanged"] = "the change of the configuration",
-        ["rights.escalationDenied"] = "nothing",
-        ["secrets.created"] = "secrets.create",
-        ["secrets.replaced"] = "secrets.replace",
-        ["secrets.deleted"] = "secrets.delete",
-        ["secrets.readDenied"] = "secrets.denied",
-        ["secrets.readAggregate"] = "secrets.read",
-        ["maintenance.autoEnded"] = "maintenance.ended by the system",
-        ["integrations.packageInstalled"] = "nothing",
-        ["integrations.connectionEnabled"] = "the change of the configuration, when it is made there; nothing for a start by hand",
-        ["integrations.connectionDisabled"] = "the change of the configuration, when it is made there; nothing for a stop by hand",
-        ["privacy.personalDataViewed"] = "nothing",
-        ["privacy.eventsExported"] = "nothing",
-    };
+    /// <summary>Listed and not written, with what is in the audit instead: none now (issue #1033). An entry goes when its action is written or no longer listed.</summary>
+    private static readonly Dictionary<string, string> _missing = new(StringComparer.Ordinal);
 
     /// <summary>
     /// An action counts as written when a file that has to do with the audit has its name, whole or as module and verb, and not only to compare with it. A name that

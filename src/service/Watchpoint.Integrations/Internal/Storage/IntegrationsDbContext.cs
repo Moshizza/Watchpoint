@@ -348,7 +348,7 @@ internal sealed class EfPackageStore(IDbContextFactory<IntegrationsDbContext> fa
                     stored.Property(r => r.ContentSha256).IsModified = true;
                     await db.SaveChangesAsync(ct).ConfigureAwait(false);
                     await transaction.CommitAsync(ct).ConfigureAwait(false);
-                    return Shared(row);
+                    return Shared(row) with { StoredNow = true };
                 }).ConfigureAwait(false);
             }
             catch (DbUpdateException) when (attempt == 0)

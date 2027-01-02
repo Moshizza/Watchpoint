@@ -102,7 +102,6 @@
         "providerTested": "اختُبر دليل أو مزوّد تسجيل الدخول",
         "userCreated": "إنشاء مستخدم",
         "userUpdated": "تحديث مستخدم",
-        "userDisabled": "تعطيل مستخدم",
         "userDeleted": "حذف مستخدم",
         "workstationCodeCreated": "تم إنشاء رمز تسجيل محطة العمل",
         "workstationEnrolled": "تم تسجيل محطة العمل",
@@ -153,23 +152,28 @@
         "commented": "إنذار علّق عليه برنامج نصي"
       },
       "secrets": {
-        "created": "إنشاء سر",
-        "replaced": "استبدال سر",
-        "deleted": "حذف سر",
-        "readDenied": "رفض قراءة سر",
-        "readAggregate": "قراءات الأسرار"
+        "create": "إنشاء سر",
+        "replace": "استبدال سر",
+        "delete": "حذف سر",
+        "denied": "رفض الوصول إلى سر",
+        "read": "قراءات الأسرار"
       },
       "maintenance": {
         "started": "بدء الصيانة",
         "extended": "تمديد الصيانة",
-        "ended": "انتهاء الصيانة",
-        "autoEnded": "انتهاء الصيانة تلقائيًا"
+        "ended": "انتهاء الصيانة"
       },
       "integrations": {
         "packageInstalled": "تثبيت حزمة",
         "packageRemoved": "إزالة حزمة",
+        "packageEnabled": "تفعيل حزمة",
+        "packageDisabled": "تعطيل حزمة",
+        "connectionCreated": "إنشاء اتصال",
+        "connectionUpdated": "تغيير اتصال",
+        "connectionDeleted": "حذف اتصال",
         "connectionEnabled": "تفعيل اتصال",
         "connectionDisabled": "تعطيل اتصال",
+        "connectionRestarted": "إعادة تشغيل اتصال",
         "diagnosticActionRun": "تشغيل إجراء تشخيصي",
         "hostPaired": "إقران مضيف",
         "hostPairingCodeCreated": "إنشاء رمز إقران مضيف",

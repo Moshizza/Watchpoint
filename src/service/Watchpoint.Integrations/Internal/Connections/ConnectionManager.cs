@@ -69,6 +69,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
     private readonly IWorkOwnership _ownership;
     private readonly PtzLocks _ptz;
     private readonly IAuditSink? _audit;
+    private readonly IntegrationAudit? _acts;
     private readonly Lock _ownershipGate = new();
     private readonly Dictionary<ConnectionId, long> _ownershipChanges = [];
 
@@ -91,8 +92,9 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
         InventoryCoordinator inventory, ConnectionStateRecorder recorder, ConnectionsOptions options, TimeProvider time, ILogger<ConnectionManager> logger,
         Func<double>? random = null, IWorkOwnership? ownership = null, IAuditSink? audit = null, IUpgradePolicy? policy = null,
         IConnectionUpgradeRepository? upgrades = null, IUpgradeBatchRepository? batches = null, PtzOptions? ptz = null,
-        IRegistryCatchUp? registryCatchUp = null)
+        IRegistryCatchUp? registryCatchUp = null, IntegrationAudit? acts = null)
     {
+        _acts = acts;
         _ptz = new PtzLocks(time, (ptz ?? PtzOptions.Default).HoldTime, (connection, camera, error) => IntegrationLog.CameraNotStopped(logger, connection.Value, camera.NativeId, error));
         _upgrades = upgrades ?? repository as IConnectionUpgradeRepository;
         _batches = batches ?? repository as IUpgradeBatchRepository;
@@ -313,6 +315,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
             gate.Release();
         }
 
+        _acts?.Created(connection, ctx);
         DeclareConnections();
         LogChanged(id, connection, "created", ctx);
         if (_activated)
@@ -442,6 +445,12 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
                 return CommonErrors.VersionConflict(expectedVersion.ToString(System.Globalization.CultureInfo.InvariantCulture), "newer");
             }
 
+            _acts?.Updated(current, saved, ctx);
+            if (saved.Enabled != current.Enabled)
+            {
+                AuditEnabled(saved, ctx);
+            }
+
             await DeleteSecretsAsync(id, replaced).ConfigureAwait(false);
             await runtime.ReconfigureAsync(saved, update.NeedsRestart).ConfigureAwait(false);
             if (update.Enabled == true)
@@ -470,9 +479,9 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
                 await _registryCatchUp.CatchUpAsync(ct).ConfigureAwait(false);
             }
 
-            if (!deleteDevices && ContentsOf(id) is { Servers: > 0 } kept)
+            if (!deleteDevices && ContentsOf(id) is { Servers: > 0 } has)
             {
-                return IntegrationErrors.NotEmpty(kept.Servers, kept.Devices);
+                return IntegrationErrors.NotEmpty(has.Servers, has.Devices);
             }
 
             // The records go with the connection: what they still have to delete is deleted first.
@@ -481,10 +490,10 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
             // From here on it ends, one way or the other, also when the caller is gone: a large connection takes seconds.
             var connection = runtime.Connection;
             await runtime.DeleteAsync().ConfigureAwait(false);
-            Result deleted;
+            Result<ConnectionContents> deleted;
             try
             {
-                deleted = await DeleteStoredAsync(id, deleteDevices, ctx).ConfigureAwait(false);
+                deleted = await DeleteStoredAsync(connection, deleteDevices, ctx).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -492,11 +501,13 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
                 throw;
             }
 
-            if (!deleted.IsSuccess)
+            if (!deleted.TryGetValue(out var gone, out var kept))
             {
-                await KeepAsync(runtime, connection, deleted.Error.Code.Value).ConfigureAwait(false);
-                return deleted;
+                await KeepAsync(runtime, connection, kept.Code.Value).ConfigureAwait(false);
+                return kept;
             }
+
+            _acts?.Deleted(connection, gone.Servers, gone.Devices, ctx);
 
             await DeleteSecretsAsync(id, connection.Secrets.Values).ConfigureAwait(false);
             _runtimes.TryRemove(id, out _);
@@ -530,8 +541,9 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
     /// The stored part of a deletion (spec IRT §7.1): the connection and, when asked, its servers with their devices, in one transaction. Never devices
     /// without their connection, nor the reverse. Tried again when another node changed the servers meanwhile.
     /// </summary>
-    private async Task<Result> DeleteStoredAsync(ConnectionId id, bool deleteDevices, ChangeContext ctx)
+    private async Task<Result<ConnectionContents>> DeleteStoredAsync(Connection deleted, bool deleteDevices, ChangeContext ctx)
     {
+        var id = deleted.Id;
         const int maxAttempts = 3;
         for (var attempt = 1; ; attempt++)
         {
@@ -543,6 +555,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
 
             IPreparedRegistryBatch? prepared = null;
             var changed = false;
+            var gone = new ConnectionContents(0, 0);
             async Task<Result> DeleteServersAsync(System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction, CancellationToken ct)
             {
                 var servers = _registry.GetServersOfConnection(id).OrderByDescending(s => s.ParentId is null ? 0 : 1)
@@ -556,7 +569,8 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
                     return refused;
                 }
 
-                // Nobody else writes the registry from here to the end of the transaction.
+                // Nobody else writes the registry from here to the end of the transaction, and what is deleted is still there to be counted.
+                gone = ContentsOf(id);
                 changed = prepared.Staged.GetServersOfConnection(id).Count > 0;
                 return changed ? RegistryErrors.WriteBusy() : Result.Success();
             }
@@ -569,7 +583,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
             catch (Exception)
             {
                 // The answer to the commit can get lost: what is stored says what happened.
-                if (!await IsGoneAsync(id).ConfigureAwait(false))
+                if (!await IsGoneAsync(deleted, gone, ctx).ConfigureAwait(false))
                 {
                     prepared?.Abort();
                     throw;
@@ -581,19 +595,20 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
             if (result.IsSuccess)
             {
                 prepared?.Complete();
-                return result;
+                return gone;
             }
 
             prepared?.Abort();
             if (!changed || attempt == maxAttempts)
             {
-                return result;
+                return result.Error;
             }
         }
     }
 
-    private async Task<bool> IsGoneAsync(ConnectionId id)
+    private async Task<bool> IsGoneAsync(Connection connection, ConnectionContents contents, ChangeContext ctx)
     {
+        var id = connection.Id;
         try
         {
             return await _repository.GetAsync(id, CancellationToken.None).ConfigureAwait(false) is null;
@@ -602,7 +617,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
         {
             // The first failure counts, and the connection runs on. Whether it still exists is asked until the database answers.
             var secrets = _runtimes.TryGetValue(id, out var runtime) ? runtime.Connection.Secrets.Values.ToList() : [];
-            Observe(SettleDeletionAsync(id, secrets, _shutdown.Token), id, "settle a deletion");
+            Observe(SettleDeletionAsync(connection, contents, ctx, secrets, _shutdown.Token), id, "settle a deletion");
             return false;
         }
     }
@@ -611,8 +626,9 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
     /// Ends a deletion of which nobody knows whether it was written: when the row is gone, the rest goes too. A single node has no other timer that
     /// would find out.
     /// </summary>
-    private async Task SettleDeletionAsync(ConnectionId id, List<SecretId> secrets, CancellationToken ct)
+    private async Task SettleDeletionAsync(Connection connection, ConnectionContents contents, ChangeContext ctx, List<SecretId> secrets, CancellationToken ct)
     {
+        var id = connection.Id;
         while (true)
         {
             await Task.Delay(_options.RefreshInterval, _time, ct).ConfigureAwait(false);
@@ -639,20 +655,28 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
             }
         }
 
+        _acts?.Deleted(connection, contents.Servers, contents.Devices, ctx);
         await DeleteSecretsAsync(id, secrets).ConfigureAwait(false);
     }
 
-    public Task<Result> StartAsync(ConnectionId id, CancellationToken ct)
+    public Task<Result> StartAsync(ConnectionId id, ChangeContext ctx, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(ctx);
+
         // Started by hand: a connection that failed over to a backup host goes back to its own (IHO §9).
         _host.Forget(id);
-        return SetEnabledAsync(id, true, ct);
+        return SetEnabledAsync(id, true, ctx, ct);
     }
 
-    public Task<Result> StopAsync(ConnectionId id, CancellationToken ct) => SetEnabledAsync(id, false, ct);
-
-    public async Task<Result> RestartAsync(ConnectionId id, CancellationToken ct)
+    public Task<Result> StopAsync(ConnectionId id, ChangeContext ctx, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(ctx);
+        return SetEnabledAsync(id, false, ctx, ct);
+    }
+
+    public async Task<Result> RestartAsync(ConnectionId id, ChangeContext ctx, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(ctx);
         if (!_runtimes.TryGetValue(id, out var runtime))
         {
             return IntegrationErrors.ConnectionNotFoundError(id);
@@ -670,7 +694,11 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
 
         // Restarted by hand: a connection that failed over to a backup host goes back to its own (IHO §9).
         _host.Forget(id);
-        await runtime.RestartAsync().WaitAsync(ct).ConfigureAwait(false);
+        var restarting = runtime.RestartAsync();
+
+        // Before the wait, which the caller may give up while the restart goes on.
+        _acts?.Connection("integrations.connectionRestarted", id, ctx.Actor, ctx.Origin);
+        await restarting.WaitAsync(ct).ConfigureAwait(false);
         return Result.Success();
     }
 
@@ -1522,7 +1550,11 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
         }
     }
 
-    private async Task<Result> SetEnabledAsync(ConnectionId id, bool enabled, CancellationToken ct)
+    /// <summary>Written as soon as it is stored: what follows can fail or take long, and the connection is on or off all the same.</summary>
+    private void AuditEnabled(Connection saved, ChangeContext ctx) =>
+        _acts?.Connection(saved.Enabled ? "integrations.connectionEnabled" : "integrations.connectionDisabled", saved.Id, ctx.Actor, ctx.Origin);
+
+    private async Task<Result> SetEnabledAsync(ConnectionId id, bool enabled, ChangeContext ctx, CancellationToken ct)
     {
         ConnectionRuntime? target = null;
         var result = await WithConnectionAsync(id, async runtime =>
@@ -1542,7 +1574,13 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
                     return CommonErrors.VersionConflict(current.Version.ToString(System.Globalization.CultureInfo.InvariantCulture), "newer");
                 }
 
+                AuditEnabled(saved, ctx);
                 await runtime.ReconfigureAsync(saved, restart: false).ConfigureAwait(false);
+            }
+            else if (enabled && runtime.Status.State == ConnectionState.Faulted)
+            {
+                // It was on already and is tried again.
+                _acts?.Connection("integrations.connectionRestarted", id, ctx.Actor, ctx.Origin);
             }
 
             if (enabled)

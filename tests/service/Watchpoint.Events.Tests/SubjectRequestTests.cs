@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Audit.Contracts;
+using Watchpoint.Events.Internal;
 using Watchpoint.Events.Internal.Export;
 using Watchpoint.Events.Internal.Privacy;
 using Watchpoint.History.Contracts;
@@ -13,9 +14,11 @@ using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Values;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.State.Contracts;
 using Watchpoint.Storage.Contracts;
+using Watchpoint.Testing.Time;
 using Xunit;
 
 namespace Watchpoint.Events.Tests;
@@ -49,6 +52,75 @@ public sealed class SubjectRequestTests : IDisposable
     {
         _files.Dispose();
         Directory.Delete(_directory, recursive: true);
+    }
+
+    [Fact]
+    public async Task EVT_U_069_Who_looks_at_personal_data_is_in_the_audit_once_in_an_hour_whatever_node_answers()
+    {
+        var clock = new TestClock();
+        await using var here = new EventAccessAudit(clock, NullLogger<EventAccessAudit>.Instance, _audit);
+        var there = new Audit();
+        await using var other = new EventAccessAudit(clock, NullLogger<EventAccessAudit>.Instance, there);
+        var personal = T.Event(payload: new Dictionary<string, WpValue> { ["holderName"] = WpValue.String("Ann Example") }, personal: ["holderName"]);
+
+        for (var i = 0; i < 3; i++)
+        {
+            here.PersonViewed(_user, "h-1");
+            here.EventViewed(_user, personal);
+        }
+
+        other.EventViewed(_user, personal);
+        here.EventViewed(_user, personal with { Masked = true });
+        here.EventViewed(_user, T.Event(personal: ["holderName"]));
+        here.EventViewed(_user, T.Event());
+        here.PersonViewed(UserId.New(), "h-1");
+        clock.Advance(TimeSpan.FromHours(1));
+        here.PersonViewed(_user, "h-1");
+
+        await here.DisposeAsync();
+        await other.DisposeAsync();
+        _audit.Records.Count.ShouldBe(4, "the person, the event, somebody else, and the next hour");
+        _audit.Records.ShouldAllBe(r => r.Action.Value == "privacy.personalDataViewed" && r.Severity == AuditSeverity.Normal && r.RecordId != null);
+        _audit.Records.Select(r => r.RecordId).Distinct().Count().ShouldBe(4);
+        there.Records.ShouldHaveSingleItem().RecordId.ShouldBe(_audit.Records[1].RecordId, "the audit keeps one of them");
+        _audit.Records[1].Objects.ShouldHaveSingleItem().Id.ShouldBe(personal.Id);
+        _audit.Records.ShouldAllBe(r => !r.Details!.Value.GetRawText().Contains("Ann", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task EVT_U_070_An_export_is_on_record_also_when_it_fails_and_without_a_record_there_is_no_file()
+    {
+        var history = new FakeHistory();
+        var exporter = new EventExporter(new EventJournal(history, new OperatorNotes(new RecordingLog(), T.Registry(), new TestClock())));
+        await using var audit = new EventAccessAudit(_time, NullLogger<EventAccessAudit>.Instance, _audit);
+        var exports = new EventExportService(exporter, _jobs, _time, NullLogger<EventExportService>.Instance, _files, audit);
+        var month = new Contracts.EventQuery(T.Now.AddDays(-30), T.Now, Text: "Ann Example");
+
+        history.Events.Add(T.Row(time: T.Now.AddDays(-1)));
+        var job = exports.Start(_user, month, ExportFormat.Csv, "en");
+        await _jobs.Work;
+        using (var file = exports.Open(job.Id, _user).ShouldNotBeNull().Stream)
+        {
+            file.Length.ShouldBeGreaterThan(0);
+        }
+
+        var done = _audit.Records.ShouldHaveSingleItem();
+        (done.Action.Value, done.Outcome, done.Severity, done.Actor.Id).ShouldBe(("privacy.eventsExported", AuditOutcome.Success, AuditSeverity.Sensitive, _user.Value));
+        var details = done.Details!.Value.GetRawText();
+        details.ShouldContain("\"rows\":1");
+        details.ShouldContain("\"filters\":[\"text\"]");
+        details.ShouldNotContain("Ann");
+
+        var files = Directory.GetFiles(_directory).Length;
+        exports.Start(_user, month with { From = T.Now.AddDays(-400) }, ExportFormat.Csv, "en");
+        (await Record.ExceptionAsync(() => _jobs.Work)).ShouldNotBeNull("the job of this test takes no error for an answer");
+        _audit.Records[^1].Outcome.ShouldBe(AuditOutcome.Failure);
+        _audit.Records[^1].Details!.Value.GetProperty("code").GetString().ShouldBe("events.query.range_too_large");
+
+        _audit.Fails = true;
+        exports.Start(_user, month, ExportFormat.Csv, "en");
+        await Should.ThrowAsync<InvalidOperationException>(_jobs.Work);
+        Directory.GetFiles(_directory).Length.ShouldBe(files, "what is not on record is not kept");
     }
 
     [Fact]

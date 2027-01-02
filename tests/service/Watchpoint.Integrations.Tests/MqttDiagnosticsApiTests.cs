@@ -54,7 +54,7 @@ public sealed partial class ConnectionApiTests
         (await CodeAsync(await RunAsync(user, path, new { args, confirm = true }))).ShouldBe((HttpStatusCode.Forbidden, "common.forbidden"));
         (await CodeAsync(await RunAsync(admin, path, new { args }))).ShouldBe((HttpStatusCode.UnprocessableEntity, IntegrationErrors.ConfirmationRequired));
         published.ShouldBeEmpty();
-        h.Audit.Records.ShouldBeEmpty("nothing reached the connector");
+        h.Acts.ShouldBeEmpty("nothing reached the connector");
 
         using var ran = await RunAsync(admin, path, new { args, confirm = true });
         ran.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -63,7 +63,7 @@ public sealed partial class ConnectionApiTests
         await Eventually.UntilAsync(() => published.Count == 1, because: "the broker received it", ct: Ct);
         (published.Single().Topic, Encoding.UTF8.GetString(published.Single().PayloadSegment)).ShouldBe(("relays/r1/set", "on"));
 
-        var record = h.Audit.Records.Single();
+        var record = h.Acts.Single();
         (record.Action.Value, record.Outcome, record.Details!.Value.GetProperty("action").GetString(), record.Details!.Value.GetProperty("writesToDevice").GetBoolean())
             .ShouldBe(("integrations.diagnosticActionRun", AuditOutcome.Success, "publish", true));
         record.Details!.Value.GetProperty("args").GetProperty("topic").GetString().ShouldBe("relays/r1/set");

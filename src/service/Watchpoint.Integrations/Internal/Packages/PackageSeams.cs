@@ -41,7 +41,11 @@ internal sealed record PackageRow(string Id, string Version, string State, strin
 /// What all nodes of a site agree on about a package version (<c>wp_integrations.package_contents</c>, spec IRT §4.6). The manifest and content
 /// hashes are null for a builtin version, of which only <paramref name="Enabled"/> counts. A removed version keeps its row.
 /// </summary>
-internal sealed record SharedPackage(string Id, string Version, string? ManifestSha256, string? ContentSha256, bool Enabled, DateTimeOffset? RemovedAt);
+internal sealed record SharedPackage(string Id, string Version, string? ManifestSha256, string? ContentSha256, bool Enabled, DateTimeOffset? RemovedAt)
+{
+    /// <summary>Gets a value indicating whether the call that gave this row stored the content: of all nodes one.</summary>
+    public bool StoredNow { get; init; }
+}
 
 /// <summary>Persistence of the package states and, shared between nodes, of their content.</summary>
 internal interface IPackageStore
@@ -129,7 +133,7 @@ internal sealed class InMemoryPackageStore(TimeProvider? time = null) : IPackage
             var row = new SharedPackage(id, version, manifestSha256, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)),
                 known && current.Row.RemovedAt is null ? current.Row.Enabled : enabled, null);
             _shared[(id, version)] = (row, bytes);
-            return row;
+            return row with { StoredNow = true };
         }
     }
 

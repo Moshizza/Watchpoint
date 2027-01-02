@@ -647,6 +647,79 @@ public sealed class MaintenanceUnitTests
     }
 
     [Fact]
+    public async Task MNT_U_025_The_entry_of_the_end_says_why()
+    {
+        using var h = new MaintenanceHarness();
+        var admin = h.Users.Add("Admin", administrator: true);
+        string? Why(MaintenancePeriod p) => h.Audit.Records.Single(r => r.Action.Value == "maintenance.ended" && r.Objects.Single().Id == p.Id).Details!.Value.GetProperty("reason").GetString();
+
+        var byTime = await h.StartAsync(MaintenanceScope.OfLocations([h.Registry.AddLocation(null, "A")]), admin, autoEnd: true, expectedEnd: h.Clock.GetUtcNow().AddMinutes(10));
+        h.Clock.AdvanceTo(byTime.ExpectedEnd);
+        await h.Service.HandleTimeAsync(byTime, Ct);
+        Why(byTime).ShouldBe("autoEnded");
+        h.Audit.Records.Single(r => r.Action.Value == "maintenance.ended").Actor.Kind.ShouldBe(Watchpoint.Audit.Contracts.ActorKind.System);
+
+        var byHand = await h.StartAsync(MaintenanceScope.OfLocations([h.Registry.AddLocation(null, "B")]), admin);
+        await h.Service.EndAsync(byHand.Id, admin, Ct);
+        Why(byHand).ShouldBe("manual");
+    }
+
+    [Fact]
+    public async Task MNT_U_026_An_audit_that_fails_does_not_stop_the_end_of_a_maintenance()
+    {
+        using var h = new MaintenanceHarness();
+        var admin = h.Users.Add("Admin", administrator: true);
+        var period = await h.StartAsync(MaintenanceScope.OfLocations([h.Registry.AddLocation(null, "A")]), admin);
+        h.Audit.Fails = true;
+
+        (await h.Service.EndAsync(period.Id, admin, Ct)).IsSuccess.ShouldBeTrue();
+        h.Events.Published.ShouldContain(e => e.Kind == "maintenance.ended");
+        h.Status.Active.ShouldBeEmpty();
+        h.Audit.Records.ShouldNotContain(r => r.Action.Value == "maintenance.ended");
+        h.Service.Read().Waiting.ShouldBe(1);
+
+        h.Audit.Fails = false;
+        await h.Service.DisposeAsync();
+        h.Audit.Records.Count(r => r.Action.Value == "maintenance.ended").ShouldBe(1);
+        h.Service.Read().Lost.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task MNT_U_027_An_audit_that_fails_does_not_stop_the_start_of_a_maintenance()
+    {
+        using var h = new MaintenanceHarness();
+        var admin = h.Users.Add("Admin", administrator: true);
+        h.Audit.Fails = true;
+
+        var period = await h.StartAsync(MaintenanceScope.OfLocations([h.Registry.AddLocation(null, "A")]), admin);
+        h.Status.Active.Select(p => p.Id).ShouldBe([period.Id]);
+        h.Events.Published.ShouldContain(e => e.Kind == "maintenance.started");
+        h.Service.Read().Waiting.ShouldBe(1);
+
+        h.Audit.Fails = false;
+        await h.Service.DisposeAsync();
+        var entry = h.Audit.Records.ShouldHaveSingleItem();
+        (entry.Action.Value, entry.Actor.Id, entry.Reason).ShouldBe(("maintenance.started", admin.Value, "Planned upgrade"));
+    }
+
+    [Fact]
+    public async Task MNT_U_028_An_audit_that_fails_does_not_stop_a_maintenance_from_being_extended()
+    {
+        using var h = new MaintenanceHarness();
+        var admin = h.Users.Add("Admin", administrator: true);
+        var period = await h.StartAsync(MaintenanceScope.OfLocations([h.Registry.AddLocation(null, "A")]), admin);
+        h.Audit.Fails = true;
+
+        var extended = await h.Service.ExtendAsync(period.Id, period.ExpectedEnd.AddHours(1), "Not ready", admin, period.Version, Ct);
+        extended.Value.ExpectedEnd.ShouldBe(period.ExpectedEnd.AddHours(1));
+        h.Service.Read().Waiting.ShouldBe(1);
+
+        h.Audit.Fails = false;
+        await h.Service.DisposeAsync();
+        h.Audit.Records.Where(r => r.Action.Value == "maintenance.extended").ShouldHaveSingleItem().Reason.ShouldBe("Not ready");
+    }
+
+    [Fact]
     public async Task MNT_U_018_Anonymous_status_endpoint_content_and_rate_limit()
     {
         var app = WebApplication.CreateBuilder().Build();

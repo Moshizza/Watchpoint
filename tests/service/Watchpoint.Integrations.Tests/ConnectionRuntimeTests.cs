@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Shouldly;
+using Watchpoint.Audit.Contracts;
 using Watchpoint.Integration.Abstractions.Features;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Contracts;
@@ -37,6 +38,60 @@ public sealed class ConnectionRuntimeTests
         created.Error.FieldErrors!.Select(f => f.Path).ShouldBe(["/settings/port", "/settings/unknown"], ignoreOrder: true);
         h.Manager.List().ShouldBeEmpty();
         h.Vault.Count.ShouldBe(0, "nothing is stored for a refused connection");
+    }
+
+    [Fact]
+    public async Task IRT_U_202_Who_starts_stops_and_restarts_a_connection_is_in_the_audit_when_it_did_something()
+    {
+        await using var h = new ConnectionHarness();
+        var id = await h.CreateAsync();
+        var by = new ChangeContext(UserId.New(), "api");
+
+        (await h.Manager.StopAsync(id, by, Ct)).IsSuccess.ShouldBeTrue();
+        (await h.Manager.StopAsync(id, by, Ct)).IsSuccess.ShouldBeTrue();
+        (await h.Manager.RestartAsync(id, by, Ct)).IsSuccess.ShouldBeFalse();
+        var stopped = h.Manager.Get(id).Value;
+        (await h.Manager.UpdateAsync(id, new ConnectionUpdate(Enabled: true), stopped.Version, by, Ct)).IsSuccess.ShouldBeTrue();
+        (await h.Manager.StartAsync(id, by, Ct)).IsSuccess.ShouldBeTrue();
+        (await h.Manager.UpdateAsync(id, new ConnectionUpdate(AutoImport: false), h.Manager.Get(id).Value.Version, by, Ct)).IsSuccess.ShouldBeTrue();
+        (await h.Manager.RestartAsync(id, by, Ct)).IsSuccess.ShouldBeTrue();
+
+        await Eventually.UntilAsync(() => h.Audit.Records.Count >= 5, because: "the entries are written", ct: Ct);
+        h.Audit.Records.Select(r => (r.Action.Value, r.Severity)).ShouldBe(
+            [("integrations.connectionCreated", AuditSeverity.Normal), ("integrations.connectionDisabled", AuditSeverity.Sensitive), ("integrations.connectionEnabled", AuditSeverity.Normal), ("integrations.connectionUpdated", AuditSeverity.Sensitive),
+             ("integrations.connectionRestarted", AuditSeverity.Normal)]);
+        h.Audit.Records.Skip(1).ShouldAllBe(r => r.Actor.Id == by.Actor!.Value.Value && r.Objects.Single().Id == id.Value && r.Outcome == AuditOutcome.Success);
+    }
+
+    [Fact]
+    public async Task IRT_U_204_Who_creates_and_changes_a_connection_is_in_the_audit_with_the_fields_and_no_value()
+    {
+        await using var h = new ConnectionHarness();
+        var by = new ChangeContext(UserId.New(), "api");
+        var id = (await h.Manager.CreateAsync(h.NewConnection(startNow: false), by, Ct)).Value;
+        static LocalizedName Named() => new("Ann Example", new Dictionary<string, string> { ["fr"] = "Ann Exemple" });
+        Task<Result> ChangeAsync(ConnectionUpdate update) => h.Manager.UpdateAsync(id, update, h.Manager.Get(id).Value.Version, by, Ct);
+
+        // As the page sends it: all settings, of which one is another.
+        (await ChangeAsync(new ConnectionUpdate(Named(), ConnectionHarness.Json("""{ "port": 443, "host": "other.local" }"""),
+            new Dictionary<string, string> { ["password"] = "An0ther-value!" }))).IsSuccess.ShouldBeTrue();
+
+        // Saved again as it was.
+        (await ChangeAsync(new ConnectionUpdate(Named(), ConnectionHarness.Json("""{ "host": "other.local", "port": 443 }"""), Enabled: false, AutoImport: true)))
+            .IsSuccess.ShouldBeTrue();
+        (await ChangeAsync(new ConnectionUpdate(DescribeInterval: TimeSpan.FromSeconds(1)))).IsSuccess.ShouldBeFalse();
+        (await ChangeAsync(new ConnectionUpdate(DescribeInterval: TimeSpan.FromMinutes(10)))).IsSuccess.ShouldBeTrue();
+
+        await Eventually.UntilAsync(() => h.Audit.Records.Count >= 3, because: "the entries are written", ct: Ct);
+        h.Audit.Records.Select(r => r.Action.Value).ShouldBe(["integrations.connectionCreated", "integrations.connectionUpdated", "integrations.connectionUpdated"]);
+        h.Audit.Records.ShouldAllBe(r => r.Actor.Id == by.Actor!.Value.Value && r.Objects.Single().Id == id.Value);
+        h.Audit.Records[0].Details!.Value.GetProperty("enabled").GetBoolean().ShouldBeFalse();
+        h.Audit.Records[1].Details!.Value.GetProperty("fields").EnumerateArray().Select(f => f.GetString()).ShouldBe(["name", "settings.host", "secrets.password"]);
+        h.Audit.Records[2].Details!.Value.GetRawText().ShouldBe("""{"fields":["describeInterval"],"fieldCount":1}""");
+        foreach (var value in new[] { "Ann", "other.local", "An0ther", "S3cret", "acme.local" })
+        {
+            h.Audit.Records.ShouldAllBe(r => !r.Details!.Value.GetRawText().Contains(value, StringComparison.Ordinal));
+        }
     }
 
     [Fact]

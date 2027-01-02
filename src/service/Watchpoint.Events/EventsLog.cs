@@ -25,4 +25,10 @@ internal static partial class EventsLog
 
     [LoggerMessage(EventId = 2531, Level = LogLevel.Warning, Message = "Live system event feed stopped; restarting")]
     public static partial void FeedStopped(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 2536, Level = LogLevel.Warning, Message = "The audit did not take a record about personal data that was looked at; it is tried again")]
+    public static partial void ViewNotAudited(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 2537, Level = LogLevel.Error, Message = "The audit takes nothing and the queue for it is full, or the service stops: {Action} is not in the audit; {Lost} lost since the start")]
+    public static partial void ViewsLost(ILogger logger, string action, long lost);
 }

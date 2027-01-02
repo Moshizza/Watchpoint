@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Watchpoint.Integrations.Contracts;
+using Watchpoint.Integrations.Internal;
 using Watchpoint.Integrations.Internal.Packages;
 using Watchpoint.Integrations.Testing;
 using Watchpoint.Kernel.Ids;
@@ -39,7 +40,7 @@ internal sealed class RuntimeHarness : IAsyncDisposable
         Verifier = new PackageVerifier(DocumentReaderFactory.FromEmbeddedSchemas(), new LibraryValidator(), new SignatureVerifier(keys), Options);
         Pool = new PackageLoadContextPool(Clock, _loggers.CreateLogger<PackageLoadContextPool>());
         Catalog = new PackageCatalog(Options, Verifier, Types, new RepositoryStandardLibrary(), DocumentReaderFactory.FromEmbeddedSchemas(),
-            Store, Connections, Pool, Clock, _loggers.CreateLogger<PackageCatalog>(), limits);
+            Store, Connections, Pool, Clock, _loggers.CreateLogger<PackageCatalog>(), limits, new IntegrationAudit(Clock, _loggers.CreateLogger<IntegrationAudit>(), Audit));
     }
 
     public string Root { get; }
@@ -53,6 +54,8 @@ internal sealed class RuntimeHarness : IAsyncDisposable
     public FakeTypeCatalog Types { get; } = new();
 
     public FakeConnections Connections { get; } = new();
+
+    public RecordingAuditSink Audit { get; } = new();
 
     public InMemoryPackageStore Store { get; }
 

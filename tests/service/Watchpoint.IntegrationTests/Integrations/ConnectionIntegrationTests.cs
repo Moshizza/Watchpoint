@@ -148,7 +148,7 @@ public sealed class ConnectionIntegrationTests(PostgresContainerFixture postgres
             node.Connections.GetStatus(id).State.ShouldBe(ConnectionState.Connected);
 
             // From before this rule: the connection went, its devices stayed. The API of the registry takes them away.
-            (await node.Connections.StopAsync(id, Ct)).IsSuccess.ShouldBeTrue();
+            (await node.Connections.StopAsync(id, new ChangeContext(null, "test"), Ct)).IsSuccess.ShouldBeTrue();
             await ExecuteAsync(node, $"DELETE FROM wp_integrations.connections WHERE id = '{id.Value}'");
             foreach (var server in servers.OrderByDescending(s => s.ParentId is null ? 0 : 1))
             {
@@ -400,7 +400,7 @@ public sealed class ConnectionIntegrationTests(PostgresContainerFixture postgres
                 break;
             default:
                 await AfterwardsAsync();
-                (await node.Connections.RestartAsync(id, Ct)).IsSuccess.ShouldBeTrue();
+                (await node.Connections.RestartAsync(id, new ChangeContext(null, "test"), Ct)).IsSuccess.ShouldBeTrue();
                 break;
         }
 
