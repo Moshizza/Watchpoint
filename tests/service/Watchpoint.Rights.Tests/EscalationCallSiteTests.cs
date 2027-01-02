@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Shouldly;
 using Watchpoint.Api.Contracts;
+using Watchpoint.Audit.Contracts;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
@@ -74,6 +75,43 @@ public sealed class EscalationCallSiteTests : IDisposable
 
         (await _h.QuickEdit.ApplyAsync([entry(Held)], _h.Actor, null, Ct)).IsSuccess.ShouldBeTrue();
         _h.GrantsOf(target).Select(g => g.Permission.Value).ShouldBe([Held]);
+    }
+
+    [Fact]
+    public async Task RGT_U_157_A_refused_publish_or_copy_is_in_the_audit_and_a_preview_is_not()
+    {
+        var target = _h.NewUser("target");
+        var entry = new EntryRequest(new ConfigObjectRef("rights.grants", target.Value), EntryOperation.Create, null, GrantsObjectType.ToContent([Harness.Grant(target, NotHeld)]));
+        (await _h.QuickEdit.ApplyAsync([entry], _h.Actor, null, Ct)).IsSuccess.ShouldBeFalse();
+        var refused = _h.Audit.Records.ShouldHaveSingleItem();
+        (refused.Action.Value, refused.Outcome, refused.Severity, refused.Actor.Id).ShouldBe(("rights.escalationDenied", AuditOutcome.Denied, AuditSeverity.Sensitive, _h.Actor.Value));
+        refused.Objects.ShouldHaveSingleItem().Id.ShouldBe(target.Value);
+        refused.Details!.Value.GetRawText().ShouldBe("""{"origin":"publish","reason":"permission_not_held","permission":"config.publish"}""");
+        _h.Audit.Records.Clear();
+
+        // The actor loses the right between the preview and the copy.
+        var template = _h.Template("tpl", Held);
+        var preview = await _h.PreviewAsync(CopyHarness.Request(template, [target]));
+        _h.H.Store.SetCommitted([(_h.Actor, [])]);
+        (await _h.Copy.PreviewAsync(CopyHarness.Request(template, [target]), _h.Actor, Ct)).IsSuccess.ShouldBeFalse();
+        _h.Audit.Records.ShouldBeEmpty("a preview changes nothing");
+        (await _h.Copy.ApplyAsync(preview.PreviewId, _h.Actor, null, Ct)).IsSuccess.ShouldBeFalse();
+        _h.Audit.Records.ShouldHaveSingleItem().Details!.Value.GetRawText().ShouldBe("""{"origin":"copy","reason":"rights_edit_required","permission":"config.rights.edit"}""");
+    }
+
+    [Fact]
+    public async Task RGT_U_158_An_entry_about_many_grants_and_members_keeps_its_details()
+    {
+        var target = _h.NewUser("target");
+        var wide = new GrantScope(Devices: [.. Enumerable.Range(0, 500).Select(_ => DeviceId.New())]);
+        IReadOnlyList<RightGrant> many = [.. Enumerable.Range(0, 300).Select(i => Harness.Grant(target, "operate.view", wide with { Servers = [ServerId.New()] }))];
+        await _h.Changes.GrantsChangedAsync(_h.Actor, target, many, [], "api");
+        await _h.GroupAsync([.. Enumerable.Range(0, 3_000).Select(_ => UserId.New())]);
+
+        _h.Audit.Records.Count.ShouldBe(2);
+        _h.Audit.Records.ShouldAllBe(r => r.Details!.Value.GetRawText().Length < 64 * 1024, "larger details are not kept (AUD §5)");
+        _h.Audit.Records[0].Details!.Value.GetProperty("removedCount").GetInt32().ShouldBe(300);
+        _h.Audit.Records[1].Details!.Value.GetProperty("membersAddedCount").GetInt32().ShouldBe(3_000);
     }
 
     [Fact]
@@ -218,6 +256,7 @@ public sealed class EscalationCallSiteTests : IDisposable
         builder.Services.AddSingleton<IPermissionCatalogue>(_h.H.Catalogue);
         builder.Services.AddSingleton<IUserGroupService>(_h.Groups);
         builder.Services.AddSingleton(_h.Guard);
+        builder.Services.AddSingleton(_h.Changes);
         builder.Services.AddSingleton<BeyondGiver>();
         builder.Services.AddSingleton(new GrantCalendars(_h.H.Store, _h.Directory, _usage));
         builder.Services.AddWatchpointApi(builder.Configuration,

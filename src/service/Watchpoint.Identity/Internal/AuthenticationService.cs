@@ -769,7 +769,12 @@ internal sealed class AuthenticationService : IAuthenticationService
     public async Task<Result> SignOutAsync(SessionId session, CancellationToken ct)
     {
         _pending.RemoveSession(session);
-        return await _sessionRegistry.RevokeAsync(session, "Explicit sign-out", null, ct).ConfigureAwait(false);
+
+        // Also for a client that does not wait for the answer.
+        await _sessionRegistry.EndAsync(session, "Explicit sign-out",
+            ended => _auditor.SessionEndedAsync("identity.signedOut", IdentityAuditOutcome.Success, IdentityAuditSeverity.Normal, ended.UserId, ended, ended.ClientKind.ToString(),
+                ended.RemoteIp?.ToString()), CancellationToken.None).ConfigureAwait(false);
+        return Result.Success();
     }
 
     public async Task<Result<SignInOutcome>> CompletePasswordChangeAsync(string changeToken, string newPassword, CancellationToken ct)

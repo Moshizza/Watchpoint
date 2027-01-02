@@ -447,6 +447,17 @@ the grant is from before a change of the rules. Such a grant is not wrong (peopl
   are asked for. Who may see the list (`config.rights.view`, for the whole site) may see every grant, so items and totals leave nothing out.
 - Users are named by id: their names need `config.users.view`, as everywhere.
 
+### 10.2 In the audit (#1033)
+
+`RightsAudit` writes these, sensitive, with ids and without names (AUD §4.1):
+
+- `rights.escalationDenied` (refused): who tried to change rights and may not, in `PUT /users/{id}/grants`, a publication, the applying and the undoing of a rights copy. `reason` is the denial
+  reason above, or `self_change`; `permission` and the user it was for. A preview, the list of §10.1 and a check while somebody edits are no attempt.
+- `rights.grantsChanged`: grants replaced directly or by a directory mapping (then by the system): `added` and `removed`, each with its permission and scope. A grant whose calendar or limits
+  changed is in both. A list and a scope are cut when they are long, and the counts are always there, so that the entry stays under the 64 KB of AUD §5.
+- `rights.groupChanged`: a group made, changed or deleted directly, or joined and left by a directory mapping: `change`, the `fields`, and who was added and removed.
+- What changes nothing has no entry. What a publication or a rights copy changes is in the entry of that.
+
 ## 11. Data (`wp_rights`)
 
 | Table | Columns |

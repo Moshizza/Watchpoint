@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Shouldly;
 using SortDirection = Watchpoint.Audit.Contracts.SortDirection;
@@ -56,7 +57,7 @@ public sealed class AuditIntegrationTests(PostgresContainerFixture postgres) : I
             new(new AuditAction(action), AuditOutcome.Success, actor, objects, null, JsonSerializer.SerializeToElement(new { password = "never", step = action }), severity, correlation);
 
         // Sign-in goes through the identity adapter, as the identity module writes it.
-        await new IdentityAuditAdapter(sink).RecordAsync(
+        await new IdentityAuditAdapter(sink, TimeProvider.System, NullLogger<IdentityAuditAdapter>.Instance).RecordAsync(
             new IdentityAuditRecord("identity.signedIn", IdentityAuditOutcome.Success, user, null, null, IdentityAuditSeverity.Normal,
                 new Dictionary<string, string?> { ["client"] = "desktop" }, DateTimeOffset.UtcNow), Ct);
         await sink.WriteAsync(Record("config.published", configVersion, AuditSeverity.Sensitive, new AuditObjectRef("configuration", configVersion)), Ct);

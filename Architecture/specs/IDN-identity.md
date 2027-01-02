@@ -342,7 +342,7 @@ Sign-in algorithm (a web client the node does not let in, WEB §7, is refused af
   absolute `SessionPolicy.MaxSessionLength` (default 7 days desktop/mobile, 12 h web).
 - **Rotation**: each refresh returns a new refresh token and invalidates the previous one. Reuse
   of an already-rotated token → the **whole session is revoked** (theft detection), audit
-  `refreshTokenReuse` (warning, log 2713), except in the two cases below.
+  `identity.tokenTheftDetected` (once for a session, AUD §4.1; log 2713), except in the two cases below.
 - Rotation is **atomic**: of several concurrent refreshes with the same token exactly one
   rotates. In one process a per-token gate serialises them; between nodes `rotated_at` is an
   optimistic concurrency token, also of the successor that ends (next item).
@@ -915,11 +915,15 @@ logins hashed in warning logs; passwords limited to 256 chars before hashing; ch
 enrolment and refresh tokens and step-up proofs from the CSPRNG and stored hashed; TOTP secrets in
 the vault; JWT algorithm pinned; LDAP filter escaping (RFC 4515) and DN escaping (RFC 4514).
 
-Audit records (`IIdentityAuditSink`): `identity.signedIn`, `signInFailed` (known users only),
+Audit records (`IIdentityAuditSink`): `identity.signedIn`, `signInFailed` (known users only), `signedOut`, `tokenTheftDetected`,
 `accountLocked`, `accountUnlocked`, `mfaEnrolled`, `mfaVerifyFailed`, `mfaReset`,
 `recoveryCodesRegenerated`, `stepUp`, `unlock`, `sessionRevoked`, `refreshRepeated`, `breakGlassUsed`, `breakGlassAccountChanged`,
 `providerChanged` (Sensitive; `action` created / updated / deleted), `providerTested` (Sensitive; the servers, never the login). Sign-ins record `method` (e.g. `directory`,
 `oidc`, `mfa:totp`).
+Passwords: `passwordChanged` (one's own; `forced` when it had to be changed) and `passwordReset` (somebody else's, Sensitive; `mustChange`). For the break-glass account only
+`breakGlassAccountChanged`. `userCreated` and `userDeleted` (Sensitive) and `userUpdated` are written by `UserDirectory` for a direct change, a group action, a directory sign-in and a rights copy
+(`origin`), and by a publication (§4.1). `userUpdated` has the names of the `fields` that changed, and values only of `enabled`, `administrator`, `kind` and `authSource` (then it is Sensitive):
+the other values are personal. Without a change there is no entry.
 System events (`ISystemEventSink`): `identity.accountLocked`, `identity.breakGlassUsed`.
 
 ## 15. Tests
