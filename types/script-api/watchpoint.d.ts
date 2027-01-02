@@ -154,8 +154,10 @@ declare module "watchpoint" {
     schedule(filter: ScheduleFilter, handler: (tick: ScheduleTick) => void | Promise<void>): void;
 
     /**
-     * Another system calls `POST /api/v1/scripts/hooks/{scriptKey}/{name}` with a right signature. The handler has 10 seconds.
-     * What it returns is the answer; nothing returned is 204.
+     * Another system calls `POST /api/v1/scripts/hooks/{scriptKey}/{name}` with a right signature. An administrator makes the secret for it.
+     * What the handler returns is the answer; nothing returned is 204. After 10 seconds the sender is answered 504, and what the handler does goes on. When it throws, the sender
+     * hears 500 and the code of the error, not its text. 60 signed requests a minute for each webhook; more are answered 429. A name that is registered twice: the first one counts.
+     * @example on.webhook("occupancy-in", { schema: { type: "object", required: ["count"], properties: { count: { type: "integer", minimum: 0 } } } }, async (req) => ({ status: 200 }));
      * @param name Letters, digits and hyphens. @pattern ^[a-z0-9][a-z0-9-]{0,62}$
      * @i18n fr Un autre système appelle le script avec une signature valide. La fonction dispose de 10 secondes ; ce qu'elle renvoie est la réponse.
      * @i18n ar نظام آخر يستدعي البرنامج النصي بتوقيع صحيح. للدالة 10 ثوانٍ؛ وما تعيده هو الجواب.
@@ -262,19 +264,24 @@ declare module "watchpoint" {
   }
 
   export interface WebhookOptions {
-    /** A JSON Schema the body has to fit; another body is answered 400 and does not start the handler. */
+    /**
+     * A JSON Schema the body has to fit; another body is answered 400 and does not start the handler. It may have `type`, `properties`, `required`, `additionalProperties` (true or
+     * false), `items`, `enum`, `minimum`, `maximum`, `minLength`, `maxLength`, `minItems`, `maxItems`, `title` and `description`, and 16 KB at most. With anything else the webhook never starts.
+     */
     schema?: { [keyword: string]: Json };
   }
 
   export interface WebhookRequest<T = Json> {
-    /** The id of the sender for this call, or one made here. The same id within 5 minutes starts the handler once. */
+    /** The id of the sender for this call, or one made here. The same id within 5 minutes starts the handler once: it gets the answer that was given before, or 409 while there is none. */
     readonly id: string;
+    /** When it was taken. */
     readonly time: Time;
+    /** A JSON object, at most 64 KB. */
     readonly body: T;
   }
 
   export interface WebhookResponse {
-    /** @integer @minimum 200 @maximum 599 */
+    /** 200 to 299, or 400 to 599: a script sends nobody elsewhere. @integer @minimum 200 @maximum 599 */
     status: number;
     /** At most 64 KB as JSON. */
     body?: Json;

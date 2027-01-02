@@ -362,9 +362,24 @@ treats one it does not know as "other", which the d.ts says at its top.
     them (`scr.virtual.in_use`), unless the same draft deletes or changes that. It is not done in the publish itself: after a backup that brings back the devices and not the script the same has to happen without one.
   - **The script is the source of its devices.** An export leaves them out, with their server and links; what names them is then open in another site until it is set again there. Where a script is
     published, by an import, an older version or a backup, its next `define` makes its devices; devices without a script do not stay.
-- **Webhooks**: `POST /api/v1/scripts/hooks/{scriptKey}/{name}` authenticated by HMAC/shared token
-  (secret per hook), payload validated against the declared schema, handler result → HTTP
-  response (status, JSON body ≤ 64 KB); timeout 10 s; rate limit per hook.
+- **Webhooks** (`webhook`): `POST /api/v1/scripts/hooks/{scriptKey}/{name}`, a JSON object of at most 64 KB, without sign-in.
+  - **Signature**: the header, the form and the 5 minutes of AUT §6, one implementation (`HookSignature`). No shared token (issue #696).
+  - **Secret**, one for each webhook: `POST /api/v1/scripts/{id}/hooks/{name}/secret` makes it (32 random bytes) and shows it once; it is kept in SEC. Another one takes the place of the old one at once. Who makes it can start
+    the script from outside, so it needs what a publish of the script needs: `config.scripts.edit`, every right of the identity (`scr.identity.not_delegable`), a fresh proof, and the desktop (API §5.3); audit
+    `scripts.hookSecretMade`, without the secret. Only for a webhook that the running version has (`scr.hook.not_registered`), because only its code says which there are. It is in no export, and goes with the script, or as
+    soon as a version runs that has no such webhook.
+  - **Order**: the size and the limits of the API for each address (API §4.2), the signature, 60 signed requests a minute for each webhook (429), the body against the schema (400 with the places), then the handler.
+    Only signed requests count, so nobody else can use them up.
+  - **Refusals**: no such script or webhook, off, no secret, too old, wrong signature: always the same 401 (`common.unauthenticated`); the reason is in the log (3041), once a minute.
+  - **Any node takes it** and looks at the signature; the one that runs the scripts is asked (`INodeCalls`, PIP §8.4) and looks at it again. When there is none, or the script does not run: 503.
+  - **Once**: the id under the signature, or else the signature, is written to `wp_scripting.hook_calls` in one step before the handler starts, so of two at the same moment one starts it, also over a change of the node.
+    The same request gets the answer that was given, or 409 (`scr.hook.running`) while there is none; that stays so when the node ended in between. It is known for 5 minutes, or as long as its signature is fresh when the clock of the sender
+    is ahead; then it is deleted by the clock, with the answer, because that can hold personal data. When it cannot be written: 503, and nothing starts. What was refused before it started (a full queue) can come again.
+  - **Answer**: what the handler returns: a status of 200–299 or 400–599 and JSON of at most 64 KB, always `application/json`; nothing is 204. It sets no header and sends nobody elsewhere (no 3xx). Something else: 500, `scr.hook.answer_invalid`.
+    It threw or reached a limit: 500 with the code, never its text. After 10 s: 504 (`scr.hook.timeout`); what the handler does goes on, within the limits of every run.
+  - **Schema**: `type`, `properties`, `required`, `additionalProperties` (true, false), `items`, `enum`, `minimum`, `maximum`, `minLength`, `maxLength`, `minItems`, `maxItems`, `title`, `description`; 16 KB. Nothing that
+    can take long in the node: no `pattern`, no references, no alternatives. With another one the webhook never starts (3026).
+  - **Chains** begin at it: another system is outside. A ring through one is held only by the 60 a minute.
 - **Storage**: `wp_scripting.kv (script_id, key, value, bytes)`: the JSON as text, as the script gave it; keys in the order of their bytes.
   `wp_scripting.storage (script_id, bytes, deleted_at)` has the sum: writers of one script take turns on its row, so nothing gets past the
   10 MB. A value counts its key, its JSON and 100 bytes. What makes less of it is always possible; what has no room is refused
@@ -470,7 +485,8 @@ handler, trigger summary, started_at, duration_ms, outcome, error, logs excerpt)
 | `POST /api/v1/scripts/{id}/suspend|resume` | `config.scripts.edit` | |
 | `POST /api/v1/scripts/{id}/test-sessions`, `…/{sid}/fire`, `DELETE …/{sid}`, WS `…/{sid}/inspector`, WS `…/{sid}/console` | `config.scripts.edit` | Test mode |
 | `GET /api/v1/scripts/{id}/console` (WS) | `config.scripts.view` | Live production console |
-| `POST /api/v1/scripts/hooks/{scriptKey}/{name}` | hook signature | Webhooks |
+| `POST /api/v1/scripts/hooks/{scriptKey}/{name}` | hook signature | Webhooks (§8) |
+| `POST /api/v1/scripts/{id}/hooks/{name}/secret` | `config.scripts.edit`, the rights of the identity, proof | Makes the secret of a webhook: `path`, `secret` (§8) |
 
 Errors: `scr.compile.failed`, `scr.limit.cpu`, `scr.limit.heap`, `scr.limit.timers`,
 `scr.limit.pending`, `scr.limit.queue`, `scr.limit.chain` (§8), `scr.event.stale`, `scr.script.no_handler` (§6), `scr.limit.http` (args `max`, `pending`), `scr.limit.storage` (args `megabytes`), `scr.limit.storage_value` (args `kilobytes`), `scr.payload.too_large`,
@@ -483,6 +499,7 @@ Errors: `scr.compile.failed`, `scr.limit.cpu`, `scr.limit.heap`, `scr.limit.time
 Of a document (§6): `scr.key.duplicate` (args `key`), `scr.identity.unusable` (args `reason`: `not_found`, `not_script`, `reserved`, `disabled`),
 `scr.identity.not_delegable` (args `identity`, `permission`, `reason`), `scr.document.file_name`, `scr.document.entry_missing` (args `name`),
 `scr.document.typescript`, `scr.document.too_large` (args `files`, `kilobytes`), `scr.event.in_use` (args `events`, `count`, `references`, §7 *Events*), `scr.virtual.in_use` (args `count`, `references`, §8 *Virtual devices*).
+Of a webhook (§8): `scr.hook.not_registered` (args `hook`), `scr.hook.running`, `scr.hook.timeout`, `scr.hook.answer_invalid`.
 Of an HTTP entry (§9): `scr.endpoint.address`, `scr.endpoint.header`, `scr.endpoint.header_secret` (args `header`), `scr.endpoint.secret_unusable` (args `header`, `min`),
 `scr.endpoint.tls`.
 
@@ -510,6 +527,9 @@ Of an HTTP entry (§9): `scr.endpoint.address`, `scr.endpoint.header`, `scr.endp
 | 3034 | Error | The record {Id} ({Kind}) started no script: it could not be matched |
 | 3035 | Warning | The record {Id} ({Kind}) started no script: this node does not know what it is about; told once a minute |
 | 3036 | Information | No script of this node listens to {Stream} any more; what happens from now on starts nothing |
+| 3041 | Warning | A request to a webhook of script {Key} was refused: {Reason} (at most once a minute for each reason) |
+| 3042 | Warning | The webhooks of scripts could not be looked after; it is tried again |
+| 3043 | Error | Script {Key}: a request to its webhook {Hook} could not be noted in the database |
 | 3030 | Error | Script {Key}: the call {Method} failed in the node |
 | 3031 | Warning | HTTP entry {Endpoint}: a request of script {Key} got no answer |
 | 3032 | Error | HTTP entry {Endpoint}: a request of script {Key} was not sent, a secret cannot be read |
@@ -536,7 +556,7 @@ Metrics: `watchpoint.scripts.invocations` (counter: script, outcome),
 | SCR-U-041…048 | devices/time/commands/alarms/events/notify/automations handlers against module fakes |
 | SCR-U-049…053 | Triggers: schedules and messages between scripts (those from the log: [T8.04](tests/SCR-scripting/T8.04.md)) |
 | SCR-U-054…058 | Virtual devices: replaced by SCR-U-162…172 and SCR-I-014 ([T8.04](tests/SCR-scripting/T8.04.md)) |
-| SCR-U-059…062 | Webhooks: signature/token, schema validation, response mapping, timeout, rate limit |
+| SCR-U-059…062 | Webhooks: replaced by SCR-U-173…181 and SCR-I-015 ([T8.04](tests/SCR-scripting/T8.04.md)) |
 | SCR-U-063…066 | Storage: get/set/delete/list, size accounting and limits, version swap keeps data |
 | SCR-U-067…070 | HTTP allow-list: endpoint names, secret header injection invisible to scripts, redirect rules, response limits |
 | SCR-U-071…076 | Site typings generation: unions, per-type property maps with enum literals, rights scope, caps, ETag regeneration on changes |

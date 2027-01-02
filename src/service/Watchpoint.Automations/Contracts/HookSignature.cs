@@ -3,9 +3,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace Watchpoint.Automations.Internal.Control;
+namespace Watchpoint.Automations.Contracts;
 
-/// <summary>What the header of a webhook says (spec AUT §6): <c>t=&lt;unix seconds&gt;[,id=&lt;id&gt;],v1=&lt;hex&gt;</c>.</summary>
+/// <summary>What the header of a webhook says, for automations (spec AUT §6) and for scripts (SCR §8): <c>t=&lt;unix seconds&gt;[,id=&lt;id&gt;],v1=&lt;hex&gt;</c>.</summary>
 /// <param name="Time">When the sender signed it, as written.</param>
 /// <param name="At">The same.</param>
 /// <param name="Id">What the sender calls the event, if it does.</param>
@@ -14,13 +14,18 @@ namespace Watchpoint.Automations.Internal.Control;
 /// The form is that of the webhooks this service sends (NOT §5): HMAC-SHA256 over <c>t.body</c>, with an id over <c>t.id.body</c>. An id has no point and a body is a JSON
 /// object, so neither can be taken for the other.
 /// </remarks>
-internal sealed partial record HookSignature(string Time, DateTimeOffset At, string? Id, byte[] Mac)
+public sealed partial record HookSignature(string Time, DateTimeOffset At, string? Id, ReadOnlyMemory<byte> Mac)
 {
     /// <summary>The header.</summary>
     public const string Header = "X-Watchpoint-Signature";
 
     /// <summary>How far the clock of a sender may be off, and how long a request can be used.</summary>
     public static readonly TimeSpan Tolerance = TimeSpan.FromMinutes(5);
+
+    /// <summary>Whether it is of now: neither too old nor too far ahead.</summary>
+    /// <param name="now">The time.</param>
+    /// <returns>Whether it is.</returns>
+    public bool IsFresh(DateTimeOffset now) => (now - At).Duration() <= Tolerance;
 
     /// <summary>Reads a header.</summary>
     /// <param name="header">The header.</param>
@@ -57,7 +62,7 @@ internal sealed partial record HookSignature(string Time, DateTimeOffset At, str
     /// <param name="secret">The secret.</param>
     /// <param name="body">The body.</param>
     /// <returns>Whether it was.</returns>
-    public bool Matches(ReadOnlySpan<byte> secret, ReadOnlySpan<byte> body) => CryptographicOperations.FixedTimeEquals(Mac, Sign(secret, Time, Id, body));
+    public bool Matches(ReadOnlySpan<byte> secret, ReadOnlySpan<byte> body) => CryptographicOperations.FixedTimeEquals(Mac.Span, Sign(secret, Time, Id, body));
 
     /// <summary>Signs a body.</summary>
     /// <param name="secret">The secret.</param>
@@ -65,7 +70,7 @@ internal sealed partial record HookSignature(string Time, DateTimeOffset At, str
     /// <param name="id">The id, if there is one.</param>
     /// <param name="body">The body.</param>
     /// <returns>The signature.</returns>
-    internal static byte[] Sign(ReadOnlySpan<byte> secret, string time, string? id, ReadOnlySpan<byte> body)
+    public static byte[] Sign(ReadOnlySpan<byte> secret, string time, string? id, ReadOnlySpan<byte> body)
     {
         using var mac = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, secret);
         mac.AppendData(Encoding.ASCII.GetBytes(id is null ? time + "." : $"{time}.{id}."));

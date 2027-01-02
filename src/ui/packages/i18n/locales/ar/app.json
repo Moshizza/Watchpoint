@@ -225,7 +225,8 @@
       },
       "scripts": {
         "deviceDefined": "جهاز عرّفه برنامج نصي",
-        "deviceRemoved": "جهاز أزاله برنامج نصي"
+        "deviceRemoved": "جهاز أزاله برنامج نصي",
+        "hookSecretMade": "تم إنشاء سر لخطاف ويب خاص ببرنامج نصي"
       }
     }
   },

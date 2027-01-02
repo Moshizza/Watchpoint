@@ -48,6 +48,7 @@ declaration files). Main parts:
 | **HTTP** | `fetch` to the **HTTP entries** of the site only, with timeouts |
 | **Storage** | Persistent key-value store per script (replicated in the cluster) |
 | **Time** | Timers, delays, site time zone helpers, calendars |
+| **Webhooks** | Another system calls a script with a signed request and hears its answer. An administrator makes the secret, for each webhook; it is shown once, and a new one ends the old one at once. The same request starts the script once. 60 a minute for each webhook; this is also all that holds a ring through another system |
 | **Logging** | `log.info/warn/error` to the script console and logs |
 | **Automations** | Start automations and wait for their result; events of a script start automations. Planned: a function of a script as a step of an automation |
 

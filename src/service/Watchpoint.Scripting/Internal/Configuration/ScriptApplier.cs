@@ -2,6 +2,7 @@ using System.Data.Common;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Scripting.Contracts;
+using Watchpoint.Scripting.Internal.Hooks;
 using Watchpoint.Scripting.Internal.Host;
 using Watchpoint.Scripting.Internal.Storage;
 
@@ -11,7 +12,7 @@ namespace Watchpoint.Scripting.Internal.Configuration;
 /// Writes the published scripts and HTTP entries in the publish transaction (spec CFG §7.1); after the commit the node that runs the scripts deploys
 /// them (SCR §6).
 /// </summary>
-internal sealed class ScriptApplier(IScriptStore store, ScriptRunner runner, EndpointSecrets secrets, ScriptEventTypes events, TimeProvider time) : IConfigApplier
+internal sealed class ScriptApplier(IScriptStore store, ScriptRunner runner, EndpointSecrets secrets, ScriptEventTypes events, TimeProvider time, HookSecrets? hooks = null) : IConfigApplier
 {
     /// <inheritdoc />
     public string Module => ScriptDocuments.ModuleName;
@@ -48,6 +49,11 @@ internal sealed class ScriptApplier(IScriptStore store, ScriptRunner runner, End
 
         // First: nothing makes up for the secrets later. The events are read again by the reload that follows a failure.
         await secrets.CompleteAsync(context.ChangeSet, applied, ct).ConfigureAwait(false);
+        foreach (var script in hooks is null ? [] : applied.Where(a => a.Ref.Type == ScriptDocuments.Type && a.Operation == EntryOperation.Delete))
+        {
+            await hooks!.KeepOnlyAsync(script.Ref.Id, [], ct).ConfigureAwait(false);
+        }
+
         await events.ApplyAsync(applied).ConfigureAwait(false);
     }
 

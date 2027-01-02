@@ -89,6 +89,15 @@ internal static partial class ScriptingLog
     [LoggerMessage(3040, LogLevel.Error, "Audit records about the devices of scripts are lost: {Lost} so far, the last one {Action}")]
     public static partial void AuditLost(ILogger logger, string action, long lost);
 
+    [LoggerMessage(3041, LogLevel.Warning, "A request to a webhook of script {Key} was refused: {Reason} (at most once a minute for each reason)")]
+    public static partial void HookRefused(ILogger logger, string key, string reason);
+
+    [LoggerMessage(3042, LogLevel.Warning, "The webhooks of scripts could not be looked after; it is tried again")]
+    public static partial void HooksNotLookedAfter(ILogger logger, Exception exception);
+
+    [LoggerMessage(3043, LogLevel.Error, "Script {Key}: a request to its webhook {Hook} could not be noted in the database")]
+    public static partial void HookNotNoted(ILogger logger, Exception exception, string key, string hook);
+
     [LoggerMessage(3050, LogLevel.Information, "[script {Key}] {Message}")]
     public static partial void ScriptLog(ILogger logger, string key, string message);
 }

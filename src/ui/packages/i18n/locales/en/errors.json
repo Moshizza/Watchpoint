@@ -983,6 +983,12 @@
     "virtual": {
       "other_type": "The script already has a device “{id}” of the type {type}; remove it first.",
       "in_use": "The devices this script defines are still used by {count, plural, one {# object} other {# objects}}; change or delete these first, or together with the script."
+    },
+    "hook": {
+      "not_registered": "This script has no webhook “{hook}”, or it does not run at the moment.",
+      "running": "This request is still being worked on.",
+      "timeout": "The script did not answer in time.",
+      "answer_invalid": "The script gave no valid answer."
     }
   },
   "workstation": {

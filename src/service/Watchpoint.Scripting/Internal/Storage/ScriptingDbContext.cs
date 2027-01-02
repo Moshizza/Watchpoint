@@ -51,6 +51,22 @@ internal sealed class StorageUse
     public DateTimeOffset? DeletedAt { get; set; }
 }
 
+/// <summary>Row of <c>wp_scripting.hook_calls</c> (spec SCR §8): a signed request to a webhook that started a handler.</summary>
+internal sealed class HookCallRecord
+{
+    public Guid ScriptId { get; set; }
+
+    public string Hook { get; set; } = string.Empty;
+
+    public string CallId { get; set; } = string.Empty;
+
+    /// <summary>How long the same request is known.</summary>
+    public DateTimeOffset Until { get; set; }
+
+    /// <summary>What was answered, once the handler has ended or its time is over.</summary>
+    public string? Answer { get; set; }
+}
+
 /// <summary>The scripts, in the configuration store so that a publish writes them in its transaction (CFG §7.1).</summary>
 internal class ScriptingDbContext(DbContextOptions options, StorageContextInfo info) : ConfigurationDbContextBase(options, info)
 {
@@ -63,6 +79,8 @@ internal class ScriptingDbContext(DbContextOptions options, StorageContextInfo i
     public DbSet<StoredValue> Values => Set<StoredValue>();
 
     public DbSet<StorageUse> Uses => Set<StorageUse>();
+
+    public DbSet<HookCallRecord> HookCalls => Set<HookCallRecord>();
 
     protected override void OnModuleModelCreating(ModelBuilder modelBuilder)
     {
@@ -83,6 +101,9 @@ internal class ScriptingDbContext(DbContextOptions options, StorageContextInfo i
         use.ToTable("storage");
         use.HasKey(u => u.ScriptId);
         use.Property(u => u.ScriptId).ValueGeneratedNever();
+        var call = modelBuilder.Entity<HookCallRecord>();
+        call.ToTable("hook_calls");
+        call.HasKey(c => new { c.ScriptId, c.Hook, c.CallId });
         if (Database.ProviderName?.Contains("Npgsql", StringComparison.Ordinal) == true)
         {
             script.Property(s => s.Document).HasColumnType("jsonb");
@@ -191,4 +212,27 @@ internal sealed class ScriptHttpEndpointsMigration : Migration
     }
 
     protected override void Down(MigrationBuilder migrationBuilder) => migrationBuilder.DropTable(name: "http_endpoints", schema: Schema);
+}
+
+/// <summary>Creates the table of the requests to webhooks (SCR §8).</summary>
+[DbContext(typeof(ScriptingPostgresDbContext))]
+[Migration("20270102030000_ScriptHookCalls")]
+internal sealed class ScriptHookCallsMigration : Migration
+{
+    private const string Schema = "wp_scripting";
+
+    protected override void Up(MigrationBuilder migrationBuilder) => migrationBuilder.CreateTable(
+        name: "hook_calls",
+        schema: Schema,
+        columns: table => new
+        {
+            script_id = table.Column<Guid>(type: "uuid", nullable: false),
+            hook = table.Column<string>(type: "text", nullable: false),
+            call_id = table.Column<string>(type: "text", nullable: false),
+            until = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+            answer = table.Column<string>(type: "text", nullable: true),
+        },
+        constraints: table => table.PrimaryKey("pk_hook_calls", x => new { x.script_id, x.hook, x.call_id }));
+
+    protected override void Down(MigrationBuilder migrationBuilder) => migrationBuilder.DropTable(name: "hook_calls", schema: Schema);
 }

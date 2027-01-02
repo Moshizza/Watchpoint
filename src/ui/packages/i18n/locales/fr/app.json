@@ -225,7 +225,8 @@
       },
       "scripts": {
         "deviceDefined": "Appareil défini par un script",
-        "deviceRemoved": "Appareil supprimé par un script"
+        "deviceRemoved": "Appareil supprimé par un script",
+        "hookSecretMade": "Secret du webhook d’un script créé"
       }
     }
   },

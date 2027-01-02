@@ -47,6 +47,8 @@ internal sealed class FakeScripts : IScriptStore
         return Fault is { } fault ? throw fault : Task.FromResult<IReadOnlyList<ScriptRecord>>([.. _rows.Values]);
     }
 
+    public Task<ScriptRecord?> FindByKeyAsync(string key, CancellationToken ct) => Task.FromResult(_rows.Values.FirstOrDefault(r => r.Key == key));
+
     public Task<ScriptRecord?> FindAsync(Guid id, CancellationToken ct) => Task.FromResult(_rows.GetValueOrDefault(id));
 
     public Task<bool> HasKeyAsync(string key, IReadOnlyCollection<Guid> except, CancellationToken ct) => Task.FromResult(_rows.Values.Any(r => r.Key == key && !except.Contains(r.Id)));

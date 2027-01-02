@@ -6,6 +6,7 @@ using Watchpoint.Kernel.Results;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Scripting.Contracts;
 using Watchpoint.Scripting.Internal.Gateway;
+using Watchpoint.Scripting.Internal.Hooks;
 
 namespace Watchpoint.Scripting.Internal.Triggers;
 
@@ -14,7 +15,8 @@ namespace Watchpoint.Scripting.Internal.Triggers;
 /// <param name="handler">The id of the handler.</param>
 /// <param name="kind">The member of <c>on</c>.</param>
 /// <param name="filter">The filter; it fits its schema.</param>
-internal sealed class Listener(ScriptDocument script, string handler, string kind, JsonElement filter)
+/// <param name="schema">What the body of a webhook has to fit.</param>
+internal sealed class Listener(ScriptDocument script, string handler, string kind, JsonElement filter, HookSchema? schema = null)
 {
     private volatile Found? _found;
     private int _told;
@@ -26,6 +28,8 @@ internal sealed class Listener(ScriptDocument script, string handler, string kin
     public string Kind => kind;
 
     public JsonElement Filter => filter;
+
+    public HookSchema? Schema => schema;
 
     /// <summary>Gets whether the filter names devices, and nothing else counts then.</summary>
     public bool NamesDevices => filter.TryGetProperty("scope", out _) || filter.TryGetProperty("device", out _);

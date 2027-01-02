@@ -83,6 +83,9 @@ internal sealed record ScriptScheduleTick(DateTimeOffset Time, string? Edge);
 /// <summary>A <c>ScriptMessage</c>.</summary>
 internal sealed record ScriptMessage(DateTimeOffset Time, string Channel, string From, JsonElement Payload);
 
+/// <summary>A <c>WebhookRequest</c>.</summary>
+internal sealed record ScriptWebhookRequest(string Id, DateTimeOffset Time, JsonElement Body);
+
 /// <summary>An <c>AlarmChange</c>.</summary>
 internal sealed record ScriptAlarmChange(DateTimeOffset Time, string Transition, ScriptAlarm Alarm);
 
@@ -161,6 +164,7 @@ internal static class ScriptJson
 [JsonSerializable(typeof(ScriptPropertyChange))]
 [JsonSerializable(typeof(ScriptScheduleTick))]
 [JsonSerializable(typeof(ScriptMessage))]
+[JsonSerializable(typeof(ScriptWebhookRequest))]
 [JsonSerializable(typeof(ScriptAlarmChange))]
 [JsonSerializable(typeof(ScriptAlarm[]))]
 [JsonSerializable(typeof(JsonNode))]

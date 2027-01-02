@@ -182,4 +182,16 @@ public static class ScriptErrors
 
     /// <summary>One value is larger than a stored one may be (args <c>kilobytes</c>). Nothing was written.</summary>
     public const string LimitStorageValue = "scr.limit.storage_value";
+
+    /// <summary>The script that runs has no webhook of this name, or does not run (args <c>hook</c>).</summary>
+    public const string HookNotRegistered = "scr.hook.not_registered";
+
+    /// <summary>The same request was taken before, and there is no answer to it yet.</summary>
+    public const string HookRunning = "scr.hook.running";
+
+    /// <summary>The handler took longer than the sender waits. What it does goes on.</summary>
+    public const string HookTimeout = "scr.hook.timeout";
+
+    /// <summary>The handler returned something that is no answer, or too much.</summary>
+    public const string HookAnswerInvalid = "scr.hook.answer_invalid";
 }

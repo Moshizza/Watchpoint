@@ -225,7 +225,8 @@
       },
       "scripts": {
         "deviceDefined": "Device defined by a script",
-        "deviceRemoved": "Device removed by a script"
+        "deviceRemoved": "Device removed by a script",
+        "hookSecretMade": "Secret of a script's webhook made"
       }
     }
   },

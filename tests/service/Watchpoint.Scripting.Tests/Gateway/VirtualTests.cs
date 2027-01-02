@@ -304,7 +304,7 @@ public sealed class VirtualTests : IAsyncLifetime
         }
     }
 
-    private sealed class AuditList : IAuditSink
+    internal sealed class AuditList : IAuditSink
     {
         public List<AuditRecord> Records { get; } = [];
 

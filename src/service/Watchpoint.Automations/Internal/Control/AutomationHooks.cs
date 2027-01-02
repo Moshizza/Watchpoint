@@ -126,7 +126,7 @@ internal sealed class AutomationHooks(AutomationCatalog catalog, RunStore runs, 
         var live = catalog.All.GetValueOrDefault(id);
         var signature = HookSignature.Parse(header);
         var reason = live?.Automation is not { Trigger: Trigger.Webhook } ? "no automation with a webhook" : signature is null ? "no signature of the right form"
-            : (now - signature.At).Duration() > HookSignature.Tolerance ? "signed too long ago, or the clocks differ" : null;
+            : !signature.IsFresh(now) ? "signed too long ago, or the clocks differ" : null;
 
         // Always compared: how long a wrong signature takes says nothing about a right one.
         using var secret = reason is null && await SecretOfAsync(id, ct).ConfigureAwait(false) is { } known
@@ -167,7 +167,7 @@ internal sealed class AutomationHooks(AutomationCatalog catalog, RunStore runs, 
 
         // With an id of the sender, the same event is the same start whenever it is sent again; without one, the same request is.
         var run = signature.Id is { } own ? AutomationRecords.RunOf(id, "hook|id|" + own, DateTimeOffset.UnixEpoch)
-            : AutomationRecords.RunOf(id, "hook|v1|" + Convert.ToHexString(signature.Mac), signature.At);
+            : AutomationRecords.RunOf(id, "hook|v1|" + Convert.ToHexString(signature.Mac.Span), signature.At);
         return await control.WithinAsync<bool>(async token =>
         {
             await journal.CatchUpAsync(token).ConfigureAwait(false);

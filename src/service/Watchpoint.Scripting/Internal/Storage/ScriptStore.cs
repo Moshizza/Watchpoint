@@ -18,6 +18,9 @@ internal interface IScriptStore
     /// <summary>Reads one script, or <see langword="null"/>.</summary>
     Task<ScriptRecord?> FindAsync(Guid id, CancellationToken ct);
 
+    /// <summary>The script with a key.</summary>
+    Task<ScriptRecord?> FindByKeyAsync(string key, CancellationToken ct);
+
     /// <summary>Whether a script other than those given has a key.</summary>
     Task<bool> HasKeyAsync(string key, IReadOnlyCollection<Guid> except, CancellationToken ct);
 
@@ -45,6 +48,12 @@ internal sealed class ScriptStore(IDbContextFactory<ScriptingDbContext> factory,
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         return await db.Scripts.FirstOrDefaultAsync(s => s.Id == id, ct).ConfigureAwait(false);
+    }
+
+    public async Task<ScriptRecord?> FindByKeyAsync(string key, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        return await db.Scripts.FirstOrDefaultAsync(s => s.Key == key, ct).ConfigureAwait(false);
     }
 
     public async Task<bool> HasKeyAsync(string key, IReadOnlyCollection<Guid> except, CancellationToken ct)

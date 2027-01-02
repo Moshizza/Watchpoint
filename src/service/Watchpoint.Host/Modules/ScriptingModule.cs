@@ -33,6 +33,9 @@ public sealed partial class ScriptingModule : IWatchpointModule
         services.AddStartupTask<StartTask>();
     }
 
+    /// <inheritdoc />
+    public void MapEndpoints(IEndpointRouteBuilder endpoints) => endpoints.MapScriptEndpoints();
+
     private sealed class Calendars(ICalendarService calendars) : IScriptCalendars
     {
         public bool Exists(string key) => calendars.Get(key).IsSuccess;

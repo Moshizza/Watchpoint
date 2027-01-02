@@ -983,6 +983,12 @@
     "virtual": {
       "other_type": "Le script a déjà un appareil « {id} » du type {type} ; supprimez-le d'abord.",
       "in_use": "Les appareils que ce script définit sont encore utilisés par {count, plural, one {# objet} other {# objets}} ; modifiez ou supprimez-les d'abord, ou en même temps que le script."
+    },
+    "hook": {
+      "not_registered": "Ce script n’a pas de webhook « {hook} », ou il ne tourne pas en ce moment.",
+      "running": "Cette requête est encore en cours de traitement.",
+      "timeout": "Le script n’a pas répondu à temps.",
+      "answer_invalid": "Le script n’a pas donné de réponse valide."
     }
   },
   "workstation": {

@@ -6,6 +6,7 @@ using Watchpoint.Kernel.Results;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Scripting.Contracts;
 using Watchpoint.Scripting.Internal.Gateway;
+using Watchpoint.Scripting.Internal.Hooks;
 
 namespace Watchpoint.Scripting.Internal.Triggers;
 
@@ -22,6 +23,18 @@ internal sealed class TriggerTable(ScriptSchemas schemas, ILogger<TriggerTable> 
 
     /// <summary>Gets who listens to what.</summary>
     public TriggerIndex Current => _index;
+
+    /// <summary>Gets the scripts that run here, with their handlers.</summary>
+    public IReadOnlyList<KeyValuePair<Guid, IReadOnlyList<Listener>>> Scripts
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _scripts];
+            }
+        }
+    }
 
     /// <summary>Gets what ends with the next change. Read it before <see cref="Current"/>.</summary>
     public Task Changed
@@ -53,13 +66,21 @@ internal sealed class TriggerTable(ScriptSchemas schemas, ILogger<TriggerTable> 
             }
 
             var arguments = registration.RootElement.GetProperty("args").Clone();
-            if (Refusal(kind, arguments) is { } refusal)
+            HookSchema? schema = null;
+            var refusal = Refusal(kind, arguments);
+            if (refusal is null && kind == HookRuns.Kind)
+            {
+                refusal = listeners.Exists(l => l.Kind == kind && l.Filter.GetString() == arguments[0].GetString()) ? "/0: there is another webhook with this name"
+                    : arguments[1].TryGetProperty("schema", out var given) && (schema = HookSchema.Read(given, out var wrong)) is null ? "/1/schema" + wrong : null;
+            }
+
+            if (refusal is not null)
             {
                 ScriptingLog.TriggerRefused(logger, script.Key, script.Version, kind, refusal);
                 continue;
             }
 
-            listeners.Add(new Listener(script, registration.RootElement.GetProperty("id").GetString()!, kind, arguments[0]));
+            listeners.Add(new Listener(script, registration.RootElement.GetProperty("id").GetString()!, kind, arguments[0], schema));
         }
 
         lock (_gate)
@@ -152,17 +173,17 @@ internal sealed class TriggerIndex
     /// <summary>Whether there is such a trigger.</summary>
     /// <param name="kind">The member of <c>on</c>.</param>
     /// <returns>Whether there is.</returns>
-    public static bool Knows(string kind) => _members.ContainsKey(kind) || kind is ScheduleTriggers.Kind or MessagesArea.Kind;
+    public static bool Knows(string kind) => _members.ContainsKey(kind) || kind is ScheduleTriggers.Kind or MessagesArea.Kind or HookRuns.Kind;
 
     /// <summary>Who listens.</summary>
     /// <param name="kind">The member of <c>on</c>.</param>
-    /// <param name="of">The path, the property, the transition, the outcome or the channel; empty for a schedule.</param>
+    /// <param name="of">The path, the property, the transition, the outcome, the channel or the webhook; empty for a schedule.</param>
     /// <returns>The handlers.</returns>
     public IReadOnlyList<Listener> Of(string kind, string of) => _listeners.TryGetValue((kind, of), out var found) ? found : [];
 
     private static IEnumerable<string> WordsOf(Listener listener) =>
         listener.Kind == ScheduleTriggers.Kind ? [string.Empty]
-        : listener.Kind == MessagesArea.Kind ? [listener.Filter.GetString()!]
+        : listener.Kind is MessagesArea.Kind or HookRuns.Kind ? [listener.Filter.GetString()!]
         : !listener.Filter.TryGetProperty(_members[listener.Kind], out var words) ? TriggerMatcher.Outcomes.Values.Distinct()
         : words.ValueKind == JsonValueKind.Array ? words.EnumerateArray().Select(w => w.GetString()!) : [words.GetString()!];
 
@@ -171,7 +192,7 @@ internal sealed class TriggerIndex
         "event" => [RecordKinds.Event, HistoryRecordKinds.SysEvent],
         "property" => [RecordKinds.Property],
         "alarm" => ["alarm." + of],
-        ScheduleTriggers.Kind or MessagesArea.Kind => [],
+        ScheduleTriggers.Kind or MessagesArea.Kind or HookRuns.Kind => [],
         _ => TriggerMatcher.Outcomes.Where(o => o.Value == of).Select(o => o.Key),
     };
 }

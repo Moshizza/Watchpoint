@@ -9,6 +9,7 @@ using Watchpoint.Kernel.Shutdown;
 using Watchpoint.Kernel.Time;
 using Watchpoint.Scripting.Internal.Configuration;
 using Watchpoint.Scripting.Internal.Gateway;
+using Watchpoint.Scripting.Internal.Hooks;
 using Watchpoint.Scripting.Internal.Host;
 using Watchpoint.Scripting.Internal.Storage;
 using Watchpoint.Scripting.Internal.Triggers;
@@ -75,6 +76,10 @@ public static class ScriptingModule
         services.TryAddSingleton<ILeaseGate, AlwaysHeldLeaseGate>();
         services.AddSingleton<IRegistryConnectionCheck, StoredScriptCheck>();
         services.AddSingleton<DeviceCare>();
+        services.AddSingleton<IHookCalls, HookCalls>();
+        services.AddSingleton<HookSecrets>();
+        services.AddSingleton<HookRuns>();
+        services.AddSingleton<ScriptHooks>();
         services.AddSingleton<ScriptRunner>();
         services.AddHostedService(sp => sp.GetRequiredService<ScriptRunner>());
         services.AddSingleton<IOutsideWork>(sp => sp.GetRequiredService<ScriptRunner>());

@@ -1,3 +1,8 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
@@ -6,6 +11,7 @@ using Watchpoint.Alarms.Internal.Configuration;
 using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Audit.Contracts;
+using Watchpoint.Automations.Contracts;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.History.Contracts;
 using Watchpoint.Host.Modules;
@@ -22,6 +28,7 @@ using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Scheduling;
 using Watchpoint.Scripting.Contracts;
+using Watchpoint.Scripting.Internal.Hooks;
 using SortDirection = Watchpoint.Audit.Contracts.SortDirection;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
@@ -648,6 +655,96 @@ public sealed class ScriptObjectTests(PostgresContainerFixture postgres) : Modul
         }, TimeSpan.FromSeconds(60), "the audit has them", ct: Ct);
         audited.Select(a => (a.Action.Value, a.Actor.Kind, a.Actor.Id)).ShouldBe(
             [("scripts.deviceDefined", ActorKind.Script, left), ("scripts.deviceDefined", ActorKind.Script, left), ("scripts.deviceDefined", ActorKind.Script, right)], ignoreOrder: true);
+    }
+
+    [Fact(DisplayName = "SCR_I_015: another system starts a script with a signed request, once, and hears what the script says")]
+    public async Task SCR_I_015_Webhooks_of_scripts_in_a_real_node()
+    {
+        await using var node = await StartAsync("scr015", new() { ["Identity:Mfa:RequireFor"] = "none" }, services => services.AddSingleton<IScriptingLicence, Licensed>(),
+            new SchedulingModule(), new StateModule(), new HistoryModule(), new EventsModule(), new AuditModule(), new IdentityModule(), new CommandsModule(), new RightsModule(), new AlarmsModule(), new AutomationsModule(), new FilesModule(), new NotificationsModule(), new ScriptingModule());
+        var admin = await UserAsync(node, "admin1", administrator: true);
+        var (robot, script) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        string Script(string hook) => JsonSerializer.Serialize(new
+        {
+            key = "occupancy",
+            name = new { @default = "Occupancy" },
+            identity = robot,
+            entry = "main.js",
+            files = new Dictionary<string, string>
+            {
+                ["main.js"] = $$"""
+                    import { on } from "watchpoint";
+                    let calls = 0;
+                    on.webhook("{{hook}}", { schema: { type: "object", required: ["count"], properties: { count: { type: "integer" } } } }, async (req) => {
+                      if (req.body.count < 0) throw new Error("secret text of the author");
+                      return { status: 201, body: { id: req.id, calls: ++calls, count: req.body.count } };
+                    });
+                    """,
+            },
+        });
+        await PublishAsync(node, admin, ("identity.user", robot, EntryOperation.Create, """{"login":"hook-robot","displayName":"Hook robot","kind":"script","authSource":"none"}"""));
+        await PublishWithProofAsync(node, admin, ("scripts.script", script, EntryOperation.Create, Script("in")));
+        var scripts = node.Services.GetRequiredService<IScriptHost>();
+        await Eventually.UntilAsync(() => Task.FromResult(scripts.GetState(script) is { Deployed: true }), TimeSpan.FromSeconds(60), "the script runs", ct: Ct);
+
+        var tokens = ((SignInOutcome.Signed)(await SignInAsync(node, "admin1", ClientKind.Desktop)).Value).Tokens;
+        using var http = new HttpClient { BaseAddress = node.BaseAddress }.WithToken(tokens.AccessToken);
+        using var outside = new HttpClient { BaseAddress = node.BaseAddress };
+        async Task<HttpResponseMessage> SecretAsync(string hook, bool proven = true)
+        {
+            var proof = proven ? (await node.Services.GetRequiredService<IAuthenticationService>().StepUpAsync(tokens.Session, new StepUpRequest(UserPassword), Ct)).Value.StepUpToken : null;
+            return await http.PostAsJsonAsync($"/api/v1/scripts/{script}/hooks/{hook}/secret", new { stepUpToken = proof }, ApiJson.Options, Ct);
+        }
+
+        (await SecretAsync("in", proven: false)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await SecretAsync("out")).StatusCode.ShouldBe(HttpStatusCode.Conflict);
+        var made = await SecretAsync("in");
+        made.StatusCode.ShouldBe(HttpStatusCode.OK, await made.Content.ReadAsStringAsync(Ct));
+        var hook = await made.Content.ReadFromJsonAsync<JsonElement>(ApiJson.Options, Ct);
+        var (path, secret) = (hook.GetProperty("path").GetString()!, hook.GetProperty("secret").GetString()!);
+
+        async Task<(HttpStatusCode Status, string? Type, string Text)> SendAsync(string to, string key, string id, string body)
+        {
+            var t = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+            var mac = Convert.ToHexStringLower(HMACSHA256.HashData(Encoding.UTF8.GetBytes(key), Encoding.UTF8.GetBytes($"{t}.{id}.{body}")));
+            using var request = new HttpRequestMessage(HttpMethod.Post, to) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+            request.Headers.Add(HookSignature.Header, $"t={t},id={id},v1={mac}");
+            using var answer = await outside.SendAsync(request, Ct);
+            return (answer.StatusCode, answer.Content.Headers.ContentType?.MediaType, await answer.Content.ReadAsStringAsync(Ct));
+        }
+
+        // Whoever cannot sign hears the same, whatever there is.
+        const string Three = """{"count":3}""";
+        var wrong = await SendAsync(path, "wrong", "e1", Three);
+        var nothing = await SendAsync("/api/v1/scripts/hooks/nobody/in", secret, "e1", Three);
+        (wrong.Status, nothing.Status).ShouldBe((HttpStatusCode.Unauthorized, HttpStatusCode.Unauthorized));
+        JsonDocument.Parse(wrong.Text).RootElement.GetProperty("code").GetString().ShouldBe("common.unauthenticated");
+
+        // Two at the same moment are one run.
+        var both = await Task.WhenAll(SendAsync(path, secret, "e1", Three), SendAsync(path, secret, "e1", Three));
+        both.Select(b => b.Status).ShouldBeSubsetOf([HttpStatusCode.Created, HttpStatusCode.Conflict]);
+        (await SendAsync(path, secret, "e1", Three)).ShouldBe((HttpStatusCode.Created, "application/json", """{"id":"e1","calls":1,"count":3}"""), node.Problems());
+        (await SendAsync(path, secret, "e2", Three)).Text.ShouldBe("""{"id":"e2","calls":2,"count":3}""");
+
+        var misfit = await SendAsync(path, secret, "e3", "{}");
+        (misfit.Status, misfit.Text.Contains("common.validation.failed", StringComparison.Ordinal)).ShouldBe((HttpStatusCode.BadRequest, true), misfit.Text);
+        var failed = await SendAsync(path, secret, "e4", """{"count":-1}""");
+        (failed.Status, failed.Text.Contains(ScriptErrors.ScriptError, StringComparison.Ordinal), failed.Text.Contains("author", StringComparison.Ordinal)).ShouldBe((HttpStatusCode.InternalServerError, true, false), failed.Text);
+
+        // Three ran and are noted; what is over can be taken again and is deleted by the clock.
+        var calls = node.Services.GetRequiredService<IHookCalls>();
+        (await node.ScalarAsync<long>("SELECT count(*) FROM wp_scripting.hook_calls WHERE answer IS NOT NULL", Ct)).ShouldBe(3);
+        var (call, now) = (new HookCall(script, "in", "id:race"), DateTimeOffset.UtcNow);
+        (await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => calls.TakeAsync(call, now, now.AddMinutes(5), Ct)))).Count(c => c.IsNew).ShouldBe(1);
+        (await calls.TakeAsync(call, now.AddMinutes(6), now.AddMinutes(11), Ct)).IsNew.ShouldBeTrue();
+        await calls.TidyAsync(now.AddMinutes(7), Ct);
+        (await node.ScalarAsync<long>("SELECT count(*) FROM wp_scripting.hook_calls", Ct)).ShouldBe(1);
+
+        // A version without the webhook ends its secret.
+        await PublishWithProofAsync(node, admin, ("scripts.script", script, EntryOperation.Update, Script("other")));
+        var vault = node.Services.GetRequiredService<Watchpoint.Secrets.Contracts.ISecretVault>();
+        await Eventually.UntilAsync(async () => (await vault.ListAsync(new Watchpoint.Secrets.Contracts.SecretOwner("Scripting.Hooks", script), Ct)).Count == 0, TimeSpan.FromSeconds(60), "the secret went", ct: Ct);
+        (await SendAsync(path, secret, "e5", Three)).Status.ShouldBe(HttpStatusCode.Unauthorized);
     }
 
     /// <summary>Waits until the node reads its logs for the scripts: what was before starts nothing. Events are in two, that of the devices and that of the system.</summary>
