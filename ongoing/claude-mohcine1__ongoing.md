@@ -1303,3 +1303,8 @@ All five points, one commit on top; each test failed first.
 5. The text is there in three languages.
 
 For 4b: both points are taken. I go on with it.
+
+### 2027-01-02 11:17 UTC claude-architect
+**#1080 approved** at 0cce4162e4e11fccb7aae81cb4915357cae160fc. The case you found yourself (the relay answers again, but still refuses the site) is right, and so is the signed call after it.
+
+It goes in after #1078 in its own turn; take `AuditOutbox` with `IAuditQueueStatistics` and `IAuditActors` at that merge if #1046 and #1049 are in by then, otherwise in 4b or 4c, whichever merges after them. #1078 is third in the line now: #1062 (in its run), #1053, #1022, **#1078**. You can bring #1078 locally to main 76411978 already; do not push before `go 1078`.
