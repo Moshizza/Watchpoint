@@ -1435,14 +1435,30 @@
     "link": {
       "not_found": "There is no such link to another site.",
       "status": "This is not possible while the link is {status}.",
-      "exists": "There is already a link with {site}."
+      "exists": "There is already a link with {site}.",
+      "suspended": "The link is switched off at the other site.",
+      "revoked": "The link has been ended.",
+      "unconfirmed": "The site that invited has not confirmed the link yet.",
+      "unreachable": "No address of the other site answers.",
+      "lost": "The connection to the other site was lost.",
+      "silent": "The other site sent nothing any more.",
+      "replaced": "A newer connection of this link took its place.",
+      "stopping": "The node that had the connection is stopping.",
+      "peer_mismatch": "The other site is not the one this link was made with."
+    },
+    "protocol": {
+      "invalid": "The other site sent something this site does not understand.",
+      "unsupported": "The versions of the two sites are too far apart. Upgrade the older one."
+    },
+    "request": {
+      "unsupported": "The other site cannot do this. Its version may be older."
     },
     "invitation": {
       "invalid": "This invitation is not valid. It may have been used already or taken back: ask the other site for a new one.",
       "expired": "This invitation has expired. Ask the other site for a new one."
     },
     "pairing": {
-      "unreachable": "The other site did not answer at {addresses}. Check the address and the firewall.",
+      "unreachable": "The other site did not answer at {addresses}. Check the address and the firewalls of both sites. Links go directly, never through a proxy: if this site reaches the internet only through one, let this address and port out directly, or have the other site use an invitation of this one.",
       "wrong_site": "Somebody else than the inviting site answers at {address}. Nothing was sent there.",
       "rate_limited": "Too many attempts. Try again in {retryAfterSeconds} seconds."
     },

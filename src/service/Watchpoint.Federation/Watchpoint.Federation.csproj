@@ -8,7 +8,12 @@
 
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Grpc.AspNetCore" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Protobuf Include="../../../schemas/proto/federation.proto" ProtoRoot="../../../schemas/proto" GrpcServices="Both" Access="Internal" />
   </ItemGroup>
 
   <ItemGroup>

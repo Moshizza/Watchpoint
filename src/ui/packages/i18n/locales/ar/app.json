@@ -5376,6 +5376,7 @@
       "notifications": "الإشعارات"
     },
     "items": {
+      "federationLink": "الارتباط بموقع آخر: {name}",
       "auditBacklog": "سجلات التدقيق في {node}",
       "auditChain": "سلسلة التدقيق",
       "backup": "آخر نسخة احتياطية",
@@ -5481,6 +5482,8 @@
       "configurationOtherSite": "هذه العقدة مُعدّة للموقع {node}، لكن قاعدة البيانات تخص الموقع {database}. اضبط Site:Id في إعدادات هذه العقدة على {database} ثم أعد تشغيلها. لموقع جديد استخدم قاعدة بيانات فارغة.",
       "connectionFlooding": "الاتصال يُغرق خط المعالجة.",
       "connectionReportsLost": "فُقدت رسائل من الاتصال منذ بدء تشغيل العقدة (العدد: {count}) لأنها وصلت أسرع مما تستطيع العقدة معالجته. آخرها: {last}.",
+      "federationLinkDown": "غير متصل منذ {since}. {reason, select, unreachable {لا يستجيب أي عنوان من عناوين الموقع الآخر.} lost {انقطع الاتصال.} silent {لم يعد الموقع الآخر يرسل شيئًا.} suspended {الارتباط موقوف في الموقع الآخر.} unconfirmed {لم يؤكّد الموقع الذي وجّه الدعوة الارتباط بعد.} revoked {أنهى الموقع الآخر الارتباط.} detected {سيعيد الارتباط بيانات موقع إلى الموقع نفسه.} peer_mismatch {الموقع الآخر ليس الموقع الذي أُنشئ معه الارتباط.} unsupported {الفرق بين إصداري الموقعين كبير جدًا.} other {تجري محاولة جديدة.}}",
+      "federationLinkClock": "تختلف ساعة الموقع الآخر عن ساعة هذا الموقع بمقدار {seconds} ث. تحقّق من إعدادات الوقت في الموقعين.",
       "connectionSilent": "لم يُرسل الاتصال شيئًا منذ مدة طويلة.",
       "connectionState": "حالة الاتصال: {state, select, connected {متصل} degraded {متدهور} reconnecting {قيد إعادة الاتصال} faulted {معطّل} other {متوقف}} منذ {since}.",
       "databaseUnreachable": "تعذّر الوصول إلى قاعدة البيانات.",

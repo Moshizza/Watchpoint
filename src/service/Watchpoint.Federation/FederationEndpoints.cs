@@ -32,6 +32,10 @@ public static class FederationEndpoints
             links.Find(FederationLinkId.From(id)) is { Link: var link } ? HttpResults.Versioned(LinkDto.Of(link), link.Version) : HttpResults.Problem(FedErrors.LinkNotFound(FederationLinkId.From(id))))
             .RequirePermission(View).Produces<LinkDto>().WithName("Federation_GetLink").WithSummary("A link to another site");
 
+        api.MapGet("/connections", async ([FromServices] IFederationConnections connections, CancellationToken ct) =>
+                ApiResults.Items((await connections.ReadAsync(ct).ConfigureAwait(false)).Select(ConnectionDto.Of)))
+            .RequirePermission(View).Produces<ItemsDto<ConnectionDto>>().WithName("Federation_ListConnections").WithSummary("Whether the two sites of each link are connected");
+
         api.MapPatch("/links/{id:guid}", async (Guid id, LinkBody body, HttpContext http, [FromServices] LinkService service) => Versioned(
                 await service.UpdateAsync(FederationLinkId.From(id), body.Name, body.Addresses, http.ExpectedVersion() ?? -1, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false)))
             .RequirePermission(Edit).ConfigurationEndpoint().Versioned().Produces<LinkDto>().WithName("Federation_UpdateLink").WithSummary("Change the name of a link, or where the other site is dialled");
@@ -118,6 +122,18 @@ public static class FederationEndpoints
         public static LinkDto Of(FederationLink l) => new(
             l.Id.Value, l.Name, Camel(l.Role), Camel(l.Status), l.Dials, l.Addresses, l.Peer is { } p ? new PeerDto(p.Site.Value, p.Name, p.CaFingerprint) : null, l.Identity?.Value,
             l.Status == FederationLinkStatus.Invited ? l.InvitationExpiresAt : null, l.CreatedAt, l.PairedAt, l.RevokedAt, l.Version);
+    }
+
+    /// <param name="LinkId">The link.</param>
+    /// <param name="Connected">Whether the two sites are connected.</param>
+    /// <param name="Since">Since when.</param>
+    /// <param name="Reason">The error code of why they are not.</param>
+    /// <param name="Node">The node that has the connection, or tried last.</param>
+    /// <param name="PeerVersion">The product version of the other site.</param>
+    /// <param name="ClockDifferenceSeconds">How far the clock of the other site is ahead of this one.</param>
+    internal sealed record ConnectionDto(Guid LinkId, bool Connected, DateTimeOffset Since, string? Reason, string Node, string? PeerVersion, double? ClockDifferenceSeconds)
+    {
+        public static ConnectionDto Of(FederationConnection c) => new(c.Link.Value, c.Connected, c.Since, c.Reason, c.Node, c.PeerVersion, c.ClockDifference?.TotalSeconds);
     }
 
     /// <param name="Invitation">The text for the other site; it cannot be read again.</param>

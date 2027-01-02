@@ -65,6 +65,33 @@ internal sealed class IntegrationsCollector(IIntegrationHealthSource? source) : 
     private static string Camel(IntegrationState state) => string.Concat(char.ToLowerInvariant(state.ToString()[0]), state.ToString()[1..]);
 }
 
+/// <summary>Links to other sites (HLT §5, FED §5): not connected for more than 5 min, or a clock that differs by 30 s, is a warning.</summary>
+internal sealed class FederationCollector(IFederationHealthSource? source) : IHealthCollector
+{
+    internal static readonly TimeSpan Grace = TimeSpan.FromMinutes(5);
+    internal static readonly TimeSpan ClockTolerance = TimeSpan.FromSeconds(30);
+
+    public string Name => "Federation";
+
+    public string Category => HealthCategories.Integrations;
+
+    public HealthScope Scope => HealthScope.Site;
+
+    public async ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct) => source is null
+        ? []
+        : [.. (await source.LinksAsync(ct).ConfigureAwait(false)).Select(l =>
+        {
+            var down = !l.Connected;
+            var clock = l.Connected && l.ClockDifference is { } difference && difference.Duration() >= ClockTolerance;
+            // What a link is called in its errors: the last part of the code.
+            var message = down ? Texts.Says("federationLinkDown", ("reason", l.Reason?[(l.Reason.LastIndexOf('.') + 1)..]), ("since", l.Since))
+                : clock ? Texts.Says("federationLinkClock", ("seconds", (long)l.ClockDifference!.Value.Duration().TotalSeconds))
+                : null;
+            return new HealthReading($"federation.{l.Id:N}", Category, Texts.Item("federationLink", ("name", l.Name)), [],
+                (down && at - l.Since > Grace) || clock ? HealthStatus.Warning : HealthStatus.Ok, message, "health.federation.link");
+        })];
+}
+
 /// <summary>Video (HLT §5): media gateways; a gateway down is an error.</summary>
 internal sealed class VideoCollector(IVideoHealthSource? source) : IHealthCollector
 {

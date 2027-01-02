@@ -9,13 +9,16 @@ using Watchpoint.Federation.Contracts;
 using Watchpoint.Federation.Internal;
 using Watchpoint.Federation.Internal.Links;
 using Watchpoint.Federation.Internal.Pairing;
+using Watchpoint.Federation.Internal.Session;
 using Watchpoint.Federation.Internal.Storage;
+using Watchpoint.Federation.Protocol;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Integrations.Tests.Support;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Testing;
+using Watchpoint.Kernel.Time;
 using Watchpoint.Secrets.Contracts;
 using Watchpoint.Storage.Contracts;
 
@@ -24,8 +27,9 @@ namespace Watchpoint.Federation.Tests;
 /// <summary>One site: its own site CA, database, accounts and audit.</summary>
 internal sealed class TestSite : IAsyncDisposable
 {
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
     private readonly string _data = Path.Combine(Path.GetTempPath(), "wp-fed-" + Guid.NewGuid().ToString("N")[..12]);
+    private readonly string _database;
+    private readonly List<TestNode> _nodes = [];
     private readonly ServiceProvider _secrets;
     private readonly LinkAudit _audit;
 
@@ -37,8 +41,9 @@ internal sealed class TestSite : IAsyncDisposable
     {
         (Name, Time) = (name, time);
         Options = options ?? new FederationOptions { PublicAddresses = [$"https://{name}:7445"] };
-        _connection.Open();
-        using (var db = new Databases(_connection, time).CreateDbContext())
+        Directory.CreateDirectory(_data);
+        _database = new SqliteConnectionStringBuilder { DataSource = Path.Combine(_data, "site.db"), Pooling = false }.ToString();
+        using (var db = Database())
         {
             db.Database.EnsureCreated();
         }
@@ -50,7 +55,7 @@ internal sealed class TestSite : IAsyncDisposable
         Client = client ?? new DirectClient();
         AuditGate = new FailingAudit(Audit);
         _audit = new LinkAudit(AuditGate, null, time, NullLogger<LinkAudit>.Instance);
-        (Links, Listener, Service) = Node();
+        First = Node();
     }
 
     public string Name { get; }
@@ -74,32 +79,53 @@ internal sealed class TestSite : IAsyncDisposable
     /// <summary>It is a cluster.</summary>
     public bool HasOtherNodes { get; set; }
 
+    public bool DatabaseFails { get; set; }
+
+    /// <summary>What works off the messages for the later parts.</summary>
+    public Receiver Receiver { get; } = new();
+
     /// <summary>The audit takes nothing.</summary>
     public FailingAudit AuditGate { get; }
 
     public Licence Licence { get; } = new();
 
-    public LinkStore Links { get; }
+    public TestNode First { get; }
 
-    public FederationListener Listener { get; }
+    public LinkStore Links => First.Links;
 
-    public LinkService Service { get; }
+    public FederationListener Listener => First.Listener;
+
+    public LinkService Service => First.Service;
+
+    public LinkStates States => First.States;
+
+    public LinkSessions Sessions => First.Sessions;
 
     public string Fingerprint => Certificates.GetCaFingerprintSha256();
 
     /// <summary>A node of this site: the same database, its own memory.</summary>
-    public (LinkStore Links, FederationListener Listener, LinkService Service) Node()
+    public TestNode Node()
     {
-        var links = new LinkStore(new Databases(_connection, Time), NullLogger<LinkStore>.Instance);
+        var databases = new Databases(_database, Time, () => DatabaseFails);
+        var links = new LinkStore(databases, NullLogger<LinkStore>.Instance);
+        var local = new LocalSite(() => (Id, Name), () => HasOtherNodes, $"{Name}-{_nodes.Count + 1}", "1.2.3");
+        var states = new LinkStates(databases, links, local, Time);
+        var sessions = new LinkSessions(links, states, local, Time, NullLogger<LinkSessions>.Instance, Receiver);
         LinkService? service = null;
-        var listener = new FederationListener(links, Options, Certificates, () => service!, Time, NullLoggerFactory.Instance);
+        var listener = new FederationListener(links, sessions, states, Options, Certificates, () => service!, Time, NullLoggerFactory.Instance);
+        var dialer = new LinkDialer(links, sessions, states, Certificates, new AlwaysHeldLeaseGate(), Time, NullLogger<LinkDialer>.Instance);
         // The port stays closed unless a test opens it: in most of them the other site is called directly.
-        service = new LinkService(links, new LocalSite(() => (Id, Name), () => HasOtherNodes), Certificates, Client, Options.Urls is ["https://127.0.0.1:0"] ? listener : new NoListener(), Licence, Options,
+        service = new LinkService(links, local, Certificates, Client, Options.Urls is ["https://127.0.0.1:0"] ? listener : new NoListener(), Licence, Options,
             Users, _audit, Time, NullLogger<LinkService>.Instance);
-        return (links, listener, service);
+        var node = new TestNode(links, listener, service, states, sessions, dialer, local);
+        _nodes.Add(node);
+        return node;
     }
 
-    public FederationDbContext Database() => new Databases(_connection, Time).CreateDbContext();
+    public FederationDbContext Database() => new Databases(_database, Time, () => false).CreateDbContext();
+
+    /// <summary>How the connection of its only link stands.</summary>
+    public async Task<FederationConnection?> ConnectionAsync(CancellationToken ct) => (await States.ReadAsync(ct)).SingleOrDefault();
 
     /// <summary>Invites as <paramref name="role"/>; the other site may reach this one by its name.</summary>
     public async Task<CreatedInvitation> InviteAsync(FederationRole role, CancellationToken ct, params TestSite[] reachableFrom)
@@ -114,20 +140,24 @@ internal sealed class TestSite : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        await Listener.DisposeAsync();
-        Links.Dispose();
+        foreach (var node in _nodes)
+        {
+            await node.Dialer.DisposeAsync();
+            await node.Listener.DisposeAsync();
+            node.Links.Dispose();
+        }
+
         await _audit.DisposeAsync();
         await _secrets.DisposeAsync();
-        await _connection.DisposeAsync();
         if (Directory.Exists(_data))
         {
             Directory.Delete(_data, recursive: true);
         }
     }
 
-    private sealed class Databases(SqliteConnection connection, TimeProvider time) : IDbContextFactory<FederationDbContext>
+    private sealed class Databases(string connection, TimeProvider time, Func<bool> fails) : IDbContextFactory<FederationDbContext>
     {
-        public FederationDbContext CreateDbContext() => new(
+        public FederationDbContext CreateDbContext() => fails() ? throw new InvalidOperationException("The database is away.") : new(
             new DbContextOptionsBuilder().UseSqlite(connection).UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking).Options,
             new StorageContextInfo(FederationDbContext.ModuleName, StorageNaming.TablePrefixes, time));
     }
@@ -137,6 +167,9 @@ internal sealed class TestSite : IAsyncDisposable
         public Task SyncAsync(CancellationToken ct) => Task.CompletedTask;
     }
 }
+
+/// <summary>A node of a site.</summary>
+internal sealed record TestNode(LinkStore Links, FederationListener Listener, LinkService Service, LinkStates States, LinkSessions Sessions, LinkDialer Dialer, LocalSite Site);
 
 /// <summary>An audit that can be away.</summary>
 internal sealed class FailingAudit(IAuditSink inner) : IAuditSink
@@ -148,6 +181,13 @@ internal sealed class FailingAudit(IAuditSink inner) : IAuditSink
         ct.ThrowIfCancellationRequested();
         return Fails ? throw new InvalidOperationException("The audit is away.") : inner.WriteAsync(record, ct);
     }
+}
+
+internal sealed class Receiver : ILinkReceiver
+{
+    public Func<LinkSession, Envelope, Task> OnMessage { get; set; } = (_, _) => Task.CompletedTask;
+
+    public Task ReceiveAsync(LinkSession session, Envelope message, CancellationToken ct) => OnMessage(session, message).WaitAsync(ct);
 }
 
 internal sealed class Licence : IFederationLicence

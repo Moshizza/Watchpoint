@@ -43,11 +43,9 @@ Watchpoint.Federation/
 
 ## 4. Links and pairing (T9.06)
 
-- A link has two ends: **child** (sends data, executes requests) and **central** (receives,
-  sends requests). Either end may **initiate** the TCP connection (`initiator: child | central`)
-  depending on firewalls; the gRPC roles are fixed (central = gRPC server
-  `/watchpoint.federation.v1.Federation/Link` when the child initiates, and vice versa through a
-  reverse-dial: the initiator always opens the stream, messages are symmetric envelopes).
+- A link has two ends: **child** (sends data, executes requests) and **central** (receives, sends requests). Either of them may be the one that
+  **dials**, whichever the firewalls allow; that one is the gRPC client of `/watchpoint.federation.v1.SiteLink/Session` at the listener of the other site. What
+  follows is the same either way.
 - **Who listens invites.** The site that will be dialled makes the **invitation**, whichever role it has. A link of two sites that both can be reached is
   invited from either side.
 - **Invitation**: `wpfed1.<base64url(JSON)>` with the link id, the role of the invited site, the id and the name of the inviting one, its addresses, its
@@ -66,6 +64,8 @@ Watchpoint.Federation/
   CA is paired again.
 - **TLS**: 1.3, and 1.2 for the systems that have no 1.3 (Windows Server 2019, Windows 10), then only ECDHE with AES-GCM or ChaCha20-Poly1305. Where the
   system decides what it offers, each side looks at what was agreed before it sends anything, and ends the connection if it is less.
+- **No proxy**: a site dials the other one directly, whatever proxy the system or the service has for the internet. Where the way out leads only through a proxy, the
+  firewall has to let this one address and port through, or the other site dials.
 - **The listener** is a port of its own (`Federation:Urls`). It is open only while this site has an open invitation or a link that the other site
   dials. A certificate that is shown must belong to a link that is not revoked; only `POST /federation/v1/pair` needs none. That
   request is limited to 10 in a minute for each address and 32 KB, and before the secret is right every refusal is `fed.invitation.invalid`.
@@ -87,30 +87,38 @@ Watchpoint.Federation/
 - **Addresses in a cluster**: an invitation names the addresses of every node. A site of several nodes invites only when `Federation:PublicAddresses` says them
   (`fed.addresses.required`): the name of one machine would lead to that node alone.
 - Links are changed directly, with audit and `If-Match`, not by a draft: a pairing cannot be published, rolled back or imported.
-- Link state machine: `Pending → Connecting → Active ⇄ Degraded (lagging) → Disconnected`,
-  `Suspended` (admin), `Revoked`.
+- **How a link stands** is apart from that, in `link_states`, and written by the node that has the session: connected or not, since when, why not (an
+  error code of §11), the version of the other site and the difference of the clocks. Every node reads it there (`GET …/connections`).
+- **Dialling**: one node of the site that dials, by the lease `federation-<link id>`. It tries the addresses in their order, again after 1, 2, 4… up to 60 s (with
+  some chance in it, so that many children do not come back at once), and 1 s after a link is lost that was up for a minute. A site that answers and refuses says why, and
+  that is shown rather than that another address is silent, also later: a site that ended a link closes its port next. It stays until there is a session again, or the site says something else.
+- **Being dialled**: every node listens. The newest session of a link counts: each one takes the next **session number** of the link in the database, and every
+  write for the link names its number, so that a node that does not know yet that it was replaced writes nothing any more and ends its session within 10 s.
+  An attempt that failed names the last session before it, and changes nothing when there is a newer one or that one is alive.
 
-## 5. Protocol (`federation.proto`, T9.06)
+## 5. Protocol (`schemas/proto/federation.proto`, T9.06)
 
-```proto
-service Federation { rpc Link(stream FedEnvelope) returns (stream FedEnvelope); }
-message FedEnvelope {
-  uint64 seq = 1;            // per direction, persisted
-  uint64 ack = 2;            // highest seq received and durably stored from the peer
-  oneof body {
-    Hello hello = 10;        // link id, site id/name, versions, resume_from (last acked seq of peer stream)
-    AlarmUpdate alarm = 11;  // full alarm DTO incl. lifecycle state and timeline entry
-    EventItem event = 12;
-    StateBatch states = 13;  // coalesced device states (filtered devices only)
-    AggregateBatch aggregates = 14;
-    HealthSummary health = 15;
-    ConfigSummary summary = 16;   // locations tree, devices (id, name, type, location), types used — on start and on change (deltas)
-    Request request = 20;    // central → child: alarmAction, command, query, videoStream, synopticFetch
-    Response response = 21;
-    Heartbeat heartbeat = 30;
-  }
-}
-```
+One stream in each direction of `Envelope` messages, at most 4 MB each.
+
+- **`Hello`** is the first message of both sides, the one that dials begins: link id, site id and name, role, product version, protocol version, features, clock;
+  from the child the sites whose data reaches it; from the central where it wants the child to go on. A side that does not go on answers `Refused` with an error code, which is
+  also the last message of every session that ends in order.
+- **Both sides check** the link id, the site id and the role against what the pairing agreed (`fed.link.peer_mismatch`), on top of the certificate.
+- **Versions**: each side says the newest and the oldest protocol version it speaks; the newest one that both speak is used, and without one the link says
+  `fed.protocol.unsupported` and nothing else stops. A release speaks the versions of the releases of the last three years. The version is raised only for a change that an older site would
+  get wrong. Everything else is carried: a field that misses has its default, a message or a kind of item that is not known is passed over, a kind of request that is not
+  known is answered with `fed.request.unsupported`. Items and requests are a kind and a JSON document for that reason. `descriptors/federation.pb` is the published protocol.
+- **Loops**: the child says its own site and every site whose data reaches it, in `Hello` and in `Sites` when that changes (looked at every 10 s). A central that is one of
+  them refuses (`fed.loop.detected`), over any number of sites, also when a ring is closed later; the sites a child had are kept while its link is down. Each item has the
+  path of sites it came through as well.
+- **Signs of life**: each side sends one every 10 s, and ends the session after it has waited 30 s for a message. The time in which
+  it works on one does not count: a database that is slow here is no silence there. They carry the clock; a difference is shown
+  from 30 s on. Times of items are those of the site they come from and are never changed; the order is that of the positions, never that of the times.
+- **The database away** ends no session: what the child says about its sites counts from memory and is stored with a later sign of life.
+- **Reading never waits for writing**, else two sites could wait for each other for ever: what answers a message is sent without waiting for a place, and a site that
+  takes none of 1,000 answers is cut off. Nothing is asked about the speed of a connection: a central that stores slowly reads slowly, and the child waits. Who is
+  gone does not answer the pings of HTTP/2 (20 s).
+- **Nothing waits for a link**: each side reads one message at a time, so a flood stays in the network buffers of the one that sends it.
 
 - **Outbound stream (child → central)**: `OutboundPublisher` is a durable JetStream consumer per
   link on WP_LOG + WP_SYS (filter subjects by kind) with its own cursor; records pass the
@@ -206,12 +214,14 @@ Configured on the **child** (data owner), shown read-only on the central:
 
 Tables `wp_federation`: `links` (id, name, role child|central, status, dials, addresses jsonb, peer site id/name, peer CA, identity_user_id, the hash of the
 invitation's secret and its end, created_at/by, paired_at, revoked_at, row_version; with later parts: filters jsonb, ownership jsonb, video mode),
+`link_states` (link_id, session, node, connected, since, seen_at, reason, said (the other site gave the reason), peer_version, protocol, clock_difference_ms, sites jsonb),
 `link_cursors` (link_id, direction, seq, log_sequence, acked_at), `fed_alarms` (central: child
 site id, alarm DTO jsonb, updated_at), `remote_registry` (central: site id, summary jsonb, version).
 
 | Method and path | Permission | Description |
 |---|---|---|
 | `GET /api/v1/federation/links`, `GET …/links/{id}` | `config.federation.view` | Links |
+| `GET …/connections` | `config.federation.view` | How each link stands (§4) |
 | `PATCH …/links/{id}` (`If-Match`) | `config.federation.edit` | Name; addresses, when this site dials (later filters, ownership, video mode) |
 | `DELETE …/links/{id}` | `config.federation.edit` | An open invitation or a revoked link |
 | `POST …/invitations` `{name, role, stepUpToken}` | `config.federation.edit` | The invitation, shown once; `role` is that of this site |
@@ -233,14 +243,23 @@ Errors: `fed.link.not_found`, `fed.link.down`, `fed.link.gap`, `fed.invitation.i
 `fed.invitation.expired`, `fed.rights.denied` (args side), `fed.request.timeout`,
 `fed.request.too_large`, `fed.ownership.not_owner`, `fed.licence.central_required`,
 `fed.loop.detected`, `fed.link.status` (args status), `fed.link.exists` (args site), `fed.fingerprint.mismatch`, `fed.pairing.unreachable` (args addresses),
-`fed.pairing.wrong_site` (args address), `fed.pairing.rate_limited` (args retryAfterSeconds), `fed.addresses.required` (args setting).
+`fed.pairing.wrong_site` (args address), `fed.pairing.rate_limited` (args retryAfterSeconds), `fed.addresses.required` (args setting),
+`fed.request.unsupported`. Why a link is not connected:
+`fed.link.unreachable`, `fed.link.lost`, `fed.link.silent`, `fed.link.suspended`, `fed.link.unconfirmed`, `fed.link.revoked`, `fed.link.replaced`, `fed.link.stopping`,
+`fed.link.peer_mismatch`, `fed.protocol.invalid`, `fed.protocol.unsupported`, `fed.loop.detected`.
+
+Health (HLT §5): a link that should be connected and is not for 5 min, or whose clocks differ by 30 s, is a warning.
 
 | EventId | Level | Message |
 |---|---|---|
-| 3600 | Information | Federation link {LinkId} to {Peer} active (resume from {Seq}) |
+| 3600 | Information | Federation link {LinkId} to {Peer} connected (session {Session}, version {Version}, protocol {Protocol}) |
 | 3601 | Warning | Federation link {LinkId} disconnected: {Reason} |
 | 3602 | Warning | Federation link {LinkId} lag {LagSeconds} s ({LagRecords} records) |
 | 3603 | Error | Federation link {LinkId} gap: log retention exceeded; full resync |
+| 3604 | Warning | The clock of {Peer} on federation link {LinkId} differs by {Seconds} s from the one of this node |
+| 3605 | Debug | Federation link {LinkId}: {Address} does not answer |
+| 3606 | Warning | The state of federation link {LinkId} could not be stored; the link goes on |
+| 3607 | Error | Dialling federation link {LinkId} failed; tried again |
 | 3610 | Information | Remote {Action} on {SiteId}/{Target} by {User}: {Outcome} |
 | 3620 | Information | Alarm {AlarmId} ownership {From} → {To} ({Reason}) |
 | 3630 | Information | Invitation for federation link {LinkId} created, valid until {ExpiresAt} |
@@ -263,7 +282,7 @@ Metrics: `watchpoint.federation.lag.seconds` (gauge per link), `watchpoint.feder
 | Id | Test |
 |---|---|
 | FED-U-001…006 | Pairing: invitation contents/expiry, fingerprint confirmation, certificates of each site by its own CA, pinning, revocation |
-| FED-U-007…010 | Link state machine and either-side initiation |
+| FED-U-007…010 | Either side dials; switching off, ending and losing a link, and the reason at both sites; the order of the addresses; a silent site |
 | FED-U-011…016 | Envelope seq/ack persistence; durable consumer acks only after peer ack; resume from cursor; gap detection and full resync |
 | FED-U-017…022 | Filters: scope, alarm priorities/rules, event paths/severity, state properties, health, personal data stripping |
 | FED-U-023…026 | Coalescing and bandwidth limits with sampling counters |

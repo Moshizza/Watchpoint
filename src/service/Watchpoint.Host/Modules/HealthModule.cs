@@ -4,6 +4,7 @@ using System.Security.Cryptography.X509Certificates;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Cluster.Contracts;
+using Watchpoint.Federation.Contracts;
 using Watchpoint.Files.Contracts;
 using Watchpoint.Health.Contracts;
 using Watchpoint.Host.Nats;
@@ -52,6 +53,7 @@ public sealed class HealthModule : IWatchpointModule
         services.AddSingleton<IPdfHealthSource>(sp => new PdfSource(sp));
         services.AddSingleton<IExportFolderHealthSource>(sp => new ExportFolderSource(sp));
         services.AddSingleton<IVideoHealthSource>(sp => new VideoSource(node.Node.Id, sp.GetService<Watchpoint.Video.Contracts.IVideoGateways>()));
+        services.AddSingleton<IFederationHealthSource>(sp => new FederationSource(sp.GetService<IFederationLinks>(), sp.GetService<IFederationConnections>()));
         services.AddSingleton<ILicenceHealthSource>(sp => new LicenceSource(sp.GetRequiredService<ILicenceGate>()));
         var snapshotInterval = Watchpoint.State.StateModule.SnapshotInterval(context.Configuration);
         var bundled = node.Nats.Mode == NatsMode.Bundled;
@@ -129,6 +131,24 @@ public sealed class HealthModule : IWatchpointModule
         {
             var load = membership?.Members.FirstOrDefault(m => m.Id == membership.Self)?.Load ?? NodeLoad.Empty;
             return new NodeLoadSample(load.Devices, load.Connections, load.Partitions, live.ConnectedSessions);
+        }
+    }
+
+    /// <summary>The links to other sites that should be connected (spec FED §5).</summary>
+    private sealed class FederationSource(IFederationLinks? links, IFederationConnections? connections) : IFederationHealthSource
+    {
+        public async ValueTask<IReadOnlyList<FederationLinkSample>> LinksAsync(CancellationToken ct)
+        {
+            var paired = links?.All.Where(l => l.Status == FederationLinkStatus.Paired).ToList();
+            if (paired is not { Count: > 0 })
+            {
+                return [];
+            }
+
+            var known = (await connections!.ReadAsync(ct)).ToDictionary(c => c.Link);
+            return [.. paired.Select(l => known.GetValueOrDefault(l.Id) is { } c
+                ? new FederationLinkSample(l.Id.Value, l.Name, c.Connected, c.Since, c.Reason, c.ClockDifference)
+                : new FederationLinkSample(l.Id.Value, l.Name, false, l.PairedAt ?? l.CreatedAt, null, null))];
         }
     }
 

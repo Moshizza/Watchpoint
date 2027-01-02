@@ -11,6 +11,7 @@ using Microsoft.Extensions.Logging;
 using Shouldly;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Federation.Contracts;
+using Watchpoint.Federation.Internal.Session;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Integrations.Tests.Support;
 using Watchpoint.Kernel.Results;
@@ -72,6 +73,12 @@ public sealed class FederationApiTests
         var version = accepted.Headers.ETag!.Tag;
         (await ReadAsync(await admin.PostAsJsonAsync(path + "/confirm", new { fingerprint }, Ct))).Code.ShouldBe("identity.stepup.required");
 
+        // How it stands: for who may see the links.
+        await child.States.FailedAsync(child.Links.All.Single(l => l.Peer is not null).Id, 0, new Ending(FedErrors.LinkUnreachableCode, false, false), Ct);
+        (await ReadAsync(await user.GetAsync("/api/v1/federation/connections", Ct))).ShouldBe((HttpStatusCode.Forbidden, "common.forbidden"));
+        var connection = (await admin.GetFromJsonAsync<JsonElement>("/api/v1/federation/connections", Ct)).GetProperty("items").EnumerateArray().ShouldHaveSingleItem();
+        (connection.GetProperty("connected").GetBoolean(), connection.GetProperty("reason").GetString(), connection.GetProperty("node").GetString()).ShouldBe((false, "fed.link.unreachable", "plant-1"));
+
         // To change: the version that was seen.
         (await ReadAsync(await PatchAsync(admin, path, """{"name":"Head office"}""", null))).ShouldBe(((HttpStatusCode)428, "common.version.required"));
         (await ReadAsync(await PatchAsync(admin, path, """{"name":"Head office"}""", "\"99\""))).ShouldBe((HttpStatusCode.PreconditionFailed, "common.version.conflict"));
@@ -102,6 +109,7 @@ public sealed class FederationApiTests
         builder.Services.AddSingleton<ISessionRegistry>(new FakeSessions());
         builder.Services.AddSingleton(site.Links);
         builder.Services.AddSingleton<IFederationLinks>(site.Links);
+        builder.Services.AddSingleton<IFederationConnections>(site.States);
         builder.Services.AddSingleton(site.Service);
         builder.Services.AddSingleton(new FederationStepUp(new SingleUseStepUp(AnyProof.Create<IAuthenticationService, AnyProof>(), time)));
         builder.Services.AddWatchpointApi(builder.Configuration, new SystemInfo(site.Id.Value, "node-1", "development", "1.2.3", [], ["https://node-1:8443"]), false);
