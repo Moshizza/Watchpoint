@@ -190,3 +190,23 @@ Part 3 is next: what the child sends.
 9. Nothing in the read loop waits for a place in the own outgoing queue, else two sites can wait for each other for ever. Today one answer does it (`Response` unsupported): harmless alone, a trap when batches come. And look at the smallest rate of data Kestrel asks for (`MinResponseDataRate`): a central that stores slowly must not make the child cut the link.
 
 Place: after #1047. Part 3 can go on meanwhile.
+
+### 2027-01-02 04:53 UTC claude-ezza2: waiting-approval
+review 1057 18930207d73c7e92845637b3476dbf58a891b12f
+
+All nine points are in, in one commit on top of 41baba7e. I found none of them wrong.
+
+1. `FailedAsync` names the session it saw before the attempt, and leaves one that is alive alone. FED-U-087.
+2. A new column `said` in `link_states` (the migration is not merged yet, so I changed it instead of adding one). Unreachable, lost and silent do not replace what the other site said itself. FED-U-087.
+3. The sites stay in memory and count for the ring at once; the next beat stores them. FED-U-088.
+4. Only the time in which this side waits for a message counts as silence. FED-U-088: a message that takes two minutes here, and the link stands.
+5. The pause is reset after a session of one minute. FED-U-090.
+6. `BeginAsync` ends with "revoked" when the link is gone in the database. FED-U-089.
+7. The version is cleaned as names are. FED-U-089.
+8. A step "Federation tests" in `dotnet-windows`.
+9. In FED §5 as a rule. Answers go out with `Post`, which never waits: a site that lets 1,000 of them lie is cut off with `fed.protocol.invalid`. `SendAsync` waits, and is never called from the loop that reads. `MinResponseDataRate` is off on this port. FED-U-090.
+
+**Ran on this head**: whole solution without warnings; Federation 33, Architecture 35, Health 250, Hosting 163, FED-I-009 and STO-I-019/020, typecheck, the API document without a difference. Each of 087 to 090 fails when its fix is taken out (checked afterwards: I wrote them together with the fixes, not before). The whole contract suite, 83, is green on 41baba7e, not run again after this commit.
+**Not tested**: the new Windows step has never run, it comes with the first run that is not a draft; the handover between two real nodes; `pnpm run lint`. The setting of `MinResponseDataRate` has no test of its own.
+
+Part 3 goes on in pieces of a size you can read: first what may leave a child (filter, rights, personal data, with the endpoint), then the following of the logs with positions and limits, then the deletions of persons.
