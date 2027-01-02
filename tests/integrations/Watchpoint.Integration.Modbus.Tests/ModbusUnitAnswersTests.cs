@@ -452,6 +452,66 @@ public sealed class ModbusUnitAnswersTests : IAsyncDisposable
         (await RefusedAsync(Settings(502, [], new { unitId = 257, template = "generic-io-8di-8do" }))).ShouldContain("/units/0/unitId");
     }
 
+    [Theory]
+    [InlineData("coil", "1")]
+    [InlineData("coil", "0")]
+    [InlineData("coil", "\"true\"")]
+    [InlineData("coil", "null")]
+    [InlineData("holding", "65536")]
+    [InlineData("holding", "-32769")]
+    [InlineData("holding", "1.5")]
+    [InlineData("holding", "true")]
+    [InlineData("holding", "\"{value}\"")]
+    public async Task MODB_U_060_A_value_that_would_be_taken_for_another_refuses_the_settings(string table, string value)
+    {
+        using var written = JsonDocument.Parse(value);
+        object[] wrong = [new { table, address = 1, value = written.RootElement }];
+        object[] right = [new { table = "coil", address = 1, value = true }];
+        foreach (var command in new object[]
+        {
+            new { write = wrong },
+            new { write = right, pulse = new { thenAfterMs = 1000, thenWrite = wrong } },
+        })
+        {
+            var error = await RefusedAsync(Settings(502, [Commands(new Dictionary<string, object> { ["pulse.pulse"] = command })], new { unitId = 1, template = "own" }));
+            error.ShouldContain("/units/0/template");
+            error.ShouldContain("\"out\"", customMessage: "the device is named");
+        }
+
+        var expected = new { write = right, verify = new { table = "coil", address = 1, expected = 1 } };
+        (await RefusedAsync(Settings(502, [Commands(new Dictionary<string, object> { ["pulse.pulse"] = expected })], new { unitId = 1, template = "own" }))).ShouldContain("expected value");
+    }
+
+    [Theory]
+    [InlineData(65535, 65535)]
+    [InlineData(0, 0)]
+    [InlineData(-1, 65535)]
+    public async Task MODB_U_061_A_register_takes_every_value_of_16_bits(int value, int expected)
+    {
+        await using var server = new ModbusTestServer();
+        server.HoldingRegisters[1] = 7;
+        await StartAsync(server.Port, "own", own: Commands(new Dictionary<string, object> { ["switchable.switchOn"] = new { write = new[] { new { table = "holding", address = 1, value } } } }));
+
+        (await RunAsync("out", "switchable.switchOn")).Outcome.ShouldBe(CommandOutcome.Succeeded);
+
+        server.HoldingRegisters[1].ShouldBe((ushort)expected);
+    }
+
+    [Fact]
+    public async Task MODB_U_062_An_unknown_data_type_refuses_the_settings()
+    {
+        var own = JsonSerializer.SerializeToElement(new
+        {
+            id = "own",
+            devices = new[] { new { key = "d", type = "t", points = new[] { new { property = "a.b", table = "holding", address = 1, dataType = "flaot32" } } } },
+        });
+
+        var error = await RefusedAsync(Settings(502, [own], new { unitId = 1, template = "own" }));
+        error.ShouldContain("/units/0/template");
+        error.ShouldContain("flaot32");
+        error.ShouldContain("\"d\"");
+    }
+
     private static JsonElement Commands(Dictionary<string, object> commands) => JsonSerializer.SerializeToElement(new
     {
         id = "own",

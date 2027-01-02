@@ -224,7 +224,9 @@ public static partial class TemplateLoader
             "int64" => 4,
             "uint64" => 4,
             "float64" => 4,
-            _ => 1
+            "stringascii" => 1,
+            "stringutf8" => 1,
+            _ => throw new TemplateException($"a data type of a register or bit instead of {Shown(dataType)}"),
         };
     }
 
@@ -238,10 +240,30 @@ public static partial class TemplateLoader
             {
                 throw new TemplateException($"the table coil or holding for a write instead of {table}");
             }
+
+            // A value taken for another one switches an output the wrong way. A signed register may be written as a negative number.
+            var fits = write.Value switch
+            {
+                null => false,
+                JsonElement value when table == ModbusTable.Coil => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
+                JsonElement value => value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var number) && number is >= short.MinValue and <= ushort.MaxValue,
+                _ => true,
+            };
+            if (!fits)
+            {
+                throw new TemplateException(table == ModbusTable.Coil
+                    ? $"true or false as the value of a coil instead of {Shown(write.Value)}"
+                    : $"a whole number from -32768 to 65535 as the value of a register instead of {Shown(write.Value)}");
+            }
         }
 
         if (command.Verify is { } verify)
         {
+            if (verify.Expected is null or JsonElement { ValueKind: not (JsonValueKind.True or JsonValueKind.False) })
+            {
+                throw new TemplateException($"true or false as the expected value instead of {Shown(verify.Expected)}");
+            }
+
             ResolveAddress(verify.Table, verify.Address, command.Index, command.AddressOffset);
         }
     }

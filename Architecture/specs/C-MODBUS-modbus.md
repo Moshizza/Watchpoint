@@ -143,6 +143,8 @@ into the entries of `units` and `templates`; the connector does, and refuses the
 |---|---|
 | `/units/<n>/template` | An address of a point, a `write`, `thenWrite` or `verify` that is neither a number nor an expression with a value; or that is not within 0–65535 with the `offset`, for a value of several registers up to the last one. For each repeated device. The text names the device and the address |
 | `/units/<n>/template` | A traditional number of another table; a write to `discreteInput` or `input` |
+| `/units/<n>/template` | The `value` of a write that is not `true` or `false` for a coil, or not a whole number from -32768 to 65535 for a register (a negative one is written as the signed register it is); an `expected` that is not `true` or `false` |
+| `/units/<n>/template` | A `dataType` that is not in §5.1 |
 | `/units/<n>/template` | `repeat.count` below 1, or more than **10,000 devices** in a unit, all its entries together |
 | `/units/<n>/template` | A device key that the unit has already; `prefix` tells two entries of one unit apart |
 | `/units/<n>/unitId` | Not within 0–255 |
@@ -212,7 +214,7 @@ change. Points of a device that is switched off are left out, and then blocks ar
 ### 7.4 Commands (`CommandMapper`)
 
 - Template `commands` map capability commands to writes: FC5 (single coil), FC6 (single
-  register), FC15/16 (multiple) chosen by table and value width; the value is `true`, `false` or a number.
+  register), FC15/16 (multiple) chosen by table and value width; the value is `true` or `false` for a coil and a whole number for a register (§5.3).
   The address is that of the command's own device (§5), in the unit of that device: two units may have devices with the same key.
 - `verify` (table, address, expected) reads back after the write.
 - **Pulse** (`pulse.thenWrite`): a second write after `thenAfter`, the argument of the command (`{duration}`), or after `thenAfterMs` when the command has
