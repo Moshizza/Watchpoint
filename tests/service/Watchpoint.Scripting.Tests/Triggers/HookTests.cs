@@ -29,7 +29,7 @@ public sealed class HookTests : IDisposable
 {
     private const string Secret = "a secret of the hook";
     private const string Body = """{"count":3}""";
-    
+
     private readonly TriggerHarness _h = new();
     private readonly HookHost _host = new();
     private readonly NotedCalls _calls = new();
@@ -161,6 +161,14 @@ public sealed class HookTests : IDisposable
         _host.Started.Count.ShouldBe(3);
         (await SendAsync(Sign(Body, "evt-1"))).Status.ShouldBe(204);
         _host.Started.Count.ShouldBe(4, "after five minutes the id is a new request");
+
+        // Signed anew while it is known, it is known for as long as the new signature is fresh.
+        _h.Site.Time.Advance(TimeSpan.FromMinutes(4));
+        var anew = Sign(Body, "evt-1");
+        await SendAsync(anew);
+        _h.Site.Time.Advance(TimeSpan.FromMinutes(4));
+        await SendAsync(anew);
+        _host.Started.Count.ShouldBe(4);
     }
 
     [Fact]
@@ -186,10 +194,17 @@ public sealed class HookTests : IDisposable
         (await SendAsync(Sign(Body, "full"))).Status.ShouldBe(204);
         _host.Started.Count.ShouldBe(4);
 
+        // The script host ended: nobody knows how far the handler got, so the same request does not start it again.
+        _host.Error = (ScriptInvocationOutcome.Refused, Error.Unavailable(ScriptErrors.HostUnavailable));
+        (await SendAsync(Sign(Body, "ended"))).ShouldBe(HookAnswer.Refused(503, ScriptErrors.HostUnavailable));
+        _host.Error = null;
+        (await SendAsync(Sign(Body, "ended"))).ShouldBe(HookAnswer.Refused(503, ScriptErrors.HostUnavailable));
+        _host.Started.Count.ShouldBe(5);
+
         // Without the note nothing starts.
         _calls.Broken = true;
         (await SendAsync(Sign(Body, "noted"))).ShouldBe(HookAnswer.Refused(503, "common.unavailable"));
-        _host.Started.Count.ShouldBe(4);
+        _host.Started.Count.ShouldBe(5);
     }
 
     [Fact]
@@ -278,6 +293,11 @@ public sealed class HookTests : IDisposable
         _audit.Records.Count.ShouldBe(2);
         _audit.Records.ShouldAllBe(r => r.Action.Value == "scripts.hookSecretMade" && r.Severity == AuditSeverity.Sensitive && !r.Details!.Value.GetRawText().Contains(old) && !r.Details!.Value.GetRawText().Contains(current));
 
+        // A slip in the schema does not end the secret: the webhook is still in the code.
+        Register(script, ("count", new { schema = new { pattern = "x" } }));
+        _h.Table.Hooks.ShouldHaveSingleItem().Value.ShouldBe(["count"]);
+        Register(script, ("count", new { }));
+
         // A version that runs without the webhook ends its secret; what is over is deleted without a request.
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         var looking = _runs.RunAsync(stop.Token);
@@ -337,10 +357,7 @@ public sealed class HookTests : IDisposable
             }
 
             var isNew = !Known.TryGetValue(call, out var known) || known.Until < now;
-            if (isNew)
-            {
-                Known[call] = (until, null);
-            }
+            Known[call] = isNew ? (until, null) : (until > known.Until ? until : known.Until, known.Answer);
 
             return Task.FromResult((isNew, isNew ? null : known.Answer));
         }

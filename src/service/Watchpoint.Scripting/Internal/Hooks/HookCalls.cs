@@ -16,7 +16,7 @@ internal interface IHookCalls
     /// <summary>Takes a request, in one step: of two that ask at once one is told yes.</summary>
     /// <param name="call">The request.</param>
     /// <param name="now">The time.</param>
-    /// <param name="until">How long the same one is known.</param>
+    /// <param name="until">How long the same one is known at least; one that came again with a later signature is known for longer.</param>
     /// <param name="ct">Cancellation.</param>
     /// <returns>Whether it is new; if not, the answer to it, once there is one.</returns>
     Task<(bool IsNew, HookAnswer? Kept)> TakeAsync(HookCall call, DateTimeOffset now, DateTimeOffset until, CancellationToken ct);
@@ -46,6 +46,8 @@ internal sealed class HookCalls(IDbContextFactory<ScriptingDbContext> factory) :
             return (true, null);
         }
 
+        // Signed anew it is fresh for longer, so it is known for longer.
+        await Of(db, call).Where(c => c.Until < until.ToUniversalTime()).ExecuteUpdateAsync(c => c.SetProperty(x => x.Until, until.ToUniversalTime()), ct).ConfigureAwait(false);
         var answer = await Of(db, call).Select(c => c.Answer).FirstOrDefaultAsync(ct).ConfigureAwait(false);
         return (false, answer is null ? null : JsonSerializer.Deserialize<HookAnswer>(answer));
     }

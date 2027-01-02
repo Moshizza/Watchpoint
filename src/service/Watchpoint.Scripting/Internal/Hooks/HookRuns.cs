@@ -59,9 +59,9 @@ internal sealed class HookRuns(TriggerTable table, IScriptHost host, IHookCalls 
                     await calls.TidyAsync(time.GetUtcNow(), ct).ConfigureAwait(false);
 
                     // A version that loaded says which webhooks there are. One that did not, or does not run, says nothing.
-                    foreach (var (script, listeners) in table.Scripts)
+                    foreach (var (script, hooks) in table.Hooks)
                     {
-                        await secrets.KeepOnlyAsync(script, [.. listeners.Where(l => l.Kind == Kind).Select(NameOf)], ct).ConfigureAwait(false);
+                        await secrets.KeepOnlyAsync(script, hooks, ct).ConfigureAwait(false);
                     }
                 }
 #pragma warning disable CA1031 // The database or the log is away for a moment: it is tried again.
@@ -177,7 +177,9 @@ internal sealed class HookRuns(TriggerTable table, IScriptHost host, IHookCalls 
             {
                 ScriptInvocationOutcome.Succeeded => (HookAnswer.Of(result.Result), true),
                 ScriptInvocationOutcome.Failed => (HookAnswer.Refused(StatusCodes.Status500InternalServerError, result.Error?.Code.Value ?? ScriptErrors.ScriptError), true),
-                _ => (HookAnswer.Refused(StatusCodes.Status503ServiceUnavailable, result.Error?.Code.Value ?? ScriptErrors.HostUnavailable), false),
+
+                // The script host can have ended in the middle of it: nobody knows how far the handler got, so it counts as run.
+                _ => (HookAnswer.Refused(StatusCodes.Status503ServiceUnavailable, result.Error?.Code.Value ?? ScriptErrors.HostUnavailable), result.Error is null or { Code.Value: ScriptErrors.HostUnavailable }),
             };
         }
         catch (TimeoutException)

@@ -15,6 +15,7 @@ internal sealed class TriggerTable(ScriptSchemas schemas, ILogger<TriggerTable> 
 {
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, IReadOnlyList<Listener>> _scripts = [];
+    private readonly Dictionary<Guid, IReadOnlyList<string>> _hooks = [];
     private TaskCompletionSource _changed = New();
     private volatile TriggerIndex _index = TriggerIndex.Empty;
 
@@ -24,14 +25,14 @@ internal sealed class TriggerTable(ScriptSchemas schemas, ILogger<TriggerTable> 
     /// <summary>Gets who listens to what.</summary>
     public TriggerIndex Current => _index;
 
-    /// <summary>Gets the scripts that run here, with their handlers.</summary>
-    public IReadOnlyList<KeyValuePair<Guid, IReadOnlyList<Listener>>> Scripts
+    /// <summary>Gets the scripts that run here, with the names of the webhooks in their code, also of those that never start.</summary>
+    public IReadOnlyList<KeyValuePair<Guid, IReadOnlyList<string>>> Hooks
     {
         get
         {
             lock (_gate)
             {
-                return [.. _scripts];
+                return [.. _hooks];
             }
         }
     }
@@ -56,6 +57,7 @@ internal sealed class TriggerTable(ScriptSchemas schemas, ILogger<TriggerTable> 
         ArgumentNullException.ThrowIfNull(script);
         ArgumentNullException.ThrowIfNull(handlers);
         List<Listener> listeners = [];
+        List<string> hooks = [];
         foreach (var handler in handlers)
         {
             using var registration = JsonDocument.Parse(handler);
@@ -66,6 +68,11 @@ internal sealed class TriggerTable(ScriptSchemas schemas, ILogger<TriggerTable> 
             }
 
             var arguments = registration.RootElement.GetProperty("args").Clone();
+            if (kind == HookRuns.Kind && arguments.GetArrayLength() > 0 && arguments[0].ValueKind == JsonValueKind.String)
+            {
+                hooks.Add(arguments[0].GetString()!);
+            }
+
             HookSchema? schema = null;
             var refusal = Refusal(kind, arguments);
             if (refusal is null && kind == HookRuns.Kind)
@@ -85,7 +92,7 @@ internal sealed class TriggerTable(ScriptSchemas schemas, ILogger<TriggerTable> 
 
         lock (_gate)
         {
-            _scripts[script.ScriptId] = listeners;
+            (_scripts[script.ScriptId], _hooks[script.ScriptId]) = (listeners, hooks);
             Publish();
         }
 
@@ -103,6 +110,7 @@ internal sealed class TriggerTable(ScriptSchemas schemas, ILogger<TriggerTable> 
                 return;
             }
 
+            _hooks.Remove(script);
             Publish();
         }
 

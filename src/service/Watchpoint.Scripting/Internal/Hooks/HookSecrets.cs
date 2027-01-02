@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Watchpoint.Automations.Contracts;
+using Watchpoint.Kernel.Ids;
 using Watchpoint.Secrets.Contracts;
 
 namespace Watchpoint.Scripting.Internal.Hooks;
@@ -8,6 +9,7 @@ namespace Watchpoint.Scripting.Internal.Hooks;
 internal sealed class HookSecrets(ISecretVault? vault = null)
 {
     private static readonly byte[] _nobody = RandomNumberGenerator.GetBytes(43);
+    private static readonly SecretId _none = SecretId.New();
 
     /// <summary>Whether a request was signed with the secret of a webhook. A script that does not exist is asked about like any other.</summary>
     /// <param name="script">The script, or none.</param>
@@ -18,11 +20,12 @@ internal sealed class HookSecrets(ISecretVault? vault = null)
     /// <returns>Whether it was; <see langword="null"/> when there is no secret.</returns>
     public async Task<bool?> MatchesAsync(Guid script, string hook, HookSignature signature, ReadOnlyMemory<byte> body, CancellationToken ct)
     {
-        using var secret = await FindAsync(script, hook, ct).ConfigureAwait(false) is { } known
-            && (await vault!.ReadAsync(known.Id, known.Owner, "webhook of a script", ct).ConfigureAwait(false)).TryGetValue(out var value, out _) ? value : null;
+        // Read and compared also when there is none: how long the answer takes says nothing.
+        var known = await FindAsync(script, hook, ct).ConfigureAwait(false);
+        using var secret = vault is not null
+            && (await vault.ReadAsync(known?.Id ?? _none, Owner(script), "webhook of a script", ct).ConfigureAwait(false)).TryGetValue(out var value, out _) ? value : null;
         if (secret is null)
         {
-            // Compared all the same: how long it takes says nothing.
             signature.Matches(_nobody, body.Span);
             return null;
         }

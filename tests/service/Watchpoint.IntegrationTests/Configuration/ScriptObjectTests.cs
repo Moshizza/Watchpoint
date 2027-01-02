@@ -737,7 +737,9 @@ public sealed class ScriptObjectTests(PostgresContainerFixture postgres) : Modul
         (await node.ScalarAsync<long>("SELECT count(*) FROM wp_scripting.hook_calls WHERE answer IS NOT NULL", Ct)).ShouldBe(3);
         var (call, now) = (new HookCall(script, "in", "id:race"), DateTimeOffset.UtcNow);
         (await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => calls.TakeAsync(call, now, now.AddMinutes(5), Ct)))).Count(c => c.IsNew).ShouldBe(1);
-        (await calls.TakeAsync(call, now.AddMinutes(6), now.AddMinutes(11), Ct)).IsNew.ShouldBeTrue();
+        (await calls.TakeAsync(call, now.AddMinutes(4), now.AddMinutes(9), Ct)).IsNew.ShouldBeFalse();
+        (await calls.TakeAsync(call, now.AddMinutes(6), now.AddMinutes(11), Ct)).IsNew.ShouldBeFalse("it came again, signed anew");
+        (await calls.TakeAsync(call, now.AddMinutes(12), now.AddMinutes(17), Ct)).IsNew.ShouldBeTrue();
         await calls.TidyAsync(now.AddMinutes(7), Ct);
         (await node.ScalarAsync<long>("SELECT count(*) FROM wp_scripting.hook_calls", Ct)).ShouldBe(1);
 
