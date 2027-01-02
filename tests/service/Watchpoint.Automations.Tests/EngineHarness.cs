@@ -559,6 +559,9 @@ internal sealed class EngineNode : IAutomationReports, IAsyncDisposable
 
     public ScreenPanels Panels { get; }
 
+    /// <summary>How many alarms the engine asks for while their runs go on without them.</summary>
+    public int MaxLateAlarms { set => _engine.MaxLateAlarms = value; }
+
     public Task TidyAsync() => _history.TidyAsync(Harness.Ct);
 
     public List<(int Runs, IReadOnlyList<string> Names)> Interrupted { get; } = [];

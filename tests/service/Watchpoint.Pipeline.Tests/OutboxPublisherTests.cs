@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using Shouldly;
 using Watchpoint.Kernel.Testing;
@@ -21,12 +23,14 @@ public sealed class OutboxPublisherTests : IDisposable
     private readonly FakeRegistryOutbox _outbox;
     private readonly CancellationTokenSource _stop = new();
     private readonly List<Task> _running = [];
+    private readonly SignallingLogger _log;
     private FakeLeaseGate? _gate;
 
     public OutboxPublisherTests()
     {
         _harness = new PipelineHarness(time: _clock);
         _outbox = new FakeRegistryOutbox(_harness.Time);
+        _log = new SignallingLogger(_harness.Logger<RegistryOutboxPublisher>(), _clock);
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -50,7 +54,8 @@ public sealed class OutboxPublisherTests : IDisposable
         var r2 = _outbox.Add(2);
         var publisher = Start();
 
-        await _harness.PumpUntilAsync(() => _outbox.SentRevisions.Count == 3);
+        await MarkedAsync(3);
+        await HappensAsync(_outbox.IdleAsync); // the round is over
 
         var stored = _harness.Broker.Messages(CfgStream);
         stored.Select(m => m.Headers["Nats-Msg-Id"]).ShouldBe(Enumerable.Range(1, 3).Select(r => RegistryOutboxPublisher.RecordId(r).ToString("D")));
@@ -76,7 +81,7 @@ public sealed class OutboxPublisherTests : IDisposable
 
         // A record committed later wakes the idle publisher without waiting for the poll interval.
         _outbox.Add(4);
-        await SettleAsync(() => _outbox.SentRevisions.Count == 4);
+        await MarkedAsync(1);
         _outbox.SentRevisions.ShouldBe([1L, 2L, 3L, 4L]);
         _harness.Broker.Messages(CfgStream).Count.ShouldBe(4);
         _harness.Logs.WithEventId(1612).ShouldHaveSingleItem().Properties["Records"].ShouldBe(3); // the backlog; a single record logs nothing
@@ -91,9 +96,21 @@ public sealed class OutboxPublisherTests : IDisposable
         _harness.Broker.PublishFault = (_, _) => PublishFault.Lost;
         var publisher = Start();
 
-        // Every attempt fails after Log:AppendTimeout; the publisher waits 1 s, 2 s, 4 s … (TimeProvider) and nothing is marked.
-        await _harness.PumpUntilAsync(() => _harness.Logs.WithEventId(1611).Count() >= 4, TimeSpan.FromSeconds(1));
-        _harness.Logs.WithEventId(1611).Take(4).Select(l => (TimeSpan)l.Properties["Delay"]!)
+        // Every attempt fails after Log:AppendTimeout; the publisher waits 1 s, 2 s, 4 s … (TimeProvider) and nothing is marked. The clock moves only when it waits.
+        var timers = 0L;
+        foreach (var delay in new[] { 1, 2, 4, 8 })
+        {
+            await _clock.WaitForTimersAsync(timers + 1, Ct); // the time limit of the append
+            _clock.Advance(_harness.Options.AppendTimeout);
+            timers = await LoggedAsync(1611) + 1;
+            await _clock.WaitForTimersAsync(timers, Ct); // the delay
+            if (delay < 8)
+            {
+                _clock.Advance(TimeSpan.FromSeconds(delay));
+            }
+        }
+
+        _harness.Logs.WithEventId(1611).Select(l => (TimeSpan)l.Properties["Delay"]!)
             .ShouldBe([TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(8)]);
         _harness.Logs.WithEventId(1611).ShouldAllBe(l => (long)l.Properties["Revision"]! == 1L && l.Level == LogLevel.Warning);
         _outbox.SentRevisions.ShouldBeEmpty();
@@ -101,13 +118,15 @@ public sealed class OutboxPublisherTests : IDisposable
 
         // The log is back: both records are published, in order, once; the recovery is logged.
         _harness.Broker.PublishFault = null;
-        await _harness.PumpUntilAsync(() => _outbox.SentRevisions.Count == 2, TimeSpan.FromSeconds(1));
+        _clock.Advance(TimeSpan.FromSeconds(8));
+        await MarkedAsync(2);
+        await HappensAsync(_outbox.IdleAsync); // the round is over
         _harness.Broker.Messages(CfgStream).Select(m => m.Headers["Nats-Msg-Id"])
             .ShouldBe([RegistryOutboxPublisher.RecordId(1).ToString("D"), RegistryOutboxPublisher.RecordId(2).ToString("D")]);
         var caughtUp = _harness.Logs.WithEventId(1612).ShouldHaveSingleItem();
         caughtUp.Properties["First"].ShouldBe(1L);
         caughtUp.Properties["Last"].ShouldBe(2L);
-        ((int)caughtUp.Properties["FailedAttempts"]!).ShouldBeGreaterThanOrEqualTo(4);
+        ((int)caughtUp.Properties["FailedAttempts"]!).ShouldBe(4);
         await StopAsync(publisher);
     }
 
@@ -124,7 +143,7 @@ public sealed class OutboxPublisherTests : IDisposable
         _outbox.Add(5);
 
         var publisher = Start();
-        await _harness.PumpUntilAsync(() => _outbox.SentRevisions.Count == 5);
+        await MarkedAsync(2);
 
         _harness.Broker.Messages(CfgStream).Select(m => m.Headers["Nats-Msg-Id"])
             .ShouldBe([RegistryOutboxPublisher.RecordId(4).ToString("D"), RegistryOutboxPublisher.RecordId(5).ToString("D")]);
@@ -138,9 +157,16 @@ public sealed class OutboxPublisherTests : IDisposable
         // The acknowledgement is held back: the record is in the log but not yet marked.
         var ackGate = new TaskCompletionSource();
         _harness.Broker.AckGate = ackGate.Task;
+        var sent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _harness.Broker.PublishFault = (_, _) =>
+        {
+            sent.TrySetResult();
+            return PublishFault.None;
+        };
         _outbox.Add(1);
         var publisher = Start();
-        await _harness.PumpUntilAsync(() => _harness.Broker.Messages(CfgStream).Count == 1);
+        await sent.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        _harness.Broker.Messages(CfgStream).Count.ShouldBe(1); // the broker answers once it has stored the message
         for (var i = 0; i < 1000; i++)
         {
             await Task.Yield();
@@ -150,7 +176,7 @@ public sealed class OutboxPublisherTests : IDisposable
 
         ackGate.SetResult();
         _harness.Broker.AckGate = null;
-        await _harness.PumpUntilAsync(() => _outbox.SentRevisions.Count == 1);
+        await MarkedAsync(1);
         await StopAsync(publisher);
 
         // The node crashed after the log acknowledged revision 2 but before the mark was stored: after the restart the
@@ -161,7 +187,7 @@ public sealed class OutboxPublisherTests : IDisposable
         _outbox.Unmark(2);
 
         var restarted = Start();
-        await _harness.PumpUntilAsync(() => _outbox.SentRevisions.Count == 2);
+        await MarkedAsync(1);
         _harness.Broker.PublishAttempts.Count(a => a.MessageId == envelope.Id.ToString("D")).ShouldBe(2);
         _harness.Broker.Messages(CfgStream).Select(m => m.Sequence).ShouldBe([1L, 2L]);
         await StopAsync(restarted);
@@ -177,7 +203,7 @@ public sealed class OutboxPublisherTests : IDisposable
         _outbox.Add(2);
         var publisher = Start();
 
-        await _harness.PumpUntilAsync(() => _outbox.SentRevisions.Count == 2);
+        await MarkedAsync(2);
         _harness.Broker.Messages(CfgStream).Select(m => m.Headers["Nats-Msg-Id"]).ShouldBe([RegistryOutboxPublisher.RecordId(2).ToString("D")]);
         var skipped = _harness.Logs.WithEventId(1613).ShouldHaveSingleItem();
         skipped.Level.ShouldBe(LogLevel.Error);
@@ -204,11 +230,15 @@ public sealed class OutboxPublisherTests : IDisposable
             _clock.Advance(advance ?? poll);
 
             // The round is over once the next poll timer is armed (after the read and the prune check).
-            await SettleAsync(() => _outbox.Reads > reads && _clock.TimersCreated >= _outbox.Reads, () => $"reads {reads}, timers {_clock.TimersCreated}, now {_clock.GetUtcNow():O}");
+            await HappensAsync(_outbox.IdleAsync);
+            await _clock.WaitForTimersAsync(reads + 1, Ct);
         }
 
         // Idle: the first round prunes sent records older than the retention (24 h): nothing to delete yet.
-        await SettleAsync(() => _outbox.PruneThresholds.Count == 1);
+        // The signal of the record added above ends the first wait at once.
+        await HappensAsync(_outbox.IdleAsync);
+        await HappensAsync(_outbox.IdleAsync);
+        _outbox.PruneThresholds.Count.ShouldBe(1);
         _outbox.PruneThresholds[0].ShouldBe(start - _harness.Options.OutboxSentRetention);
         _outbox.Revisions.ShouldBe([1L]);
 
@@ -238,10 +268,10 @@ public sealed class OutboxPublisherTests : IDisposable
         var reads = _outbox.Reads;
         await _clock.WaitForTimersAsync(reads, Ct);
         _clock.Advance(TimeSpan.FromHours(24));
-        await SettleAsync(() => _harness.Logs.WithEventId(1614).Count() == 1);
+        await LoggedAsync(1614);
         await _clock.WaitForTimersAsync(reads + 1, Ct); // the retry delay
         _clock.Advance(TimeSpan.FromSeconds(1));
-        await SettleAsync(() => _harness.Logs.WithEventId(1614).Count() == 2);
+        await LoggedAsync(1614);
         await _clock.WaitForTimersAsync(reads + 2, Ct);
         _harness.Logs.WithEventId(1614).Select(l => (TimeSpan)l.Properties["Delay"]!).ShouldBe([TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2)]);
         _harness.Logs.WithEventId(1614).ShouldAllBe(l => l.Level == LogLevel.Warning && l.Exception is InvalidOperationException);
@@ -249,7 +279,7 @@ public sealed class OutboxPublisherTests : IDisposable
         _outbox.Fault = null;
         _outbox.Add(2);
         _clock.Advance(TimeSpan.FromSeconds(2));
-        await SettleAsync(() => _outbox.SentRevisions.Contains(2));
+        await MarkedAsync(1);
         _harness.Broker.Messages(CfgStream).Count.ShouldBe(1);
         await StopAsync(publisher);
     }
@@ -262,19 +292,20 @@ public sealed class OutboxPublisherTests : IDisposable
         var publisher = Start();
 
         // Not held: nothing is read or published, whatever the time.
-        await SettleAsync(() => _gate.Waits.Count == 1);
+        await HappensAsync(_gate.AskedAsync);
         _clock.Advance(_harness.Options.OutboxPollInterval * 3);
         await Task.Yield();
         _outbox.Reads.ShouldBe(0);
         _harness.Broker.PublishAttempts.ShouldBeEmpty();
         _gate.Waits.ShouldBe([RegistryOutboxPublisher.LeaseName]);
 
+        // The clock stands still: one that runs on while the publisher works lets its time limits pass, and it retries.
         _gate.Grant();
-        await _harness.PumpUntilAsync(() => _outbox.SentRevisions.Count == 1);
+        await HappensAsync(_outbox.MarkedAsync);
 
         // Lost: the loop stops (1615) and waits for the lease again; a new record stays unsent.
         _gate.Revoke();
-        await SettleAsync(() => _gate.Waits.Count == 2, () => $"waits {_gate.Waits.Count}");
+        await HappensAsync(_gate.AskedAsync);
         _harness.Logs.WithEventId(1615).ShouldHaveSingleItem().Properties["Lease"].ShouldBe(RegistryOutboxPublisher.LeaseName);
         _outbox.Add(2);
         var reads = _outbox.Reads;
@@ -285,7 +316,7 @@ public sealed class OutboxPublisherTests : IDisposable
 
         // Held again: publishing resumes from the oldest unsent record; stopping the node ends the run without error.
         _gate.Grant();
-        await _harness.PumpUntilAsync(() => _outbox.SentRevisions.Count == 2);
+        await HappensAsync(_outbox.MarkedAsync);
         _harness.Broker.Messages(CfgStream).Select(m => m.Headers["Nats-Msg-Id"]).ShouldBe([RegistryOutboxPublisher.RecordId(1).ToString("D"), RegistryOutboxPublisher.RecordId(2).ToString("D")]);
         await StopAsync(publisher);
         publisher.Run.IsCompletedSuccessfully.ShouldBeTrue();
@@ -306,7 +337,7 @@ public sealed class OutboxPublisherTests : IDisposable
         var size = limit.Measure(first);
         _harness.Options.MaxMessageSize = size - 1;
         var publisher = Start();
-        await _harness.PumpUntilAsync(() => _outbox.SentRevisions.Count == 1);
+        await MarkedAsync(1);
         _harness.Logs.WithEventId(1613).ShouldHaveSingleItem().Properties["Code"].ShouldBe(PipelineErrors.RecordTooLargeCode);
         _harness.Broker.Messages(CfgStream).ShouldBeEmpty();
 
@@ -315,28 +346,28 @@ public sealed class OutboxPublisherTests : IDisposable
         _harness.Options.MaxMessageSize = size;
         var second = _outbox.Add(2, changes: 200);
         limit.Measure(second).ShouldBe(size);
-        await _harness.PumpUntilAsync(() => _outbox.SentRevisions.Count == 2);
+        await MarkedAsync(1);
         var stored = _harness.Broker.Messages(CfgStream).ShouldHaveSingleItem();
         stored.Headers.ShouldContainKey("traceparent");
         stored.Headers["Nats-Msg-Id"].ShouldBe(RegistryOutboxPublisher.RecordId(2).ToString("D"));
         await StopAsync(publisher);
     }
 
-    /// <summary>Lets the publisher's continuations run (no time passes) until <paramref name="done"/> holds.</summary>
-    private static async Task SettleAsync(Func<bool> done, Func<string>? describe = null)
+    /// <summary>Waits for a signal of the publisher; a slow thread only makes the test slower.</summary>
+    private static Task HappensAsync(Func<CancellationToken, Task> signal) => signal(Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+    /// <summary>Waits until so many more records are marked as sent.</summary>
+    private async Task MarkedAsync(int records)
     {
-        for (var i = 0; i < 100_000; i++)
+        for (var i = 0; i < records; i++)
         {
-            if (done())
-            {
-                return;
-            }
-
-            await Task.Yield();
+            await HappensAsync(_outbox.MarkedAsync);
         }
-
-        throw new TimeoutException("The condition was not met without advancing the clock. " + describe?.Invoke());
     }
+
+    /// <summary>Waits until the publisher writes the next line of this kind.</summary>
+    /// <returns>How many timers there were at that moment: the delay after it is the next one.</returns>
+    private Task<long> LoggedAsync(int eventId) => _log.LoggedAsync(eventId, Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct);
 
     private RegistryOutboxPublisher Publisher() => new(
         _outbox,
@@ -346,7 +377,7 @@ public sealed class OutboxPublisherTests : IDisposable
         _harness.Time,
         _harness.Metrics,
         _gate ?? (ILeaseGate)new AlwaysHeldLeaseGate(),
-        _harness.Logger<RegistryOutboxPublisher>());
+        _log);
 
     private (RegistryOutboxPublisher Publisher, Task Run, CancellationTokenSource Stop) Start()
     {
@@ -363,5 +394,26 @@ public sealed class OutboxPublisherTests : IDisposable
         await running.Run.WaitAsync(TimeSpan.FromSeconds(10), Ct);
         running.Stop.Dispose();
         running.Publisher.Dispose();
+    }
+
+    /// <summary>Passes the lines of the publisher on and signals each of them.</summary>
+    private sealed class SignallingLogger(ILogger<RegistryOutboxPublisher> inner, TestClock clock) : ILogger<RegistryOutboxPublisher>
+    {
+        private readonly ConcurrentDictionary<int, Channel<long>> _lines = new();
+
+        public Task<long> LoggedAsync(int eventId, CancellationToken ct) => Lines(eventId).Reader.ReadAsync(ct).AsTask();
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => inner.BeginScope(state);
+
+        public bool IsEnabled(LogLevel logLevel) => inner.IsEnabled(logLevel);
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            inner.Log(logLevel, eventId, state, exception, formatter);
+            Lines(eventId.Id).Writer.TryWrite(clock.TimersCreated);
+        }
+
+        private Channel<long> Lines(int eventId) => _lines.GetOrAdd(eventId, _ => Channel.CreateUnbounded<long>());
     }
 }
