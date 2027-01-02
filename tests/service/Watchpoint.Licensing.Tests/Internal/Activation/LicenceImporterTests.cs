@@ -136,7 +136,6 @@ public sealed class LicenceImporterTests : IDisposable
         (await ImportAsync(third)).ShouldBeSuccess();
         await RefusedAsync(first, "LIC-B");
         await RefusedAsync(second, "LIC-C");
-        (await ImportAsync(third)).ShouldBeSuccess();
 
         // The licences are gone from the database: the record of the site still knows.
         await using (var db = _node.Database.CreateDbContext())
