@@ -283,7 +283,7 @@ export interface DiscoveredRecord {
   type: { id: string; version: string };
   vendorName: string;
   /** What the system says of it; `suggestedLocation` names the place where it is (REG §8). */
-  vendorAttributes?: Record<string, unknown>;
+  vendorAttributes?: Record<string, { k: string; v?: unknown }>;
   status: DiscoveredStatus;
 }
 

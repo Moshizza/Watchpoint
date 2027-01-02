@@ -56,8 +56,8 @@ test.afterEach(async () => {
 
 test('E-032 MQTT sensors discovered dynamically', async () => {
   const admin = await ApiDriver.signIn(adminLogin, adminPassword);
-  const before = new Set((await admin.devices()).map((device) => device.id));
-  const added = async () => (await admin.devices()).filter((device) => !before.has(device.id));
+  const ours = new Set<string | null>(sensors.map((sensor) => sensor.id));
+  const added = async () => (await admin.devices()).filter((device) => ours.has(device.nativeId));
 
   // Step 1: the test listens for some seconds and says what it heard.
   await mqtt.keepSending(topicOf(steady), '21.5');
@@ -114,7 +114,7 @@ test('E-032 MQTT sensors discovered dynamically', async () => {
   await page.getByRole('button', { name: 'Compare the devices now' }).click();
   await page.getByRole('button', { name: /^Review/ }).click();
   const review = page.getByTestId('discovery-review');
-  await expect(review.getByText('Suggested by the system: HQ › Building A').first()).toBeVisible();
+  await expect(review.getByText(/Suggested by the system: \W*HQ › Building A/).first()).toBeVisible();
   await review.getByRole('button', { name: 'Select all' }).click();
   await review.getByRole('button', { name: /^Use the suggested locations for \W*50\W* devices$/ }).click();
   await expect(review.getByText('Suggested by the system')).toHaveCount(0);

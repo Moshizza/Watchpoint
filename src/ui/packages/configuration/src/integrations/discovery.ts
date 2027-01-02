@@ -93,7 +93,7 @@ export function reviewItems(
         continue;
       }
       seen.add(next.id);
-      const suggested = records.get(next.id)?.vendorAttributes?.['suggestedLocation'];
+      const suggested = records.get(next.id)?.vendorAttributes?.['suggestedLocation']?.v;
       items.push({
         nativeId: next.id,
         name: device.name,

@@ -782,7 +782,8 @@ describe('connection wizard', () => {
         'GET /api/v1/connections/{id}/discovered': () => ({
           items: discoveredData.map((d) => ({
             ...d,
-            vendorAttributes: places[d.nativeId] === undefined ? {} : { suggestedLocation: places[d.nativeId] },
+            vendorAttributes:
+              places[d.nativeId] === undefined ? {} : { suggestedLocation: { k: 'str', v: places[d.nativeId] } },
           })),
           nextCursor: null,
         }),
