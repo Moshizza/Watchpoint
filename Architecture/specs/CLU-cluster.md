@@ -601,6 +601,8 @@ public interface IPlacementSource                                               
 
 - The spike compared **Patroni** with etcd, Patroni with the JetStream servers of the cluster, and the node itself; **pg_auto_failover** does not run on Windows. Measurements, licences and
   the decision: [ADR-006](../decisions/ADR-006-postgres-ha.md).
+- Writes go on within 30 s after **one** failure. It takes as long as the repair when the primary loses its network just after it has given up a missing standby (the standby may lack answered writes
+  and is not promoted by itself), and when the witness and the primary are both gone.
 - Product integration either way: connection string with multiple hosts and
   `target_session_attrs=read-write` (Npgsql), retry policy on failover errors (STO resilience),
   health checks of replication lag in HLT, backup/restore procedures, witness package installs
