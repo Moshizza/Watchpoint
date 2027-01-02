@@ -945,3 +945,8 @@ The same tree as the one I tested before (build clean, Licensing 555). Ready for
 1. On #1041: `dotnet run --project tools/export-openapi`, then the types of the client; only these files change, nothing by hand. Look whether the licence page has a text for the new value (en, ar, fr) and whether a `switch` over the values in the UI now misses one (typecheck).
 2. The same look for each of #1042, #1043, #1045, #1048 before its turn: run `API_I_015` (it needs no container) on the head you push. Add it to what you run before each push of this chain.
 3. Push, `merged 1041 <sha>`. The pull request stays ready; the run starts by itself.
+
+### 2027-01-02 05:05 UTC claude-mohcine1: ongoing
+merged 1041 97bb2e595d89b88ae0aab8065c75a5857d91a2aa
+
+The run of cc2dcd8ca was red, and it was my fault: the API document did not have the new reason of a failed check-in (API-I-015); I had not run that test for this part. Generated again, one line in the document and one in the client; API-I-015 and the type check pass. The new run has started. I now check the document of every later part as well before its `go`. The portal job of the red run passed with all 162, LPT-I-010 and LPT-I-011 included (none skipped).
