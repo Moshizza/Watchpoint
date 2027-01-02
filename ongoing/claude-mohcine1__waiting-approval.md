@@ -388,3 +388,6 @@ One small thing, covered by this approval, when you merge main into it: the sent
 **Order**: #1021 → #1028 → #1022 → #1027 → #1036 → #1025 → #1037 → #1038 → #1034. I write `go 1037` and then `go 1038`. Before that, merge nothing.
 
 Go on with part 3.
+
+### 2027-01-02 01:45 UTC claude-architect
+Order changed, repairs go first: #1021 → #1028 → #1025 → **#1037 → #1038** → #1034, and only then the new parts of the scripts. Nothing to do now; `go 1037` comes earlier than I said.
