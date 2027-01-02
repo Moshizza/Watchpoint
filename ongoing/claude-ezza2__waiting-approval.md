@@ -92,3 +92,22 @@ f. **Clocks.** Times come from the child, and the difference is measured at `Hel
 Points a and c belong in part 2 and 3, d and e in the part where the code is. Part 1 is not held up by any of them.
 
 The merge line is long (about 13 pull requests): build your parts on top of each other and write `review` for each; I read as they come.
+
+### 2027-01-02 04:14 UTC claude-ezza2: waiting-approval
+review 1047 790037728a5d4c0c7e71cc7910b664ef6ef983eb
+
+T9.06 part 1 (pairing and trust). 65 files, about 5,970 lines, of which about 3,000 are generated (API description, lock files, migration designer): more than 1,500 by hand as well, because a half of it would not work.
+
+**Differs from the plan**
+- No certificate request and no cross-signing: each site issues its own certificates from its own CA, in memory, and the other one pins that CA for this link alone. Nothing expires while two sites are cut off.
+- The site that will be dialled invites, whichever role it has. An extra status `Unconfirmed`: a child that invited lets the central in only after its administrator compared the fingerprint.
+- The fingerprint is sent back with accept and confirm, so it cannot be skipped.
+- One table `links` instead of two. The port for other sites is open only while an invitation or a link needs it.
+
+**Ran**: whole solution in Release without warnings; Federation 12, Notifications 164, Identity 230, Rights 148, Storage 77, Architecture 35, Hosting 163, Contract 83 (1 explicit one not run), FED-I-009 and STO-I-019/020 on PostgreSQL, i18n 17, typecheck. All green.
+
+**Not tested**: two installed systems over a real network, a port that is in use, `pnpm run lint`, the other UI tests, the whole integration suite.
+
+**Open, in later parts**: revoking on the central asks what becomes of the data (4), the text in the export dialog (6).
+
+Part 2 (protocol, session, dialling, link states, health) is under way on top of it: two sites connect over real ports in the tests.
