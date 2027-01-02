@@ -190,6 +190,7 @@
     }
   },
   "requests": {
+    "notKnown": "Not known",
     "title": "Licence requests",
     "request": "Licence request",
     "titleOf": "{kind}: {site}",
@@ -339,7 +340,8 @@
       "mobileUsers": "Mobile users",
       "nodes": "Servers",
       "remoteHosts": "Remote hosts"
-    }
+    },
+    "replaces": "Replaces the licences"
   },
   "checks": {
     "title": "Look at this first",

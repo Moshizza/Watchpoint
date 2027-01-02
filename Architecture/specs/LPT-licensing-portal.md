@@ -180,7 +180,7 @@ Computed when somebody of the staff reads the request; customers and partners ne
 
 | Check | Shown when |
 |---|---|
-| `usageAboveOrder` | The site uses more units, seats, nodes or hosts, or other features, than the chosen lines give (before the choice: the lines that the installation has) |
+| `usageAboveOrder` | The site uses more units, seats, nodes or hosts, or other features, than the chosen lines give (before the choice: the lines that the installation has). What a site did not know and left out (LIC §8) is not above anything |
 | `hardwareElsewhere` | Three of the five hashes of a node (the product's own rule) are in an approved or issued request of another installation; with its id |
 | `manyRehosts` | More than two moves to other hardware in 12 months, this one included |
 | `countryNotInOrder` | The site says a country that is not in the order's list, when the order has one |
@@ -235,6 +235,9 @@ is over; the site sends a new one.
   licence is the one with the highest version, everywhere: in the list of sites and in the answer to a check-in.
 - Customer and site from the request and its installation, partner from the order that has the edition, nodes with their footprints and the keys of their chips (LIC §5.4) from the
   request, quotas and features from the chosen lines (§6.3).
+- **What it replaces** (`replaces`, LIC §4): the licence that the request names as the present one (`currentLicenceId`), when it has another number and the portal issued it to the same
+  customer, with what that one replaced; and what the version before replaced. So a site that was installed anew, and has another installation id, does not keep two licences. Nobody
+  types it; the reviewer sees it in the draft. At most 100.
 - The chosen orders have one model (`portal.request.models_differ`); the latest `until` counts: `supportUntil` for perpetual, the end of that day
   (UTC) as `termEnd` for a subscription and `expiresAt` for the others. A term that is over is refused (`portal.request.term_over`).
   An order's `until` is at most 10 years away.
@@ -251,7 +254,7 @@ stored (`portal.signer.not_verified`). Is the signer away, the request stays `ap
 
 - gRPC with the one call `Sign(payload, keyId)` (`Watchpoint.Portal.Contracts/signer.proto`), over TLS with certificates on both sides. Each side
   knows the SHA-256 fingerprint of the other's certificate; names and authorities do not count.
-- It does not trust the portal. Its **policy** takes only canonical JSON without unknown fields, with every field that a licence needs, `issuedAt` not
+- It does not trust the portal. Its **policy** takes only canonical JSON without unknown fields, with every field that a licence needs, in `replaces` only numbers of other licences, `issuedAt` not
   in the future (5 minutes), and support, term or expiry at most 10 years after it.
 - It writes every signature to a **file** that only grows (time, key, number, version, SHA-256 of the payload), on the disk before the answer goes
   out. From this file it refuses another content under a number and version that it signed before, also after a restart, and more than

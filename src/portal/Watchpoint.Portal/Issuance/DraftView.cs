@@ -9,12 +9,12 @@ internal sealed record Difference(string What, string? From, string? To);
 /// <summary>A licence as the reviewer sees it, next to the current one of the installation.</summary>
 internal sealed record DraftView(
     string? LicenceId, int Version, LicenceType Type, LicenceModel Model, string Edition, LicenceQuotas Quotas, IReadOnlyList<string> Features, IReadOnlyList<string>? Countries,
-    string? CurrentLicenceId, int? CurrentVersion, IReadOnlyList<Difference> Differences)
+    string? CurrentLicenceId, int? CurrentVersion, IReadOnlyList<Difference> Differences, IReadOnlyList<string> Replaces)
 {
     /// <summary><paramref name="hasNumber"/>: a first licence gets its number only with the approval.</summary>
     public static DraftView Of(LicencePayload licence, LicencePayload? current, bool hasNumber) => new(
         hasNumber ? licence.LicenceId : null, licence.Version, licence.Type, licence.Model, licence.Edition, licence.Quotas, licence.Features, licence.Constraints.Countries,
-        current?.LicenceId, current?.Version, current is null ? [] : [.. Compare(current, licence)]);
+        current?.LicenceId, current?.Version, current is null ? [] : [.. Compare(current, licence)], licence.Replaces ?? []);
 
     /// <summary>The last day of the support of a perpetual licence, or of the licence itself.</summary>
     public static DateOnly Until(LicenceModel model) => model.SupportUntil ?? DateOnly.FromDateTime((model.TermEnd ?? model.ExpiresAt)!.Value.UtcDateTime);

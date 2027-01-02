@@ -89,7 +89,7 @@ internal sealed class LicenceGate(LicenceValidator validator, TimeProvider time)
             QuotaName.WebSeats => usage.WebSeats,
             QuotaName.MobileUsers => usage.MobileUsers,
             QuotaName.Nodes => usage.Nodes,
-            QuotaName.RemoteHosts => usage.RemoteHosts,
+            QuotaName.RemoteHosts => usage.RemoteHosts ?? 0,
             _ => throw new ArgumentOutOfRangeException(nameof(quota), quota, "Unknown quota."),
         };
     }

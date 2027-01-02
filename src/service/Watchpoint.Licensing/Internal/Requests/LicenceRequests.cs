@@ -100,7 +100,7 @@ internal sealed class LicenceRequests(
             new RequestSite(site.Name.Default, installation.Current, site.DefaultTimezone, country),
             [.. members.Select(m => known[m.Id])],
             new RequestUsage(used.DeviceUnits, used.DesktopSeats, used.WebSeats, used.MobileUsers, used.Nodes, used.RemoteHosts,
-                [.. used.Features.Order(StringComparer.Ordinal)]),
+                used.FeaturesKnown ? [.. used.Features.Order(StringComparer.Ordinal)] : null),
             _version, now, message));
         var row = new LicenceRequestRecord
         {

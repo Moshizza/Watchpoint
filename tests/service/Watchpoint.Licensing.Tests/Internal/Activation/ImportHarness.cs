@@ -42,7 +42,7 @@ internal sealed class ImportHarness : IDisposable
         Vault = sharedWith?.Vault ?? new FakeSecretVault();
         Guard = LicenceDbFixtures.Records(Database, _folder, Clock, Vault, Store, node, Site, new FakeMachine(Time));
         var usage = new UsageCalculator(new FakeRegistryReader(), new FakeLicenceClassResolver(), new FakeSessionRegistry(),
-            new FakeMobileUserSightings(), new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), Clock);
+            new FakeMobileUserSightings(), new FakeRemoteHostsSource(), Features, Clock);
         Validator = new LicenceValidator(Database, new FakeFootprintCollector(footprint ?? FakeFootprintCollector.MatchingFootprint), Guard, usage,
             new InstallationIdProvider(Site, Path.Combine(_folder, "installation-id")), new Today(Time), Clock,
             NullLogger<LicenceValidator>.Instance, keys: LicenceDbFixtures.Trusted, trial: trial,
@@ -51,6 +51,8 @@ internal sealed class ImportHarness : IDisposable
     }
 
     public string RecordFile => Path.Combine(_folder, "licensing", "record.json");
+
+    public FakeFeatureUsageSource Features { get; } = new();
 
     public FakeSecretVault Vault { get; }
 
@@ -84,6 +86,6 @@ internal sealed class ImportHarness : IDisposable
 
     private sealed class Today(TimeProvider time) : IReleaseDateProvider
     {
-        public DateOnly GetReleaseDate() => DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
+        public DateOnly? GetReleaseDate() => DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
     }
 }

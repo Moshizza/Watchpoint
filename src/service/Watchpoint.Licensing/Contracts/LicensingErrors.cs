@@ -33,6 +33,9 @@ public static class LicensingErrors
     /// <summary>A later version of the same licence was accepted before (args: <c>version</c>).</summary>
     public const string Superseded = "licensing.licence.superseded";
 
+    /// <summary>A licence that was accepted before, and issued later, replaces this one (args: <c>by</c>, its id).</summary>
+    public const string Replaced = "licensing.licence.replaced";
+
     /// <summary>The site is restricted: nothing new until a valid licence is imported.</summary>
     public const string Restricted = "licensing.restricted.connection";
 

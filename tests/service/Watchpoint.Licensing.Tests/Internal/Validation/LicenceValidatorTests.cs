@@ -52,7 +52,7 @@ public class LicenceValidatorTests : IDisposable
 
     private sealed class FixedReleaseDateProvider(DateOnly date) : IReleaseDateProvider
     {
-        public DateOnly GetReleaseDate() => date;
+        public DateOnly? GetReleaseDate() => date;
     }
 
     [Fact]

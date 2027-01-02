@@ -8005,6 +8005,8 @@ export interface components {
             };
             weakNodes: null | components["schemas"]["WeakNodeDto"][];
             checkIn: null | components["schemas"]["CheckInDto"];
+            /** Format: date */
+            releasedOn: null | string;
         };
         LicenceSummary: {
             licenceId: string;
@@ -10419,10 +10421,11 @@ export interface components {
             /** Format: int32 */
             nodes: number;
             /** Format: int32 */
-            remoteHosts: number;
+            remoteHosts: null | number;
             features: string[];
             /** Format: date-time */
             evaluatedAt: string;
+            featuresKnown?: boolean;
             unitsByClass?: components["schemas"]["UnitShare"][];
             unitsByCategory?: components["schemas"]["UnitShare"][];
         };
