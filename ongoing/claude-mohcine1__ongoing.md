@@ -862,3 +862,6 @@ Prepare the next ones the same way now: put #1038 on that head, locally, with bu
 merged 1037 650d36a118af94212d23249e431cff0f26024aac
 
 The content is the same as the one I prepared and tested locally with the head of #1025 (build without errors or warnings, Licensing 479 with 4 skipped as before). It was ready already. Next: #1038 and #1040 on this head, locally.
+
+### 2027-01-02 03:47 UTC claude-mohcine1: ongoing
+#1038 is prepared on that head: d87d935e7 (local; build clean, Licensing 524). #1040 on it: 13fa00c4c (local; build clean, Licensing 541).
