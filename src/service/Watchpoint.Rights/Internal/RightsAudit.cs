@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -11,10 +12,13 @@ namespace Watchpoint.Rights.Internal;
 
 /// <summary>
 /// Who changed rights and groups, or tried to give more than they may, in the audit (spec RGT §10, AUD §4.1): ids and what was added and removed, no names. What a
-/// publication or a rights copy changes is in the entry of that. All is written after the act, so nothing cancels it.
+/// publication or a rights copy changes is in the entry of that. All is written after the act: nothing cancels it, and an audit that fails does not fail the act,
+/// its record waits in a queue until the audit takes it.
 /// </summary>
-internal sealed class RightsAudit(IAuditSink? sink = null, IAuditActors? actors = null)
+internal sealed class RightsAudit(TimeProvider time, ILogger<RightsAudit> logger, IAuditSink? sink = null, IAuditActors? actors = null) : IAuditQueueStatistics, IAsyncDisposable
 {
+    private readonly AuditOutbox _later = new(sink, time, ex => RightsLog.AuditWaits(logger, ex), (action, lost) => RightsLog.AuditLost(logger, action, lost));
+
     /// <summary>The most people in a list of an entry. The counts are always there.</summary>
     internal const int Most = 200;
 
@@ -23,6 +27,11 @@ internal sealed class RightsAudit(IAuditSink? sink = null, IAuditActors? actors 
 
     /// <summary>The most ids of one scope.</summary>
     internal const int MostOfScope = 20;
+
+    /// <inheritdoc />
+    public AuditQueueBacklog Read() => _later.Read();
+
+    public ValueTask DisposeAsync() => _later.DisposeAsync();
 
     /// <summary>Somebody tried to change rights and was refused (RGT §10). Every other error is no entry.</summary>
     /// <param name="actor">Who tried.</param>
@@ -141,9 +150,25 @@ internal sealed class RightsAudit(IAuditSink? sink = null, IAuditActors? actors 
         return new JsonObject { ["permission"] = grant.Permission.Value, ["scope"] = scope };
     }
 
-    private ValueTask WriteAsync(string action, AuditOutcome outcome, UserId? actor, string origin, AuditObjectRef? about, JsonObject details) =>
-        sink is null ? ValueTask.CompletedTask : sink.WriteAsync(
-            new AuditRecord(new AuditAction(action), outcome, actor is { } user ? actors.Of(user.Value) : AuditActor.System(origin), about is null ? [] : [about], null,
-                JsonSerializer.SerializeToElement(details), AuditSeverity.Sensitive),
-            CancellationToken.None);
+    private async ValueTask WriteAsync(string action, AuditOutcome outcome, UserId? actor, string origin, AuditObjectRef? about, JsonObject details)
+    {
+        if (sink is null)
+        {
+            return;
+        }
+
+        var record = new AuditRecord(new AuditAction(action), outcome, actor is { } user ? actors.Of(user.Value) : AuditActor.System(origin), about is null ? [] : [about], null,
+            JsonSerializer.SerializeToElement(details), AuditSeverity.Sensitive, null, time.GetUtcNow());
+        try
+        {
+            await sink.WriteAsync(record, CancellationToken.None).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // whatever goes wrong there, the act is done and its record is tried again
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            RightsLog.AuditWaits(logger, ex);
+            _later.Add(record);
+        }
+    }
 }

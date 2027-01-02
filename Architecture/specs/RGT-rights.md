@@ -538,6 +538,8 @@ groups). Skip reasons and warnings: §8.
 | 2811 | Information | Rights copy {OperationId} undone by {Actor} |
 | 2812 | Warning | Rights copy {OperationId}: fields of {Target} not written ({Code}) |
 | 2820 | Warning | Escalation denied for {Actor}: {Permission} ({Reason}) |
+| 2821 | Warning | The audit did not take a record about rights or a group; it is tried again |
+| 2822 | Error | The audit takes nothing and the queue for it is full, or the service stops: {Action} is not in the audit; {Lost} lost since the start |
 
 Metrics: `watchpoint.rights.authorize.duration` (histogram µs), `watchpoint.rights.cache.hits`
 (counter), `watchpoint.rights.scope.recompute` (counter).

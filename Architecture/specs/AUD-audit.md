@@ -35,8 +35,9 @@ structured log events, EventId 2890). The SEC and IDN tasks did not create it: t
 (`IIdentityAuditSink`, `ISecretsAuditSink`). T3.06 therefore creates the project, adds `Watchpoint.Audit` with the real
 writer, and registers **adapters** that replace the log-only sinks of IDN and SEC (`services.Replace`, whatever the module
 order); their callers do not change. Other modules write through `IAuditSink` directly. Who must not wait for it, such as a partition worker, puts an `AuditOutbox` (same
-assembly) before it: a queue of 10,000 records, written in order by one task that tries again until the audit takes each (CMD §6.1, ALM §7.4). The adapter of IDN never fails its
-caller: what the sink does not take waits in such a queue (AUD-U-027), so that nobody stays signed in because of the audit, and a changed password is not lost.
+assembly) before it: a queue of 10,000 records, written in order by one task that tries again until the audit takes each (CMD §6.1, ALM §7.4). The adapter of IDN and
+`RightsAudit` of RGT never fail their caller: what the sink does not take waits in such a queue (AUD-U-027, RGT-U-159), so that nobody stays signed in because of the audit, and neither
+a changed password nor changed rights are missing in it.
 
 ## 3. Layout
 

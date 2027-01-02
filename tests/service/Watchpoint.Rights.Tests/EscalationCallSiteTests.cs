@@ -13,6 +13,7 @@ using Watchpoint.Configuration.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Text;
 using Watchpoint.Rights.Contracts;
 using Watchpoint.Rights.Contracts.RightsCopy;
 using Watchpoint.Rights.Internal.Adapters;
@@ -112,6 +113,32 @@ public sealed class EscalationCallSiteTests : IDisposable
         _h.Audit.Records.ShouldAllBe(r => r.Details!.Value.GetRawText().Length < 64 * 1024, "larger details are not kept (AUD §5)");
         _h.Audit.Records[0].Details!.Value.GetProperty("removedCount").GetInt32().ShouldBe(300);
         _h.Audit.Records[1].Details!.Value.GetProperty("membersAddedCount").GetInt32().ShouldBe(3_000);
+    }
+
+    [Fact]
+    public async Task RGT_U_159_A_change_of_rights_does_not_fail_when_the_audit_does_and_its_entry_comes_later()
+    {
+        var (target, other) = (_h.NewUser("target"), _h.NewUser("other"));
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", FakeTokens.Token);
+        _h.Audit.Fails = true;
+
+        using (var given = await client.PutVersionedAsync($"/api/v1/users/{target.Value}/grants", 0, Document(Held), Ct))
+        {
+            given.StatusCode.ShouldBe(HttpStatusCode.OK, await given.Content.ReadAsStringAsync(Ct));
+        }
+
+        (await _h.Groups.CreateAsync(LocalizedName.Of("g"), null, [target], [], _h.Actor, Ct)).IsSuccess.ShouldBeTrue();
+        var entry = new EntryRequest(new ConfigObjectRef("rights.grants", other.Value), EntryOperation.Create, null, GrantsObjectType.ToContent([Harness.Grant(other, NotHeld)]));
+        (await _h.QuickEdit.ApplyAsync([entry], _h.Actor, null, Ct)).Error.Code.Value.ShouldBe(RightsErrors.EscalationDeniedCode, "the answer stays the refusal");
+        _h.Audit.Records.ShouldBeEmpty();
+        _h.Changes.Read().Waiting.ShouldBe(3);
+
+        _h.Audit.Fails = false;
+        await _h.Changes.DisposeAsync();
+        _h.Audit.Records.Select(r => r.Action.Value).ShouldBe(["rights.grantsChanged", "rights.groupChanged", "rights.escalationDenied"]);
+        _h.Changes.Read().Lost.ShouldBe(0);
     }
 
     [Fact]
