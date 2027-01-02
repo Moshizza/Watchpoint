@@ -262,19 +262,20 @@ public sealed class OutboxPublisherTests : IDisposable
         var publisher = Start();
 
         // Not held: nothing is read or published, whatever the time.
-        await SettleAsync(() => _gate.Waits.Count == 1);
+        await HappensAsync(_gate.AskedAsync);
         _clock.Advance(_harness.Options.OutboxPollInterval * 3);
         await Task.Yield();
         _outbox.Reads.ShouldBe(0);
         _harness.Broker.PublishAttempts.ShouldBeEmpty();
         _gate.Waits.ShouldBe([RegistryOutboxPublisher.LeaseName]);
 
+        // The clock stands still: one that runs on while the publisher works lets its time limits pass, and it retries.
         _gate.Grant();
-        await _harness.PumpUntilAsync(() => _outbox.SentRevisions.Count == 1);
+        await HappensAsync(_outbox.MarkedAsync);
 
         // Lost: the loop stops (1615) and waits for the lease again; a new record stays unsent.
         _gate.Revoke();
-        await SettleAsync(() => _gate.Waits.Count == 2, () => $"waits {_gate.Waits.Count}");
+        await HappensAsync(_gate.AskedAsync);
         _harness.Logs.WithEventId(1615).ShouldHaveSingleItem().Properties["Lease"].ShouldBe(RegistryOutboxPublisher.LeaseName);
         _outbox.Add(2);
         var reads = _outbox.Reads;
@@ -285,7 +286,7 @@ public sealed class OutboxPublisherTests : IDisposable
 
         // Held again: publishing resumes from the oldest unsent record; stopping the node ends the run without error.
         _gate.Grant();
-        await _harness.PumpUntilAsync(() => _outbox.SentRevisions.Count == 2);
+        await HappensAsync(_outbox.MarkedAsync);
         _harness.Broker.Messages(CfgStream).Select(m => m.Headers["Nats-Msg-Id"]).ShouldBe([RegistryOutboxPublisher.RecordId(1).ToString("D"), RegistryOutboxPublisher.RecordId(2).ToString("D")]);
         await StopAsync(publisher);
         publisher.Run.IsCompletedSuccessfully.ShouldBeTrue();
@@ -321,6 +322,9 @@ public sealed class OutboxPublisherTests : IDisposable
         stored.Headers["Nats-Msg-Id"].ShouldBe(RegistryOutboxPublisher.RecordId(2).ToString("D"));
         await StopAsync(publisher);
     }
+
+    /// <summary>Waits for a signal of the publisher; a slow thread only makes the test slower.</summary>
+    private static Task HappensAsync(Func<CancellationToken, Task> signal) => signal(Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct);
 
     /// <summary>Lets the publisher's continuations run (no time passes) until <paramref name="done"/> holds.</summary>
     private static async Task SettleAsync(Func<bool> done, Func<string>? describe = null)

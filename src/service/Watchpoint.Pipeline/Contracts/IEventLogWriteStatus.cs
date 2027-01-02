@@ -9,13 +9,13 @@ public sealed record UnrecordedObservations(Guid Id, long Count, DateTimeOffset 
 
 /// <summary>A stream that does not take records from this node.</summary>
 /// <param name="Stream">The stream name.</param>
-/// <param name="Since">When it refused the first record after the last one it took.</param>
+/// <param name="Since">When the first record after the last one it took was sent.</param>
 public sealed record StreamRefusal(string Stream, DateTimeOffset Since);
 
 /// <summary>What the event log takes from this node, from memory (spec PIP §7.3): it also answers while the log does not.</summary>
 public interface IEventLogWriteStatus
 {
-    /// <summary>Gets the streams that refuse records now, by name; one that was not asked for two minutes is not in it.</summary>
+    /// <summary>Gets the streams that refuse records now, by name: each stays until it takes a record, also when nobody writes meanwhile.</summary>
     IReadOnlyList<StreamRefusal> Refused { get; }
 
     /// <summary>Gets the reports that were not recorded and of which the log knows nothing yet.</summary>

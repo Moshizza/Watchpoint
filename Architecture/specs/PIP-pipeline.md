@@ -410,7 +410,7 @@ begins to write the groups of commands (CMD §8.1). Every other question
 (`GetKnownSequenceAsync`): a node that sends observations to the owner of their partition (§8.1) notes a sequence that is not after the present end.
 An older one is right too, it only makes a later search longer, and the first event of a quiet site must not wait. A recovery asks once and replays up to
 that end; the first available sequence is a lower bound and needs no proof. Measured with three servers: an end takes about 55 ms in a log in use;
-in a quiet one up to 1 s (1.8 s highest) without a mark and about 70 ms with one. With one server nothing of this is asked and no mark is written. The first operation
+in a quiet one up to 1 s (1.8 s highest) without a mark and about 70 ms with one. With one server nothing of this is asked and no mark is written for it (only the one that tries a quiet log, §7.3). The first operation
 of a new owner in a partition takes about 0.3 s in a quiet cluster, 0.2 s of them for reading the log as before: a search up to a known end reads once,
 together with the last message, and not once for each mark.
 
@@ -813,6 +813,13 @@ Worker rules (T1.10):
   the callers. A follow-up must belong to the worker's partition (`Emit` throws otherwise).
 - `IEventLogWriteStatus` (#868) knows from memory which streams refuse records now, and counts the observations rejected with `pipeline.log.unavailable`
   on the node that took them from the connection; the host tells the journal (HST §7.5).
+  - **A stream refuses** when an append gave up, or when it took nothing for **15 s** although something was on its way all the time. An election of a leader
+    takes up to 9 s, a restart of the server about 1 s (CLU §4): neither is an outage. `Log:AppendTimeout` is not touched by it: what waits goes on waiting.
+  - **It refuses until it takes a message again.** That nobody asks it any more proves nothing (#1014).
+  - **The node tries itself** (`LogWriteProbe`), because nothing may be written just then: one mark (§5.4) into `WP_LOG` when that took nothing from any node for 5 s,
+    and every 5 s at most one into each stream that has not taken what was sent to it. Only a message that is taken counts: a server whose disk is full
+    still answers questions. So an outage is known 15 s after something was sent, and at most 22 s after it began when
+    nobody writes: the node sees the end of the log grow by its own mark up to 2 s later and takes that for a sign of life of another node, then 5 s and 15 s.
 - **When the log does not take a record.** `pipeline.log.unavailable` (after `Log:AppendTimeout`): the
   worker reads the partition back from its last sequence to learn which records of the batch were
   stored (a prefix, §5.4). Those are accepted and dispatched; the first missing one and everything
