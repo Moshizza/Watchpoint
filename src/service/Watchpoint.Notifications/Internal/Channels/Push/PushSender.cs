@@ -13,9 +13,6 @@ namespace Watchpoint.Notifications.Internal.Channels.Push;
 /// </summary>
 internal sealed class PushSender(IDbContextFactory<NotificationsDbContext> factory, PushSite site, PushPhones phones, OutboxStore outbox, AlarmTimeline timeline, Func<string> siteName, TimeProvider time)
 {
-    /// <summary>After no answer, for how long the relay is not asked again: the other messages of a flood do not wait for it one after the other.</summary>
-    public static readonly TimeSpan AwayFor = TimeSpan.FromSeconds(15);
-
     /// <summary>How long telling the relay about pending phones may hold up the messages.</summary>
     private static readonly TimeSpan _telling = TimeSpan.FromSeconds(10);
 
@@ -23,8 +20,6 @@ internal sealed class PushSender(IDbContextFactory<NotificationsDbContext> facto
     private static readonly TimeSpan _lease = TimeSpan.FromMinutes(2);
 
     private static readonly TimeSpan[] _pauses = [TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(30)];
-
-    private DateTimeOffset _awayUntil;
 
     /// <summary>Sends messages to all phones of their users.</summary>
     /// <param name="messages">The messages; the address of each is the id of a user.</param>
@@ -144,7 +139,13 @@ internal sealed class PushSender(IDbContextFactory<NotificationsDbContext> facto
 
     private async Task HandOverAsync(List<Parcel> parcels, bool detailed, CancellationToken ct)
     {
-        await TellAsync(parcels.Where(p => p.Phone.RelayToken is null && p.Phone.NextAttemptAt <= time.GetUtcNow()), ct).ConfigureAwait(false);
+        if (await ClosedAsync(parcels, ct).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        // A message does not wait for the pause of a pending phone.
+        await TellAsync(parcels.Where(p => p.Phone.RelayToken is null), ct).ConfigureAwait(false);
         var ready = parcels.Where(p => p.Phone.RelayToken is not null).ToList();
         await AskAsync(ready, detailed, ct).ConfigureAwait(false);
 
@@ -159,11 +160,31 @@ internal sealed class PushSender(IDbContextFactory<NotificationsDbContext> facto
         }
     }
 
+    /// <summary>
+    /// While the relay cannot be reached, or refuses the site, nobody waits for it: the messages fail at once. <see cref="PushKeeper"/> looks when that ends,
+    /// and repeats them.
+    /// </summary>
+    private async Task<bool> ClosedAsync(IReadOnlyCollection<Parcel> parcels, CancellationToken ct)
+    {
+        var now = await site.GetAsync(ct).ConfigureAwait(false);
+        if (now is { Problem: null })
+        {
+            return false;
+        }
+
+        foreach (var parcel in parcels)
+        {
+            parcel.Fails(now?.Problem ?? NotificationErrors.PushNotRegistered, again: true);
+        }
+
+        return true;
+    }
+
     /// <summary>Tells the relay about phones that it does not know.</summary>
     private async Task TellAsync(IEnumerable<Parcel> parcels, CancellationToken ct)
     {
         var pending = parcels.Select(p => p.Phone).DistinctBy(p => p.Id).ToList();
-        if (pending.Count == 0 || time.GetUtcNow() < _awayUntil)
+        if (pending.Count == 0)
         {
             return;
         }
@@ -176,9 +197,8 @@ internal sealed class PushSender(IDbContextFactory<NotificationsDbContext> facto
             {
                 var told = await phones.TellAsync(phone.Id, limit.Token).ConfigureAwait(false);
                 phone.RelayToken = told.IsSuccess ? told.Value : null;
-                if (!told.IsSuccess && told.Error.Code.Value == NotificationErrors.PushUnreachable)
+                if (!told.IsSuccess && await ClosedAsync([], ct).ConfigureAwait(false))
                 {
-                    _awayUntil = time.GetUtcNow() + AwayFor;
                     return;
                 }
             }
@@ -216,9 +236,8 @@ internal sealed class PushSender(IDbContextFactory<NotificationsDbContext> facto
 
         foreach (var some in ready.Chunk(PushPhones.PerCall))
         {
-            if (time.GetUtcNow() < _awayUntil)
+            if (await ClosedAsync([.. some.Select(p => p.Parcel)], ct).ConfigureAwait(false))
             {
-                Array.ForEach(some, p => p.Parcel.Fails(NotificationErrors.PushUnreachable, again: true));
                 continue;
             }
 
@@ -226,12 +245,10 @@ internal sealed class PushSender(IDbContextFactory<NotificationsDbContext> facto
             if (!asked.TryGetValue(out var answer, out var error) || answer.Results is not { } results || results.Count != some.Length)
             {
                 var code = error is null || error.Code.Value == NotificationErrors.PushPhoneInvalid ? NotificationErrors.PushNotHandedOver : error.Code.Value;
-                _awayUntil = code == NotificationErrors.PushUnreachable ? time.GetUtcNow() + AwayFor : default;
                 Array.ForEach(some, p => p.Parcel.Fails(code, again: true));
                 continue;
             }
 
-            _awayUntil = default;
             for (var i = 0; i < some.Length; i++)
             {
                 await TakeAsync(some[i].Parcel, results[i]?.Result, ct).ConfigureAwait(false);

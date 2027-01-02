@@ -1037,7 +1037,11 @@
       "clock": "L'horloge de ce serveur est fausse ; le relais de notifications le refuse. Réglez l'heure du serveur.",
       "refused": "Le relais de notifications refuse ce site. Enregistrez-le à nouveau avec un nouveau code du portail de licences.",
       "too_many_phones": "Aucun autre téléphone ne peut être enregistré. Supprimez-en un qui n'est plus utilisé.",
-      "phone_invalid": "Le téléphone n'a pas pu être enregistré : les données envoyées par l'application sont incomplètes."
+      "phone_invalid": "Le téléphone n'a pas pu être enregistré : les données envoyées par l'application sont incomplètes.",
+      "pending": "Le relais de notifications ne connaît pas encore le téléphone. Le message sera envoyé dès que ce sera le cas.",
+      "not_handed_over": "Le message n'a pas pu être remis à Apple ou à Google. L'envoi est retenté tant que le message est utile.",
+      "throttled": "Trop de notifications mobiles ont été envoyées ; celle-ci a été refusée.",
+      "phone_gone": "L'application n'est plus sur ce téléphone. L'ouvrir l'enregistre à nouveau."
     },
     "calendar": {
       "unknown": "Le calendrier {calendar} n'existe pas."

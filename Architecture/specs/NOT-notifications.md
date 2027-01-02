@@ -51,7 +51,7 @@ Watchpoint.Notifications/
 │   ├── Channels/Email/SmtpChannel.cs (MailKit), OAuthTokenProvider.cs
 │   ├── Channels/Webhook/WebhookChannel.cs
 │   ├── Channels/Sms/SmsChannel.cs, SmsText.cs, SmsProviders.cs, GenericSmsProvider.cs, TwilioSmsProvider.cs, VonageSmsProvider.cs, Modem/GsmModemChannel.cs, Modem/ModemDesk.cs (whose turn it is), Modem/ModemLine.cs, Modem/AtCommandSession.cs, Modem/PduEncoder.cs
-│   ├── Channels/Push/RelayClient.cs, PushSite.cs, PushPhones.cs, PushKeeper.cs (PSH §4)
+│   ├── Channels/Push/RelayClient.cs, PushSite.cs, PushPhones.cs, PushKeeper.cs, PushChannel.cs, PushSender.cs, PushMessage.cs (PSH §4)
 │   ├── Adapters/AlarmNotificationHook.cs, MaintenanceNotifier.cs, SystemEventNotifier.cs
 │   └── Storage/NotificationsDbContext.cs
 ├── NotificationsModule.cs
@@ -205,7 +205,7 @@ editor (preview shows segment count).
 them: an address of the site is not for somebody who cannot sign in. The shipped texts have no button.
 
 **Personal fields** (T5.05). The schemas mark what names a person or is free text about one (`"personal": true`): `alarm.owner`, `alarm.report`,
-`maintenance.startedBy`, `maintenance.reason`, `recipient.name`, `event.text`. An SMS leaves the site for a provider abroad, so a template for SMS that uses one, or a
+`maintenance.startedBy`, `maintenance.reason`, `recipient.name`, `event.text`. An SMS leaves the site for a provider abroad, and it stands on locked screens, as a push message does; so a template for SMS or push that uses one, or a
 whole object that has one, is refused (`notifications.template.invalid`, reason `personal`), also in a draft and in the preview. A template stored before this rule
 is checked again when it is used: the shipped text is sent instead (3124). The title of an alarm is written by the site and may hold a name: for that there is
 the short text (§9.1).
@@ -235,7 +235,7 @@ rendered subject/body per culture with real data.
   `FOR UPDATE SKIP LOCKED` (cluster-safe in M9).
 - Retry policy: transient failures retried at 10 s, 30 s, 2 min, 10 min, 30 min, then dead letter
   (Critical: also after 3 failures fall back to the next channel of the recipient if any —
-  e-mail → SMS); permanent failures (invalid address, 4xx from provider except 429) → failed
+  e-mail → SMS → push); permanent failures (invalid address, 4xx from provider except 429) → failed
   immediately.
 - **Delivery reports** come to `/api/v1/notifications/callbacks/{provider}?instance=<channel>` (anonymous, 64 KB at most; the signature decides, a wrong one is
   `notifications.callback.invalid_signature` and 3117 without saying what was wrong). They count until the message is finished:
@@ -243,6 +243,7 @@ rendered subject/body per culture with real data.
   - not delivered (SMS, T5.05) → `failed`, also after `sent`, and everything that follows a failure follows: the timeline, another channel of the person for
     Critical unless that was done already, the next call of a roster (§10), "nobody reached". A report that is faster than the answer of the provider counts too.
   - Provider `webhook`: body `{ "messageId", "status": "delivered" }` signed like our webhooks with the endpoint's secret (5 min tolerance). SMS: §9.1.
+- **Mobile push** (PSH §4.5): the messages that are due go in one call. What no phone got has failed at the first attempt; it is repeated in the background and may become `sent` later.
 - **Alarm timeline**: for alarm contexts, status transitions `sent`, `delivered`, `failed`, `held` (no room in a quota, §11) are
   (and `nobodyReached`, below) posted as records `alarm.notificationStatus { alarmId, recipientLabel, channel, status, error? }`
   (`HistoryRecordKinds.AlarmNotificationStatus`, body `AlarmNotificationStatusBody`) appended with
@@ -275,7 +276,7 @@ rendered subject/body per culture with real data.
 - An instance has one live channel, shared by its worker and the test endpoint. When the instance is changed, the next use creates
   the new channel, and the old one is closed when its last use ends: a send in progress is never cut off (T5.04b).
 - Critical fallback candidates are the recipient's other channels with a usable address (preferred
-  channels first, then e-mail, SMS) not already used by the request.
+  channels first, then e-mail, SMS, push) not already used by the request.
 - **Messages about the licence never stand before one of an alarm** (#963). A worker takes one of `licence.*` only when nothing else is due for its channel instance, and one at a time:
   at worst an alarm waits for the one that is being sent. They have time: after the retries above, and after a permanent failure, they are tried every hour until a day
   is over (not `licence.test`, where somebody waits for the answer). A `licence.warning` older than 15 min is asked about before it is sent (`INotificationStillDue`, the host
@@ -470,7 +471,7 @@ Tables (`wp_notifications`): `messages` (also `channel_instance`, `culture`, `ti
 expiry, attempts, verified_at), `user_settings` (T5.04); `rosters`,
 `roster_calls` (id, request_id, after_id, alarm_id, due_at, settled, step_seconds, channels, people, turns),
 `quota_counters` (scope, window_start, count; kept for two days), `modems` (instance, holder, held_until, status, signal, tried_pin) (T5.05); `push_site`,
-`push_phones`, `push_removals` (PSH §4, T10.02).
+`push_phones`, `push_repeats`, `push_removals` (PSH §4, T10.02).
 
 | Method and path | Permission | Description |
 |---|---|---|
@@ -523,7 +524,8 @@ Errors: `notifications.channel.not_found`, `notifications.channel.unavailable`,
 `notifications.push.not_registered`, `notifications.push.no_relay`, `notifications.push.no_key`,
 `notifications.push.unreachable`, `notifications.push.code_refused`, `notifications.push.licence_revoked`,
 `notifications.push.site_disabled`, `notifications.push.clock`, `notifications.push.refused`,
-`notifications.push.too_many_phones`, `notifications.push.phone_invalid`.
+`notifications.push.too_many_phones`, `notifications.push.phone_invalid`,
+`notifications.push.pending`, `notifications.push.not_handed_over`, `notifications.push.throttled`, `notifications.push.phone_gone`.
 
 Security: message bodies never contain secrets or signed file URLs; no field that names a person leaves by SMS (§6.2); personal data (addresses,
 bodies) purged after retention and included in privacy erasure (HIS §12 hooks); webhook targets
@@ -551,10 +553,11 @@ inbound SMS ack off by default and limited to verified phones.
 | 3121 | Error | A summary of {Channel} could not be made; it is tried again |
 | 3122 | Warning | On-call roster {RosterId} of a message does not exist |
 | 3123 | Warning | The next call of a roster for alarm {AlarmId} failed; it is tried again |
-| 3124 | Warning | SMS template {Key} uses personal data; the shipped text is sent instead |
+| 3124 | Warning | Template {Key} for SMS or push uses personal data; the shipped text is sent instead |
 | 3130 | Warning | GSM modem {Instance}: {Status} (signal {Signal}) |
 | 3140 | Warning | Push relay: {Problem} |
 | 3141 | Information | Push relay: answers the site again |
+| 3142 | Error | Push relay: the registration of the site by user {UserId} could not be written in the audit |
 
 Metrics: `watchpoint.notifications.messages` (counter: channel, outcome),
 `watchpoint.notifications.queue.depth` (gauge per channel), `watchpoint.notifications.latency`

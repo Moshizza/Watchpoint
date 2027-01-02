@@ -1037,7 +1037,11 @@
       "clock": "The clock of this server is wrong, so the push relay refuses it. Set the time of the server.",
       "refused": "The push relay refuses this site. Register it again with a new code from the licensing portal.",
       "too_many_phones": "No more phones can be registered. Remove one that is no longer used.",
-      "phone_invalid": "The phone could not be registered: what the app sent is not complete."
+      "phone_invalid": "The phone could not be registered: what the app sent is not complete.",
+      "pending": "The push relay does not know the phone yet. The message is sent as soon as it does.",
+      "not_handed_over": "The message could not be handed over to Apple or Google. It is tried again while it is of use.",
+      "throttled": "Too many push messages were sent, so this one was refused.",
+      "phone_gone": "The app is no longer on this phone. Opening the app registers it again."
     },
     "calendar": {
       "unknown": "The calendar {calendar} does not exist."

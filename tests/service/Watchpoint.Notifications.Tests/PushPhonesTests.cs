@@ -161,6 +161,7 @@ public sealed class PushPhonesTests : IDisposable
         await _h.Phones.RegisterAsync(stays, Phone("apple-2"), Ct);
         await _h.Keeper.RunOnceAsync(Ct);
         _h.Relay.Phones.Count.ShouldBe(2);
+        _h.Clock.Advance(PushPhones.JustRegistered);
 
         _h.Relay.Away = true;
         _h.Users.Change(gone, u => how switch
@@ -260,6 +261,64 @@ public sealed class PushPhonesTests : IDisposable
         (await _h.Site.GetAsync(Ct))!.Problem.ShouldBeNull();
     }
 
+    [Theory]
+    [InlineData("relay.site.disabled", NotificationErrors.PushSiteDisabled)]
+    [InlineData("relay.licence.revoked", NotificationErrors.PushLicenceRevoked)]
+    public async Task PSH_U_044_A_refusal_stays_as_long_as_it_holds_and_no_longer(string refusal, string problem)
+    {
+        await RegisterSiteAsync();
+        var user = _h.Users.Add("Nadia");
+        await _h.Phones.RegisterAsync(user, Phone("apple-1"), Ct);
+        _h.Relay.Refusal = (HttpStatusCode.Forbidden, refusal);
+        var second = (await _h.Phones.RegisterAsync(user, Phone("apple-2"), Ct)).Value;
+        await _h.Phones.RemoveAsync(user, second.Id, Ct);
+        await _h.Phones.RemoveAsync(user, (await One(user)).Id, Ct);
+
+        // No phone at all: nothing is pending and nothing is due.
+        await RunForAsync(TimeSpan.FromMinutes(30));
+        _h.Relay.Phones.ShouldBeEmpty("removing goes on");
+        (await _h.Site.GetAsync(Ct))!.Problem.ShouldBe(problem, "that a phone could be removed says nothing about sending");
+
+        // The relay was away for a while: that it answers again says nothing either.
+        _h.Relay.Away = true;
+        await RunForAsync(PushKeeper.LookEvery);
+        (await _h.Site.GetAsync(Ct))!.Problem.ShouldBe(NotificationErrors.PushUnreachable);
+        _h.Relay.Away = false;
+        await _h.Keeper.RunOnceAsync(Ct);
+        (await _h.Site.GetAsync(Ct))!.Problem.ShouldBe(problem);
+
+        _h.Relay.Refusal = null;
+        await RunForAsync(PushKeeper.RefusedEvery);
+        (await _h.Site.GetAsync(Ct))!.Problem.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task PSH_U_045_A_node_that_is_a_little_behind_does_not_remove_a_new_phone()
+    {
+        await RegisterSiteAsync();
+        _h.Users.Add("Karim");
+        var (created, switchedOn) = (UserId.New(), _h.Users.Add("Nadia"));
+        _h.Users.Change(switchedOn, u => u with { Enabled = false });
+        await _h.Phones.RegisterAsync(created, Phone("apple-1"), Ct);
+        await _h.Phones.RegisterAsync(switchedOn, Phone("apple-2"), Ct);
+        await RunForAsync(PushPhones.JustRegistered - TimeSpan.FromMinutes(1));
+        (await _h.Phones.CountAsync(Ct)).All.ShouldBe(2);
+
+        // One of them is known by now. The other one really is not there.
+        _h.Users.Change(switchedOn, u => u with { Enabled = true });
+        await RunForAsync(TimeSpan.FromMinutes(2));
+        (await _h.Phones.ListAsync(created, Ct)).ShouldBeEmpty();
+        (await _h.Phones.ListAsync(switchedOn, Ct)).Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task PSH_U_046_The_site_is_registered_also_when_the_audit_cannot_be_written()
+    {
+        _h.Audit.Fails = true;
+        (await _h.Site.RegisterAsync("WPPUSH1.code", UserId.New(), Ct)).IsSuccess.ShouldBeTrue();
+        (await _h.Site.GetAsync(Ct)).ShouldNotBeNull();
+    }
+
     [Fact]
     public async Task PSH_U_042_Without_an_address_in_the_settings_nothing_is_asked()
     {
@@ -267,7 +326,7 @@ public sealed class PushPhonesTests : IDisposable
         {
             var options = Microsoft.Extensions.Options.Options.Create(new NotificationsOptions { Push = { RelayUrl = address } });
             using var client = new RelayClient(options, _h.Clock, _h.Relay, _h.Relay);
-            var site = new PushSite(_h.Factory, client, _h.Audit, _h.Clock, NullLogger<PushSite>.Instance);
+            var site = new PushSite(_h.Factory, client, _h.Config, _h.Audit, _h.Clock, NullLogger<PushSite>.Instance);
             site.Configured.ShouldBeFalse();
             (await site.RegisterAsync("WPPUSH1.code", UserId.New(), Ct)).Error.Code.Value.ShouldBe(NotificationErrors.PushNoRelay);
         }
@@ -278,6 +337,15 @@ public sealed class PushPhonesTests : IDisposable
     public void Dispose() => _h.Dispose();
 
     private static PushPhoneRegistration Phone(string token) => new(PushPlatform.Apns, token, "com.example.watchpoint", "en");
+
+    private async Task RunForAsync(TimeSpan duration)
+    {
+        for (var end = _h.Clock.GetUtcNow() + duration; _h.Clock.GetUtcNow() < end;)
+        {
+            _h.Clock.Advance(TimeSpan.FromMinutes(1));
+            await _h.Keeper.RunOnceAsync(Ct);
+        }
+    }
 
     private async Task RegisterSiteAsync() => (await _h.Site.RegisterAsync("WPPUSH1.code", UserId.New(), Ct)).IsSuccess.ShouldBeTrue();
 

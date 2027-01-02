@@ -105,13 +105,26 @@ internal sealed class PushSite(IDbContextFactory<NotificationsDbContext> factory
             }
         }
 
-        await audit.WriteAsync(new AuditRecord(new AuditAction("notifications.push.registered"), AuditOutcome.Success, AuditActor.User(by.Value, by.Value.ToString()), [], null, null), CancellationToken.None)
-            .ConfigureAwait(false);
+        try
+        {
+            await audit.WriteAsync(new AuditRecord(new AuditAction("notifications.push.registered"), AuditOutcome.Success, AuditActor.User(by.Value, by.Value.ToString()), [], null, null), CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            NotificationsLog.PushNotAudited(logger, ex, by.Value); // The site is registered all the same.
+        }
+
         return (await GetAsync(CancellationToken.None).ConfigureAwait(false))!;
     }
 
     /// <summary>Asks the relay in the name of the site, and notes how it stands with it.</summary>
-    public async Task<Result<TAnswer>> AskAsync<TCall, TAnswer>(string path, TCall call, CancellationToken ct)
+    /// <param name="path">The path.</param>
+    /// <param name="call">The body.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <param name="alsoWhenRefused">Whether the relay takes it also from a site that it refuses: then success says only that it can be reached.</param>
+    /// <returns>The answer.</returns>
+    public async Task<Result<TAnswer>> AskAsync<TCall, TAnswer>(string path, TCall call, CancellationToken ct, bool alsoWhenRefused = false)
         where TAnswer : class
     {
         if (await GetAsync(ct).ConfigureAwait(false) is not { } site)
@@ -120,6 +133,11 @@ internal sealed class PushSite(IDbContextFactory<NotificationsDbContext> factory
         }
 
         var asked = await relay.AskAsync<TCall, TAnswer>(site.Relays, path, site.SiteId, call, ct).ConfigureAwait(false);
+
+        if (asked.IsSuccess && alsoWhenRefused && site.Problem != NotificationErrors.PushUnreachable)
+        {
+            return asked;
+        }
 
         // What is wrong with one phone is not about the site.
         await NoteAsync(asked.IsSuccess || asked.Error.Code.Value is NotificationErrors.PushTooManyPhones or NotificationErrors.PushPhoneInvalid ? null : asked.Error.Code.Value, ct).ConfigureAwait(false);

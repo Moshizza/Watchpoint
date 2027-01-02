@@ -46,7 +46,7 @@ public sealed class HealthModule : IWatchpointModule
             sp.GetService<IPlacementStatus>(), sp.GetService<IClusterMembership>(), sp.GetService<IConnectionManager>(), sp.GetService<IEventLogLeader>()));
         services.AddSingleton<ISiteHealthSource>(sp => new SiteSource(sp.GetRequiredService<Watchpoint.Registry.Contracts.IRegistryReader>(), sp.GetRequiredService<NodeSettings>()));
         services.AddSingleton<ICalendarHealthSource>(sp => new CalendarSource(sp.GetService<ICalendarFaults>()));
-        services.AddSingleton<INotificationHealthSource>(sp => new NotificationSource(sp.GetService<INotificationStatistics>(), sp.GetService<Watchpoint.Notifications.Contracts.Rosters.IRosterStatus>(), sp.GetService<INotificationQuotaStatus>(), sp.GetService<IModemStatus>()));
+        services.AddSingleton<INotificationHealthSource>(sp => new NotificationSource(sp.GetService<INotificationStatistics>(), sp.GetService<Watchpoint.Notifications.Contracts.Rosters.IRosterStatus>(), sp.GetService<INotificationQuotaStatus>(), sp.GetService<IModemStatus>(), sp.GetService<Watchpoint.Notifications.Contracts.Push.IPushStatus>()));
         services.AddSingleton<IAlarmNotifierHealthSource>(sp => new AlarmNotifierSource(() => sp.GetService<Watchpoint.Alarms.Contracts.IAlarmNotifierStatus>()));
         services.AddSingleton<IFilesHealthSource>(sp => new FilesSource(sp.GetRequiredService<IFileStatistics>(), sp.GetService<IClusterMembership>(), sp.GetService<IClusterNodesStatus>()));
         services.AddSingleton<IPdfHealthSource>(sp => new PdfSource(sp));
@@ -213,15 +213,19 @@ public sealed class HealthModule : IWatchpointModule
 
     /// <summary>The notifications (spec NOT §7) as their collector reads them.</summary>
     internal sealed class NotificationSource(INotificationStatistics? statistics, Watchpoint.Notifications.Contracts.Rosters.IRosterStatus? rosters, INotificationQuotaStatus? quotas,
-        IModemStatus? modems) : INotificationHealthSource
+        IModemStatus? modems, Watchpoint.Notifications.Contracts.Push.IPushStatus? push) : INotificationHealthSource
     {
+        private const string PushCodes = "notifications.push.";
+
         public async ValueTask<NotificationSample> SampleAsync(DateTimeOffset since, CancellationToken ct)
         {
             var found = statistics is null ? new UnreachedNotifications(0, null) : await statistics.UnreachedAsync(since, ct).ConfigureAwait(false);
             var use = quotas is null ? null : await quotas.QuotaUseAsync(since, ct).ConfigureAwait(false);
+            var mobile = push is null ? null : await push.PushAsync(ct).ConfigureAwait(false);
             return new NotificationSample(found.Count, found.Latest, rosters is null ? [] : await rosters.WithoutFallbackAsync(ct).ConfigureAwait(false),
                 use is null ? null : new NotificationQuotaSample(use.Waiting, use.Refused, use.Exceeded),
-                modems is null ? null : [.. (await modems.ModemsAsync(ct).ConfigureAwait(false)).Select(m => new NotificationModemSample(m.Channel, m.Status, m.Signal))]);
+                modems is null ? null : [.. (await modems.ModemsAsync(ct).ConfigureAwait(false)).Select(m => new NotificationModemSample(m.Channel, m.Status, m.Signal))],
+                mobile is null ? null : new NotificationPushSample(mobile.Problem?.Replace(PushCodes, string.Empty, StringComparison.Ordinal), mobile.Since, mobile.ThrottledAt, mobile.Pending));
         }
     }
 

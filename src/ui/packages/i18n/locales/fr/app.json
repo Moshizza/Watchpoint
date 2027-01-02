@@ -204,6 +204,11 @@
         "biPasswordRenewed": "Mot de passe des outils de BI renouvelé",
         "biDisabled": "Accès des outils de BI désactivé"
       },
+      "notifications": {
+        "push": {
+          "registered": "Site enregistré pour les notifications mobiles"
+        }
+      },
       "licence": {
         "activated": "Licence importée",
         "importRefused": "Importation de licence refusée"
@@ -5458,6 +5463,7 @@
       "notificationsRosters": "Secours des plannings d’astreinte",
       "notificationsQuotas": "Quotas d’envoi",
       "notificationsModem": "Modem SMS",
+      "notificationsPush": "Notifications mobiles",
       "eventLogWriting": "Écriture du journal d’événements sur {node}",
       "eventLogLeader": "Chef du journal d’événements, vu de {node}"
     },
@@ -5552,6 +5558,9 @@
       "notificationsQuotaWaiting": "{count, plural, one {# message attend} other {# messages attendent}} de la place dans un quota d’envoi.",
       "notificationsModem": "Le modem SMS {channel} ne peut pas envoyer : {status, select, unreachable {son port ou son adresse ne s’ouvre pas} silent {il ne répond pas} noSim {il n’a pas de carte SIM} pinMissing {la carte SIM demande son code PIN} pinRefused {le code PIN a été refusé ; il n’est plus essayé avant la saisie d’un nouveau} blocked {la carte SIM est bloquée} noNetwork {il ne trouve pas de réseau mobile} nodeAway {le serveur auquel il est relié est absent} other {{status}}}. Les messages critiques passent par un autre canal de la personne.",
       "notificationsModemWeak": "Le modem SMS {channel} capte mal ({signal} %).",
+      "notificationsPush": "Les notifications mobiles ne fonctionnent pas : {problem, select, not_registered {Ce site n’est pas enregistré pour les notifications mobiles. Demandez un code d’enregistrement sur le portail de licences.} no_relay {Aucun relais de notifications n’est défini sur ce serveur (Notifications:Push:RelayUrl).} no_key {La clé des notifications mobiles ne peut pas être lue dans le coffre.} unreachable {Le relais de notifications ne répond pas. Il est interrogé à nouveau automatiquement ; si cela dure, vérifiez la connexion Internet de ce serveur.} code_refused {Le code d’enregistrement n’a pas été accepté : il est destiné à une autre installation, trop ancien ou incomplet. Demandez-en un nouveau sur le portail de licences.} licence_revoked {La licence de ce site a été retirée ; les notifications mobiles sont donc arrêtées. Une fois en possession d’une licence valide, demandez un nouveau code d’enregistrement sur le portail de licences.} site_disabled {L’exploitant du relais a désactivé les notifications mobiles de ce site. Contactez votre fournisseur.} clock {L’horloge de ce serveur est fausse ; le relais de notifications le refuse. Réglez l’heure du serveur.} refused {Le relais de notifications refuse ce site. Enregistrez-le à nouveau avec un nouveau code du portail de licences.} other {{problem}}} Les messages critiques passent par un autre canal de la personne.",
+      "notificationsPushThrottled": "Le relais a refusé des notifications parce qu’il y en avait trop, la dernière le {latest}. Envoyez-en moins, ou demandez un quota plus élevé à votre fournisseur.",
+      "notificationsPushPending": "{count, plural, one {# téléphone ne reçoit} other {# téléphones ne reçoivent}} aucune notification : le relais ne {count, plural, one {l’accepte} other {les accepte}} pas depuis plus d’une heure.",
       "eventLogDiskFull": "Ce nœud n’écrit plus rien dans le journal d’événements depuis {since} : le disque est plein ({free, number} Mo libres). {count, plural, =0 {Aucun message d’équipement n’est perdu pour l’instant.} one {# message d’équipement n’a pas été enregistré.} other {# messages d’équipements n’ont pas été enregistrés.}} Libérez de l’espace disque ; le nœud reprend ensuite de lui-même.",
       "eventLogDiskFullOne": "Le serveur de journal d’événements de ce nœud n’écrit plus rien depuis {since} : son disque est plein ({free, number} Mo libres). Les autres serveurs continuent. {count, plural, =0 {Aucun message d’équipement n’est perdu pour l’instant.} one {# message d’équipement n’a pas été enregistré.} other {# messages d’équipements n’ont pas été enregistrés.}} Libérez de l’espace disque ; le serveur reprend ensuite de lui-même.",
       "eventLogCannotWrite": "Le serveur de journal d’événements de ce nœud n’écrit plus rien depuis {since} : {words}. {count, plural, =0 {Aucun message d’équipement n’est perdu pour l’instant.} one {# message d’équipement n’a pas été enregistré.} other {# messages d’équipements n’ont pas été enregistrés.}} Vérifiez le disque ; le service doit ensuite être redémarré.",

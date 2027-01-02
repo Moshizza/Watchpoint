@@ -556,8 +556,16 @@ public interface IBackupHealthSource
 /// <param name="RostersWithoutFallback">The names of the on-call rosters whose fallback reaches nobody any more.</param>
 /// <param name="Quotas">How the quotas are used, or null when it is not known.</param>
 /// <param name="Modems">The GSM modems, or null when it is not known.</param>
+/// <param name="Push">Mobile push, or null when the site does not use it.</param>
 public sealed record NotificationSample(int Unreached, DateTimeOffset? Latest, IReadOnlyList<string> RostersWithoutFallback, NotificationQuotaSample? Quotas = null,
-    IReadOnlyList<NotificationModemSample>? Modems = null);
+    IReadOnlyList<NotificationModemSample>? Modems = null, NotificationPushSample? Push = null);
+
+/// <summary>Mobile push (PSH §4.6).</summary>
+/// <param name="Problem">What keeps the site from sending, e.g. <c>unreachable</c>, or null.</param>
+/// <param name="Since">Since when, where it is known.</param>
+/// <param name="ThrottledAt">When a message was last refused because there were too many.</param>
+/// <param name="Pending">The phones that the relay does not know for more than an hour.</param>
+public sealed record NotificationPushSample(string? Problem, DateTimeOffset? Since, DateTimeOffset? ThrottledAt, int Pending);
 
 /// <summary>A GSM modem that sends SMS (NOT §9.2).</summary>
 /// <param name="Channel">Its channel.</param>

@@ -74,7 +74,7 @@ internal sealed class NotificationsHarness : IDisposable
             Messages, Verified, Signal, Rights, Options, Clock, NullLogger<NotificationRouter>.Instance, Unreached, Maintenance, Duty);
         Calls = new RosterCalls(Outbox, Router, Unreached, Clock, NullLogger<RosterCalls>.Instance, Alarms);
         Rosters = new RosterService(Config, Duty, Resolver, Verified, Users, Audit, Clock, Calendars, NotifyActions);
-        Channels = new ChannelRegistry([new FakeChannelFactory(this, ChannelKind.Email), new FakeChannelFactory(this, ChannelKind.Webhook), new FakeChannelFactory(this, ChannelKind.Sms)], Config);
+        Channels = new ChannelRegistry([new FakeChannelFactory(this, ChannelKind.Email), new FakeChannelFactory(this, ChannelKind.Webhook), new FakeChannelFactory(this, ChannelKind.Sms), new LatePushFactory(this)], Config);
         Fallback = new FallbackRouter(Outbox, Config, Resolver, Verified, Messages, Signal, Clock, NullLogger<FallbackRouter>.Instance);
         Gate = new QuotaGate(Factory, Config, Options, Clock, NullLogger<QuotaGate>.Instance, Events);
         Summaries = new FloodSummaries(Factory, Config, Messages, Gate, Timeline, Clock, NullLogger<FloodSummaries>.Instance);
@@ -87,9 +87,10 @@ internal sealed class NotificationsHarness : IDisposable
         Verification = new ContactVerification(Factory, Users, Router, Options, Clock);
         Contacts = new ContactService(Config, Outbox, Audit, Clock);
         _client = new RelayClient(Options, Clock, Relay, Relay);
-        Site = new PushSite(Factory, _client, Audit, Clock, NullLogger<PushSite>.Instance);
+        Site = new PushSite(Factory, _client, Config, Audit, Clock, NullLogger<PushSite>.Instance);
         Phones = new PushPhones(Factory, Site, Users, Clock, Vault);
-        Keeper = new PushKeeper(Site, Phones, Users, new NotificationsReady(), Clock, NullLogger<PushKeeper>.Instance);
+        Sender = new PushSender(Factory, Site, Phones, Outbox, Timeline, () => "Main site", Clock);
+        Keeper = new PushKeeper(Site, Phones, Sender, Users, new NotificationsReady(), Clock, NullLogger<PushKeeper>.Instance);
     }
 
     public FakePushRelay Relay { get; } = new();
@@ -97,6 +98,8 @@ internal sealed class NotificationsHarness : IDisposable
     public PushSite Site { get; }
 
     public PushPhones Phones { get; }
+
+    public PushSender Sender { get; }
 
     public PushKeeper Keeper { get; }
 
@@ -296,6 +299,14 @@ internal sealed class NotificationsHarness : IDisposable
 
         public INotificationChannel Create(StoredChannel channel) =>
             ModemDesk.IsModem(channel.Document) ? new GsmModemChannel(channel, harness.Modems, harness.Clock, harness.Vault) : new FakeChannel(harness, kind, channel.Document.InstanceId);
+    }
+
+    /// <summary>The real channel of mobile push; only the relay is a stand-in.</summary>
+    private sealed class LatePushFactory(NotificationsHarness harness) : IChannelFactory
+    {
+        public ChannelKind Kind => ChannelKind.Push;
+
+        public INotificationChannel Create(StoredChannel channel) => new PushChannelFactory(harness.Sender).Create(channel);
     }
 
     private sealed class FakeChannel(NotificationsHarness harness, ChannelKind kind, string instance) : INotificationChannel
@@ -631,8 +642,16 @@ internal sealed class RecordingAudit : IAuditSink
 {
     public List<AuditRecord> Records { get; } = [];
 
+    /// <summary>Gets or sets whether nothing can be written.</summary>
+    public bool Fails { get; set; }
+
     public ValueTask WriteAsync(AuditRecord record, CancellationToken ct = default)
     {
+        if (Fails)
+        {
+            throw new InvalidOperationException("No audit.");
+        }
+
         Records.Add(record);
         return ValueTask.CompletedTask;
     }

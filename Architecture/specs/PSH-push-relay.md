@@ -202,14 +202,11 @@ runs as a user without rights and writes nothing; the database has no way out. H
 
 - `PushChannel : INotificationChannel` (`ChannelKind.Push`), enabled when the site registered
   with the relay (§4.2).
-- Recipient addresses = the phones of the user (§4.3). The node makes a key for each phone and gives it to the app over its signed-in connection;
-  what a message says is encrypted with it, so that the relay cannot read it.
-- Payload built from the notification request (NOT §4): alarm kinds → `titleKey`
-  `push.alarm.<band>` with args `{ site: siteName? }`; detailed mode adds `{ title, source }`.
-- Delivery results mapped to NOT outcomes; `invalidToken` → the phone is removed and its user
-  notified in-app at next sign-in.
-- Sites without internet: channel shows "unavailable" in health; NOT falls back per recipient
-  channel preferences (SMS/e-mail).
+- The address of a message is the user, and it goes to all their phones (§4.3). A user without a phone has no address on this channel. For a critical
+  message push is the last of the channels that are tried (NOT §7), after the ones that the person prefers, e-mail and SMS.
+- The node makes a key for each phone and gives it to the app over its signed-in connection; what a message says is encrypted with it (§4.4).
+- The registration of the site makes the channel `push-default`. One that is there already stays as it is, also switched off.
+- Sites without internet: health says that the relay does not answer, and the other channels go on.
 
 ### 4.2 The site at the relay
 
@@ -232,8 +229,10 @@ runs as a user without rights and writes nothing; the database has no way out. H
 | `notifications.push.refused` | The relay refuses the site for another reason | A new code |
 
 - Every signed call says how the site stands. Every 5 minutes, and every 30 s while the relay is unreachable, a node asks `GET /v1/health`: a site that
-  sends nothing sees it too. That the relay answers at all ends `unreachable` only.
-  A relay that refuses the site is asked again every 10 minutes, and at once after a new registration. What is wrong with one phone is not a problem of
+  sends nothing sees it too. That the relay answers at all ends `unreachable` only, and a
+  signed call follows at once: the relay may refuse the site.
+  A relay that refuses the site is asked again every 10 minutes, and at once after a new registration: with a renewal, also when none is due and when
+  there is no phone. That it lets such a site remove phones (§3.7) ends no refusal. What is wrong with one phone is not a problem of
   the site.
 - The same site registered again keeps its phones and asks which of them the relay still has. Another site id makes all phones pending.
 
@@ -249,7 +248,72 @@ runs as a user without rights and writes nothing; the database has no way out. H
 - Every week the node renews the tokens (§3.3). What the relay does not know any more is pending again.
 - A phone that is removed leaves the site at once and the relay with the next run (30 s), or as soon as the relay can be reached. After 90 days the relay
   has forgotten it by itself.
-- When a user is deleted, switched off or expired, their phones go the same way, with the next run at the latest.
+- When a user is deleted, switched off or expired, their phones go the same way, with the next run at the latest. A phone that was registered in the last
+  10 minutes waits for a later one: another node may have created or switched on its user, and this one does not know it yet.
+
+### 4.4 The message
+
+The relay, Apple and Google get of a message: the relay token, the kind (`alarm` for raised, escalated, a reminder and a summary; `alarmChanged` for
+acknowledged, resolved and closed; `notice`; `test`), the priority (`low` goes as `normal`), how long it is of use, the collapse key, and `encrypted`.
+
+- `id`: the first 16 bytes of SHA-256 over the id of the message in NOT and the id of the phone (16 bytes each, big-endian). So it is the same at every
+  repeat, and the phone shows the message once.
+- **Of use** (`ttlSeconds`): 4 hours for an alarm, 24 hours for the others, 5 minutes for a test. A repeat has what is left of it.
+- **Collapse key**: a newer message may take the place of an older one of the same alarm, never of another one. Calls (raised, escalated, reminder) and
+  changes (acknowledged, resolved, closed) have different keys, and so have the priorities: what somebody did not see yet does not disappear behind
+  something less urgent. A summary has none. The key is base64url of HMAC-SHA256 over `<alarm id>\n<alarm or alarmChanged>\n<Priority>`, with a key that
+  HKDF-SHA256 makes from the key of the phone (no salt, info `watchpoint-push-collapse/1`): nobody outside can tell which alarm it is, nor that two
+  phones were told of the same one.
+- **`encrypted`**: base64url without padding of `1 | nonce (12 bytes) | ciphertext | tag (16 bytes)`, AES-256-GCM with the key of the phone and a new
+  random nonce. Additional data: `watchpoint-push/1\n<phone id>\n<id>`, both ids in lowercase with hyphens. A phone that cannot read a message shows the
+  general text.
+- The text is JSON: `kind` (of NOT, `test` for a test), `title`, `body`, `site`, `alarm` (its id, or null), `priority`, `at` (UTC), `language`, `screen`.
+- **`screen`**: `general` or `detailed`, the setting `push.detailed` of the channel (default: general). It says what a locked phone shows: only the
+  general text, or title and body. An unlocked app shows everything.
+- **No personal data**: title and body come from a template for push. It follows the rule of SMS (NOT §6.2): a field that names a person is refused, and a
+  template stored before gives way to the shipped one.
+- **Length**: at most 3,072 characters (§3.6), so 2,275 bytes of text. A longer one is shortened between two characters as a person sees them, with `…`:
+  the body first, then the title. Never is a message dropped for its length.
+
+An example for the app. Key: the bytes `00` to `1f`. Phone `01234567-89ab-cdef-0123-456789abcdef`, message in NOT `fedcba98-7654-3210-fedc-ba9876543210`,
+so `id` is `969cb7ab-bf9d-f1c1-4272-91ea7a4efafb`. Nonce: the bytes `a0` to `ab`. Text (UTF-8):
+
+```
+{"kind":"alarm.raised","title":"إنذار"}
+```
+
+`encrypted`:
+
+```
+AaChoqOkpaanqKmqq506F0QrryCFQATrsnUX7qwRxSp19pVuTuhnUuoaiU8jCtOeeXeSi5qHLSa1azGHmKXlie1qL9tYU8xiww
+```
+
+### 4.5 What becomes of it
+
+**Push holds up nobody.** All messages that are due go in one call. A message that no phone got has failed at the first attempt: the next channel of the
+person, the next call of a roster and "nobody reached" (NOT §7) begin at once. One phone is enough for `sent`.
+
+| The relay says | The message | The phone |
+|---|---|---|
+| `sent` | `sent`. It was handed over to Apple or Google; whether the phone has it, nobody says | |
+| `throttled` | failed: `notifications.push.throttled` | no repeat; health says it for a day |
+| `invalidToken` | failed: `notifications.push.phone_gone` | is removed; the app registers it again when it is opened |
+| `unknownToken` | the phone is told to the relay at once, and the message sent once more | pending, if that fails |
+| `error`, or anything unknown | failed: `notifications.push.not_handed_over` | gets it again |
+| no answer, or it refuses the site | failed with the code of §4.2. **While that lasts the relay is not asked**, so nothing waits for it | gets it again |
+
+- A pending phone is told to the relay when a message is due, also in the middle of its pause; if it stays pending: `notifications.push.pending`.
+- **Again**: in the background after 30 s, 2, 10 and 30 minutes and then every 30 minutes, for as long as the message is of use, and as soon as the relay
+  can be reached again. Every repeat counts in the quota. When it arrives after all, the message becomes `sent`, the timeline of the alarm gets its line,
+  and "nobody reached" is taken back. A phone that belongs to somebody else by then gets nothing.
+- Messages about the licence that reached no phone are tried again as a whole, every hour (NOT §7). A test is not repeated.
+- A test goes to the phones of the person who asks for it, whatever address the call names.
+
+### 4.6 Health
+
+`notifications.push` (HLT §5), only when a relay or a registration is there. Red: the relay does not answer, or refuses the site, with the reason and
+what helps (§4.2). Warning: phones wait for a site that is not registered; the relay refused a message in the last 24 hours because there were too many;
+phones are pending for more than an hour.
 
 ## 5. Security and privacy
 

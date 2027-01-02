@@ -144,6 +144,7 @@ public static class NotificationsModule
         services.TryAddSingleton<IPushPhones>(sp => sp.GetRequiredService<PushPhones>());
         services.TryAddSingleton(sp => new PushSender(sp.GetRequiredService<IDbContextFactory<NotificationsDbContext>>(), sp.GetRequiredService<PushSite>(), sp.GetRequiredService<PushPhones>(),
             sp.GetRequiredService<OutboxStore>(), sp.GetRequiredService<AlarmTimeline>(), SiteName(sp.GetService<IRegistryReader>()), sp.GetRequiredService<TimeProvider>()));
+        services.TryAddSingleton<IPushStatus, PushStatus>();
         services.TryAddSingleton<PushKeeper>();
         services.AddHostedService(sp => sp.GetRequiredService<PushKeeper>());
         services.TryAddSingleton<DeliveryWorker>();
