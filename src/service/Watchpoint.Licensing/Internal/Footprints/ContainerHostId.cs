@@ -42,7 +42,7 @@ internal static class ContainerHostId
             var file = JsonSerializer.Deserialize(File.ReadAllText(path), LicensingJsonContext.Default.HostIdFile);
             return file is { HostId.Length: > 0 } ? file : null;
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
             return null;
         }

@@ -9,8 +9,11 @@ namespace Watchpoint.Alarms.Internal.Engine;
 /// <param name="Watch">The (rule, device) pairs of time-dependent rules re-evaluated on ticks.</param>
 /// <param name="SystemStream">Which <c>WP_SYS</c> stream <c>System</c> belongs to.</param>
 /// <param name="System">The sequence of the last <c>WP_SYS</c> record applied to the partition (system rules).</param>
+/// <param name="Answered">What automations asked for before and the open alarms do not tell.</param>
+/// <param name="AnsweredSince">From when on nothing is missing there; <see langword="null"/>: an earlier version stored it, which did not know.</param>
 internal sealed record EvaluationSnapshot(IReadOnlyList<StateSnapshot> States, IReadOnlyList<CountSnapshot> Counts, IReadOnlyList<SequenceSnapshot> Sequences, IReadOnlyList<KeySnapshot> Open,
-    IReadOnlyList<PendingSnapshot>? Pending = null, IReadOnlyList<KeySnapshot>? Watch = null, long System = 0, long? SystemStream = null);
+    IReadOnlyList<PendingSnapshot>? Pending = null, IReadOnlyList<KeySnapshot>? Watch = null, long System = 0, long? SystemStream = null,
+    IReadOnlyList<Lifecycle.AnsweredRaise>? Answered = null, DateTimeOffset? AnsweredSince = null);
 
 /// <summary>A delay state.</summary>
 /// <param name="Rule">The rule.</param>

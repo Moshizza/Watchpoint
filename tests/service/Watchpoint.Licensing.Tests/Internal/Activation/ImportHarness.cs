@@ -27,26 +27,27 @@ internal sealed class RecordingAudit : IAuditSink
 /// <summary>One node: an importer over a database that further nodes can share.</summary>
 internal sealed class ImportHarness : IDisposable
 {
-    public static readonly Guid Site = Guid.CreateVersion7();
+    public static readonly Guid Site = LicenceDbFixtures.Site;
 
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "wp-lic-imp-" + Guid.NewGuid().ToString("N"));
     private readonly bool _ownsDatabase;
 
-    public ImportHarness(ImportHarness? sharedWith = null, bool trial = false, string node = "node-a", Footprint? footprint = null)
+    public ImportHarness(ImportHarness? sharedWith = null, bool trial = false, string node = "node-a", Footprint? footprint = null, FirstVersion? first = null)
     {
         Directory.CreateDirectory(_folder);
         Time = sharedWith?.Time ?? TestTime.CreateProvider();
+        Clock = new NodeClock(Time);
         _ownsDatabase = sharedWith is null;
         Database = sharedWith?.Database ?? new TestLicensingDbContextFactory(Time);
         Vault = sharedWith?.Vault ?? new FakeSecretVault();
-        Guard = LicenceDbFixtures.Records(Database, _folder, Time, Vault, Store, node, Site, new FakeMachine(Time));
+        Guard = LicenceDbFixtures.Records(Database, _folder, Clock, Vault, Store, node, Site, new FakeMachine(Time));
         var usage = new UsageCalculator(new FakeRegistryReader(), new FakeLicenceClassResolver(), new FakeSessionRegistry(),
-            new FakeMobileUserSightings(), new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), Time);
+            new FakeMobileUserSightings(), new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), Clock);
         Validator = new LicenceValidator(Database, new FakeFootprintCollector(footprint ?? FakeFootprintCollector.MatchingFootprint), Guard, usage,
-            new InstallationIdProvider(Site, Path.Combine(_folder, "installation-id")), new Today(Time), Time,
+            new InstallationIdProvider(Site, Path.Combine(_folder, "installation-id")), new Today(Time), Clock,
             NullLogger<LicenceValidator>.Instance, keys: LicenceDbFixtures.Trusted, trial: trial,
-            options: new LicensingOptions { NodeId = node });
-        Importer = new LicenceImporter(Database, Validator, Guard, LicenceDbFixtures.Trusted, Audit, Time, NullLogger<LicenceImporter>.Instance);
+            options: new LicensingOptions { NodeId = node }, first: first);
+        Importer = new LicenceImporter(Database, Validator, Guard, LicenceDbFixtures.Trusted, Audit, Clock, NullLogger<LicenceImporter>.Instance);
     }
 
     public string RecordFile => Path.Combine(_folder, "licensing", "record.json");
@@ -56,6 +57,9 @@ internal sealed class ImportHarness : IDisposable
     public FakeBootstrapStore Store { get; } = new();
 
     public FakeTimeProvider Time { get; }
+
+    /// <summary>The clock of the node, which can be wrong.</summary>
+    public NodeClock Clock { get; }
 
     public TestLicensingDbContextFactory Database { get; }
 

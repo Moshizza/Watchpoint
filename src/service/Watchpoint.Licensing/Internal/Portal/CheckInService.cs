@@ -1,9 +1,12 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Kernel.Shutdown;
+using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Format;
 using Watchpoint.Licensing.Internal.Activation;
 using Watchpoint.Licensing.Internal.Requests;
@@ -14,12 +17,12 @@ using Watchpoint.Licensing.Internal.Validation;
 namespace Watchpoint.Licensing.Internal.Portal;
 
 /// <summary>
-/// The daily check-in of an online-validated licence (spec LIC §9). A check-in the portal flags (revoked, duplicate) is
-/// not a successful one: the site has the same 30 days as one that cannot reach the portal.
+/// The daily check-in of an online-validated licence (spec LIC §9). A licence that the portal calls revoked is
+/// not checked in: the site has the same 30 days as one that cannot reach the portal. One that it calls a duplicate is, and told.
 /// </summary>
 internal sealed class CheckInService(IDbContextFactory<LicensingDbContext> dbFactory, PortalClient portal, InstallationKey key,
     InstallationIdProvider installation, UsageCalculator usage, LicenceImporter importer, TrustedKeys keys, IAuditSink audit,
-    TimeProvider time, LicenceRecords records)
+    TimeProvider time, LicenceRecords records, ILogger<CheckInService>? logger = null)
 {
     public static readonly TimeSpan Interval = TimeSpan.FromHours(24);
     public static readonly TimeSpan Retry = TimeSpan.FromHours(1);
@@ -56,18 +59,31 @@ internal sealed class CheckInService(IDbContextFactory<LicensingDbContext> dbFac
 
         if (row.LicenceId != document.Payload.LicenceId)
         {
-            (row.LicenceId, row.LastSuccessAt, row.Failures, row.Flag) = (document.Payload.LicenceId, null, 0, null);
+            (row.LicenceId, row.LastSuccessAt, row.Failures, row.Flag, row.Failure) = (document.Payload.LicenceId, null, 0, null, null);
         }
 
-        var body = await key.SignCheckInAsync(await BodyAsync(document.Payload, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+        // The nonce ties the answer to this one question: an answer to another day is none.
+        var asked = new CheckInAnswer(installation.Current, document.Payload.LicenceId, document.Payload.Version,
+            now.UtcDateTime.ToString(CheckInAnswerDocument.TimeFormat, CultureInfo.InvariantCulture), Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)), null, false, false);
+        var body = await key.SignCheckInAsync(await BodyAsync(asked, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
 
         // From here on the portal may have it: the node that stops hears the answer and saves it, so that it does not go out twice.
         ct.ThrowIfCancellationRequested();
         using var sending = new OutlastingToken(SendAfterStop, time, ct);
         using var noting = new OutlastingToken(SendAfterStop + NoteAfterStop, time, ct);
-        var answer = body is null ? null : (Kernel.Results.Result<PortalCheckIn>?)await portal.CheckInAsync(body, sending.Token).ConfigureAwait(false);
+        var answer = body is null || !portal.HasAnswerKey ? null : (Kernel.Results.Result<CheckInAnswer>?)await portal.CheckInAsync(body, asked, sending.Token).ConfigureAwait(false);
         var flag = answer is { IsSuccess: true } a ? a.Value.Revoked ? "revoked" : a.Value.Duplicate ? "duplicate" : null : row.Flag;
-        var accepted = answer is { IsSuccess: true } && flag is null;
+
+        // A duplicate restricts nothing (spec LIC §7): nobody can say here which of the two is the right one.
+        CheckInFailure? failure = answer is not { } heard ? portal.HasAnswerKey ? CheckInFailure.Key : CheckInFailure.NoAnswerKey
+            : !heard.IsSuccess ? PortalClient.FailureOf(heard.Error)
+            : heard.Value.Revoked ? CheckInFailure.Revoked : null;
+        var accepted = failure is null;
+        if (failure is { } why && why != row.Failure && logger is not null)
+        {
+            LicensingLog.CheckInFailed(logger, document.Payload.LicenceId, why);
+        }
+
         if (flag is not null && flag != row.Flag)
         {
             using var details = JsonDocument.Parse(new JsonObject { ["licenceId"] = row.LicenceId, ["flag"] = flag }.ToJsonString());
@@ -75,7 +91,7 @@ internal sealed class CheckInService(IDbContextFactory<LicensingDbContext> dbFac
                 AuditActor.System("licensing.portal"), [], null, details.RootElement.Clone(), AuditSeverity.Sensitive), noting.Token).ConfigureAwait(false);
         }
 
-        row.Flag = flag;
+        (row.Flag, row.Failure) = (flag, failure);
         row.Failures = accepted ? 0 : row.Failures + 1;
         row.NextAt = now + (accepted ? Backoff.After(Interval, 0, Interval) : Backoff.After(Retry, row.Failures - 1, RetryCeiling));
         if (accepted)
@@ -95,15 +111,16 @@ internal sealed class CheckInService(IDbContextFactory<LicensingDbContext> dbFac
     }
 
     // Exactly the fields of spec LIC §9.
-    private async Task<JsonObject> BodyAsync(LicencePayload licence, CancellationToken ct)
+    private async Task<JsonObject> BodyAsync(CheckInAnswer asked, CancellationToken ct)
     {
         var used = await usage.ComputeAsync(ct).ConfigureAwait(false);
         return new JsonObject
         {
-            ["installationId"] = installation.Current,
-            ["licenceId"] = licence.LicenceId,
-            ["version"] = licence.Version,
-            ["sentAt"] = time.GetUtcNow().UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
+            ["installationId"] = asked.InstallationId,
+            ["licenceId"] = asked.LicenceId,
+            ["version"] = asked.Version,
+            ["sentAt"] = asked.SentAt,
+            ["nonce"] = asked.Nonce,
             ["usage"] = new JsonObject
             {
                 ["deviceUnits"] = used.DeviceUnits,

@@ -87,6 +87,12 @@ public static class LicenceRequestFile
     public static string Canonical(LicenceRequestDocument document) =>
         CanonicalJson.Canonicalize(JsonSerializer.SerializeToElement(document, _json));
 
+    /// <summary>Reads a text of <see cref="Canonical"/>.</summary>
+    /// <param name="document">The text.</param>
+    /// <returns>The request.</returns>
+    public static LicenceRequestDocument Read(string document) =>
+        JsonSerializer.Deserialize<LicenceRequestDocument>(document, _json) ?? throw new JsonException("No request.");
+
     /// <summary>Signs a canonical request and writes the file around it.</summary>
     /// <param name="document">The canonical text of <see cref="Canonical"/>.</param>
     /// <param name="rawPublicKey">The installation's public key.</param>

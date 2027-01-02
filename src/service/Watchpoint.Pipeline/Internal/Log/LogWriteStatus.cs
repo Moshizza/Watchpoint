@@ -8,10 +8,15 @@ internal sealed class LogWriteStatus(TimeProvider time) : IEventLogWriteStatus
     /// <summary>One outage is one record: it ends when nothing was refused for this long. Longer than an append waits, so that it does not end between two.</summary>
     internal static readonly TimeSpan Quiet = TimeSpan.FromSeconds(60);
 
-    private static readonly TimeSpan _forgetAfter = TimeSpan.FromMinutes(2);
+    /// <summary>
+    /// A stream that took nothing for this long, although something was tried all the time, does not write. An election of a leader takes up to 9 s, a restart
+    /// of the server about 1 s (spec PIP §7.3).
+    /// </summary>
+    internal static readonly TimeSpan Silent = TimeSpan.FromSeconds(15);
 
     private readonly Lock _gate = new();
-    private readonly Dictionary<string, (DateTimeOffset Since, DateTimeOffset Last)> _refused = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (DateTimeOffset Since, bool Refused)> _waiting = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, DateTimeOffset> _took = new(StringComparer.Ordinal);
     private UnrecordedObservations? _open;
     private UnrecordedObservations? _closed;
 
@@ -22,7 +27,7 @@ internal sealed class LogWriteStatus(TimeProvider time) : IEventLogWriteStatus
             lock (_gate)
             {
                 var now = time.GetUtcNow();
-                return [.. _refused.Where(r => now - r.Value.Last < _forgetAfter).Select(r => new StreamRefusal(r.Key, r.Value.Since)).OrderBy(r => r.Stream, StringComparer.Ordinal)];
+                return [.. _waiting.Where(r => r.Value.Refused || now - r.Value.Since >= Silent).Select(r => new StreamRefusal(r.Key, r.Value.Since)).OrderBy(r => r.Stream, StringComparer.Ordinal)];
             }
         }
     }
@@ -76,13 +81,24 @@ internal sealed class LogWriteStatus(TimeProvider time) : IEventLogWriteStatus
         }
     }
 
+    /// <summary>A record is on its way to the stream. Until one is taken nobody knows whether it writes.</summary>
+    /// <param name="stream">The stream name.</param>
+    public void Tries(string stream)
+    {
+        lock (_gate)
+        {
+            _waiting.TryAdd(stream, (time.GetUtcNow(), false));
+        }
+    }
+
     /// <summary>The stream took records.</summary>
     /// <param name="stream">The stream name.</param>
     public void Takes(string stream)
     {
         lock (_gate)
         {
-            _refused.Remove(stream);
+            _waiting.Remove(stream);
+            _took[stream] = time.GetUtcNow();
         }
     }
 
@@ -92,8 +108,40 @@ internal sealed class LogWriteStatus(TimeProvider time) : IEventLogWriteStatus
     {
         lock (_gate)
         {
-            var now = time.GetUtcNow();
-            _refused[stream] = _refused.TryGetValue(stream, out var before) && now - before.Last < _forgetAfter ? before with { Last = now } : (now, now);
+            _waiting[stream] = (_waiting.TryGetValue(stream, out var before) ? before.Since : time.GetUtcNow(), true);
+        }
+    }
+
+    /// <summary>The stream has records of another node. That says nothing about what this node waits for, only that the stream is in use.</summary>
+    /// <param name="stream">The stream name.</param>
+    public void Grows(string stream)
+    {
+        lock (_gate)
+        {
+            _took[stream] = time.GetUtcNow();
+        }
+    }
+
+    /// <summary>How long the stream has taken nothing.</summary>
+    /// <param name="stream">The stream name.</param>
+    /// <returns>The time; the longest there is when it was never seen to take anything.</returns>
+    public TimeSpan QuietFor(string stream)
+    {
+        lock (_gate)
+        {
+            return _took.TryGetValue(stream, out var took) ? time.GetUtcNow() - took : TimeSpan.MaxValue;
+        }
+    }
+
+    /// <summary>Gets the streams that have not taken what was sent to them.</summary>
+    public IReadOnlyList<string> Waiting
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _waiting.Keys];
+            }
         }
     }
 }

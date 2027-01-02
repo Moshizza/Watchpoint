@@ -210,7 +210,7 @@ public sealed class AuditTests : IAsyncDisposable
         }
 
         // One is being written, two wait, two had no room.
-        h.AuditTrail.Read().ShouldBe(new CommandAuditBacklog(3, start, 2));
+        h.AuditTrail.Read().ShouldBe(new AuditQueueBacklog(3, start, 2));
         h.Logs.WithEventId(2444).Count().ShouldBe(1);
 
         h.Audit.Refuse = false;
@@ -220,7 +220,7 @@ public sealed class AuditTests : IAsyncDisposable
             return h.Audit.Records.Count == 3;
         }, ct: Ct);
         h.Audit.Records.First().CorrelationId.ShouldBe(first.Value);
-        await Eventually.UntilAsync(() => h.AuditTrail.Read() == new CommandAuditBacklog(0, null, 2), ct: Ct);
+        await Eventually.UntilAsync(() => h.AuditTrail.Read() == new AuditQueueBacklog(0, null, 2), ct: Ct);
     }
 
     [Fact]
@@ -236,7 +236,7 @@ public sealed class AuditTests : IAsyncDisposable
         // The clock stands still: the pause before the next try ends with the service.
         await h.AuditTrail.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10), Ct);
         h.Audit.Records.Count.ShouldBe(2);
-        h.AuditTrail.Read().ShouldBe(new CommandAuditBacklog(0, null, 0));
+        h.AuditTrail.Read().ShouldBe(new AuditQueueBacklog(0, null, 0));
     }
 
     private static string Details(AuditRecord record) => record.Details!.Value.GetRawText();

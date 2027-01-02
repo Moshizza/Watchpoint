@@ -5107,6 +5107,68 @@
         "x-wp-idempotent": true
       }
     },
+    "/api/v1/alarms/sound/mute": {
+      "post": {
+        "tags": [
+          "Alarms"
+        ],
+        "summary": "Record that the sound of the alarms was switched off for a while",
+        "operationId": "Alarms_MuteSound",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MuteBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "alarms.mute",
+        "x-wp-idempotent": true
+      }
+    },
     "/api/v1/history/alarms": {
       "get": {
         "tags": [
@@ -16348,7 +16410,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ImportedLicence"
+                  "$ref": "#/components/schemas/ImportedLicenceDto"
                 }
               }
             }
@@ -26058,6 +26120,48 @@
           }
         }
       },
+      "CheckInDto": {
+        "required": [
+          "portalMissing",
+          "lastSuccessAt",
+          "failure"
+        ],
+        "type": "object",
+        "properties": {
+          "portalMissing": {
+            "type": "boolean"
+          },
+          "lastSuccessAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "failure": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CheckInFailure"
+              }
+            ]
+          }
+        }
+      },
+      "CheckInFailure": {
+        "enum": [
+          "unreachable",
+          "clock",
+          "refused",
+          "unexpected",
+          "revoked",
+          "key",
+          "noAnswerKey",
+          null
+        ]
+      },
       "ChipState": {
         "enum": [
           "present",
@@ -30686,6 +30790,15 @@
           }
         }
       },
+      "FootprintComponentKind": {
+        "enum": [
+          "board",
+          "cpu",
+          "os",
+          "disk",
+          "nic"
+        ]
+      },
       "FormatDto": {
         "required": [
           "format",
@@ -32323,11 +32436,12 @@
           }
         }
       },
-      "ImportedLicence": {
+      "ImportedLicenceDto": {
         "required": [
           "licenceId",
           "version",
-          "clockReset"
+          "clockReset",
+          "portalMissing"
         ],
         "type": "object",
         "properties": {
@@ -32339,6 +32453,9 @@
             "format": "int32"
           },
           "clockReset": {
+            "type": "boolean"
+          },
+          "portalMissing": {
             "type": "boolean"
           }
         }
@@ -33394,7 +33511,9 @@
           "stateUnknown",
           "countsDiffer",
           "licenceCopied",
-          "termEnding"
+          "termEnding",
+          "otherInstallation",
+          "clientAtTwoAddresses"
         ]
       },
       "LicenceModelKind": {
@@ -33446,7 +33565,8 @@
           "document",
           "sha256",
           "status",
-          "createdAt"
+          "createdAt",
+          "weakNodes"
         ],
         "type": "object",
         "properties": {
@@ -33469,6 +33589,12 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "weakNodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WeakNodeDto"
+            }
           }
         }
       },
@@ -33568,7 +33694,9 @@
           "usage",
           "quotas",
           "licensedFeatures",
-          "nodeNames"
+          "nodeNames",
+          "weakNodes",
+          "checkIn"
         ],
         "type": "object",
         "properties": {
@@ -33632,6 +33760,25 @@
             "additionalProperties": {
               "type": "string"
             }
+          },
+          "weakNodes": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/WeakNodeDto"
+            }
+          },
+          "checkIn": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CheckInDto"
+              }
+            ]
           }
         }
       },
@@ -33671,6 +33818,9 @@
             "items": {
               "$ref": "#/components/schemas/NodeFootprintMatch"
             }
+          },
+          "online": {
+            "type": "boolean"
           }
         }
       },
@@ -34387,6 +34537,21 @@
           }
         }
       },
+      "MuteBody": {
+        "required": [
+          "durationSeconds"
+        ],
+        "type": "object",
+        "properties": {
+          "durationSeconds": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          }
+        }
+      },
       "MyPermissionsDto": {
         "required": [
           "permissions"
@@ -34427,7 +34592,8 @@
       "NodeFootprintDto": {
         "required": [
           "components",
-          "matches"
+          "matches",
+          "absent"
         ],
         "type": "object",
         "properties": {
@@ -34441,6 +34607,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/NodeFootprintMatch"
+            }
+          },
+          "absent": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PartAbsence"
             }
           }
         }
@@ -36326,6 +36498,14 @@
       "ParameterSchema": {
         "type": "object",
         "additionalProperties": { }
+      },
+      "PartAbsence": {
+        "enum": [
+          "missing",
+          "placeholder",
+          "notAllowed",
+          "unreadable"
+        ]
       },
       "PasswordBody": {
         "required": [
@@ -43912,6 +44092,28 @@
           },
           "restriction": {
             "type": "boolean"
+          }
+        }
+      },
+      "WeakNodeDto": {
+        "required": [
+          "nodeId",
+          "name",
+          "missing"
+        ],
+        "type": "object",
+        "properties": {
+          "nodeId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FootprintComponentKind"
+            }
           }
         }
       },

@@ -102,7 +102,7 @@ request context use `AuditActor.System("scheduler")`.
 | rights | `grantsChanged`, `copyApplied`, `copyUndone`, `groupChanged`, `escalationDenied` |
 | commands | `requested`, `rejected`, `approved`, `cancelled` (CMD §6.1; results stay in HIS) |
 | automations | `started`, `cancelled`, `held`, `resumed` (AUT §7.6; by hand only, without the values) |
-| alarms | `acknowledged`, `closed`, `closedWithoutReport`, `shelved`, `transferred`, `muted`; `raised`, `commented` (scripts only, ALM §7.4) |
+| alarms | `acknowledged`, `closed`, `closedWithoutReport`, `shelved`, `transferred`, `muted`; `raised`, `commented` (scripts only) (ALM §7.6) |
 | secrets | `created`, `replaced`, `deleted`, `readDenied`, `readAggregate` |
 | maintenance | `started`, `extended`, `ended`, `autoEnded` |
 | integrations | `packageInstalled`, `packageRemoved`, `connectionEnabled`, `connectionDisabled`, `diagnosticActionRun`, `connectionUpgradeStarted`, `connectionUpgradeCancelled`, `connectionUpgraded`, `connectionUpgradeRolledBack`, `connectionUpgradeRefused` (IRT §11), `hostPaired`, `hostPairingCodeCreated`, `hostDeleted`, `hostRestarted`, `hostCertificateRenewed` (M4, IHO §7–§8) |
@@ -112,6 +112,8 @@ request context use `AuditActor.System("scheduler")`.
 | audit | `chainVerificationFailed`, `checkpointCreated`, `retentionPurged`, `exported` |
 
 Each action has a translation key `audit.action.<module>.<verb>` (en/fr/ar).
+
+A test compares this list with the code (AUD-U-026). Some actions are listed and not written yet; the test names them, with what the audit has instead (#1033).
 
 ## 5. Writer
 
@@ -128,7 +130,8 @@ Each action has a translation key `audit.action.<module>.<verb>` (en/fr/ar).
 5. `Critical` records are flushed immediately (no 50 ms wait) and also logged at Warning; `WriteAsync` returns once such a
    record is stored (or after the channel wait, when the store is down — the record stays queued).
 6. A failed batch is retried with back-off (1 s doubling to 30 s); after a failure the writer re-reads the chain head, and a
-   batch that had in fact committed is not written twice, so sequences never have gaps or duplicates. A crash between
+   batch that had in fact committed is not written twice, so sequences never have gaps or duplicates. While the head
+   cannot be read, it asks again and writes nothing: sealed anew, the batch would not recognise its first try (#1066). A crash between
    ingesting a fallback file and deleting it can ingest its records twice (at-least-once; the chain stays valid).
 7. **A record with an id is stored once** (T2.01b), whichever node writes it again: before a batch is sealed, the ids that are stored already,
    in any chain, are left out. If another node stores one in between, the unique index refuses the batch and the next try leaves it out.
@@ -301,7 +304,7 @@ Metrics: `watchpoint.audit.records` (counter, tags action module, outcome),
 | AUD-U-018 | U | Export streams CSV with localised action labels and is itself audited |
 | AUD-U-019 | U | LoggingAuditSink → real sink swap needs no caller changes (DI test) |
 | AUD-U-020 | U | Write throughput ≥ 5,000 records/s sustained (benchmark, Testcontainers PostgreSQL) |
-| AUD-I-001 | I | Sign-in, publish, rights copy, command, alarm ack → expected audit entries with correlation ids |
+| AUD-I-001 | I | Sign-in, publish, rights copy, command; an alarm acknowledged through the API → expected audit entries with correlation ids |
 | AUD-I-002 | I | UPDATE on `records` rejected by trigger and role; DELETE only by maintenance role |
 | AUD-I-003 | I | Manual SQL tamper detected by on-demand verification |
 | AUD-I-004 | I | Service crash mid-batch: no gaps after restart (fallback/transaction) |

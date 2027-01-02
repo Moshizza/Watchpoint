@@ -146,7 +146,8 @@ Watchpoint.Integration.Virtual/              (package watchpoint.integration.vir
   version too, which decides the identity, §7). A version that fails to load (top-level error, `scr.limit.cpu` at registration, refused import) is
   discarded and the previous one keeps running. Handlers are registered by the top-level code only
   (`on.<kind>(…, fn)` → id `<kind>:<n>`); exported functions are handlers `export:<name>`.
-- `opt.scripting` licence feature required (LIC gate); without it publish is refused.
+- `opt.scripting` licence feature required (LIC gate); without it publish is refused and nothing is started. On a restricted site what was published goes on, also after
+  a restart, and nothing new is published (LIC §10).
 
 ## 7. Script API (T8.04)
 
@@ -219,7 +220,7 @@ right, schedule, reason and arguments for the device (CMD §5), and the audit ha
 - **The log does not answer**: the node asks again for 30 seconds, always with the one key of the call, so that it is one command. Then
   `pipeline.operation.not_taken` (nothing happened) or `scr.api.not_confirmed` (it may still happen). A new call is a new command, so a script must
   not simply repeat after the second. When the lease goes to another node meanwhile, the call ends like this too, and the new node does not repeat it. An error of the log that
-  never changes, such as a record that is too large, is answered at once.
+  never changes, such as a record that is too large, is answered at once; so is a handler that failed, with `scr.api.not_confirmed` (PIP §8.3).
 
 **Alarms** go to ALM (§7.4 there), which asks for the rights where the alarm is; what the identity does not see is `scr.api.not_found`.
 

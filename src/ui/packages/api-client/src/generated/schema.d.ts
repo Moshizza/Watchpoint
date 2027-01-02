@@ -1334,6 +1334,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/alarms/sound/mute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record that the sound of the alarms was switched off for a while */
+        post: operations["Alarms_MuteSound"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/history/alarms": {
         parameters: {
             query?: never;
@@ -6042,6 +6059,14 @@ export interface components {
             success: boolean;
             detail: null | string;
         };
+        CheckInDto: {
+            portalMissing: boolean;
+            /** Format: date-time */
+            lastSuccessAt: null | string;
+            failure: null | components["schemas"]["CheckInFailure"];
+        };
+        /** @enum {unknown} */
+        CheckInFailure: "unreachable" | "clock" | "refused" | "unexpected" | "revoked" | "key" | "noAnswerKey" | null;
         /** @enum {unknown} */
         ChipState: "present" | "missing" | "virtual" | "unusable" | "notSupported";
         /**
@@ -7192,6 +7217,8 @@ export interface components {
             args: Record<string, never>;
             patch: null | components["schemas"]["JsonElement"];
         };
+        /** @enum {unknown} */
+        FootprintComponentKind: "board" | "cpu" | "os" | "disk" | "nic";
         FormatDto: {
             format: components["schemas"]["ReportFormat"];
             available: boolean;
@@ -7589,11 +7616,12 @@ export interface components {
             imported: number;
             leftOut: null | components["schemas"]["ImportLeftOutDto"];
         };
-        ImportedLicence: {
+        ImportedLicenceDto: {
             licenceId: string;
             /** Format: int32 */
             version: number;
             clockReset: boolean;
+            portalMissing: boolean;
         };
         ImportItemDto: {
             source: components["schemas"]["RefDto"];
@@ -7922,7 +7950,7 @@ export interface components {
             details: null | Record<string, never>;
         };
         /** @enum {unknown} */
-        LicenceIssueKind: "quotaExceeded" | "temporaryOveruse" | "supportExpired" | "termExpired" | "onlineValidationOverdue" | "footprintMismatch" | "nodeNotLicensed" | "missing" | "tampered" | "clockRollback" | "featureMissing" | "trialEnding" | "unverifiable" | "clockAhead" | "recordsLost" | "licenceOutdated" | "stateUnknown" | "countsDiffer" | "licenceCopied" | "termEnding";
+        LicenceIssueKind: "quotaExceeded" | "temporaryOveruse" | "supportExpired" | "termExpired" | "onlineValidationOverdue" | "footprintMismatch" | "nodeNotLicensed" | "missing" | "tampered" | "clockRollback" | "featureMissing" | "trialEnding" | "unverifiable" | "clockAhead" | "recordsLost" | "licenceOutdated" | "stateUnknown" | "countsDiffer" | "licenceCopied" | "termEnding" | "otherInstallation" | "clientAtTwoAddresses";
         /** @enum {unknown} */
         LicenceModelKind: "perpetual" | "subscription" | "trial" | "demo" | "nfr" | "developer";
         LicenceRequestBody: {
@@ -7940,6 +7968,7 @@ export interface components {
             status: string;
             /** Format: date-time */
             createdAt: string;
+            weakNodes: components["schemas"]["WeakNodeDto"][];
         };
         LicenceRequestListDto: {
             items: components["schemas"]["LicenceRequestSummaryDto"][];
@@ -7975,6 +8004,8 @@ export interface components {
             nodeNames: null | {
                 [key: string]: string;
             };
+            weakNodes: null | components["schemas"]["WeakNodeDto"][];
+            checkIn: null | components["schemas"]["CheckInDto"];
         };
         LicenceSummary: {
             licenceId: string;
@@ -7985,6 +8016,7 @@ export interface components {
             /** Format: date-time */
             validUntil: null | string;
             nodeMatches: components["schemas"]["NodeFootprintMatch"][];
+            online?: boolean;
         };
         LicenceWarningsDto: {
             settings: components["schemas"]["LicenceWarningSettings"];
@@ -8187,6 +8219,10 @@ export interface components {
             /** @default false */
             pin: boolean;
         };
+        MuteBody: {
+            /** Format: double */
+            durationSeconds: null | number;
+        };
         MyPermissionsDto: {
             permissions: string[];
         };
@@ -8201,6 +8237,9 @@ export interface components {
                 [key: string]: string;
             };
             matches: components["schemas"]["NodeFootprintMatch"][];
+            absent: {
+                [key: string]: components["schemas"]["PartAbsence"];
+            };
         };
         NodeFootprintMatch: {
             nodeId: string;
@@ -8741,6 +8780,8 @@ export interface components {
         ParameterSchema: {
             [key: string]: unknown;
         };
+        /** @enum {unknown} */
+        PartAbsence: "missing" | "placeholder" | "notAllowed" | "unreadable";
         PasswordBody: {
             password: null | string;
             /** @default true */
@@ -10609,6 +10650,11 @@ export interface components {
             checkIn: boolean;
             grace: boolean;
             restriction: boolean;
+        };
+        WeakNodeDto: {
+            nodeId: string;
+            name: string;
+            missing: components["schemas"]["FootprintComponentKind"][];
         };
         WebAddressesDto: {
             items: string[];
@@ -15971,6 +16017,73 @@ export interface operations {
         requestBody?: {
             content: {
                 "application/json": null | components["schemas"]["AnswerBody"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    Alarms_MuteSound: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["MuteBody"];
             };
         };
         responses: {
@@ -27899,7 +28012,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ImportedLicence"];
+                    "application/json": components["schemas"]["ImportedLicenceDto"];
                 };
             };
             /** @description Problem details (RFC 9457) */

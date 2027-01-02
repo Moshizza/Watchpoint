@@ -53,6 +53,12 @@ internal static partial class AlarmsLog
     [LoggerMessage(EventId = 2645, Level = LogLevel.Information, Message = "Record {RecordId} ({Kind}) of a system alarm is not written: partition {Partition} went to another node")]
     public static partial void SystemRecordDropped(ILogger logger, Guid recordId, string kind, int partition);
 
+    [LoggerMessage(EventId = 2661, Level = LogLevel.Error, Message = "The event log refused record {RecordId} ({Kind}) of a system alarm for good ({Code}); it is not written, the ones after it are")]
+    public static partial void SystemRecordRefused(ILogger logger, Guid recordId, string kind, string code);
+
+    [LoggerMessage(EventId = 2662, Level = LogLevel.Warning, Message = "Record {RecordId} ({Kind}) of a system alarm could not be written for an unexpected reason; it waits with the ones after it and is tried again")]
+    public static partial void SystemRecordWaits(ILogger logger, Guid recordId, string kind, Exception exception);
+
     [LoggerMessage(EventId = 2646, Level = LogLevel.Warning, Message = "Rule {RuleId} has a problem and does not run, or runs without some device types: {Problems}")]
     public static partial void RuleHasProblem(ILogger logger, Guid ruleId, string problems);
 
@@ -97,6 +103,9 @@ internal static partial class AlarmsLog
 
     [LoggerMessage(EventId = 2654, Level = LogLevel.Warning, Message = "The files of alarms that are no longer needed are looked for again tomorrow: the history does not answer ({Code})")]
     public static partial void AttachmentsNotCleaned(ILogger logger, string code);
+
+    [LoggerMessage(EventId = 2660, Level = LogLevel.Error, Message = "The record of alarm {AlarmId}, raised by {Source} {SourceId}, is refused for good: the alarm is not in the log, and no other node shows it")]
+    public static partial void RaisedWithoutRecord(ILogger logger, Guid alarmId, string source, Guid? sourceId);
 
     [LoggerMessage(EventId = 2655, Level = LogLevel.Warning, Message = "The files of alarms that are no longer needed could not be let go; it is tried again tomorrow")]
     public static partial void AttachmentCleaningFailed(ILogger logger, Exception exception);

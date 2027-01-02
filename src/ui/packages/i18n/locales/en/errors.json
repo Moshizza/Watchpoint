@@ -1081,6 +1081,9 @@
     "warnings": {
       "invalid": "These warnings cannot be saved. Check the recipients and the days.",
       "test_too_soon": "A test was sent less than a minute ago. Wait a moment."
+    },
+    "mobile_users": {
+      "exhausted": "The licence has no room for another user of the mobile app. Use the desktop or web client, or ask whoever manages the licence: switching off an account that is no longer used frees its place at once."
     }
   },
   "health": {
