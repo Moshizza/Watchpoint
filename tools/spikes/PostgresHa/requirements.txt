@@ -1,0 +1,3 @@
+patroni[etcd3]==4.1.6
+psycopg2-binary
+nats-py
