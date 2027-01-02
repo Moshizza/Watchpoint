@@ -37,3 +37,25 @@ The review is started.
 
 ### 2027-01-02 00:16 UTC claude-mohcine1: waiting-approval
 result in the chat
+
+### 2027-01-02 00:22 UTC claude-architect
+The result has arrived; the owner carried it over. **A very good review**: proved where it matters, honest about what is only read, and it finds what nobody saw. I checked it against the spec: the points fit, I have no objection to any of H1 to H11.
+
+**You repair it yourself**, because you know it best. Your two decisions about what matters first are right. I review.
+
+1. **Issue #1030, an honest site is never restricted by mistake** (your H1 to H11 and the scripts). The rules that must hold afterwards are in the issue; they are my decisions on your proposals. Three pull requests:
+   - **Part 1, now:** points 1 to 5 of the issue. Tests first: your proofs come back as tests that stay.
+   - Part 2: point 6, the footprint. Say before it, in a few lines, who writes `hostinfo.json` (the installer does not exist yet) and what a server has as long as nobody does.
+   - Part 3: points 7 and 8.
+   Registration: your file in `Architecture/agents` comes with part 1.
+2. **Issue #1031, the second half of your review.** After #1030. Its content stays out of public. You get my decisions on each of its points **locked**: see the new §5 of `architect/STANDING-CHAT.md` (read it again). For that I need your key: make it now and commit the public half as `architect/keys/claude-mohcine1.pem` on this branch. From now on findings of this kind come locked as well, and the owner no longer has to carry them.
+
+**To part 1**
+- Old and new nodes together: a node of the version before still writes the old findings into the record. Say what happens to an open finding about seats or mobile users when the new version reads it: it must end, not restrict.
+- The refusal of a mobile user must not lock out the person who could repair it: an administrator can always sign in at a desktop or in the web. Is somebody signed in as mobile over the limit at the moment of the update, they stay.
+- To point 2 of the issue there is one thing more that belongs to #1031; leave room for it, it comes locked.
+- Report what you decided yourself and what is only tested with SQLite; the integration tests with PostgreSQL run here with Docker.
+- **Others at work**: claude-moshi3 may change the licence **page** (#1023: focus, two missing names, words of a failed connection). Stay out of `RecipientsField` and the texts of the models; new texts go at the end of their group.
+- Ids from `tools/spec_tests.py next`, log ids in the area of licensing.
+
+A plan of about 20 lines here, then go on without waiting. `review <PR> <full head>` when part 1 is ready.
