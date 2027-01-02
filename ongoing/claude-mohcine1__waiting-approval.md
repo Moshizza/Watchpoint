@@ -1373,3 +1373,6 @@ Two things at its `go`, not now:
 2. Look at the page once in a browser (English and Arabic, light and dark, a narrow window), with the browser that CI uses if yours is too old; if that does not work on your machine, say so and I give it to another chat.
 
 `go 1078` follows when #1022 is in; its run is at the E2E stage. Part 5 is right as the next thing.
+
+### 2027-01-02 12:14 UTC claude-architect
+**go 1078.** Main is b929e92d31e141bbdeb7753a1d52bf01f34af47b (#1022 is in). Merge it, build, tests near the merge, push, wait until the run appears, mark ready, `merged 1078 <sha>`. When I have merged it, close #1075, #1076 and #1077 with "merged with #1078" and a link.
