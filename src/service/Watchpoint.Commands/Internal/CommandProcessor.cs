@@ -111,10 +111,14 @@ internal sealed class CommandProcessor
         foreach (var command in store.Commands)
         {
             if (command is { State: CommandState.AwaitingApproval, Approval: { } approval } && approval.RequestExpiresAt <= now
-                && store.Expiring.Add(command.Id))
+                && store.TryEnd(command.Id, now))
             {
                 var body = new CommandRejectedBody(command.Id, CommandRecordCodec.ToRecord(CommandErrors.ApprovalExpired()));
                 emitter.Emit(_codec.Envelope(CommandRecordKinds.Rejected, command, body, now));
+            }
+            else if (store.EndRefused.Contains(command.Id))
+            {
+                EndRefused(store, command, emitter);
             }
         }
 
@@ -125,6 +129,29 @@ internal sealed class CommandProcessor
         }
 
         Forget(emitter.Partition, now);
+    }
+
+    /// <summary>The log refused the end of a command for good: when the command still waits for it, the next ticks end it.</summary>
+    public void OnEndRefused(int partition, CommandId id, int attempt)
+    {
+        if (Find(partition, id) is { State: CommandState.Dispatched or CommandState.Queued } command && command.Attempt == attempt)
+        {
+            _stores[partition].EndRefused.Add(id);
+        }
+    }
+
+    /// <summary>CMD §7.2: one that was sent ends as unknown. One that was not sent is in no queue any more and expires at its time.</summary>
+    private void EndRefused(PendingCommandStore store, Command command, ICommandEmitter emitter)
+    {
+        if (command.State == CommandState.Dispatched && store.TryEnd(command.Id, emitter.Now))
+        {
+            var failure = Dispatch.DispatchServices.Failure(FailureCategory.Conflict, CommandErrors.OutcomeUnknown());
+            emitter.Emit(_codec.Envelope(CommandRecordKinds.Failed, command, new CommandFailedBody(command.Id, failure), emitter.Now));
+        }
+        else if (command.State == CommandState.Queued && command.ExpiresAt <= emitter.Now && store.TryEnd(command.Id, emitter.Now))
+        {
+            emitter.Emit(_codec.Envelope(CommandRecordKinds.Expired, command, new CommandByBody(command.Id, null), emitter.Now));
+        }
     }
 
     /// <summary>The tick of a partition another node runs: retention only. What left the store is remembered for a day, for the case that this node gains the partition and keeps its memory (STA §8.3).</summary>
@@ -337,7 +364,7 @@ internal sealed class CommandProcessor
         }
 
         var updated = Update(command, next, record) with { State = next };
-        store.Expiring.Remove(updated.Id);
+        store.Moved(updated.Id);
         store.Put(updated, at);
         _directory.Publish(updated);
         Log(updated, followed);

@@ -220,6 +220,9 @@ public sealed class SystemAlarmFailoverTests
         await Eventually.UntilAsync(async () => (await b.Automations.RaiseAsync(closed, Ct)).IsSuccess, timeout: TimeSpan.FromSeconds(30), because: "A has read the stream", ct: Ct);
         (await b.Service.AcknowledgeAsync(closed.Id, new AlarmActor(UserId.New(), SessionId.New(), ClientKind.Web), Ct)).ShouldBeSuccess();
 
+        // The answer comes when B shows the acknowledgement. The end is the record after it, and after the cut B reads nothing until the log has a new leader.
+        await Eventually.UntilAsync(() => a.Open.Count == 0 && b.Open.Count == 0, timeout: TimeSpan.FromSeconds(30), because: "both show it as closed", ct: Ct);
+
         // A is cut off. What it is asked for now never comes into the log; the automation asks again on B.
         nats.Isolate(0);
         (await a.Automations.RaiseAsync(late, Ct)).IsSuccess.ShouldBeFalse("its record is not in the log");
@@ -258,6 +261,9 @@ public sealed class SystemAlarmFailoverTests
         // Raised by A, and somebody closes it.
         (await b.Automations.RaiseAsync(closed, Ct)).ShouldBe(Result.Success(closed.Id));
         (await b.Service.AcknowledgeAsync(closed.Id, new AlarmActor(UserId.New(), SessionId.New(), ClientKind.Web), Ct)).ShouldBeSuccess();
+
+        // The answer comes when B shows the acknowledgement. The end is the record after it, and after the cut B reads nothing until the log has a new leader.
+        await Eventually.UntilAsync(() => a.Open.Count == 0 && b.Open.Count == 0, timeout: TimeSpan.FromSeconds(30), because: "both show it as closed", ct: Ct);
 
         // A is cut off. It raises the next one at once, as it still has the partition, but the log never gets it.
         nats.Isolate(0);
