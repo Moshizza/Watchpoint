@@ -12,7 +12,12 @@ Newer facts win over this file: look at the open pull requests, the issues and t
   to draining, the description of every endpoint's answer checked in CI (T1.27), and an event log that writes again by itself after a full disk (#868).
 - `Status` in many task files still says "in review" although the pull request is merged. The merged pull request counts. One small cleaning PR can set them.
 
-- **Owner, 1 January 19:25 UTC (newest):** at most THREE working chats on the architect's own account, all the time; the rule of 50 % is off for now. Nobody pauses for the usage. The accounts ezza and mohcine join soon, when their limits are reset: the owner says so, the architect gives the start texts.
+- **Owner, 2 January 00:15 UTC (newest, replaces the numbers of chats below): the architect judges how many chats run on the architect's own account.** It may never run out (neither the 5 hours nor the week), because the architect manages the other accounts from it; and at least 98 % of the week is to be used when it resets, every Monday 02:00 of the owner's time (01:00 UTC).
+  - How: every 2 hours a check (`send_later` to myself) reads the newest `rate_limit_event` of a working chat. The line for this week: 49 % on Saturday 00:10 UTC, then 1 % an hour, 98 % on Monday 01:00. Three chats take about 1.5 to 2 % an hour, so they go ahead of the line.
+  - More than 12 points ahead of the line: no new task for a chat that ends (3 become 2, 2 become 1). More than 20 ahead: one chat pauses after its step. Behind the line: one chat more, also more than three.
+  - 5 hours above 75 %: nothing new is started; above 85 %: all but one pause until the reset. Week above 95 %: only reviews and merges, and small steps up to 98 % in the last hours.
+  - Nobody is stopped in the middle: a chat pushes first.
+- **Owner, 1 January 19:25 UTC (older):** at most THREE working chats on the architect's own account, all the time; the rule of 50 % is off for now. Nobody pauses for the usage. The accounts ezza and mohcine join soon, when their limits are reset: the owner says so, the architect gives the start texts.
 - **Since 29 December, 18:00 UTC:** the owner wants at most three chats at a time on the architect's own account, one task per chat; a chat is closed after its last merge and a new one is started for the next
   task. They are called `claude-moshi1`, `claude-moshi2`, `claude-moshi3` (the names are used again), report with `send_message` and keep no status file. The ezza chats wait for their limit; the owner says when.
   Running (31 December, 20:50 UTC), four chats:
