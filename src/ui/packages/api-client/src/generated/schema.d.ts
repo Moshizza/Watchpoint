@@ -7191,6 +7191,8 @@ export interface components {
             args: Record<string, never>;
             patch: null | components["schemas"]["JsonElement"];
         };
+        /** @enum {unknown} */
+        FootprintComponentKind: "board" | "cpu" | "os" | "disk" | "nic";
         FormatDto: {
             format: components["schemas"]["ReportFormat"];
             available: boolean;
@@ -7939,6 +7941,7 @@ export interface components {
             status: string;
             /** Format: date-time */
             createdAt: string;
+            weakNodes: components["schemas"]["WeakNodeDto"][];
         };
         LicenceRequestListDto: {
             items: components["schemas"]["LicenceRequestSummaryDto"][];
@@ -7974,6 +7977,7 @@ export interface components {
             nodeNames: null | {
                 [key: string]: string;
             };
+            weakNodes: null | components["schemas"]["WeakNodeDto"][];
         };
         LicenceSummary: {
             licenceId: string;
@@ -8200,6 +8204,9 @@ export interface components {
                 [key: string]: string;
             };
             matches: components["schemas"]["NodeFootprintMatch"][];
+            absent: {
+                [key: string]: components["schemas"]["PartAbsence"];
+            };
         };
         NodeFootprintMatch: {
             nodeId: string;
@@ -8740,6 +8747,8 @@ export interface components {
         ParameterSchema: {
             [key: string]: unknown;
         };
+        /** @enum {unknown} */
+        PartAbsence: "missing" | "placeholder" | "notAllowed" | "unreadable";
         PasswordBody: {
             password: null | string;
             /** @default true */
@@ -10608,6 +10617,11 @@ export interface components {
             checkIn: boolean;
             grace: boolean;
             restriction: boolean;
+        };
+        WeakNodeDto: {
+            nodeId: string;
+            name: string;
+            missing: components["schemas"]["FootprintComponentKind"][];
         };
         WebAddressesDto: {
             items: string[];

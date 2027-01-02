@@ -4272,6 +4272,20 @@
       "features": "Features",
       "noFeatures": "No optional feature is in use.",
       "rehost": "Ask for a new licence",
+      "weak": {
+        "line": "{node}: {count} of 5 hardware parts can be named for the licence. Missing: {parts}.",
+        "few": "With so few parts, the change of one of them needs a new licence.",
+        "help": "What gives the licence more to go by: a security chip in the server, or a licence that checks in online. Both make the parts unimportant.",
+        "board": "Mainboard: the Watchpoint package for Linux names it at each start of the service; without the package, nobody does.",
+        "disk": "Disk: a virtual disk has a serial number only when the virtual machine gives it one.",
+        "parts": {
+          "board": "mainboard",
+          "cpu": "processor",
+          "os": "operating system",
+          "disk": "disk",
+          "nic": "network card"
+        }
+      },
       "chip": {
         "matches": "The security chip has the licensed key",
         "differs": "This entry names a key that the security chip of this server does not have",
@@ -4298,6 +4312,7 @@
         "footprintMismatch": "This node’s hardware no longer matches",
         "chipKey": "The security chip of this server no longer has the licensed key: the chip was cleared or switched off, or the mainboard was changed. Ask for a new licence for this server.",
         "chipUnusable": "The security chip of this server does not answer, or Watchpoint may not use it. Restart the server; if that does not help, ask for a new licence for it.",
+        "partsUnreadable": "Parts of this node’s hardware could not be read. That does not mean they were changed; this ends by itself as soon as they can be read again. If it stays, restart the server.",
         "nodeNotLicensed": "A node is not licensed",
         "missing": "There is no licence",
         "tampered": "Licence data was altered: import a newly issued licence",

@@ -98,11 +98,18 @@ the node or appear in logs.
 
 | Component | Windows | Linux | Rules |
 |---|---|---|---|
-| `board` | WMI `Win32_ComputerSystemProduct.UUID` (fallback `Win32_BaseBoard.SerialNumber`) | `/sys/class/dmi/id/product_uuid` (root-only → captured by the installer into `/var/lib/watchpoint/hostinfo.json`, mode 0644, refreshed by the service's root-run helper at upgrade) | ignore all-zero/`FFFFFFFF…`/`To be filled by O.E.M.` values (component absent) |
-| `cpu` | `Win32_Processor.Name` + `ProcessorId` | `/proc/cpuinfo` `model name` + `cpu family/model/stepping` | |
+| `board` | WMI `Win32_ComputerSystemProduct.UUID` (fallback `Win32_BaseBoard.SerialNumber`) | `/sys/class/dmi/id/product_uuid`, which only root may read; then `board` of `/etc/watchpoint/hostinfo.json`, which root writes before each start of the service (DEP §4.2): it counts only when root made it; then `/sys/firmware/devicetree/base/serial-number` (a machine without DMI) | ignore all-zero/`FFFFFFFF…`/`To be filled by O.E.M.` values (component absent) |
+| `cpu` | `Win32_Processor.Name` + `ProcessorId` | `/proc/cpuinfo` `model name` + `cpu family/model/stepping`; without a name (64-bit ARM) the numbers of implementer, architecture, variant, part and revision | |
 | `os` | `HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid` | `/etc/machine-id` | |
-| `disk` | Serial of the physical disk hosting the system volume (`Win32_DiskDrive` via partition association) | serial of the block device holding `/` (`/sys/block/<dev>/device/serial`, or `ID_SERIAL` from `/run/udev/data`) | |
+| `disk` | Serial of the physical disk hosting the system volume (`Win32_DiskDrive` via partition association) | serial of the disk holding `/` (`/sys/block/<dev>/device/serial`, or `ID_SERIAL` from `/run/udev/data`, or `/sys/block/<dev>/serial`); below LVM, a software RAID or encryption those of all disks under it (`slaves`) | several disks: see below |
 | `nic` | MAC of the **primary NIC**: physical (not virtual/VPN/loopback/Hyper-V/Docker), Ethernet or Wi-Fi, lowest numeric MAC among those | same rule with `/sys/class/net/*/device` present | |
+
+**Several disks.** A licence and a request name one: the one this node named before when the system is still on it, else the first in the order of the hashes. When a licence is held against
+the node, the part is equal when it names any of the disks that hold the system. So it is lost only when that very disk goes, and another disk, or one more, changes nothing.
+
+**A part that is absent has a reason** (`PartAbsence`): `missing`, `placeholder` (a text of the maker that is no number), `notAllowed`, `unreadable`. Each part is read on its own: one that fails
+stops neither the others nor the evaluation. As long as the process runs, a part that could not be read keeps the value it had before; one that can be read counts as it is now. The reasons are in
+`GET /licensing/footprints`, and in the log (3436) once for each answer.
 
 Context (not matched): OS name/version, Watchpoint version, node role, virtualisation kind
 (`none`, `hyperv`, `vmware`, `kvm`, `xen`, `virtualbox`, `container`, `other`; from `/proc/1/cgroup` and `/.dockerenv` (Docker) or `/run/.containerenv` (Podman) first, because a
@@ -114,6 +121,13 @@ machine whose processor says that it is virtual).
 `FootprintMatcher.Match(licensed, current)`: match if **≥ 3 of the 5** components are equal
 (absent components count as not equal); returns matched components (shown in UI as "4/5
 components match").
+
+With five parts or four, the exchange of one leaves a match. With three it does not. A node that goes by its parts and has fewer than five is therefore named, with the missing parts and what would give
+them, in the preview of a request (`weakNodes`) and as a quiet line on the licence page; with three or fewer it says that the change of one part needs a new licence. It is no finding, and nobody gets a
+message. Not for a node with a key in its chip (§5.4), and not with a licence that checks in online.
+
+No match only because licensed parts could not be read (`notAllowed`, `unreadable`) is the finding `FootprintMismatch` with the reason `parts_unreadable`: the text says so, and not that the hardware is another.
+It ends by itself when they can be read again.
 
 ### 5.3 Containers
 
@@ -554,6 +568,7 @@ matched), `licensing.licence.chip_key_mismatch` (args node), `licensing.licence.
 | 3433 | Warning | A warning about the licence could not be handed over; it is tried again (logged once per warning) |
 | 3434 | Warning | A copy of the licence record does not verify on node {Node} and was made good from another one: {Copy} |
 | 3435 | Warning | The mobile users could not be counted; the sign-in is allowed |
+| 3436 | Information | Parts of the hardware that node {Node} cannot name for the licence: {Parts} |
 
 Metrics: `watchpoint.licensing.units.used` / `.limit` (gauges), `watchpoint.licensing.seats.used`
 (gauge by kind), `watchpoint.licensing.state` (gauge enum).

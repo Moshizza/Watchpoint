@@ -34,7 +34,8 @@ the `wpctl` command-line tool.
 | Path (Windows / Linux) | Content |
 |---|---|
 | `C:\Program Files\Watchpoint\` / `/opt/watchpoint/` | Binaries: service, `wpctl`, integration host (x64, x86), script host, `nats-server`, `go2rtc`, LGPL `ffmpeg`, `chrome-headless-shell`, UI bundles (`ui/desktop`, `ui/web`, `ui/setup`), builtin integration packages, fonts, maps (optional) |
-| `C:\ProgramData\Watchpoint\` / `/var/lib/watchpoint/` | Data: settings (`appsettings.Production.json`), secrets (master key file or DPAPI blob), NATS store, files store, logs, packages, backups (default), hostinfo.json |
+| `C:\ProgramData\Watchpoint\` / `/var/lib/watchpoint/` | Data: settings (`appsettings.Production.json`), secrets (master key file or DPAPI blob), NATS store, files store, logs, packages, backups (default) |
+| — / `/etc/watchpoint/` | `hostinfo.json` (LIC §5.1), `hostid` of a container host (LIC §5.3); belongs to root |
 | Service | Windows service `Watchpoint` (virtual account `NT SERVICE\Watchpoint`) / systemd `watchpoint.service` (user `watchpoint`, hardening: `ProtectSystem=strict`, `ReadWritePaths=/var/lib/watchpoint`, `NoNewPrivileges`, `CapabilityBoundingSet=CAP_NET_BIND_SERVICE`) |
 
 ## 4. Server installers (T11.03)
@@ -59,9 +60,11 @@ the `wpctl` command-line tool.
 ### 4.2 Linux packages (nfpm)
 
 - `watchpoint_<version>_amd64.deb` / `.rpm` (x86_64; arm64 builds for Debian/Ubuntu):
-  installs to `/opt/watchpoint`, creates user, systemd unit, `postinst` writes
-  `/var/lib/watchpoint/hostinfo.json` (DMI product UUID, for LIC), sets `net.ipv4.ping_group_range`
+  installs to `/opt/watchpoint`, creates user, systemd unit, the folder `/etc/watchpoint` (root:root, 0755), sets `net.ipv4.ping_group_range`
   for the service group (C-PING), enables but does not start the service until setup.
+- The unit writes `/etc/watchpoint/hostinfo.json` as root before every start (`ExecStartPre=+…`), so that an upgrade or another mainboard needs no second step: `{"board":"<product_uuid>"}` from
+  `/sys/class/dmi/id/product_uuid`, root:root, mode 0644, first beside it and then renamed. Without DMI it writes none. It does not stop the start when it fails. Until the package exists (T11.03) nobody
+  writes it: a node that does not run as root then has no `board`, and says so (LIC §5.2).
 - Dependencies: none mandatory (self-contained .NET); recommended `postgresql-17` +
   `timescaledb-2-postgresql-17` from official repositories (documented commands; the setup wizard
   can use a local or remote database).

@@ -1,6 +1,5 @@
 using System.Runtime.Versioning;
 using Watchpoint.Kernel.Results;
-using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Format;
 
 namespace Watchpoint.Licensing.Internal.Footprints;
@@ -49,43 +48,37 @@ internal sealed class WindowsFootprintCollector(IWindowsHardwareInfo hardware) :
 {
     private static readonly string[] _excludedConnectionNamePrefixes = ["vEthernet", "VPN", "Tunnel", "Loopback", "Docker", "WSL"];
 
-    /// <inheritdoc />
-    public VirtualisationKind Virtualisation() => VirtualisationDetector.Detect(hardware.Smbios(), cgroupContent: null, hasContainerFile: false);
+    private readonly PartReader _parts = new();
 
     /// <inheritdoc />
-    public Result<Footprint> Collect()
+    public VirtualisationKind Virtualisation()
     {
-        var virtualisation = Virtualisation();
-
-        var board = hardware.ComputerSystemProductUuid();
-        if (!FootprintComponent.TryNormalize(board, out _))
+        SmbiosInfo? smbios = null;
+        try
         {
-            board = hardware.BaseBoardSerialNumber();
+            smbios = hardware.Smbios();
+        }
+#pragma warning disable CA1031 // Not known: whatever Windows throws here stops no evaluation.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
         }
 
-        var cpuHash = FootprintComponent.NormalizeAndHash(FootprintComponentKind.Cpu, hardware.ProcessorNameAndId());
-
-        if (virtualisation == VirtualisationKind.Container)
-        {
-            var hostId = ContainerHostId.TryRead(ContainerHostId.DefaultPath);
-            if (hostId is null)
-            {
-                return Error.Create(ErrorKind.Unprocessable, LicensingErrors.ContainerWithoutHostId, ("path", ContainerHostId.DefaultPath));
-            }
-
-            return Footprint.Create(ContainerHostId.BuildComponents(hostId, cpuHash));
-        }
-
-        var components = new Dictionary<FootprintComponentKind, string?>
-        {
-            [FootprintComponentKind.Board] = FootprintComponent.NormalizeAndHash(FootprintComponentKind.Board, board),
-            [FootprintComponentKind.Cpu] = cpuHash,
-            [FootprintComponentKind.Os] = FootprintComponent.NormalizeAndHash(FootprintComponentKind.Os, hardware.MachineGuid()),
-            [FootprintComponentKind.Disk] = FootprintComponent.NormalizeAndHash(FootprintComponentKind.Disk, hardware.SystemDiskSerial()),
-            [FootprintComponentKind.Nic] = FootprintComponent.NormalizeAndHash(FootprintComponentKind.Nic, PrimaryNicMac()),
-        };
-        return Footprint.Create(components);
+        return VirtualisationDetector.Detect(smbios, cgroupContent: null, hasContainerFile: false);
     }
+
+    /// <inheritdoc />
+    public Result<FootprintReading> Collect() => _parts.Read(new Dictionary<FootprintComponentKind, Func<IEnumerable<string?>>>
+    {
+        [FootprintComponentKind.Board] = () => [Board()],
+        [FootprintComponentKind.Cpu] = () => [hardware.ProcessorNameAndId()],
+        [FootprintComponentKind.Os] = () => [hardware.MachineGuid()],
+        [FootprintComponentKind.Disk] = () => [hardware.SystemDiskSerial()],
+        [FootprintComponentKind.Nic] = () => [PrimaryNicMac()],
+    });
+
+    // Only a machine without a number has the one of its mainboard: one that could not be read is no other number.
+    private string? Board() => hardware.ComputerSystemProductUuid() is var board && FootprintComponent.TryNormalize(board, out _) ? board : hardware.BaseBoardSerialNumber() ?? board;
 
     private string? PrimaryNicMac()
     {
