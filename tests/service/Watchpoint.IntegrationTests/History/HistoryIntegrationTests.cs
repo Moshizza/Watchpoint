@@ -940,27 +940,33 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
     }
 
     [Fact]
-    public async Task HIS_I_065_An_event_is_found_by_its_id_whatever_its_age()
+    public async Task HIS_I_065_An_event_is_found_by_its_id_also_in_a_compressed_chunk()
     {
         await postgres.StartAsync(Ct);
-        var db = await postgres.CreateDatabaseAsync(nameof(HIS_I_065_An_event_is_found_by_its_id_whatever_its_age), Ct);
+        var db = await postgres.CreateDatabaseAsync(nameof(HIS_I_065_An_event_is_found_by_its_id_also_in_a_compressed_chunk), Ct);
         _owned.Add(db);
         var storage = new StorageNode(db.ConnectionString);
         _owned.Add(storage);
         var store = storage.Provider.CreateHistoryStore(storage.Database);
         var now = Now();
+        await StopSchedulerAsync(db.ConnectionString);
         await store.EnsureSchemaAsync(now, Ct);
-        var rows = new[] { EventRow(now), EventRow(now.AddDays(-400)) };
-        (await store.WriteEventsAsync(rows, Ct)).ShouldBe(2);
+        var rows = new[] { EventRow(now), EventRow(now.AddHours(-1)), EventRow(now.AddDays(-20)), EventRow(now.AddDays(-20).AddMinutes(1)) };
+        (await store.WriteEventsAsync(rows, Ct)).ShouldBe(4);
+        await store.ApplyCompressionAsync(Ct);
+        await RunJobAsync(db.ConnectionString, "events", "%compress%");
+        (await ScalarAsync<int>(db.ConnectionString, "SELECT count(*) FROM timescaledb_information.chunks WHERE hypertable_name = 'events' AND is_compressed")).ShouldBeGreaterThanOrEqualTo(1);
         var queries = new Watchpoint.History.Internal.Queries.HistoryQueries(store, new NoTagKeys(), new HistorySettings());
+        var (from, to) = (now.AddDays(-30), now.AddMinutes(1));
 
         foreach (var row in rows)
         {
-            var found = (await queries.QueryEventsAsync(new EventQuery(DateTimeOffset.UnixEpoch, DateTimeOffset.MaxValue, Id: row.Id), new PageRequest(), Ct)).ShouldBeSuccess();
+            var found = (await queries.QueryEventsAsync(new EventQuery(from, to, Id: row.Id), new PageRequest(), Ct)).ShouldBeSuccess();
             found.Items.ShouldHaveSingleItem().Id.ShouldBe(row.Id);
         }
 
-        (await queries.QueryEventsAsync(new EventQuery(DateTimeOffset.UnixEpoch, DateTimeOffset.MaxValue), new PageRequest(), Ct)).IsSuccess.ShouldBeFalse("the limit of the range stays for every other query");
+        (await queries.QueryEventsAsync(new EventQuery(from, to, Id: Guid.NewGuid()), new PageRequest(), Ct)).ShouldBeSuccess().Items.ShouldBeEmpty();
+        (await queries.QueryEventsAsync(new EventQuery(from.AddDays(-2), to, Id: rows[0].Id), new PageRequest(), Ct)).IsSuccess.ShouldBeFalse("the limit of the range holds for every query");
     }
 
     [Fact]

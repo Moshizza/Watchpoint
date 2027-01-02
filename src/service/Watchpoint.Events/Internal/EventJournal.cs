@@ -11,6 +11,9 @@ namespace Watchpoint.Events.Internal;
 /// <summary>The journal over history plus operator notes (spec EVT §7).</summary>
 internal sealed class EventJournal(IHistoryQueries history, OperatorNotes notes) : IEventJournal
 {
+    /// <summary>How far the time of an id may be from the time of receipt.</summary>
+    private static readonly TimeSpan _around = TimeSpan.FromMinutes(10);
+
     public async Task<Result<Page<JournalEvent>>> QueryAsync(Contracts.EventQuery query, PageRequest page, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(query);
@@ -49,12 +52,13 @@ internal sealed class EventJournal(IHistoryQueries history, OperatorNotes notes)
         }
 
         // The time part of an id bounds the search to a small window: the append time of a UUID v7. That of a v8 is the time of the
-        // integrated system (INT S7), which the node may have received much later: then the id alone has to find it.
+        // integrated system (INT S7), which the node may have received days later. No further than one query goes: compressed history has
+        // no index by id, so a look at all of it could take minutes.
         var time = TimeOf(eventId);
-        var near = await GetAsync(eventId, time - TimeSpan.FromMinutes(10), time + TimeSpan.FromMinutes(10), scope, ct).ConfigureAwait(false);
+        var near = await GetAsync(eventId, time - _around, time + _around, scope, ct).ConfigureAwait(false);
         return near.IsSuccess || eventId.Version == 7 || near.Error.Code.Value != EventErrors.NotFoundCode
             ? near
-            : await GetAsync(eventId, DateTimeOffset.UnixEpoch, DateTimeOffset.MaxValue, scope, ct).ConfigureAwait(false);
+            : await GetAsync(eventId, time - _around, time - _around + TimeSpan.FromDays(EventJournalLimits.MaxQueryDays), scope, ct).ConfigureAwait(false);
     }
 
     private async Task<Result<JournalEvent>> GetAsync(Guid eventId, DateTimeOffset from, DateTimeOffset to, Watchpoint.Api.Contracts.IVisibleScope? scope, CancellationToken ct)

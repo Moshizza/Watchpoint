@@ -381,7 +381,7 @@ EVT §7.1). History stores events, health events, system events and operator not
   chosen list means nothing is visible: no query is run and the result is empty (never "no restriction"). A tag filter that
   matches no tag is empty too.
   Alarms may have **parts** instead (`AlarmHistoryQuery.Parts`, ALM §13): each a scope with a range of the final priority, and a row is visible when one part covers it.
-- **Ranges**: events and alarms/commands ranges are `From < To`, else `history.query.invalid`; events at most 31 days (any range with `Id`, which has an index), counts at
+- **Ranges**: events and alarms/commands ranges are `From < To`, else `history.query.invalid`; events at most 31 days, counts at
   most 366 days (`history.query.range_too_large`).
 - **Counts**: `Table` and every `GroupBy` and `Filters` column must be in the whitelist (checked in History and again in the store;
   values are passed as parameters, column names only from the whitelist), else `history.query.invalid` with `field` and `reason`.

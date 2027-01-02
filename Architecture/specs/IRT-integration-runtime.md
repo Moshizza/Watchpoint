@@ -754,7 +754,8 @@ id (INT S7), and `RecordedEvents`, between the sink and the ingest, drops them b
 
 - Only an event whose source time is earlier than 10 minutes after the start of the instance can be one. The first such event has the **events** of the
   log read from its source time (10 minutes earlier, for the clock of the device) to the end, once for the instance; an older event later has the part
-  from its time on read again. In normal running nothing is read and nothing looked up.
+  from its time on read again. Later on nothing
+  is read and nothing looked up: in the first ten minutes after the start each event with a key is compared with what was read, after that none.
 - The reading goes to the end the log has at that moment and no further, and keeps only the ids of this connection. It ends after 30 s in all or with
   1,000,000 ids; the reports of the connection wait meanwhile. Past a limit, events that were not compared are recorded, maybe twice (1915).
 - Measured with 1,000,000 records since the cursor, on a 4-core machine busy with other tests: with 1,000 events among them 0.2–0.9 s and no memory

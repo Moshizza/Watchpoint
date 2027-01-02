@@ -328,8 +328,10 @@ Where the implementation refines this spec (`docs-mismatch`):
 - `EventQuery.Scope` is the API `IVisibleScope` (device set); `CanViewSystemEvents` and `PersonalDataOf` (a device set too) carry the caller's permissions, so
   `IEventJournal.QueryAsync` keeps its spec signature. `PersonRef` without personal data permission returns `common.forbidden`; with the permission for some devices it finds only theirs (§7.1).
 - `IEventJournal.GetAsync(id, scope)` takes the caller's scope; history has no lookup by id, so the journal searches a ±10 minute window around the
-  time carried by the UUID v7 envelope id. The id of an event with a key (UUID v8, INT S7) carries the source time instead: if the event is not in
-  that window, the whole history is asked for the id.
+  time carried by the UUID v7 envelope id. The id of an event with a key (UUID v8, INT S7) carries the source time instead, and
+  the node may have received the event later (the buffer of a host holds 7 days). If it is not in that window, the journal asks once more, from 10 minutes before the
+  source time to 31 days after that. An event received later still, or from a device whose clock runs ahead, is **not found by its id**: compressed history has no index
+  by id, and a look at all of it could take minutes. It is in the journal like any other.
 - `HealthEventDeriver.Process` is the pure part of `OnRecords` (the partition context is internal to PIP); derived record ids are deterministic
   (hash of the source record id and kind) so a recovery replay does not duplicate events.
 - Initial catalogue: identity, integrations, pipeline, host, history and rights kinds are registered by `InitialCatalogue` (their modules do not reference EVT); the others are declared by their module. `IdentitySystemEventSink` implements

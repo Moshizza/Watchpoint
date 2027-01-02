@@ -708,20 +708,35 @@ public sealed class JournalTests
         (await Journal().GetAsync(Guid.NewGuid(), null, CancellationToken.None)).Error.Code.Value.ShouldBe(EventErrors.NotFoundCode);
     }
 
-    [Fact]
-    public async Task EVT_U_071_Get_finds_an_event_with_an_id_of_the_source_time_whenever_it_was_received()
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(7, true)]
+    [InlineData(30, true)]
+    [InlineData(32, false)]
+    public async Task EVT_U_071_Get_finds_an_event_with_an_id_of_the_source_time_up_to_a_month_after_it(int daysLater, bool found)
     {
-        // As the sink makes them: a UUID v8 with the time of the device (here two months before the node received it).
-        var bytes = Guid.CreateVersion7(T.Now.AddDays(-60)).ToByteArray(bigEndian: true);
-        bytes[6] = (byte)((bytes[6] & 0x0F) | 0x80);
-        var row = T.Row() with { Id = new Guid(bytes, bigEndian: true) };
+        // As the sink makes them: a UUID v8 with the time of the device, which the node may have received later.
+        var row = T.Row() with { Id = KeyedId(T.Now.AddDays(-daysLater)) };
         _history.Events.Add(row);
 
-        (await Journal().GetAsync(row.Id, null, CancellationToken.None)).Value.Id.ShouldBe(row.Id);
+        var result = await Journal().GetAsync(row.Id, null, CancellationToken.None);
 
-        _history.LastQuery!.Id.ShouldBe(row.Id, "the whole history is asked for the id only");
-        bytes[15] ^= 1;
-        (await Journal().GetAsync(new Guid(bytes, bigEndian: true), null, CancellationToken.None)).Error.Code.Value.ShouldBe(EventErrors.NotFoundCode);
+        result.IsSuccess.ShouldBe(found);
+        if (!found)
+        {
+            result.Error.Code.Value.ShouldBe(EventErrors.NotFoundCode);
+        }
+
+        _history.LastQuery!.Id.ShouldBe(row.Id);
+        (_history.LastQuery.To - _history.LastQuery.From).ShouldBeLessThanOrEqualTo(TimeSpan.FromDays(EventJournalLimits.MaxQueryDays), "no query goes through the whole history");
+        (await Journal().GetAsync(KeyedId(T.Now), null, CancellationToken.None)).Error.Code.Value.ShouldBe(EventErrors.NotFoundCode);
+
+        static Guid KeyedId(DateTimeOffset time)
+        {
+            var bytes = Guid.CreateVersion7(time).ToByteArray(bigEndian: true);
+            bytes[6] = (byte)((bytes[6] & 0x0F) | 0x80);
+            return new Guid(bytes, bigEndian: true);
+        }
     }
 
     [Fact]

@@ -94,7 +94,7 @@ public enum EventCategory
 /// <c>Include…Activity</c> flags are kept for the journal (EVT, T2.14) and select nothing more here.
 /// </summary>
 /// <param name="From">Inclusive start (received time).</param>
-/// <param name="To">Exclusive end; at most 31 days after <paramref name="From"/>, or any time with <paramref name="Id"/>.</param>
+/// <param name="To">Exclusive end; at most 31 days after <paramref name="From"/>.</param>
 /// <param name="Categories">The categories, or <see langword="null"/> for all.</param>
 /// <param name="Kinds">Exact kinds or prefixes written <c>doorPosition.*</c>.</param>
 /// <param name="MinSeverity">The lowest severity.</param>
