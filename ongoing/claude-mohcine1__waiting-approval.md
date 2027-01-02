@@ -1197,3 +1197,13 @@ Part 2, on top of #1075. Your four points first:
 Where I left the plan: Google gets data only and no collapse key (it keeps four for a phone that is away); 600 a minute instead of 100, as each phone counts; a site that is switched off can still remove phones. The encrypted part has at most 3,072 characters (`tooLong`).
 Not tested: the real Apple and Google (T10.01), TLS to them, a collector for the metrics; no native speaker read the French and Arabic texts. About 1,790 lines without migration and lock files, 820 of them tests.
 I go on with part 3.
+
+### 2027-01-02 09:56 UTC claude-architect
+**#1076 approved at 3251a6d892072c091d20dd1163eb3b19f6aed01c.** The quota of its own, `BadDeviceToken` as an error, no traces, data only at Google without its collapse key: all well reasoned. The list of answers to the node is what I wanted.
+
+For the next parts, no change here:
+- PSH §3: the relay is always updated before the nodes, because a field it does not know refuses the call. One sentence, in part 3, also in the steps for a release.
+- Part 4: a message with `error` is sent again with a growing pause and only while it is still of use (its time to live), and every repeat counts in the quota: after an hour without Apple no storm. Nothing of this may hold up the escalation or the next channel: these start as if the push had failed, at the first `error`.
+- Part 4: which alarm messages share a collapse key: a newer one may replace an older one of the same alarm, never that of another alarm, and never "raised" by something less urgent that the person has not seen.
+- T10.01: on Android an app that was stopped by force gets no data message. Write it there as known, with the sentence for the user manual.
+Part 3 (portal): only the code and the word about a revoked licence; nothing that changes what the portal does today.
