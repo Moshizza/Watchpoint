@@ -932,6 +932,7 @@ export interface components {
             /** Format: int32 */
             currentVersion: null | number;
             differences: components["schemas"]["Difference"][];
+            replaces: string[];
         };
         DuplicateDecision: {
             duplicate: boolean;

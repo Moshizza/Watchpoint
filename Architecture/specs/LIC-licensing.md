@@ -68,7 +68,8 @@ Watchpoint.Licensing/
     "edition": "professional",
     "quotas": { "deviceUnits": 500, "desktopSeats": 8, "webSeats": 5, "mobileUsers": 10, "nodes": 2, "remoteHosts": 5 },
     "features": ["int.salto", "int.milestone", "int.spc", "opt.scripting", "opt.reports.scheduled"],
-    "constraints": { "maxVersion": null, "countries": null }
+    "constraints": { "maxVersion": null, "countries": null },
+    "replaces": ["LIC-2025-000045"]                // optional: the ids of the licences that this one replaces (§9)
   },
   "signature": { "alg": "Ed25519", "keyId": "lic-2027-1", "value": "base64…" }
 }
@@ -228,12 +229,12 @@ At start (phase `Edge`, before connections start in phase `Connections`, HST §5
    As long as the system clock is behind the time of the licence the issue is `ClockRollback`, and while a step forward does not count yet `ClockAhead`.
    **Both are told and restrict nothing** (§10).
 7. **The record of the site** (`SiteRecord`, kept by `LicenceRecords`): the time of the licence, the start of the trial, the last check-in, every licence accepted
-   with its highest version and the latest issue date, which of them is the current one, the open findings and those closed in the last seven days (§10), and when each node last wrote. It is signed (HMAC-SHA256) with a **key from the
+   with its highest version and the latest issue date, what they replace (§9), which of them is the current one, the open findings and those closed in the last seven days (§10), and when each node last wrote. It is signed (HMAC-SHA256) with a **key from the
    secrets vault**, one per site, and names the installation (`Site:Id`). It is in three places: one row in the DB that the nodes share (`record`), a file of each
    node (`licensing/record.json`, with the clock and the last evaluation of that node), and a copy of that file in the bootstrap secrets of each node (SEC), written when it
    changed and once a day. Once a day each node also looks whether the key is still in both of its places. The key is in the vault and in those bootstrap secrets, sealed like every other secret: in no row, no file, no diagnostics package
    and no backup in clear. Every write reads all copies, merges them and writes them again; the row goes up by one each time, and a writer that read an
-   earlier one reads again. What counts of two copies: the newer one, and of the time the later, of the start of the trial the earlier, of the licences all.
+   earlier one reads again. What counts of two copies: the newer one, and of the time the later, of the start of the trial the earlier, of the licences and of what they replace all.
    - **A copy that is missing or older** is made good from the others and is no finding: a restored database, a replaced disk, a node that was off, a damaged file,
      a file that was written for another node (a machine made from an image, a node that joined again under a new id), a stop between two writes, a vault that was restored or has a new master key.
    - **A copy that does not verify** (its signature no longer fits) is not used. While another copy is right it is made good from that, as an older one is, and is no finding: a
@@ -318,7 +319,9 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
 - A person imports with `config.licence` and a step-up proof, used once as for a critical command (CMD §5) (body `{ licence: <text of the file>, stepUpToken }`); every
   accepted and refused import is audited (`licence.activated`, `licence.importRefused`). A version earlier than the
   highest ever accepted of the same licence id is refused (`licensing.licence.superseded`), also when another licence was
-  imported since; that highest version may be imported again. One row is current (unique index). Every node looks every 15 s
+  imported since; that highest version may be imported again. **A licence that another one replaces** (`replaces`, §4) is refused (`licensing.licence.replaced`) once that one was accepted, also when
+  it is no longer in the database and over several renewals: the record of the site keeps it. What counts is the issue date: a licence that is issued later under the old id is not replaced, so the
+  newest licence can always be imported, also after a backup was put back. A version that does not know the field ignores it; what it imported counts from the next import on. One row is current (unique index). Every node looks every 15 s
   whether the current row is the one it evaluated, and evaluates again when not.
 - A clock that was ahead for more than a day, so that it counted (§7), and was corrected: an imported licence issued after every one accepted so far, and
   not after the server's time, starts the time of the licence again from now, and its term is held against that; a time of grace that is open has as much left as before. The record counts its resets, so the older copies of the
@@ -561,7 +564,7 @@ Only read since the record: `trial`, `licence_findings`, `clock_guard`; they go 
 Errors: `licensing.licence.invalid_signature`, `licensing.licence.unknown_key`,
 `licensing.licence.format_unsupported`, `licensing.licence.no_release_key`, `licensing.licence.footprint_mismatch` (args node,
 matched), `licensing.licence.chip_key_mismatch` (args node), `licensing.licence.installation_mismatch`, `licensing.licence.expired`,
-`licensing.licence.too_large`, `licensing.licence.superseded` (args version), `licensing.licence.import_conflict`,
+`licensing.licence.too_large`, `licensing.licence.superseded` (args version), `licensing.licence.replaced` (args by), `licensing.licence.import_conflict`,
 `licensing.quota.exceeded` (args quota, used, projected, limit), `licensing.seats.exhausted`, `licensing.mobile_users.exhausted`,
 `licensing.feature.missing` (args feature), `licensing.restricted.connection`, `licensing.restricted.history`,
 `licensing.trial.already_used`, `licensing.footprint.container_without_hostid`,
