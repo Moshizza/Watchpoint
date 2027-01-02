@@ -3229,7 +3229,8 @@
         "reports": "التقارير",
         "licence": "الترخيص",
         "automations": "الأتمتة",
-        "video": "الفيديو"
+        "video": "الفيديو",
+        "notifications": "الإشعارات"
       },
       "columns": {
         "occurredAt": "الوقت",

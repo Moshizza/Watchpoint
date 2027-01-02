@@ -486,6 +486,20 @@ describe('audit', () => {
     expect(within(list).getByRole('link', { name: 'Lobby door' }).getAttribute('href')).toBe('/config/devices/d1');
   });
 
+  it('UIF-U-263 an action of more than two parts can be chosen, too', async () => {
+    const h = await render();
+    await screen.findByTestId('audit-grid');
+    const user = userEvent.setup();
+    const filters = screen.getByTestId('audit-filters');
+    await user.click(within(filters).getByText('Actions'));
+    await user.click(within(filters).getByRole('checkbox', { name: 'Site registered for mobile push' }));
+    await user.click(within(filters).getByRole('button', { name: 'Search' }));
+    await waitFor(() => {
+      expect(auditRequests(h).at(-1)?.url.searchParams.getAll('action')).toEqual(['notifications.push.registered']);
+    });
+    expectNoUntranslatedText(document.body);
+  });
+
   it('UIF-U-119 audit verification chip and verify now job', async () => {
     let verified = false;
     const report = (valid: boolean) => ({
