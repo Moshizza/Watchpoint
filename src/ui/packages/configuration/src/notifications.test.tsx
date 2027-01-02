@@ -4,6 +4,7 @@ import { json, problem, type HarnessOptions } from '@watchpoint/operation/testin
 import { expectNoUntranslatedText } from '@watchpoint/testing';
 import { describe, expect, it } from 'vitest';
 import type { ChannelRecord } from './notifications/channels.ts';
+import type { PushState } from './notifications/MobilePush.tsx';
 import { renderConfig } from './test-support/fixtures.tsx';
 
 const plain = (text: string | null | undefined) => (text ?? '').replace(/[\u2068\u2069]/g, '');
@@ -85,11 +86,24 @@ async function open(
         );
         return new Response(null, { status: 204 });
       },
+      'GET /api/v1/notifications/push': () => push(),
       ...options.routes,
     },
   });
   return { h, saves, channels, user: userEvent.setup() };
 }
+
+/** How the site stands with the push relay. */
+const push = (state: Partial<PushState> = {}): PushState => ({
+  available: true,
+  registeredAt: null,
+  problem: 'notifications.push.not_registered',
+  problemSince: null,
+  phones: 0,
+  pending: 0,
+  ...state,
+});
+const works = { registeredAt: '2027-01-02T08:00:00Z', problem: null, phones: 3 };
 
 const invalid = (...fields: [path: string, reason: string][]) =>
   problem(400, 'notifications.channel.invalid', {
@@ -358,5 +372,122 @@ describe('notification channels', () => {
     });
     expect(await screen.findByTestId('channels')).toBeTruthy();
     expect(screen.queryByTestId('channel-c-mail')).toBeNull();
+  });
+});
+
+describe('mobile push', () => {
+  const section = () => screen.findByRole('region', { name: 'Mobile push' });
+  const text = async () => plain((await screen.findByTestId('push-state')).textContent);
+
+  it('UIF-U-260 a code of the licensing portal registers the site, and its channel appears', async () => {
+    const codes: unknown[] = [];
+    const channels: ChannelRecord[] = [mail];
+    const { user } = await open('/config/notifications', {
+      routes: {
+        'GET /api/v1/notification-channels': () => ({ items: channels }),
+        'POST /api/v1/notifications/push/registration': ({ body }) => {
+          codes.push(body);
+          if (codes.length === 1) {
+            return problem(422, 'notifications.push.code_refused', {});
+          }
+          channels.push({
+            id: 'c-push',
+            version: 1,
+            document: { instanceId: 'push-default', kind: 'push', enabled: true, push: { detailed: false } },
+          });
+          return push(works);
+        },
+      },
+    });
+    expect(await text()).toContain('This site is not registered for mobile push.');
+    expect(await text()).toContain('No phone is registered yet');
+    const register = within(await section()).getByRole<HTMLButtonElement>('button', { name: 'Register' });
+    expect(register.disabled).toBe(true);
+    await user.type(screen.getByLabelText('Registration code'), ' WPPUSH1.wrong ');
+    await user.click(register);
+    expect(await within(await section()).findByText(/Get a new one from the licensing portal/)).toBeTruthy();
+    // What was typed is still there.
+    await user.clear(screen.getByLabelText('Registration code'));
+    await user.type(screen.getByLabelText('Registration code'), 'WPPUSH1.right');
+    await user.click(register);
+    await waitFor(async () => {
+      expect(await text()).toContain('Mobile push works.');
+    });
+    expect(codes).toEqual([{ code: 'WPPUSH1.wrong' }, { code: 'WPPUSH1.right' }]);
+    expect(screen.queryByLabelText('Registration code')).toBeNull();
+    expect(screen.queryByDisplayValue(/WPPUSH1/)).toBeNull();
+    expect(plain((await screen.findByTestId('channel-c-push')).textContent)).toBe('push-defaultMobile pushNo limitOn');
+    expectNoUntranslatedText(document.body);
+  });
+
+  it('UIF-U-261 what is wrong is said with what helps; a new code is asked for only when wanted', async () => {
+    const { h, user } = await open('/config/notifications', {
+      routes: {
+        'GET /api/v1/notifications/push': () =>
+          push({
+            ...works,
+            problem: 'notifications.push.licence_revoked',
+            problemSince: '2027-01-02T09:00:00Z',
+            pending: 2,
+          }),
+      },
+    });
+    expect(await text()).toContain('get a new registration code from the licensing portal');
+    expect(await text()).toContain('3 phones are registered. The relay does not know 2 of them yet');
+    expect(await text()).not.toContain('Mobile push works.');
+    await user.click(screen.getByRole('button', { name: 'Register again' }));
+    expect(screen.getByLabelText('Registration code')).toBeTruthy();
+    await user.click(within(await section()).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByLabelText('Registration code')).toBeNull();
+    expectNoUntranslatedText(document.body);
+    h.unmount();
+
+    // Without a relay there is nothing to register at; who may only look registers nothing.
+    const none = await open('/config/notifications', {
+      routes: {
+        'GET /api/v1/notifications/push': () => push({ available: false, problem: 'notifications.push.no_relay' }),
+      },
+    });
+    expect(await text()).toContain('No push relay is set on this server');
+    expect(screen.queryByLabelText('Registration code')).toBeNull();
+    none.h.unmount();
+    await open('/config/notifications', { permissions: ['config.notifications.view'] });
+    expect(await text()).toContain('This site is not registered');
+    expect(screen.queryByLabelText('Registration code')).toBeNull();
+  });
+
+  it('UIF-U-262 the channel: what a locked phone shows, and a test to ones own phones', async () => {
+    const tests: unknown[] = [];
+    const { user, saves } = await open('/config/notifications/channels/c-push', {
+      channels: [{ id: 'c-push', version: 1, document: { instanceId: 'push-default', kind: 'push', enabled: true } }],
+      routes: {
+        'POST /api/v1/notifications/test': ({ body }) => {
+          tests.push(body);
+          return tests.length === 1
+            ? { success: true }
+            : { success: false, detail: 'notifications.push.not_handed_over' };
+        },
+      },
+    });
+    await screen.findByTestId('channel-editor');
+    await user.click(screen.getByRole('checkbox', { name: /Show the title and the text on a locked phone/ }));
+    await user.click(save());
+    await waitFor(() => {
+      expect(saves[0]?.body.document['push']).toEqual({ detailed: true });
+    });
+    const test = screen.getByRole('button', { name: 'Send a test message' });
+    await waitFor(() => {
+      expect((test as HTMLButtonElement).disabled).toBe(false);
+    });
+    await user.click(test);
+    await waitFor(() => {
+      expect(screen.getByTestId('test-outcome').dataset['success']).toBe('true');
+    });
+    await user.click(test);
+    await waitFor(() => {
+      expect(plain(screen.getByTestId('test-outcome').textContent)).toContain('could not be handed over to Apple');
+    });
+    expect(tests[0]).toEqual({ channelInstance: 'push-default', address: '' });
+    expectNoUntranslatedText(document.body);
   });
 });

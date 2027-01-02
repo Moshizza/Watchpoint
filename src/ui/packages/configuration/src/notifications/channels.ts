@@ -7,7 +7,7 @@ import { withValueAt } from '../shared/problems.ts';
 export const notificationsRoot = '/config/notifications';
 export const channelType = 'notifications.channel';
 
-export const channelKinds = ['email', 'sms', 'webhook'] as const;
+export const channelKinds = ['email', 'sms', 'webhook', 'push'] as const;
 export type ChannelKind = (typeof channelKinds)[number];
 
 /** A channel's document as the API gives it (NOT §7.1): the settings of its kind are read and written by JSON pointer. */
@@ -24,6 +24,7 @@ export const defaultQuota: Record<ChannelKind, { perHour?: number; perDay?: numb
   sms: { perHour: 100, perDay: 500, perRecipientPerHour: 20 },
   email: { perHour: 2000 },
   webhook: {},
+  push: {},
 };
 
 export const quotaFields = ['perHour', 'perDay', 'perRecipientPerHour'] as const;
@@ -43,6 +44,7 @@ export function newChannel(kind: ChannelKind): ChannelDocument {
     email: { host: '', from: '', port: 587, security: 'startTls', authentication: 'none' },
     sms: newSms('twilio'),
     webhook: { url: '', preset: 'generic' },
+    push: { detailed: false },
   };
   return { instanceId: '', kind, enabled: true, isDefault: false, [kind]: settings[kind] };
 }

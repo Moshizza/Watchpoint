@@ -2,7 +2,7 @@ import { useT } from '@watchpoint/i18n';
 import { Checkbox, Field, TextInput } from '@watchpoint/ui';
 import { RecipientsField, recipientKinds, RosterSteps } from '../notifications/recipients.tsx';
 
-const channels = ['email', 'sms', 'webhook'] as const;
+const channels = ['email', 'sms', 'webhook', 'push'] as const;
 
 /** The parameters of a `notify` action: the channels, the recipients by name and the template (ALM §14). */
 export function NotifyForm(props: {

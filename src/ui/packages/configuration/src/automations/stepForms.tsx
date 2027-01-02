@@ -348,7 +348,7 @@ function NotifyStep(props: SetStepProps) {
         pointer={`${pointer}/channels`}
         parts={parts}
         value={step['channels']}
-        options={['email', 'sms', 'webhook'].map((value) => ({
+        options={['email', 'sms', 'webhook', 'push'].map((value) => ({
           value,
           label: t(`config.alarms.actions.channelNames.${value}`),
         }))}

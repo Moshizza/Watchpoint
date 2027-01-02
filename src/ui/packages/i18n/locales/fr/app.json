@@ -3522,7 +3522,8 @@
         "channelNames": {
           "email": "E-mail",
           "sms": "SMS",
-          "webhook": "Webhook"
+          "webhook": "Webhook",
+          "push": "Notification mobile"
         },
         "ownChannels": "Aucun choisi : chaque destinataire le reçoit par les canaux qu’il préfère.",
         "noRecipients": "Personne n’est choisi : seules les personnes abonnées à ces alarmes le reçoivent.",
@@ -4512,7 +4513,8 @@
       "kinds": {
         "email": "E-mail",
         "sms": "SMS",
-        "webhook": "Webhook"
+        "webhook": "Webhook",
+        "push": "Notification mobile"
       },
       "columns": {
         "name": "Nom",
@@ -4627,7 +4629,8 @@
         "perHour": "Messages par heure",
         "perDay": "Messages par jour",
         "perRecipientPerHour": "Messages par heure à une même personne",
-        "criticalBeyondQuota": "Envoyer les alarmes critiques même au-delà de la limite"
+        "criticalBeyondQuota": "Envoyer les alarmes critiques même au-delà de la limite",
+        "detailed": "Afficher le titre et le texte sur un téléphone verrouillé"
       },
       "securities": {
         "startTls": "STARTTLS",
@@ -4780,7 +4783,23 @@
         "preferredChannels": "Envoyer par",
         "notes": "Notes"
       },
-      "newInDraft": "Un nouveau planning ou contact se crée dans un brouillon. Choisissez-en ou créez-en un à gauche."
+      "newInDraft": "Un nouveau planning ou contact se crée dans un brouillon. Choisissez-en ou créez-en un à gauche.",
+      "push": {
+        "title": "Notifications mobiles",
+        "about": "Messages vers l’application Watchpoint, par le relais de notifications et Apple ou Google. Leur contenu est chiffré pour le téléphone : seule l’application peut le lire.",
+        "works": "Les notifications mobiles fonctionnent.",
+        "registered": "Enregistré le {at}.",
+        "since": "Depuis le {since}.",
+        "phones": "{count, plural, =0 {Aucun téléphone n’est encore enregistré : un téléphone est ajouté quand quelqu’un se connecte avec l’application.} one {# téléphone est enregistré.} other {# téléphones sont enregistrés.}}",
+        "pending": "{count, plural, one {Le relais n’en connaît pas encore # ; il lui est de nouveau annoncé automatiquement.} other {Le relais n’en connaît pas encore # ; ils lui sont de nouveau annoncés automatiquement.}}",
+        "code": "Code d’enregistrement",
+        "codeHint": "Du portail de licences. Il est propre à cette installation.",
+        "register": "Enregistrer",
+        "again": "Enregistrer à nouveau",
+        "cancel": "Annuler",
+        "detailedHint": "Sinon, un téléphone verrouillé indique seulement qu’il y a une alarme. Quiconque tient le téléphone peut lire ce qu’il affiche.",
+        "testHint": "Le test est envoyé à vos propres téléphones."
+      }
     },
     "automations": {
       "type": "Automatisation",

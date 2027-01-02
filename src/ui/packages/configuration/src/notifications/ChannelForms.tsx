@@ -318,6 +318,21 @@ function SmsForm({ form }: { form: ChannelForm }) {
   );
 }
 
+/** Mobile push (PSH §4.4): the site is registered on the page of the channels, so there is only what a locked phone shows. */
+function PushForm(props: { form: ChannelForm }) {
+  const t = useT('app');
+  return (
+    <Section title={t('config.notifications.kinds.push')}>
+      <TickField
+        form={props.form}
+        at="/push/detailed"
+        label="detailed"
+        hint={t('config.notifications.push.detailedHint')}
+      />
+    </Section>
+  );
+}
+
 /** The settings of a channel's kind. */
 export function KindForm(props: { kind: ChannelKind; form: ChannelForm }) {
   switch (props.kind) {
@@ -327,6 +342,8 @@ export function KindForm(props: { kind: ChannelKind; form: ChannelForm }) {
       return <SmsForm form={props.form} />;
     case 'webhook':
       return <WebhookForm form={props.form} />;
+    case 'push':
+      return <PushForm form={props.form} />;
   }
 }
 

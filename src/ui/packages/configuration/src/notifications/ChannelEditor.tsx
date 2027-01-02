@@ -56,12 +56,18 @@ const wholeParts = new Set(['', '/kind', '/email', '/email/oAuth', '/sms', '/sms
 /** Sends a test message through the channel as it is stored (NOT §12). */
 function TestForm(props: { channel: ChannelRecord; dirty: boolean }) {
   const t = useT('app');
+  const errors = useT('errors');
   const { api } = useOperation();
   const { kind, instanceId } = props.channel.document;
   const [address, setAddress] = useState('');
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<{ success: boolean; detail?: string | null } | undefined>(undefined);
   const [error, setError] = useState<unknown>(undefined);
+  // A webhook has its address, and push goes to the phones of the person who tests.
+  const asks = kind === 'email' || kind === 'sms';
+  // Our own codes are words; a provider's answer stays as it is.
+  const detail = outcome?.detail ?? '';
+  const words = detail.startsWith('notifications.') ? errors(detail) : detail;
   const send = async () => {
     setBusy(true);
     setOutcome(undefined);
@@ -78,7 +84,7 @@ function TestForm(props: { channel: ChannelRecord; dirty: boolean }) {
     <section aria-label={t('config.notifications.test')} className="flex flex-col gap-2 text-sm">
       <h2 className="text-base font-semibold">{t('config.notifications.test')}</h2>
       <div className="flex flex-wrap items-end gap-2">
-        {kind === 'webhook' ? null : (
+        {!asks ? null : (
           <Field label={t(`config.notifications.testTo.${kind}`)}>
             <TextInput
               dir="ltr"
@@ -91,21 +97,18 @@ function TestForm(props: { channel: ChannelRecord; dirty: boolean }) {
             />
           </Field>
         )}
-        <Button
-          size="sm"
-          disabled={busy || props.dirty || (kind !== 'webhook' && address.trim() === '')}
-          onClick={() => void send()}
-        >
+        <Button size="sm" disabled={busy || props.dirty || (asks && address.trim() === '')} onClick={() => void send()}>
           {t('config.notifications.sendTest')}
         </Button>
       </div>
+      {kind === 'push' ? <p className="text-wp-text-muted">{t('config.notifications.push.testHint')}</p> : null}
       {props.dirty ? <p className="text-wp-text-muted">{t('config.notifications.testSaveFirst')}</p> : null}
       {outcome === undefined ? null : (
         <div data-testid="test-outcome" data-success={outcome.success}>
           <Message tone={outcome.success ? 'success' : 'error'}>
             {outcome.success
               ? t('config.notifications.testSent')
-              : t('config.notifications.testFailed', { detail: outcome.detail ?? '' })}
+              : t('config.notifications.testFailed', { detail: words.startsWith('⟦') ? detail : words })}
           </Message>
         </div>
       )}

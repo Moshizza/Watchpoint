@@ -3522,7 +3522,8 @@
         "channelNames": {
           "email": "E-mail",
           "sms": "SMS",
-          "webhook": "Webhook"
+          "webhook": "Webhook",
+          "push": "Mobile push"
         },
         "ownChannels": "None chosen: each recipient gets it by the channels they prefer.",
         "noRecipients": "Nobody chosen: only who subscribed to such alarms gets it.",
@@ -4512,7 +4513,8 @@
       "kinds": {
         "email": "E-mail",
         "sms": "SMS",
-        "webhook": "Webhook"
+        "webhook": "Webhook",
+        "push": "Mobile push"
       },
       "columns": {
         "name": "Name",
@@ -4627,7 +4629,8 @@
         "perHour": "Messages per hour",
         "perDay": "Messages per day",
         "perRecipientPerHour": "Messages per hour to one person",
-        "criticalBeyondQuota": "Send critical alarms also beyond the limit"
+        "criticalBeyondQuota": "Send critical alarms also beyond the limit",
+        "detailed": "Show the title and the text on a locked phone"
       },
       "securities": {
         "startTls": "STARTTLS",
@@ -4780,7 +4783,23 @@
         "preferredChannels": "Send by",
         "notes": "Notes"
       },
-      "newInDraft": "A new roster or contact is made in a draft. Choose or make one on the left."
+      "newInDraft": "A new roster or contact is made in a draft. Choose or make one on the left.",
+      "push": {
+        "title": "Mobile push",
+        "about": "Messages to the Watchpoint app, by way of the push relay and Apple or Google. What they say is encrypted for the phone: only the app can read it.",
+        "works": "Mobile push works.",
+        "registered": "Registered on {at}.",
+        "since": "Since {since}.",
+        "phones": "{count, plural, =0 {No phone is registered yet: a phone is added when somebody signs in with the app.} one {# phone is registered.} other {# phones are registered.}}",
+        "pending": "{count, plural, one {The relay does not know # of them yet; it is told again automatically.} other {The relay does not know # of them yet; they are told again automatically.}}",
+        "code": "Registration code",
+        "codeHint": "From the licensing portal. It belongs to this installation.",
+        "register": "Register",
+        "again": "Register again",
+        "cancel": "Cancel",
+        "detailedHint": "Otherwise a locked phone only says that there is an alarm. Whoever holds the phone can read what it shows.",
+        "testHint": "The test goes to your own phones."
+      }
     },
     "automations": {
       "type": "Automation",
