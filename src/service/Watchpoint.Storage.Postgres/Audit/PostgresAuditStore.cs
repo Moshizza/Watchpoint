@@ -40,7 +40,9 @@ internal sealed class PostgresAuditStore(NpgsqlDataSource source, DatabaseGate g
 
     public async Task<AuditChainHead?> GetHeadAsync(string chainId, CancellationToken ct)
     {
-        await using var command = source.CreateCommand("SELECT sequence, hash FROM wp_audit.records WHERE chain_id = $1 ORDER BY sequence DESC LIMIT 1");
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
+        await UnconfirmedWrite.ConfirmEarlierAsync(connection, ct).ConfigureAwait(false); // The writer takes what it finds here as stored.
+        await using var command = new NpgsqlCommand("SELECT sequence, hash FROM wp_audit.records WHERE chain_id = $1 ORDER BY sequence DESC LIMIT 1", connection);
         command.Parameters.Add(new NpgsqlParameter { Value = chainId });
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         return await reader.ReadAsync(ct).ConfigureAwait(false) ? new AuditChainHead(reader.GetInt64(0), (byte[])reader[1]) : null;
@@ -89,7 +91,9 @@ internal sealed class PostgresAuditStore(NpgsqlDataSource source, DatabaseGate g
 
     public async Task<IReadOnlySet<Guid>> FindRecordIdsAsync(IReadOnlyCollection<Guid> recordIds, CancellationToken ct)
     {
-        await using var command = source.CreateCommand("SELECT record_id FROM wp_audit.records WHERE record_id = ANY($1)");
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
+        await UnconfirmedWrite.ConfirmEarlierAsync(connection, ct).ConfigureAwait(false); // The writer takes what it finds here as stored.
+        await using var command = new NpgsqlCommand("SELECT record_id FROM wp_audit.records WHERE record_id = ANY($1)", connection);
         command.Parameters.Add(new NpgsqlParameter { Value = recordIds.ToArray(), NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Uuid });
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         HashSet<Guid> found = [];
@@ -214,8 +218,9 @@ internal sealed class PostgresAuditStore(NpgsqlDataSource source, DatabaseGate g
     public async Task AddCheckpointAsync(AuditCheckpointRow checkpoint, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(checkpoint);
-        await using var command = source.CreateCommand(
-            "INSERT INTO wp_audit.checkpoints (chain_id, sequence, hash, at, signature, key_id) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING");
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(
+            "INSERT INTO wp_audit.checkpoints (chain_id, sequence, hash, at, signature, key_id) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING", connection);
         command.Parameters.Add(new NpgsqlParameter { Value = checkpoint.ChainId });
         command.Parameters.Add(new NpgsqlParameter { Value = checkpoint.Sequence });
         command.Parameters.Add(new NpgsqlParameter { Value = checkpoint.Hash });
@@ -259,9 +264,10 @@ internal sealed class PostgresAuditStore(NpgsqlDataSource source, DatabaseGate g
     public async Task SaveVerificationStateAsync(AuditVerificationState state, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(state);
-        await using var command = source.CreateCommand(
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(
             "INSERT INTO wp_audit.verification_state (chain_id, last_verified_sequence, last_full_verification_at, last_result) VALUES ($1, $2, $3, $4::jsonb) " +
-            "ON CONFLICT (chain_id) DO UPDATE SET last_verified_sequence = EXCLUDED.last_verified_sequence, last_full_verification_at = EXCLUDED.last_full_verification_at, last_result = EXCLUDED.last_result");
+            "ON CONFLICT (chain_id) DO UPDATE SET last_verified_sequence = EXCLUDED.last_verified_sequence, last_full_verification_at = EXCLUDED.last_full_verification_at, last_result = EXCLUDED.last_result", connection);
         command.Parameters.Add(new NpgsqlParameter { Value = state.ChainId });
         command.Parameters.Add(new NpgsqlParameter { Value = state.LastVerifiedSequence });
         command.Parameters.Add(new NpgsqlParameter { Value = state.LastFullVerificationAt?.UtcDateTime ?? (object)DBNull.Value, NpgsqlDbType = NpgsqlDbType.TimestampTz });

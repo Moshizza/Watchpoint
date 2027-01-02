@@ -15,7 +15,8 @@ namespace Watchpoint.Api.Internal.Pipeline;
 /// <summary>
 /// Exception handler (spec API §4 row 3): an unhandled exception answers 500 <c>common.internal</c> with the trace id
 /// and logs 2001; a write that met another one in the database (<see cref="WriteCollision"/>) answers 409 <c>storage.write.busy</c>
-/// and logs 2038; <see cref="BadHttpRequestException"/> (malformed body, JSON depth &gt; 32, binding) answers 400
+/// and logs 2038; one that only one of two database servers has (<see cref="UnconfirmedWrite"/>) answers 503 <c>storage.write.unconfirmed</c>
+/// and logs 2040; <see cref="BadHttpRequestException"/> (malformed body, JSON depth &gt; 32, binding) answers 400
 /// <c>api.request.invalid</c>, or 413 <c>api.request.too_large</c>.
 /// </summary>
 internal sealed class ExceptionHandlerMiddleware(RequestDelegate next, ILogger<ExceptionHandlerMiddleware> logger, IOptions<ApiOptions> options)
@@ -44,6 +45,12 @@ internal sealed class ExceptionHandlerMiddleware(RequestDelegate next, ILogger<E
             ApiLog.WriteCollided(logger, context.Request.Method, RouteOf(context), ProblemDetailsWriter.TraceIdOf(context), ex);
             context.Response.Clear();
             await ProblemDetailsWriter.WriteAsync(context, StorageErrors.WriteBusy()).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!context.Response.HasStarted && UnconfirmedWrite.Is(ex))
+        {
+            ApiLog.WriteUnconfirmed(logger, context.Request.Method, RouteOf(context), ProblemDetailsWriter.TraceIdOf(context), ex);
+            context.Response.Clear();
+            await ProblemDetailsWriter.WriteAsync(context, StorageErrors.WriteUnconfirmed()).ConfigureAwait(false);
         }
         catch (Exception ex) when (!context.Response.HasStarted)
         {

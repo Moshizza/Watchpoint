@@ -8,6 +8,7 @@ using Watchpoint.Api.Internal.Idempotency;
 using Watchpoint.Api.Tests.Support;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Storage.Contracts;
 using Watchpoint.Testing.Async;
 using Xunit;
 using static Watchpoint.Api.Tests.ProblemTests;
@@ -135,6 +136,32 @@ public sealed class VersioningAndIdempotencyTests
 
         await ProblemOf(await client.SendAsync(Post("k", "{}"), Ct), HttpStatusCode.InternalServerError, "common.internal");
         host.Logs.WithEventId(2038).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task API_U_122_A_write_that_only_one_database_server_has_is_not_run_again_with_its_key()
+    {
+        var calls = 0;
+        await using var host = await ApiHost.StartAsync(app => app.MapPost("/api/v1/orders", IResult () =>
+        {
+            calls++;
+            throw new InvalidOperationException("the save failed", new UnconfirmedWriteException());
+        }).RequireAuthentication().Idempotent().WithName("Orders_Create"));
+        using var client = host.ClientFor();
+
+        for (var i = 0; i < 3; i++)
+        {
+            await ProblemOf(await client.SendAsync(Post("k", "{}"), Ct), HttpStatusCode.ServiceUnavailable, "storage.write.unconfirmed");
+        }
+
+        calls.ShouldBe(1, "it may be there");
+        host.Logs.WithEventId(2001).ShouldBeEmpty();
+        host.Logs.WithEventId(2040).ShouldHaveSingleItem();
+
+        // Without a key nobody can know that it is the same request.
+        using var bare = new HttpRequestMessage(HttpMethod.Post, "/api/v1/orders") { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
+        await ProblemOf(await client.SendAsync(bare, Ct), HttpStatusCode.ServiceUnavailable, "storage.write.unconfirmed");
+        calls.ShouldBe(2);
     }
 
     private sealed class CollisionException(string? state = "40P01") : System.Data.Common.DbException("planned: " + state)

@@ -81,7 +81,7 @@ internal sealed class ConfigurationWriter(IConfigurationRevisions revisions, ISt
         {
             return null;
         }
-        catch (Exception ex) when (!attempt.Committed && ex is not OperationCanceledException)
+        catch (Exception ex) when (!attempt.Committing && ex is not OperationCanceledException)
         {
             // A key that another node took a moment ago, a row it deleted: then the check has to see it. Any other failure is what it is.
             await transaction.DisposeAsync().ConfigureAwait(false);
@@ -120,6 +120,9 @@ internal sealed class ConfigurationWriter(IConfigurationRevisions revisions, ISt
 
         public DbTransaction Transaction => transaction;
 
+        /// <summary>From here on the write may be there, whatever comes back: it is not run again, and its own revision is not taken for the one of another node.</summary>
+        public bool Committing { get; private set; }
+
         public bool Committed { get; private set; }
 
         public async Task CommitAsync(CancellationToken ct)
@@ -131,6 +134,7 @@ internal sealed class ConfigurationWriter(IConfigurationRevisions revisions, ISt
             }
 
             ct.ThrowIfCancellationRequested();
+            Committing = true;
             await transaction.CommitConfirmedAsync(CancellationToken.None).ConfigureAwait(false);
             Committed = true;
         }

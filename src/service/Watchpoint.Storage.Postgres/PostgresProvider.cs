@@ -73,7 +73,7 @@ internal sealed class PostgresProvider(PostgresDataSources sources, TimeProvider
         ArgumentNullException.ThrowIfNull(builder);
         builder
             .UseNpgsql(sources.Get(db), o => o.MigrationsHistoryTable("__ef_migrations", migrationsHistorySchema))
-            .AddInterceptors(ConfirmedWrites.Instance)
+            .AddInterceptors(new ConfirmedWrites(sources.Get(db).Confirmation()))
             .UseSnakeCaseNamingConvention()
             .UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking);
     }

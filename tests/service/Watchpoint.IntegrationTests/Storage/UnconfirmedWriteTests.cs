@@ -113,6 +113,75 @@ public sealed class UnconfirmedWriteTests(PostgresContainerFixture postgres)
         (await context.Widgets.Select(w => w.Name).Distinct().Order().ToListAsync(Ct)).ShouldBe(["after", "confirmed", "ended", "timeout", "token"]);
     }
 
+    /// <summary>Who tries again finds its own row: it is there, but still on one server only.</summary>
+    [Fact]
+    public async Task STO_I_027_A_second_try_that_finds_its_row_is_done_only_when_the_second_server_has_it()
+    {
+        await using var db = await postgres.CreateDatabaseAsync(nameof(UnconfirmedWriteTests), Ct);
+        await using (var setup = new StorageNode(db.ConnectionString))
+        {
+            await setup.Startup.MigrateAsync(Ct);
+        }
+
+        await SqlAsync($"ALTER DATABASE \"{new NpgsqlConnectionStringBuilder(db.ConnectionString).Database}\" SET synchronous_commit = on");
+        await using var node = new StorageNode(db.ConnectionString, ("Database:Databases:default:ExtraOptions", "Command Timeout=2"));
+        var id = Guid.NewGuid();
+        await WaitForAsync(db, "nobody");
+        try
+        {
+            UnconfirmedWrite.Is(await Record.ExceptionAsync(StoreAsync)).ShouldBeTrue();
+
+            // Nothing is written any more, and a commit that wrote nothing would not wait.
+            UnconfirmedWrite.Is(await Record.ExceptionAsync(StoreAsync)).ShouldBeTrue();
+            UnconfirmedWrite.Is(await Record.ExceptionAsync(StoreInTransactionAsync)).ShouldBeTrue();
+            UnconfirmedWrite.Is(await Record.ExceptionAsync(StoreWithTheDriverAsync)).ShouldBeTrue();
+            UnconfirmedWrite.Is(await Record.ExceptionAsync(LookAsync)).ShouldBeTrue();
+
+            // Who only reads does not wait.
+            await using var reader = await node.Contexts.CreateDbContextAsync(Ct);
+            (await reader.Widgets.CountAsync(Ct)).ShouldBe(1);
+        }
+        finally
+        {
+            await WaitForAsync(db, "");
+        }
+
+        await StoreAsync();
+        await LookAsync();
+
+        async Task StoreAsync()
+        {
+            await using var context = await node.Contexts.CreateDbContextAsync(Ct);
+            await context.Database.ExecuteSqlAsync($"INSERT INTO wp_testmod.widgets (id, name) VALUES ({id}, 'once') ON CONFLICT DO NOTHING", Ct);
+        }
+
+        async Task StoreInTransactionAsync()
+        {
+            await using var context = await node.Contexts.CreateDbContextAsync(Ct);
+            await using var transaction = await context.Database.BeginTransactionAsync(Ct);
+            await context.Database.ExecuteSqlAsync($"INSERT INTO wp_testmod.widgets (id, name) VALUES ({id}, 'once') ON CONFLICT DO NOTHING", Ct);
+            await transaction.CommitAsync(Ct);
+        }
+
+        async Task StoreWithTheDriverAsync()
+        {
+            await using var connection = await node.Connections.OpenConnectionAsync(StoreKind.Configuration, Ct);
+            await using var transaction = await connection.BeginTransactionAsync(Ct);
+            await using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "INSERT INTO wp_testmod.widgets (id, name) VALUES (@id, 'once') ON CONFLICT DO NOTHING";
+            command.Parameters.Add(new NpgsqlParameter("id", id));
+            await command.ExecuteNonQueryAsync(Ct);
+            await transaction.CommitConfirmedAsync(Ct);
+        }
+
+        async Task LookAsync()
+        {
+            await using var connection = await node.Connections.OpenConnectionAsync(StoreKind.Configuration, Ct);
+            await UnconfirmedWrite.ConfirmEarlierAsync(connection, Ct);
+        }
+    }
+
     private static DbCommand Insert(DbConnection connection, string name)
     {
         var command = connection.CreateCommand();
