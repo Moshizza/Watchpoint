@@ -52,7 +52,7 @@ public class LicenceValidatorTests : IDisposable
 
     private sealed class FixedReleaseDateProvider(DateOnly date) : IReleaseDateProvider
     {
-        public DateOnly GetReleaseDate() => date;
+        public DateOnly? GetReleaseDate() => date;
     }
 
     [Fact]
@@ -82,7 +82,7 @@ public class LicenceValidatorTests : IDisposable
     public async Task LIC_U_144_A_node_of_a_cluster_that_the_licence_does_not_name_has_14_days()
     {
         var ct = TestContext.Current.CancellationToken;
-        await LicenceDbFixtures.InsertCurrentAsync(_dbFactory, LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson()));
+        await LicenceDbFixtures.InsertCurrentAsync(_dbFactory, LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(installationId: "install-1")));
         var members = new FakeMembership("a", "b");
         var (a, b) = (Member(members.Ids[0], FakeFootprintCollector.MatchingFootprint, members), Member(members.Ids[1], FakeFootprintCollector.NonMatchingFootprint, members));
 

@@ -452,6 +452,11 @@ and `revoked_host_certificates` (thumbprint, host_id, revoked_at, not_after). Lo
    certificate, so a lost answer only means a later retry; audit `integrations.hostCertificateRenewed` (system actor
    `remote-host:<id>`). On disk: `host.key.next`, then `host.json`, then the key is moved; a cut between them is
    repaired at load (the key matching the stored certificate wins). Host logs 20/21.
+   **The licence has a number of remote hosts** (`IRemoteHostAdmission`, LIC §10, #1031). One more is refused with `licensing.quota.exceeded`: when the code is made, when it is used (which does not
+   count against the code), and when a host that was switched off is switched on. Hosts that are paired go on, whatever the licence says. **A repaired computer takes its own place**: when
+   the licence is full, a host with the machine name of exactly one host that is switched on is paired when that one had no link for 5 minutes, those since the start of the node counted (a working host tries
+   again at least every minute, §9). That one is switched off, and the audit entry of the pairing names it (`replaces`; log 1914). A code for an expected machine is made for the same case. **Else it is refused**, and
+   always in a cluster: a node sees its own links only and cannot know that no other node has the host. Then the person switches the old one off first, which makes room; the text of the refusal says so.
 6. `run [--restarted-by-service] [--data <dir>]` runs the paired host (exit 5 when the folder is not paired); `service install` registers it:
    Linux a systemd unit (system user `watchpoint-host`, `Restart=always`, `NoNewPrivileges`, `ProtectSystem=strict`,
    `ProtectHome`, `PrivateTmp`, `ReadWritePaths=<data>`, `UMask=0077`); Windows a service under the virtual account
@@ -554,6 +559,8 @@ their devices. Isolated hosts belong to one machine and are not followed.
   (an older host), with one of a wrong length, or with one whose time is more than 5 minutes from the node's clock, the sink
   gives its own; the report is kept. The last rule is for the event journal, which finds an event by the time in its id
   (EVT §11a): rows that waited longer in the buffer, or come from a host with a wrong clock, are not deduplicated.
+- An event with a key (`EventReport.key`, INT S7) gets its id from the key instead, whatever `Observation.id` says and however long the row waited:
+  the node's sink makes it, with the node's connection id in it. An older host sends no key and an older node ignores it: then it is as above.
 - Limits `Hosts:BufferMaxMb` (default 512) and `BufferMaxAge` (default 7 days), set on the node and sent to the host in
   `Welcome` (`HostLimits.buffer_max_bytes`, `buffer_max_age_seconds`). Events older than the age limit are dropped
   (checked at most once a minute). Beyond the size limit: property and health reports are first **coalesced

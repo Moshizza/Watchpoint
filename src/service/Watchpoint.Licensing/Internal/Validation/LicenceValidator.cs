@@ -57,6 +57,8 @@ internal sealed class LicenceValidator : IDisposable
     private readonly IClusterMembership? _cluster;
     private readonly SecondCount? _second;
     private readonly ChipKeys? _chip;
+    private readonly FirstVersion? _first;
+    private readonly ClientAddresses? _clients;
     private DateTimeOffset? _differ;
     private decimal? _counted;
 
@@ -76,8 +78,12 @@ internal sealed class LicenceValidator : IDisposable
         NodeFootprints? footprints = null,
         IClusterMembership? cluster = null,
         SecondCount? second = null,
-        ChipKeys? chip = null)
+        ChipKeys? chip = null,
+        FirstVersion? first = null,
+        ClientAddresses? clients = null)
     {
+        _first = first;
+        _clients = clients;
         _chip = chip;
         _second = second;
         _footprints = footprints;
@@ -129,8 +135,8 @@ internal sealed class LicenceValidator : IDisposable
     /// <summary>The same when the chip did not answer, or may not be used.</summary>
     public const string ChipUnusableReason = "chip_unusable";
 
-    /// <summary>Gets whether the last evaluation failed: what was known may no longer be so.</summary>
-    public bool LastRunFailed { get; private set; }
+    /// <summary>The same when it is no match only because parts could not be read: nothing says that they are others.</summary>
+    public const string PartsUnreadableReason = "parts_unreadable";
 
     /// <summary>Gets the row of the licence the cached status was computed from; another node may have imported a newer one.</summary>
     public Guid? EvaluatedLicence { get; private set; }
@@ -161,10 +167,10 @@ internal sealed class LicenceValidator : IDisposable
                 return failed;
             }
 
-            var best = payload.Nodes.Select(n => (n.NodeId, FootprintMatcher.Match(n.Footprint, current).MatchedCount))
+            var best = payload.Nodes.Select(n => (n.NodeId, FootprintMatcher.Match(n.Footprint, current.For(n.Footprint)).MatchedCount))
                 .OrderByDescending(m => m.MatchedCount).FirstOrDefault();
             var chip = await ReadChipAsync(payload, ct).ConfigureAwait(false);
-            if (!payload.Nodes.Any(n => n.Names(current, chip.Key)))
+            if (!payload.Nodes.Any(n => n.Names(current.For(n.Footprint), chip.Key)))
             {
                 if (WithoutItsKey(payload, current) is { } node)
                 {
@@ -216,13 +222,10 @@ internal sealed class LicenceValidator : IDisposable
         await _runGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            var status = await ValidateCoreAsync(ct).ConfigureAwait(false);
-            LastRunFailed = false;
-            return status;
+            return await ValidateCoreAsync(ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            LastRunFailed = true;
             await GoOnAsync(ct).ConfigureAwait(false);
             throw;
         }
@@ -233,8 +236,8 @@ internal sealed class LicenceValidator : IDisposable
     }
 
     /// <summary>
-    /// Without an evaluation the state last known goes on (spec LIC §7): what was found runs out, and after two weeks of running without any
-    /// evaluation the site is restricted until there is one.
+    /// Without an evaluation the state last known goes on (spec LIC §7): what was found runs out, and after two weeks of running without an
+    /// evaluation the site is restricted until there is one. Each day with evaluations gives one of them back.
     /// </summary>
     private async Task GoOnAsync(CancellationToken ct)
     {
@@ -249,7 +252,7 @@ internal sealed class LicenceValidator : IDisposable
                 return i with { GraceUntil = until, Ended = i.Ended || now > until };
             }).ToList();
             AddClock(issues, new Dictionary<LicenceIssueKind, DateTimeOffset>(), now);
-            if (unknown.For >= UnknownNotice)
+            if (unknown.For - unknown.Before >= UnknownNotice)
             {
                 var left = Findings.Grace[LicenceIssueKind.StateUnknown] - unknown.For;
                 issues.Add(new LicenceIssue(LicenceIssueKind.StateUnknown, unknown.Since, now + left, new Dictionary<string, object?>()) { Ended = left <= TimeSpan.Zero });
@@ -405,9 +408,16 @@ internal sealed class LicenceValidator : IDisposable
         {
             summary = ValidateDocument(document, await ReadChipAsync(document.Payload, ct).ConfigureAwait(false), issues, previous, now);
             await CheckNodeAsync(document, issues, previous, now, ct).ConfigureAwait(false);
-            if (document.Payload.Type == LicenceType.OnlineValidated)
+            var online = document.Payload.Type == LicenceType.OnlineValidated;
+            if (!IsForThisInstallation(db, licenceRow!, document.Payload.Site.InstallationId)
+                && issues.All(i => i.Kind is not (LicenceIssueKind.FootprintMismatch or LicenceIssueKind.NodeNotLicensed)))
             {
-                CheckInstallation(db, licenceRow!, document.Payload.Site.InstallationId, issues, previous, now);
+                // On the licensed hardware it is told, and nothing more: an installation made anew has another id.
+                Add(issues, previous, now, online ? LicenceIssueKind.FootprintMismatch : LicenceIssueKind.OtherInstallation, ("reason", "installation_mismatch"));
+            }
+
+            if (online)
+            {
                 await CheckOnlineAsync(db, document.Payload, record.Validated ?? now, issues, previous, now, ct).ConfigureAwait(false);
             }
 
@@ -434,7 +444,8 @@ internal sealed class LicenceValidator : IDisposable
             var licensed = !_trial || record.Licences.Count > 0 || await db.Licences.AnyAsync(ct).ConfigureAwait(false);
             if (record.TrialStart is null && !licensed)
             {
-                record = await _records.UpdateAsync(static r => r with { TrialStart = r.TrialStart ?? r.Time }, ct).ConfigureAwait(false);
+                var published = _first is null ? null : await _first.PublishedAtAsync(ct).ConfigureAwait(false);
+                record = await _records.UpdateAsync(r => r with { TrialStart = r.TrialStart ?? (published < r.Time ? published : r.Time) }, ct).ConfigureAwait(false);
             }
 
             if (_trial && !outdated && record.TrialEnd is { } end && now < end)
@@ -460,14 +471,20 @@ internal sealed class LicenceValidator : IDisposable
         if (document is not null)
         {
             ValidateQuotas(document, usage with { DeviceUnits = units }, issues, previous, now);
+            ValidateFeatures(document.Payload, usage, issues, previous, now);
         }
 
-        var copied = _records.OtherMachine ? "node" : document?.Payload is { Type: LicenceType.OnlineValidated } online
-            && await db.CheckIns.AnyAsync(c => c.Flag == "duplicate" && c.LicenceId == online.LicenceId, ct).ConfigureAwait(false) ? "portal" : null;
+        var copied = _records.OtherMachine ? "node" : document?.Payload is { Type: LicenceType.OnlineValidated } checkedIn
+            && await db.CheckIns.AnyAsync(c => c.Flag == "duplicate" && c.LicenceId == checkedIn.LicenceId, ct).ConfigureAwait(false) ? "portal" : null;
         if (copied is not null)
         {
             // Told, and nothing more: nobody can say here which of the two is the right one.
             Add(issues, previous, now, LicenceIssueKind.LicenceCopied, ("seenBy", copied));
+        }
+
+        if (_clients?.Look() == true)
+        {
+            Add(issues, previous, now, LicenceIssueKind.ClientAtTwoAddresses);
         }
 
         AddClock(issues, previous, now);
@@ -519,8 +536,8 @@ internal sealed class LicenceValidator : IDisposable
     }
 
     // The parts are those of a licensed server, and only its key is missing: the chip was cleared or switched off, or the mainboard changed.
-    private static NodeFootprint? WithoutItsKey(LicencePayload payload, Footprint current) =>
-        payload.Nodes.FirstOrDefault(n => n.ChipKey is not null && FootprintMatcher.Match(n.Footprint, current).IsMatch);
+    private static NodeFootprint? WithoutItsKey(LicencePayload payload, FootprintReading current) =>
+        payload.Nodes.FirstOrDefault(n => n.ChipKey is not null && FootprintMatcher.Match(n.Footprint, current.For(n.Footprint)).IsMatch);
 
     // Only for a licence that names a key.
     private async Task<ChipReading> ReadChipAsync(LicencePayload payload, CancellationToken ct) =>
@@ -546,16 +563,20 @@ internal sealed class LicenceValidator : IDisposable
                 var bestMatch = 0;
                 foreach (var node in payload.Nodes)
                 {
-                    var match = FootprintMatcher.Match(node.Footprint, current);
+                    var match = FootprintMatcher.Match(node.Footprint, current.For(node.Footprint));
                     matches.Add(new NodeFootprintMatch(node.NodeId, match.MatchedCount, node.ChipKey is null ? null : node.ChipKey == chip.Key));
                     bestMatch = Math.Max(bestMatch, match.MatchedCount);
                 }
 
-                if (!payload.Nodes.Any(n => n.Names(current, chip.Key)))
+                if (!payload.Nodes.Any(n => n.Names(current.For(n.Footprint), chip.Key)))
                 {
                     if (WithoutItsKey(payload, current) is not null)
                     {
                         Add(issues, previous, now, LicenceIssueKind.FootprintMismatch, ("matched", bestMatch), ("reason", chip.State == ChipState.Unusable ? ChipUnusableReason : ChipReason));
+                    }
+                    else if (payload.Nodes.Any(n => n.ChipKey is null && current.IsUnreadable(n.Footprint)))
+                    {
+                        Add(issues, previous, now, LicenceIssueKind.FootprintMismatch, ("matched", bestMatch), ("reason", PartsUnreadableReason));
                     }
                     else
                     {
@@ -581,7 +602,7 @@ internal sealed class LicenceValidator : IDisposable
             Add(issues, previous, now, LicenceIssueKind.SupportExpired, ("supportUntil", supportUntil.ToString("O", System.Globalization.CultureInfo.InvariantCulture)));
         }
 
-        return new LicenceSummary(payload.LicenceId, payload.Version, payload.Edition, payload.Model.Kind, validUntil, matches);
+        return new LicenceSummary(payload.LicenceId, payload.Version, payload.Edition, payload.Model.Kind, validUntil, matches) { Online = payload.Type == LicenceType.OnlineValidated };
     }
 
     // The row remembers that it was accepted under the id of an older version, so that the nodes without that file agree.
@@ -662,42 +683,58 @@ internal sealed class LicenceValidator : IDisposable
         }
     }
 
-    private void CheckInstallation(LicensingDbContext db, LicenceRecord licence, string licensed, List<LicenceIssue> issues,
-        IReadOnlyDictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now)
+    private bool IsForThisInstallation(LicensingDbContext db, LicenceRecord licence, string licensed)
     {
         bool Is(string? id) => string.Equals(licensed, id, StringComparison.OrdinalIgnoreCase);
 
         if (Is(_installationId.Current) || Is(licence.AcceptedInstallationId))
         {
-            return;
+            return true;
         }
 
         if (_installationId.ReadLegacy() is { } legacy && Is(legacy))
         {
             db.Attach(licence);
             licence.AcceptedInstallationId = legacy;
-            return;
+            return true;
         }
 
-        Add(issues, previous, now, LicenceIssueKind.FootprintMismatch, ("reason", "installation_mismatch"));
+        return false;
     }
 
-    // What is refused where somebody signs in restricts nothing afterwards: seats and mobile users above their limit are shown. Nothing refuses what a failover or an import
-    // brings in device units and remote hosts: these have their time.
+    // What is refused where somebody signs in, or where a remote host is paired, restricts nothing afterwards: above their limit these are shown. Nothing refuses what a
+    // failover or an import brings in device units: these have their time.
     private void ValidateQuotas(LicenceDocument document, Usage usage, List<LicenceIssue> issues, IReadOnlyDictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now)
     {
         var quotas = Editions.ResolveQuotas(document.Payload.Edition, document.Payload.Quotas);
         CheckQuota(quotas.DeviceUnits, usage.DeviceUnits, "deviceUnits", issues, previous, now);
-        CheckQuota(quotas.RemoteHosts, usage.RemoteHosts, "remoteHosts", issues, previous, now);
-        (string Name, int Used, int? Limit)[] signedIn =
+        (string Name, int? Used, int? Limit)[] shown =
         [
             ("desktopSeats", _usageCalculator.SeatsHeldAgainst(ClientKind.Desktop, quotas.DesktopSeats), quotas.DesktopSeats),
             ("webSeats", _usageCalculator.SeatsHeldAgainst(ClientKind.Web, quotas.WebSeats), quotas.WebSeats),
             ("mobileUsers", usage.MobileUsers, quotas.MobileUsers),
+            ("remoteHosts", usage.RemoteHosts, quotas.RemoteHosts),
         ];
-        if (signedIn.FirstOrDefault(q => q.Used > q.Limit) is { Name: not null } over)
+        if (shown.FirstOrDefault(q => q.Used > q.Limit) is { Name: not null } over)
         {
             Add(issues, previous, now, LicenceIssueKind.QuotaExceeded, ("quota", over.Name), ("used", over.Used), ("limit", over.Limit));
+        }
+    }
+
+    // A line only for what is refused as well when it is new (spec LIC §10). A trial includes any two integrations, whatever its list says.
+    private void ValidateFeatures(LicencePayload payload, Usage usage, List<LicenceIssue> issues, IReadOnlyDictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now)
+    {
+        if (payload.Model.Kind == LicenceModelKind.Trial)
+        {
+            return;
+        }
+
+        var missing = usage.Features.Where(f => f.StartsWith("int.", StringComparison.Ordinal) || f == FeatureUsage.Scripting)
+            .Except(Editions.ResolveFeatures(payload.Edition, payload.Features), StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+        if (missing.Count > 0)
+        {
+            Add(issues, previous, now, LicenceIssueKind.FeatureMissing,
+                [("features", missing), .. missing.Contains(FeatureUsage.Scripting) ? [("scripts", _usageCalculator.ScriptsRun switch { true => "running", false => "stopped", null => "unknown" })] : Array.Empty<(string, object?)>()]);
         }
     }
 
@@ -719,7 +756,7 @@ internal sealed class LicenceValidator : IDisposable
     private static LicenceState ComputeState(LicenceRecord? licenceRow, bool inTrial, IReadOnlyList<LicenceIssue> issues)
     {
         if (licenceRow is null && !inTrial && issues.All(i => i.Kind is LicenceIssueKind.Missing or LicenceIssueKind.ClockRollback or LicenceIssueKind.ClockAhead
-            or LicenceIssueKind.CountsDiffer or LicenceIssueKind.LicenceCopied))
+            or LicenceIssueKind.CountsDiffer or LicenceIssueKind.LicenceCopied or LicenceIssueKind.ClientAtTwoAddresses))
         {
             return LicenceState.Unlicensed;
         }

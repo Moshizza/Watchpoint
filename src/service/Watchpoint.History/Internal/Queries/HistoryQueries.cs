@@ -296,7 +296,8 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
             query.Text,
             scope,
             query.Descending,
-            after));
+            after,
+            query.Id));
     }
 
     private static Error? CheckStats(string? period, string timeZone, int limit)

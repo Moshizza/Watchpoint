@@ -413,7 +413,11 @@ internal sealed partial class RemoteConnector(IsolatedConnectorSpec spec, IConne
                 var e = item.Event;
                 if (replayed && e.HasSourceTimeUs && sink is IReplayedEventSink late)
                 {
-                    late.ReportReplayedEvent(e.Device.ToModel(), e.Path, e.Payload.ToWpValues(), WpValueProto.FromMicroseconds(e.SourceTimeUs));
+                    late.ReportReplayedEvent(e.Device.ToModel(), e.Path, e.Payload.ToWpValues(), WpValueProto.FromMicroseconds(e.SourceTimeUs), e.HasKey ? e.Key : null);
+                }
+                else if (e.HasKey && e.HasSourceTimeUs)
+                {
+                    sink.ReportKeyedEvent(e.Device.ToModel(), e.Path, e.Key, WpValueProto.FromMicroseconds(e.SourceTimeUs), e.Payload.ToWpValues());
                 }
                 else
                 {

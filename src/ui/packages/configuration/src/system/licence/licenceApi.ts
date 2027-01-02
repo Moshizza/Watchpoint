@@ -8,7 +8,7 @@ export interface LicenceIssue {
   since: string;
   graceUntil: string | null;
   /** What the finding is about; only for who sees the details. */
-  details?: { first?: unknown; second?: unknown; reason?: unknown } | null;
+  details?: { first?: unknown; second?: unknown; reason?: unknown; features?: unknown; scripts?: unknown } | null;
 }
 
 /** `GET /licensing/status` (LIC §11); the last three only for a caller with `config.licence`. */
@@ -26,12 +26,38 @@ export interface LicenceStatus {
     nodeMatches: { nodeId: string; matchedCount: number; chipKey: boolean | null }[];
   } | null;
   usage:
-    | (Record<UsageName, number> & { features: string[]; unitsByClass: UnitShare[]; unitsByCategory: UnitShare[] })
+    | (Record<Exclude<UsageName, 'remoteHosts'>, number> & {
+        /** Null while the server does not know them. */
+        remoteHosts: number | null;
+        features: string[];
+        /** False while these may not be all features in use. */
+        featuresKnown?: boolean;
+        unitsByClass: UnitShare[];
+        unitsByCategory: UnitShare[];
+      })
     | null;
   quotas: Partial<Record<UsageName, number | null>> | null;
+  /** The day of the commit this version was built from; null when the build does not know it. */
+  releasedOn: string | null;
   licensedFeatures: string[] | null;
   /** Node id to name, for the nodes this site knows. */
   nodeNames: Record<string, string> | null;
+  /** The nodes with fewer than five hardware parts; none for a licence that checks in online. */
+  weakNodes: WeakNode[] | null;
+  /** The check-in with the portal; none for a licence that has none. */
+  checkIn: {
+    /** No portal is set on this server: it cannot check in. */
+    portalMissing: boolean;
+    lastSuccessAt: string | null;
+    failure: 'unreachable' | 'clock' | 'refused' | 'unexpected' | 'revoked' | 'key' | 'noAnswerKey' | null;
+  } | null;
+}
+
+/** A node with fewer than five hardware parts, and no key in a chip that it goes by instead (LIC §5.2). */
+export interface WeakNode {
+  nodeId: string;
+  name: string;
+  missing: ('board' | 'cpu' | 'os' | 'disk' | 'nic')[];
 }
 
 /** A part of the device units: a licence class or a category. */
@@ -64,6 +90,7 @@ export interface PreparedRequest {
   sha256: string;
   status: string;
   createdAt: string;
+  weakNodes: WeakNode[];
 }
 
 export interface RequestSummary {
@@ -146,7 +173,7 @@ export function useLicenceApi() {
         send<undefined>('POST', `${base}/requests/${id}/submit`, { sha256, stepUpToken }),
       close: (id: string) => send<undefined>('POST', `${base}/requests/${id}/close`),
       importLicence: (licence: string, stepUpToken: string) =>
-        send<unknown>('POST', `${base}/licence`, { licence, stepUpToken }),
+        send<{ portalMissing: boolean }>('POST', `${base}/licence`, { licence, stepUpToken }),
       warnings: async () => withEtag(await api.send<Omit<Warnings, 'etag'>>('GET', `${base}/warnings`)),
       saveWarnings: async (body: WarningSettings, etag: string | null) =>
         withEtag(

@@ -21,6 +21,11 @@ internal sealed record PastFinding(KeptFinding Finding, DateTimeOffset ClosedAt)
 /// <summary>A licence by its id and version.</summary>
 internal sealed record LicenceVersion(string Id, int Version);
 
+/// <summary>That a licence was replaced.</summary>
+/// <param name="By">The id of the licence that replaced it.</param>
+/// <param name="IssuedAt">When that one was issued; what is issued later under the old id is not replaced.</param>
+internal sealed record Replacement(string By, DateTimeOffset IssuedAt);
+
 /// <summary>
 /// What a site keeps about its licence (spec LIC §7.7). There are several copies of it, in the database and with each node; they are merged, so that none
 /// of them has to be the newest. Everything here is a rule about one or two records, without input or output: <see cref="LicenceRecords"/> keeps them.
@@ -61,6 +66,9 @@ internal sealed record SiteRecord
 
     /// <summary>Every licence that was accepted, with its highest version.</summary>
     public Dictionary<string, int> Licences { get; init; } = [];
+
+    /// <summary>The licences that an accepted one replaces, by their id.</summary>
+    public Dictionary<string, Replacement> Replaced { get; init; } = [];
 
     /// <summary>The latest issue date among them.</summary>
     public DateTimeOffset? LastIssued { get; init; }
@@ -106,6 +114,7 @@ internal sealed record SiteRecord
             TrialStart = a.TrialStart is { } x && b.TrialStart is { } y ? (x < y ? x : y) : a.TrialStart ?? b.TrialStart,
             TrialPaused = a.TrialPaused > b.TrialPaused ? a.TrialPaused : b.TrialPaused,
             Licences = licences,
+            Replaced = Later(older.Replaced, newer.Replaced),
             LastIssued = Latest(a.LastIssued, b.LastIssued),
             Returns = Math.Max(a.Returns, b.Returns),
         };
@@ -153,7 +162,7 @@ internal sealed record SiteRecord
         var current = new LicenceVersion(licence.LicenceId, licence.Version);
         if (Knows(licence))
         {
-            return this with { Current = current, CurrentRow = row };
+            return this with { Current = current, CurrentRow = row, Replaced = Later(Replaced, ReplacedBy(licence)) };
         }
 
         var newly = IsNew(licence);
@@ -161,6 +170,7 @@ internal sealed record SiteRecord
         return record with
         {
             Licences = new Dictionary<string, int>(Licences, StringComparer.Ordinal) { [licence.LicenceId] = licence.Version },
+            Replaced = Later(Replaced, ReplacedBy(licence)),
             LastIssued = Latest(LastIssued, licence.IssuedAt),
             Validated = newly ? record.Time : Latest(Validated, licence.IssuedAt),
             Current = current,
@@ -186,6 +196,14 @@ internal sealed record SiteRecord
     /// <param name="row">Its row.</param>
     public bool WasInterrupted(LicencePayload licence, Guid row) => Current is { } current && CurrentRow is { } before && (current.Id != licence.LicenceId || current.Version != licence.Version)
         && Licences.GetValueOrDefault(licence.LicenceId) == licence.Version && row.CompareTo(before) > 0;
+
+    /// <summary>What a licence replaces; never itself.</summary>
+    public static Dictionary<string, Replacement> ReplacedBy(LicencePayload licence) => (licence.Replaces ?? []).Where(id => id != licence.LicenceId).Distinct(StringComparer.Ordinal)
+        .ToDictionary(id => id, _ => new Replacement(licence.LicenceId, licence.IssuedAt), StringComparer.Ordinal);
+
+    /// <summary>Of two lists all, and of one licence the replacement that was issued later.</summary>
+    public static Dictionary<string, Replacement> Later(IReadOnlyDictionary<string, Replacement> a, IReadOnlyDictionary<string, Replacement> b) => a.Concat(b)
+        .GroupBy(r => r.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Select(r => r.Value).MaxBy(r => r.IssuedAt)!, StringComparer.Ordinal);
 
     /// <summary>Whether a licence was issued after every one accepted so far.</summary>
     public bool IsNew(LicencePayload licence) => !Knows(licence) && !(LastIssued >= licence.IssuedAt);
@@ -213,10 +231,33 @@ internal sealed record SiteRecord
     private static DateTimeOffset? Latest(DateTimeOffset? a, DateTimeOffset? b) => a is null || b > a ? b : a;
 }
 
-/// <summary>A time in which the licence could not be evaluated.</summary>
-/// <param name="Since">Since when.</param>
-/// <param name="For">How long the node has run since.</param>
-internal sealed record UnknownState(DateTimeOffset Since, TimeSpan For);
+/// <summary>The time in which the licence could not be evaluated (spec LIC §7): what was used of the two weeks, less what evaluations gave back.</summary>
+/// <param name="Since">Since when the last time lasts, or lasted.</param>
+/// <param name="For">How long the node has run without an evaluation.</param>
+/// <param name="Before">How much of it is from before <paramref name="Since"/>.</param>
+/// <param name="Over">Whether there is an evaluation again.</param>
+internal sealed record UnknownState(DateTimeOffset Since, TimeSpan For, TimeSpan Before = default, bool Over = false)
+{
+    /// <summary>Without an evaluation, after the node has run for <paramref name="ran"/> since it last looked.</summary>
+    public static UnknownState Failed(UnknownState? last, DateTimeOffset now, TimeSpan ran) => last switch
+    {
+        null => new UnknownState(now, TimeSpan.Zero),
+        { Over: true } => new UnknownState(now, last.For, last.For),
+        _ => last with { For = last.For + ran },
+    };
+
+    /// <summary>With one: each day gives back one, and never are more than two weeks to be given back.</summary>
+    public static UnknownState? Evaluated(UnknownState? last, TimeSpan ran)
+    {
+        var most = Validation.Findings.Grace[LicenceIssueKind.StateUnknown];
+        return last switch
+        {
+            null => null,
+            { Over: false } => last with { For = last.For < most ? last.For : most, Over = true },
+            _ => last.For > ran ? last with { For = last.For - ran } : null,
+        };
+    }
+}
 
 /// <summary>What a node keeps in its file, and in its bootstrap secrets.</summary>
 /// <param name="Node">Whose it is.</param>

@@ -40,9 +40,42 @@ internal sealed class FakeStorageProvider(string id = "postgres", bool schemas =
 
     public async ValueTask<DbConnection> OpenConnectionAsync(DatabaseDefinition db, CancellationToken ct)
     {
-        var connection = new SqliteConnection(SqliteConnectionString);
+        var connection = CommitFailure is { } failure ? new RefusingConnection(SqliteConnectionString, failure) : new SqliteConnection(SqliteConnectionString);
         await connection.OpenAsync(ct);
         return connection;
+    }
+
+    /// <summary>What a commit fails with, after which nothing of the transaction is written.</summary>
+    public Func<Exception>? CommitFailure { get; set; }
+
+    private sealed class RefusingConnection(string connectionString, Func<Exception> failure) : SqliteConnection(connectionString)
+    {
+        protected override DbTransaction BeginDbTransaction(System.Data.IsolationLevel isolationLevel) => new Refusing(base.BeginDbTransaction(isolationLevel), failure);
+
+        private sealed class Refusing(DbTransaction inner, Func<Exception> failure) : DbTransaction
+        {
+            public override System.Data.IsolationLevel IsolationLevel => inner.IsolationLevel;
+
+            protected override DbConnection? DbConnection => inner.Connection;
+
+            public override void Commit()
+            {
+                inner.Rollback();
+                throw failure();
+            }
+
+            public override void Rollback() => inner.Rollback();
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing)
+                {
+                    inner.Dispose();
+                }
+
+                base.Dispose(disposing);
+            }
+        }
     }
 
     public IStateStore CreateStateStore(DatabaseDefinition db) => new MemoryStateStore();

@@ -28,6 +28,27 @@ export function maskSecrets(text: string): string {
   return maskValues(result, pair, mask).replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^/\s:@"]+:[^/\s@"]*@/gi, `$1${mask}@`);
 }
 
+/**
+ * Masks what is typed into the fields of a page as Playwright writes it (`ariaSnapshot`): it shows a password as it is, and the name
+ * of the field is in the language of the page.
+ */
+export function maskTyped(page: string): string {
+  let field = -1;
+  return page
+    .split('\n')
+    .map((line) => {
+      const indent = line.search(/\S/);
+      if (indent > field && field >= 0) {
+        // The value is a line of its own when the field has a placeholder too.
+        return /^\s*- \/placeholder:/.test(line) ? line : `${line.slice(0, indent)}${mask}`;
+      }
+      const typed = /^\s*- '?textbox(?: "(?:[^"\\]|\\.)*")?(?: \[[^\]]*\])*'?:/.exec(line);
+      field = typed ? indent : -1;
+      return typed && line.length > typed[0].length ? `${typed[0]} ${mask}` : line;
+    })
+    .join('\n');
+}
+
 function maskValues(text: string, pattern: RegExp, masked: string): string {
   let result = '';
   let position = 0;

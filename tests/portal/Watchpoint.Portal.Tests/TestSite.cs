@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
@@ -52,6 +53,7 @@ internal sealed class TestSite(PortalHarness portal) : IDisposable
         ["licenceId"] = licence,
         ["version"] = version,
         ["sentAt"] = (portal.Time.GetUtcNow() + clock).UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture),
+        ["nonce"] = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)),
         ["usage"] = JsonSerializer.SerializeToNode(Usage, JsonSerializerOptions.Web),
     };
 

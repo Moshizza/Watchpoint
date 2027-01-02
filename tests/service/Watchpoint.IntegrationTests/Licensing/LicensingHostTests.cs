@@ -131,6 +131,51 @@ public sealed class RestrictedModeTests(RestrictedNodeFixture node) : IClassFixt
     }
 
     [Fact]
+    public async Task LIC_I_016_A_script_that_was_published_runs_after_a_restart_of_a_restricted_site_and_a_new_one_is_refused()
+    {
+        static string Script(string key) => JsonSerializer.Serialize(new
+        {
+            key,
+            name = new { @default = key },
+            enabled = true,
+            identity = Guid.CreateVersion7(),
+            entry = "main.js",
+            files = new Dictionary<string, string> { ["main.js"] = "export function ping() { return 1; }" },
+        });
+
+        // As it was published during the trial.
+        await using (var connection = new NpgsqlConnection(node.ConnectionString))
+        {
+            await connection.OpenAsync(Ct);
+            await using var insert = new NpgsqlCommand("INSERT INTO wp_scripting.scripts (id, key, document, version, published_at) VALUES ($1, 'doors', $2::jsonb, 1, now())", connection);
+            insert.Parameters.Add(new NpgsqlParameter { Value = Guid.CreateVersion7() });
+            insert.Parameters.Add(new NpgsqlParameter { Value = Script("doors") });
+            await insert.ExecuteNonQueryAsync(Ct);
+        }
+
+        await node.RestartHostAsync(Ct);
+        using var admin = node.Client(node.AdminToken);
+        JsonNode.Parse(await admin.GetStringAsync("api/v1/licensing/status", Ct))!["state"]!.GetValue<string>().ShouldBe("unlicensed");
+        await ApiNodeFixture.PollAsync(() =>
+        {
+            node.Host.Output.ShouldNotContain("scr.licence.missing");
+            return Task.FromResult(node.Host.Output.Contains("Script doors v1 deployed", StringComparison.Ordinal));
+        }, TestTimeouts.Container, "the script runs", Ct);
+
+        using var created = await admin.PostAsJsonAsync("api/v1/drafts", new { name = "New script" }, Ct);
+        var draft = JsonNode.Parse(await created.Content.ReadAsStringAsync(Ct))!["id"]!.GetValue<string>();
+        using var put = new HttpRequestMessage(HttpMethod.Put, $"api/v1/drafts/{draft}/entries")
+        {
+            Content = JsonContent.Create(new { @ref = new { type = "scripts.script", id = Guid.CreateVersion7() }, operation = "create", content = JsonNode.Parse(Script("windows")) }),
+        };
+        put.Headers.TryAddWithoutValidation("If-Match", created.Headers.ETag!.Tag);
+        using var entered = await admin.SendAsync(put, Ct);
+        var problems = await entered.Content.ReadAsStringAsync(Ct);
+        problems.ShouldContain("config.licence.restricted");
+        problems.ShouldNotContain("scr.licence.missing", Case.Sensitive, "one reason is enough");
+    }
+
+    [Fact]
     public async Task LIC_I_014_A_restricted_site_warns_an_outside_contact_once_by_mail()
     {
         await using var mailpit = await MailpitContainer.StartAsync(null, Ct);
@@ -285,7 +330,7 @@ public sealed class SeatTests(PostgresContainerFixture postgres)
                 var factory = sp.GetRequiredService<IDbContextFactory<LicensingDbContext>>();
                 var time = sp.GetRequiredService<TimeProvider>();
                 return new LicenceValidator(factory, new FakeFootprintCollector(), LicenceDbFixtures.Records(factory, folder, time), sp.GetRequiredService<UsageCalculator>(),
-                    new InstallationIdProvider(Guid.Empty, Path.Combine(folder, "installation-id")), new TodayReleaseDateProvider(time), time,
+                    new InstallationIdProvider(LicenceDbFixtures.Site, Path.Combine(folder, "installation-id")), new CommitReleaseDate(), time,
                     NullLogger<LicenceValidator>.Instance, keys: LicenceDbFixtures.Trusted, trial: false);
             }));
         });

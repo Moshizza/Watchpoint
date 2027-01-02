@@ -124,6 +124,8 @@ public sealed class HealthSourceTests
 
         public bool IsAllowed(string feature) => true;
 
+        public bool MayGoOn(string feature) => IsAllowed(feature);
+
         public QuotaCheck CheckQuota(QuotaName quota, decimal projected) => new(quota, 0, projected, null, true);
     }
 

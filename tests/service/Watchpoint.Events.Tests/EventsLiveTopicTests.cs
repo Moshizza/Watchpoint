@@ -293,6 +293,31 @@ public sealed class EventsLiveTopicTests
         sink.Deltas.ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task EVT_U_072_Events_go_on_when_a_resync_that_failed_is_asked_again()
+    {
+        var inner = Topic();
+        var live = new EventsLiveTopic(inner, NullLogger<EventsLiveTopic>.Instance);
+        var user = new User(new FakeScope(false, T.Door), systemEvents: false, personalData: false);
+        var sink = new Sink();
+        await using var subscription = (await live.CreateAsync(user, Json("{}"), resumeFrom: null, sink, CancellationToken.None)).Value;
+        await subscription.StartAsync(CancellationToken.None);
+        sink.Snapshots.Clear();
+        user.Unreadable = true;
+        await Should.ThrowAsync<TimeoutException>(async () => await subscription.UpdateFilterAsync(Json("""{"kind":["battery.*"]}"""), CancellationToken.None));
+        inner.Publish(T.Event("battery.low", source: T.Source()));
+        inner.Publish(T.Event("doorPosition.forced", source: T.Source()));
+
+        // What the connection does after a failure (API §8.6).
+        user.Unreadable = false;
+        await subscription.ResyncAsync("filterInvalidated", CancellationToken.None);
+
+        var shown = sink.Snapshots.ShouldHaveSingleItem().ShouldHaveSingleItem().ShouldBeOfType<EventLiveItem>();
+        Dto(shown)["kind"]!.GetValue<string>().ShouldBe("battery.low", "what happened meanwhile, by the new filter");
+        inner.Publish(T.Event("battery.low", source: T.Source()));
+        await sink.NextDeltaAsync();
+    }
+
     internal sealed class User(IVisibleScope scope, bool systemEvents, bool personalData) : ICurrentUser
     {
         public IVisibleScope Scope { get; set; } = scope;

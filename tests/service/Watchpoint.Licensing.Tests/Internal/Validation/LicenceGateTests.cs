@@ -41,7 +41,7 @@ public class LicenceGateTests : IDisposable
 
     private sealed class FixedReleaseDateProvider(DateOnly date) : Watchpoint.Licensing.Internal.Validation.IReleaseDateProvider
     {
-        public DateOnly GetReleaseDate() => date;
+        public DateOnly? GetReleaseDate() => date;
     }
 
     [Fact]
@@ -134,6 +134,18 @@ public class LicenceGateTests : IDisposable
 
         gate.IsAllowed("int.salto").ShouldBeTrue();
         gate.IsAllowed("int.unknown").ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task LIC_U_290_An_option_that_a_licence_does_not_have_does_not_go_on_either()
+    {
+        await LicenceDbFixtures.InsertCurrentAsync(_dbFactory, LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(edition: "essential",
+            featuresJson: """["opt.reports.scheduled"]""")));
+        var validator = BuildValidator();
+        using var gate = new LicenceGate(validator, _time);
+        await validator.ValidateAsync(CancellationToken.None);
+
+        (gate.MayGoOn("opt.scripting"), gate.MayGoOn("opt.reports.scheduled")).ShouldBe((false, true));
     }
 
     [Fact]

@@ -99,6 +99,9 @@ public sealed class HostReturnTests
         var stopped = await h.StartedAsync(ConnectionState.Faulted, "Stopped");
         var other = await h.StartedAsync(ConnectionState.Faulted, "Other");
         (await h.Manager.StopAsync(stopped, Ct)).IsSuccess.ShouldBeTrue();
+
+        // Its fault is recorded a moment before it has looked whether the host is back.
+        await h.RecordedAsync(other);
         var created = h.Host.Created.Count;
 
         h.Host.Ready = c => c.Id == stopped ? _host : HostId.From(Guid.CreateVersion7());

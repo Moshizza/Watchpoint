@@ -161,11 +161,11 @@ role) to help the licensing team spot mistakes.
 
 ### 5.2 Containers
 
-Containers have no stable hardware identity. For Docker/Podman/Kubernetes deployments the
+Containers have no stable hardware identity. **The online-validated licence (§5.3) is the recommended one for every container
+deployment**, and the one for Kubernetes and auto-scaling. Where a site cannot reach the portal, a Docker or Podman
 node uses a **host-bound** footprint: a small `watchpoint-hostid` file generated on the
 host and mounted read-only into the container, combined with the host's machine id when
-accessible. Kubernetes and auto-scaling environments should use **online-validated**
-licences instead.
+accessible.
 
 ### 5.3 Online-validated licences (cloud, highly virtualised)
 
@@ -255,16 +255,19 @@ acknowledged and notified in all cases.
 |---|---|
 | Quota reached (devices, seats) | Cannot publish configuration exceeding the quota (clear message with numbers); existing devices keep working |
 | Temporary overuse (e.g. failover of a site into a central) | 30-day grace with banner |
-| SUP expired | Everything works; newer versions cannot be installed |
+| SUP expired | Everything works; newer versions cannot be installed. What counts is the release date of the version, and the licence page shows it |
+| Something in use is not in the licence (an integration, scripts) | A line on the licence page. Integrations that are set up go on and new ones are refused; scripts run until the next start of the server |
+| More remote hosts than the licence has | A line on the licence page; those that are paired go on. One more is refused; a repaired computer may be paired again in its own place (in a cluster its old entry is switched off first) |
 | Subscription / trial / online-validation expired | 30-day grace with daily banners and notifications to configurators, then **restricted mode**: supervision continues (alarms, events, video live, commands), but configuration changes are blocked except licence import, history older than 7 days is not viewable, and a permanent banner is shown |
 | Footprint mismatch (hardware change) | 14-day grace in full mode, then restricted mode |
-| Licence missing | Restricted mode with banner (after the trial period for new installs) |
+| Licence missing | Restricted mode with banner (after the trial period for new installs). The 50 device units of the trial stay the limit for devices that are switched on again |
 | The licence or what the site keeps about it was changed, or what it keeps is gone everywhere | 7 days of grace when it was changed, 14 when it is gone, then restricted mode; a newly issued licence ends it. One lost copy (a replaced disk, a restored database or vault, a node that was off) changes nothing |
 | A backup is restored on a new server | Nothing is restricted at once: at least 14 days to put in order what the backup shows |
 | The database was put back to a day before the last licence | 14 days to import the last licence again, then restricted mode |
-| The licence cannot be evaluated (the database does not answer) | Nothing is refused for 14 days of running, with a warning after an hour; then restricted mode until the database answers |
+| The licence cannot be evaluated (the database does not answer) | What runs goes on, and the limits last known hold for what is added, with a warning after an hour. After 14 days of running restricted mode, until the database answers; each day on which it answers gives one of the 14 back |
 | The devices a server counts and those in the database do not agree for half an hour | A health warning and a line on the licence page with both numbers: restart the service, contact support if it stays. Nothing is restricted because of it; the larger number counts |
 | The licence is used by another machine or installation as well (the portal says so, or both use one database) | The people who manage the licence are told. Nothing is restricted because of it |
+| The licence of this server was issued for another installation (the site was installed anew), or one client is in use from two addresses | A line on the licence page says what to do. Nothing is restricted because of it |
 | The clock of a server is changed or wrong | A health warning, an event and an audit entry say so. The licence goes by its own time, so a clock that is set back neither restricts the site nor gives a licence more time; one that is ahead counts after a day |
 
 ## 9. In the desktop client (configuration side)

@@ -371,3 +371,4 @@ static Watchpoint.Integration.Abstractions.Features.Video.VideoProviderErrors.Pi
 Watchpoint.Integration.Abstractions.Context.IDeviceMap.Disabled.get -> System.Collections.Generic.IReadOnlySet<Watchpoint.Integration.Abstractions.Model.DeviceKey>!
 Watchpoint.Integration.Abstractions.Context.HttpClientOptions.FollowRedirects.get -> bool
 Watchpoint.Integration.Abstractions.Context.HttpClientOptions.FollowRedirects.init -> void
+Watchpoint.Integration.Abstractions.Context.IObservationSink.ReportKeyedEvent(Watchpoint.Integration.Abstractions.Model.DeviceKey device, string! eventPath, string! key, System.DateTimeOffset sourceTime, System.Collections.Generic.IReadOnlyDictionary<string!, Watchpoint.Kernel.Values.WpValue>? payload = null) -> void

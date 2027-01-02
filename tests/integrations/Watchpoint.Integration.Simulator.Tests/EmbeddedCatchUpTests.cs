@@ -40,4 +40,31 @@ public sealed class EmbeddedCatchUpTests
 
         static string Text(Testing.Fakes.RecordedEvent e) => e.Payload!["text"].AsString();
     }
+
+    [Fact]
+    public async Task SIM_U_054_An_event_has_its_number_as_the_key_live_and_read_again_by_an_instance_without_the_cursor()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var site = new SimulatedSite(new SimulatorSettings(Profile: SiteProfile.Custom, Doors: 2, Activity: SiteActivity.Calm));
+        var live = await RunAsync(() => Emit("live"));
+        var again = await RunAsync(() => { });
+
+        live.Key.ShouldNotBeNullOrEmpty();
+        (again.Key, again.SourceTime, again.Device, again.EventPath).ShouldBe((live.Key, live.SourceTime, live.Device, live.EventPath));
+
+        async Task<Testing.Fakes.RecordedEvent> RunAsync(Action connected)
+        {
+            using var context = new Testing.Fakes.TestConnectorContext(
+                JsonSerializer.SerializeToElement(new { mode = "embedded", profile = "custom", doors = 2, activity = "calm" }), TestTime.CreateProvider());
+            await using var connector = new SimulatorConnector(site);
+            await connector.InitializeAsync(context, ct);
+            await connector.StartAsync(ct);
+            connected();
+            await RemoteSimulatorTests.UntilAsync(() => context.Sink.Events.Count > 0, "the event", ct);
+            await connector.StopAsync(ct);
+            return context.Sink.Events.ShouldHaveSingleItem();
+        }
+
+        void Emit(string text) => site.EmitEvent("door-0001", "accessEvents.granted", new Dictionary<string, object?> { ["text"] = text }, DateTimeOffset.UnixEpoch);
+    }
 }

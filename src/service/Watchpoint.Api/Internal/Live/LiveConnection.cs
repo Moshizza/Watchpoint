@@ -33,6 +33,9 @@ internal sealed class LiveConnection : IAsyncDisposable
     /// </summary>
     public static readonly TimeSpan ClosingGrace = TimeSpan.FromMilliseconds(250);
 
+    private static readonly TimeSpan _firstResyncWait = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan _longestResyncWait = TimeSpan.FromSeconds(60);
+
     private readonly LiveDependencies _deps;
     private readonly ILiveHubClient _client;
     private readonly Action _abort;
@@ -237,6 +240,13 @@ internal sealed class LiveConnection : IAsyncDisposable
         {
             return Gone(subscriptionId);
         }
+#pragma warning disable CA1031 // The caller gets it; the subscription stays, perhaps with nothing at the client.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            Resync(entry, "filterInvalidated", "filter");
+            throw;
+        }
     }
 
     public async Task UnsubscribeAsync(string subscriptionId)
@@ -257,14 +267,7 @@ internal sealed class LiveConnection : IAsyncDisposable
     {
         foreach (var entry in Snapshot())
         {
-            Background(
-                async () =>
-                {
-                    if (!await EndIfForbiddenAsync(entry).ConfigureAwait(false))
-                    {
-                        await entry.Instance.ResyncAsync("rightsChanged", _stop.Token).ConfigureAwait(false);
-                    }
-                }, "rights");
+            Resync(entry, "rightsChanged", "rights");
         }
     }
 
@@ -437,6 +440,8 @@ internal sealed class LiveConnection : IAsyncDisposable
 
     private Task RemoveAsync(Subscription entry)
     {
+        // Silent first: another subscription may take the id, and a late message or overflow of this one would be taken for its own.
+        entry.Sink.End();
         _queue.Remove(entry.Id);
         return DisposeSubscriptionAsync(entry);
     }
@@ -506,9 +511,66 @@ internal sealed class LiveConnection : IAsyncDisposable
 
             if (entry is not null)
             {
-                Background(() => entry.Instance.ResyncAsync("overflow", _stop.Token).AsTask(), "overflow");
+                Resync(entry, "overflow", "overflow");
             }
         }
+    }
+
+    /// <summary>
+    /// Asks the subscription for a resync until it is done: the call returned without a failure, and the resync is queued (after an
+    /// overflow the queue takes nothing else of it). Until then the client holds nothing, or not everything, so it is asked again
+    /// after 1, 2, 4… 60 s; a second resync does no harm. A newer cause takes over: one of them repeats at a time.
+    /// </summary>
+    private void Resync(Subscription entry, string reason, string operation)
+    {
+        var request = entry.NextRequest();
+        Background(
+            async () =>
+            {
+                for (var wait = _firstResyncWait; ; wait = wait * 2 < _longestResyncWait ? wait * 2 : _longestResyncWait)
+                {
+                    var failed = false;
+                    try
+                    {
+                        if (await EndIfForbiddenAsync(entry).ConfigureAwait(false))
+                        {
+                            return;
+                        }
+
+                        await entry.Instance.ResyncAsync(reason, _ended).ConfigureAwait(false);
+                    }
+#pragma warning disable CA1031 // Asked again below. A cancellation of anything else (a read that timed out) is a failure like any other.
+                    catch (Exception ex) when (ex is not OperationCanceledException || !_ended.IsCancellationRequested)
+#pragma warning restore CA1031
+                    {
+                        if (entry.Sink.Ended)
+                        {
+                            return;
+                        }
+
+                        failed = true;
+                        ApiLog.LiveFailed(_deps.Logger, Id, operation, ex);
+                    }
+
+                    if (Done(failed))
+                    {
+                        return;
+                    }
+
+                    await Task.Delay(wait, _deps.Time, _ended).ConfigureAwait(false);
+                    if (Done(failed))
+                    {
+                        return;
+                    }
+
+                    if (!failed)
+                    {
+                        ApiLog.LiveResyncMissing(_deps.Logger, entry.Id, entry.Topic);
+                    }
+                }
+            }, operation);
+
+        bool Done(bool failed) => entry.Sink.Ended || !entry.IsLatest(request) || (!failed && !_queue.AwaitsResync(entry.Id));
     }
 
     private async Task SendLoopAsync()
@@ -619,7 +681,15 @@ internal sealed class LiveConnection : IAsyncDisposable
 
     private sealed record Subscription(string Id, ILiveTopic TopicInfo, ILiveSubscription Instance, Sink Sink)
     {
+        private int _requests;
+
         public string Topic => TopicInfo.Name;
+
+        /// <summary>Numbers a cause for a resync.</summary>
+        public int NextRequest() => Interlocked.Increment(ref _requests);
+
+        /// <summary>Whether no newer cause came after <paramref name="request"/>.</summary>
+        public bool IsLatest(int request) => Volatile.Read(ref _requests) == request;
     }
 
     private sealed class Sink(LiveConnection connection, string subscriptionId, ILiveTopic topic) : ILiveSink
@@ -629,6 +699,18 @@ internal sealed class LiveConnection : IAsyncDisposable
         private bool _ended;
 
         public string SubscriptionId => subscriptionId;
+
+        /// <summary>Gets a value indicating whether the subscription is over: nothing of it is queued any more.</summary>
+        public bool Ended
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _ended;
+                }
+            }
+        }
 
         public void Snapshot(long sequence, IReadOnlyList<object> items, bool last)
         {
@@ -707,6 +789,15 @@ internal sealed class LiveConnection : IAsyncDisposable
                 {
                     Send(reason);
                 }
+            }
+        }
+
+        /// <summary>What the subscription still produces is dropped.</summary>
+        public void End()
+        {
+            lock (_lock)
+            {
+                _ended = true;
             }
         }
 

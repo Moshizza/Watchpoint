@@ -351,12 +351,25 @@ internal sealed partial class ReviewService(
         var partner = await db.Organisations.AsNoTracking().SingleOrDefaultAsync(o => o.Id == main.PartnerId, ct);
 
         // Also of a licence that is approved and not signed yet: its number is taken.
-        var before = await db.LicenceDrafts.Where(d => d.InstallationId == installation.Id).OrderByDescending(d => d.Version).Select(d => new { d.LicenceId, d.Version }).FirstOrDefaultAsync(ct);
+        var before = await db.LicenceDrafts.Where(d => d.InstallationId == installation.Id).OrderByDescending(d => d.Version).Select(d => new { d.LicenceId, d.Version, d.Payload }).FirstOrDefaultAsync(ct);
+        var document = SiteDocuments.Request(request.Document);
         var licence = LicenceBuilder.Build(
-            SiteDocuments.Request(request.Document), content, [main, .. parts.Select(p => p.Order).Where(o => o.Id != main.Id).Distinct()], type, customer, partner,
-            before is null ? null : (before.LicenceId, before.Version), time.GetUtcNow());
+            document, content, [main, .. parts.Select(p => p.Order).Where(o => o.Id != main.Id).Distinct()], type, customer, partner,
+            before is null ? null : (before.LicenceId, before.Version), time.GetUtcNow(),
+            [.. await ReplacedAsync(document.CurrentLicenceId, installation.CustomerId, ct), .. before is null ? [] : Replaced(before.Payload)]);
         return licence.Problem is { } problem ? problem : (licence.Value!, parts);
     }
+
+    /// <summary>The licence that the site says it has, when the portal gave it to this customer, and what that one replaced: an installation made anew gets another number.</summary>
+    private async Task<IEnumerable<string>> ReplacedAsync(string? current, Guid customer, CancellationToken ct) =>
+        await (from licence in db.Licences
+               join draft in db.LicenceDrafts on licence.RequestId equals draft.RequestId
+               join installation in db.Installations on licence.InstallationId equals installation.Id
+               where licence.LicenceId == current && installation.CustomerId == customer
+               orderby licence.Version descending
+               select draft.Payload).FirstOrDefaultAsync(ct) is { } payload ? [current!, .. Replaced(payload)] : [];
+
+    private static IEnumerable<string> Replaced(string payload) => LicenceFile.ReadPayload(payload)?.Replaces ?? [];
 
     /// <summary>The licence that the installation has, or had before the one of <paramref name="than"/>.</summary>
     private async Task<LicencePayload?> CurrentAsync(string installation, int? than, CancellationToken ct) =>

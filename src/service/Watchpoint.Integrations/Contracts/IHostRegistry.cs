@@ -153,6 +153,9 @@ public interface IHostRegistry
 /// <summary>Starts the host registry at node start, before the connections (stored disabled hosts stay down from the start).</summary>
 public interface IHostRegistryStartup
 {
+    /// <summary>Gets a value indicating whether the stored hosts are loaded: before, the registry does not know them.</summary>
+    bool Loaded { get; }
+
     /// <summary>Loads the stored hosts and starts following what the hosts report.</summary>
     /// <param name="ct">Cancellation.</param>
     /// <returns>A task completing once the stored hosts are loaded.</returns>

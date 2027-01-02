@@ -1,4 +1,7 @@
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Shouldly;
 using Xunit;
@@ -85,4 +88,37 @@ public class EmbeddedKeysTests
     // The development key is not reachable through the set in a build without the flag, so it is read from the field.
     private static byte[] TrustedDevelopmentPublicKey() =>
         ((EmbeddedKey)typeof(EmbeddedKeys).GetField("_devKey", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!).PublicKey;
+
+    [Fact]
+    public void LIC_U_313_The_keys_of_licences_and_of_the_portals_answers_are_never_the_same()
+    {
+        var licences = EmbeddedKeys.ReleaseKeys;
+        var answers = EmbeddedKeys.AnswerKeys;
+        licences.Select(k => k.KeyId).Intersect(answers.Select(k => k.KeyId)).ShouldBeEmpty();
+        licences.Select(k => Convert.ToBase64String(k.PublicKey)).Intersect(answers.Select(k => Convert.ToBase64String(k.PublicKey))).ShouldBeEmpty();
+        (licences.Count > 0 && answers.Count == 0).ShouldBeFalse("a release for licences has a key for the answers of the portal too: see the list for a release in spec LIC §4");
+
+        // Where a list does not hold a key, its signature is worth nothing: an answer as a licence, and a licence as an answer.
+        var other = new TrustedKeys([new EmbeddedKey("answer-1", LicenceFixtures.PublicKeyOf(RandomNumberGenerator.GetBytes(32)), null, null)], forLicences: false);
+        var key = RandomNumberGenerator.GetBytes(32);
+        LicenceDocument.Parse(LicenceFixtures.SignedDocument(LicenceFixtures.PayloadJson(), keyId: "answer-1", privateKey: key), LicenceFixtures.Trusted).IsSuccess.ShouldBeFalse();
+        CheckInAnswerDocument.Verify(LicenceFixtures.SignedDocument(LicenceFixtures.PayloadJson()), other).IsSuccess.ShouldBeFalse();
+        CheckInAnswerDocument.Verify(LicenceFixtures.SignedDocument(LicenceFixtures.PayloadJson()), LicenceFixtures.Trusted).IsSuccess.ShouldBeFalse("a licence is no answer, whatever key it has");
+    }
+
+    [Theory]
+    [InlineData(CheckInAnswerDocument.Format, true)]
+    [InlineData("watchpoint-check-in-answer/2", false)]
+    [InlineData("watchpoint-other/1", false)]
+    public void LIC_U_314_A_text_of_another_format_is_no_answer_even_with_a_good_signature(string format, bool good)
+    {
+        var key = RandomNumberGenerator.GetBytes(32);
+        var keys = new TrustedKeys([new EmbeddedKey("answer-1", Signatures.PublicKeyOf(key), null, null)], forLicences: false);
+        var body = JsonNode.Parse(CheckInAnswerDocument.Sign(new CheckInAnswer("i", "L-1", 1, "2027-01-02T10:00:00Z", "n", null, false, false), "answer-1", key))!.AsObject();
+        body["format"] = format;
+        body.Remove("signature");
+        body["signature"] = Convert.ToBase64String(Signatures.Sign(CanonicalJson.CanonicalizeToUtf8(JsonSerializer.SerializeToElement(body)), key));
+
+        CheckInAnswerDocument.Verify(body.ToJsonString(), keys).IsSuccess.ShouldBe(good);
+    }
 }

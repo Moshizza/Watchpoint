@@ -279,11 +279,11 @@ Toxiproxy between them and the node.
 
 | Step | Action | Expected |
 |---|---|---|
-| 1 | Add Modbus connection to the test server with template `generic-io-8di-8do` and `generic-analog-4ai` (unit 1, 2) | 20 devices imported |
-| 2 | Test server toggles DI 3; sets AI 1 above `alarmAbove` | Binary input state change within 2 s; analog alarm `std.analog.threshold` raised |
-| 3 | Operator switches DO 5 on | Command succeeded and verified (read-back) |
+| 1 | Add Modbus connection to the Modbus server of the harness with template `generic-io-8di-8do` and `generic-analog-4ai` (unit 1, 2) | 20 devices imported, the analog values read |
+| 2 | Server toggles DI 3; the administrator gives AI 1 an `alarmAbove` (draft, publish), and the server sets it above | Binary input state change within 2 s; analog alarm `std.analog.threshold` raised |
+| 3 | Operator switches DO 5 on | Command succeeded and verified (read-back); coil 5 is written and no other |
 | 4 | Pulse DO 6 for 2 s | Coil on then off; command succeeded after second write |
-| 5 | Test server returns exception 02 for AI 4 | AI 4 quality Bad; other points fine; warning in connection details |
+| 5 | Server returns exception 02 for every read with a register of AI 4 in it | AI 4 quality Bad; other points good and read on; the connection is `Degraded` and names the unit |
 
 ### E-032 — MQTT sensors discovered dynamically
 

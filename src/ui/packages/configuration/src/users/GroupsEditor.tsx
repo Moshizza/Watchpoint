@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
 import { TabLink, useOperation, useTabs } from '@watchpoint/operation';
-import { Button, buttonStyle, Card, Field, Select, Table, TextArea, TextInput } from '@watchpoint/ui';
+import { Button, buttonStyle, Card, Field, Select, Table, TextArea, TextInput, useKeptFocus } from '@watchpoint/ui';
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
@@ -78,12 +78,13 @@ function UserList(props: {
   const users = useAllUsers().data ?? [];
   const name = useUserNames();
   const [pick, setPick] = useState('');
+  const { group, keep } = useKeptFocus<HTMLFieldSetElement>();
   const candidates = users.filter((user) => !props.value.includes(user.id));
   return (
-    <fieldset className="flex flex-col gap-2" data-testid={props.testId}>
+    <fieldset ref={group} className="flex flex-col gap-2" data-testid={props.testId}>
       <legend className="text-sm font-semibold">{props.label}</legend>
-      <ul className="flex flex-col gap-1 text-sm">
-        {props.value.map((id) => (
+      <ul className="flex flex-col gap-1 text-sm" data-chosen>
+        {props.value.map((id, index) => (
           <li key={id} className="flex items-center gap-2">
             <bdi>{name(id)}</bdi>
             {props.readOnly ? null : (
@@ -92,6 +93,7 @@ function UserList(props: {
                 aria-label={t('config.users.groups.removeNamed', { name: name(id) })}
                 onClick={() => {
                   props.onChange(props.value.filter((other) => other !== id));
+                  keep(index);
                 }}
               >
                 {t('config.users.groups.remove')}
@@ -123,6 +125,7 @@ function UserList(props: {
             disabled={pick === ''}
             onClick={() => {
               props.onChange([...props.value, pick]);
+              keep();
               setPick('');
             }}
           >

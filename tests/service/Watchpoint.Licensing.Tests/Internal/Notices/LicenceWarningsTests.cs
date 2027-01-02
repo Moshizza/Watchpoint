@@ -346,6 +346,8 @@ public sealed class LicenceWarningsTests : IDisposable
 
         public bool IsAllowed(string feature) => true;
 
+        public bool MayGoOn(string feature) => IsAllowed(feature);
+
         public QuotaCheck CheckQuota(QuotaName quota, decimal projected) => throw new NotSupportedException();
     }
 }

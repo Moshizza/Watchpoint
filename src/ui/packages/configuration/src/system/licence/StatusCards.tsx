@@ -2,6 +2,8 @@ import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
 import { Button, Card, Table } from '@watchpoint/ui';
 import { CircleX, ShieldAlert } from 'lucide-react';
 import { useUserTimeZone } from '../../drafts/PublishDialog.tsx';
+import { CheckIn } from './CheckIn.tsx';
+import { WeakNodes } from './WeakNodes.tsx';
 import { type LicenceIssue, type UnitShare, usageNames, type LicenceStatus, type UnitsForecast } from './licenceApi.ts';
 
 const dayMs = 24 * 60 * 60 * 1000;
@@ -16,7 +18,21 @@ const issueText = ({ kind, details }: LicenceIssue): string =>
     ? 'config.licence.issues.chipKey'
     : details?.reason === 'chip_unusable'
       ? 'config.licence.issues.chipUnusable'
-      : `config.licence.issues.${kind}`;
+      : details?.reason === 'parts_unreadable'
+        ? 'config.licence.issues.partsUnreadable'
+        : `config.licence.issues.${kind}`;
+
+/** What is used without a licence, and what becomes of it: scripts stop at the next start, everything else goes on. */
+const unlicensedTexts = ({ kind, details }: LicenceIssue): string[] => {
+  if (kind !== 'featureMissing' || !Array.isArray(details?.features)) {
+    return [];
+  }
+  const scripts = ['running', 'stopped', 'unknown'].find((state) => state === details.scripts);
+  return [
+    ...(details.features.some((feature) => feature !== 'opt.scripting') ? ['config.licence.unlicensed.goesOn'] : []),
+    ...(scripts === undefined ? [] : [`config.licence.unlicensed.scripts.${scripts}`]),
+  ];
+};
 
 /** Whether a new licence for the hardware as it is now repairs the finding. */
 const isHardware = ({ kind, details }: LicenceIssue): boolean =>
@@ -57,6 +73,9 @@ export function StatusCard({ status, onRehost }: { status: LicenceStatus; onReho
                   data-testid={`licence-issue-${issue.kind}`}
                 >
                   <span>{t(issueText(issue))}</span>
+                  {unlicensedTexts(issue).map((text) => (
+                    <span key={text}>{t(text)}</span>
+                  ))}
                   {typeof issue.details?.first === 'number' && typeof issue.details.second === 'number' ? (
                     <span>
                       {t('config.licence.counts', { first: issue.details.first, second: issue.details.second })}
@@ -100,8 +119,22 @@ export function StatusCard({ status, onRehost }: { status: LicenceStatus; onReho
                 <dd>{formatDateTime(licence.validUntil, { culture, timeZone, style: 'short' })}</dd>
               </>
             )}
+            {licence.modelKind !== 'perpetual' ? null : (
+              <>
+                <dt>{t('config.licence.releasedOn')}</dt>
+                <dd>
+                  {status.releasedOn === null
+                    ? t('config.licence.notKnown')
+                    : new Intl.DateTimeFormat(culture, { dateStyle: 'medium', timeZone: 'UTC' }).format(
+                        new Date(status.releasedOn),
+                      )}
+                </dd>
+              </>
+            )}
           </dl>
         )}
+        {status.checkIn ? <CheckIn checkIn={status.checkIn} /> : null}
+        <WeakNodes nodes={status.weakNodes ?? []} />
       </Card>
     </div>
   );
@@ -123,8 +156,15 @@ function Features({ status }: { status: LicenceStatus }) {
   return (
     <div data-testid="licence-features">
       <Card title={t('config.licence.features')} className="text-sm">
+        {status.usage?.featuresKnown === false ? (
+          <p className="text-sm" data-testid="licence-features-unknown">
+            {t('config.licence.featuresNotKnown')}
+          </p>
+        ) : null}
         {all.length === 0 ? (
-          <p className="text-sm text-wp-text-muted">{t('config.licence.noFeatures')}</p>
+          status.usage?.featuresKnown === false ? null : (
+            <p className="text-sm text-wp-text-muted">{t('config.licence.noFeatures')}</p>
+          )
         ) : (
           <ul className="text-sm">
             {all.map((key) => (
@@ -192,6 +232,7 @@ export function UsageCards({ status, forecast }: { status: LicenceStatus; foreca
   if (usage === null) {
     return null;
   }
+  const used = (value: number | null) => (value === null ? t('config.licence.notKnown') : number.format(value));
   const limit = (value: number | null | undefined) =>
     value === null || value === undefined ? t('config.licence.unlimited') : number.format(value);
   return (
@@ -205,7 +246,7 @@ export function UsageCards({ status, forecast }: { status: LicenceStatus; foreca
                   <th scope="row" className="text-start font-normal">
                     {t(`config.licence.quota.${name}`)}
                   </th>
-                  <td>{t('config.licence.of', { used: number.format(usage[name]), limit: limit(quotas?.[name]) })}</td>
+                  <td>{t('config.licence.of', { used: used(usage[name]), limit: limit(quotas?.[name]) })}</td>
                 </tr>
               ))}
             </tbody>

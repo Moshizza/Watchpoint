@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { maskSecrets } from '../../../tests/e2e/harness/mask.ts';
+import { maskSecrets, maskTyped } from '../../../tests/e2e/harness/mask.ts';
 
 // In pieces, so that no scanner takes the examples for real ones.
 const keyBegin = '-----BEGIN ' + 'PRIVATE KEY-----';
@@ -31,4 +31,33 @@ it.each([
 it('TST-U-022 the log of a failed scenario keeps what is no secret', () => {
   const line = '[12:00:01 INF] Listening on http://127.0.0.1:5000, spinning=no, 3 of 4 copies';
   expect(maskSecrets(line)).toBe(line);
+});
+
+it('TST-U-026 the log of a failed scenario shows a page without what is typed into its fields', () => {
+  const page = [
+    '- heading "Connexion" [level=1]',
+    '- textbox "Identifiant": Hidden-login',
+    '- textbox "Mot de passe" [active] [ref=e3]: Hidden-1',
+    '- textbox: Hidden-2',
+    '- \'textbox "Code: 6 chiffres"\': "12 34: 56"',
+    '- group:',
+    '  - textbox "كلمة المرور":',
+    '    - /placeholder: Not hidden',
+    '    - text: Hidden-3',
+    '  - textbox "Empty"',
+    '  - button "Se connecter"',
+  ];
+  expect(maskTyped(page.join('\n')).split('\n')).toEqual([
+    '- heading "Connexion" [level=1]',
+    '- textbox "Identifiant": ***',
+    '- textbox "Mot de passe" [active] [ref=e3]: ***',
+    '- textbox: ***',
+    '- \'textbox "Code: 6 chiffres"\': ***',
+    '- group:',
+    '  - textbox "كلمة المرور":',
+    '    - /placeholder: Not hidden',
+    '    ***',
+    '  - textbox "Empty"',
+    '  - button "Se connecter"',
+  ]);
 });
