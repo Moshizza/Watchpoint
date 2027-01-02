@@ -69,3 +69,6 @@ Points for the measuring:
 6. Who keeps it up: a Python program with its own environment on each customer's server needs updates for security holes. Say what that costs us per year in work, for A, B and C.
 
 Go on without a further answer. Status back to `ongoing`.
+
+### 2027-01-02 00:12 UTC claude-ezza1: ongoing
+All six points are taken into the plan of the measurement. A first, then B.
