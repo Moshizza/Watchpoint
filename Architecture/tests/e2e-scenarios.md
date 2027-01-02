@@ -307,13 +307,16 @@ Toxiproxy between them and the node.
 
 ### E-034 — Remote host pairing, WAN cut and buffering
 
+Through the API: there is no page of hosts yet. The remote site is a network of containers that the node cannot reach. The cut lasts only
+a little longer than `Hosts:ReplayAlarmCutoff`, which is 5 s here; IHO-I-011 cuts the same link for 90 s.
+
 | Step | Action | Expected |
 |---|---|---|
-| 1 | Admin creates pairing code; on the remote container run `pair <code> <address>` with CA fingerprint | Host appears Ready in Hosts page |
-| 2 | Create SNMP connection on the remote host (agent = `snmpd` reachable only from the remote container) | Package pushed; ports devices imported; traps received from the remote network |
-| 3 | Toxiproxy cuts node↔remote link for 10 min; `snmptrap` sends 20 linkDown/linkUp traps | Devices shown with host unavailable (unknown); nothing lost on the remote side |
-| 4 | Link restored | 20 events replayed with original times in the journal; no alarms raised for replayed events older than the cutoff; current states correct |
-| 5 | Delete remote host while connection assigned | Refused; after reassigning the connection, delete works and host cannot reconnect |
+| 1 | Admin creates a pairing code; in the remote container `pair <code> <address>` with the CA fingerprint | `GET /api/v1/hosts` shows the host Ready |
+| 2 | Create an SNMP connection on the remote host (agent = `snmpd` reachable only from the remote container) and a rule for linkDown | The host gets the package from the node; the ports are imported; a trap of the remote network is an event and raises the alarm |
+| 3 | Toxiproxy cuts the link between node and host; a port goes down and `snmptrap` sends 20 linkUp/linkDown traps | Host Unavailable, the devices behind it stale at once; none of the 20 events here |
+| 4 | Link restored | Host Ready; the 20 events in the journal once each, in order, with their original times; no alarm for them; the port is shown down; the next trap raises its alarm |
+| 5 | Delete the remote host while the connection is assigned | Refused; after the connection moved, the delete works and the host cannot connect again |
 
 ## 6. M5 scenarios — "History, reports, notifications"
 
