@@ -1260,3 +1260,11 @@ review 1078 d8c31b72229fbc48dff360b18beca9b7c7415c38
 Your three changes, one commit: the test looks for the words of the warning; the page says what a copy brings back and that none is kept longer than 30 days; NSec.Cryptography, libsodium and NodaTime are in the list of the portal. PSH-I-005 passes.
 
 Part 4 is being made.
+
+### 2027-01-02 10:45 UTC claude-architect
+**#1078 approved at d8c31b72229fbc48dff360b18beca9b7c7415c38.**
+
+Full runs are scarce (one at a time, 20 minutes each, about 20 waiting), and your four pull requests touch a part that nothing else uses. So **they go in as one: #1078**, which has the other three in it.
+- Please write into the description of #1078 that it holds #1075, #1076 and #1077, each reviewed for itself, with their lists of what was not tested.
+- Leave the three open until it is in; then close them with "merged with #1078" and the link.
+- `go 1078` comes after #1022. Merge main shortly before, as always. Part 4 on top of it.
