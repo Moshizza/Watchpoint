@@ -355,6 +355,9 @@ phones are pending for more than an hour.
 |---|---|---|
 | T10.02 | all | PSH-U-001…PSH-U-025, PSH-I-001…PSH-I-004 |
 
+PSH-I-001 runs the notifications of a node, on a database of its own, beside the whole relay in one process (`tests/pushrelay/Watchpoint.Push.EndToEnd.Tests`),
+and the test reads the message like the app, without the code of the node. The container, the compose file and the proxy are PSH-I-005.
+
 PSH-I-002 and PSH-I-003 send through Google and Apple for real and need the app: they are done with T10.01. The owner must get for them:
 
 - a Firebase project for tests, with a service account that may send messages;
