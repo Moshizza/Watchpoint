@@ -139,7 +139,7 @@ describe('customers and partners', () => {
   });
 
   it('LPT-U-139 what the site did not know is said, and is no zero', async () => {
-    const known = { ...request.usage, remoteHosts: undefined, features: undefined };
+    const known = { ...request.usage, remoteHosts: null, features: null };
     const fake = fakePortal({ 'GET /api/v1/requests/r-1/review': () => json({ ...request, usage: known }) });
     fake.portal.signIn(customer(rights));
     await show(<CustomerPages />, fake, { at: '/requests/r-1' });

@@ -91,7 +91,7 @@ describe('the licensing team', () => {
   });
 
   it('LPT-U-139 what the site did not know is said, and stands out nowhere', async () => {
-    const known = { ...reviewed.usage, remoteHosts: undefined, features: undefined };
+    const known = { ...reviewed.usage, remoteHosts: null, features: null };
     await open(portalWith(withTeam({}, { usage: known })));
     await screen.findByText('It has now');
     for (const name of ['Remote hosts', 'Functions']) {
