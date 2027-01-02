@@ -7,6 +7,7 @@ internal sealed class FakeLeaseGate : ILeaseGate, IDisposable
 {
     private readonly object _lock = new();
     private TaskCompletionSource<CancellationToken> _grant = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly SemaphoreSlim _asked = new(0);
     private CancellationTokenSource? _held;
 
     public List<string> Waits { get; } = [];
@@ -16,9 +17,13 @@ internal sealed class FakeLeaseGate : ILeaseGate, IDisposable
         lock (_lock)
         {
             Waits.Add(lease);
+            _asked.Release();
             return new ValueTask<CancellationToken>(_grant.Task.WaitAsync(ct));
         }
     }
+
+    /// <summary>Completes once for each time the lease is waited for.</summary>
+    public Task AskedAsync(CancellationToken ct) => _asked.WaitAsync(ct);
 
     /// <summary>This node now holds the lease.</summary>
     public void Grant()
@@ -45,5 +50,9 @@ internal sealed class FakeLeaseGate : ILeaseGate, IDisposable
         held?.Dispose();
     }
 
-    public void Dispose() => Revoke();
+    public void Dispose()
+    {
+        Revoke();
+        _asked.Dispose();
+    }
 }

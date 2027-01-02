@@ -148,7 +148,7 @@
         "closedWithoutReport": "Alarme clôturée sans rapport",
         "shelved": "Alarme mise en attente",
         "transferred": "Alarme transférée",
-        "muted": "Alarme coupée",
+        "muted": "Son des alarmes coupé",
         "raised": "Alarme déclenchée par un script",
         "commented": "Alarme commentée par un script"
       },
@@ -4287,7 +4287,7 @@
         "line": "{node} : {count} composants matériels sur 5 peuvent être nommés pour la licence. Manquants : {parts}.",
         "few": "Avec si peu de composants, le remplacement d’un seul exige une nouvelle licence.",
         "help": "Ce qui donne un meilleur appui à la licence : une puce de sécurité dans le serveur, ou une licence qui se vérifie en ligne. Dans les deux cas, les composants ne comptent plus.",
-        "board": "Carte mère : le paquet Watchpoint pour Linux la nomme à chaque démarrage du service ; sans le paquet, personne ne le fait.",
+        "board": "Carte mère : le paquet Watchpoint pour Linux la nomme à chaque démarrage du service. Sans le paquet, elle reste manquante.",
         "disk": "Disque : un disque virtuel n’a un numéro de série que si la machine virtuelle lui en donne un.",
         "parts": {
           "board": "carte mère",

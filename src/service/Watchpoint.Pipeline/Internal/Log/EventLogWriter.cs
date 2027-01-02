@@ -183,6 +183,7 @@ internal sealed class EventLogWriter : IEventLogWriter, IDisposable
         CancellationToken ct)
     {
         var stream = messages[indexes[0]].Stream;
+        _metrics.Writes.Tries(stream);
         try
         {
             await AppendInOrderAsync(lane, indexes, messages, sequences, held, budget, ct).ConfigureAwait(false);

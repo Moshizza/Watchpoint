@@ -17,6 +17,17 @@ namespace Watchpoint.Pipeline.Tests;
 [Trait("spec", "PIP")]
 public sealed class OperationTests : IAsyncDisposable
 {
+    [Fact]
+    public void PIP_U_181_What_is_asked_for_again_is_what_can_be_over_a_moment_later()
+    {
+        Kernel.Results.Error[] passing = [PipelineErrors.OperationNotTaken(), PipelineErrors.OperationNotYet(), PipelineErrors.OperationNotConfirmed(), PipelineErrors.LogUnavailable("test"),
+            PipelineErrors.PartitionNotOwned(1), PipelineErrors.FencedOut(1, 2)];
+        passing.Where(e => !PipelineErrors.IsPassing(e)).ShouldBeEmpty();
+        Kernel.Results.Error[] stays = [PipelineErrors.OperationFailed(), PipelineErrors.RecordTooLarge(Guid.NewGuid(), 2, 1), PipelineErrors.RecordInvalid(Guid.NewGuid(), "test"),
+            PipelineErrors.TargetUnknown(Guid.NewGuid()), Kernel.Results.Error.Unavailable("test.away")];
+        stays.Where(PipelineErrors.IsPassing).ShouldBeEmpty();
+    }
+
     private readonly TestWorkOwnership _ownsA = new();
     private readonly TestWorkOwnership _ownsB = new();
     private readonly IngestHarness _a;
@@ -370,6 +381,98 @@ public sealed class OperationTests : IAsyncDisposable
         single.Log.Broker.PublishFault = null;
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PIP_U_178_In_a_cluster_what_may_not_wait_for_the_log_runs_at_once_right_after_a_takeover_and_is_answered_when_its_record_is_kept(bool here)
+    {
+        var handler = here ? _handlerA : _handlerB;
+        handler.AtOnce = true;
+        await StartAsync();
+        await GainAsync(here ? _a : _b, here ? _ownsA : _ownsB, 7);
+        _a.Log.Broker.StateUnavailable = true;
+        _a.Log.Broker.PublishFault = (_, _) => Fakes.PublishFault.Lost;
+
+        // Without a step of the clock: the log is not read first.
+        var call = AskAsync("closed");
+        await Eventually.UntilAsync(() => handler.Runs == 1, ct: Ct);
+        (await Should.ThrowAsync<PipelineException>(DoneAsync(call))).Error.Code.Value
+            .ShouldBe(PipelineErrors.OperationNotConfirmedCode, "another node may take the partition before the record is kept: whoever asked must ask again");
+
+        _a.Log.Broker.StateUnavailable = false;
+        _a.Log.Broker.PublishFault = null;
+        (await DoneAsync(AskAsync("closed"))).ShouldBe(("ran closed", here));
+        (handler.Runs, _a.Records().Count).ShouldBe((1, 1));
+    }
+
+    [Fact]
+    public async Task PIP_U_179_The_next_owner_does_at_once_what_the_one_before_it_could_not_write()
+    {
+        (_handlerA.AtOnce, _handlerB.AtOnce) = (true, true);
+        await StartAsync();
+        await GainAsync(_b, _ownsB, 7);
+        _a.Log.Broker.PublishFault = (_, _) => Fakes.PublishFault.Lost;
+        (await Should.ThrowAsync<PipelineException>(DoneAsync(AskAsync("closed")))).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotConfirmedCode);
+        _handlerB.Runs.ShouldBe(1);
+
+        await LoseAsync(_b, _ownsB);
+        _a.Log.Broker.PublishFault = null;
+        await GainAsync(_a, _ownsA, 8);
+
+        (await DoneAsync(AskAsync("closed"))).ShouldBe(("ran closed", true));
+        (_handlerA.Runs, _handlerB.Runs).ShouldBe((1, 1));
+        _a.Records().Single().Envelope.Id.ShouldBe(RecordId());
+    }
+
+    [Fact]
+    public async Task PIP_U_180_Nobody_waits_for_ever_for_a_record_that_the_log_refuses_for_good()
+    {
+        _handlerB.AtOnce = true;
+        await StartAsync();
+        await GainAsync(_b, _ownsB, 7);
+        _a.Log.Broker.PublishFault = (_, _) => Fakes.PublishFault.Rejected;
+
+        (await DoneAsync(AskAsync("closed"))).ShouldBe(("ran closed", false), "as on a single node: it was done, and no node will ever have its record");
+        (_handlerB.Runs, _a.Records().Count).ShouldBe((1, 0));
+
+        // A handler that fails says so: to ask again is of no use.
+        _handlerB.Failure = new InvalidOperationException("broken");
+        var failed = (await Should.ThrowAsync<PipelineException>(DoneAsync(AskAsync("closed", Guid.NewGuid())))).Error;
+        (failed.Code.Value, failed.Args.ContainsKey(PipelineErrors.OperationFailedArg)).ShouldBe((PipelineErrors.OperationNotConfirmedCode, true));
+    }
+
+    [Fact]
+    public async Task PIP_U_183_What_may_not_wait_is_done_too_when_another_stream_refuses_its_record_for_good()
+    {
+        _handlerB.AtOnce = true;
+        _handlerB.Written = Task.FromResult(false);
+        await StartAsync();
+        await GainAsync(_b, _ownsB, 7);
+
+        (await DoneAsync(AskAsync("no device"))).ShouldBe(("ran no device", false), "the same answer as for a record of the partition");
+        (_handlerB.Runs, _handlerB.TakenBack).ShouldBe((1, 1), "the handler is told, and says it in the log");
+    }
+
+    [Fact]
+    public async Task PIP_U_184_What_another_stream_did_not_get_because_the_partition_went_is_done_once_by_the_next_owner()
+    {
+        var written = new TaskCompletionSource<bool>();
+        (_handlerA.AtOnce, _handlerB.AtOnce, _handlerB.Written) = (true, true, written.Task);
+        await StartAsync();
+        await GainAsync(_b, _ownsB, 7);
+        var asked = AskAsync("no device");
+        await Eventually.UntilAsync(() => _handlerB.Runs == 1, ct: Ct);
+
+        _ownsB.Lose(_p);
+        written.SetResult(false);
+        (await Should.ThrowAsync<PipelineException>(DoneAsync(asked))).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotConfirmedCode);
+        _handlerB.TakenBack.ShouldBe(0, "it is not refused");
+
+        await GainAsync(_a, _ownsA, 8);
+        (await DoneAsync(AskAsync("no device"))).ShouldBe(("ran no device", true));
+        (_handlerA.Runs, _handlerB.Runs).ShouldBe((1, 1));
+    }
+
     [Fact]
     public async Task PIP_U_176_What_may_not_wait_for_the_log_is_late_but_never_lost_behind_a_record_that_waits_for_it()
     {
@@ -480,7 +583,7 @@ public sealed class OperationTests : IAsyncDisposable
 
         public IReadOnlyList<string> RepeatedKinds { get; init; } = [RecordKinds.Health];
 
-        public bool AtOnce { get; init; }
+        public bool AtOnce { get; set; }
 
         public bool Silent { get; init; }
 

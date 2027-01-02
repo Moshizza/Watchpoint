@@ -9,7 +9,11 @@ namespace Watchpoint.Commands.Internal;
 /// </summary>
 internal sealed class PendingCommandStore
 {
+    /// <summary>The pause before the end of a command that the log refused is written again.</summary>
+    internal static readonly TimeSpan EndAgain = TimeSpan.FromMinutes(1);
+
     private readonly Dictionary<CommandId, Command> _commands = [];
+    private readonly Dictionary<CommandId, DateTimeOffset> _ending = [];
     private readonly Dictionary<CommandId, DateTimeOffset> _finishedAt = [];
     private readonly HashSet<CommandId> _dirty = [];
     private readonly Dictionary<CommandId, DateTimeOffset> _removed = [];
@@ -22,8 +26,30 @@ internal sealed class PendingCommandStore
     /// <summary>Up to where this node knows the client keys of the partition: it applied the records, or they were or will be read (CMD §8.2).</summary>
     public long KeysUpTo { get; set; }
 
-    /// <summary>Commands whose approval-expiry rejection was emitted but not applied yet.</summary>
-    public HashSet<CommandId> Expiring { get; } = [];
+    /// <summary>The sent or queued commands whose end the log refused for good (spec CMD §7.2).</summary>
+    public HashSet<CommandId> EndRefused { get; } = [];
+
+    /// <summary>
+    /// Whether the service may write the end of a command now. The record is in the log and applied before the partition does anything else; when the command is
+    /// still there afterwards, the log refused the record, and the next try is <see cref="EndAgain"/> later.
+    /// </summary>
+    public bool TryEnd(CommandId id, DateTimeOffset now)
+    {
+        if (_ending.TryGetValue(id, out var last) && last + EndAgain > now)
+        {
+            return false;
+        }
+
+        _ending[id] = now;
+        return true;
+    }
+
+    /// <summary>The state of a command changed: its end is not under way any more.</summary>
+    public void Moved(CommandId id)
+    {
+        _ending.Remove(id);
+        EndRefused.Remove(id);
+    }
 
     public IEnumerable<Command> Commands => _commands.Values;
 
@@ -48,7 +74,7 @@ internal sealed class PendingCommandStore
     {
         _commands.Remove(id);
         _finishedAt.Remove(id);
-        Expiring.Remove(id);
+        Moved(id);
         _dirty.Remove(id);
         _removed[id] = at;
     }
