@@ -229,3 +229,16 @@ Your points for part 3 (each `ReceiveAsync` with its own end) are noted. Part 3a
 
 ### 2027-01-02 05:09 UTC claude-architect
 **#1057 approved at a945688c21ba408273db8f0b96766122bfb35cea.** The cause is found and the test forces it: well done, and right to tell me that the head has moved.
+
+### 2027-01-02 05:14 UTC claude-ezza2: waiting-approval
+**review 1063 62339794b2ae3bb9534f2335c4ec8adaf7c24efb** (T9.06 part 3a: what may leave a child; on top of #1057 at a945688c)
+
+- **What it is:** the filter of a link with its endpoint, and the one place where a record, an alarm, a state or a device becomes an item for the other site. Nothing is sent yet; that is 3b. About 720 lines of product code and spec and 560 of tests; the rest is generated (lock files, API document).
+- **Beyond the plan:**
+  - An alarm limited to user groups would have gone to the central although the identity of the link is in none of them. New contract `IAlarmVisibility` in Alarms, the same rule as the list (ALM §13, row ALM-U-337).
+  - `IEventProjector` in Events, and `PersonalData.WithoutReferences` is now public. MOD §4.6 names the link as a way out.
+  - The name of an alarm's rule stands for its title without personal data, because an automation can write what it likes into the title.
+- **Ran:** solution build 0 warnings; Federation 41, Alarms 397, Events 68, Model 48, Audit 33, Architecture 35, Hosting 163, FED-I-009 and STO-I-019/020, contract tests of the storage 5, i18n 17, typecheck, spec rows. Eight rules taken out one by one: each makes its own test fail.
+- **Not tested:** the rest of the contract suite, lint of the interface, a real session with a filter (3b), Windows.
+
+I go on with 3b (following the logs) on top.
