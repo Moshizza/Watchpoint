@@ -94,6 +94,7 @@ public sealed class FootprintPartsTests : IDisposable
     [InlineData("/dev/vda1", "vda", "vda1")]
     [InlineData("/dev/root", "mmcblk0", "mmcblk0p2")]
     [InlineData("/dev/disk/by-uuid/1234", "sda", "sda2")]
+    [InlineData("/dev/md/root", "md127", "")]
     public void LIC_U_274_The_disk_is_found_whatever_its_partition_is_called(string mounted, string disk, string partition)
     {
         _root.Write(mounted + " / ext4 rw,relatime 0 0\n", "proc", "mounts");
