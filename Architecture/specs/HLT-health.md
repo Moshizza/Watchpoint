@@ -123,7 +123,7 @@ server metadata or a cached value, never a table or a stream (T9.05c):
   the one that expires first (read every 5 min). A pinned key has no expiry. The audit chain is Unknown before the first
   verification and when the last good one is older than three intervals. Refused password sign-ins are counted by each
   node over the last hour (node item `security.signIns.<node>`, a number only, no threshold). `security.auditBacklog.<node>`: the queues of
-  AUD §5 and CMD §6.1 together, the older of the two.
+  AUD §5 and of the modules with one of their own (`IAuditQueueStatistics`: CMD §6.1, ALM §7.6) together, the oldest record of them.
 - **Scripts**: no source while the script module is not part of the product.
 
 Thresholds editable per site: the `system.healthThresholds` document (overrides of the defaults

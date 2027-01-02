@@ -148,7 +148,7 @@
         "closedWithoutReport": "Alarm closed without report",
         "shelved": "Alarm shelved",
         "transferred": "Alarm transferred",
-        "muted": "Alarm muted",
+        "muted": "Sound of alarms muted",
         "raised": "Alarm raised by a script",
         "commented": "Alarm commented by a script"
       },
