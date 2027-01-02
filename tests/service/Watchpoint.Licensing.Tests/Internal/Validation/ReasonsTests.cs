@@ -25,7 +25,7 @@ public sealed class ReasonsTests
     {
         // The others have none: they restrict at once (Missing) or never. StateUnknown cannot be told by an evaluation: UnknownStateTests.
         Enum.GetValues<LicenceIssueKind>().Except(Reason.All.Select(r => r.Kind))
-            .ShouldBe([QuotaExceeded, SupportExpired, Missing, FeatureMissing, TrialEnding, ClockRollback, ClockAhead, StateUnknown, CountsDiffer, LicenceCopied, TermEnding], ignoreOrder: true);
+            .ShouldBe([QuotaExceeded, SupportExpired, Missing, FeatureMissing, TrialEnding, ClockRollback, ClockAhead, StateUnknown, CountsDiffer, LicenceCopied, TermEnding, OtherInstallation, ClientAtTwoAddresses], ignoreOrder: true);
     }
 
     [Theory]
