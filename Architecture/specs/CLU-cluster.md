@@ -63,7 +63,7 @@ instead of after expiry), the node writes `Left`. The cluster uses its own NATS 
 (`IEventLogConnectionOptions`, PIP), so renewals never queue behind log traffic. The buckets are opened in the
 background until JetStream answers; until then every write fails and counts against the quorum.
 
-**Open item (CLU-U-028, architect 2026-12-05):** the singleton DB fence (`cluster_fences`, `Storage/ClusterDbContext.cs`
+**Open item (CLU-U-028, #1082, architect 2026-12-05):** the singleton DB fence (`cluster_fences`, `Storage/ClusterDbContext.cs`
 with migrations for every STO provider) is deferred to the first task that adds a singleton job writing to the
 database (likely T9.02: SCH/retention). The registry outbox publisher, today's only singleton, writes idempotently.
 
@@ -704,7 +704,7 @@ Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quor
 | CLU-U-001…008 | Membership: heartbeat writes, unreachable detection, roles, states, join token lifecycle, certificate issuance and secrets bundle (ECDH wrap) |
 | CLU-U-009…012 | Quorum monitor: isolation after timeout, stop actions, read-only API banner, recovery |
 | CLU-U-013…022 | Lease manager against embedded NATS: create, CAS take-over after expiry, renewal, release, token monotonic, skew allowance, watch, batch renewals, local deadline stop |
-| CLU-U-023…028 | Fencing: CMD/IRT stale token rejection, PIP partition writer check and expected-last-subject-sequence, singleton DB fence (028: not built, open item in §3) |
+| CLU-U-023…028 | Fencing: CMD/IRT stale token rejection, PIP partition writer check and expected-last-subject-sequence, singleton DB fence (028: not built: #1082, open item in §3) |
 | CLU-U-029…035 | Ownership events drive PIP worker host, IRT connection manager, singletons; M1 compatibility (single node owns all) |
 | CLU-U-036…045 | Failover sequence: expiry detection, placement proposal, CAS race between two candidates, partition restore + replay, command reconciliation (not dispatched vs dispatched), connection restart with cursors |
 | CLU-U-046…052 | Split brain: isolated node stops before expiry; returning stale owner fenced; connector kick tolerance |

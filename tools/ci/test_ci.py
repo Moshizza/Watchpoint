@@ -526,10 +526,11 @@ class SpecRows(unittest.TestCase):
         self.assertEqual(["A-U-001"], self.untested(row, tasks={"T1.03": ("done", [])}))
 
     def test_a_row_says_why_an_id_has_no_test(self):
-        for text in ("x: tested as B-U-007", "Withdrawn", "Not built: §9", "[machines](../tests/real-machines.md)", "x: with T1.02"):
+        for text in ("x: tested as B-U-007", "Withdrawn", "Not built: §9", "[machines](../tests/real-machines.md)", "x: with T1.02",
+                     "The id is free", "A free number"):
             self.assertEqual([], self.untested(f"| A-U-001 | {text} |", "B-U-007", other="todo"), text)
         # Another id without a test, a task that is finished, and its own id are no reason.
-        for text in ("x: tested as B-U-008", "x: with T1.02", "x (A-U-001)", "freely chosen"):
+        for text in ("x: tested as B-U-008", "x: with T1.02", "x (A-U-001)", "freely chosen", "x: free text", "free places"):
             self.assertEqual(["A-U-001"], self.untested(f"| A-U-001 | {text} |", "B-U-007"), text)
 
     def test_a_row_of_several_ids_names_the_one_it_means(self):

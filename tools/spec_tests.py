@@ -33,7 +33,7 @@ TID = r"T\d+\.\d\d(?:[a-z]\d?)?"
 TASKS = "Architecture/tasks"
 # The files that hold tests: what lies in a folder of tests, what is named like a test, and the tools that CI runs.
 TEST_FILE = re.compile(r"^(?:tests|tools|\.github)/|/tests/|[./_](?:test|spec|pictures|browser)\.\w+$|\.Testing/")
-REASON = re.compile(r"\b(?:withdrawn|free|not built)\b|real-machines\.md", re.IGNORECASE)
+REASON = re.compile(r"\b(?:withdrawn|is free|are free|free number|not built)\b|real-machines\.md", re.IGNORECASE)
 
 
 def rows(text):
