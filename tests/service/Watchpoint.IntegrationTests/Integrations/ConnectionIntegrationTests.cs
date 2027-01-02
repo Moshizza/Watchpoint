@@ -19,6 +19,7 @@ using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Model.Documents;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Pipeline.Internal;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.State.Contracts;
 using Watchpoint.Testing.Async;
@@ -361,7 +362,10 @@ public sealed class ConnectionIntegrationTests(PostgresContainerFixture postgres
     [Fact]
     public async Task IRT_I_029_A_node_that_ends_between_the_flush_and_the_cursor_records_no_event_twice()
     {
-        await using var node = await ConnectionNode.StartAsync(postgres, "i029", Ct);
+        // The log itself knows its ids for 2 minutes; here it has forgotten them when the node comes back.
+        var window = TimeSpan.FromSeconds(3);
+        await using var node = await ConnectionNode.StartAsync(postgres, "i029", new NodeOptions([], new Dictionary<string, string?>(), null,
+            services => ((PipelineOptions)services.Last(s => s.ServiceType == typeof(PipelineOptions)).ImplementationInstance!).DuplicateWindow = window), Ct);
         await node.ScalarAsync<object>("""
             CREATE FUNCTION wp_integrations.no_cursor() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'the node ends here'; END $$;
             CREATE TRIGGER no_cursor BEFORE INSERT OR UPDATE ON wp_integrations.connection_store FOR EACH ROW WHEN (NEW.key = 'cursor') EXECUTE FUNCTION wp_integrations.no_cursor();
@@ -371,7 +375,11 @@ public sealed class ConnectionIntegrationTests(PostgresContainerFixture postgres
         (await node.StoreValueAsync(id, "cursor", Ct)).ShouldBeNull();
 
         // The next node finds what a killed one leaves: the events in the log, and no cursor behind them.
-        await node.CrashAsync(() => node.ScalarAsync<object>("DROP TRIGGER no_cursor ON wp_integrations.connection_store", Ct), Ct);
+        await node.CrashAsync(async () =>
+        {
+            await node.ScalarAsync<object>("DROP TRIGGER no_cursor ON wp_integrations.connection_store", Ct);
+            await Task.Delay(window, TimeProvider.System, Ct);
+        }, Ct);
 
         await PollAsync(async () => Cursor(await node.StoreValueAsync(id, "cursor", Ct)) == 5, _wait, "read and reported again", Ct);
         var events = await EventsAsync(node);

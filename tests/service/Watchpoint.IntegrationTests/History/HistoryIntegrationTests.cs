@@ -940,6 +940,30 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
     }
 
     [Fact]
+    public async Task HIS_I_065_An_event_is_found_by_its_id_whatever_its_age()
+    {
+        await postgres.StartAsync(Ct);
+        var db = await postgres.CreateDatabaseAsync(nameof(HIS_I_065_An_event_is_found_by_its_id_whatever_its_age), Ct);
+        _owned.Add(db);
+        var storage = new StorageNode(db.ConnectionString);
+        _owned.Add(storage);
+        var store = storage.Provider.CreateHistoryStore(storage.Database);
+        var now = Now();
+        await store.EnsureSchemaAsync(now, Ct);
+        var rows = new[] { EventRow(now), EventRow(now.AddDays(-400)) };
+        (await store.WriteEventsAsync(rows, Ct)).ShouldBe(2);
+        var queries = new Watchpoint.History.Internal.Queries.HistoryQueries(store, new NoTagKeys(), new HistorySettings());
+
+        foreach (var row in rows)
+        {
+            var found = (await queries.QueryEventsAsync(new EventQuery(DateTimeOffset.UnixEpoch, DateTimeOffset.MaxValue, Id: row.Id), new PageRequest(), Ct)).ShouldBeSuccess();
+            found.Items.ShouldHaveSingleItem().Id.ShouldBe(row.Id);
+        }
+
+        (await queries.QueryEventsAsync(new EventQuery(DateTimeOffset.UnixEpoch, DateTimeOffset.MaxValue), new PageRequest(), Ct)).IsSuccess.ShouldBeFalse("the limit of the range stays for every other query");
+    }
+
+    [Fact]
     public async Task HIS_I_013_Compression_is_applied_and_queries_stay_correct_on_a_compressed_chunk()
     {
         await postgres.StartAsync(Ct);

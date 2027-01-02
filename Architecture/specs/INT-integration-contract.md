@@ -280,15 +280,16 @@ Rules:
 | S4 | A connector must call `FlushAsync` **before** persisting an event cursor (`IConnectionStore`), so no event is lost if the node crashes. `FlushAsync(ct)` does not wait for the reports held under S3, nor for the first states of devices since the connect (IRT §8.3), nor in a cluster for those of a partition that has no owner for the moment (IRT §8). A connector that acknowledges its source or moves a cursor therefore uses `FlushAsync(devices, ct)` for the devices concerned, awaited apart from its receive loop (up to 30 s) so that one unknown device delays no other. It completes when each report is durable, rejected **or dropped as unknown because the hold ended**: then the source is acknowledged, else it would send the reports of an unknown device for ever. It throws `OperationCanceledException` when the sink closes first: only then, or when the flush fails, the source is **not** acknowledged. **A stop does not cut this off** (T9.02z): once an event is reported, its flush, its cursor and its acknowledgement do not take the token of the stop, or the event is kept while its source does not know it, and the next instance reports it again with a second id. The SDK bounds both: `StopGrace` lets them go on for 5 s after the stop, and `UnfinishedReports` waits up to 1 s in `DisconnectAsync` for what still waits for the sink, before the link closes. An event that is held longer than that is reported again. Checked by INT-C-043 |
 | S5 | Values must match the property type; unit may be given for numeric properties (converted by MOD) |
 | S6 | Rejections (invalid values) are logged by the runtime with the connection id; the connector is not stopped |
-| S7 | A connector that can read an event again (a cursor, a catch-up) reports it with `ReportKeyedEvent` and the key the integrated system has for it, e.g. its number. The same event is the same connection, device, event path, key, source time and payload: it gets the same record id each time, so the event log drops a copy. All of these must come from the system: no time of receipt, no counter of the process. Two events that differ in any of them are both recorded. No key, or an empty one: each report is an event of its own |
+| S7 | A connector that can read an event again (a cursor, a catch-up) reports it with `ReportKeyedEvent` and the key the integrated system has for it, e.g. its number. The same event is the same connection, device, event path, key, source time and payload: it gets the same record id each time, so a copy is not recorded. All of these must come from the system: no time of receipt, no counter of the process. Two events that differ in any of them are both recorded. No key, or an empty one: each report is an event of its own |
 
 **What is promised for events** (S3, S4 and S7 followed; the process or the node may end at any moment):
 
 - Nothing is lost: what is not durable when the process ends is before the cursor, so it is read again.
-- An event is recorded twice only when it is read again **and** has no key, or was first recorded more than 2 minutes earlier (the duplicate
-  window of the log, PIP §5.1). Only what lies between the last flush and the stored cursor is read again. The history does not drop such a
-  copy either: its rows are unique by id and time of receipt, and the copy has another one.
-- An event recorded twice is one twice for all who follow the log: history, alarms, automations, messages.
+- An event with a key is recorded once, however long the process or the node was away: before the node records one from before the start of the
+  instance, it looks whether the log has it (IRT §8.5). So history, alarms, automations and messages get it once.
+- An event is recorded twice only when it is read again **and** has no key, or the log does not hold the first one any more (its
+  retention is over), or the clock of the device is more than 10 minutes ahead of the node's. Without a key only what lies between the last flush and the
+  stored cursor is read again.
 
 Of the connectors shipped, the simulator gives a key (the `seq` of the event log). The others have none to give: MQTT, ping and the cameras get
 no number or id with an event that stays the same, and read none again from a cursor; an SNMP inform has a request id but no time of
