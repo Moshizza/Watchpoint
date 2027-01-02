@@ -265,7 +265,7 @@ public sealed class StackTests(StackFixture stack) : IClassFixture<StackFixture>
     {
         const int Sites = 250;
         var bank = await stack.Portal.AddOrganisationAsync(OrganisationKind.Customer);
-        var portal = stack.Shipped;
+        var portal = stack.Portal; // The shipped one answers no check-in until a release has the key for answers.
         var sites = new List<TestSite>();
         await Parallel.ForEachAsync(Enumerable.Range(0, Sites), new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = PortalHarness.Ct }, async (_, _) =>
         {
