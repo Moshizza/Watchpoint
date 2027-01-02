@@ -49,6 +49,15 @@ public sealed class RelayDatabase : IAsyncLifetime
         }
     }
 
+    /// <summary>An empty database on the same server, for a node of the product.</summary>
+    internal async Task<string> EmptyAsync(CancellationToken ct)
+    {
+        await CreateAsync(ct); // Starts the server.
+        var name = $"node_{Interlocked.Increment(ref _count)}";
+        await ExecuteAsync($"CREATE DATABASE {name}", ct);
+        return Strings(name).Owner;
+    }
+
     /// <summary>Takes a database away from those who use it.</summary>
     internal async Task DropAsync(string connection, CancellationToken ct) =>
         await ExecuteAsync($"DROP DATABASE {new NpgsqlConnectionStringBuilder(connection).Database} WITH (FORCE)", ct);

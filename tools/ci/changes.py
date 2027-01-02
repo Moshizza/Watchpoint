@@ -39,6 +39,8 @@ PORTAL = re.compile(
 
 PUSHRELAY = re.compile(
     r"^((src|tests)/pushrelay/|src/service/Watchpoint\.(Licensing\.Format|Kernel|Analyzers|Analyzers\.CodeFixes)/|tools/ci/|\.github/workflows/ci\.yml$"
+    # The other end of its calls (PSH-I-001).
+    r"|src/service/Watchpoint\.Notifications/(Contracts|Internal/Channels)/Push/"
     r"|(Directory\.(Build|Packages)\.props|global\.json|\.editorconfig)$)")
 
 

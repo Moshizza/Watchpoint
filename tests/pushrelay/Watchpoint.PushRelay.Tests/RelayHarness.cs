@@ -75,7 +75,9 @@ internal sealed class RelayHarness : IAsyncDisposable
     /// <summary>The public half of the portal's key, as the relay's settings have it.</summary>
     public string PortalKey => Convert.ToBase64String(_portal.PublicKey);
 
-    public HttpClient Client() => new(_outside?.Invoke() ?? _app.GetTestServer().CreateHandler()) { BaseAddress = new Uri(Address) };
+    public HttpMessageHandler Handler() => _outside?.Invoke() ?? _app.GetTestServer().CreateHandler();
+
+    public HttpClient Client() => new(Handler()) { BaseAddress = new Uri(Address) };
 
     public async Task<T> WithDbAsync<T>(Func<RelayDbContext, Task<T>> work)
     {
@@ -139,6 +141,8 @@ internal sealed class TestSite(RelayHarness relay, (byte[] PublicKey, byte[] Pri
     public string LicenceId { get; init; } = RelayHarness.Licence;
 
     public byte[] PublicKey => _key.PublicKey;
+
+    public byte[] PrivateKey => _key.PrivateKey;
 
     public string Id { get; set; } = "";
 
