@@ -107,7 +107,56 @@
         "workstationCodeCreated": "Workstation enrolment code created",
         "workstationEnrolled": "Workstation enrolled",
         "workstationRevoked": "Workstation revoked",
-        "kioskExitChecked": "Kiosk exit checked"
+        "kioskExitChecked": "Kiosk exit checked",
+        "mfaVerifyFailed": "Second factor refused",
+        "recoveryCodesRegenerated": "New recovery codes created",
+        "breakGlassAccountChanged": "Break-glass account changed",
+        "stepUp": "Identity confirmed again",
+        "unlock": "Locked screen unlocked"
+      },
+      "cluster": {
+        "joinTokenCreated": "Token to join the cluster created",
+        "nodeJoined": "Node joined the cluster",
+        "nodeRemoved": "Node removed from the cluster",
+        "removedNodeAcknowledged": "Message about a removed node confirmed",
+        "nodeDrained": "Node drained",
+        "nodeUndrained": "Node put back to work",
+        "connectionPinned": "Connection pinned to a node",
+        "connectionUnpinned": "Connection no longer pinned to a node",
+        "connectionMoved": "Connection moved to another node",
+        "standbyTookOver": "Standby node took over"
+      },
+      "files": {
+        "downloaded": "File downloaded",
+        "quarantined": "File refused and put in quarantine"
+      },
+      "health": {
+        "bundleExported": "Diagnostic bundle created",
+        "eventLogLossAcknowledged": "Loss of the event log confirmed",
+        "thresholdsChanged": "Health thresholds changed"
+      },
+      "unknown": {
+        "invalid": "Action with an invalid name"
+      },
+      "notifications": {
+        "channel": {
+          "tested": "Notification channel tested"
+        },
+        "contact": {
+          "created": "Contact created",
+          "updated": "Contact changed",
+          "deleted": "Contact deleted",
+          "erased": "Data of a contact erased"
+        },
+        "roster": {
+          "created": "Roster created",
+          "updated": "Roster changed",
+          "deleted": "Roster deleted"
+        },
+        "message": {
+          "retried": "Message sent again by hand",
+          "discarded": "Message discarded by hand"
+        }
       },
       "config": {
         "published": "Configuration published",
@@ -157,7 +206,12 @@
         "replaced": "Secret replaced",
         "deleted": "Secret deleted",
         "readDenied": "Secret read denied",
-        "readAggregate": "Secret reads"
+        "readAggregate": "Secret reads",
+        "create": "Secret created",
+        "replace": "Secret replaced",
+        "delete": "Secret deleted",
+        "denied": "Secret refused",
+        "read": "Secret reads"
       },
       "maintenance": {
         "started": "Maintenance started",
@@ -175,7 +229,12 @@
         "hostPairingCodeCreated": "Host pairing code created",
         "hostDeleted": "Host deleted",
         "hostRestarted": "Host restarted",
-        "hostCertificateRenewed": "Host certificate renewed"
+        "hostCertificateRenewed": "Host certificate renewed",
+        "connectionUpgradeStarted": "Upgrade of a connection started",
+        "connectionUpgraded": "Connection upgraded",
+        "connectionUpgradeCancelled": "Upgrade of a connection given up",
+        "connectionUpgradeRefused": "Upgrade of a connection refused",
+        "connectionUpgradeRolledBack": "Connection went back to its version before the upgrade"
       },
       "privacy": {
         "personalDataViewed": "Personal data viewed",
@@ -206,7 +265,16 @@
       },
       "licence": {
         "activated": "Licence imported",
-        "importRefused": "Licence import refused"
+        "importRefused": "Licence import refused",
+        "requested": "Licence requested",
+        "requestClosed": "Licence request closed",
+        "checkInFlagged": "The licence portal reported a problem with the licence",
+        "clockChanged": "System clock changed",
+        "installationKeyReplaced": "Installation key replaced",
+        "recordsStarted": "Licence records started anew",
+        "recordRepaired": "Copy of the licence records repaired",
+        "warningsChanged": "Licence warnings changed",
+        "warningsTested": "Licence warnings tested"
       },
       "video": {
         "bookmarkCreated": "Bookmark set in a recording",
@@ -3213,6 +3281,11 @@
       "family": {
         "identity": "Identity",
         "config": "Configuration",
+        "cluster": "Cluster",
+        "files": "Files",
+        "health": "System health",
+        "unknown": "Unknown",
+        "notifications": "Notifications",
         "rights": "Rights",
         "commands": "Commands",
         "alarms": "Alarms",
@@ -5412,6 +5485,14 @@
       "configuration": "Configuration",
       "notifications": "Notifications"
     },
+    "queues": {
+      "alarmAction": "Actions of alarms",
+      "notification": "Notifications",
+      "snapshot": "Pictures and bookmarks",
+      "script": "Scripts",
+      "webhook": "Webhooks",
+      "background": "Background work"
+    },
     "items": {
       "auditBacklog": "Audit records of {node}",
       "auditChain": "Audit chain",
@@ -5624,6 +5705,11 @@
       },
       "clock": {
         "offset": "Offset"
+      },
+      "notifications": {
+        "modem": {
+          "signal": "Signal of the modem"
+        }
       },
       "db": {
         "latencyP95": "Database latency (p95)",

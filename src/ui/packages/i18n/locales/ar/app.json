@@ -107,7 +107,56 @@
         "workstationCodeCreated": "تم إنشاء رمز تسجيل محطة العمل",
         "workstationEnrolled": "تم تسجيل محطة العمل",
         "workstationRevoked": "تم إلغاء محطة العمل",
-        "kioskExitChecked": "تم التحقق من الخروج من وضع الكشك"
+        "kioskExitChecked": "تم التحقق من الخروج من وضع الكشك",
+        "mfaVerifyFailed": "رفض العامل الثاني",
+        "recoveryCodesRegenerated": "إنشاء رموز استرداد جديدة",
+        "breakGlassAccountChanged": "تغيير حساب الطوارئ",
+        "stepUp": "تأكيد الهوية مجددًا",
+        "unlock": "فتح الشاشة المقفلة"
+      },
+      "cluster": {
+        "joinTokenCreated": "إنشاء رمز انضمام إلى المجموعة",
+        "nodeJoined": "انضمام عقدة إلى المجموعة",
+        "nodeRemoved": "إزالة عقدة من المجموعة",
+        "removedNodeAcknowledged": "تأكيد رسالة عن عقدة مُزالة",
+        "nodeDrained": "إفراغ عقدة",
+        "nodeUndrained": "إعادة عقدة إلى العمل",
+        "connectionPinned": "تثبيت اتصال على عقدة",
+        "connectionUnpinned": "إلغاء تثبيت اتصال على عقدة",
+        "connectionMoved": "نقل اتصال إلى عقدة أخرى",
+        "standbyTookOver": "تولّي العقدة الاحتياطية العمل"
+      },
+      "files": {
+        "downloaded": "تنزيل ملف",
+        "quarantined": "رفض ملف ووضعه في الحجر"
+      },
+      "health": {
+        "bundleExported": "إنشاء حزمة تشخيص",
+        "eventLogLossAcknowledged": "تأكيد فقدان سجل الأحداث",
+        "thresholdsChanged": "تغيير عتبات السلامة"
+      },
+      "unknown": {
+        "invalid": "إجراء باسم غير صالح"
+      },
+      "notifications": {
+        "channel": {
+          "tested": "اختبار قناة إشعارات"
+        },
+        "contact": {
+          "created": "إنشاء جهة اتصال",
+          "updated": "تحديث جهة اتصال",
+          "deleted": "حذف جهة اتصال",
+          "erased": "محو بيانات جهة اتصال"
+        },
+        "roster": {
+          "created": "إنشاء جدول",
+          "updated": "تحديث جدول",
+          "deleted": "حذف جدول"
+        },
+        "message": {
+          "retried": "إعادة إرسال رسالة يدويًا",
+          "discarded": "تجاهل رسالة يدويًا"
+        }
       },
       "config": {
         "published": "نشر الإعدادات",
@@ -157,7 +206,12 @@
         "replaced": "استبدال سر",
         "deleted": "حذف سر",
         "readDenied": "رفض قراءة سر",
-        "readAggregate": "قراءات الأسرار"
+        "readAggregate": "قراءات الأسرار",
+        "create": "إنشاء سر",
+        "replace": "استبدال سر",
+        "delete": "حذف سر",
+        "denied": "رفض الوصول إلى سر",
+        "read": "قراءات الأسرار"
       },
       "maintenance": {
         "started": "بدء الصيانة",
@@ -175,7 +229,12 @@
         "hostPairingCodeCreated": "إنشاء رمز إقران مضيف",
         "hostDeleted": "حذف مضيف",
         "hostRestarted": "إعادة تشغيل مضيف",
-        "hostCertificateRenewed": "تجديد شهادة مضيف"
+        "hostCertificateRenewed": "تجديد شهادة مضيف",
+        "connectionUpgradeStarted": "بدء ترقية اتصال",
+        "connectionUpgraded": "ترقية اتصال",
+        "connectionUpgradeCancelled": "التخلي عن ترقية اتصال",
+        "connectionUpgradeRefused": "رفض ترقية اتصال",
+        "connectionUpgradeRolledBack": "عودة اتصال إلى إصداره قبل الترقية"
       },
       "privacy": {
         "personalDataViewed": "عرض بيانات شخصية",
@@ -206,7 +265,16 @@
       },
       "licence": {
         "activated": "تم استيراد الترخيص",
-        "importRefused": "رُفض استيراد الترخيص"
+        "importRefused": "رُفض استيراد الترخيص",
+        "requested": "طلب ترخيص",
+        "requestClosed": "إغلاق طلب ترخيص",
+        "checkInFlagged": "أبلغت بوابة التراخيص عن مشكلة في الترخيص",
+        "clockChanged": "تغيّر ساعة النظام",
+        "installationKeyReplaced": "استبدال مفتاح التثبيت",
+        "recordsStarted": "بدء سجلات الترخيص من جديد",
+        "recordRepaired": "إصلاح نسخة من سجلات الترخيص",
+        "warningsChanged": "تغيير تحذيرات الترخيص",
+        "warningsTested": "اختبار تحذيرات الترخيص"
       },
       "video": {
         "bookmarkCreated": "تم وضع إشارة مرجعية في تسجيل",
@@ -3213,6 +3281,11 @@
       "family": {
         "identity": "الهوية",
         "config": "الإعدادات",
+        "cluster": "المجموعة",
+        "files": "الملفات",
+        "health": "حالة النظام",
+        "unknown": "غير معروف",
+        "notifications": "الإشعارات",
         "rights": "الصلاحيات",
         "commands": "الأوامر",
         "alarms": "الإنذارات",
@@ -5412,6 +5485,14 @@
       "configuration": "الإعدادات",
       "notifications": "الإشعارات"
     },
+    "queues": {
+      "alarmAction": "إجراءات الإنذارات",
+      "notification": "الإشعارات",
+      "snapshot": "الصور والإشارات",
+      "script": "البرامج النصية",
+      "webhook": "خطافات الويب",
+      "background": "أعمال الخلفية"
+    },
     "items": {
       "auditBacklog": "سجلات التدقيق في {node}",
       "auditChain": "سلسلة التدقيق",
@@ -5624,6 +5705,11 @@
       },
       "clock": {
         "offset": "الفارق"
+      },
+      "notifications": {
+        "modem": {
+          "signal": "إشارة المودم"
+        }
       },
       "db": {
         "latencyP95": "زمن استجابة قاعدة البيانات (p95)",

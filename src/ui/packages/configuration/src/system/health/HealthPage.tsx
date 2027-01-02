@@ -7,6 +7,7 @@ import { useMemo, useState } from 'react';
 import { useUserTimeZone } from '../../drafts/PublishDialog.tsx';
 import { ConfigPage } from '../../shared/ConfigPage.tsx';
 import { BundleWizard } from './BundleWizard.tsx';
+import { useMetricName } from './metricName.ts';
 import { RelatedEvents } from './RelatedEvents.tsx';
 import { HealthPoint, Sparkline } from './Sparkline.tsx';
 import { ThresholdsEditor } from './ThresholdsEditor.tsx';
@@ -352,6 +353,7 @@ function RecommendationsPanel(props: {
 
 function MetricsList(props: { metrics: readonly HealthMetric[]; caption: string; compact?: boolean }) {
   const t = useT('app');
+  const metricName = useMetricName();
   const value = useMetricValue();
   if (props.metrics.length === 0) {
     return null;
@@ -377,7 +379,7 @@ function MetricsList(props: { metrics: readonly HealthMetric[]; caption: string;
         {props.metrics.map((metric) => (
           <tr key={metric.name}>
             <th scope="row" className="pe-3 text-start font-normal">
-              {t(`health.metrics.${metric.name}`)}
+              {metricName(metric.name)}
             </th>
             <td className="text-end">{value(metric.value, metric.unit)}</td>
             <td className="text-end">
@@ -465,6 +467,7 @@ export function HistoryChart(props: {
   unit?: string | null | undefined;
 }) {
   const t = useT('app');
+  const metricName = useMetricName();
   const value = useMetricValue();
   const width = 480;
   const height = 80;
@@ -484,13 +487,13 @@ export function HistoryChart(props: {
     ...[...props.points].reverse().map((point) => `${x(point.at).toFixed(1)},${y(point.min).toFixed(1)}`),
   ].join(' ');
   const label = t('health.ui.chart', {
-    metric: t(`health.metrics.${props.metric}`),
+    metric: metricName(props.metric),
     min: value(low, props.unit),
     max: value(high, props.unit),
   });
   return (
     <figure className="flex flex-col gap-1">
-      <figcaption className="text-xs">{t(`health.metrics.${props.metric}`)}</figcaption>
+      <figcaption className="text-xs">{metricName(props.metric)}</figcaption>
       <svg
         role="img"
         aria-label={label}

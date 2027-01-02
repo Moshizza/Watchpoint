@@ -378,6 +378,52 @@
       "mismatch": "These values cannot be combined or compared (wrong types)."
     }
   },
+  "scm": {
+    "capability": {
+      "missing": "The capability {capability} does not exist.",
+      "version_unsatisfied": "The capability {capability} is needed in version {range}; version {available} is there.",
+      "duplicate": "The capability {id} {version} is defined twice."
+    },
+    "type": {
+      "missing": "The device type {type} {version} does not exist.",
+      "duplicate": "The device type {id} {version} is defined twice.",
+      "extends_cycle": "The device type extends itself: {chain}.",
+      "extends_too_deep": "The device type extends a chain of more than {max} types.",
+      "health_missing": "The device type does not have the capability “health”.",
+      "primary_property_unknown": "The main property {property} does not exist for this device type.",
+      "override_property_unknown": "The state summary uses the property {property}, which this device type does not have.",
+      "override_value_unknown": "The state summary uses the value {value}, which the property {property} cannot have.",
+      "exclude_unknown": "{member} is left out, but the capability does not have it."
+    },
+    "command": {
+      "effect_property_unknown": "The command {command} expects a change of the property {property}, which does not exist."
+    },
+    "property": {
+      "writable_without_setter": "The property {property} can be written, but the command {command} is missing."
+    },
+    "i18n": {
+      "key_missing": "The text {key} is missing in the language {culture}.",
+      "title_field_optional": "The title uses fields that an event may lack ({fields}); the text {key} without them is missing in the language {culture}."
+    },
+    "symbol": {
+      "missing": "The symbol {symbol} has no picture for the state {state}.",
+      "unsafe": "The symbol contains something that is not allowed ({reason})."
+    },
+    "manifest": {
+      "file_hash_mismatch": "The file {file} does not match the hash listed in the manifest.",
+      "file_unlisted": "The file {file} is not listed in the manifest.",
+      "file_missing": "The file {file} is missing in the package.",
+      "native_requires_isolation": "A package with native code must run in an isolated process.",
+      "actions_require_diagnostics": "The connector has actions, but does not say that it supports diagnostics.",
+      "connector_assembly_unlisted": "The program file {assembly} of a connector is not listed in the manifest."
+    },
+    "rule": {
+      "template_unresolved": "The alarm rule {rule} does not exist."
+    },
+    "document": {
+      "invalid": "The document is not valid ({reason})."
+    }
+  },
   "history": {
     "series": {
       "not_found": "Nothing recorded to show for this value."
@@ -401,6 +447,11 @@
       "executable_missing": "The program of process {name} is missing ({path}).",
       "failed": "The process {name} has failed.",
       "not_found": "The process {name} was not found."
+    },
+    "seed": {
+      "invalid": "The test data are not valid.",
+      "not_development": "Test data can only be loaded in a development installation.",
+      "reference_unknown": "This refers to something that does not exist (expected: {expected})."
     }
   },
   "identity": {
@@ -500,10 +551,15 @@
       "login_invalid": "A login name has 2 to 64 letters, digits or the characters . _ @ -"
     },
     "webauthn": {
-      "not_configured": "Security keys are not configured on this site."
+      "not_configured": "Security keys are not configured on this site.",
+      "invalid": "The passkey was not accepted."
     },
     "kiosk": {
       "exit_refused": "Only an administrator can leave kiosk mode."
+    },
+    "settings": {
+      "invalid": "The sign-in settings of the service are not valid.",
+      "unknown_key": "This setting does not exist."
     }
   },
   "model": {
@@ -539,6 +595,9 @@
       "too_long": "This value is too long.",
       "type_mismatch": "This value has the wrong type.",
       "unit_incompatible": "This unit is not compatible with the property."
+    },
+    "standard_library": {
+      "invalid": "The device types that come with Watchpoint are not valid: {problems}"
     }
   },
   "pipeline": {
@@ -811,6 +870,14 @@
     "package": {
       "transfer_failed": "The integration host could not download the package.",
       "signature_invalid": "The package failed its verification on the integration host."
+    },
+    "context": {
+      "failed": "The service could not answer the integration host ({detail}).",
+      "unknown": "The integration host asked for something this version of the service does not know ({kind})."
+    },
+    "instance": {
+      "not_found": "The integration host does not run this connection ({instance}).",
+      "not_initialized": "The connection is not ready on the integration host yet ({instance})."
     }
   },
   "alarms": {
@@ -894,6 +961,9 @@
     }
   },
   "scr": {
+    "compile": {
+      "failed": "The script could not be compiled."
+    },
     "api": {
       "ambiguous_name": "\"{name}\" fits more than one; use the id.",
       "forbidden": "The identity of the script may not do this ({permission}).",
