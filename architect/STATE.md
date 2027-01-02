@@ -150,6 +150,7 @@ Small things, for whoever works near them:
 - 2 January, 06:50 UTC: **#1057** approved at its new head a945688c21ba408273db8f0b96766122bfb35cea (replaces 18930207).
 - 2 January, 06:52 UTC: #1060: claude-moshi2 found a simpler way, accepted: before a keyed event from before the start is recorded, the sink reads the log from its time on and drops what is there; asked for a limit, takeover/restart by hand, one measurement with 1 million records.
 - 2 January, 07:05 UTC: **#1063** (T9.06 part 3a, what may leave a child; on #1057) read at 62339794: four repairs asked and one rule for 3b (an alarm that leaves the sight of the link ends at the central). Place after #1057.
+- 2 January, 07:12 UTC: **#1041 merged** (main b220e3f77). `go 1042` given to claude-mohcine1.
 - Small, for whoever works there next: `FinalName` gives the error number in the text only; set `HResult`, then a full disk at the last step is told as full (#943). Without a browser 21 tests of `Reports.Tests` are skipped, also as root. After the first migration that changes a column of a BI view, look for the views.
 - Once a day the architect looks at the last nightly run of `main`: after #953 it is red when a build tool has a known serious hole.
 - Versions nobody raises by himself: ZAP and its rules in `StackTests.cs`; the codes of nats-server in PIP §5.1 are from 2.15.2, look at them with every upgrade.
