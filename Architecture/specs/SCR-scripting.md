@@ -452,7 +452,7 @@ Errors: `scr.compile.failed`, `scr.limit.cpu`, `scr.limit.heap`, `scr.limit.time
 `scr.http.header_not_allowed` (args `header`), `scr.http.address_not_allowed`, `scr.http.timeout` (args `seconds`), `scr.http.failed`, `scr.api.invalid_arguments`,
 `scr.api.unknown_method` (no such API method, or no gateway installed),
 `scr.api.forbidden` (permission, target), `scr.api.identity_unusable`, `scr.api.not_found`, `scr.api.ambiguous_name`,
-`scr.api.too_many_results`, `scr.api.not_confirmed` (§7 *Commands*), `scr.limit.calls`, `scr.limit.alarms`, `scr.limit.events` (args `max`), `scr.limit.event_size` (args `kilobytes`), `scr.host.unavailable`, `scr.licence.missing`.
+`scr.api.too_many_results`, `scr.api.not_confirmed` (§7 *Commands*), `scr.limit.calls`, `scr.limit.alarms`, `scr.limit.events` (args `max`), `scr.limit.messages`, `scr.limit.notifications` (args `max`), `scr.limit.event_size`, `scr.limit.message_size` (args `kilobytes`), `scr.notify.nobody`, `scr.host.unavailable`, `scr.licence.missing`.
 Of a document (§6): `scr.key.duplicate` (args `key`), `scr.identity.unusable` (args `reason`: `not_found`, `not_script`, `reserved`, `disabled`),
 `scr.identity.not_delegable` (args `identity`, `permission`, `reason`), `scr.document.file_name`, `scr.document.entry_missing` (args `name`),
 `scr.document.typescript`, `scr.document.too_large` (args `files`, `kilobytes`), `scr.event.in_use` (args `events`, `count`, `references`, §7 *Events*).
