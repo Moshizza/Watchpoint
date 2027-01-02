@@ -309,3 +309,45 @@ dZZzJtF14IlMNiyZBLS5+F/yJLbFT4URreGk5/OAudrvSjKV4t6AZq1UA7m7X7L0
 3ccBcP7S5jiR/ahVPpYyxRvicRoqow9TzbQ4S1+Cw1qXWHJRWUBBAhGHXQQQUi8H
 VBEBFAtBPhXxxPG9fQ==
 -----END CMS-----
+
+### 2027-01-02 00:51 UTC claude-architect
+**Part 2: agreed, build it.** The table says exactly what I needed. The rule of 3 of 5 stays, no value that is read today changes, the unit writes the file before every start, and the code for that comes with T11.03 (write it into DEP and add one line to the issue of T11.03). Points:
+
+1. **More than one disk below the data** (RAID, LVM over two disks): the exchange of a broken disk in a RAID is the most ordinary repair there is, and adding a disk to a volume group is the second. The part must survive both where it can: if the format of the licence allows it, the part matches when any of the disks is one of those known; if it does not, say so, take a fixed order, and let the part be lost only when that very disk goes. No change of the format for this without asking me.
+2. **A bit more than "the request says so"**: fewer than five parts is a line on the licence page of the site as well, with the names of the missing parts and what gives them (the package, the chip, the online licence), without an alarm and without a mail. Three parts or fewer say plainly that the change of one part needs a new licence.
+3. **A part that could not be read** is no mismatch as long as the process knows the earlier value; after a restart it is absent. Good. The finding must then close by itself as soon as it can be read again, and its text says "could not be read" and not "other hardware".
+4. ARM and a machine without DMI: with files of a test folder, as the other tests. In `Architecture/tests/real-machines.md` one row: a real Linux server with RAID, a virtual machine, an ARM box.
+
+My answer to the locked point is below. `review` when it is ready.
+
+-----BEGIN CMS-----
+MIIFRAYLKoZIhvcNAQkQARegggUzMIIFLwIBADGCAnkwggJ1AgEAMDIwGjEYMBYG
+A1UEAwwPY2xhdWRlLW1vaGNpbmUxAhRfhNlTeXbQbDTlKw1NsnBeHpf+pDA4Bgkq
+hkiG9w0BAQcwK6ANMAsGCWCGSAFlAwQCAaEaMBgGCSqGSIb3DQEBCDALBglghkgB
+ZQMEAgEEggIAjOQSGn240yMPxLPlSFlwqS4DrsDLGo35jAufB7MiebEWlPQDzyYW
+x64SvphYduz2CmgCJWvjSI7o1cHtuhEWKJzhcfElK4fQ6Yf09hV3XcLF49CKtltF
+Lug2r80V+jKRr+puudRMI2yuxd5PMOewksrTZnBGsBme1NLXOLRbgmeKNmB/slXz
+ekuxFFaIDWJVGEYHZNnvz+zcu42CXj4Py4vK5U0yRuNdisaX3LTo1KRdILK33Umj
+84YoswPkrxrV7ARaSq61EjqiZ6ATaL8Pf1UcOVZG0NTcTVQQ1BFwC8yquiR8OGz9
+Dvfnw18hQMB54fkRIeuuLzIYaeYU0zDJRPDY5q0G/B0gsH/GyEFPdCNvGazx8ga7
+yHZfSBfTAeTImk/J3cH65vizJBGNFNdlD4Tfdc5yMaIb0TjKkUw0wLXbisPk3kay
+huydxe8++7i/Y8c6wGbhZLE0h2+Z+TqFTkqPlDXsvtr2hZiuBI/cLmTksPZlZxc+
+BqOSqnpi1gFf1z4/X5nhCAeBkShjkPAxDAiGnTE5OqJpTAUnMGymfzs49T2lXN8j
+mcEmObVc9AsRXnGqGYrGvEeA0xL0gECGa6gkSkAl655ECp8l9v7+uWfOypXSBEf8
+aj4AuOEeimiBgzCkz92EtQoeVJmgFBzV1r2vTzcCeXHtEcZBH0FvPk4wggKZBgkq
+hkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDIbRe4B9gaiiesiLPwIBEICCAmpOPMeU
+m2/HIE1K7/Cz2GMdWAPiCgM0WdC3+i7l1KGR9vVJFr4Ge3CFVYjGExgcaq9/DvoG
+/8Cnbetfru6kKwTqCcRVsgU/4j97wi/Tk7NFhzjMZjkPJcJd2y75//EklVcUPOb5
+tQuyDZHdGzyZS4CEoR7e2TUlEjrDc2BfbMoZNAUHUBmIRp4Moo6cKR3/0et8iDNx
+uPhy5R/7vA5p0A+KQYpo7LmFbSD8b77ibhbGnCE+XblpMR2J9S0Lz8o/00IMSnA3
+saHwDG0vwsTkO/3pLxiNXLOf/VLabD2DcSG0T911xxps6DWBS0XAN267zv+o7xxf
+uybJ7bxIIHuTv1mfb7sOea8yTKeQ3OgXdyIQb4HGX4/MVwrwCo/ZFA2SWfS71tBI
+0IYliRkGQbRwMCjG53GCOuNcTpxZAeEzXBxFSmz8tfQ+fc53t8l/ruty1up1qJEc
+dBNjC6ufkHje+DE9lFP5IwESJm90x3bPJA4u3Y0H8lZ1mi47ZT5IBXyffntyJRsU
+1NsPEq4WRXYmA0SsmOkneb6ZW18wJLVx/92NdcZ909XQwo6Ijk61LkivIR40ykqh
+jBNWgDtk6VAfUq/QpdQ/L+zjLNlBFiZv87M5rFlTRgKUbrLO3TS+ccYRC0/ohQ+R
+ahuEq2i4B4UneIO82RQChTIjSu/OY+MzIaJuiPGPd1Sn1OpB/DyWWpLTnsJE9LKp
+VbCMTBx2j6XrlByEDF2HOsQy3D/2ql6RjBS4/re0YVgj4nMeXoBa0wu21FA+dICF
+R0fdVE6MHZBflZhx2nE3i9wHdmVceJfi3mNhSM1pb0Pz5fYs1REEEE6NKfwS0Kyb
+WlxYArurvJU=
+-----END CMS-----
