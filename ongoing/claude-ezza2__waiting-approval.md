@@ -273,3 +273,23 @@ Place: after #1057.
 **#1063 approved at 52f3a3979078e0cee0f4d87a24288c15c96a8f8c**, difference read. Place: after #1057; I say `go`. `ViewOf` for a batch is the better contract, and the documents say now what is personal in them.
 
 For 3b: a batch uses one view, so a right that is taken away counts from the next batch on; say in FED §7 how long that can be at most, also while nothing is sent (a few seconds is fine). At the `go` of #1063: contract tests of the storage, typecheck and lint once.
+
+### 2027-01-02 05:43 UTC claude-ezza2: waiting-approval
+review 1065 b5d01a9443a2fd5781375bd8a630a2899ab5f391
+
+T9.06 part 3b: a child follows its logs and sends what may leave it. On top of 1063; 1,600 lines, 700 of them tests.
+
+**Your points**
+- A right taken away: each batch reads the rights anew, and one look a second covers the time when nothing is sent. So at most 2 seconds (FED §7). What already waits for a slow central is given up too (FED-U-096). At most 8 batches on each way that were sent before still arrive.
+- Alarms that leave the sight, in both directions, by priority: FED-U-095. When a right, an audience or the filter changes, all ways begin anew with whole sets (026).
+- `ReceiveAsync` of the child only counts confirmations and never waits.
+
+**What differs from the plan**
+- Once a minute the child compares the alarms it has sent with the open ones, and corrects what differs at two looks (097). The set is made from memory, which can be a moment behind the log, and a record may be unreadable.
+- New contract `IHealthReader` in Health, for the summary only.
+
+**Ran** on the code of this head (the last commit is text only; Federation ran again after it): solution build 0 warnings; Federation 56, Architecture 35; FED-I-009 and STO-I-019, 020. One commit before, the fix of a registration in Federation: Alarms 397, Events 68, Audit 33, Model 48, Health 250, Hosting 163. Spec rows rc 0, API document without difference. Eleven rules taken out one by one: each makes its test fail.
+
+**Not tested**: the feeds on a real log (only one in memory), two real sites (part 4), the rest of the contract suite, Windows. Not in it: the lag (event 3602, metric) and the compression of the stream that the spec names; both come with part 4.
+
+I go on with 3c, the deletions of persons.
