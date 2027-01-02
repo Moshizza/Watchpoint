@@ -82,7 +82,7 @@ export function fileNameOf(disposition: string | null): string | undefined {
 const tokenExpired = 'identity.token.expired';
 
 /** The service does not know whether the request was carried out; with the same key it is not carried out twice (spec API §5.5). */
-const notConfirmed = 'pipeline.operation.not_confirmed';
+const unsure: ReadonlySet<string> = new Set(['pipeline.operation.not_confirmed', 'api.idempotency.in_progress']);
 /** How long the service recognises a repeat (spec PIP §8.3). */
 const repeatable = 10 * 60 * 1000;
 
@@ -169,7 +169,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       return response;
     } catch (error) {
       const known = unconfirmed.get(asked);
-      if (!(error instanceof NetworkError || (error instanceof ApiError && error.code === notConfirmed))) {
+      if (!(error instanceof NetworkError || (error instanceof ApiError && unsure.has(error.code)))) {
         unconfirmed.delete(asked);
       } else if (known?.key !== key) {
         unconfirmed.set(asked, { key, until });
