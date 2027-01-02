@@ -109,6 +109,14 @@ internal sealed class LicensedSite : IDisposable
 
     public FakeFeatureUsageSource Features { get; } = new();
 
+    /// <summary>The day of the commit of the version that runs; none when the build does not know it.</summary>
+    public DateOnly? ReleasedOn { get; set; } = new(2026, 1, 1);
+
+    /// <summary>The last day of support of the next perpetual licence; none without an end.</summary>
+    public DateOnly? Perpetual { get; set; }
+
+    private string PerpetualJson => Perpetual is { } until ? $$"""{"kind":"perpetual","supportUntil":"{{until:yyyy-MM-dd}}"}""" : """{"kind":"perpetual"}""";
+
     /// <summary>The edition of the next licence.</summary>
     public string Edition { get; set; } = "professional";
 
@@ -214,7 +222,7 @@ internal sealed class LicensedSite : IDisposable
             installationId: LicensedInstallation.ToString(),
             edition: Edition,
             featuresJson: JsonSerializer.Serialize(LicensedFeatures),
-            modelJson: Subscription ? $$"""{"kind":"subscription","termEnd":"{{Text(TermEnd)}}"}""" : """{"kind":"perpetual"}""",
+            modelJson: Subscription ? $$"""{"kind":"subscription","termEnd":"{{Text(TermEnd)}}"}""" : PerpetualJson,
             quotasJson: $$"""{"deviceUnits":{{Units}},"nodes":2{{MoreQuotas}}}""",
             version: ++_version,
             nodesJson: NamesKeys ? JsonSerializer.Serialize(_nodes.Select(n => n.Named), JsonSerializerOptions.Web) : null));
@@ -354,7 +362,7 @@ internal sealed class SiteNode : IDisposable
         Usage = new UsageCalculator(Site.Registry, Site.Classes, Site.Sessions, Site.Mobile, Site.RemoteHosts,
             Site.Features, Clock, cluster: Site.Members, users: Site.Users, records: Records);
         Validator = new LicenceValidator(database, _hardware, Records, Usage, new InstallationIdProvider(ImportHarness.Site, Path.Combine(_folder, "installation-id")),
-            new LongAgo(), Clock, NullLogger<LicenceValidator>.Instance, LicenceDbFixtures.Trusted, trial: false, options: new LicensingOptions { NodeId = _id }, footprints: _footprints, cluster: Site.Members,
+            new Release(Site), Clock, NullLogger<LicenceValidator>.Instance, LicenceDbFixtures.Trusted, trial: false, options: new LicensingOptions { NodeId = _id }, footprints: _footprints, cluster: Site.Members,
             second: new SecondCount(Site.Stored, Site.Classes), chip: _keys, clients: new ClientAddresses(Site.Sessions, Clock));
         Guard = new LicenceGuard(Validator, LicenceDbFixtures.Trusted);
         Seats = new SeatGuard(Guard, () => Site.Sessions, () => Usage);
@@ -478,9 +486,9 @@ internal sealed class SiteNode : IDisposable
         public VirtualisationKind Virtualisation() => VirtualisationKind.None;
     }
 
-    private sealed class LongAgo : IReleaseDateProvider
+    private sealed class Release(LicensedSite site) : IReleaseDateProvider
     {
-        public DateOnly? GetReleaseDate() => new(2026, 1, 1);
+        public DateOnly? GetReleaseDate() => site.ReleasedOn;
     }
 }
 

@@ -180,7 +180,7 @@ Computed when somebody of the staff reads the request; customers and partners ne
 
 | Check | Shown when |
 |---|---|
-| `usageAboveOrder` | The site uses more units, seats, nodes or hosts, or other features, than the chosen lines give (before the choice: the lines that the installation has) |
+| `usageAboveOrder` | The site uses more units, seats, nodes or hosts, or other features, than the chosen lines give (before the choice: the lines that the installation has). What a site did not know and left out (LIC §8) is not above anything |
 | `hardwareElsewhere` | Three of the five hashes of a node (the product's own rule) are in an approved or issued request of another installation; with its id |
 | `manyRehosts` | More than two moves to other hardware in 12 months, this one included |
 | `countryNotInOrder` | The site says a country that is not in the order's list, when the order has one |

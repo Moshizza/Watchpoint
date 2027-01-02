@@ -14,6 +14,7 @@ using Watchpoint.Integrations.Internal.Hosting;
 using Watchpoint.Integrations.Internal.Storage;
 using Watchpoint.Integrations.Loading.Remote;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Secrets.Contracts;
@@ -196,7 +197,69 @@ public sealed partial class RemotePairingTests : IAsyncDisposable
             ("integrations.hostPairingCodeCreated", AuditOutcome.Success), ("integrations.hostPaired", AuditOutcome.Success)]);
     }
 
-    private RemoteHostPairing Pairing() => new(_codes, _registry, Certificates,
+    private sealed class Room(int limit) : IRemoteHostAdmission
+    {
+        public int Limit { get; set; } = limit;
+
+        public Result Admit(int inUse) => inUse >= Limit ? Error.Create(ErrorKind.Unprocessable, "licensing.quota.exceeded", ("used", inUse)) : Result.Success();
+    }
+
+    private static string? CodeOf<T>(Result<T> result) => result.IsSuccess ? null : result.Error.Code.Value;
+
+    [Fact]
+    public async Task IHO_U_089_One_more_remote_host_than_the_licence_has_is_refused_and_those_that_are_paired_go_on()
+    {
+        const string full = "licensing.quota.exceeded";
+        var room = new Room(2);
+        var remote = new RemoteHostRegistryTests.FakeRemoteHosts();
+        await using var registry = new HostRegistry(new HostRegistryFeed(), _hosts, _time, NullLogger<HostRegistry>.Instance, remote: remote, admission: () => room);
+        registry.Loaded.ShouldBeFalse();
+        await registry.StartAsync(Ct);
+        registry.Loaded.ShouldBeTrue();
+        var pairing = Pairing(registry);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        async Task<PairingCodeCreated> CodeAsync(string? machine = null) => (await pairing.CreateCodeAsync(null, machine, Admin, Ct)).Value;
+        Task<Result<PairResult>> PairAsync(PairingCodeCreated code, string machine) => pairing.PairAsync(Request(code.Code, key, machine), Client, Ct);
+
+        var (a, b, late) = (await CodeAsync(), await CodeAsync(), await CodeAsync());
+        (await PairAsync(a, "gw-a")).IsSuccess.ShouldBeTrue();
+        (await PairAsync(b, "gw-b")).IsSuccess.ShouldBeTrue();
+        foreach (var host in new[] { a, b })
+        {
+            remote.Set(host.HostId.Value, HostState.Ready);
+        }
+
+        // Full: said where the code is made, and where an older code comes late, which it does not use up.
+        CodeOf(await pairing.CreateCodeAsync(null, null, Admin, Ct)).ShouldBe(full);
+        CodeOf(await pairing.CreateCodeAsync(null, "gw-c", Admin, Ct)).ShouldBe(full);
+        CodeOf(await PairAsync(late, "gw-c")).ShouldBe(full);
+        _audit.Records[^1].Outcome.ShouldBe(AuditOutcome.Failure);
+
+        // A licence with less room: what is paired goes on, also after a start; only one that was switched off does not come back.
+        room.Limit = 1;
+        (registry.Credential(a.HostId.Value)!.Enabled, registry.Credential(b.HostId.Value)!.Enabled).ShouldBe((true, true));
+        (await registry.SetEnabledAsync(b.HostId, false, Admin, Ct)).IsSuccess.ShouldBeTrue();
+        (await registry.SetEnabledAsync(b.HostId, true, Admin, Ct)).Error.Code.Value.ShouldBe(full);
+        room.Limit = 2;
+        (await registry.SetEnabledAsync(b.HostId, true, Admin, Ct)).IsSuccess.ShouldBeTrue();
+        (await PairAsync(late, "gw-c")).Error.Code.Value.ShouldBe(full);
+
+        // A repaired computer in its own place: not while the one before is connected; then that one is switched off.
+        var again = await CodeAsync("GW-A");
+        CodeOf(await PairAsync(again, "gw-a")).ShouldBe(full);
+        remote.Set(a.HostId.Value, HostState.Unavailable);
+        (await PairAsync(again, "gw-a")).IsSuccess.ShouldBeTrue();
+        registry.Credential(a.HostId.Value)!.Enabled.ShouldBeFalse();
+        registry.Credential(again.HostId.Value)!.Enabled.ShouldBeTrue();
+        registry.All.Count(h => h.Enabled).ShouldBe(2);
+        remote.Disconnects.ShouldBe([(b.HostId.Value, "disabled"), (a.HostId.Value, "disabled")]);
+
+        // With room again the late code is still good.
+        room.Limit = 3;
+        (await PairAsync(late, "gw-c")).IsSuccess.ShouldBeTrue();
+    }
+
+    private RemoteHostPairing Pairing(HostRegistry? registry = null) => new(_codes, registry ?? _registry, Certificates,
         new HostingOptions { RemotePublicAddresses = ["https://wp.example:7444"] }, _audit, _time, NullLogger<RemoteHostPairing>.Instance);
 
     private static PairRequest Request(string code, ECDsa key, string machine = "plant-a-gw") =>

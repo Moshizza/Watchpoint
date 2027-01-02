@@ -105,6 +105,26 @@ public class UsedFeaturesTests
         new RemoteHostGuard(new LicenceGuard(fresh.Validator)).Admit(1000).IsSuccess.ShouldBeTrue();
     }
 
+    [Fact]
+    public async Task LIC_U_331_A_version_newer_than_the_support_is_shown_and_restricts_nothing()
+    {
+        var (site, node) = await LicensedSite.CreateAsync();
+        using var _ = site;
+        site.Perpetual = new DateOnly(2026, 6, 1);
+        await node.RenewAsync();
+
+        site.ReleasedOn = new DateOnly(2026, 6, 1);
+        (await node.EvaluateAsync()).Issues.ShouldBeEmpty();
+        site.ReleasedOn = null;
+        (await node.EvaluateAsync()).Issues.ShouldBeEmpty();
+        site.ReleasedOn = new DateOnly(2026, 6, 2);
+        var status = await LaterAsync(site, node);
+
+        status.State.ShouldBe(LicenceState.Licensed);
+        var issue = status.Issues.ShouldHaveSingleItem();
+        (issue.Kind, issue.GraceUntil, issue.Details["supportUntil"]).ShouldBe((LicenceIssueKind.SupportExpired, null, "2026-06-01"));
+    }
+
     [Theory]
     [InlineData("2027-01-02T03:07:43+00:00", "2027-01-02")]
     [InlineData("2027-01-02T00:30:00+01:00", "2027-01-01")]
