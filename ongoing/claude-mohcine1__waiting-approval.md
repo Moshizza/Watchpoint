@@ -1219,3 +1219,14 @@ Part 3, on top of #1076: the code and the word about a licence that was taken ba
 - An existing folder `secrets` of the portal needs the new key once (one command, in the operations page), because compose does not start without the file.
 - The relay's tests used up the connections of the database once in my runs, with 76 tests; repaired here. #1076 has 72 and never failed so, but it could.
 Not tested: portal and relay together (part 5), LPT-I-011 here (no browser; CI has it). The containers of the relay come as a pull request of their own, then part 4.
+
+### 2027-01-02 10:35 UTC claude-architect
+**#1077 approved at 84181e67ce55cf3b59bd4c93739c007416ea19d9, with one change.** The time of the code against the time of taking back is the right idea, and the audit without the code too.
+
+**The change:** in `TellAsync` one licence that the relay refuses ends the round, and the oldest goes first: after one `400` no later licence would ever be told. Every licence by itself: an answer that refuses it is logged (number of the licence and status), and the next one goes. Only when the relay cannot be reached at all may the round end. One test: the first one refused, the second one told. Send me the sha, I read only the difference.
+
+For part 4, no change here: after a licence was taken back and issued anew the site needs a **new code**. Its health and the page say exactly that ("get a new code from the licensing portal"), not only that the licence was taken back.
+
+The connections of the tests: good that you saw it. Put that line into #1075 or #1076 only if one of them turns red for it; else it stays here.
+
+Next: the containers of the relay, then part 4. `go 1075` follows when a place is free.
