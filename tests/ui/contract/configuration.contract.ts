@@ -161,6 +161,41 @@ test('X-UIF-CFG-C-002 the look of the site is chosen and published, and the prog
   await page.close();
 });
 
+test('X-UIF-UIO-C-002 the first click after a search for recipients counts, with a choice and without one', async () => {
+  const page = await openDesktopUi(browser, node.url);
+  page.setDefaultTimeout(10_000);
+  // Room for the whole form: where it scrolls, the browser itself holds in place what is looked at.
+  await page.setViewportSize({ width: 1280, height: 2400 });
+  await page.getByRole('radio', { name: 'Configuration' }).click();
+  await page.getByTestId('config-navigator').getByRole('link', { name: 'Licence', exact: true }).click();
+  const warnings = page.getByTestId('licence-warnings');
+  const recipients = warnings.getByTestId('warning-recipients');
+  const search = recipients.getByRole('searchbox');
+  const entry = recipients.getByRole('button', { name: /^admin/i });
+  const daily = warnings.getByRole('checkbox', { name: /^Every day/ });
+  // A mouse that is pressed, and let go where it was: only what has not moved in between is clicked.
+  const click = async () => {
+    const box = await daily.boundingBox();
+    await page.mouse.move((box?.x ?? 0) + (box?.width ?? 0) / 2, (box?.y ?? 0) + (box?.height ?? 0) / 2);
+    await page.mouse.down();
+    await expect(entry).toHaveCount(0);
+    await page.mouse.up();
+  };
+  const before = await daily.isChecked();
+
+  await search.click();
+  await expect(entry).toBeVisible();
+  await click();
+  expect(await daily.isChecked(), 'left without a choice').toBe(!before);
+
+  await search.fill('admin');
+  await entry.click();
+  await expect(recipients.getByRole('button', { name: /^Remove/ })).toHaveCount(1);
+  await click();
+  expect(await daily.isChecked(), 'after a choice').toBe(before);
+  await page.close();
+});
+
 test('X-UIF-IRT-C-001 a connection is deleted on its page with its devices, in Arabic and with little room', async () => {
   const admin = await ApiDriver.signIn(adminLogin, adminPassword);
   const { id } = await admin.connection('Simulator');

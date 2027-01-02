@@ -29,6 +29,9 @@ public abstract class ConnectorConformanceTests<TConnector> where TConnector : I
     /// <summary>Creates secret credentials matching the simulator.</summary>
     protected abstract IReadOnlyDictionary<string, string> CreateSecrets(IVendorSimulator sim);
 
+    /// <summary>Gets the door that the commands of INT-C-015 and INT-C-016 go to, with the server the connector gives it.</summary>
+    protected virtual DeviceKey CommandTarget => new("sim-root", "door-0001");
+
     /// <summary>Gets the conformance test options declaring supported features and timings.</summary>
     protected virtual ConformanceOptions Options => new();
 
@@ -411,7 +414,7 @@ public abstract class ConnectorConformanceTests<TConnector> where TConnector : I
         await connector.InitializeAsync(context, CancellationToken.None);
         await connector.StartAsync(CancellationToken.None);
 
-        var target = new DeviceHandle(new DeviceKey("sim-root", "door-0001"), "ac.door", "1.0", new Dictionary<string, WpValue>(), []);
+        var target = new DeviceHandle(CommandTarget, "ac.door", "1.0", new Dictionary<string, WpValue>(), []);
         var command = new ConnectorCommand(Guid.NewGuid(), target, "openable.open", new Dictionary<string, WpValue>(), time.GetUtcNow().AddSeconds(5), 1, CommandPriority.Normal);
 
         var executor = (ICommandExecutor)connector;
@@ -441,7 +444,7 @@ public abstract class ConnectorConformanceTests<TConnector> where TConnector : I
         await connector.InitializeAsync(context, CancellationToken.None);
         await connector.StartAsync(CancellationToken.None);
 
-        var target = new DeviceHandle(new DeviceKey("sim-root", "door-0001"), "ac.door", "1.0", new Dictionary<string, WpValue>(), []);
+        var target = new DeviceHandle(CommandTarget, "ac.door", "1.0", new Dictionary<string, WpValue>(), []);
         var command = new ConnectorCommand(Guid.NewGuid(), target, "openable.open", new Dictionary<string, WpValue>(), time.GetUtcNow().AddSeconds(5), 1, CommandPriority.Normal);
 
         var executor = (ICommandExecutor)connector;
@@ -473,7 +476,7 @@ public abstract class ConnectorConformanceTests<TConnector> where TConnector : I
         await connector.InitializeAsync(context, CancellationToken.None);
         await connector.StartAsync(CancellationToken.None);
 
-        var target = new DeviceHandle(new DeviceKey("sim-root", "door-0001"), "ac.door", "1.0", new Dictionary<string, WpValue>(), []);
+        var target = new DeviceHandle(CommandTarget, "ac.door", "1.0", new Dictionary<string, WpValue>(), []);
         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
         var command = new ConnectorCommand(Guid.NewGuid(), target, "openable.open", new Dictionary<string, WpValue>(), time.GetUtcNow().AddMilliseconds(200), 1, CommandPriority.Normal);
 
@@ -582,7 +585,7 @@ public abstract class ConnectorConformanceTests<TConnector> where TConnector : I
         await connector.InitializeAsync(context, CancellationToken.None);
         await connector.StartAsync(CancellationToken.None);
 
-        var target1 = new DeviceHandle(new DeviceKey("sim-root", "door-0001"), "ac.door", "1.0", new Dictionary<string, WpValue>(), []);
+        var target1 = new DeviceHandle(CommandTarget, "ac.door", "1.0", new Dictionary<string, WpValue>(), []);
         var target2 = new DeviceHandle(new DeviceKey("sim-root", "door-0002"), "ac.door", "1.0", new Dictionary<string, WpValue>(), []);
 
         // The first of the three is refused: results in another order name the wrong command.
@@ -836,7 +839,7 @@ public abstract class ConnectorConformanceTests<TConnector> where TConnector : I
 
         if (connector is ICommandExecutor executor && Options.SupportsCommands)
         {
-            var target = new DeviceHandle(new DeviceKey("sim-root", "door-0001"), "ac.door", "1.0", new Dictionary<string, WpValue>(), []);
+            var target = new DeviceHandle(CommandTarget, "ac.door", "1.0", new Dictionary<string, WpValue>(), []);
             var command = new ConnectorCommand(Guid.NewGuid(), target, "openable.open", new Dictionary<string, WpValue>(), time.GetUtcNow().AddSeconds(5), 1, CommandPriority.Normal);
             await executor.ExecuteAsync(command, CancellationToken.None);
         }

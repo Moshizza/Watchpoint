@@ -63,6 +63,9 @@ internal static partial class LicensingLog
     [LoggerMessage(EventId = 3437, Level = LogLevel.Warning, Message = "The check-in of licence {LicenceId} with the portal failed: {Reason}; it is tried again")]
     public static partial void CheckInFailed(ILogger logger, string licenceId, CheckInFailure reason);
 
+    [LoggerMessage(EventId = 3438, Level = LogLevel.Warning, Message = "Whether {Option} is used could not be looked at; the licence goes on without it")]
+    public static partial void OptionNotLookedAt(ILogger logger, string option, Exception exception);
+
     [LoggerMessage(EventId = 3433, Level = LogLevel.Warning, Message = "A warning about the licence could not be handed over; it is tried again")]
     public static partial void WarningNotSent(ILogger logger, Exception exception);
 

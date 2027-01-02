@@ -64,6 +64,7 @@ public static class ScriptingModule
         services.AddModuleStorage<ScriptingDbContext>(ScriptingDbContext.ModuleName, p => p.Add<ScriptingPostgresDbContext>("postgres"));
         services.AddSingleton<IScriptStore, ScriptStore>();
         services.AddSingleton<IScriptStorage, ScriptStorage>();
+        services.AddSingleton<IPublishedScripts, PublishedScripts>();
         services.AddSingleton<EndpointSecrets>();
         services.AddSingleton<IConfigModuleDocuments, ScriptDocuments>();
         services.AddSingleton<IConfigApplier, ScriptApplier>();

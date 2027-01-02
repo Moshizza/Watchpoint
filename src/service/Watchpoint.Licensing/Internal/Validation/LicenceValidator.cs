@@ -471,6 +471,7 @@ internal sealed class LicenceValidator : IDisposable
         if (document is not null)
         {
             ValidateQuotas(document, usage with { DeviceUnits = units }, issues, previous, now);
+            ValidateFeatures(document.Payload, usage, issues, previous, now);
         }
 
         var copied = _records.OtherMachine ? "node" : document?.Payload is { Type: LicenceType.OnlineValidated } checkedIn
@@ -701,22 +702,39 @@ internal sealed class LicenceValidator : IDisposable
         return false;
     }
 
-    // What is refused where somebody signs in restricts nothing afterwards: seats and mobile users above their limit are shown. Nothing refuses what a failover or an import
-    // brings in device units and remote hosts: these have their time.
+    // What is refused where somebody signs in, or where a remote host is paired, restricts nothing afterwards: above their limit these are shown. Nothing refuses what a
+    // failover or an import brings in device units: these have their time.
     private void ValidateQuotas(LicenceDocument document, Usage usage, List<LicenceIssue> issues, IReadOnlyDictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now)
     {
         var quotas = Editions.ResolveQuotas(document.Payload.Edition, document.Payload.Quotas);
         CheckQuota(quotas.DeviceUnits, usage.DeviceUnits, "deviceUnits", issues, previous, now);
-        CheckQuota(quotas.RemoteHosts, usage.RemoteHosts, "remoteHosts", issues, previous, now);
-        (string Name, int Used, int? Limit)[] signedIn =
+        (string Name, int? Used, int? Limit)[] shown =
         [
             ("desktopSeats", _usageCalculator.SeatsHeldAgainst(ClientKind.Desktop, quotas.DesktopSeats), quotas.DesktopSeats),
             ("webSeats", _usageCalculator.SeatsHeldAgainst(ClientKind.Web, quotas.WebSeats), quotas.WebSeats),
             ("mobileUsers", usage.MobileUsers, quotas.MobileUsers),
+            ("remoteHosts", usage.RemoteHosts, quotas.RemoteHosts),
         ];
-        if (signedIn.FirstOrDefault(q => q.Used > q.Limit) is { Name: not null } over)
+        if (shown.FirstOrDefault(q => q.Used > q.Limit) is { Name: not null } over)
         {
             Add(issues, previous, now, LicenceIssueKind.QuotaExceeded, ("quota", over.Name), ("used", over.Used), ("limit", over.Limit));
+        }
+    }
+
+    // A line only for what is refused as well when it is new (spec LIC §10). A trial includes any two integrations, whatever its list says.
+    private void ValidateFeatures(LicencePayload payload, Usage usage, List<LicenceIssue> issues, IReadOnlyDictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now)
+    {
+        if (payload.Model.Kind == LicenceModelKind.Trial)
+        {
+            return;
+        }
+
+        var missing = usage.Features.Where(f => f.StartsWith("int.", StringComparison.Ordinal) || f == FeatureUsage.Scripting)
+            .Except(Editions.ResolveFeatures(payload.Edition, payload.Features), StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+        if (missing.Count > 0)
+        {
+            Add(issues, previous, now, LicenceIssueKind.FeatureMissing,
+                [("features", missing), .. missing.Contains(FeatureUsage.Scripting) ? [("scripts", _usageCalculator.ScriptsRun switch { true => "running", false => "stopped", null => "unknown" })] : Array.Empty<(string, object?)>()]);
         }
     }
 

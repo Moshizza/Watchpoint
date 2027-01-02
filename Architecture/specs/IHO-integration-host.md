@@ -447,6 +447,11 @@ and `revoked_host_certificates` (thumbprint, host_id, revoked_at, not_after). Lo
    certificate, so a lost answer only means a later retry; audit `integrations.hostCertificateRenewed` (system actor
    `remote-host:<id>`). On disk: `host.key.next`, then `host.json`, then the key is moved; a cut between them is
    repaired at load (the key matching the stored certificate wins). Host logs 20/21.
+   **The licence has a number of remote hosts** (`IRemoteHostAdmission`, LIC §10, #1031). One more is refused with `licensing.quota.exceeded`: when the code is made, when it is used (which does not
+   count against the code), and when a host that was switched off is switched on. Hosts that are paired go on, whatever the licence says. **A repaired computer takes its own place**: when
+   the licence is full, a host with the machine name of exactly one host that is switched on is paired when that one had no link for 5 minutes, those since the start of the node counted (a working host tries
+   again at least every minute, §9). That one is switched off, and the audit entry of the pairing names it (`replaces`; log 1914). A code for an expected machine is made for the same case. **Else it is refused**, and
+   always in a cluster: a node sees its own links only and cannot know that no other node has the host. Then the person switches the old one off first, which makes room; the text of the refusal says so.
 6. `run [--restarted-by-service] [--data <dir>]` runs the paired host (exit 5 when the folder is not paired); `service install` registers it:
    Linux a systemd unit (system user `watchpoint-host`, `Restart=always`, `NoNewPrivileges`, `ProtectSystem=strict`,
    `ProtectHome`, `PrivateTmp`, `ReadWritePaths=<data>`, `UMask=0077`); Windows a service under the virtual account

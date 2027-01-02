@@ -13,7 +13,9 @@ using Watchpoint.Integrations.Hosting.Contracts;
 using Watchpoint.Integrations.Internal.Hosting;
 using Watchpoint.Integrations.Internal.Storage;
 using Watchpoint.Integrations.Loading.Remote;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Secrets.Contracts;
@@ -196,7 +198,144 @@ public sealed partial class RemotePairingTests : IAsyncDisposable
             ("integrations.hostPairingCodeCreated", AuditOutcome.Success), ("integrations.hostPaired", AuditOutcome.Success)]);
     }
 
-    private RemoteHostPairing Pairing() => new(_codes, _registry, Certificates,
+    private sealed class Room(int limit) : IRemoteHostAdmission
+    {
+        public int Limit { get; set; } = limit;
+
+        public Result Admit(int inUse) => inUse >= Limit ? Error.Create(ErrorKind.Unprocessable, "licensing.quota.exceeded", ("used", inUse)) : Result.Success();
+    }
+
+    private static string? CodeOf<T>(Result<T> result) => result.IsSuccess ? null : result.Error.Code.Value;
+
+    [Fact]
+    public async Task IHO_U_089_One_more_remote_host_than_the_licence_has_is_refused_and_those_that_are_paired_go_on()
+    {
+        const string full = "licensing.quota.exceeded";
+        var room = new Room(2);
+        var remote = new RemoteHostRegistryTests.FakeRemoteHosts();
+        await using var registry = new HostRegistry(new HostRegistryFeed(), _hosts, _time, NullLogger<HostRegistry>.Instance, remote: remote, admission: () => room);
+        registry.Loaded.ShouldBeFalse();
+        await registry.StartAsync(Ct);
+        registry.Loaded.ShouldBeTrue();
+        var pairing = Pairing(registry);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        async Task<PairingCodeCreated> CodeAsync(string? machine = null) => (await pairing.CreateCodeAsync(null, machine, Admin, Ct)).Value;
+        Task<Result<PairResult>> PairAsync(PairingCodeCreated code, string machine) => pairing.PairAsync(Request(code.Code, key, machine), Client, Ct);
+
+        var (a, b, late) = (await CodeAsync(), await CodeAsync(), await CodeAsync());
+        (await PairAsync(a, "gw-a")).IsSuccess.ShouldBeTrue();
+        (await PairAsync(b, "gw-b")).IsSuccess.ShouldBeTrue();
+        foreach (var host in new[] { a, b })
+        {
+            remote.Set(host.HostId.Value, HostState.Ready);
+        }
+
+        // Full: said where the code is made, and where an older code comes late, which it does not use up.
+        CodeOf(await pairing.CreateCodeAsync(null, null, Admin, Ct)).ShouldBe(full);
+        CodeOf(await pairing.CreateCodeAsync(null, "gw-c", Admin, Ct)).ShouldBe(full);
+        CodeOf(await PairAsync(late, "gw-c")).ShouldBe(full);
+        _audit.Records[^1].Outcome.ShouldBe(AuditOutcome.Failure);
+
+        // A licence with less room: what is paired goes on, also after a start; only one that was switched off does not come back.
+        room.Limit = 1;
+        (registry.Credential(a.HostId.Value)!.Enabled, registry.Credential(b.HostId.Value)!.Enabled).ShouldBe((true, true));
+        (await registry.SetEnabledAsync(b.HostId, false, Admin, Ct)).IsSuccess.ShouldBeTrue();
+        (await registry.SetEnabledAsync(b.HostId, true, Admin, Ct)).Error.Code.Value.ShouldBe(full);
+        room.Limit = 2;
+        (await registry.SetEnabledAsync(b.HostId, true, Admin, Ct)).IsSuccess.ShouldBeTrue();
+        (await PairAsync(late, "gw-c")).Error.Code.Value.ShouldBe(full);
+
+        // A repaired computer in its own place: not while the one before is connected; then that one is switched off.
+        var again = await CodeAsync("GW-A");
+        CodeOf(await PairAsync(again, "gw-a")).ShouldBe(full);
+        var lost = _time.GetUtcNow();
+        remote.Set(a.HostId.Value, HostState.Unavailable, lost);
+        _time.Advance(HostRegistry.GoneAfter - TimeSpan.FromSeconds(1));
+        CodeOf(await PairAsync(again, "gw-a")).ShouldBe(full);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        (await PairAsync(again, "gw-a")).IsSuccess.ShouldBeTrue();
+        _audit.Records[^1].Details!.Value.GetProperty("replaces").GetString().ShouldBe(a.HostId.ToString());
+        registry.Credential(a.HostId.Value)!.Enabled.ShouldBeFalse();
+        registry.Credential(again.HostId.Value)!.Enabled.ShouldBeTrue();
+        registry.All.Count(h => h.Enabled).ShouldBe(2);
+        remote.Disconnects.ShouldBe([(b.HostId.Value, "disabled"), (a.HostId.Value, "disabled")]);
+
+        // With room again the late code is still good.
+        room.Limit = 3;
+        (await PairAsync(late, "gw-c")).IsSuccess.ShouldBeTrue();
+    }
+
+    /// <summary>A node sees its own links only: after its start, and in a cluster, a host that it does not see may work.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IHO_U_090_A_host_that_may_be_connected_elsewhere_or_come_back_keeps_its_place(bool cluster)
+    {
+        const string full = "licensing.quota.exceeded";
+        var room = new Room(1);
+        HostRegistry Node(RemoteHostRegistryTests.FakeRemoteHosts links) => new(new HostRegistryFeed(), _hosts, _time, NullLogger<HostRegistry>.Instance,
+            remote: links, ownership: new Ownership(cluster), admission: () => room);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var (here, there) = (new RemoteHostRegistryTests.FakeRemoteHosts(), new RemoteHostRegistryTests.FakeRemoteHosts());
+        PairingCodeCreated first, second;
+        await using (var nodeA = Node(here))
+        {
+            await nodeA.StartAsync(Ct);
+            first = (await Pairing(nodeA).CreateCodeAsync(null, null, Admin, Ct)).Value;
+            second = (await Pairing(nodeA).CreateCodeAsync(null, null, Admin, Ct)).Value;
+            (await Pairing(nodeA).PairAsync(Request(first.Code, key, "gw-a"), Client, Ct)).IsSuccess.ShouldBeTrue();
+            here.Set(first.HostId.Value, HostState.Ready);
+
+            // The other node of the cluster, or the same one after a start: it has no link of the host.
+            await using var nodeB = Node(there);
+            await nodeB.StartAsync(Ct);
+            CodeOf(await Pairing(nodeB).PairAsync(Request(second.Code, key, "gw-a"), Client, Ct)).ShouldBe(full);
+
+            _time.Advance(HostRegistry.GoneAfter);
+            there.Set(first.HostId.Value, HostState.Unavailable, _time.GetUtcNow() - HostRegistry.GoneAfter);
+            var later = await Pairing(nodeB).PairAsync(Request(second.Code, key, "gw-a"), Client, Ct);
+            CodeOf(later).ShouldBe(cluster ? full : null);
+            CodeOf(await Pairing(nodeB).CreateCodeAsync(null, "gw-a", Admin, Ct)).ShouldBe(cluster ? full : null);
+            nodeB.Credential(first.HostId.Value)!.Enabled.ShouldBe(cluster);
+            there.Disconnects.Count.ShouldBe(cluster ? 0 : 1);
+            if (cluster)
+            {
+                // The person switches the old one off, which makes room.
+                (await nodeB.SetEnabledAsync(first.HostId, false, Admin, Ct)).IsSuccess.ShouldBeTrue();
+                (await Pairing(nodeB).PairAsync(Request(second.Code, key, "gw-a"), Client, Ct)).IsSuccess.ShouldBeTrue();
+                _audit.Records[^1].Details!.Value.GetProperty("replaces").GetString().ShouldBeNull();
+            }
+        }
+    }
+
+    private sealed class Ownership(bool clustered) : IWorkOwnership
+    {
+        public event Action<WorkOwnershipChange>? Changed
+        {
+            add { }
+            remove { }
+        }
+
+        public bool IsClustered => clustered;
+
+        public bool OwnsPartition(int partition) => true;
+
+        public ulong? PartitionFence(int partition) => null;
+
+        public bool OwnsConnection(ConnectionId connection) => true;
+
+        public ulong? ConnectionFence(ConnectionId connection) => null;
+
+        public void DeclareConnections(IReadOnlyCollection<ConnectionId> connections)
+        {
+        }
+
+        public void ReportFencedOut(int partition)
+        {
+        }
+    }
+
+    private RemoteHostPairing Pairing(HostRegistry? registry = null) => new(_codes, registry ?? _registry, Certificates,
         new HostingOptions { RemotePublicAddresses = ["https://wp.example:7444"] }, _audit, _time, NullLogger<RemoteHostPairing>.Instance);
 
     private static PairRequest Request(string code, ECDsa key, string machine = "plant-a-gw") =>

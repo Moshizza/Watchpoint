@@ -342,7 +342,7 @@ types/
 | `bypassable` | `bypassed` (boolean; true severity normalActive — booleans map: `"booleanSeverity": {"true": "normalActive", "false": "normal"}`) | `bypass`, `unbypass` (sensitive) | — |
 | `binaryValue` | `value` (boolean, severities configurable per device through attributes `trueSeverity`, `falseSeverity`, labels via device attributes `trueLabel`, `falseLabel` (`string`: the parameter schema has no LocalizedName type)) | — | `changed` |
 | `switchable` | `on` (boolean) | `switchOn`, `switchOff`, `toggle` (normal, expectedEffect) | — |
-| `pulse` | — | `pulse` {duration PT0.1S–PT60S} (normal) | — |
+| `pulse` | — | `pulse` {duration PT0.1S–PT60S} (normal, timeout PT1M30S: the longest pulse and 30 s) | — |
 | `measurement` | `value` (decimal; unit, range and thresholds from device attributes `unit`, `min`, `max`, `warningAbove`, `alarmAbove`, `warningBelow`, `alarmBelow`) | — | `thresholdCrossed` {threshold: enum, value} |
 | `tamper` | `tampered` (boolean: true alarm) | — | `tamper` (alarm), `tamperRestored` (info) |
 | `battery` | `level` (decimal %, 0–100), `low` (boolean: true warning) | — | `low` (warning), `restored` (info) |

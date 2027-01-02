@@ -387,6 +387,18 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
         }
     }
 
+    /// <summary>Gets whether it has a script, while this node may run them; <see langword="null"/> while it may not.</summary>
+    public bool? Runs
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _held.CanBeCanceled && !_held.IsCancellationRequested ? _published.Count > 0 : null;
+            }
+        }
+    }
+
     /// <summary>Another node runs the scripts now: ends the process at once and forgets everything of them.</summary>
     public void Release()
     {

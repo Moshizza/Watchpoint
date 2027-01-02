@@ -36,4 +36,16 @@ internal static partial class ModbusLog
 
     [LoggerMessage(EventId = 5232, Level = LogLevel.Debug, Message = "Modbus gateway {Host}:{Port} still answers nothing after {Requests} more requests: the link is made anew")]
     public static partial void StillSilent(ILogger logger, string host, int port, int requests);
+
+    [LoggerMessage(EventId = 5210, Level = LogLevel.Warning, Message = "Modbus unit {UnitId} answers {Table} {Address} with exception {Code}: left out for 10 min")]
+    public static partial void PointRefused(ILogger logger, byte unitId, byte code, Mapping.ModbusTable table, int address);
+
+    [LoggerMessage(EventId = 5230, Level = LogLevel.Warning, Message = "The pulse of {Device} could not be ended in time, its output is still on: {Reason}. It is tried again")]
+    public static partial void PulsePending(ILogger logger, string device, string reason);
+
+    [LoggerMessage(EventId = 5235, Level = LogLevel.Information, Message = "The pulse of {Device} ended late")]
+    public static partial void PulseEnded(ILogger logger, string device);
+
+    [LoggerMessage(EventId = 5236, Level = LogLevel.Error, Message = "The connection stopped and the pulse of {Device} could not be ended: its output can still be on")]
+    public static partial void PulseLeftOpen(ILogger logger, string device);
 }

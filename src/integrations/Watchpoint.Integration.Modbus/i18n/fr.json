@@ -40,7 +40,7 @@
             },
             "template": {
               "label": "Mod\u00e8le",
-              "description": "Fichier qui d\u00e9crit les registres de l\u2019unit\u00e9."
+              "description": "Nom d\u2019un mod\u00e8le du paquet (generic-io-8di-8do, generic-analog-4ai, energy-meter-basic) ou identifiant d\u2019un mod\u00e8le propre."
             },
             "offset": {
               "label": "D\u00e9calage d\u2019adresse",
@@ -65,6 +65,10 @@
             "exclude": {
               "label": "Appareils exclus",
               "description": "Appareils du mod\u00e8le laiss\u00e9s de c\u00f4t\u00e9."
+            },
+            "templates": {
+              "label": "Mod\u00e8les propres",
+              "description": "Descriptions de registres de cette connexion, en documents JSON. Une unit\u00e9 en nomme un par son identifiant."
             }
           },
           "discovering": "Lecture des \u00e9quipements configur\u00e9s",
@@ -74,7 +78,9 @@
             "refused": "Commande Modbus refus\u00e9e par l'appareil distant (code d'exception : {reason}).",
             "timeout": "La requ\u00eate Modbus a expir\u00e9 : {reason}.",
             "crcError": "Erreur de contr\u00f4le CRC Modbus RTU.",
-            "connectionLost": "Connexion TCP Modbus perdue : {reason}."
+            "connectionLost": "Connexion TCP Modbus perdue : {reason}.",
+            "addressesRefused": "Certaines adresses d\u2019un mod\u00e8le n\u2019existent pas sur l\u2019unit\u00e9 {units} : leurs valeurs sont mauvaises, les autres sont lues. V\u00e9rifiez le mod\u00e8le.",
+            "pulseLength": "Une impulsion dure de 0,1 \u00e0 60 secondes."
           }
         }
       }

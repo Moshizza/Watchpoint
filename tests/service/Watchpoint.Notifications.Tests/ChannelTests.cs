@@ -248,7 +248,9 @@ public sealed class ChannelTests : IDisposable
         (await Send(_ => RecordingHandler.Status(HttpStatusCode.TooManyRequests))).Outcome.ShouldBe(DeliveryOutcome.Transient);
         (await Send(_ => RecordingHandler.Status(HttpStatusCode.NotFound))).ShouldBe(DeliveryResult.Permanent("http 404"));
         (await Send(_ => RecordingHandler.Status(HttpStatusCode.Unauthorized))).Outcome.ShouldBe(DeliveryOutcome.Permanent);
-        (await Send(_ => throw new HttpRequestException("connection refused"))).ShouldBe(DeliveryResult.Transient("connection refused"));
+        (await Send(_ => throw new HttpRequestException(HttpRequestError.ConnectionError, "Connection refused"))).ShouldBe(DeliveryResult.Transient("no connection: ConnectionError: Connection refused"));
+        (await Send(_ => throw new HttpRequestException(HttpRequestError.SecureConnectionError, "The SSL connection could not be established, see inner exception.")))
+            .ShouldBe(DeliveryResult.Transient("no connection: SecureConnectionError: The SSL connection could not be established, see inner exception."));
         (await Send(_ => throw new TaskCanceledException("timeout"))).ShouldBe(DeliveryResult.Transient("timeout"));
         (await Send(_ => RecordingHandler.Status(HttpStatusCode.OK), new WebhookSettings("http://hooks.example.com/a"))).Outcome.ShouldBe(DeliveryOutcome.Permanent);
         (await Send(_ => RecordingHandler.Status(HttpStatusCode.OK), new WebhookSettings("http://hooks.example.com/a", AllowHttp: true))).Outcome.ShouldBe(DeliveryOutcome.Sent);

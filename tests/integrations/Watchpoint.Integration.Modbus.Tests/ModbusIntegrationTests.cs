@@ -331,7 +331,7 @@ public sealed class ModbusIntegrationTests
     }
 
     /// <summary>A connector whose polls follow the test's clock and whose requests, over real TCP, time out on the real clock.</summary>
-    private static ModbusConnector OnRealTcp(int port, TimeProvider time) => new(new ModbusTcpClient("127.0.0.1", port), time);
+    private static ModbusConnector OnRealTcp(int port, TimeProvider time) => new(new ModbusTcpClient("127.0.0.1", port), time) { ReadTemplate = File.ReadAllText };
 
     /// <summary>Lets the polling interval and the reconnect back-off elapse on the connector's clock until the condition holds.</summary>
     private static async Task PollUntilAsync(FakeTimeProvider time, Func<bool> condition)

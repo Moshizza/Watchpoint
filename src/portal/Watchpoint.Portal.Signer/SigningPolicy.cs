@@ -39,6 +39,8 @@ internal static partial class SigningPolicy
         var quotas = licence.Quotas;
         yield return ("quotas", new[] { quotas.DeviceUnits, quotas.DesktopSeats, quotas.WebSeats, quotas.MobileUsers, quotas.Nodes, quotas.RemoteHosts }.All(q => q >= 0));
         yield return ("features", licence.Features.All(IsText) && licence.Features.Distinct(StringComparer.Ordinal).Count() == licence.Features.Count);
+        yield return ("replaces", licence.Replaces is null || (licence.Replaces.Count is > 0 and <= LicencePayload.MostReplaced && licence.Replaces.All(LicenceId().IsMatch)
+            && licence.Replaces.Append(licence.LicenceId).Distinct(StringComparer.Ordinal).Count() == licence.Replaces.Count + 1));
         yield return ("constraints", licence.Constraints.Countries is null or { Count: > 0 });
     }
 
