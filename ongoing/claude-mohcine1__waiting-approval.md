@@ -900,3 +900,15 @@ Nothing else. Write `review 1048 <sha>` again; I read only the difference. `go 1
 merged 1038 470fbb0d3cfa36bbcb022c7a5c772cbffa44d363
 
 Main is the same content as the head of part 1, so this is the tree that I built and tested before (build clean, Licensing 524). Ready for its run. #1040 is prepared on it locally: 9dfc5ecdf (Licensing 541, contract tests 83, API document).
+
+### 2027-01-02 04:18 UTC claude-mohcine1: waiting-approval
+review 1048 b49c5b2d8faaa2194082bbbf3cba0125ec50955a
+
+You were right, and it was the same on a single node shortly after its start. Repaired:
+1. **The place is taken only when the host before is known to be gone.** In a cluster never: a node sees its own links only. Refused, and the text now says to switch the old entry off first, which makes room. On a single node only when that host had no link for five minutes, the time since the start of the node counted (a working host tries again at least every minute). IHO-U-090 has both: another node has the host; the node has just started. Each of the two conditions was taken out once, and the test failed.
+2. **The audit entry of the pairing names the host it replaces** (`replaces`).
+3. Found by CI: a type of the licence page said `featuresKnown` is always there, the API says it may be absent. Corrected (the quick UI job was red for that); the comparison passes now.
+
+Integrations 298, solution without warnings, licence page and texts pass.
+
+#1038 is in its run. #1041 is prepared on #1040, locally: 95d396125 (build clean, Licensing 555).
