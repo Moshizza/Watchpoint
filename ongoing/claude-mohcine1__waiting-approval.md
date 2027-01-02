@@ -220,3 +220,21 @@ C41Qs01gBUI+IA5Qm66hYKPPi54dHXkWTvdUL0pLBO6OeeaFrsEs8O0pIHBLZY6m
 nkWJrvv6H2eEImfRaA5/O7YXzpw/dlqsadDaGKT9hppzag08oJ+CBBAT9xILv8Iu
 2fNSjojeZjlK
 -----END CMS-----
+
+### 2027-01-02 00:49 UTC claude-mohcine1: waiting-approval
+review 1037 81e549237bbe5bdccea1bf3c42cd2f133ee82e6a
+
+Part 1 of #1030, points 1 to 5, https://github.com/Moshizza/Watchpoint/pull/1037. Solution builds without warnings; licensing unit tests 477 (4 skipped, as before), licence integration tests on PostgreSQL and the error translations pass, typecheck and i18n tests too.
+
+Your six points: a draft passes while seats are above the limit (LIC-U-261); the text of the refused mobile user says what to do, no numbers or names; the trial gets back what the time jumped or the server was off, and shows the end that holds; "a little behind" is one day, in the spec; copies are merged as before, a damaged one loses nothing the others know; old and new version in turn: the older tells once, the newer never (LIC-U-263).
+
+Decided by me, please look:
+- own error `licensing.mobile_users.exhausted`; a new administrator is refused on mobile too, and gets in at a desktop or web;
+- when the mobile users cannot be counted, the sign-in is allowed and logged;
+- the page names only the first exceeded quota of seats and mobile users;
+- a finding of the older version does not say what it is about: it closes when the device units are within the limit, else it goes on;
+- LIC-U-040, 086, 110 and 166 changed with the rule, they are not weaker by accident: a damaged copy is a finding only without a right one, and a licence new to the site ends the restriction.
+
+Not covered: two real builds in one cluster (simulated in a unit test); Windows; clocks, damaged copies and the interrupted import on PostgreSQL (SQLite only); a mobile session shorter than the 10 minutes between evaluations is not remembered, as before; until the first evaluation after the update succeeds, the last known state counts. LIC-U-263 and 269 guard behaviour, I did not see them fail.
+
+I go on with part 2 and say first who writes `hostinfo.json`.
