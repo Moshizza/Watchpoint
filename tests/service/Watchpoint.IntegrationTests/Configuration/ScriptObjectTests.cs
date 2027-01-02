@@ -11,6 +11,7 @@ using Watchpoint.History.Contracts;
 using Watchpoint.Host.Modules;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.IntegrationTests.Integrations;
+using Watchpoint.Kernel.Values;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Testing;
@@ -24,6 +25,7 @@ using Watchpoint.Scripting.Contracts;
 using SortDirection = Watchpoint.Audit.Contracts.SortDirection;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
+using Watchpoint.State.Contracts;
 using Xunit;
 
 namespace Watchpoint.IntegrationTests.Configuration;
@@ -538,6 +540,114 @@ public sealed class ScriptObjectTests(PostgresContainerFixture postgres) : Modul
         sent.Count.ShouldBeInRange(1, 2, "one for each minute");
         sent.ShouldAllBe(m => m.Kind == NotificationKind.ScriptMessage.Value);
         node.Services.GetRequiredService<ITimeTriggerService>().NextFire("scripts", clock.ToString("D")).ShouldBeNull("the clock of the scripts is their own");
+    }
+
+    [Fact(DisplayName = "SCR_I_014: scripts define devices that are like any other, a ring through them ends at the limit, and they go with their script")]
+    public async Task SCR_I_014_Devices_of_scripts_in_a_real_node()
+    {
+        await using var node = await StartAsync("scr014", new() { ["Identity:Mfa:RequireFor"] = "none" }, services => services.AddSingleton<IScriptingLicence, Licensed>(),
+            new SchedulingModule(), new StateModule(), new HistoryModule(), new EventsModule(), new AuditModule(), new IdentityModule(), new CommandsModule(), new RightsModule(), new AlarmsModule(), new AutomationsModule(), new FilesModule(), new NotificationsModule(), new ScriptingModule());
+        var admin = await UserAsync(node, "admin1", administrator: true);
+        var (robot, left, right) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        var place = node.Registry.GetLocationTree().Single(l => l.ParentId is null).Id;
+        string Script(string key, bool enabled = true) => JsonSerializer.Serialize(new
+        {
+            key,
+            name = new { @default = key },
+            identity = robot,
+            enabled,
+            entry = "main.js",
+            files = new Dictionary<string, string>
+            {
+                ["main.js"] = $$"""
+                    import { on, virtual, devices, commands } from "watchpoint";
+                    const at = { name: "{{key}}", location: "{{place.Value:D}}" };
+                    on.property({ scope: { types: ["generic.analog-input"] }, property: "measurement.value" }, (c) => virtual.set("count", "measurement.value", c.value + 1));
+                    export async function begin() {
+                      const device = await virtual.define({ ...at, id: "count", type: "generic.analog-input" });
+                      await virtual.set("count", "measurement.value", 0);
+                      return device.id;
+                    }
+                    export async function set(value) { await virtual.set("count", "measurement.value", value); }
+                    export async function order() {
+                      const lamp = await virtual.define({ ...at, id: "lamp", name: "{{key}} lamp", type: "generic.binary-output" });
+                      try { return (await commands.send(lamp, "switchable.switchOn")).error.code; } catch (e) { return e.code; }
+                    }
+                    """,
+            },
+        });
+        await PublishAsync(node, admin, ("identity.user", robot, EntryOperation.Create, """{"login":"count-robot","displayName":"Count robot","kind":"script","authSource":"none"}"""));
+        await PublishAsync(node, admin, ("rights.grants", robot, EntryOperation.Create, """
+            {"grants":[{"permission":"operate.devices.view","scope":{"everything":true}},{"permission":"commands.switchable.switchOn","scope":{"everything":true}}]}
+            """));
+        await PublishWithProofAsync(node, admin, ("scripts.script", left, EntryOperation.Create, Script("left")), ("scripts.script", right, EntryOperation.Create, Script("right")));
+        var scripts = node.Services.GetRequiredService<IScriptHost>();
+        await Eventually.UntilAsync(() => Task.FromResult(scripts.GetState(left) is { Deployed: true } && scripts.GetState(right) is { Deployed: true }), TimeSpan.FromSeconds(60), "the scripts run", ct: Ct);
+        await Eventually.UntilAsync(() => Task.FromResult(node.Logs.Entries.Any(e => e.EventId == 3028)), TimeSpan.FromSeconds(60), "the node listens for its scripts", ct: Ct);
+        async Task<ScriptInvocationResult> CallAsync(Guid script, string handler, string arguments = "null") =>
+            await scripts.InvokeAsync(new ScriptInvocation(script, "export:" + handler, arguments, DateTimeOffset.UtcNow), Ct);
+
+        // Without the right there is nothing; the administrator gives it for the place.
+        (await CallAsync(left, "begin")).Error.ShouldNotBeNull();
+        node.Registry.GetServersOfConnection(ConnectionId.From(left)).ShouldBeEmpty();
+        await PublishAsync(node, admin, ("rights.grants", robot, EntryOperation.Update, $$$"""
+            {"grants":[{"permission":"operate.devices.view","scope":{"everything":true}},{"permission":"commands.switchable.switchOn","scope":{"everything":true}},
+            {"permission":"devices.virtual.script","scope":{"locations":["{{{place.Value:D}}}"]}}]}
+            """));
+        var counts = new Dictionary<Guid, DeviceId>();
+        foreach (var script in new[] { left, right })
+        {
+            var begun = await CallAsync(script, "begin");
+            begun.Error.ShouldBeNull(node.Problems());
+            counts[script] = DeviceId.From(JsonDocument.Parse(begun.Result!).RootElement.GetGuid());
+        }
+
+        // Each change of the one starts the other, until ten runs followed from one another.
+        var states = node.Services.GetRequiredService<IStateReader>();
+        var number = PropertyPath.FromTrusted("measurement.value");
+        decimal? Value(Guid script) => states.Get(counts[script].Value).Value.Properties.GetValueOrDefault(number)?.Value?.AsDecimal();
+        await Eventually.UntilAsync(() => Task.FromResult(Value(left) == 0 && Value(right) == 0), TimeSpan.FromSeconds(30), "both values are known", ct: Ct);
+        (await CallAsync(left, "set", "100")).Error.ShouldBeNull(node.Problems());
+        await Eventually.UntilAsync(() => Task.FromResult(node.ProblemsNaming(ScriptErrors.LimitChain).Count > 0), TimeSpan.FromSeconds(60), "the ring ended", ct: Ct);
+        (Value(left), Value(right)).ShouldBe((108m, 109m), node.Problems());
+        states.Get(counts[left].Value).Value.Health.Connectivity.ShouldBe(Connectivity.Online);
+
+        // They take no commands, whoever gives them.
+        (await CallAsync(left, "order")).Result.ShouldBe("\"commands.connection.missing\"", node.Problems());
+
+        // An alarm rule names a device: the script stays as long as it does.
+        var rule = new AlarmRule
+        {
+            Id = AlarmRuleId.New(),
+            Key = "site.leftCount",
+            Name = LocalizedName.Of("Left count"),
+            Trigger = new RuleTrigger.OnEvent(["health.wentOffline"], null, new EndMode.Immediate()),
+            Scope = new RuleScope { Devices = [counts[left]] },
+            Lifecycle = new LifecyclePolicy(),
+            Priority = 300,
+        };
+        await PublishAsync(node, admin, (AlarmDocuments.RuleType, rule.Id.Value, EntryOperation.Create, AlarmDocuments.Of(rule).Content.GetRawText()));
+        (await DraftAsync(node, admin, ("scripts.script", left, EntryOperation.Delete, null))).Problems.ShouldContain(p => p.Code == ScriptErrors.VirtualInUse);
+
+        // Switched off, its devices can no longer be relied on.
+        await PublishAsync(node, admin, ("scripts.script", left, EntryOperation.Update, Script("left", enabled: false)));
+        await Eventually.UntilAsync(() => Task.FromResult(states.Get(counts[left].Value).Value.ServerUnavailable), TimeSpan.FromSeconds(60), "its server is offline", ct: Ct);
+        states.Get(counts[right].Value).Value.ServerUnavailable.ShouldBeFalse();
+
+        await PublishAsync(node, admin, ("scripts.script", left, EntryOperation.Delete, null), (AlarmDocuments.RuleType, rule.Id.Value, EntryOperation.Delete, null));
+        await Eventually.UntilAsync(() => Task.FromResult(node.Registry.GetServersOfConnection(ConnectionId.From(left)).Count == 0), TimeSpan.FromSeconds(60), "its devices went with it", ct: Ct);
+        node.Registry.GetDevice(counts[left]).IsSuccess.ShouldBeFalse();
+        node.Registry.GetDevice(counts[right]).IsSuccess.ShouldBeTrue();
+
+        IReadOnlyList<AuditEntry> audited = [];
+        await Eventually.UntilAsync(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            audited = (await node.Services.GetRequiredService<IAuditQuery>().QueryAsync(new AuditQuery(now.AddHours(-1), now.AddHours(1), ActionPrefixes: ["scripts."]), new PageRequest(50), Ct)).Value.Items;
+            return audited.Count >= 3;
+        }, TimeSpan.FromSeconds(60), "the audit has them", ct: Ct);
+        audited.Select(a => (a.Action.Value, a.Actor.Kind, a.Actor.Id)).ShouldBe(
+            [("scripts.deviceDefined", ActorKind.Script, left), ("scripts.deviceDefined", ActorKind.Script, left), ("scripts.deviceDefined", ActorKind.Script, right)], ignoreOrder: true);
     }
 
     /// <summary>Waits until the node reads its logs for the scripts: what was before starts nothing. Events are in two, that of the devices and that of the system.</summary>
