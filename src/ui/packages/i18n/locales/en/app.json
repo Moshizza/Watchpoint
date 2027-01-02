@@ -4363,7 +4363,9 @@
         "perpetual": "Perpetual",
         "subscription": "Subscription",
         "trial": "Trial",
-        "demo": "Demonstration"
+        "demo": "Demonstration",
+        "nfr": "Not for resale",
+        "developer": "Developer"
       },
       "units": {
         "by": {
@@ -4506,6 +4508,17 @@
           "licence_room": "It waits for room in the sending quota, which is kept for alarms.",
           "quota": "The sending quota is used up.",
           "quiet_hours": "Quiet hours"
+        },
+        "errors": {
+          "connection": "The server could not be reached, or it ended the connection.",
+          "timeout": "The server did not answer in time.",
+          "secure": "No secure connection to the server was possible: check its certificate and the encryption setting.",
+          "signIn": "The server did not accept the sign-in: check the account and its password.",
+          "settings": "The settings of this channel are not complete or not valid.",
+          "tooLarge": "The message is larger than the channel allows.",
+          "modem": "The GSM modem could not send the message.",
+          "refused": "The server or provider did not take the message.",
+          "other": "The message could not be sent."
         },
         "next": "Next attempt: {time}"
       }

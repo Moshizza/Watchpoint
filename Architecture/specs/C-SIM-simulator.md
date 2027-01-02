@@ -245,8 +245,8 @@ the highest applied `seq` as its `cursor` (connection store, after a sink flush)
 delivery), so each event reaches the log once. From the `catchUp` it sends to the `catchUpDone` the client keeps the events that
 come, and then reports them in the order of `seq`: a live event that comes before the answer must not move the cursor past the
 earlier ones. No `catchUpDone` within 60 s ends the session (`connection.timeout`), and the next one asks again. The cursor is
-stored once for all events that came while it was stored before, so a slow store does not hold up the events. A stop waits for it (5 s at most). When the node dies
-between the flush and the store, the next instance reports those events a second time.
+stored once for all events that came while it was stored before, so a slow store does not hold up the events. A stop waits for it (5 s at most). When the node or the host dies
+between the flush and the store, the next instance reports those events a second time; `seq` is their key (INT S7), so the log drops the copies.
 
 A site in which nothing happens (#918): each message of the server, its `ping` too, and in embedded mode each tick, is a proof that all is well (`ReportAlive`, INT §9).
 

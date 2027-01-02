@@ -1,7 +1,9 @@
 using System.Reflection;
 using System.Text.RegularExpressions;
 using Shouldly;
+using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Abstractions.Model;
+using Watchpoint.Kernel.Values;
 using Xunit;
 
 namespace Watchpoint.Integration.Abstractions.Tests;
@@ -37,8 +39,37 @@ public sealed partial class ContractTests
         ContractVersion.TryParse(ContractVersion.Current, out _, out _).ShouldBeTrue();
 
         ContractVersion.IsSupported("^1.0").ShouldBeTrue();
-        ContractVersion.IsSupported("^1.1").ShouldBeFalse();     // newer minor than implemented
+        ContractVersion.IsSupported("^1.1").ShouldBeTrue();
+        ContractVersion.IsSupported("^1.2").ShouldBeFalse();     // newer minor than implemented
         ContractVersion.IsSupported("^2.0").ShouldBeFalse();     // unknown major
+    }
+
+    [Fact]
+    public void INT_U_065_A_sink_that_knows_no_keys_takes_a_keyed_event_as_any_other()
+    {
+        var sink = new SinkOfBefore();
+        ((IObservationSink)sink).ReportKeyedEvent(new DeviceKey("s", "d"), "doorPosition.forced", "42", DateTimeOffset.UnixEpoch);
+        sink.Events.ShouldBe([("doorPosition.forced", (DateTimeOffset?)DateTimeOffset.UnixEpoch)]);
+    }
+
+    /// <summary>What a sink of contract 1.0 implements.</summary>
+    private sealed class SinkOfBefore : IObservationSink
+    {
+        public List<(string Path, DateTimeOffset? At)> Events { get; } = [];
+
+        public void ReportEvent(DeviceKey device, string eventPath, IReadOnlyDictionary<string, WpValue>? payload = null, DateTimeOffset? sourceTime = null) => Events.Add((eventPath, sourceTime));
+
+        public void ReportProperty(DeviceKey device, string propertyPath, WpValue value, Quality quality = Quality.Good, DateTimeOffset? sourceTime = null, string? unit = null, Guid? causedByCommand = null) => throw new NotSupportedException();
+
+        public void ReportDeviceHealth(DeviceKey device, Connectivity connectivity, IReadOnlyList<string>? faults = null, string? reason = null) => throw new NotSupportedException();
+
+        public void ReportServerHealth(string serverNativeId, Connectivity connectivity, IReadOnlyList<string>? faults = null, string? reason = null) => throw new NotSupportedException();
+
+        public void ReportServerProperty(string serverNativeId, string propertyPath, WpValue value, Quality quality = Quality.Good, DateTimeOffset? sourceTime = null) => throw new NotSupportedException();
+
+        public void ReportInventoryChanged(InventorySnapshot partialOrComplete) => throw new NotSupportedException();
+
+        public ValueTask<SinkFlushResult> FlushAsync(CancellationToken ct) => throw new NotSupportedException();
     }
 
     [Fact]
