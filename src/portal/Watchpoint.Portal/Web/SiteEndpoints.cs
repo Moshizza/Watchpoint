@@ -29,7 +29,7 @@ internal static class SiteEndpoints
         sites.MapPost("checkin", async (HttpRequest request, CheckInService checkIns, CancellationToken ct) =>
             (await request.ReadTextAsync(LongestCheckIn, ct) is { } body
                 ? await checkIns.CheckInAsync(body, request.HttpContext.Connection.RemoteIpAddress?.ToString(), ct)
-                : Problems.CheckInInvalid).ToResult());
+                : Problems.CheckInInvalid).ToResult(answer => Results.Text(answer, "application/json")));
         sites.MapGet("time", (TimeProvider time) => new TimeView(time.GetUtcNow()));
 
         routes.MapPost("/api/v1/requests/upload", async (HttpRequest request, Actor actor, RequestIntake intake, CancellationToken ct) =>

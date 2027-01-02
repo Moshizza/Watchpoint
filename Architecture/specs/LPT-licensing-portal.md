@@ -294,7 +294,7 @@ and the portal hands the file out no more. A site that never checks in is not re
 | `POST /api/v1/requests` | signature in the body | The `.wprq` (§6.1) → `{ requestId, status }` |
 | `GET /api/v1/requests/{id}` | the random id | `{ status, licence?, message? }`: `licence` when `issued`, `message` when `rejected` or `needsCorrection`; 404 for every id that is not there |
 | `POST /api/v1/requests/upload` | `CreateRequests` | The same file from a person |
-| `POST /api/v1/checkin` | signature in the body | `{ installationId, licenceId, version, sentAt, usage, nodePublicKey, signature }` (LIC §9) → `{ licence, revoked, duplicate }` |
+| `POST /api/v1/checkin` | signature in the body | `{ installationId, licenceId, version, sentAt, nonce, usage, nodePublicKey, signature }` (LIC §9) → the signed answer `{ format, keyId, installationId, licenceId, version, sentAt, nonce, licence, revoked, duplicate, signature }` |
 | `GET /api/v1/time` | none | `{ time }`, to compare with the site's clock |
 
 - These endpoints (but the upload) take no cookie and need no antiforgery token. Whoever knows the id of a request can read its answer;
@@ -302,6 +302,10 @@ and the portal hands the file out no more. A site that never checks in is not re
 - A **check-in** has at most 16 KiB and counts only with the registered key, `sentAt` at most 5 minutes from the portal's time
   (`portal.checkIn.clock`) and later than the last one, and for a licence version that was issued to the installation. Anything else is
   `portal.checkIn.refused`, without a reason. At most 24 a day for each installation.
+- **The answer is signed and belongs to one question** (LIC §9): it repeats the fields of the question. The key is `Portal:CheckIn:Key`, in the portal and
+  not in the signer, because a machine answers whoever asks; it is not a key of licences, and the product keeps the two in different lists. Whoever takes over the portal can give
+  wrong answers to check-ins, but makes no licence. Without the key, or when the product in this build does not accept it, every check-in is answered with 503
+  (`portal.checkIn.unavailable`) and none is counted: the site tries again. **Rotation** as with the signer's key (§7): the public half first, in a release.
 - Stored: time, version, the counts and the address, the last 30 for each installation.
 - The answer has the current licence when the site has another version; `revoked` when the current one is; `duplicate` only after a person
   decided so.
@@ -407,6 +411,8 @@ proxy. How to run it: `docs/operations/licensing-portal.md`.
 | 6013 | Information | Licence {LicenceId} revoked by {UserId} |
 | 6020 | Warning | Anomaly {Anomaly} on request {RequestId} |
 | 6030 | Warning | Flag {Kind} on installation {InstallationId} |
+| 6031 | Warning | No check-in is answered: no key for answers is set (Portal:CheckIn) |
+| 6032 | Critical | No check-in is answered: the product does not accept the key {KeyId} |
 | 6040 | Information | Signer signed payload {PayloadHash} with key {KeyId} |
 | 6041 | Information | User {UserId} signed in |
 | 6042 | Warning | A sign-in was refused at the step {Step} |
@@ -487,6 +493,7 @@ signer sends nothing.
 | `Portal:OldestVersion` | None: no check |
 | `Portal:Signer:Address`, `KeyId` | None: approved requests wait. The key that signs now |
 | `Portal:Signer:ServerFingerprint`, `Certificate`, `CertificateKey` | The SHA-256 fingerprint of the signer's certificate (hex); the portal's own certificate and key (PEM files) |
+| `Portal:CheckIn:KeyId`, `Key` | None: no check-in is answered (§8). The id under which the product knows the key, and the private key (base64, 32 bytes; a secret) |
 | `Portal:StaffSignIn:Authority`, `ClientId`, `ClientSecret` | None: no staff sign-in |
 | `Portal:StaffSignIn:SecondFactorMethods` | `mfa` (values of `amr`) |
 | `Portal:StaffSignIn:FirstAdministrator` | None (the `sub` of a person) |
