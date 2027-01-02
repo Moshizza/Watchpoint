@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Shouldly;
+using Watchpoint.Integration.Abstractions.Features;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Hosting.Internal.Protocol;
@@ -494,6 +495,38 @@ public sealed class ConnectionRuntimeTests
         await h.AdvanceUntilAsync(() => Volatile.Read(ref calls) == 2, TimeSpan.FromSeconds(5), "the inventory is asked for again");
         h.Host.Created.Count.ShouldBe(1);
         h.Logs.WithEventId(1850).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task IRT_U_219_A_refresh_that_the_host_did_not_answer_is_asked_for_again()
+    {
+        await using var h = new ConnectionHarness();
+        var connector = new RefreshingConnector { Unanswered = 2 };
+        h.Host.Factory = () => connector;
+        var id = await h.StartedAsync();
+        await Eventually.UntilAsync(() => connector.Refreshes == 1, because: "the first state is read", ct: Ct);
+
+        // The link hiccups: no word of it from the connector or its host. The second try finds it down still.
+        await h.AdvanceUntilAsync(() => connector.Refreshes == 3, TimeSpan.FromSeconds(5), "the state is read again");
+        await h.AdvanceAsync(TimeSpan.FromMinutes(2));
+        await h.SettledAsync();
+
+        connector.Refreshes.ShouldBe(3, "answered: not asked again");
+        h.States(id)[^1].ShouldBe(ConnectionState.Connected);
+        h.Host.Created.Count.ShouldBe(1);
+        h.Logs.WithEventId(1850).ShouldBeEmpty();
+    }
+
+    private sealed class RefreshingConnector : FakeConnector, IStateRefresh
+    {
+        private int _refreshes;
+
+        public int Unanswered { get; init; }
+
+        public int Refreshes => Volatile.Read(ref _refreshes);
+
+        public ValueTask RefreshAsync(RefreshScope scope, CancellationToken ct) =>
+            Interlocked.Increment(ref _refreshes) <= Unanswered ? throw new HostLinkException() : ValueTask.CompletedTask;
     }
 
     [Fact]

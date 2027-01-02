@@ -627,6 +627,12 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         {
             TriggerReconcile(instance, null);
         }
+
+        if (_state is ConnectionState.Connected or ConnectionState.Degraded && instance.RefreshDue <= now && instance.Hosted is { } hosted)
+        {
+            instance.RefreshDue = null;
+            Track(RefreshAsync(instance, hosted.Connector));
+        }
     });
 
     /// <summary>How long nothing came from the connector, once that is longer than its limit (spec IRT §7.3); read from any thread.</summary>
@@ -1046,6 +1052,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         if (instance.Hosted?.Connector is { } connector && !ConnectorFeatures.IsConnectorBase(connector)
             && (ConnectorFeatures.Has<IStateRefresh>(connector) || ConnectorFeatures.Has<IEventCatchUp>(connector)))
         {
+            instance.RefreshDue = null;
             Track(RefreshAsync(instance, connector));
         }
     }
@@ -1827,6 +1834,11 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         {
             // Stopping.
         }
+        catch (Exception ex) when (HostingErrors.IsHostUnavailable(ex))
+        {
+            // The watchdog asks again, as for an inventory: nobody else would after a link that only hiccupped (IHO §5.2).
+            Post("refresh retry", () => instance.RefreshDue = _time.GetUtcNow() + ReconcileRetry);
+        }
         catch (Exception ex)
         {
             Fault(instance, ex, "refresh");
@@ -2090,6 +2102,9 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
         /// <summary>Gets or sets a value indicating whether an inventory of this instance was reconciled.</summary>
         public volatile bool Described;
+
+        /// <summary>When a refresh is asked for again that the host did not answer; read and written by the mailbox only.</summary>
+        public DateTimeOffset? RefreshDue;
 
         /// <summary>Gets or sets a value indicating whether an inventory is being written: the registry may have only a part of it.</summary>
         public volatile bool Reconciling;

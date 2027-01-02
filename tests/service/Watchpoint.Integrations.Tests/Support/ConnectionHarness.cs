@@ -302,7 +302,7 @@ internal sealed class ConnectionHarness : IAsyncDisposable
 }
 
 /// <summary>A connector whose behaviour the test sets; by default it connects on start and stops at once.</summary>
-internal sealed class FakeConnector : IConnector, ICommandExecutor, Watchpoint.Integrations.Hosting.Contracts.IHostedInstance
+internal class FakeConnector : IConnector, ICommandExecutor, Watchpoint.Integrations.Hosting.Contracts.IHostedInstance
 {
     private static int _count;
 

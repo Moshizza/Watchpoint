@@ -215,7 +215,9 @@ and reports the connection `Disconnected` (`hostRestarted`); commands may have b
 `Unverified` if not observed (CMD rules), never re-sends automatically (IHO-U-014).
 
 A call that was waiting for its answer then fails, but that is no fault of the connector (L4) and the connection does not become `Faulted` for it (#77): the instance
-goes on as above, and an inventory that was being asked for is asked for again after 30 s.
+goes on as above, and an inventory or a first state (`IStateRefresh`, `IEventCatchUp`) that was being asked for is asked for again after 30 s. In one case nothing else says
+it: the link of an isolated host drops while its process lives. The connection then stays `Connected` although no call gets through, until the host resumes the session or is
+restarted, 2 min at most (`ResumeWindow`, §5.4); its devices do not become unknown for that.
 
 ### 5.3 Bridged context services
 
