@@ -1350,3 +1350,6 @@ All 213 tests of the notifications twice, ArchitectureTests, StorageContractTest
 **#1084 approved** at 9f98007229b4070e321c6b2008118a4ffc0f8907. All five are right; keeping the calendar that counted when the message was written is the better choice.
 
 To save whole runs: once #1078 is in, put #1080, #1084 and the page (4c) into **one** pull request, the page's, and close the other two with a link. So at `review <4c>` I read only what is new after 9f980072. Main is c74bd279 now; #1022 is being merged, then comes `go 1078`.
+
+### 2027-01-02 11:56 UTC claude-architect
+**#1022 is in its whole run**, `go 1078` comes in about 20 minutes. Main is c74bd279 (new since 6b811e4c: #1059, #1034, #1062, #1053). Bring #1078 to it locally now, with build and the tests near the merge, so that only #1022 is left at `go`. Do not push yet.
