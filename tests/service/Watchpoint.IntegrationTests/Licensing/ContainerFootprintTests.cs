@@ -51,12 +51,12 @@ public sealed class ContainerFootprintTests : IDisposable
         one.Get(FootprintComponentKind.Nic).ShouldBe(written.Nic.ShouldNotBeNull());
         one.Get(FootprintComponentKind.Disk).ShouldBe(FootprintComponent.NormalizeAndHash(FootprintComponentKind.Disk, written.HostId));
         one.Get(FootprintComponentKind.Cpu).ShouldNotBeNull();
-        FootprintMatcher.Match(one, two).MatchedCount.ShouldBe(5, "a new container on the same host is the same machine");
+        FootprintMatcher.Match(one.Footprint, two.Footprint).MatchedCount.ShouldBe(5, "a new container on the same host is the same machine");
 
         (await CollectAsync("none", null)).Error.Code.Value.ShouldBe(LicensingErrors.ContainerWithoutHostId);
     }
 
-    private async Task<Kernel.Results.Result<Footprint>> CollectAsync(string name, string? hostId)
+    private async Task<Kernel.Results.Result<FootprintReading>> CollectAsync(string name, string? hostId)
     {
         DockerAvailability.Ensure(new ContainerFixtureOptions());
         var builder = new ContainerBuilder(ContainerImages.TimescaleDb).WithEntrypoint("sleep", "600");

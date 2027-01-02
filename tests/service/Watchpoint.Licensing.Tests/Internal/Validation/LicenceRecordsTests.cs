@@ -108,7 +108,14 @@ public class LicenceRecordsTests : IDisposable
         file["text"] = text.ToJsonString();
         await File.WriteAllTextAsync(FilePath, file.ToJsonString(), Ct);
 
+        // It is not used. While another copy is right it is made good from that; without one it is a finding.
         var record = await records.CheckAsync(Ct);
+        Tampered(record).ShouldBeFalse();
+        record.Time.ShouldBe(_time.GetUtcNow());
+        await File.WriteAllTextAsync(FilePath, file.ToJsonString(), Ct);
+        await LoseOthersAsync(row: true);
+
+        record = await records.CheckAsync(Ct);
 
         Tampered(record).ShouldBeTrue();
         record.Time.ShouldBe(_time.GetUtcNow());
@@ -179,9 +186,29 @@ public class LicenceRecordsTests : IDisposable
             row.Document = document.ToJsonString();
         }
 
+        // While another copy is right the row is made good from that; without one it is a finding.
         await RestoreAsync(row);
+        Tampered(await records.CheckAsync(Ct)).ShouldBeFalse();
+        Tampered(await records.CheckAsync(Ct)).ShouldBeFalse();
+        await RestoreAsync(row);
+        await LoseOthersAsync(row: false);
 
         Tampered(await records.CheckAsync(Ct)).ShouldBeTrue();
+    }
+
+    // The copy in the bootstrap secrets is gone, and the row or the file.
+    private async Task LoseOthersAsync(bool row)
+    {
+        _store.Values.TryRemove(RecordKeys.LocalRecord, out _).ShouldBeTrue();
+        if (row)
+        {
+            await using var db = _dbFactory.CreateDbContext();
+            (await db.Records.ExecuteDeleteAsync(Ct)).ShouldBe(1);
+        }
+        else
+        {
+            File.Delete(FilePath);
+        }
     }
 
     [Fact]

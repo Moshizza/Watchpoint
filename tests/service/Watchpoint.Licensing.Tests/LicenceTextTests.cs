@@ -15,7 +15,7 @@ public sealed class LicenceTextTests
     [InlineData("ar")]
     [Trait("layer", "U")]
     [Trait("spec", "LIC")]
-    public void LIC_U_254_Every_licence_model_has_its_text(string culture)
+    public void LIC_U_340_Every_licence_model_has_its_text(string culture)
     {
         using var bundle = JsonDocument.Parse(File.ReadAllText(Path.Combine(Root(), "src", "ui", "packages", "i18n", "locales", culture, "app.json")));
         var texts = bundle.RootElement.GetProperty("config").GetProperty("licence").GetProperty("models");

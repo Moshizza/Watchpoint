@@ -186,6 +186,8 @@ a refused read does not.
   Same key, different body → 422 `api.idempotency.mismatch`. Concurrent duplicate while the first
   is running → 409 `api.idempotency.in_progress`.
 - An answer that says "nothing was done, send it again" (`….write.busy`, STO §7.5) is not stored: the same key then runs the request.
+- When the database went away while the request ran (`LostConnection`, STO §7.5), the write may be there: the answer `500` is stored, and the same key gets it again. When not even that can be
+  stored, the key stays "in progress" (#1066). Any other failure frees the key.
 - Endpoints marked `.Repeatable()` (actions on alarms; cancel, approve and reject of commands) store nothing and work without the database: `HttpContext.OperationId()` makes one id of user, method,
   path and key, and what runs the request does nothing twice for it (PIP §8.3). A repeat is recognised for 10 min; another body is another action.
 - Both are marked `x-wp-idempotent` in the OpenAPI document.
@@ -427,8 +429,11 @@ the method ends quietly and leaves no subscription behind. Any other failure, al
 - Send loop writes to SignalR; message rate limit 500 messages/s per connection (excess stays
   queued and is coalesced).
 - Queue length > 10,000 messages: coalescable subscriptions get `Resync("overflow")` (their pending
-  deltas dropped); if non-coalescable messages alone exceed 10,000 → `Closing("overloaded")` (the
+  deltas dropped). Between the drop and that resync nothing of the subscription is sent: a later delta would take the
+  client's position past changes it never got, and a reconnect would resume from there; if non-coalescable messages alone exceed 10,000 → `Closing("overloaded")` (the
   client reconnects and resumes or resyncs).
+- **A resync that fails** (after an overflow, a change of rights, or a change of the filter that failed) is asked again after
+  1, 2, 4… 60 s until the snapshot is sent: the resync may have left the client with nothing. A newer cause takes over.
 - **Rights changes** (RGT event `rights.changed` for a user) → all subscriptions of that user's
   connections re-validated: filters re-resolved with the new visible scope → `Resync("rightsChanged")`. The resync is sent before the new data is read: when that
   read fails, the client holds nothing and the snapshot follows with a later attempt. Nothing of an earlier `devices` set
@@ -507,6 +512,7 @@ the method ends quietly and leaves no subscription behind. Any other failure, al
 | 2013 | Warning | Live connection {ConnectionId} closed as overloaded |
 | 2014 | Warning | Live connection {ConnectionId} failed in {Operation} |
 | 2015 | Warning | Live subscription {SubscriptionId} to {Topic} could not deliver a change; it gets a fresh snapshot |
+| 2016 | Warning | Live subscription {SubscriptionId} to {Topic} sent no resync after an overflow; it is asked again |
 | 2030 | Information | Advertising node {NodeName} on the local network (_watchpoint._tcp, port {Port}) (site discovery, DSK §10) |
 | 2031 | Warning | Site discovery disabled: the multicast DNS socket cannot be opened |
 | 2032 | Information | Site discovery not advertised: the node listens on loopback only |

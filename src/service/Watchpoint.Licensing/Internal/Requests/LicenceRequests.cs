@@ -21,7 +21,11 @@ namespace Watchpoint.Licensing.Internal.Requests;
 internal sealed record RequestForm(RequestKind Kind, string? ActivationCode, string? Message, string? Country);
 
 /// <summary>A request as the user sees it: the very text that would leave the site.</summary>
-internal sealed record PreparedRequest(Guid Id, RequestKind Kind, string Document, string Sha256, string Status, DateTimeOffset CreatedAt);
+internal sealed record PreparedRequest(Guid Id, RequestKind Kind, string Document, string Sha256, string Status, DateTimeOffset CreatedAt)
+{
+    /// <summary>The nodes it names with fewer than five parts.</summary>
+    public IReadOnlyList<WeakNode> WeakNodes { get; } = WeakNode.In(Document);
+}
 
 /// <summary>One line of the request history.</summary>
 internal sealed record RequestSummary(Guid Id, RequestKind Kind, string Status, DateTimeOffset CreatedAt, Guid CreatedBy, string? Message);

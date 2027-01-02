@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Watchpoint.Licensing.Contracts;
 using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Licensing.Internal.Storage;
@@ -170,6 +171,7 @@ internal class LicensingDbContext(DbContextOptions options, StorageContextInfo i
             b.Property(e => e.NextAt).HasColumnName("next_at");
             b.Property(e => e.Failures).HasColumnName("failures");
             b.Property(e => e.Flag).HasColumnName("flag");
+            b.Property(e => e.Failure).HasColumnName("failure").HasConversion<string>();
         });
 
         modelBuilder.Entity<WarningSettingsRecord>(b =>
@@ -381,6 +383,9 @@ internal sealed class CheckInRecord
     public int Failures { get; set; }
 
     public string? Flag { get; set; }
+
+    /// <summary>Why the last one did not succeed; none when it did.</summary>
+    public CheckInFailure? Failure { get; set; }
 }
 
 /// <summary>Who is warned about the licence, how and when (spec LIC §10); a single row, none until it is changed.</summary>

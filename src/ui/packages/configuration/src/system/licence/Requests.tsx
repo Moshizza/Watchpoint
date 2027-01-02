@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useUserTimeZone } from '../../drafts/PublishDialog.tsx';
 import { PageError } from '../../shared/ConfigPage.tsx';
 import { requestKinds, useLicenceApi, type PreparedRequest, type RequestForm, type RequestKind } from './licenceApi.ts';
+import { WeakNodes } from './WeakNodes.tsx';
 
 export const requestsKey = ['system', 'licence', 'requests'] as const;
 const emptyForm: RequestForm = { kind: 'activation', activationCode: '', message: '', country: '' };
@@ -143,6 +144,7 @@ export function Requests({ kind = 'activation' }: { kind?: RequestKind }) {
             <p className="break-all text-xs text-wp-text-muted">
               {t('config.licence.request.fingerprint', { hash: preview.sha256 })}
             </p>
+            <WeakNodes nodes={preview.weakNodes} />
             <div className="flex gap-2">
               <Button
                 disabled={file.isPending}

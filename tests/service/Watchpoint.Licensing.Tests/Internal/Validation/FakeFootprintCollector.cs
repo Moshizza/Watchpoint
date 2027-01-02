@@ -26,9 +26,12 @@ internal sealed class FakeFootprintCollector(Result<Footprint>? result = null) :
 
     private readonly Result<Footprint> _result = result ?? MatchingFootprint;
 
+    /// <summary>What it reads from now on.</summary>
+    public FootprintReading? Reading { get; set; }
+
     public VirtualisationKind Kind { get; set; }
 
-    public Result<Footprint> Collect() => _result;
+    public Result<FootprintReading> Collect() => Reading is not null ? Reading : _result.IsSuccess ? FootprintReading.Of(_result.Value) : _result.Error;
 
     public VirtualisationKind Virtualisation() => Kind;
 }

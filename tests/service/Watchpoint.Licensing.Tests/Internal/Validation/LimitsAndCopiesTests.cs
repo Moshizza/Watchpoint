@@ -3,6 +3,8 @@ using Shouldly;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Internal.Enforcement;
+using Watchpoint.Licensing.Internal.Notices;
+using Watchpoint.Licensing.Tests.Internal.UsageCalculation;
 using Watchpoint.Licensing.Internal.Validation;
 using Xunit;
 using static Watchpoint.Licensing.Contracts.LicenceIssueKind;
@@ -222,5 +224,105 @@ public class LimitsAndCopiesTests
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
             Texts.Add(formatter(state, exception));
+    }
+
+    [Fact]
+    public async Task LIC_U_318_A_licence_for_another_installation_on_the_licensed_hardware_is_told_and_restricts_nothing()
+    {
+        var (site, node) = await LicensedSite.CreateAsync();
+        using var _ = site;
+        site.LicensedInstallation = Guid.NewGuid();
+        await node.RenewAsync();
+
+        for (var day = 0; day < 100; day++)
+        {
+            site.Time.Advance(_day);
+            await node.EvaluateAsync();
+        }
+
+        var status = node.Validator.Cached!;
+        status.State.ShouldBe(LicenceState.Licensed);
+        status.Issues.ShouldHaveSingleItem().ShouldSatisfyAllConditions(i => i.Kind.ShouldBe(OtherInstallation), i => i.GraceUntil.ShouldBeNull());
+        LicenceDue.Of(status, site.Time.GetUtcNow()).ShouldBeEmpty();
+
+        // On other hardware that is what is said, once.
+        await node.MoveAsync(FakeFootprintCollector.NonMatchingFootprint);
+        (await node.EvaluateAsync()).Issues.Select(i => i.Kind).ShouldBe([FootprintMismatch]);
+        await node.MoveAsync(FakeFootprintCollector.MatchingFootprint);
+
+        site.LicensedInstallation = Activation.ImportHarness.Site;
+        await node.RenewAsync();
+        (await node.EvaluateAsync()).Issues.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("192.0.2.1", "192.0.2.2", true)]
+    [InlineData("2001:db8:1::1", "2001:db8:2::1", true)]
+    [InlineData("192.0.2.1", "192.0.2.1", false)]
+    [InlineData("192.0.2.1", "::ffff:192.0.2.1", false)]
+    [InlineData("192.0.2.1", "2001:db8:1::1", false)]
+    [InlineData("2001:db8:1::1", "2001:db8:1::2", false)]
+    [InlineData("192.0.2.1", null, false)]
+    public async Task LIC_U_319_A_client_in_use_from_two_addresses_is_told_when_it_lasts_and_restricts_nothing(string one, string? other, bool told)
+    {
+        var (site, node) = await LicensedSite.CreateAsync();
+        using var _ = site;
+        async Task<LicenceStatus> UseAsync(TimeSpan time, params (string Client, string? Address)[] clients)
+        {
+            site.Sessions.Active.Clear();
+            site.Sessions.Active.AddRange(clients.Select(c => FakeSessionRegistry.Make(ClientKind.Desktop, c.Client) with { RemoteIp = c.Address }));
+            for (var left = time; left > TimeSpan.Zero; left -= TimeSpan.FromMinutes(10))
+            {
+                site.Time.Advance(TimeSpan.FromMinutes(10));
+                for (var i = 0; i < site.Sessions.Active.Count; i++)
+                {
+                    site.Sessions.Active[i] = site.Sessions.Active[i] with { LastActivityAt = site.Time.GetUtcNow() };
+                }
+
+                await node.EvaluateAsync();
+            }
+
+            return node.Validator.Cached!;
+        }
+
+        // Two clients are two computers.
+        (await UseAsync(2 * _hour, ("a", one), ("b", other))).Issues.ShouldBeEmpty();
+        (await UseAsync(_hour / 2, ("a", one), ("a", other))).Issues.ShouldBeEmpty();
+        var status = await UseAsync(_hour, ("a", one), ("a", other));
+        status.State.ShouldBe(LicenceState.Licensed);
+        status.Issues.Select(i => i.Kind).ShouldBe(told ? [ClientAtTwoAddresses] : []);
+
+        // A computer that changed its network leaves a session behind, which nobody uses.
+        var left = site.Sessions.Active[0];
+        for (var minute = 0; minute < 60; minute += 10)
+        {
+            site.Time.Advance(TimeSpan.FromMinutes(10));
+            site.Sessions.Active[0] = left;
+            site.Sessions.Active[1] = site.Sessions.Active[1] with { LastActivityAt = site.Time.GetUtcNow() };
+            await node.EvaluateAsync();
+        }
+
+        node.Validator.Cached!.Issues.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(null, 30)]
+    [InlineData(-10, 30)]
+    [InlineData(20, 10)]
+    [InlineData(31, 0)]
+    public async Task LIC_U_320_A_trial_does_not_begin_later_than_the_configuration(int? daysAgo, int left)
+    {
+        DateTimeOffset? first = null;
+        using var site = new Activation.ImportHarness(trial: true, first: new FirstVersion(() => new FakeVersions(first)));
+        var now = site.Time.GetUtcNow();
+        first = daysAgo is { } days ? now.AddDays(-days) : null;
+
+        var status = await site.Validator.ValidateAsync(Ct);
+
+        status.State.ShouldBe(left > 0 ? LicenceState.Trial : LicenceState.Unlicensed);
+        if (left > 0)
+        {
+            (status.Licence!.ValidUntil!.Value - now).ShouldBe(TimeSpan.FromDays(left), TimeSpan.FromMinutes(1));
+        }
     }
 }

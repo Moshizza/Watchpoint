@@ -19,6 +19,15 @@ public interface ILicenceGate
     /// <returns><see langword="true"/> when allowed.</returns>
     bool IsAllowed(string feature);
 
+    /// <summary>
+    /// Returns whether what was published with a feature or option goes on, also when it is started again. As
+    /// <see cref="IsAllowed"/>, and also in the restricted mode when no licence says what the site has, as after the trial: it was
+    /// allowed when it was published, and nothing new can be (spec LIC §10).
+    /// </summary>
+    /// <param name="feature">The feature or option key.</param>
+    /// <returns><see langword="true"/> when it goes on.</returns>
+    bool MayGoOn(string feature);
+
     /// <summary>Checks a projected quota value against the active licence's limit (spec LIC §6).</summary>
     /// <param name="quota">The quota to check.</param>
     /// <param name="projected">The usage value after the pending change.</param>

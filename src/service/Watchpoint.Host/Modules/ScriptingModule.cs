@@ -39,7 +39,8 @@ public sealed partial class ScriptingModule : IWatchpointModule
 
     private sealed class Licence(ILicenceGate? gate) : IScriptingLicence
     {
-        public bool IsScriptingLicensed => gate?.IsAllowed("opt.scripting") == true;
+        // Asked for what is published. Whether something new may be, the licence says at the publish itself (LIC §10).
+        public bool IsScriptingLicensed => gate?.MayGoOn("opt.scripting") == true;
     }
 
     /// <summary>The system events about scripts that do not run (SCR §5, §6).</summary>

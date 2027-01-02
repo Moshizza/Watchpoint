@@ -51,6 +51,18 @@ internal static partial class LicensingLog
     [LoggerMessage(EventId = 3431, Level = LogLevel.Warning, Message = "Another machine writes the licence records as node {Node}")]
     public static partial void OtherMachine(ILogger logger, string node);
 
+    [LoggerMessage(EventId = 3434, Level = LogLevel.Warning, Message = "A copy of the licence record does not verify on node {Node} and was made good from another one: {Copy}")]
+    public static partial void RecordRepaired(ILogger logger, string node, string copy);
+
+    [LoggerMessage(EventId = 3435, Level = LogLevel.Warning, Message = "The mobile users could not be counted; the sign-in is allowed")]
+    public static partial void MobileUsersNotCounted(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 3436, Level = LogLevel.Information, Message = "Parts of the hardware that node {Node} cannot name for the licence: {Parts}")]
+    public static partial void PartsAbsent(ILogger logger, string node, string parts);
+
+    [LoggerMessage(EventId = 3437, Level = LogLevel.Warning, Message = "The check-in of licence {LicenceId} with the portal failed: {Reason}; it is tried again")]
+    public static partial void CheckInFailed(ILogger logger, string licenceId, CheckInFailure reason);
+
     [LoggerMessage(EventId = 3433, Level = LogLevel.Warning, Message = "A warning about the licence could not be handed over; it is tried again")]
     public static partial void WarningNotSent(ILogger logger, Exception exception);
 

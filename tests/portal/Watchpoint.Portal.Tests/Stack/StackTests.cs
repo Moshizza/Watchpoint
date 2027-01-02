@@ -112,7 +112,7 @@ public sealed class StackTests(StackFixture stack) : IClassFixture<StackFixture>
         (await copy.CheckedInAsync(licence.LicenceId)).ShouldBe("portal.checkIn.refused");
         (await stack.Portal.FlagsAsync(site)).Single().ShouldStartWith("CheckInWithOtherKey");
         (await team.StatusAsync(HttpMethod.Put, $"installations/{site.InstallationId}/duplicate", new { duplicate = true, remark = "Two sites" })).ShouldBe(HttpStatusCode.NoContent);
-        (await site.CheckInAsync(site.Sign(site.CheckIn(licence.LicenceId)))).Answer.GetProperty("duplicate").GetBoolean().ShouldBeTrue();
+        stack.Answer((await site.CheckInAsync(site.Sign(site.CheckIn(licence.LicenceId)))).Answer.GetRawText()).Duplicate.ShouldBeTrue();
     }
 
     [Fact]
@@ -265,7 +265,7 @@ public sealed class StackTests(StackFixture stack) : IClassFixture<StackFixture>
     {
         const int Sites = 250;
         var bank = await stack.Portal.AddOrganisationAsync(OrganisationKind.Customer);
-        var portal = stack.Shipped;
+        var portal = stack.Portal; // The shipped one answers no check-in until a release has the key for answers.
         var sites = new List<TestSite>();
         await Parallel.ForEachAsync(Enumerable.Range(0, Sites), new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = PortalHarness.Ct }, async (_, _) =>
         {

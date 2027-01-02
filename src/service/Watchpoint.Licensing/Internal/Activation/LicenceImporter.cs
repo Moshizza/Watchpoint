@@ -16,7 +16,8 @@ namespace Watchpoint.Licensing.Internal.Activation;
 /// <param name="LicenceId">The licence.</param>
 /// <param name="Version">Its version.</param>
 /// <param name="ClockReset">Whether the clock guard started again from the current time.</param>
-internal sealed record ImportedLicence(string LicenceId, int Version, bool ClockReset);
+/// <param name="Online">Whether it has to check in with the portal.</param>
+internal sealed record ImportedLicence(string LicenceId, int Version, bool ClockReset, bool Online);
 
 /// <summary>
 /// Imports a <c>.wplic</c> document (spec LIC §9). The text is untrusted. A refused document changes nothing; an accepted
@@ -87,6 +88,7 @@ internal sealed class LicenceImporter(
         var payload = document.Payload;
         DateTimeOffset now;
         var reset = false;
+        var id = Guid.CreateVersion7();
         await using (var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false))
         {
             // First what is known of the site: the new licence is held against that.
@@ -106,9 +108,9 @@ internal sealed class LicenceImporter(
             // Nobody imports a licence before it was issued. A newly issued one puts right a time of the licence that is ahead of the system clock.
             records.Clock.Learn(payload.IssuedAt);
             (var system, now) = (time.GetUtcNow(), records.Clock.Now);
-            if (newlyIssued && payload.IssuedAt <= system && system < now)
+            if (newlyIssued && SiteRecord.StartsAgainAt(payload, system) is { } again && again < now)
             {
-                now = system;
+                now = again;
             }
 
             if (LicenceValidator.CheckTerm(payload, now) is { } ended)
@@ -123,7 +125,7 @@ internal sealed class LicenceImporter(
 
             db.Licences.Add(new LicenceRecord
             {
-                Id = Guid.CreateVersion7(),
+                Id = id,
                 LicenceId = payload.LicenceId,
                 Version = payload.Version,
                 Document = content,
@@ -153,7 +155,7 @@ internal sealed class LicenceImporter(
         // The licence is stored; what fails now is done by the next evaluation, which finds a licence that the record does not know.
         try
         {
-            reset = await records.AcceptAsync(payload, CancellationToken.None).ConfigureAwait(false);
+            reset = await records.AcceptAsync(payload, id, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -174,7 +176,7 @@ internal sealed class LicenceImporter(
             LicensingLog.ValidationFailed(logger, ex);
         }
 
-        return new ImportedLicence(payload.LicenceId, payload.Version, reset);
+        return new ImportedLicence(payload.LicenceId, payload.Version, reset, payload.Type == LicenceType.OnlineValidated);
     }
 
     private DateTimeOffset? IssuedAt(LicenceRecord row) =>

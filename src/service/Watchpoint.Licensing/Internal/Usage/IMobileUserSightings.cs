@@ -15,9 +15,15 @@ internal interface IMobileUserSightings
     /// <returns>A task.</returns>
     Task RecordSeenAsync(UserId user, DateTimeOffset at, CancellationToken ct);
 
-    /// <summary>Counts distinct users last seen at or after <paramref name="since"/>.</summary>
+    /// <summary>Gets the distinct users last seen at or after <paramref name="since"/>.</summary>
     /// <param name="since">The start of the window (inclusive).</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>The distinct user count.</returns>
-    Task<int> CountSinceAsync(DateTimeOffset since, CancellationToken ct);
+    /// <returns>The user ids.</returns>
+    Task<IReadOnlyList<Guid>> SeenSinceAsync(DateTimeOffset since, CancellationToken ct);
+
+    /// <summary>Nobody was seen in the future: a time after <paramref name="now"/> was written while the clock was ahead, and becomes now.</summary>
+    /// <param name="now">The present time.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>A task.</returns>
+    Task CorrectAsync(DateTimeOffset now, CancellationToken ct);
 }
