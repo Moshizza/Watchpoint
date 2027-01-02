@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -23,22 +24,32 @@ internal sealed partial class RevocationNotices(
     /// <summary>A licence was taken back: the relay should hear it at once.</summary>
     public void Wake() => _now.Writer.TryWrite(true);
 
-    /// <summary>Tells everything that waits, and gives the number of licences.</summary>
+    /// <summary>
+    /// Tells everything that waits, and gives the number of licences that the relay took. One that it refuses does not hold up the others; when
+    /// it cannot be reached, the round ends.
+    /// </summary>
     public async Task<int> TellAsync(CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PortalDbContext>();
         var waiting = await db.Licences.Where(l => l.RevokedAt != null && l.RelayToldAt == null)
             .GroupBy(l => l.LicenceId).Select(l => new { LicenceId = l.Key, RevokedAt = l.Max(x => x.RevokedAt)!.Value }).OrderBy(l => l.RevokedAt).ToListAsync(ct);
+        var told = 0;
         foreach (var licence in waiting)
         {
-            await SendAsync(new PushLicenceRevocation(licence.LicenceId, licence.RevokedAt), ct);
+            if (await SendAsync(new PushLicenceRevocation(licence.LicenceId, licence.RevokedAt), ct) is { } refusal)
+            {
+                LogRefused(licence.LicenceId, (int)refusal);
+                continue;
+            }
+
             var now = time.GetUtcNow();
             await db.Licences.Where(l => l.LicenceId == licence.LicenceId && l.RevokedAt <= licence.RevokedAt).ExecuteUpdateAsync(l => l.SetProperty(x => x.RelayToldAt, now), ct);
             LogTold(licence.LicenceId);
+            told++;
         }
 
-        return waiting.Count;
+        return told;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -62,7 +73,8 @@ internal sealed partial class RevocationNotices(
         }
     }
 
-    private async Task SendAsync(PushLicenceRevocation revocation, CancellationToken ct)
+    /// <returns>With what the relay refused it, or <see langword="null"/>.</returns>
+    private async Task<HttpStatusCode?> SendAsync(PushLicenceRevocation revocation, CancellationToken ct)
     {
         var body = JsonSerializer.SerializeToUtf8Bytes(revocation, JsonSerializerOptions.Web);
         var at = time.GetUtcNow().ToUnixTimeMilliseconds();
@@ -74,11 +86,20 @@ internal sealed partial class RevocationNotices(
         request.Headers.Add(PushRelaySignature.SignatureHeader, Convert.ToBase64String(Signatures.Sign(content, key.Value)));
         using var client = clients.CreateClient(Client);
         using var answer = await client.SendAsync(request, ct);
+        if (answer.StatusCode is >= HttpStatusCode.BadRequest and < HttpStatusCode.InternalServerError and not HttpStatusCode.TooManyRequests)
+        {
+            return answer.StatusCode;
+        }
+
         answer.EnsureSuccessStatusCode();
+        return null;
     }
 
     [LoggerMessage(6014, LogLevel.Information, "The push relay knows that licence {LicenceId} was taken back")]
     private partial void LogTold(string licenceId);
+
+    [LoggerMessage(6055, LogLevel.Warning, "The push relay refused to hear that licence {LicenceId} was taken back ({Status}); it is tried again")]
+    private partial void LogRefused(string licenceId, int status);
 
     [LoggerMessage(6054, LogLevel.Warning, "The push relay was not told which licences were taken back; it is tried again: {Error}")]
     private partial void LogFailed(string error);

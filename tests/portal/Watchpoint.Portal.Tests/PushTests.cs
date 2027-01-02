@@ -128,6 +128,27 @@ public sealed class PushTests(PortalDatabase database)
         relay.Asked.Count.ShouldBe(3);
     }
 
+    [Fact]
+    public async Task LPT_U_143_A_licence_that_the_relay_refuses_does_not_hold_up_the_others()
+    {
+        var relay = new FakeRelay { Status = HttpStatusCode.NoContent, Refused = "LIC-1" };
+        var settings = Settings;
+        settings["Portal:PushRelay:Address"] = "https://push.example.com";
+        await using var portal = await PortalHarness.StartAsync(database, settings, services => services.AddKeyedSingleton<HttpMessageHandler>(RevocationNotices.Client, relay));
+        var bank = await portal.AddOrganisationAsync(OrganisationKind.Customer);
+        foreach (var licence in new[] { "LIC-1", "LIC-2" })
+        {
+            var (site, request) = await portal.KnownSiteAsync(bank);
+            await portal.IssueAsync(site, request, licence);
+            await RevokeAsync(portal, licence);
+            portal.Time.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        // The round that the portal started by itself may still be on its way.
+        await portal.Services.GetRequiredService<RevocationNotices>().TellAsync(PortalHarness.Ct);
+        (await portal.WithDbAsync(db => db.Licences.Where(l => l.RelayToldAt == null).Select(l => l.LicenceId).ToListAsync(PortalHarness.Ct))).ShouldBe(["LIC-1"]);
+    }
+
     private static async Task<bool> OfferedAsync(Browser person, TestSite site) =>
         (await person.JsonAsync(HttpMethod.Get, $"installations/{site.InstallationId}")).GetProperty("pushCode").GetBoolean();
 
@@ -147,14 +168,19 @@ public sealed class PushTests(PortalDatabase database)
 
         public HttpStatusCode Status { get; set; }
 
+        /// <summary>The licence to which the relay says 400.</summary>
+        public string? Refused { get; set; }
+
         public Task NextAsync() => _came.WaitAsync(PortalHarness.Ct);
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             string Header(string name) => request.Headers.GetValues(name).Single();
-            Asked.Enqueue(new Notice(request.RequestUri!.AbsolutePath, Header(PushRelaySignature.SiteHeader), long.Parse(Header(PushRelaySignature.TimeHeader), CultureInfo.InvariantCulture),
-                Convert.FromBase64String(Header(PushRelaySignature.SignatureHeader)), await request.Content!.ReadAsByteArrayAsync(cancellationToken)));
-            var answer = new HttpResponseMessage(Status);
+            var notice = new Notice(request.RequestUri!.AbsolutePath, Header(PushRelaySignature.SiteHeader), long.Parse(Header(PushRelaySignature.TimeHeader), CultureInfo.InvariantCulture),
+                Convert.FromBase64String(Header(PushRelaySignature.SignatureHeader)), await request.Content!.ReadAsByteArrayAsync(cancellationToken));
+            Asked.Enqueue(notice);
+            var refused = Refused is not null && JsonSerializer.Deserialize<PushLicenceRevocation>(notice.Body, JsonSerializerOptions.Web)!.LicenceId == Refused;
+            var answer = new HttpResponseMessage(refused ? HttpStatusCode.BadRequest : Status);
             _came.Release();
             return answer;
         }
