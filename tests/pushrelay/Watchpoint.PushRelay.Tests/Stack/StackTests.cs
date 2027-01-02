@@ -54,7 +54,7 @@ public sealed class StackTests : IAsyncDisposable
 
         var log = await ComposeAsync("logs --no-log-prefix relay");
         log.ShouldContain("registered");
-        log.ShouldNotContain("6111", customMessage: "the proxy of compose.yaml is known");
+        log.ShouldNotContain("Requests come through a proxy", customMessage: "the proxy of compose.yaml is known");
         log.ShouldNotContain(phone);
     }
 

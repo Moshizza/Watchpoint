@@ -74,6 +74,9 @@ docker compose exec -T postgres pg_restore --username=pushrelay_owner --dbname=p
 docker compose up --detach --wait
 ```
 
+Phones that were removed after the copy are in it again. No site sends to them, and they go after 90 days. So a copy of this database is not
+kept longer than **30 days**.
+
 Phones that registered after the copy are registered again by their sites. A site that registered after it needs a new code from the portal.
 A licence that was taken back after the copy is not known any more: ask for it in the portal and switch its sites off.
 
