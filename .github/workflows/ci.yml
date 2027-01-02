@@ -652,7 +652,7 @@ jobs:
           tools/ci/fetch-nats-server.sh linux-amd64.tar.gz tests/e2e/.work/nats
 
       # Global setup starts the compose stack, stages the simulator package and installs the Electron binary. Below a scenario that failed,
-      # the log says how far the harness came and what its nodes wrote last (tests/e2e/harness/failure-reporter.ts).
+      # the log says how far the harness came, what its pages showed and what its nodes wrote last (tests/e2e/harness/failure-reporter.ts).
       - name: Scenarios
         if: ${{ steps.plan.outputs.scenarios == 'true' }}
         env:
