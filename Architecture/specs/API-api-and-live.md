@@ -427,7 +427,9 @@ the method ends quietly and leaves no subscription behind. Any other failure, al
 - Send loop writes to SignalR; message rate limit 500 messages/s per connection (excess stays
   queued and is coalesced).
 - Queue length > 10,000 messages: coalescable subscriptions get `Resync("overflow")` (their pending
-  deltas dropped); if non-coalescable messages alone exceed 10,000 → `Closing("overloaded")` (the
+  deltas dropped). Between the drop and that resync nothing of the subscription is sent: a later delta would take the
+  client's position past changes it never got, and a reconnect would resume from there. A resync that fails is asked again
+  after 1, 2, 4… 60 s; if non-coalescable messages alone exceed 10,000 → `Closing("overloaded")` (the
   client reconnects and resumes or resyncs).
 - **Rights changes** (RGT event `rights.changed` for a user) → all subscriptions of that user's
   connections re-validated: filters re-resolved with the new visible scope → `Resync("rightsChanged")`. The resync is sent before the new data is read: when that

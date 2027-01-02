@@ -231,17 +231,91 @@ public sealed class LiveConnectionTests
         await h.Client.WaitForAsync(m => m.OfType<SnapshotMessage>().Any(), "snapshot");
         var sub = topic.Subscriptions[0];
 
+        // The topic reads its data: what it sends meanwhile must not reach the client, which does not know yet that it missed something.
+        var read = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        sub.BeforeResync = () => read.Task;
+
         for (var i = 0; i < 8; i++)
         {
             sub.Push(10 + i, "k" + i, i);
         }
 
-        await Watchpoint.Testing.Async.Eventually.UntilAsync(() => sub.Resyncs.Count == 1, because: "resync requested", ct: Ct);
+        await h.Client.WaitForAsync(_ => sub.Resyncs.Count == 1, "resync requested");
         sub.Resyncs.ShouldBe(["overflow"]);
-        await Real.AdvanceUntilAsync(h.Time, TimeSpan.FromSeconds(1), () => h.Client.Messages is var m && m.OfType<ResyncMessage>().Any());
+        for (var i = 0; i < 4; i++)
+        {
+            h.Time.Advance(TimeSpan.FromSeconds(1));
+            await Real.PauseAsync(20);
+        }
+
+        h.Client.Messages.ShouldHaveSingleItem().ShouldBeOfType<SnapshotMessage>();
+
+        read.SetResult();
+        await Real.AdvanceUntilAsync(h.Time, TimeSpan.FromSeconds(1), () => h.Client.Of<SnapshotMessage>().Count() == 2);
+        sub.Push(20, "after", 1);
+        await Real.AdvanceUntilAsync(h.Time, TimeSpan.FromSeconds(1), () => h.Client.Of<DeltaMessage>().Any());
+
+        h.Client.Messages.Select(m => m.GetType()).ShouldBe([typeof(SnapshotMessage), typeof(ResyncMessage), typeof(SnapshotMessage), typeof(DeltaMessage)]);
         h.Client.Of<ResyncMessage>().Single().ShouldBe(new ResyncMessage("s1", "overflow"));
-        h.Client.Of<DeltaMessage>().ShouldBeEmpty();
+        h.Client.Of<DeltaMessage>().Single().Sequence.ShouldBe(20);
         h.Aborted.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task API_U_123_A_resync_after_an_overflow_that_fails_is_asked_again()
+    {
+        var topic = new ScriptTopic("devices", true);
+        await using var h = new LiveHarness([topic], o =>
+        {
+            o.MessagesPerSecond = 1;
+            o.OutboundQueueMax = 5;
+        });
+        await h.SubscribeAsync("devices");
+        await h.Client.WaitForAsync(m => m.OfType<SnapshotMessage>().Any(), "snapshot");
+        var sub = topic.Subscriptions[0];
+        var attempts = 0;
+        sub.BeforeResync = () => ++attempts < 3 ? throw new InvalidOperationException("The data cannot be read.") : Task.CompletedTask;
+
+        for (var i = 0; i < 6; i++)
+        {
+            sub.Push(10 + i, "k" + i, i);
+        }
+
+        await Real.AdvanceUntilAsync(h.Time, TimeSpan.FromSeconds(1), () => h.Client.Of<SnapshotMessage>().Count() == 2, maxSteps: 200);
+
+        h.Client.Messages.Select(m => m.GetType()).ShouldBe([typeof(SnapshotMessage), typeof(ResyncMessage), typeof(SnapshotMessage)]);
+        attempts.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task API_U_124_A_subscription_that_takes_the_id_of_an_overflowed_one_starts_anew()
+    {
+        var topic = new ScriptTopic("devices", true);
+        await using var h = new LiveHarness([topic], o =>
+        {
+            o.MessagesPerSecond = 1;
+            o.OutboundQueueMax = 5;
+        });
+        await h.SubscribeAsync("devices");
+        await h.Client.WaitForAsync(m => m.OfType<SnapshotMessage>().Any(), "snapshot");
+        var old = topic.Subscriptions[0];
+        var read = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        old.BeforeResync = () => read.Task;
+        for (var i = 0; i < 6; i++)
+        {
+            old.Push(10 + i, "k" + i, i);
+        }
+
+        await h.Client.WaitForAsync(_ => old.Resyncs.Count == 1, "resync requested");
+
+        await h.SubscribeAsync("devices");
+        old.Push(30, "old", 1);
+        topic.Subscriptions[1].Push(31, "new", 1);
+        read.SetResult();
+        await Real.AdvanceUntilAsync(h.Time, TimeSpan.FromSeconds(1), () => h.Client.Of<DeltaMessage>().Any(), maxSteps: 200);
+
+        h.Client.Messages.Select(m => m.GetType()).ShouldBe([typeof(SnapshotMessage), typeof(SnapshotMessage), typeof(DeltaMessage)]);
+        h.Client.Of<DeltaMessage>().Single().Sequence.ShouldBe(31);
     }
 
     [Fact]

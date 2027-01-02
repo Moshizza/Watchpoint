@@ -158,12 +158,15 @@ internal sealed class ScriptSubscription(ILiveSink sink, JsonElement filter, lon
         return ValueTask.FromResult(Result.Success());
     }
 
-    public ValueTask ResyncAsync(string reason, CancellationToken ct)
+    /// <summary>Gets or sets what a resync waits for before it says anything, as a topic that reads its data; it may fail.</summary>
+    public Func<Task> BeforeResync { get; set; } = () => Task.CompletedTask;
+
+    public async ValueTask ResyncAsync(string reason, CancellationToken ct)
     {
         Resyncs.Add(reason);
+        await BeforeResync().WaitAsync(ct);
         sink.Resync(reason);
         sink.SendSnapshot(2, [new TestDelta("snap", new Dictionary<string, int> { ["v"] = 1 })]);
-        return ValueTask.CompletedTask;
     }
 
     public ValueTask DisposeAsync()

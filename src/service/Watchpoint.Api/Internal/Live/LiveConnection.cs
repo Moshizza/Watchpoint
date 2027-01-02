@@ -33,6 +33,8 @@ internal sealed class LiveConnection : IAsyncDisposable
     /// </summary>
     public static readonly TimeSpan ClosingGrace = TimeSpan.FromMilliseconds(250);
 
+    private static readonly TimeSpan _longestResyncWait = TimeSpan.FromSeconds(60);
+
     private readonly LiveDependencies _deps;
     private readonly ILiveHubClient _client;
     private readonly Action _abort;
@@ -437,6 +439,8 @@ internal sealed class LiveConnection : IAsyncDisposable
 
     private Task RemoveAsync(Subscription entry)
     {
+        // Silent first: another subscription may take the id, and a late message or overflow of this one would be taken for its own.
+        entry.Sink.End();
         _queue.Remove(entry.Id);
         return DisposeSubscriptionAsync(entry);
     }
@@ -506,7 +510,40 @@ internal sealed class LiveConnection : IAsyncDisposable
 
             if (entry is not null)
             {
-                Background(() => entry.Instance.ResyncAsync("overflow", _stop.Token).AsTask(), "overflow");
+                Background(() => ResyncAfterOverflowAsync(entry), "overflow");
+            }
+        }
+    }
+
+    /// <summary>
+    /// The queue takes nothing of the subscription until its resync: one that fails (its data cannot be read) is asked again
+    /// after 1, 2, 4… 60 s, unless the subscription sent one by itself or is over.
+    /// </summary>
+    private async Task ResyncAfterOverflowAsync(Subscription entry)
+    {
+        for (var wait = TimeSpan.FromSeconds(1); ; wait = wait * 2 < _longestResyncWait ? wait * 2 : _longestResyncWait)
+        {
+            try
+            {
+                await entry.Instance.ResyncAsync("overflow", _ended).ConfigureAwait(false);
+                return;
+            }
+#pragma warning disable CA1031 // Asked again below. A cancellation of anything else (a read that timed out) is a failure like any other.
+            catch (Exception ex) when (ex is not OperationCanceledException || !_ended.IsCancellationRequested)
+#pragma warning restore CA1031
+            {
+                if (entry.Sink.Ended)
+                {
+                    return;
+                }
+
+                ApiLog.LiveFailed(_deps.Logger, Id, "overflow", ex);
+            }
+
+            await Task.Delay(wait, _deps.Time, _ended).ConfigureAwait(false);
+            if (entry.Sink.Ended || !_queue.AwaitsResync(entry.Id))
+            {
+                return;
             }
         }
     }
@@ -630,6 +667,18 @@ internal sealed class LiveConnection : IAsyncDisposable
 
         public string SubscriptionId => subscriptionId;
 
+        /// <summary>Gets a value indicating whether the subscription is over: nothing of it is queued any more.</summary>
+        public bool Ended
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _ended;
+                }
+            }
+        }
+
         public void Snapshot(long sequence, IReadOnlyList<object> items, bool last)
         {
             foreach (var item in items)
@@ -707,6 +756,15 @@ internal sealed class LiveConnection : IAsyncDisposable
                 {
                     Send(reason);
                 }
+            }
+        }
+
+        /// <summary>What the subscription still produces is dropped.</summary>
+        public void End()
+        {
+            lock (_lock)
+            {
+                _ended = true;
             }
         }
 
