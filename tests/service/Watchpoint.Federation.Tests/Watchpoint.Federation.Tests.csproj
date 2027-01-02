@@ -17,6 +17,7 @@
     <ProjectReference Include="../../../src/service/Watchpoint.Federation/Watchpoint.Federation.csproj" />
     <ProjectReference Include="../Watchpoint.Testing/Watchpoint.Testing.csproj" />
     <ProjectReference Include="../Watchpoint.Testing.Api/Watchpoint.Testing.Api.csproj" />
+    <Compile Include="../Watchpoint.State.Tests/Fakes/FakeRegistryReader.cs" LinkBase="Fakes" />
     <Compile Include="../Watchpoint.Integrations.Tests/Support/ApiFakes.cs" Link="ApiFakes.cs" />
     <Compile Include="../Watchpoint.Testing.Api/Module/AnswerTypesModule.cs" Link="AnswerTypesModule.cs" />
   </ItemGroup>

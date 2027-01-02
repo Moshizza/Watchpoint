@@ -23,6 +23,7 @@
     <ProjectReference Include="../Watchpoint.Identity/Watchpoint.Identity.csproj" />
     <ProjectReference Include="../Watchpoint.Alarms/Watchpoint.Alarms.csproj" />
     <ProjectReference Include="../Watchpoint.Events/Watchpoint.Events.csproj" />
+    <ProjectReference Include="../Watchpoint.Health/Watchpoint.Health.csproj" />
     <ProjectReference Include="../Watchpoint.History/Watchpoint.History.csproj" />
     <ProjectReference Include="../Watchpoint.Model/Watchpoint.Model.csproj" />
     <ProjectReference Include="../Watchpoint.Pipeline/Watchpoint.Pipeline.csproj" />

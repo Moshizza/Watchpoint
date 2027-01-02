@@ -41,6 +41,10 @@ public static class FederationModule
         services.AddSingleton<IFederationLinks>(sp => sp.GetRequiredService<LinkStore>());
         services.AddSingleton<LinkStates>();
         services.AddSingleton<IFederationConnections>(sp => sp.GetRequiredService<LinkStates>());
+        services.AddSingleton<SiteData>();
+        services.AddSingleton(sp => new ChildServices(sp.GetRequiredService<SiteData>(), sp.GetRequiredService<LinkStore>(), sp.GetRequiredService<ILogConsumerFactory>(), sp.GetRequiredService<IEventLogReader>(),
+            sp.GetRequiredService<IRegistryReader>(), sp.GetRequiredService<IStateReader>(), sp.GetRequiredService<IStateChangeFeed>(), sp.GetService<IHealthReader>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<ILinkWorks, LinkWorks>();
         services.AddSingleton<LinkSessions>();
         services.TryAddSingleton<ILeaseGate, AlwaysHeldLeaseGate>();
         services.AddSingleton<LinkDialer>();

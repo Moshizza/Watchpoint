@@ -105,6 +105,7 @@ public static class HealthModule
             sp.GetRequiredService<ILogger<DiagnosticBundleBuilder>>()));
 
         services.TryAddSingleton<HealthService>();
+        services.TryAddSingleton<IHealthReader>(sp => sp.GetRequiredService<HealthService>());
         services.TryAddSingleton<HealthLiveState>();
         services.AddLiveTopic<HealthTopic>();
         services.TryAddSingleton<HealthStartGate>();
