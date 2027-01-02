@@ -818,7 +818,8 @@ Worker rules (T1.10):
   - **It refuses until it takes a message again.** That nobody asks it any more proves nothing (#1014).
   - **The node tries itself** (`LogWriteProbe`), because nothing may be written just then: one mark (§5.4) into `WP_LOG` when that took nothing from any node for 5 s,
     and every 5 s at most one into each stream that has not taken what was sent to it. Only a message that is taken counts: a server whose disk is full
-    still answers questions. So an outage is known 15 s after something was sent, and 20 s after it began when nobody writes.
+    still answers questions. So an outage is known 15 s after something was sent, and at most 22 s after it began when
+    nobody writes: the node sees the end of the log grow by its own mark up to 2 s later and takes that for a sign of life of another node, then 5 s and 15 s.
 - **When the log does not take a record.** `pipeline.log.unavailable` (after `Log:AppendTimeout`): the
   worker reads the partition back from its last sequence to learn which records of the batch were
   stored (a prefix, §5.4). Those are accepted and dispatched; the first missing one and everything

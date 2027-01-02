@@ -89,9 +89,8 @@ public sealed class LogWriteStatusTests
         // A log in use is left alone, a quiet one gets one mark at each look; the other streams none.
         await log.Writer.AppendAsync([log.Envelope(1, PipelineHarness.DeviceIn(3))], TestContext.Current.CancellationToken);
         log.Time.Advance(TimeSpan.FromSeconds(4));
-        await probe.LookAsync(TestContext.Current.CancellationToken);
+        (await probe.LookAsync(TestContext.Current.CancellationToken)).ShouldBe(TimeSpan.FromSeconds(1));
         broker.Messages(log.LogStreamName).Count.ShouldBe(1);
-        probe.Wait.ShouldBe(TimeSpan.FromSeconds(1));
         await LooksAsync(TimeSpan.FromSeconds(10));
         broker.Messages(log.LogStreamName).Select(m => LogNaming.IsMark(m.Subject)).ShouldBe([false, true, true]);
         broker.Messages(log.Naming.StreamName(LogStream.Cfg)).ShouldBeEmpty();
@@ -122,5 +121,23 @@ public sealed class LogWriteStatusTests
         Refused().ShouldBeEmpty();
         await LooksAsync(TimeSpan.FromMinutes(1));
         broker.Messages(log.Naming.StreamName(LogStream.Cfg)).Count.ShouldBe(1, "then it is left alone again");
+    }
+
+    [Fact]
+    public async Task PIP_U_182_A_timer_that_ends_a_moment_early_does_not_cost_a_whole_interval()
+    {
+        using var log = new PipelineHarness();
+        var probe = new LogWriteProbe(log.Broker, log.Metrics, log.Options, log.Time);
+        await log.Writer.AppendAsync([log.Envelope(1, PipelineHarness.DeviceIn(3))], TestContext.Current.CancellationToken);
+
+        var early = TimeSpan.FromMilliseconds(0.1);
+        log.Time.Advance(LogWriteProbe.Interval - early);
+        var rest = await probe.LookAsync(TestContext.Current.CancellationToken);
+        rest.ShouldBe(early);
+        log.Broker.Messages(log.LogStreamName).Count.ShouldBe(1);
+
+        log.Time.Advance(rest);
+        (await probe.LookAsync(TestContext.Current.CancellationToken)).ShouldBe(LogWriteProbe.Interval);
+        log.Broker.Messages(log.LogStreamName).Count.ShouldBe(2);
     }
 }

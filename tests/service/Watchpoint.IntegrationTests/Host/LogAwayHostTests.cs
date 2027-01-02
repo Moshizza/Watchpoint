@@ -18,6 +18,9 @@ namespace Watchpoint.IntegrationTests.Host;
 [Collection(SerialHostProcesses.Name)]
 public sealed class LogAwayHostTests(PostgresContainerFixture postgres)
 {
+    /// <summary>Nobody writes (HST §7.5): 2 s own mark + 5 s until the next + 15 s silent + 1 s the line = 23 s, and 10 s for a busy runner.</summary>
+    private static readonly TimeSpan _known = TimeSpan.FromSeconds(2 + 5 + 15 + 1 + 10);
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -31,7 +34,7 @@ public sealed class LogAwayHostTests(PostgresContainerFixture postgres)
 
         node.Log.Stall();
         var away = Stopwatch.StartNew();
-        await Eventually.UntilAsync(() => Alert(live) == "eventLogNotWriting", TimeSpan.FromSeconds(30), "every screen says it", ct: Ct);
+        await Eventually.UntilAsync(() => Alert(live) == "eventLogNotWriting", _known, "every screen says it", ct: Ct);
         TestContext.Current.TestOutputHelper!.WriteLine($"The line came after {away.Elapsed.TotalSeconds:F1} s");
 
         // An append gives up after 30 s (Log:AppendTimeout), and two minutes after the last one the line went although the log was still away (#1014).
@@ -49,7 +52,7 @@ public sealed class LogAwayHostTests(PostgresContainerFixture postgres)
         // Gone instead of silent: every connection is refused.
         away.Restart();
         await node.LogGoneAsync();
-        await Eventually.UntilAsync(() => Alert(live) == "eventLogNotWriting", TimeSpan.FromSeconds(30), "every screen says it again", ct: Ct);
+        await Eventually.UntilAsync(() => Alert(live) == "eventLogNotWriting", _known, "every screen says it again", ct: Ct);
         TestContext.Current.TestOutputHelper!.WriteLine($"Gone: the line came after {away.Elapsed.TotalSeconds:F1} s");
     }
 

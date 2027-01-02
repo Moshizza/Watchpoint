@@ -16,19 +16,17 @@ internal sealed class LogWriteProbe(ILogBroker broker, PipelineMetrics metrics, 
     private readonly string _log = new LogNaming(options).StreamName(LogStream.Log);
     private long _last = long.MaxValue;
 
-    /// <summary>Gets how long until the next look: when the log has been quiet for <see cref="Interval"/>.</summary>
-    internal TimeSpan Wait => metrics.Writes.QuietFor(_log) is var quiet && quiet < Interval ? Interval - quiet : Interval;
-
     /// <summary>Looks again and again until cancelled.</summary>
     /// <param name="ct">Ends it.</param>
     public async Task RunAsync(CancellationToken ct)
     {
+        var wait = Interval;
         while (!ct.IsCancellationRequested)
         {
             try
             {
-                await Task.Delay(Wait, time, ct).ConfigureAwait(false);
-                await LookAsync(ct).ConfigureAwait(false);
+                await Task.Delay(wait, time, ct).ConfigureAwait(false);
+                wait = await LookAsync(ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -50,10 +48,14 @@ internal sealed class LogWriteProbe(ILogBroker broker, PipelineMetrics metrics, 
 
     /// <summary>One look.</summary>
     /// <param name="ct">The cancellation token.</param>
-    internal Task LookAsync(CancellationToken ct)
+    /// <returns>How long until the next look.</returns>
+    internal async Task<TimeSpan> LookAsync(CancellationToken ct)
     {
-        string[] quiet = metrics.Writes.QuietFor(_log) >= Interval ? [_log] : [];
-        return Task.WhenAll(metrics.Writes.Waiting.Union(quiet, StringComparer.Ordinal).Select(stream => TryAsync(stream, ct)));
+        // Asked once for both answers: a timer can end a moment early, and then only that moment is left and not a whole interval.
+        var rest = Interval - metrics.Writes.QuietFor(_log);
+        var quiet = rest <= TimeSpan.Zero;
+        await Task.WhenAll(metrics.Writes.Waiting.Union(quiet ? [_log] : [], StringComparer.Ordinal).Select(stream => TryAsync(stream, ct))).ConfigureAwait(false);
+        return quiet ? Interval : rest;
     }
 
     private async Task TryAsync(string stream, CancellationToken ct)
