@@ -113,7 +113,7 @@ request context use `AuditActor.System("scheduler")`.
 
 Each action has a translation key `audit.action.<module>.<verb>` (en/fr/ar).
 
-A test compares this list with the code (AUD-U-026). Some actions are listed and not written yet; the test names them, with what the audit has instead (#1020).
+A test compares this list with the code (AUD-U-026). Some actions are listed and not written yet; the test names them, with what the audit has instead (#1033).
 
 ## 5. Writer
 

@@ -10,7 +10,7 @@ namespace Watchpoint.ArchitectureTests;
 /// <summary>The actions of the audit that the spec lists (AUD §4.1), and those that the code writes.</summary>
 public sealed partial class AuditActionTests
 {
-    /// <summary>Listed and not written, with what is in the audit instead (issue #1020). An entry goes when its action is written or no longer listed.</summary>
+    /// <summary>Listed and not written, with what is in the audit instead (issue #1033). An entry goes when its action is written or no longer listed.</summary>
     private static readonly Dictionary<string, string> _missing = new(StringComparer.Ordinal)
     {
         ["identity.signedOut"] = "nothing",
