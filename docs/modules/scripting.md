@@ -44,7 +44,7 @@ declaration files). Main parts:
 | **Alarms** | Raise custom alarms, comment, acknowledge (if granted), read alarms |
 | **Events** | Emit events that the script declares |
 | **Virtual devices** | Create and update **virtual devices** owned by the script (e.g. a computed "Building occupancy" counter) that appear like any device in lists, synoptics and rules |
-| **Notifications** | Send through configured channels (e-mail, SMS, push, webhook) using templates |
+| **Notifications** | Write to users, groups, contacts and rosters of the site by e-mail, SMS or push |
 | **HTTP** | `fetch` to the **HTTP entries** of the site only, with timeouts |
 | **Storage** | Persistent key-value store per script (replicated in the cluster) |
 | **Time** | Timers, delays, site time zone helpers, calendars |
@@ -58,7 +58,7 @@ and rights-copy tool as for people. Every call is checked when it is made, so a 
 taken away holds at once; without an enabled script user a script can do nothing. What its
 identity may not see looks to the script as if it did not exist.
 
-**What starts a script**: an event, another value of a property, an alarm, the end of a command.
+**What starts a script**: an event, another value of a property, an alarm, the end of a command, a time, a message of another script.
 
 - Its script user must be allowed to see it: *devices* for properties and commands, *events* for events of devices, *system events* for events of the system and of other scripts, *alarms* for
   alarms. What it may not see does not start the script, and no message says so. Look there first when a handler does not start.
@@ -70,6 +70,26 @@ identity may not see looks to the script as if it did not exist.
 - At most 1,000 calls wait for a script. What comes on top is dropped; the log says how many, and the other scripts and the alarms go on as usual.
 - Calls begin in the order of what happened, but up to eight of them run side by side. When one must be finished before the next begins, set `concurrent` to 1.
 - A name in a filter that fits no device, and a filter with a mistake, do not stop the script from being published: the log of the service says that the handler does not start.
+
+**Times** that start a script:
+
+- A time of the clock is read in the time zone of the site; a calendar starts the script when it begins, ends, or both.
+- A time that passed while the service was down for at most two minutes is made up for. An older one is not, and a schedule that is new begins with the next time.
+- In one rare case a script is started twice for the same time: when the service ends in the moment in which it starts the script. If that would do harm, keep the last `time` in the storage and compare.
+
+**Messages** between scripts:
+
+- A message reaches every other script that listens on the channel at that moment. It is kept nowhere: a script that does not run misses it. Put what must not be lost into the storage or an event.
+- 600 messages a minute, at most 100 at once, each with at most 64 KB. More are refused.
+- **What one script passes on, the other knows**, also when its own script user may not see it. Who writes the script is responsible for that.
+
+**Notifications** of a script:
+
+- Its script user needs the right *Send notifications from scripts*. With it the script can write to every user, group, contact and roster of the site, but never to an address that is not entered there.
+- They go out after all others, also when the script calls them critical, so they never hold up an alarm. They take at most a tenth of the quota of a channel, and when it is used they wait for the next hour.
+  For a message that must arrive at once, let the script raise an alarm.
+- 10 notifications a minute. The script is told when none of the people named can be reached.
+- **You are responsible for what is in the text.** It can go to people outside and is kept with the sent messages; Watchpoint does not know when it is about a person. Name no persons unless it is needed.
 
 **Commands** of a script:
 

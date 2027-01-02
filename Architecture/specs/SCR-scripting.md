@@ -40,7 +40,7 @@ Watchpoint.Scripting/
 │   ├── Compile/ServerCompiler.cs (asks the host's compiler isolate), SiteTypingsGenerator.cs
 │   ├── Gateway/ScriptApiGateway.cs (dispatch API calls, rights), Handlers/*.cs (devices, commands, alarms, events, notify, http, storage, automations, time, log)
 │   ├── Triggers/TriggerTable.cs (who listens to what), Listener.cs, TriggerFollower.cs (reads the log), TriggerMatcher.cs (rights, filters, what a handler is told),
-│   │   TriggerCalls.cs (limits), WebhookTriggers.cs, Schedules.cs
+│   │   TriggerCalls.cs (limits), WebhookTriggers.cs, ScheduleTriggers.cs
 │   ├── Storage/ScriptKeyValueStore.cs (wp_scripting.kv), RunHistory.cs
 │   └── Testing/TestSessionService.cs, InspectorBridge.cs
 ├── ScriptingModule.cs, ScriptingLog.cs
@@ -102,6 +102,8 @@ Watchpoint.Integration.Virtual/              (package watchpoint.integration.vir
 | API calls | 200 per second, 1,000 at once after a quiet time; `devices.find`, `device.history` and `alarms.query` count as 20, `storage.set`, `storage.delete`, `events.emit` and a change of an alarm as 5 | `scr.limit.calls`, before anything of the call is read (gateway) |
 | Alarms | 20 raised a minute each on its own, 40 at most | Counted in an open one, then `scr.limit.alarms` (§7 *Alarms*) |
 | Events | 60 a minute, at most 60 at once after a quiet time, 16 KB each | `scr.limit.events`, `scr.limit.event_size` (§7 *Events*) |
+| Messages to other scripts | 600 a minute, at most 100 at once after a quiet time, 64 KB each | `scr.limit.messages`, `scr.limit.message_size` (§7 *Messages*) |
+| Notifications | 10 a minute, at most 10 at once after a quiet time | `scr.limit.notifications` (§7 *Notifications*) |
 | Outbound HTTP | 60 requests per minute, 10 at once, 1 MB each way (§9) | `scr.limit.http` (gateway) |
 | Storage | 10 MB per script, values ≤ 256 KB | gateway |
 
@@ -180,13 +182,13 @@ export async function countPeople(zone: string): Promise<number> { … }   // ca
 | `alarms` | `raise({ title, priority, source? }) → AlarmRef` (rule `script.<scriptKey>`), `comment`, `acknowledge`, `close(alarm, { report? })`, `query(filter?)` (open ones, the most urgent first; > 1,000 are refused): see *Alarms* below |
 | `events` | `emit(name, payload?)`: only events the script declares in its document (`eventTypes`): see *Events* below |
 | `virtual` | `define({ id, type, name, location })`, `set(id, property, value)`, `health(id, connectivity)` — §8 |
-| `notify` | `send({ recipients, template | subject/body, channels })` (NOT) |
+| `notify` | `send({ to: { users?, groups?, contacts?, rosters? }, subject, body, channels?, priority? })`: see *Notifications* below |
 | `http` | `fetch(url, init)` subset (method, headers, body string/JSON, timeout ≤ 30 s, 1 MB each way): only to the entries of the script (`httpEndpoints`, §9) |
 | `storage` | `get/set/delete/list(prefix)` per script, JSON values, replicated (M9) |
 | `automations` | `start(id, params)`, `run(id, params) → result` (await `called` automations) |
 | `time` | `now()`, `inSchedule(calendar)`, `zoned(zone?, at?)` (left out: the zone of the site, now), timers `setTimeout/setInterval/clearX` (host-side) |
 | `log` | `debug/info/warn/error` → script console (live), logs (EventId 3050) |
-| `messages` | `publish(channel, payload)` to other scripts' `on.message` |
+| `messages` | `publish(channel, payload)` to other scripts' `on.message`: see *Messages* below |
 
 The gateway (`ScriptApiGateway`) is the only way from a script to the product, and it trusts nothing the script
 host says it has checked. For every call, in this order:
@@ -256,6 +258,26 @@ letters and digits, begin with a small letter and stand there once:
 - The **title** is the text of the author as it is (`default`), in the journal and in notifications. No names of persons in it: fields about a person are declared `personal`, and then
   handled like those of the product (EVT §7.1).
 
+**Messages** go from one script to every other one that listens on the channel, and never to the sender itself. All scripts of a site run on one node, so a message stays in its memory: it is
+kept nowhere and is in no log, and a script that does not run at that moment misses it. Nobody listening is no failure. `publish` ends when the handlers are asked for, not when they have run.
+
+- No right is needed: a message reaches only scripts, and each of them still does only what its own identity may do. So **what one script passes on, the other knows**, also what its identity may not
+  see; who writes the sender is responsible for that, and for personal data in it. `from` is set by the node.
+- The payload has at most 64 KB as JSON (`scr.limit.message_size`, arg `kilobytes`). 600 messages a minute and at most 100 at once, for each script (`scr.limit.messages`, arg `max`; the log says it
+  once a minute, 3021): far fewer than may wait for a script, so that one sender does not take the place of everything else that starts the other.
+- A message counts in the chain like a record of the log (§8 *Chains*).
+
+**Notifications** go out through NOT with the kind `script.message`, to users, groups, contacts and rosters of the site, by id or by name (the sign-in name of a user). Never to an address: the
+schema has none, and NOT refuses one to this sender.
+
+- The identity needs `notifications.send.script`, asked before anything is looked up. Who has it may **name** every recipient of the site; the names are not checked against what the identity sees.
+  One that does not exist is `scr.api.not_found`, one that fits two `scr.api.ambiguous_name`, and then nobody gets it. When none of them can be reached, `scr.notify.nobody`; held back by quiet hours or maintenance is not that.
+- **Never before an alarm**: they go after every other message of the channel and take a tenth of its quota at most, whatever `priority` says (NOT §7, §11). `priority` still decides about quiet
+  hours and maintenance.
+- 10 a minute for a script (`scr.limit.notifications`, arg `max`, told like the others). What was refused before does not count.
+- The text is that of the author. It is stored with the message and can go to people outside; the product does not know what in it is personal: **the author is responsible for it**.
+- The request has the id of the run and the identity. It is done when NOT has stored it, not when it has arrived.
+
 **Runs and causes.** The node gives every invocation a run id; the host never names one. Every record of what a script does says which script and run caused
 it, and how many runs of scripts led there (`corr.script`, PIP §5.2): 1 when something else than a script began it, one more than the record that triggered it otherwise. Code outside of functions
 and timers have no run; they count as many as the deepest run of the script that began in the last minute, else 1. Above 10 nothing is started (§8 *Chains*).
@@ -292,6 +314,14 @@ treats one it does not know as "other", which the d.ts says at its top.
   devices or rights change, not for each record.
 - An alarm or a command can be in the log a moment before this node knows it. The follower waits for it, 2 s at most; then the record starts nothing, log 3035 says so, and the next such
   ones do not wait for a minute.
+- **Schedules** (`schedule`) are time triggers of SCH, no clock of their own. They fire on the node that runs the scripts: an instance of `TimeTriggerService` under the lease `scripts`
+  (`LeasedTimeTriggers`, SCH §5), with the stored state of SCH. The expression is read in the time zone of the site, and a new zone counts within a minute. Two handlers of a script with the same schedule share it. One that never
+  comes is told (3026), a calendar that does not exist too (3027); it starts when there is one.
+  - **Missed**: a time at most **2 minutes** old is made up for, because a restart or a takeover lasts about as long; an older one is not. A schedule that is new begins with the next time.
+  - **Twice**: in one case. When the node ends after it has started the handler and before it has noted the time (usually milliseconds), the next one starts it again with the same `time`. A script for which that matters keeps the last `time`
+    in its storage and compares. A clock that is set back repeats nothing (SCH §5).
+  - `time` is the planned time; `edge` is the one the handler asked for, with `both` what the calendar does then.
+- **Messages** (`message`): §7 *Messages*. They come from no log.
 - **Too much**: the follower never waits for a script. A script has at most `1,000` calls waiting beside those that run (§5). What does not fit is dropped (`scr.limit.queue`), and so is what
   is older than `skipStaleAfter` (`scr.event.stale`). Both are counted in a metric and told at most once a minute for a script (log 3025 with the number). Calls are *begun* in the order of the log; with
   `concurrent` above 1 they run side by side. The two logs are read each on its own: between an event of the system and one of a device there is no order.

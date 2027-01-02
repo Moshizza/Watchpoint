@@ -16,8 +16,10 @@ using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Testing;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Text;
+using Watchpoint.Notifications.Contracts;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Registry.Contracts;
+using Watchpoint.Scheduling;
 using Watchpoint.Scripting.Contracts;
 using SortDirection = Watchpoint.Audit.Contracts.SortDirection;
 using Watchpoint.Testing.Async;
@@ -455,7 +457,13 @@ public sealed class ScriptObjectTests(PostgresContainerFixture postgres) : Modul
         (result.GetProperty("from").GetString(), result.GetProperty("unknown").GetString()).ShouldBe(("clock", ScriptErrors.ApiNotFound), node.Problems());
         result.GetProperty("at").GetDateTimeOffset().Second.ShouldBe(0);
 
-        var sent = (await node.Services.GetRequiredService<INotificationService>().QueryAsync(new NotificationQuery(), new PageRequest(10), Ct)).Items;
+        // It waited for its turn and was tried; the mail server does not exist.
+        IReadOnlyList<NotificationMessageDto> sent = [];
+        await Eventually.UntilAsync(async () =>
+        {
+            sent = (await node.Services.GetRequiredService<INotificationService>().QueryAsync(new NotificationQuery(), new PageRequest(10), Ct)).Items;
+            return sent.Any(m => m.Attempts > 0);
+        }, TimeSpan.FromSeconds(60), "the worker took it", ct: Ct);
         sent.Count.ShouldBeInRange(1, 2, "one for each minute");
         sent.ShouldAllBe(m => m.Kind == NotificationKind.ScriptMessage.Value);
         node.Services.GetRequiredService<ITimeTriggerService>().NextFire("scripts", clock.ToString("D")).ShouldBeNull("the clock of the scripts is their own");

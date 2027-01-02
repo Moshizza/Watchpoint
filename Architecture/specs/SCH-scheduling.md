@@ -128,6 +128,8 @@ public sealed record TriggerFired(string Owner, string Key, DateTimeOffset Sched
   `ITriggerOwner` to register its triggers again: another node may have taken the request that made one. A trigger made on another
   node less than a minute ahead can therefore fire up to a minute late.
   Nothing fires before the stored state of the trigger is read: only the store knows what another node fired. If it cannot be read (2357), it is tried again each minute.
+- **Triggers of work with a lease of its own** (`LeasedTimeTriggers(services, lease, owner)`, T8.04): the same service once more, which fires under that lease on the node where the work is. Its owner has a name of its own; the
+  stored state is in the same table. Scripts use it (lease `scripts`, SCR §8). `NextFire` of the site's service does not know these triggers.
 - **At least once, with the same `ScheduledAt`.** A node that stops between the callback and the stored time leaves the
   occurrence to the next one, which fires it again. An owner must recognise it, so that its effect happens once. A callback gets a
   token that is cancelled when the node loses the lease.
@@ -137,6 +139,7 @@ public sealed record TriggerFired(string Owner, string Key, DateTimeOffset Sched
   |---|---|---|---|
   | `config` (scheduled publish, CFG §8) | `FireOnce` | Published late, at the start | Only a draft that is still `Scheduled` is published; who changes that first wins |
   | Automations (AUT §6, T8.01) | `FireLast` | The last one is asked for; the start's own maximum age decides whether it runs, and the list of runs shows it | Run id from the automation and `ScheduledAt` |
+  | Scripts (SCR §8, T8.04) | `Skip` | Dropped when older than 2 min | Not by the product: the script gets the same `time`, and SCR §8 says so |
   | Scheduled reports (RPT, later) | `FireOnce` | One report, made late, for the last period | Report id from schedule and `ScheduledAt` |
 
 - A wait longer than a day goes in steps: a system timer takes at most about 49 days.

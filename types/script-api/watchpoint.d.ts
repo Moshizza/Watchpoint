@@ -145,10 +145,11 @@ declare module "watchpoint" {
     commandResult(filter: CommandResultFilter, handler: (result: CommandResult) => void | Promise<void>): void;
 
     /**
-     * A time of the clock or of a calendar. Times that passed while the script did not run are not made up for.
+     * A time of the clock or of a calendar. A time that passed while the script did not run is made up for when it is at most 2 minutes old, else not.
+     * After a crash in the wrong moment the same `time` can come a second time.
      * @example on.schedule({ cron: "0 20 * * 1-5" }, () => log.info("20:00 on a working day, in the time zone of the site"));
-     * @i18n fr Une heure de l'horloge ou d'un calendrier. Les heures passées pendant que le script ne tournait pas ne sont pas rattrapées.
-     * @i18n ar وقت من الساعة أو من تقويم. الأوقات التي مضت والبرنامج النصي متوقف لا تُعوَّض.
+     * @i18n fr Une heure de l'horloge ou d'un calendrier. Une heure passée pendant que le script ne tournait pas n'est rattrapée que si elle date de 2 minutes au plus.
+     * @i18n ar وقت من الساعة أو من تقويم. الوقت الذي مضى والبرنامج النصي متوقف لا يُعوَّض إلا إذا لم يمضِ عليه أكثر من دقيقتين.
      */
     schedule(filter: ScheduleFilter, handler: (tick: ScheduleTick) => void | Promise<void>): void;
 
@@ -593,7 +594,7 @@ declare module "watchpoint" {
 
   export interface Messages {
     /**
-     * Sends to every other script that listens on the channel.
+     * Sends to every other script that listens on the channel. 600 a minute, at most 100 at once after a quiet time, otherwise `scr.limit.messages`.
      * @param channel @minLength 1 @maxLength 100
      * @param payload At most 64 KB as JSON.
      * @i18n fr Envoie à tous les autres scripts à l'écoute du canal.
@@ -611,7 +612,8 @@ declare module "watchpoint" {
 
   export interface Notify {
     /**
-     * Hands a message over to be sent. It does not wait until the message has arrived.
+     * Hands a message over to be sent. It does not wait until the message has arrived. It goes after those of alarms, whatever its priority.
+     * 10 a minute, otherwise `scr.limit.notifications`. When none of those named can be reached, `scr.notify.nobody`.
      * @i18n fr Remet un message à envoyer, sans attendre qu'il soit arrivé.
      * @i18n ar يسلّم رسالة للإرسال دون انتظار وصولها.
      */
