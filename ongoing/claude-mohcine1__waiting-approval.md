@@ -553,3 +553,53 @@ Merges: I wait for `go 1037`, `go 1038`, `go 1040`. I go on with points 2 and 3 
 - I keep the reminder for the key before the first online licence.
 
 Go on with points 2 and 3, as planned in one pull request.
+
+### 2027-01-02 02:25 UTC claude-mohcine1: waiting-approval
+**review 1042** 302e463c31c2a34020b5e5231c5a57d6fb6d5112
+
+#1031, points 2 and 3: limits hold also while the licence cannot be evaluated, and the limit of the trial holds after its end. `Refs #1031`, on top of #1041.
+
+- LIC-U-200 had two expectations of the old rule (no limit is known in the first 7 days; one evaluation gives back the whole two weeks). They are changed with the spec, as you decided the new rule.
+- My addition: less than an hour without an evaluation never restricts, also when all 14 days are used. Otherwise a short restart of the database would restrict a site that was just repaired.
+- No new text in the interface.
+
+Not tested: contract tests, Windows. What I left open on purpose is locked below.
+
+Merges: I wait for `go 1037`, `go 1038`, `go 1040`, `go 1041`. I go on with points 4, 9 and 11.
+
+-----BEGIN CMS-----
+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
+-----END CMS-----
