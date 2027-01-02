@@ -11,9 +11,6 @@
 
   <ItemGroup>
     <ProjectReference Include="../../../src/pushrelay/Watchpoint.PushRelay/Watchpoint.PushRelay.csproj" />
-    <!-- The node beside the relay (PSH-I-001): what one of them sends, the other must understand. -->
-    <ProjectReference Include="../../../src/service/Watchpoint.Notifications/Watchpoint.Notifications.csproj" />
-    <ProjectReference Include="../../../src/service/Watchpoint.Storage.Postgres/Watchpoint.Storage.Postgres.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -248,6 +248,10 @@ class Changes(unittest.TestCase):
         self.assertEqual(decide("src/portal/Watchpoint.Portal/Program.cs"), (False, False, True, False))
         self.assertEqual(decide("src/service/Watchpoint.Registry/a.cs"), (True, True, False, False))
         self.assertEqual(decide("src/service/Watchpoint.Licensing.Format/a.cs"), (True, True, True, True))
+        # The node in its tests is built from these (PSH-I-001).
+        for folder in ("Notifications/Internal", "Storage", "Storage.Postgres/Internal", "Audit.Contracts", "Identity/Contracts", "Rights/Contracts", "Secrets/Contracts"):
+            self.assertEqual(decide(f"src/service/Watchpoint.{folder}/a.cs"), (True, True, False, True))
+        self.assertEqual(decide("src/service/Watchpoint.Identity/Internal/a.cs"), (True, True, False, False))
         self.assertTrue(changes.decide("push", [])["pushrelay"])
 
     def test_draft_is_quick_and_still_says_what_it_needs(self):

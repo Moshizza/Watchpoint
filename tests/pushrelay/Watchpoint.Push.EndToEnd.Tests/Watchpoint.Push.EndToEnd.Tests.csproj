@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../../src/pushrelay/Watchpoint.PushRelay/Watchpoint.PushRelay.csproj" />
+    <ProjectReference Include="../../../src/service/Watchpoint.Notifications/Watchpoint.Notifications.csproj" />
+    <ProjectReference Include="../../../src/service/Watchpoint.Storage.Postgres/Watchpoint.Storage.Postgres.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../Watchpoint.PushRelay.Tests/AssemblyInfo.cs" Link="Relay/AssemblyInfo.cs" />
+    <Compile Include="../Watchpoint.PushRelay.Tests/FakeProviders.cs" Link="Relay/FakeProviders.cs" />
+    <Compile Include="../Watchpoint.PushRelay.Tests/RelayDatabase.cs" Link="Relay/RelayDatabase.cs" />
+    <Compile Include="../Watchpoint.PushRelay.Tests/RelayHarness.cs" Link="Relay/RelayHarness.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <PackageReference Include="Shouldly" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+
+</Project>

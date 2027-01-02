@@ -39,8 +39,8 @@ PORTAL = re.compile(
 
 PUSHRELAY = re.compile(
     r"^((src|tests)/pushrelay/|src/service/Watchpoint\.(Licensing\.Format|Kernel|Analyzers|Analyzers\.CodeFixes)/|tools/ci/|\.github/workflows/ci\.yml$"
-    # The other end of its calls (PSH-I-001).
-    r"|src/service/Watchpoint\.Notifications/(Contracts|Internal/Channels)/Push/"
+    # Its tests put a node beside the relay (PSH-I-001): everything that they name of the product.
+    r"|src/service/Watchpoint\.(Notifications|Storage|Storage\.Postgres|Audit\.Contracts|(Identity|Rights|Secrets)/Contracts)/"
     r"|(Directory\.(Build|Packages)\.props|global\.json|\.editorconfig)$)")
 
 

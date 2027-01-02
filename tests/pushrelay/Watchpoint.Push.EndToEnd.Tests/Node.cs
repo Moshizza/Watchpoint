@@ -12,15 +12,17 @@ using Watchpoint.Licensing.Format;
 using Watchpoint.Notifications;
 using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Push;
+using Watchpoint.Notifications.Internal;
 using Watchpoint.Notifications.Internal.Channels.Push;
 using Watchpoint.Notifications.Internal.Outbox;
 using Watchpoint.Notifications.Internal.Storage;
+using Watchpoint.PushRelay.Tests;
 using Watchpoint.Rights.Contracts;
 using Watchpoint.Secrets.Contracts;
 using Watchpoint.Storage.Contracts;
 using Watchpoint.Storage.Postgres;
 
-namespace Watchpoint.PushRelay.Tests;
+namespace Watchpoint.Push.EndToEnd.Tests;
 
 /// <summary>
 /// The notifications of a node on a database of its own, as the product puts them together, with the real client of the relay. What it has from other
@@ -66,7 +68,7 @@ internal sealed class Node : IAsyncDisposable
         services.AddPostgresStorage();
         var user = new User(User, "nadia", "Nadia", null, null, "en", null, UserKind.Person, true, false, AuthSource.Local, null, null, null, null, new HashSet<ClientKind>(), [], SessionPolicy.Default,
             MfaPolicy.Inherit, null, false, null, null, 1);
-        services.AddSingleton(Played<IUserDirectory>.By((method, _) => method == "Get" ? (Result<User>)user : null));
+        services.AddSingleton(Played<IUserDirectory>.By((method, _) => method == "Get" ? (Result<User>)user : (object?)null));
         services.AddSingleton(Played<IRightsEvaluator>.By((_, _) => new AuthorizationDecision(true, new GrantConstraints(), null)));
         services.AddSingleton(Played<IAuditSink>.By((_, _) => ValueTask.CompletedTask));
         services.AddSingleton<ISecretVault>(Vault());
@@ -151,6 +153,7 @@ internal sealed class Node : IAsyncDisposable
 }
 
 /// <summary>Plays a part of the product of which a test needs a method or two.</summary>
+#pragma warning disable CA1852 // DispatchProxy derives from it.
 internal class Played<T> : DispatchProxy
     where T : class
 {

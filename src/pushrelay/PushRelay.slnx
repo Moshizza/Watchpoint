@@ -9,6 +9,7 @@
     <Project Path="Watchpoint.PushRelay/Watchpoint.PushRelay.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="../../tests/pushrelay/Watchpoint.Push.EndToEnd.Tests/Watchpoint.Push.EndToEnd.Tests.csproj" />
     <Project Path="../../tests/pushrelay/Watchpoint.PushRelay.Tests/Watchpoint.PushRelay.Tests.csproj" />
   </Folder>
 </Solution>
