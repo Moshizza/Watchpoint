@@ -27,10 +27,16 @@ public static class ScriptErrors
     /// <summary>The invocation queue of the script is full.</summary>
     public const string LimitQueue = "scr.limit.queue";
 
-    /// <summary>The script raises too many alarms (args <c>max</c>, within a minute).</summary>
+    /// <summary>Too many runs of scripts followed from one another: the next one is not started.</summary>
     public const string LimitChain = "scr.limit.chain";
+
+    /// <summary>What happened was older than the script still wants: it is not started for it.</summary>
     public const string EventStale = "scr.event.stale";
+
+    /// <summary>The version that runs now has no such handler: a call that waited for it starts nothing.</summary>
     public const string NoHandler = "scr.script.no_handler";
+
+    /// <summary>The script raises too many alarms (args <c>max</c>, within a minute).</summary>
     public const string LimitAlarms = "scr.limit.alarms";
 
     /// <summary>The script emits too many events (args <c>max</c>, within a minute).</summary>

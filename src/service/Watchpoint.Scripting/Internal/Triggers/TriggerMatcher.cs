@@ -77,7 +77,7 @@ internal sealed class TriggerMatcher(
         var e = record.Envelope;
         var body = record.BodyAs<PropertyRecordBody>(records);
         if (Others("property", body.Path, e) is not { Count: > 0 } listeners
-            || body.Prev is not { Kind: not WpValueKind.Null } before || before == body.Value // the first value known, or another quality only
+            || body.Prev is not { } before || before == body.Value // the first value known, or another quality only; that there was none is a value, too
             || e.Dev is not { } id || !registry.GetDevice(id).TryGetValue(out var device, out _) || !PropertyPath.Parse(body.Path).TryGetValue(out var path, out _))
         {
             return;

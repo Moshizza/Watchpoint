@@ -148,7 +148,16 @@ internal sealed class FakeLog : ILogConsumerFactory
 
     public ConcurrentQueue<(LogStream Stream, IReadOnlyList<string> Kinds, long? From)> Readings { get; } = new();
 
+    private Exception? _fault;
+
     private event Action? Written;
+
+    /// <summary>The reading that looks next ends with this.</summary>
+    public void Fail(Exception fault)
+    {
+        Volatile.Write(ref _fault, fault);
+        Written?.Invoke();
+    }
 
     public void Write(LogRecord record)
     {
@@ -178,6 +187,11 @@ internal sealed class FakeLog : ILogConsumerFactory
             Readings.Enqueue((stream, kindFilter, fromSequence));
             while (true)
             {
+                if (Interlocked.Exchange(ref _fault, null) is { } fault)
+                {
+                    throw fault;
+                }
+
                 List<LogRecord> found;
                 lock (_gate)
                 {

@@ -75,7 +75,9 @@ internal sealed class TriggerFollower(
             {
                 // Other kinds are wanted, or the node stops.
             }
-            catch (Exception ex) when (ex is PipelineException or InvalidOperationException)
+#pragma warning disable CA1031 // Whatever it is: a service that ends with an exception stops the node, and the alarms with it.
+            catch (Exception ex) when (!stop.IsCancellationRequested)
+#pragma warning restore CA1031
             {
                 ScriptingLog.LogNotRead(logger, ex, stream.ToString());
                 await Task.Delay(Retry, time, stop).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);

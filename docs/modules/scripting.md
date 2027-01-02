@@ -64,8 +64,9 @@ identity may not see looks to the script as if it did not exist.
   alarms. What it may not see does not start the script, and no message says so. Look there first when a handler does not start.
 - **Only what happens from now on.** When the service restarts, or another node takes over, what happened in between starts nothing. So a script that follows something reads the present state
   when it begins (outside of functions, with `devices.get` and `prop`), and then listens to the changes.
-- A script does not start itself. Scripts that start each other, also through an alarm rule, stop after ten runs in a row, and the log of the service says so. Two cases are not noticed: when the way
-  goes through a device (a command changes the door, and the door starts the script), and when a timer waits longer than a minute. Take care there that it ends.
+- A script does not start itself, also not through the alarm that a rule raises from its event. Scripts that start each other, also through an alarm rule, stop after ten runs in a row, and the log
+  of the service says so. Three cases are not noticed: when the way goes through a device (a command changes the door, and the door starts the script), when it goes through an
+  automation, and when a timer waits longer than a minute. Take care there that it ends.
 - At most 1,000 calls wait for a script. What comes on top is dropped; the log says how many, and the other scripts and the alarms go on as usual.
 - Calls begin in the order of what happened, but up to eight of them run side by side. When one must be finished before the next begins, set `concurrent` to 1.
 - A name in a filter that fits no device, and a filter with a mistake, do not stop the script from being published: the log of the service says that the handler does not start.

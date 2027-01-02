@@ -48,11 +48,15 @@ public sealed class TriggerTests : IDisposable
 
         // The first value known, another quality only, another property, a device of no handler.
         await _h.PropertyAsync(Site.DoorA, Position, null, WpValue.Enum("open"));
-        await _h.PropertyAsync(Site.DoorA, Position, WpValue.Null, WpValue.Enum("open"));
         await _h.PropertyAsync(Site.DoorA, Position, WpValue.Enum("open"), WpValue.Enum("open"), Quality.Stale);
         await _h.PropertyAsync(Site.DoorA, "lockable.state", WpValue.Enum("a"), WpValue.Enum("b"));
         await _h.PropertyAsync(Site.Camera, Position, WpValue.Enum("closed"), WpValue.Enum("open"));
         Started().ShouldBeEmpty();
+
+        // It had none for a moment: both are changes, and the second is not its first value.
+        await _h.PropertyAsync(Site.DoorA, Position, WpValue.Enum("open"), WpValue.Null);
+        await _h.PropertyAsync(Site.DoorA, Position, WpValue.Null, WpValue.Enum("closed"));
+        _h.Host.Take().Select(t => (t.Told.GetProperty("previous").GetString(), t.Told.GetProperty("value").GetString())).ShouldBe([("open", null), (null, "closed")]);
 
         // A value that cannot be relied on is not told.
         await _h.PropertyAsync(Site.DoorB, Position, WpValue.Enum("closed"), WpValue.Enum("open"), Quality.Bad);

@@ -81,7 +81,7 @@ public sealed class ActionTests : IDisposable
     }
 
     [Fact]
-    public async Task ALM_U_302_The_command_of_a_rule_names_the_script_that_caused_the_alarm()
+    public async Task ALM_U_330_The_command_of_a_rule_names_the_script_that_caused_the_alarm()
     {
         var cause = new ScriptCause(ScriptId.New(), null, 2);
         var rule = Use(Action(AlarmActionOn.Raised, AlarmActionKind.Command, """{ "target": "source", "command": "lockable.lock" }"""));

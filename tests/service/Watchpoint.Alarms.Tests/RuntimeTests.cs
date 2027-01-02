@@ -1024,7 +1024,7 @@ public sealed class SystemAlarmTests : AlarmRig
     [Theory]
     [InlineData(0)]
     [InlineData(30)]
-    public async Task ALM_U_302_An_alarm_a_rule_raises_from_an_event_of_a_script_names_the_script_as_its_cause_and_is_not_its_doing(int delay)
+    public async Task ALM_U_330_An_alarm_a_rule_raises_from_an_event_of_a_script_names_the_script_as_its_cause_and_is_not_its_doing(int delay)
     {
         var cause = new ScriptCause(ScriptId.New(), ScriptRunId.New(), 3);
         var rule = Harness.Rule(new RuleTrigger.OnEvent(["sysevent:identity.accountLocked"], null, new EndMode.Immediate()), "locked", new RuleScope(System: true), start: TimeSpan.FromSeconds(delay));

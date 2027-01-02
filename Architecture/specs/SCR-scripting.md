@@ -283,7 +283,7 @@ treats one it does not know as "other", which the d.ts says at its top.
 - **From now on**: reading begins at the end of the log, when the first handler is there (log 3028, with the position). What happened before starts nothing: after a restart, after a takeover
   by another node, and while nobody listened. While the script host is away, calls wait in its buffer (§4) as before.
 - **What a handler is told** comes from the record, never from what the node knows meanwhile: both values of a property, the state of an alarm at that moment. `time` is that of the
-  source when it gave one. A property starts a handler when its value is another one; the first value known and a change of the quality alone do not. Records that a remote host sent
+  source when it gave one. A property starts a handler when its value is another one, and when it had one and has none for a moment, or gets one again; the first value known and a change of the quality alone do not. Records that a remote host sent
   later (`replayed`) start nothing.
 - **Rights**, asked for each record as they are then: `operate.devices.view` for properties and ends of commands, `operate.events.view` for events of a device (over everything for those of a server),
   `admin.systemEvents.view` for those of the system and of scripts, `alarms.view` and the audience for alarms (ALM §7). What the identity may not see starts nothing and is told nowhere. Without
@@ -297,8 +297,8 @@ treats one it does not know as "other", which the d.ts says at its top.
   `concurrent` above 1 they run side by side. The two logs are read each on its own: between an event of the system and one of a device there is no order.
 - **Chains**: what a script caused itself does not start it. What another script caused starts it with one more in the count (`corr.script.depth`, §7); above **10** nothing is started
   (`scr.limit.chain`, counted and told as above). An alarm that a rule raises from an event of a script, and the commands of its actions, carry that cause too (ALM §7.4), so the
-  ring script → event → rule → alarm → script ends like any other. Not counted: a ring through a device, because the change that the device reports carries no cause, and one whose
-  timers wait longer than a minute.
+  ring script → event → rule → alarm → script ends like any other. Not counted: a ring through a device, because the change that the device reports carries no cause; one whose
+  timers wait longer than a minute; and one through an automation, until what an automation does carries the cause of its start (the third part of the triggers, #104).
 - **Virtual devices**: package `watchpoint.integration.virtual` provides one hidden connection
   per script (created/removed with the script), server `virtual.server` named after the script;
   `virtual.define` adds devices of **any standard type** to the connection's inventory
@@ -449,7 +449,7 @@ Of an HTTP entry (§9): `scr.endpoint.address`, `scr.endpoint.header`, `scr.endp
 | 3027 | Warning | Script {Key} v{Version}: its handler on.{Kind} does not start until the site has what it names: {Reason} |
 | 3028 | Information | Scripts of this node listen to {Stream} from position {Position} on; what was before starts nothing |
 | 3029 | Error | Script {Key}: the call of its handler {Handler} failed in the node |
-| 3033 | Warning | The log {Stream} could not be read for the scripts; it is tried again |
+| 3033 | Warning | The log {Stream} could not be read for the scripts; it is tried again (5 s later, whatever the fault was) |
 | 3034 | Error | The record {Id} ({Kind}) started no script: it could not be matched |
 | 3035 | Warning | The record {Id} ({Kind}) started no script: this node does not know what it is about; told once a minute |
 | 3036 | Information | No script of this node listens to {Stream} any more; what happens from now on starts nothing |

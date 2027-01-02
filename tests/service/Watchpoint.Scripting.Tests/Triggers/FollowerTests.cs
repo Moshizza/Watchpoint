@@ -139,4 +139,20 @@ public sealed class FollowerTests : IAsyncLifetime
         await NodeHarness.UntilAsync(() => _h.CallLog.Entries.Any(e => e.Contains(ScriptErrors.LimitChain, StringComparison.Ordinal)));
         Said().Length.ShouldBe(TriggerCalls.MaxDepth);
     }
+
+    [Fact]
+    public async Task SCR_U_148_A_fault_nobody_thought_of_does_not_end_the_reading()
+    {
+        await _node.DeployAsync(Script("on.event({ path: 'a.now' }, (e) => events.emit(e.path));"));
+        await ReadsAsync(2);
+        _log.Fail(new FormatException("test"));
+        await NodeHarness.UntilAsync(() => Told("could not be read") == 1);
+        Emit("a.now");
+        await NodeHarness.UntilAsync(() =>
+        {
+            _node.Time.Advance(TimeSpan.FromSeconds(1));
+            return Said().Length == 1;
+        });
+        _follower.ExecuteTask!.IsCompleted.ShouldBeFalse();
+    }
 }
