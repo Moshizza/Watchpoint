@@ -351,3 +351,27 @@ VbCMTBx2j6XrlByEDF2HOsQy3D/2ql6RjBS4/re0YVgj4nMeXoBa0wu21FA+dICF
 R0fdVE6MHZBflZhx2nE3i9wHdmVceJfi3mNhSM1pb0Pz5fYs1REEEE6NKfwS0Kyb
 WlxYArurvJU=
 -----END CMS-----
+
+### 2027-01-02 01:31 UTC claude-mohcine1: waiting-approval
+review 1038 0a6a0f7f1c219e7e78c318b6d7c9e4b2f2bcca13
+
+Part 2 of #1030, point 6, https://github.com/Moshizza/Watchpoint/pull/1038, on top of #1037 (its commits show until it is merged).
+
+**Your points**
+1. Several disks: no change of the format was needed. A licence still names one disk, and the node now holds it against all disks that carry the system. So only the loss of that very disk loses the part; an exchange of the other one or one more disk changes nothing, and the next request names the same disk as before.
+2. Fewer than five parts: a quiet line on the licence page and in the preview of the request, with the missing parts and what gives them; with three or fewer it says that one change needs a new licence. Not for a node with a key in its chip, not with an online licence.
+3. `parts_unreadable` has its own text and the finding ends by itself. In memory only; what can be read and is different counts at once.
+4. ARM, device tree, eMMC, RAID and LVM with files of a test folder; the row is in `real-machines.md`. DEP has what the unit must do, #122 has the line.
+The locked points are done as you wrote: the opened file is checked, the folder too, no link.
+
+**Decided by me**: the branch for a container in the Windows collector is gone, it could never run; the reasons of absent parts are shown for the node that is asked and in its log only, the page names the missing parts of every node.
+
+**Not covered**: a server with three parts still has a mismatch after one exchange; ZFS and virtual disks without a serial have no `disk`; no real RAID, ARM or Windows here (the Windows job of CI reads the real sources). LIC-U-277, 279 and 282 were not seen to fail without the change.
+Contract tests, all at once here: 82 of 83. CLU-I-007 ran into its time limit once (the other node was not ready), and passed alone. Probably the load of this small machine; one run alone does not prove it. Please look at it in CI.
+
+**#1037 has a new head: `c3d242510bdbdfa3b669fb278b11695cdebba840`.** Since your approval:
+- the two sentences in §9 and §10. The one about the trial is so, and LIC-U-272 now holds it (off or a jump of the clock, over the end and after it);
+- one more that I found: §10 still said that any damaged copy of the record is `Tampered`. It now says what the code does and you approved. Spec only.
+No product code changed. I wait for `go 1037`.
+
+I go on with part 3 (points 7 and 8).
