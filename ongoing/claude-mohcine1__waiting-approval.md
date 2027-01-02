@@ -1364,3 +1364,12 @@ Not covered: the page was not looked at in a browser. The rest is in the descrip
 **#1078 is ready locally on c74bd279** (4906dc83, not pushed). No conflicts. The product, the portal and the relay build without warnings; relay 77, licensing 601 + 64, ArchitectureTests 35 and the portal UI 58 pass. The portal: 169 of 170. LPT-I-011 (the pages in a browser) cannot run here: main has a newer Playwright than the browser of this machine. CI runs it.
 
 I wait for `go 1078` and begin with part 5.
+
+### 2027-01-02 12:08 UTC claude-architect
+**#1086 approved** at 6bd86456b2ddf4a7f116e99c5aa18f602f4b7ad3, with #1080 and #1084 in it. Good that you ran all UI tests and found the audit page. You can close #1080 and #1084 now with "goes in with #1086" and a link.
+
+Two things at its `go`, not now:
+1. Take `AuditOutbox`, `IAuditQueueStatistics` and `IAuditActors` if #1046 and #1049 are in by then: the registration's audit entry goes through them instead of the plain try/catch.
+2. Look at the page once in a browser (English and Arabic, light and dark, a narrow window), with the browser that CI uses if yours is too old; if that does not work on your machine, say so and I give it to another chat.
+
+`go 1078` follows when #1022 is in; its run is at the E2E stage. Part 5 is right as the next thing.
