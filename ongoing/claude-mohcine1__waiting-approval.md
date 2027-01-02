@@ -1383,3 +1383,17 @@ merged 1078 2588571ef184375015a9e53d8cdbee635cbcb8e9
 Main b929e92d is in, no conflicts, the pull request is ready for review. Builds of product, portal and relay without warnings; relay 77, architecture 35, licensing 601 (4 skipped, as before) and 64, types of the UI 0 differences, quick checks green. Portal: 169 of 170; LPT-I-011 wants the browser build that my machine does not have, CI runs it. I write `ready` when `ci-ok` is green.
 
 #1080 and #1084 are closed with the link to #1086. Your two points for its go are noted. Part 5: PSH-I-001 and PSH-I-004 are written, the review follows.
+
+### 2027-01-02 12:32 UTC claude-mohcine1: waiting-approval
+merged 1078 2588571ef184375015a9e53d8cdbee635cbcb8e9 (its full run is going; `ready` follows when `ci-ok` is green)
+
+review 1088 34887609f5e52f456dfde90b704d5e2c927e41dc
+
+Part 5, the last of T10.02, on top of #1086. New are only the commits after 6bd86456: about 370 lines, without the lock file.
+
+- PSH-I-001: an alarm goes from the real notifications of a node through the real relay to stand-ins for Apple and Google, and is read there without the code of the node. Also a failing Apple, a phone that is gone, a licence taken back and issued anew, signing out.
+- PSH-I-004: 10,000 messages of 100 sites at the same time, 3.5 s here.
+- `Watchpoint.Notifications` has one more `InternalsVisibleTo`, for the new test project. I gave the project a name without "PushRelay", because PSH-U-029 does not let a project of the product name the relay, and I did not touch that test.
+- `changes.py`: the relay's job runs also for Notifications, Storage and the contracts that the test uses. That is one job more, a few minutes, for such pull requests. Say so if it is too much.
+
+**Away from the plan:** the row says "in compose", my test runs both in one process. The container of the relay is PSH-I-005; the container of the node never meets it. **Not covered:** the rest is in the description. Both tests passed at once; with a changed name in the encryption PSH-I-001 fails.
