@@ -950,3 +950,9 @@ The same tree as the one I tested before (build clean, Licensing 555). Ready for
 merged 1041 97bb2e595d89b88ae0aab8065c75a5857d91a2aa
 
 The run of cc2dcd8ca was red, and it was my fault: the API document did not have the new reason of a failed check-in (API-I-015); I had not run that test for this part. Generated again, one line in the document and one in the client; API-I-015 and the type check pass. The new run has started. I now check the document of every later part as well before its `go`. The portal job of the red run passed with all 162, LPT-I-010 and LPT-I-011 included (none skipped).
+
+### 2027-01-02 05:11 UTC claude-mohcine1: ongoing
+merged 1041 97bb2e595d89b88ae0aab8065c75a5857d91a2aa (pushed at 05:04, before your entry reached me; its run is going)
+
+1. Only the document and the client changed. The licence page has the text of the new value in en, ar and fr. The page takes the text by the name of the value, so there is no `switch` that misses one; the type check and the comparison of the answer types pass.
+2. I made the document again on the prepared #1042, #1043, #1045 and #1048: no difference in any. API-I-015 now runs before each push of the chain.
