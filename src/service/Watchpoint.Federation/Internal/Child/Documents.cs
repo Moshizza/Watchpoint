@@ -54,6 +54,7 @@ internal static class ItemKinds
 /// <summary>Somebody who works at the child. Without a name only that it was somebody: "operator of the site".</summary>
 internal sealed record OperatorDocument(string? Name);
 
+/// <summary>An alarm as it is after a change. <c>Personal</c>: its names, title and text went out with the right to personal data, so at the central they are for readers who have it too.</summary>
 internal sealed record AlarmDocument(
     Guid Id,
     string Change,
@@ -75,10 +76,12 @@ internal sealed record AlarmDocument(
     OperatorDocument? ClosedBy,
     OperatorDocument? By,
     string? Text,
-    int EscalationLevel);
+    int EscalationLevel,
+    bool Personal);
 
 internal sealed record SourceDocument(Guid Id, bool IsServer, string? Name, string? TypeId, Guid? LocationId, IReadOnlyList<string> LocationNames);
 
+/// <summary>An event. <c>PersonalFields</c>: the fields of the payload, and the arguments of the title made of them, that are for readers with the right to personal data only, as is the name in <c>By</c>.</summary>
 internal sealed record EventDocument(
     Guid Id,
     string Kind,
@@ -95,6 +98,7 @@ internal sealed record EventDocument(
 
 internal sealed record PropertyDocument(WpValue? Value, Quality Quality, DateTimeOffset? At);
 
+/// <summary>The state of a device. <c>PersonalProperties</c>: those that are for readers with the right to personal data only; all of them when this site does not know the type.</summary>
 internal sealed record StateDocument(
     Guid Id,
     OverallState Overall,
@@ -103,6 +107,7 @@ internal sealed record StateDocument(
     IReadOnlyList<string> Faults,
     bool ServerUnavailable,
     IReadOnlyDictionary<string, PropertyDocument> Properties,
+    IReadOnlyList<string> PersonalProperties,
     DateTimeOffset UpdatedAt);
 
 internal sealed record DeviceDocument(Guid Id, string Name, string TypeId, string TypeVersion, Guid LocationId, bool Enabled, bool Maintenance);

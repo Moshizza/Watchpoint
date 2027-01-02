@@ -118,6 +118,10 @@ One stream in each direction of `Envelope` messages, at most 4 MB each.
 - **Reading never waits for writing**, else two sites could wait for each other for ever: what answers a message is sent without waiting for a place, and a site that
   takes none of 1,000 answers is cut off. Nothing is asked about the speed of a connection: a central that stores slowly reads slowly, and the child waits. Who is
   gone does not answer the pings of HTTP/2 (20 s).
+- **An alarm that the link no longer sees ends at the central** (T9.06 part 3b). The open alarms the link sees are sent as one set at the begin of each session, and again when the filter or the
+  sight of its identity has changed: another right, an audience, a rule taken out, a device at another place. The central closes what is not in it. Between two sets the child knows which open
+  alarms it has sent: a change that takes one out of sight, such as another priority, is sent as `removed`, and nothing else of it. Each item of an alarm is the alarm as it is after the
+  change, so one that comes into sight is complete with its first item.
 - **Nothing waits for a link**: each side reads one message at a time, so a flood stays in the network buffers of the one that sends it.
 
 - **Outbound stream (child → central)**: `OutboundPublisher` is a durable JetStream consumer per
@@ -156,9 +160,13 @@ Chosen on the **child**, which owns the data, for each link; the central shows w
 - **Which locations and devices** a link is about is no filter: it is what its identity may see (§7), and so are the priorities and the audience of alarms (ALM §13) and the system events. One place answers what the other site sees.
   Something leaves the site only when the filter **and** the rights allow it, as they are at the moment it is sent.
 - **Without personal data** there go out: no field declared personal, and none of a type that is not known; no reference to a person, at any depth of a value; no subject of a
-  system event; no note, comment, report or reason that people wrote; no name of who works at the child, only that it was somebody ("operator of <site>"); and the name of its rule as the title
+  system event, and nothing at all of one whose kind is not known here; no note, comment, report or reason that people wrote; no name of who works at the child, only that it was somebody ("operator of <site>"); and the name of its rule as the title
   of an alarm, because an automation can write what it likes there. Switched on, the same still holds for each device whose personal data the identity may not see
   (`operate.personalData.view`), and for what belongs to no device unless it may see that of the whole site.
+- **The title** is made of the payload: an argument goes along only when nothing was taken out of its field.
+- **What is personal says so**: a document that went out with personal data names the fields of an event, the properties of a state (all of them when the child does not know the
+  type), or that the names, the title and the text of an alarm are personal. The central shows these only to readers who have `operate.personalData.view` there; it need not know the package
+  of the device for it.
 - **Never sent**: who was notified of an alarm, and the notes, addresses and custom fields of devices and locations.
 - `PUT …/links/{id}/filter` needs a step-up proof when anything can leave the site that could not before; to narrow needs none. Both are in the audit (`federation.filterChanged`).
 

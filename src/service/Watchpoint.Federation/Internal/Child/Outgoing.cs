@@ -15,13 +15,14 @@ using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Rights.Contracts;
 using Watchpoint.State.Contracts;
+using JournalEvent = Watchpoint.Events.Contracts.JournalEvent;
 
 namespace Watchpoint.Federation.Internal.Child;
 
 /// <summary>What this site knows, as <see cref="Outgoing"/> reads it.</summary>
 internal sealed record SiteData(
     ILogRecordTypeRegistry Records, IEventProjector Events, ISystemEventCatalogue SystemEvents, IAlarmQuery Alarms, IAlarmHistoryReader AlarmRules, IAlarmVisibility AlarmVisibility,
-    PersonalData Personal, IUserDirectory Users, IRightsEvaluator Rights, LocalSite Site);
+    PersonalData Personal, ITypeCatalog Types, IUserDirectory Users, IRightsEvaluator Rights, LocalSite Site);
 
 /// <summary>
 /// The only place where something of this site becomes an item for another one (spec FED §6, §7): the filter of the link and the rights of its identity decide whether, and
@@ -57,7 +58,7 @@ internal sealed class Outgoing(SiteData data, FederationFilter filter, Sight sig
         return Make(ItemKinds.Alarm, alarm.Id.Value, alarm.LastOccurrenceAt, new AlarmDocument(
             alarm.Id.Value, "open", alarm.RuleId.Value, alarm.RuleKey, data.AlarmRules.RuleName(alarm.RuleKey), Enum.Parse<AlarmHistoryState>(alarm.State.ToString()), alarm.Priority, alarm.Count, key, args,
             device, alarm.RaisedAt, alarm.LastOccurrenceAt, alarm.AcknowledgedAt, Operator(alarm.AcknowledgedBy?.Value, device), alarm.ResolvedAt, alarm.ClosedAt, Operator(alarm.ClosedBy?.Value, device),
-            null, null, alarm.EscalationLevel));
+            null, null, alarm.EscalationLevel, SeesPersonal(device)));
     }
 
     /// <summary>The state of a device.</summary>
@@ -69,14 +70,22 @@ internal sealed class Outgoing(SiteData data, FederationFilter filter, Sight sig
         }
 
         var properties = new Dictionary<string, PropertyDocument>(StringComparer.Ordinal);
+        List<string> personal = [];
+        var (sees, known) = (SeesPersonal(state.EntityId), state.Type is { } type && data.Types.Get(type).IsSuccess);
         foreach (var (path, property) in state.Properties.Where(p => FilterRules.Lets(filter.States, p.Key.Value)))
         {
-            var value = property.Value is { } v && !SeesPersonal(state.EntityId) ? data.Personal.Clear(state.Type, path, v) : property.Value;
-            properties[path.Value] = new PropertyDocument(value, state.ServerUnavailable ? Quality.Stale : property.Quality, property.SourceTime ?? property.ReceivedTime);
+            var value = property.Value;
+            var clear = value is { } v ? data.Personal.Clear(state.Type, path, v) : value;
+            if (sees && (!known || clear != value || data.Personal.In(state.Type, path)))
+            {
+                personal.Add(path.Value);
+            }
+
+            properties[path.Value] = new PropertyDocument(sees ? value : clear, state.ServerUnavailable ? Quality.Stale : property.Quality, property.SourceTime ?? property.ReceivedTime);
         }
 
         return Make(ItemKinds.State, state.EntityId, state.UpdatedAt, new StateDocument(
-            state.EntityId, state.Summary.State, state.Summary.UnderlyingState, state.Health.Connectivity, state.Health.Faults, state.ServerUnavailable, properties, state.UpdatedAt));
+            state.EntityId, state.Summary.State, state.Summary.UnderlyingState, state.Health.Connectivity, state.Health.Faults, state.ServerUnavailable, properties, personal, state.UpdatedAt));
     }
 
     /// <summary>A device with its place: without the notes, addresses and fields that people wrote.</summary>
@@ -109,7 +118,7 @@ internal sealed class Outgoing(SiteData data, FederationFilter filter, Sight sig
         return Make(ItemKinds.Alarm, e.Id, e.Ts, new AlarmDocument(
             body.Id, e.Kind["alarm.".Length..], body.RuleId, body.RuleKey, data.AlarmRules.RuleName(body.RuleKey), body.EffectiveState, body.Priority, body.Count, key, args, body.SourceId, body.RaisedAt,
             body.LastOccurrenceAt, body.AcknowledgedAt, Operator(body.AcknowledgedBy, body.SourceId), body.ResolvedAt, body.ClosedAt, Operator(body.ClosedBy, body.SourceId),
-            Operator(body.Actor?.User, body.SourceId), Cut(text), body.EscalationLevel));
+            Operator(body.Actor?.User, body.SourceId), Cut(text), body.EscalationLevel, SeesPersonal(body.SourceId)));
     }
 
     private Item? Event(LogRecord record)
@@ -120,24 +129,33 @@ internal sealed class Outgoing(SiteData data, FederationFilter filter, Sight sig
         }
 
         var device = e.Source is { IsServer: false } source ? source.EntityId : (Guid?)null;
-        IReadOnlyDictionary<string, WpValue> payload = e.Payload;
-        var args = e.Title.Args;
-        IReadOnlyList<string> personal = e.PersonalDataFields;
-        if (!SeesPersonal(device))
-        {
-            // A note is free text; a field that says whom a system event is about can be a person.
-            HashSet<string> hidden = [.. personal, .. PersonalData.References, .. data.SystemEvents.Find(e.Kind)?.SubjectFields ?? []];
-            payload = e.Category == EventCategory.Operator
-                ? new Dictionary<string, WpValue>()
-                : e.Payload.Where(p => !hidden.Contains(p.Key)).ToDictionary(p => p.Key, p => PersonalData.WithoutReferences(p.Value), StringComparer.Ordinal);
-            args = args.Where(a => a.Key == "device" && device is not null ? !e.Payload.ContainsKey("device") || !hidden.Contains("device") : payload.ContainsKey(a.Key)).ToDictionary(a => a.Key, a => a.Value, StringComparer.Ordinal);
-            personal = [];
-        }
+        var clear = Clear(e);
+        string[] personal = [.. e.Payload.Keys.Where(k => !clear.TryGetValue(k, out var left) || left != e.Payload[k])];
+        var payload = SeesPersonal(device) ? e.Payload : clear;
 
+        // An argument is a text made of a field: it goes along as long as nothing was taken out of that field. The name of the device is none.
+        var ofDevice = device is not null && Equals(e.Title.Args.GetValueOrDefault("device"), e.Source!.DisplayName);
+        var args = SeesPersonal(device) ? e.Title.Args : e.Title.Args.Where(a => (a.Key == "device" && ofDevice) || (e.Payload.ContainsKey(a.Key) && !personal.Contains(a.Key))).ToDictionary(a => a.Key, a => a.Value, StringComparer.Ordinal);
         return Make(ItemKinds.Event, e.Id, e.ReceivedTime, new EventDocument(
             e.Id, e.Kind, e.Category, e.Severity, e.SourceTime, e.ReceivedTime,
             e.Source is { } s ? new SourceDocument(s.EntityId, s.IsServer, s.DisplayName, s.TypeId, s.LocationId?.Value, s.LocationNames) : null,
-            e.Origin is { Type: RecordOriginType.User, Id: var user } ? Operator(user, device) : null, e.Title.Key, Texts(args), payload, personal));
+            e.Origin is { Type: RecordOriginType.User, Id: var user } ? Operator(user, device) : null, e.Title.Key, Texts(args), payload, SeesPersonal(device) ? personal : []));
+    }
+
+    /// <summary>
+    /// The payload without what is personal: the fields declared so, references to people at any depth, and of a system event the fields that say whom it is about. A note is free
+    /// text, and of a system event that nobody here knows (an older record, a package that is gone, a script) nobody can say what is in it: both have nothing left.
+    /// </summary>
+    private Dictionary<string, WpValue> Clear(JournalEvent e)
+    {
+        var definition = data.SystemEvents.Find(e.Kind);
+        if (e.Category == EventCategory.Operator || (e.Category == EventCategory.System && definition is null))
+        {
+            return [];
+        }
+
+        HashSet<string> hidden = [.. e.PersonalDataFields, .. PersonalData.References, .. definition?.PersonalDataFields ?? [], .. definition?.SubjectFields ?? []];
+        return e.Payload.Where(p => !hidden.Contains(p.Key)).ToDictionary(p => p.Key, p => PersonalData.WithoutReferences(p.Value), StringComparer.Ordinal);
     }
 
     private bool SeesPersonal(Guid? device) => filter.PersonalData && sight.Personal(device);
